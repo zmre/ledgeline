@@ -186,12 +186,15 @@ With an account open:
 
 ## Account types
 
-Reports use hledger's account types to decide whether an account is an asset, a liability, income and so on. Ledgeline works out an account's effective type in this order:
+Reports use hledger's account types to decide whether an account is an asset, a liability, income and so on. Ledgeline works out an account's effective type in this order, the same everywhere: reports, journal searches, `=` rules and `assert` directives:
 
 1. The account's own `type:` tag.
 2. The `type:` tag of its nearest declared parent. A `type: L` on `liabilities` covers `liabilities:visa`.
 3. A guess from the name, the same one hledger 2 makes. The top-level name must be one of these words exactly, in any case: `asset` or `assets`; `liability`, `liabilities`, `debt` or `debts`; `equity`; `income`, `incomes`, `revenue` or `revenues`; `expense` or `expenses`. So `debts:visa` is a liability, but `incometax:federal` gets no type. An asset account with a segment named `cash`, `bank`, `check`, `checking`, `cheque`, `chequing`, `savings`, `saving` or `current` is treated as Cash. Under `equity`, a second segment of `trading`, `trade(s)` or `conversion` is Conversion. Under an income root, a second segment such as `gains`, `losses` or `capital gains` is Gain.
-4. For a parent row that a depth limit creates, the type its declared children agree on.
+
+A name that stands for a group of accounts has one more step: when none of the three gives it a type, it takes the type all its declared subaccounts agree on. That's a report row cut to a depth, a parent in the accounts list with no postings of its own, a budget goal or projection line on a parent, and the signs of an automatic posting rule's amounts when it matches a parent. A posting is never classified this way. A posting to `ingresos` itself, with no type of its own, is left out of the reports even when its subaccounts are revenue, and [Problems](../journal/problems.md#postings-to-an-account-with-no-type) says so.
+
+hledger differs in one case. When some account declares a Cash, Conversion or Gain type, hledger stops guessing that type from other accounts' names unless the base type (Asset, Equity or Revenue) is declared too. With only `account assets:checking  ; type: C` declared, hledger reads `assets:savings` as a plain asset and Ledgeline reads it as Cash. Declaring `account assets  ; type: A`, or a type on each account, makes the two agree.
 
 If none of these steps gives an account a type, the type-based reports leave it out. If a report shows zero where you expect money, check the account's type here first. This matters most for charts of accounts that don't use English root names, such as `activo` or `gastos`. Those get nothing from step 3 and need a `type:` tag.
 
@@ -199,4 +202,4 @@ Cash (`C`) counts as an Asset, Gain (`G`) as Revenue and Conversion (`V`) as Equ
 
 A declared type always wins over the name, even when the two disagree. `expenses:prepaid ; type: A` is a fine way to keep prepaid expenses on the balance sheet. When a declared type disagrees with the name *and* with something else about the account, it is more likely a typo, and [Problems](../journal/problems.md#a-type-that-looks-like-a-typo) says so. Ledgeline still classifies the account by the type you declared.
 
-The dropdown writes the single-letter codes. If you edit the file by hand, hledger also accepts the singular words (`Asset`, `Liability`, `Expense` and so on). Ledgeline also reads the plurals and `income`, which hledger rejects, so it classifies those accounts instead of dropping them. Use the single letters if you also run hledger from a terminal.
+The dropdown writes the single-letter codes. If you edit the file by hand, hledger also accepts the singular words (`Asset`, `Liability`, `Expense` and so on), and Ledgeline reads every spelling hledger 2 does. Ledgeline also reads the plurals and `income`, which hledger rejects, so it classifies those accounts instead of dropping them. Use the single letters if you also run hledger from a terminal.

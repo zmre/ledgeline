@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::ReportError;
 use super::account_periods::{before, cumulative, shown};
-use super::account_types::{AccountType, AccountTypes};
+use super::account_types::{AccountType, AccountTypes, is_category};
 use super::aggregate::{effective_date, slot_mut};
 use super::cash_flow::{bucket_totals, pivot, sum};
 use super::conversion::{
@@ -72,6 +72,12 @@ impl AccountSection {
     /// The section `account` belongs to.
     #[must_use]
     pub fn of(account: &str, types: &AccountTypes) -> Self {
+        Self::of_type(types.resolve(account))
+    }
+
+    /// The section an account of type `ty` reads in (`Other` when untyped).
+    #[must_use]
+    pub fn of_type(ty: Option<AccountType>) -> Self {
         [
             (AccountType::Asset, Self::Assets),
             (AccountType::Liability, Self::Liabilities),
@@ -80,7 +86,7 @@ impl AccountSection {
             (AccountType::Expense, Self::Expenses),
         ]
         .into_iter()
-        .find(|(kind, _)| types.is_type(account, *kind))
+        .find(|(kind, _)| is_category(ty, *kind))
         .map_or(Self::Other, |(_, section)| section)
     }
 
@@ -239,10 +245,16 @@ pub(crate) fn account_report_restarting(
     for section in AccountSection::ALL {
         let changes: Vec<BTreeMap<String, MixedAmount>> =
             direct.iter().map(|column| only(section, column)).collect();
+        // A known account with no postings in the report may be a declared
+        // parent standing for its subaccounts, so it is listed by the group
+        // rule; one with postings, where they are.
         let known: Option<Vec<String>> = opts.known.map(|known| {
             known
                 .iter()
-                .filter(|account| section_of(account) == section)
+                .filter(|account| {
+                    let posted = direct.iter().any(|column| column.contains_key(*account));
+                    AccountSection::of_type(opts.types.resolve_listed(account, posted)) == section
+                })
                 .cloned()
                 .collect()
         });

@@ -14,6 +14,11 @@
     "tab negate a cost — and an expense that pays money IN builds cash forever",
     "(a reported bug: the browser's `type:` vocabulary had drifted).",
     "",
+    "`cases` are resolved by the ACCOUNT rule (resolve_account_type), which every",
+    "posting is classified by; `groupCases` by the GROUP rule (resolve_group_type),",
+    "for a name that stands for a group of accounts: the account rule, else the",
+    "type all the group's declared subaccounts agree on.",
+    "",
     "`type` is the resolved type (null = untyped). `isRevenue`/`isExpense`/",
     "`isAsset`/`isEquity` are the SUBTYPE-FOLDING membership tests, which are",
     "what every classification should call: cash is an asset, gain is a revenue,",
@@ -71,6 +76,35 @@
     },
     {
       "value": "UnrealisedGain",
+      "type": "equity"
+    },
+    {
+      "value": "unrealised",
+      "type": "equity",
+      "_why": "hledger 2's other UnrealisedGain spellings, resolved as Equity"
+    },
+    {
+      "value": "unrealised-gain",
+      "type": "equity"
+    },
+    {
+      "value": "unrealised-gains",
+      "type": "equity"
+    },
+    {
+      "value": "unrealized",
+      "type": "equity"
+    },
+    {
+      "value": "unrealizedgain",
+      "type": "equity"
+    },
+    {
+      "value": "unrealized-gain",
+      "type": "equity"
+    },
+    {
+      "value": "unrealized-gains",
       "type": "equity"
     },
     {
@@ -300,7 +334,7 @@
       "isEquity": false
     },
     {
-      "_why": "Step 4 — an agreeing declared DESCENDANT, for the synthetic parent rows a depth-clamped report invents. The projection seed clamps to depth 2, so `ingresos:consultoria` here is a row a user really does edit.",
+      "_why": "An account is never typed by its subaccounts: with only `ingresos:consultoria:*` declared, a posting to `ingresos:consultoria` itself is untyped (the group rows below type the name as a group).",
       "declared": [
         [
           "ingresos:consultoria:acme",
@@ -312,44 +346,6 @@
         ]
       ],
       "account": "ingresos:consultoria",
-      "type": "revenue",
-      "isRevenue": true,
-      "isExpense": false,
-      "isAsset": false,
-      "isEquity": false
-    },
-    {
-      "_why": "The descendant step folds subtypes: a revenue and a gain agree on revenue.",
-      "declared": [
-        [
-          "ingresos:acme",
-          "R"
-        ],
-        [
-          "ingresos:beta",
-          "G"
-        ]
-      ],
-      "account": "ingresos",
-      "type": "revenue",
-      "isRevenue": true,
-      "isExpense": false,
-      "isAsset": false,
-      "isEquity": false
-    },
-    {
-      "_why": "A genuinely MIXED subtree has no single type, so it is untyped rather than classified by whichever child sorts first.",
-      "declared": [
-        [
-          "mixto:uno",
-          "R"
-        ],
-        [
-          "mixto:dos",
-          "X"
-        ]
-      ],
-      "account": "mixto",
       "type": null,
       "isRevenue": false,
       "isExpense": false,
@@ -357,33 +353,37 @@
       "isEquity": false
     },
     {
-      "_why": "The descendant step runs AFTER inference, so a conventional root keeps its conventional meaning rather than picking up a child's subtype.",
+      "_why": "A declared subtype does not stop the name implying it elsewhere: `assets:savings` is Cash by its name though only `assets:checking` declares Cash. hledger stops that guess and reads it as a plain asset; declaring `assets` (A) makes the two agree.",
       "declared": [
         [
-          "assets:bank:checking",
+          "assets:checking",
           "C"
         ]
       ],
-      "account": "assets",
-      "type": "asset",
+      "account": "assets:savings",
+      "type": "cash",
       "isRevenue": false,
       "isExpense": false,
       "isAsset": true,
       "isEquity": false
     },
     {
-      "_why": "A sibling that merely shares opening letters is not a descendant.",
+      "_why": "…and with the base type declared above it, the account inherits it, as in hledger.",
       "declared": [
         [
-          "activos:banco",
+          "assets",
           "A"
+        ],
+        [
+          "assets:checking",
+          "C"
         ]
       ],
-      "account": "activo",
-      "type": null,
+      "account": "assets:savings",
+      "type": "asset",
       "isRevenue": false,
       "isExpense": false,
-      "isAsset": false,
+      "isAsset": true,
       "isEquity": false
     },
     {
@@ -646,6 +646,95 @@
       "isExpense": false,
       "isAsset": false,
       "isEquity": true
+    }
+  ],
+  "groupCases": [
+    {
+      "_why": "An agreeing declared SUBACCOUNT, for the parent rows a report cut to a depth invents. The projection seed cuts to depth 2, so `ingresos:consultoria` here is a row a user really does edit.",
+      "declared": [
+        [
+          "ingresos:consultoria:acme",
+          "R"
+        ],
+        [
+          "ingresos:consultoria:beta",
+          "R"
+        ]
+      ],
+      "account": "ingresos:consultoria",
+      "type": "revenue",
+      "isRevenue": true,
+      "isExpense": false,
+      "isAsset": false,
+      "isEquity": false
+    },
+    {
+      "_why": "The group rule folds subtypes: a revenue and a gain agree on revenue.",
+      "declared": [
+        [
+          "ingresos:acme",
+          "R"
+        ],
+        [
+          "ingresos:beta",
+          "G"
+        ]
+      ],
+      "account": "ingresos",
+      "type": "revenue",
+      "isRevenue": true,
+      "isExpense": false,
+      "isAsset": false,
+      "isEquity": false
+    },
+    {
+      "_why": "A genuinely MIXED group has no single type, so it is untyped rather than classified by whichever child sorts first.",
+      "declared": [
+        [
+          "mixto:uno",
+          "R"
+        ],
+        [
+          "mixto:dos",
+          "X"
+        ]
+      ],
+      "account": "mixto",
+      "type": null,
+      "isRevenue": false,
+      "isExpense": false,
+      "isAsset": false,
+      "isEquity": false
+    },
+    {
+      "_why": "The group rule starts from the whole account rule, so a conventional root keeps its name's meaning rather than picking up a child's subtype.",
+      "declared": [
+        [
+          "assets:bank:checking",
+          "C"
+        ]
+      ],
+      "account": "assets",
+      "type": "asset",
+      "isRevenue": false,
+      "isExpense": false,
+      "isAsset": true,
+      "isEquity": false
+    },
+    {
+      "_why": "A sibling that merely shares opening letters is not a subaccount.",
+      "declared": [
+        [
+          "activos:banco",
+          "A"
+        ]
+      ],
+      "account": "activo",
+      "type": null,
+      "isRevenue": false,
+      "isExpense": false,
+      "isAsset": false,
+      "isEquity": false
     }
   ]
 }

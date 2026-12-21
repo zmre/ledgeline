@@ -71,6 +71,9 @@
         // The same account declared by two `account` directives (legal in
         // hledger, merged as hledger merges them); account-anchored too.
         "duplicate-account-declaration": "Account declared more than once",
+        // An untyped account with postings of its own whose declared
+        // subaccounts agree on a type; reports leave those postings out.
+        "untyped-parent": "Postings to an account with no type",
         // Startup metrics. A declared `kpi:` on an account of the wrong
         // type (account-anchored); recurring revenue booked as billings and
         // moved to deferred revenue (info, anchored to the first such entry);

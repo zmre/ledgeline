@@ -73,7 +73,8 @@ pub use account_report::{
 pub use account_types::{
     ACCOUNT_TYPE_TAG, AccountDecl, AccountType, AccountTypes, accepted_type_tags, account_decls,
     account_decls_from, cash_predicate, declared_types, entered_negated, is_account_type,
-    parse_account_type_tag, resolve_account_type, signed_entry,
+    is_group_type, listed_account_type, parse_account_type_tag, resolve_account_type,
+    resolve_group_type, signed_entry,
 };
 pub use accounts::{RootCategory, account_matches, categorize};
 pub use aggregate::{PostingFilter, account_totals, at_depth, effective_date, roll_up};

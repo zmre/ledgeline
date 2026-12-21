@@ -506,8 +506,12 @@ commodity $1,000.00
     );
 }
 
+/// The account rule: a declared subtype doesn't stop the names of other
+/// accounts implying it. hledger stops guessing Cash once some account
+/// declares it, so it reads `assets:bank:savings` as a plain asset here;
+/// declaring the base type, or the account's own, makes the two agree.
 #[test]
-fn a_declared_type_is_no_longer_guessed_from_other_names() {
+fn a_declared_subtype_is_still_guessed_from_other_names() {
     let one_declared = "\
 account assets:bank:checking  ; type: C
 
@@ -520,28 +524,18 @@ account assets:bank:checking  ; type: C
     assets:bank:savings     $3
     income:pay
 ";
+    let cash = [
+        "assets:bank:checking $10",
+        "assets:bank:savings $8",
+        "= $18",
+    ];
+    assert_eq!(rows(one_declared, &["type:C"]), cash);
+    assert_eq!(rows(one_declared, &["type:A"]), cash);
+    // The base type declared above it: savings inherits Asset, as in hledger.
+    let base_declared = format!("account assets  ; type: A\n{one_declared}");
     assert_eq!(
-        rows(one_declared, &["type:C"]),
+        rows(&base_declared, &["type:C"]),
         ["assets:bank:checking $10", "= $10"]
-    );
-    assert_eq!(
-        rows(one_declared, &["type:A"]),
-        [
-            "assets:bank:checking $10",
-            "assets:bank:savings $8",
-            "= $18"
-        ]
-    );
-    // With every guess that names an asset type declared somewhere, no type
-    // is left to inherit, and the name's own guess comes back.
-    let both_declared = format!("account other:stuff  ; type: A\n{one_declared}");
-    assert_eq!(
-        rows(&both_declared, &["type:C"]),
-        [
-            "assets:bank:checking $10",
-            "assets:bank:savings $8",
-            "= $18"
-        ]
     );
 }
 

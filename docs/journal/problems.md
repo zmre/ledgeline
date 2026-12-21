@@ -97,6 +97,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Unknown account tag value](#unknown-account-tag-value) | `account-tag` |
 | [Unknown commodity tag value](#unknown-commodity-tag-value) | `commodity-tag` |
 | [Account declared more than once](#account-declared-more-than-once) | `duplicate-account-declaration` |
+| [Postings to an account with no type](#postings-to-an-account-with-no-type) | `untyped-parent` |
 | [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | `kpi-type-mismatch` |
 | [Customer name variants](#customer-name-variants) | `customer-name-variants` |
 | [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) | `recurring-billing-clearing` |
@@ -132,6 +133,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Unknown account tag value](#unknown-account-tag-value) | warning | account |
 | [Unknown commodity tag value](#unknown-commodity-tag-value) | warning | file and line |
 | [Account declared more than once](#account-declared-more-than-once) | warning | account |
+| [Postings to an account with no type](#postings-to-an-account-with-no-type) | warning | account |
 | [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | warning | account |
 | [Customer name variants](#customer-name-variants) | warning | transaction |
 | [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) | info | transaction |
@@ -310,6 +312,23 @@ hledger accepts this and reads the directives as one account, and so does Ledgel
 - If the declarations give different types, hledger doesn't take the first. It ranks the types `A`, `L`, `E`, `R`, `X`, `C`, `V`, `G` and uses the one that comes latest in that list, whichever declaration has it. `type: C` and `type: A` give Cash; `type: L` and `type: E` give Equity. The message tells you which type is used.
 
 Settings → Accounts shows and edits the first declaration and lists where the others are. A tag on another declaration still applies, so an edit on the first may not be the whole story. Keep one declaration and delete the others. To keep them on purpose, add `problems: duplicate-account-declaration` to any of the account's declarations. The **Ignore problems through** date doesn't hide this warning, because a declaration has no date.
+
+### Postings to an account with no type
+
+An account has postings of its own but no type, while the accounts declared under it all have one. In this journal, `ingresos` has no `type:` and its name isn't one hledger recognises, but its subaccounts are declared as revenue:
+
+```journal
+account ingresos:consultoria  ; type: R
+account ingresos:cursos       ; type: R
+
+2026-03-01 Client payment
+    activo:banco             $500
+    ingresos                $-500
+```
+
+Reports classify each posting by its own account's type, so the $500 posted to `ingresos` itself is left out of the income statement, as hledger leaves it out. The `ingresos` row of a report still reads as revenue, because a row stands for all the accounts under it.
+
+Declare the parent's type, here `account ingresos  ; type: R`, or move the postings to one of the subaccounts.
 
 ### Startup metric role on the wrong type
 

@@ -17,7 +17,9 @@
 #             fixed dates, never relative periods or a bare --forecast: a
 #             golden must not depend on the day it was made.
 #
-# Optional keys: `notes`, and `upstream` for a case taken from one of
+# Optional keys: `notes`; `differs`, why Ledgeline's answer is meant to
+# differ from hledger's (the case must differ, and fails once it agrees); and
+# `upstream` for a case taken from one of
 # hledger's own test files (e.g. "hledger/test/balance/budget.test"). The
 # generated section at the end is written by
 # scripts/extract-upstream-report-tests.sh; rerun it rather than editing.
@@ -256,6 +258,18 @@ name = "reading-declared-bal-type"
 journals = ["fixtures/oracle/reports/reading/declared.journal"]
 source = "bal type:C"
 notes = "checking is declared Cash, so savings is not guessed Cash from its name"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
+
+[[case]]
+name = "reading-base-type-bal"
+journals = ["fixtures/oracle/reports/reading/base-type.journal"]
+source = "bal type:C"
+notes = "with the base type declared, a declared Cash account and one named like it agree with hledger"
+
+[[case]]
+name = "reading-base-type-cf"
+journals = ["fixtures/oracle/reports/reading/base-type.journal"]
+source = "cf"
 
 [[case]]
 name = "reading-lot-labels"
@@ -392,6 +406,7 @@ source = "reg --alias assets:bank=bank checking"
 name = "register-type"
 journals = ["fixtures/oracle/reports/reading/register.journal"]
 source = "reg type:C"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
 
 [[case]]
 name = "register-tag"
@@ -524,6 +539,7 @@ source = "areg checking 'amt:>100'"
 name = "aregister-declared-type"
 journals = ["fixtures/oracle/reports/reading/register.journal"]
 source = "areg savings type:C"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
 
 [[case]]
 name = "register-date2"
@@ -601,6 +617,7 @@ name = "statements-cf-status"
 journals = ["fixtures/oracle/reports/statements/books.journal"]
 source = "cf -C -R"
 notes = "only checking is declared Cash, so savings stays out"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
 
 [[case]]
 name = "statements-bse-auto-forecast"
@@ -640,6 +657,7 @@ name = "statements-cf-every-two-weeks"
 journals = ["fixtures/oracle/reports/statements/books.journal"]
 source = "cf -p 'every 2 weeks from 2026-01-05 to 2026-03-02'"
 notes = "an interval with no title word reads Periodic"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
 
 [[case]]
 name = "statements-bse-two-files-alias"
@@ -661,6 +679,7 @@ name = "statements-cf-declared-cash"
 journals = ["fixtures/oracle/reports/reading/declared.journal"]
 source = "cf --auto"
 notes = "checking is declared Cash, so savings is not guessed Cash from its name"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
 
 [[case]]
 name = "statements-is-time-pivot"

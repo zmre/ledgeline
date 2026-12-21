@@ -95,6 +95,9 @@ struct Case {
     journals: Vec<PathBuf>,
     /// The hledger test file it was taken from, if any.
     upstream: Option<String>,
+    /// Why Ledgeline's answer is meant to differ from hledger's, for a
+    /// known difference: the case must differ, and fails once it agrees.
+    differs: Option<String>,
 }
 
 impl Case {
@@ -163,6 +166,7 @@ fn cases() -> Vec<Case> {
                 source: text("source"),
                 journals,
                 upstream: t.get("upstream").and_then(|v| v.as_str()).map(String::from),
+                differs: t.get("differs").and_then(|v| v.as_str()).map(String::from),
             }
         })
         .collect()
@@ -230,6 +234,7 @@ fn every_case_validates_and_its_golden_decodes() {
 #[test]
 fn the_native_report_engine_matches_hledger() {
     let mut passing = 0;
+    let mut differing = 0;
     let mut pending: BTreeMap<String, usize> = BTreeMap::new();
     let mut failures = Vec::new();
     for case in cases() {
@@ -241,10 +246,15 @@ fn the_native_report_engine_matches_hledger() {
             )),
             Native::Table(ours) => {
                 let diffs = compare_tables(&case.golden(), ours.as_ref());
-                if failing(&diffs) {
-                    failures.push(report(&case, &diffs));
-                } else {
-                    passing += 1;
+                match (&case.differs, failing(&diffs)) {
+                    (None, true) => failures.push(report(&case, &diffs)),
+                    (None, false) => passing += 1,
+                    (Some(_), true) => differing += 1,
+                    (Some(why), false) => failures.push(format!(
+                        "case {} ({}): agrees with hledger now, but is a known difference \
+                         ({why}); remove its `differs`",
+                        case.name, case.source
+                    )),
                 }
             }
         }
@@ -255,7 +265,7 @@ fn the_native_report_engine_matches_hledger() {
         eprintln!("  pending {count:>4}  {reason}");
     }
     eprintln!(
-        "report oracle: {} pending, {passing} passing, {} failing",
+        "report oracle: {} pending, {passing} passing, {differing} known differences, {} failing",
         pending.values().sum::<usize>(),
         failures.len()
     );

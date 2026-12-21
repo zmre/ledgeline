@@ -1024,26 +1024,26 @@ impl Tool for Accounts {
         let journal = ctx.state.snapshot().raw.clone();
         let rows: Vec<Vec<Cell>> = {
             use ledgeline_core::reports::account_types::{
-                account_decls, declared_types, resolve_account_type,
+                account_decls, declared_types, listed_account_type,
             };
             let declared = declared_types(&account_decls(&journal));
+            let posted: std::collections::BTreeSet<&str> = journal
+                .transactions
+                .iter()
+                .flat_map(|t| t.postings.iter())
+                .map(|p| p.account.0.as_str())
+                .collect();
             let names: std::collections::BTreeSet<&str> = journal
                 .accounts
                 .iter()
                 .map(|decl| decl.name.0.as_str())
-                .chain(
-                    journal
-                        .transactions
-                        .iter()
-                        .flat_map(|t| t.postings.iter())
-                        .map(|p| p.account.0.as_str()),
-                )
+                .chain(posted.iter().copied())
                 .filter(|name| name.starts_with(prefix.trim()))
                 .collect();
             names
                 .into_iter()
                 .map(|name| {
-                    let kind = resolve_account_type(name, &declared)
+                    let kind = listed_account_type(name, posted.contains(name), &declared)
                         .map(|ty| format!("{ty:?}").to_lowercase())
                         .unwrap_or_default();
                     vec![Cell::Text(name.to_string()), Cell::Text(kind)]

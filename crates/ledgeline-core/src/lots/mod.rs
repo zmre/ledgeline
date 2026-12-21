@@ -1123,9 +1123,9 @@ mod tests {
         );
     }
 
-    /// hledger 2.0.99: an account declared `type: V` is a conversion account
-    /// whatever its name, and once one is declared, `equity:conversion` is no
-    /// longer guessed from its name.
+    /// An account declared `type: V` is a conversion account whatever its
+    /// name, and `equity:conversion` still is by its name (hledger stops that
+    /// guess once some account declares `V`).
     #[test]
     fn declared_conversion_accounts() {
         let raw = read(concat!(
@@ -1148,7 +1148,7 @@ mod tests {
         );
         assert_eq!(
             shown(&served.transactions[1])[3],
-            row("-130 $, 50 €", false, false)
+            row("-65 $", false, false)
         );
     }
 

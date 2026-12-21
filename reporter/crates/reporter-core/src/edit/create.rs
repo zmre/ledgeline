@@ -224,7 +224,11 @@ impl Books {
         let accounts = counts
             .into_iter()
             .map(|(name, postings)| BookAccount {
-                kind: types.resolve(&name).map(AccountType::code),
+                // A parent nothing posts to takes its subaccounts' agreed
+                // type; an account with postings, the statements' type.
+                kind: types
+                    .resolve_listed(&name, postings > 0)
+                    .map(AccountType::code),
                 name,
                 postings,
             })

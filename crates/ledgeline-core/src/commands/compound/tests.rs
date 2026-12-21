@@ -203,6 +203,8 @@ fn an_income_statement_shows_revenues_positive_and_takes_expenses_away() {
     );
 }
 
+/// `assets:bank:savings` is Cash by its name although only `checking`
+/// declares Cash (hledger stops that guess, and leaves savings out).
 #[test]
 fn a_cashflow_reads_cash_accounts_only() {
     assert_eq!(
@@ -211,8 +213,9 @@ fn a_cashflow_reads_cash_accounts_only() {
             "# Monthly Cashflow Statement 2026Q1",
             "== Cash flows",
             "assets:bank:checking: $1600 | $300 | 0 ; $1900 ; $633.3333333333",
-            "=: $1600 | $300 | 0 ; $1900 ; $633.3333333333",
-            "Net: $1600 | $300 | 0 ; $1900 ; $633.3333333333",
+            "assets:bank:savings: $1000 | 0 | $5 ; $1005 ; $335",
+            "=: $2600 | $300 | $5 ; $2905 ; $968.3333333333",
+            "Net: $2600 | $300 | $5 ; $2905 ; $968.3333333333",
         ]
     );
 }

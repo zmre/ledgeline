@@ -14,9 +14,9 @@ use std::collections::BTreeMap;
 /// - `depth_mask` — the journal-wide rolled totals already clamped to the report
 ///   depth; used ONLY as a key set to clamp this section's rows (see below).
 /// - `declared`   — declared account types; membership is decided by EFFECTIVE
-///   type (declaration → nearest declared ancestor → name → agreeing declared
-///   descendants), so a chart of accounts rooted at `cogs:` or in another
-///   language still lands in the right section. `Cash` counts as `Asset` (see
+///   type of each posting's account (declaration → nearest declared ancestor
+///   → name), so a chart of accounts rooted at `cogs:` or in another language
+///   still lands in the right section. `Cash` counts as `Asset` (see
 ///   [`is_account_type`]).
 /// - `flip`       — present sign-flipped (liabilities on bs, revenues on is:
 ///   internally negative, displayed positive, hledger-style).

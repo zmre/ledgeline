@@ -1003,3 +1003,67 @@ fn an_inherited_mismatch_is_reported_once() {
     assert_eq!(found.len(), 1, "{found:#?}");
     assert_eq!(found[0].1, "assets:subs");
 }
+
+// ---------------------------------------------------------------------------
+// `untyped-parent` — postings to an untyped account whose subaccounts are typed
+// ---------------------------------------------------------------------------
+
+/// A posting is classified by its own account's type, so postings straight
+/// to an untyped parent are left out of the reports even when every declared
+/// subaccount agrees on a type. The finding names the account and the type to
+/// declare; a parent nothing posts to, or one with mixed subaccounts, is
+/// quiet.
+#[test]
+fn postings_to_an_untyped_parent_with_typed_subaccounts_are_a_finding() {
+    let found = findings(
+        "account ingresos:consultoria  ; type: R\n\
+         account ingresos:cursos  ; type: R\n\
+         account activo  ; type: A\n\
+         account mixto:a  ; type: R\n\
+         account mixto:b  ; type: X\n\
+         \n\
+         2026-03-01 client\n    activo:banco  $500\n    ingresos  $-500\n\
+         \n\
+         2026-03-02 other\n    activo:banco  $10\n    mixto  $-10\n\
+         \n\
+         2026-03-03 course\n    activo:banco  $20\n    ingresos:cursos  $-20\n",
+    );
+    let untyped: Vec<_> = found
+        .iter()
+        .filter(|(rule, _, _)| rule == "untyped-parent")
+        .collect();
+    assert_eq!(untyped.len(), 1, "{found:#?}");
+    let (_, account, message) = untyped[0];
+    assert_eq!(account, "ingresos");
+    for part in [
+        "'ingresos' has postings of its own but no type",
+        "reports leave them out",
+        "revenue accounts",
+        "`account ingresos  ; type: R`",
+    ] {
+        assert!(message.contains(part), "{part}: {message}");
+    }
+    assert!(wire::DIAGNOSTIC_RULES.contains(&"untyped-parent"));
+}
+
+/// The finding's premise: the account rule leaves the parent untyped, so its
+/// own postings are in no section, while the group rule types its report rows.
+#[test]
+fn an_untyped_parent_is_typed_only_as_a_group() {
+    let journal = journal(
+        "account ingresos:consultoria  ; type: R\n\
+         account activo  ; type: A\n\
+         \n\
+         2026-03-01 client\n    activo:banco  $500\n    ingresos  $-500\n\
+         \n\
+         2026-03-02 consulting\n    activo:banco  $200\n    ingresos:consultoria  $-200\n",
+    );
+    let declared =
+        ledgeline_core::reports::declared_types(&ledgeline_core::reports::account_decls(&journal));
+    use ledgeline_core::reports::{AccountType, resolve_account_type, resolve_group_type};
+    assert_eq!(resolve_account_type("ingresos", &declared), None);
+    assert_eq!(
+        resolve_group_type("ingresos", &declared),
+        Some(AccountType::Revenue)
+    );
+}

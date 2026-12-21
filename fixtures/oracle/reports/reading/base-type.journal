@@ -1,0 +1,20 @@
+; Invented books: Cash declared on one account, with its base type, Asset,
+; declared above it. Every account under `assets` inherits Asset, so
+; `assets:bank:savings` is a plain asset whatever its name says, in hledger
+; and in Ledgeline alike.
+
+account assets                 ; type: A
+account assets:bank:checking   ; type: C
+
+2026-01-02 opening
+    assets:bank:checking    $500.00
+    assets:bank:savings     $1,000.00
+    equity:opening
+
+2026-01-05 pay
+    assets:bank:checking    $2,000.00
+    revenues:salary
+
+2026-02-01 to savings
+    assets:bank:savings     $300.00
+    assets:bank:checking

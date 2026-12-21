@@ -269,8 +269,11 @@ fn print_matches_whole_transactions() {
     assert_eq!(shown(&["--depth=1"], &[]), ["one", "two", "three"]);
 }
 
+/// The account rule in a `type:` term: `assets:bank:savings` is Cash by its
+/// name although another account declares Cash (hledger alone stops that
+/// guess), and a declared parent type outranks the name.
 #[test]
-fn print_type_terms_stop_guessing_a_type_some_account_declares() {
+fn print_type_terms_keep_guessing_a_type_some_account_declares() {
     let text = "\
 account assets:bank:checking  ; type: C
 
@@ -290,13 +293,9 @@ account assets:bank:checking  ; type: C
             .map(str::to_string)
             .collect::<Vec<_>>()
     };
-    // `assets:bank:savings` would be Cash by its name, but Cash is declared.
-    assert_eq!(shown(&one_declared), ["one"]);
-    let both_declared = journal(
-        "b.journal",
-        &format!("account other:stuff  ; type: A\n{text}"),
-    );
-    assert_eq!(shown(&both_declared), ["one", "two"]);
+    assert_eq!(shown(&one_declared), ["one", "two"]);
+    let base_declared = journal("b.journal", &format!("account assets  ; type: A\n{text}"));
+    assert_eq!(shown(&base_declared), ["one"]);
 }
 
 #[test]

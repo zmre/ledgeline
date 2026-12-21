@@ -714,7 +714,8 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// nothing else names ([`journal_to_auto_diagnostics`]); `account-tag` is the
 /// journal's own `account` directives and `commodity-tag` a `commodity`
 /// directive's Ledgeline-only tag (a `currency:` that isn't a code,
-/// [`journal_to_parse_diagnostics`]); `kpi-type-mismatch` is a `kpi:` role on
+/// [`journal_to_parse_diagnostics`]); `untyped-parent` an untyped account
+/// with postings whose subaccounts are typed; `kpi-type-mismatch` is a `kpi:` role on
 /// an account of the wrong type; `recurring-billing-clearing` and
 /// `customer-name-variants` are the startup-metrics findings
 /// ([`journal_to_saas_diagnostics`]); the last three are the stock findings from
@@ -723,7 +724,7 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// `/api/diagnostics` follows these with the five local check rules
 /// (`crate::view::checks`). The SPA no longer allow-lists rule ids:
 /// the engine is the only producer of every rule.
-pub const DIAGNOSTIC_RULES: [&str; 17] = [
+pub const DIAGNOSTIC_RULES: [&str; 18] = [
     "unbalanced",
     "assertion",
     "assert-rule",
@@ -735,6 +736,7 @@ pub const DIAGNOSTIC_RULES: [&str; 17] = [
     "account-tag",
     "commodity-tag",
     "duplicate-account-declaration",
+    "untyped-parent",
     "kpi-type-mismatch",
     "recurring-billing-clearing",
     "customer-name-variants",
@@ -1048,7 +1050,49 @@ pub fn journal_to_tag_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
         &AccountTypes::from_declared(declared.clone()),
     ));
     findings.extend(duplicate_declaration_diagnostics(journal));
+    findings.extend(untyped_parent_diagnostics(journal, &declared));
     findings
+}
+
+/// The rule id of [`untyped_parent_diagnostics`].
+pub const UNTYPED_PARENT: &str = "untyped-parent";
+
+/// `untyped-parent`: an account with postings of its own and no type (none
+/// declared on it or above it, and a name that implies none) whose declared
+/// subaccounts all agree on one. One warning per account, in name order.
+///
+/// A posting is classified by its own account's type, so reports leave these
+/// postings out, as hledger does, while the parent's report rows read its
+/// subaccounts' type. Declaring the parent's type puts them back.
+fn untyped_parent_diagnostics(
+    journal: &Journal,
+    declared: &BTreeMap<String, AccountType>,
+) -> Vec<WireDiagnostic> {
+    let posted: BTreeSet<&str> = journal
+        .transactions
+        .iter()
+        .flat_map(|txn| &txn.postings)
+        .map(|posting| posting.account.0.as_str())
+        .collect();
+    crate::reports::account_types::untyped_parents_with_postings(posted, declared)
+        .into_iter()
+        .map(|(name, ty)| {
+            let root = root_type(ty);
+            WireDiagnostic {
+                txn_index: None,
+                account: Some(name.to_string()),
+                rule: UNTYPED_PARENT,
+                severity: DIAGNOSTIC_WARNING,
+                message: format!(
+                    "account '{name}' has postings of its own but no type, so reports leave \
+                     them out; its declared subaccounts are {} accounts, so declare its type \
+                     (`account {name}  ; type: {}`) or move the postings to a subaccount",
+                    type_word(root),
+                    type_code(root),
+                ),
+            }
+        })
+        .collect()
 }
 
 /// The rule id of [`duplicate_declaration_diagnostics`].
@@ -1182,7 +1226,8 @@ fn kpi_type_mismatches(journal: &Journal, types: &AccountTypes) -> Vec<WireDiagn
                 .iter()
                 .find(|(key, _)| key == KPI_TAG)
                 .and_then(|(_, value)| parse_kpi_tag(value))?;
-            let actual = root_type(types.resolve(&decl.name.0)?);
+            // A tag on a parent stands for the accounts beneath it.
+            let actual = root_type(types.resolve_group(&decl.name.0)?);
             let expected = expected_type(role);
             (actual != expected).then(|| WireDiagnostic {
                 txn_index: None,
@@ -1581,8 +1626,9 @@ fn statement_tag_diagnostics(
         .iter()
         .filter(|decl| !contradicted.contains(decl.name.0.as_str()))
         .filter_map(|decl| {
+            // A tag on a parent stands for the accounts beneath it.
             types
-                .resolve(&decl.name.0)
+                .resolve_group(&decl.name.0)
                 .map(|ty| (decl, Statement::of(ty)))
         })
         .flat_map(|(decl, statement)| {

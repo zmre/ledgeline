@@ -634,16 +634,16 @@ fn in_bounds(date: &str, start: Option<&str>, end: Option<&str>) -> bool {
     start.is_none_or(|s| date >= s) && end.is_none_or(|e| date < e)
 }
 
-/// An account's type as [`Query::matches`] reads it: the `type:` tag among
-/// the tags it inherits (its own declaration's first, then its ancestors'),
-/// else the one its name implies. hledger also stops guessing a type some
-/// account declares (see `lots::config::Config::account_type`); the
-/// commands, which must agree with hledger exactly, resolve types that way.
+/// An account's type as [`Query::matches`] reads it: the account rule
+/// ([`crate::reports::account_types::resolve_account_type`]) over the tags it
+/// inherits, which hold its own declaration's tags first and then its
+/// ancestors', nearest first. So the first readable `type:` among them is the
+/// nearest declared one, and with none the name decides.
 fn account_type(account: &str, inherited: &[(String, String)]) -> Option<AcctType> {
     inherited
         .iter()
-        .find(|(name, _)| name == "type")
-        .and_then(|(_, value)| AcctType::parse(value))
+        .filter(|(name, _)| name == "type")
+        .find_map(|(_, value)| AcctType::parse(value))
         .or_else(|| crate::lots::config::infer_type(account))
 }
 

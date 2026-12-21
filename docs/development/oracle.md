@@ -91,6 +91,8 @@ LEDGELINE_HLEDGER=$(which hledger) LEDGELINE_HLEDGER_ORACLE_CHECK=1 \
 
 The always-on suites print a summary such as `import oracle: 0 pending, 201 passing, 0 failing`. A pending case has no native engine yet and doesn't fail the test. A failing case does, and the failure lists its differences.
 
+A report case with `differs = "why"` is a known difference: Ledgeline means to answer it differently from hledger, and the summary counts it apart. It must still differ, so the suite fails once it agrees, and its golden stays hledger's answer for the live check. Each says why, and points at a case that shows the two agreeing once the books say more. The six at present are hledger's one account-type rule Ledgeline doesn't copy: once some account declares Cash, hledger stops reading Cash from other accounts' names. The `reading-base-type-*` cases declare the base type and agree.
+
 The import suite asks two more things of the engine. When hledger warned about a case it accepted (`hledger.warnings`), the engine's `Conversion::warnings` must hold the same warnings, compared as text without hledger's `Warning: FILE:` prefix, in any order. When hledger refuses a case at a line of the rules file, the engine's refusal must name that line; `ERROR_LINE_DIFFERENCES` lists the cases where ours names a different line on purpose, each with why.
 
 The live check is part of `just hledger-checks`. It takes the binary from `LEDGELINE_HLEDGER` (else `hledger` on `PATH`), runs it with `--no-conf`, a scrubbed environment and `LC_ALL=C.UTF-8`, and compares its answer with the golden under the same rule, with quantities exactly equal. In its messages "hledger" is the golden and "ours" is the live hledger.
