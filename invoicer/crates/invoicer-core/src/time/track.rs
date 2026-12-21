@@ -684,8 +684,7 @@ pub fn stop(
     discard: bool,
 ) -> Result<Written<TrackOutcome>, TimeOpError> {
     books.write(book, |book, files| {
-        let running = my_running(book, person)
-            .ok_or_else(|| TimeOpError::Conflict("no timer is running".to_string()))?;
+        let running = my_running(book, person).ok_or_else(nothing_runs)?;
         let tracker = books.tracker(person);
         Ok(TrackOutcome {
             stopped: Some(stop_one(files, &tracker, running, at, discard)?),
@@ -738,20 +737,57 @@ pub fn adjust(
     books.write(book, |book, files| {
         let tracker = books.tracker(person);
         if let Some(running) = my_running(book, person).filter(|r| r.account == account) {
-            let since = (running.since.epoch_seconds() - minutes * 60).min(now.epoch_seconds());
-            let since = moment_from_epoch(since);
-            restart_at(files, &tracker, running, &since)?;
-            return Ok(TrackOutcome {
-                applied: Some(minutes),
-                since: Some(timestamp(&since)),
-                ..TrackOutcome::default()
-            });
+            return move_start(files, &tracker, running, minutes, now);
         }
         let applied = files.add_minutes(&tracker, &now.date, account, minutes)?;
         Ok(TrackOutcome {
             applied: Some(applied),
             ..TrackOutcome::default()
         })
+    })
+}
+
+/// `+`/`−` on my running timer, whichever it is in the book the write
+/// reads (and reads again on a change): its start moves by `minutes`, as
+/// [`adjust`] moves it. Never banked time: with nothing running, nothing is
+/// written.
+///
+/// # Errors
+/// [`TimeOpError::Conflict`] when nothing runs; as [`adjust`].
+pub fn adjust_running(
+    books: &TimeBooks,
+    book: Option<&TimeBook>,
+    person: Option<&str>,
+    minutes: i64,
+    now: &Moment,
+) -> Result<Written<TrackOutcome>, TimeOpError> {
+    books.write(book, |book, files| {
+        let running = my_running(book, person).ok_or_else(nothing_runs)?;
+        move_start(files, &books.tracker(person), running, minutes, now)
+    })
+}
+
+/// Why a write for the running timer wrote nothing.
+fn nothing_runs() -> TimeOpError {
+    TimeOpError::Conflict("no timer is running".to_string())
+}
+
+/// Move `running`'s start back by `minutes` (on, when negative), never
+/// past `now`.
+fn move_start(
+    files: &mut TimeFiles,
+    tracker: &Tracker<'_>,
+    running: &Running,
+    minutes: i64,
+    now: &Moment,
+) -> Result<TrackOutcome, TimeOpError> {
+    let since = (running.since.epoch_seconds() - minutes * 60).min(now.epoch_seconds());
+    let since = moment_from_epoch(since);
+    restart_at(files, tracker, running, &since)?;
+    Ok(TrackOutcome {
+        applied: Some(minutes),
+        since: Some(timestamp(&since)),
+        ..TrackOutcome::default()
     })
 }
 
@@ -769,8 +805,7 @@ pub fn snap(
     to: Option<&Moment>,
 ) -> Result<Written<TrackOutcome>, TimeOpError> {
     books.write(book, |book, files| {
-        let running = my_running(book, person)
-            .ok_or_else(|| TimeOpError::Conflict("no timer is running".to_string()))?;
+        let running = my_running(book, person).ok_or_else(nothing_runs)?;
         let to = to
             .cloned()
             .or_else(|| last_clock_out(book, person, &running.since))

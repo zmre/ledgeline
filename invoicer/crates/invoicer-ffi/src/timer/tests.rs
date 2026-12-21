@@ -94,44 +94,67 @@ impl Fixture {
         std::fs::read_to_string(self.root.join(relative)).expect("reads")
     }
 
-    /// The books as the Invoicer opens them, apart from the Timer.
-    fn invoicer(&self) -> (TimeBooks, Arc<dyn Vault>, VaultPath) {
-        let (vault, main) = LocalVault::for_journal(Path::new(&self.main)).expect("vault");
-        let vault: Arc<dyn Vault> = Arc::new(vault);
-        let time = TimeBooks::open(Arc::clone(&vault), main.clone()).expect("time");
-        (time, vault, main)
-    }
-
     /// The tracker preferences as the Invoicer reads them for these books.
     fn invoicer_prefs(&self) -> TimePrefs {
-        let (_, vault, main) = self.invoicer();
-        let session = UiPrefsSession::default();
-        let ctx = invoicer_prefs::books_context(
-            &session,
-            self.dirs.config_file(ui_prefs::GLOBAL_FILE),
-            &vault,
-            &main,
-        );
-        TimePrefs::from_prefs(ui_prefs::current(&ctx).prefs())
+        invoicer_prefs_of(&self.main, &self.dirs)
     }
 
     /// The Invoicer (another process) toggling `account` for pat at `when`.
     fn invoicer_toggles(&self, account: &str, when: &str) {
-        let (time, _, _) = self.invoicer();
-        let stops = LastStops::in_dir(self.dirs.data_dir.as_deref());
-        let prefs = self.invoicer_prefs();
-        Tracking {
-            books: &time,
-            book: None,
-            prefs: &prefs,
-            stops: &stops,
-        }
-        .toggle(
-            &Target::Account(account.to_string()),
-            &parse_moment(when).expect("moment"),
-        )
-        .expect("the Invoicer's toggle");
+        invoicer_toggle(&self.main, &self.dirs, account, when);
     }
+
+    /// The Invoicer's toggle, made by the Timer's next write after it has
+    /// read its settings and before it takes the tracker's lock.
+    fn meanwhile_invoicer_toggles(&self, core: &TimerCore, account: &str, when: &str) {
+        let (main, dirs) = (self.main.clone(), self.dirs.clone());
+        let (account, when) = (account.to_string(), when.to_string());
+        *lock(&core.shared.meanwhile) = Some(Box::new(move || {
+            invoicer_toggle(&main, &dirs, &account, &when);
+        }));
+    }
+}
+
+/// The books whose main journal is `main` as the Invoicer opens them, apart
+/// from the Timer.
+fn invoicer_books(main: &str) -> (TimeBooks, Arc<dyn Vault>, VaultPath) {
+    let (vault, main) = LocalVault::for_journal(Path::new(main)).expect("vault");
+    let vault: Arc<dyn Vault> = Arc::new(vault);
+    let time = TimeBooks::open(Arc::clone(&vault), main.clone()).expect("time");
+    (time, vault, main)
+}
+
+/// The tracker preferences as the Invoicer reads them for the books `main`,
+/// from `dirs`.
+fn invoicer_prefs_of(main: &str, dirs: &AppDirs) -> TimePrefs {
+    let (_, vault, main) = invoicer_books(main);
+    let session = UiPrefsSession::default();
+    let ctx = invoicer_prefs::books_context(
+        &session,
+        dirs.config_file(ui_prefs::GLOBAL_FILE),
+        &vault,
+        &main,
+    );
+    TimePrefs::from_prefs(ui_prefs::current(&ctx).prefs())
+}
+
+/// The Invoicer (another process) toggling `account` for pat at `when` in
+/// the books `main`, over `dirs`.
+fn invoicer_toggle(main: &str, dirs: &AppDirs, account: &str, when: &str) {
+    let (time, _, _) = invoicer_books(main);
+    let stops = LastStops::in_dir(dirs.data_dir.as_deref());
+    let prefs = invoicer_prefs_of(main, dirs);
+    Tracking {
+        books: &time,
+        book: None,
+        prefs: &prefs,
+        stops: &stops,
+    }
+    .toggle(
+        &Target::Account(account.to_string()),
+        &parse_moment(when).expect("moment"),
+    )
+    .expect("the Invoicer's toggle");
 }
 
 #[test]
@@ -526,8 +549,6 @@ impl TimerListener for Heard {
 
 #[test]
 fn the_watcher_reports_other_apps_writes_and_not_its_own() {
-    // Long enough for a loaded machine; a missing event fails, never hangs.
-    const HEARD_WITHIN: Duration = Duration::from_secs(20);
     const QUIET_FOR: Duration = Duration::from_secs(2);
     let fixture = fixture();
     let core = fixture.opened();
@@ -648,4 +669,36 @@ fn the_next_minute_comes_on_the_stretchs_own_minutes() {
     assert!((seconds_to_next_minute(61.0) - 59.0).abs() < 1e-9);
     // A start moved into the future: 0m until a minute after it.
     assert!((seconds_to_next_minute(-30.0) - 90.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_timer_stopped_elsewhere_just_before_a_write_keeps_its_time_and_is_told() {
+    const QUIET_FOR: Duration = Duration::from_secs(2);
+    let fixture = fixture();
+    let core = fixture.opened();
+    core.set_pin(1, Some("clients:acme:advisory".to_string()))
+        .expect("pin 1");
+    core.toggle_slot(1).expect("start");
+    let (sender, heard) = mpsc::channel();
+    core.watch(Arc::new(Heard(Mutex::new(sender))));
+    std::thread::sleep(Duration::from_millis(300));
+    // The panel still shows Acme's timer running; the Invoicer stops it
+    // (10m banked on its 1h) just as − is pressed.
+    fixture.set_clock("2026-11-26T14:10:00");
+    fixture.meanwhile_invoicer_toggles(&core, "clients:acme:advisory", "2026-11-26T14:10:00");
+    let outcome = core.adjust(-5).expect("adjust");
+    // The − found nothing running, and took nothing from the banked time.
+    assert_eq!(outcome.change.kind, TimerChangeKind::Nothing);
+    assert_eq!(outcome.state.running, None);
+    assert_eq!(outcome.state.slots[0].today_minutes, 70);
+    // The Invoicer's stop isn't lost from the toasts: told once.
+    let (change, state) = heard.recv_timeout(HEARD_WITHIN).expect("heard");
+    let change = change.expect("the Invoicer's stop");
+    assert_eq!(change.kind, TimerChangeKind::Stopped);
+    assert_eq!(change.text, "■ Stopped Acme Corp · advisory · 1h 10m");
+    assert_eq!(state.running, None);
+    assert!(
+        heard.recv_timeout(QUIET_FOR).is_err(),
+        "reported twice, or the Timer's own write came back"
+    );
 }

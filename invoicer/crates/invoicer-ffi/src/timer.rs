@@ -50,6 +50,7 @@ use invoicer_core::time::shows::{self, Figures};
 use invoicer_core::time::track::{self, SlotKind, TrackState};
 use invoicer_core::time::tracking::{Target, Tracked, Tracking};
 use invoicer_core::time::{TimeBooks, TimeOpError, TimePrefs, parse_moment, seconds_of};
+use ledgeline_core::time::model::TimeBook;
 use ledgeline_core::time::timeclock::Moment;
 use ledgeline_core::ui_prefs::{self as ui_prefs, Patch, UiPrefsSession};
 use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
@@ -385,7 +386,8 @@ impl TimerCore {
             },
             "time": { "running-shows": running_shows.name() },
         }))?;
-        shared.saw(&shared.snapshot(&(shared.clock)()));
+        let after = shared.snapshot(&(shared.clock)());
+        self.own_write(&after, &after);
         if moved && let Some(watch) = lock(&self.watch).as_ref() {
             watch.repoint();
         }
@@ -503,7 +505,8 @@ impl TimerCore {
             pinned.pop();
         }
         shared.save_books(&open, &json!({ "pinned": pinned }))?;
-        shared.saw(&shared.snapshot(&(shared.clock)()));
+        let after = shared.snapshot(&(shared.clock)());
+        self.own_write(&after, &after);
         Ok(())
     }
 
@@ -541,13 +544,17 @@ impl TimerCore {
                 clock,
                 writes: Mutex::new(()),
                 seen: Mutex::new(None),
+                #[cfg(test)]
+                meanwhile: Mutex::new(None),
             }),
             watch: Mutex::new(None),
         })
     }
 
-    /// One tracker write: under the write lock, from the state before it to
-    /// the state after, what it changed, and the state after.
+    /// One tracker write, all under the tracker's machine-wide write lock:
+    /// the state it starts from, the write (for whatever runs then, not
+    /// what ran when this core last looked), and the state it leaves. What
+    /// it did comes from the write's own outcome.
     fn act(&self, action: Action) -> Result<TimerOutcome, TimerError> {
         let shared = &self.shared;
         let _writing = lock(&shared.writes);
@@ -556,59 +563,88 @@ impl TimerCore {
         let settings = shared.settings();
         let open = shared.chosen(&settings)?;
         let prefs = shared.time_prefs(&open);
-        if !open.time.is_set_up() {
-            return Err(TimerError::NotSetUp);
+        #[cfg(test)]
+        if let Some(meanwhile) = lock(&shared.meanwhile).take() {
+            meanwhile();
         }
-        let before = shared.snapshot_of(&open, &prefs, &settings, &now);
         let tracking = Tracking {
             books: &open.time,
             book: None,
             prefs: &prefs,
             stops: &shared.stops,
         };
-        let running = before.run.as_ref();
-        // `None`: a note, which starts or stops nothing.
-        let tracked: Option<Tracked> = match (&action, running) {
-            (Action::Toggle(target), _) => tracking.toggle(target, &moment).map(Some),
-            (Action::Note { account, note }, _) => tracking
-                .note_running(account, &moment.date, note)
-                .map(|_| None),
-            (Action::Stop | Action::Adjust(_) | Action::Snap, None) => {
-                return Ok(TimerOutcome {
-                    change: TimerChange::nothing(),
-                    state: before.state,
-                });
-            }
-            (Action::Stop, Some(_)) => tracking.stop(&moment, false).map(Some),
-            (Action::Adjust(minutes), Some(run)) => tracking
-                .adjust(
-                    &Target::Account(run.account.clone()),
-                    Some(*minutes),
-                    &moment,
-                )
-                .map(Some),
-            (Action::Snap, Some(_)) => tracking.snap(None, &moment).map(Some),
-        }
-        .map_err(timer_error)?;
-        for warning in tracked.iter().flat_map(|tracked| &tracked.warnings) {
-            eprintln!("{LOG_PREFIX}: {warning}");
-        }
-        let remember = tracked.and_then(|tracked| tracked.remember_other);
-        let prefs = match &remember {
-            Some(account) => {
-                if let Err(error) = shared.save_books(&open, &json!({ "other": account })) {
-                    eprintln!("{LOG_PREFIX}: slot 0 wasn't saved: {error}");
-                }
-                shared.time_prefs(&open)
-            }
-            None => prefs,
+        let (before, done, after) = tracking
+            .exclusive(|locked| {
+                let before =
+                    shared.snapshot_in(&open, &prefs, &settings, Some(locked.book()), &now);
+                let done = match (&action, before.run.as_ref()) {
+                    (Action::Toggle(target), _) => {
+                        Done::Tracked(Box::new(locked.toggle(target, &moment)?))
+                    }
+                    (Action::Note { account, note }, _) => {
+                        locked.note_running(account, &moment.date, note)?;
+                        Done::Noted
+                    }
+                    (Action::Stop | Action::Adjust(_) | Action::Snap, None) => Done::Nothing,
+                    (Action::Stop, Some(_)) => {
+                        Done::Tracked(Box::new(locked.stop(&moment, false)?))
+                    }
+                    (Action::Adjust(minutes), Some(_)) => {
+                        Done::Tracked(Box::new(locked.adjust_running(Some(*minutes), &moment)?))
+                    }
+                    (Action::Snap, Some(_)) => Done::Tracked(Box::new(locked.snap(None, &moment)?)),
+                };
+                // What the write left, read before another app can write.
+                let after = match done {
+                    Done::Nothing => None,
+                    Done::Tracked(_) | Done::Noted => Some(open.time.load()?),
+                };
+                Ok((before, done, after))
+            })
+            .map_err(timer_error)?;
+        let Some(book) = after else {
+            self.own_write(&before, &before);
+            return Ok(TimerOutcome {
+                change: TimerChange::nothing(),
+                state: before.state,
+            });
         };
-        let after = shared.snapshot_of(&open, &prefs, &settings, &now);
-        shared.saw(&after);
+        let prefs = match &done {
+            Done::Tracked(tracked) => {
+                tracked.log_warnings(LOG_PREFIX);
+                match &tracked.remember_other {
+                    Some(account) => {
+                        if let Err(error) = shared.save_books(&open, &json!({ "other": account })) {
+                            eprintln!("{LOG_PREFIX}: slot 0 wasn't saved: {error}");
+                        }
+                        shared.time_prefs(&open)
+                    }
+                    None => prefs,
+                }
+            }
+            Done::Nothing | Done::Noted => prefs,
+        };
+        let after = shared.snapshot_in(&open, &prefs, &settings, book.as_ref(), &now);
+        self.own_write(&before, &after);
         Ok(TimerOutcome {
-            change: change_of(&action, before.run.as_ref(), &after),
+            change: change_of(&done, &before, &after),
             state: after.state,
         })
+    }
+
+    /// This core's own write went from `before` to `after` (both read under
+    /// its lock): remember `after` as seen, so the watcher never reports the
+    /// write back. A start or stop made elsewhere that the watcher hadn't
+    /// reported yet (between its last look and `before`) would be hidden by
+    /// that, so it is told to the listener now.
+    fn own_write(&self, before: &Snapshot, after: &Snapshot) {
+        let missed = self.shared.missed(before);
+        self.shared.saw(after);
+        if let Some(change) = missed
+            && let Some(watch) = lock(&self.watch).as_ref()
+        {
+            watch.tell(change, after.state.clone());
+        }
     }
 }
 
@@ -626,6 +662,16 @@ enum Action {
     },
 }
 
+/// What a write did.
+enum Done {
+    /// Started, stopped, moved.
+    Tracked(Box<Tracked>),
+    /// The note.
+    Noted,
+    /// Nothing: nothing was running.
+    Nothing,
+}
+
 /// What every call reads and the watcher's thread shares.
 struct Shared {
     dirs: AppDirs,
@@ -639,6 +685,11 @@ struct Shared {
     writes: Mutex<()>,
     /// What this `TimerCore` last saw: the watcher reports only what differs.
     seen: Mutex<Option<Seen>>,
+    /// Another app's write, made once by the next tracker write after it
+    /// has read its settings and before it takes the tracker's lock: the
+    /// race the lock must win.
+    #[cfg(test)]
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 /// The open books.
@@ -733,16 +784,25 @@ impl Shared {
         settings: &TimerSettings,
         now: &NaiveDateTime,
     ) -> Snapshot {
+        match open.time.load() {
+            Ok(book) => self.snapshot_in(open, prefs, settings, book.as_ref(), now),
+            Err(error) => Snapshot::unusable(settings, sentence(&error), prefs),
+        }
+    }
+
+    /// [`Self::snapshot_of`] over `book`, as read (`None` before setup).
+    fn snapshot_in(
+        &self,
+        open: &Open,
+        prefs: &TimePrefs,
+        settings: &TimerSettings,
+        book: Option<&TimeBook>,
+        now: &NaiveDateTime,
+    ) -> Snapshot {
         let moment = moment_of(now);
-        let book = match open.time.load() {
-            Ok(book) => book,
-            Err(error) => {
-                return Snapshot::unusable(settings, sentence(&error), prefs);
-            }
-        };
         let tracking = Tracking {
             books: &open.time,
-            book: book.as_ref(),
+            book,
             prefs,
             stops: &self.stops,
         };
@@ -753,7 +813,6 @@ impl Shared {
             }
         };
         let banked: BTreeMap<String, i64> = book
-            .as_ref()
             .map(|book| {
                 track::day_totals(book, prefs.person.as_deref(), &moment.date)
                     .by_account
@@ -770,6 +829,15 @@ impl Shared {
         *lock(&self.seen) = Some(snapshot.seen());
     }
 
+    /// The start or stop between what this `TimerCore` last saw and `now`,
+    /// in the same usable books: what the watcher would report.
+    fn missed(&self, now: &Snapshot) -> Option<TimerChange> {
+        lock(&self.seen)
+            .as_ref()
+            .filter(|seen| seen.settled.same_books(&now.settled))
+            .and_then(|seen| running_change(seen.run.as_ref(), now))
+    }
+
     /// The watcher's look: the state now, and what changed since the last
     /// look (or write), when anything did. A start or stop is reported only
     /// between two looks at the same usable books: books chosen anew, or
@@ -777,15 +845,11 @@ impl Shared {
     fn look(&self) -> Option<(Option<TimerChange>, TimerState)> {
         let _writing = lock(&self.writes);
         let snapshot = self.snapshot(&(self.clock)());
+        let change = self.missed(&snapshot);
         let previous = lock(&self.seen).replace(snapshot.seen());
         match previous {
             Some(previous) if previous.settled == snapshot.settled => None,
-            previous => {
-                let change = previous
-                    .filter(|previous| previous.settled.same_books(&snapshot.settled))
-                    .and_then(|previous| running_change(previous.run.as_ref(), &snapshot));
-                Some((change, snapshot.state))
-            }
+            _ => Some((change, snapshot.state)),
         }
     }
 
@@ -1069,51 +1133,9 @@ impl TimerChange {
             text: NO_TIMER.to_string(),
         }
     }
-}
 
-/// What a write did, from my running timer `before` to `after`.
-fn change_of(action: &Action, before: Option<&Run>, after: &Snapshot) -> TimerChange {
-    if let Some(change) = running_change(before, after) {
-        return change;
-    }
-    match (action, after.run.as_ref()) {
-        (Action::Adjust(minutes), Some(run)) => {
-            let sign = if *minutes < 0 { '−' } else { '+' };
-            TimerChange {
-                kind: TimerChangeKind::Adjusted,
-                started: None,
-                stopped: None,
-                stopped_minutes: None,
-                slot: run.slot,
-                text: format!("{} {sign}{}", run.label, shows::minutes_text(minutes.abs())),
-            }
-        }
-        (Action::Snap, Some(run)) => TimerChange {
-            kind: TimerChangeKind::Snapped,
-            started: None,
-            stopped: None,
-            stopped_minutes: None,
-            slot: run.slot,
-            text: format!("{} since {}", run.label, run.since),
-        },
-        _ => TimerChange::nothing(),
-    }
-}
-
-/// What changed in what's running, from `before` to `after`'s: started,
-/// stopped or switched; `None` when the same account runs (or none).
-fn running_change(before: Option<&Run>, after: &Snapshot) -> Option<TimerChange> {
-    let came_to = |stopped: &Run| {
-        shows::stopped_minutes(
-            after.shows,
-            stopped.banked,
-            after.banked.get(&stopped.account).copied().unwrap_or(0),
-            after.day_banked,
-        )
-    };
-    match (before, after.run.as_ref()) {
-        (None, None) => None,
-        (None, Some(started)) => Some(TimerChange {
+    fn started(started: &Run) -> Self {
+        Self {
             kind: TimerChangeKind::Started,
             started: Some(started.label.clone()),
             stopped: None,
@@ -1123,40 +1145,123 @@ fn running_change(before: Option<&Run>, after: &Snapshot) -> Option<TimerChange>
                 Some(slot) => format!("▶ Started {} ({slot})", started.label),
                 None => format!("▶ Started {}", started.label),
             },
-        }),
-        (Some(stopped), None) => {
-            let minutes = came_to(stopped);
-            Some(TimerChange {
-                kind: TimerChangeKind::Stopped,
-                started: None,
-                stopped: Some(stopped.label.clone()),
-                stopped_minutes: Some(minutes),
-                slot: stopped.slot,
-                text: format!(
-                    "■ Stopped {} · {}",
-                    stopped.label,
-                    shows::minutes_text(minutes)
-                ),
-            })
         }
-        (Some(stopped), Some(started)) if stopped.account != started.account => {
-            let minutes = came_to(stopped);
-            Some(TimerChange {
-                kind: TimerChangeKind::Switched,
-                started: Some(started.label.clone()),
-                stopped: Some(stopped.label.clone()),
-                stopped_minutes: Some(minutes),
-                slot: started.slot,
-                text: format!(
-                    "⇄ {} ({} {})",
-                    started.label,
-                    stopped.label,
-                    shows::minutes_text(minutes)
-                ),
-            })
+    }
+
+    /// `stopped`, which came to `minutes`.
+    fn stopped(stopped: &Run, minutes: i64) -> Self {
+        Self {
+            kind: TimerChangeKind::Stopped,
+            started: None,
+            stopped: Some(stopped.label.clone()),
+            stopped_minutes: Some(minutes),
+            slot: stopped.slot,
+            text: format!(
+                "■ Stopped {} · {}",
+                stopped.label,
+                shows::minutes_text(minutes)
+            ),
         }
+    }
+
+    /// `stopped`, which came to `minutes`, then `started`.
+    fn switched(stopped: &Run, minutes: i64, started: &Run) -> Self {
+        Self {
+            kind: TimerChangeKind::Switched,
+            started: Some(started.label.clone()),
+            stopped: Some(stopped.label.clone()),
+            stopped_minutes: Some(minutes),
+            slot: started.slot,
+            text: format!(
+                "⇄ {} ({} {})",
+                started.label,
+                stopped.label,
+                shows::minutes_text(minutes)
+            ),
+        }
+    }
+
+    /// `run`'s start moved back by `minutes` (on, when negative).
+    fn adjusted(run: &Run, minutes: i64) -> Self {
+        let sign = if minutes < 0 { '−' } else { '+' };
+        Self {
+            kind: TimerChangeKind::Adjusted,
+            started: None,
+            stopped: None,
+            stopped_minutes: None,
+            slot: run.slot,
+            text: format!("{} {sign}{}", run.label, shows::minutes_text(minutes.abs())),
+        }
+    }
+
+    /// `run`'s start moved back to `since` (`HH:MM`).
+    fn snapped(run: &Run, since: &str) -> Self {
+        Self {
+            kind: TimerChangeKind::Snapped,
+            started: None,
+            stopped: None,
+            stopped_minutes: None,
+            slot: run.slot,
+            text: format!("{} since {since}", run.label),
+        }
+    }
+}
+
+/// What a write did, from its own outcome: the timer it stopped was the
+/// one running in `before` (read under the same lock), the one it started
+/// runs in `after`.
+fn change_of(done: &Done, before: &Snapshot, after: &Snapshot) -> TimerChange {
+    let Done::Tracked(tracked) = done else {
+        return TimerChange::nothing();
+    };
+    let outcome = &tracked.written.done;
+    let stopped = outcome.stopped.as_ref().and_then(|stopped| {
+        before
+            .run
+            .as_ref()
+            .filter(|run| run.account == stopped.account)
+            .map(|run| (run, came_to(run, after)))
+    });
+    let started = outcome
+        .started
+        .as_deref()
+        .and_then(|account| after.run.as_ref().filter(|run| run.account == account));
+    match (stopped, started) {
+        (Some((stopped, minutes)), Some(started)) => {
+            TimerChange::switched(stopped, minutes, started)
+        }
+        (Some((stopped, minutes)), None) => TimerChange::stopped(stopped, minutes),
+        (None, Some(started)) => TimerChange::started(started),
+        (None, None) => match (after.run.as_ref(), outcome.applied, &outcome.since) {
+            (Some(run), Some(minutes), _) => TimerChange::adjusted(run, minutes),
+            (Some(run), None, Some(since)) => TimerChange::snapped(run, &clock_of(since)),
+            _ => TimerChange::nothing(),
+        },
+    }
+}
+
+/// What changed in what's running, from `before` to `after`'s: started,
+/// stopped or switched; `None` when the same account runs (or none).
+fn running_change(before: Option<&Run>, after: &Snapshot) -> Option<TimerChange> {
+    match (before, after.run.as_ref()) {
+        (None, None) => None,
+        (None, Some(started)) => Some(TimerChange::started(started)),
+        (Some(stopped), None) => Some(TimerChange::stopped(stopped, came_to(stopped, after))),
+        (Some(stopped), Some(started)) if stopped.account != started.account => Some(
+            TimerChange::switched(stopped, came_to(stopped, after), started),
+        ),
         (Some(_), Some(_)) => None,
     }
+}
+
+/// What `stopped` came to, as `after` counts it after the stop.
+fn came_to(stopped: &Run, after: &Snapshot) -> i64 {
+    shows::stopped_minutes(
+        after.shows,
+        stopped.banked,
+        after.banked.get(&stopped.account).copied().unwrap_or(0),
+        after.day_banked,
+    )
 }
 
 /// The settings in the effective preferences' wire object.

@@ -22,7 +22,7 @@ use ledgeline_core::ui_prefs::GLOBAL_FILE;
 use notify::event::{AccessKind, AccessMode};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
-use super::{LOG_PREFIX, Shared, TimerListener};
+use super::{LOG_PREFIX, Shared, TimerChange, TimerListener, TimerState};
 
 /// How long the files must be quiet before a burst is acted on.
 const DEBOUNCE: Duration = Duration::from_millis(250);
@@ -46,6 +46,9 @@ enum Message {
     Changed(Vec<PathBuf>),
     /// The chosen books changed: watch them instead.
     Repoint,
+    /// A start or stop made elsewhere that a write of the Timer's own would
+    /// hide from the next look: for the listener as it is.
+    Tell(Box<(TimerChange, TimerState)>),
     /// Stop.
     Stop,
 }
@@ -61,6 +64,12 @@ impl Watch {
     /// Watch the books chosen now (after the Timer chose others).
     pub(super) fn repoint(&self) {
         let _ = self.control.send(Message::Repoint);
+    }
+
+    /// Tell the listener `change` (made elsewhere) with `state`, from the
+    /// watcher's thread as every report.
+    pub(super) fn tell(&self, change: TimerChange, state: TimerState) {
+        let _ = self.control.send(Message::Tell(Box::new((change, state))));
     }
 }
 
@@ -135,6 +144,11 @@ fn run(
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+        for (change, state) in std::mem::take(&mut burst.told) {
+            if active.load(Ordering::SeqCst) {
+                listener.on_change(Some(change), state);
+            }
+        }
         if !burst.repoint && !burst.paths.iter().any(|path| watched.matters(path)) {
             continue;
         }
@@ -154,6 +168,7 @@ fn run(
 struct Burst {
     paths: Vec<PathBuf>,
     repoint: bool,
+    told: Vec<(TimerChange, TimerState)>,
 }
 
 impl Burst {
@@ -162,6 +177,7 @@ impl Burst {
         match message {
             Message::Changed(paths) => self.paths.extend(paths),
             Message::Repoint => self.repoint = true,
+            Message::Tell(told) => self.told.push(*told),
             Message::Stop => return false,
         }
         true

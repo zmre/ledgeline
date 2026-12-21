@@ -74,12 +74,24 @@ pub struct Tracked {
     pub warnings: Vec<String>,
 }
 
+impl Tracked {
+    /// Write [`Self::warnings`] to the log (stderr), each line led by the
+    /// app's `prefix`.
+    pub fn log_warnings(&self, prefix: &str) {
+        for warning in &self.warnings {
+            eprintln!("{prefix}: {warning}");
+        }
+    }
+}
+
 impl Tracking<'_> {
     fn person(&self) -> Option<&str> {
         self.prefs.person.as_deref()
     }
 
-    /// Run `f` over the book given, else over the book read now.
+    /// Run `f` over the book given, else over the book read now. A cached
+    /// book another app has written over since is read again by a write's
+    /// revision check ([`TimeBooks::write`]).
     fn with_book<T>(
         &self,
         f: impl FnOnce(&TimeBook) -> Result<T, TimeOpError>,
@@ -88,16 +100,6 @@ impl Tracking<'_> {
             Some(book) => f(book),
             None => f(&self.books.require()?),
         }
-    }
-
-    /// [`Self::with_book`] for a write, under the tracker's write lock. A
-    /// cached book another app has written over since is read again by the
-    /// write's revision check ([`TimeBooks::write`]).
-    fn writing<T>(
-        &self,
-        f: impl FnOnce(&TimeBook) -> Result<T, TimeOpError>,
-    ) -> Result<T, TimeOpError> {
-        self.stops.exclusive(|| self.with_book(f))
     }
 
     /// Where my timer last stopped in these books, as far as this machine
@@ -136,17 +138,36 @@ impl Tracking<'_> {
         ))
     }
 
+    /// Run `f` holding the tracker's write lock ([`LastStops::exclusive`]),
+    /// over the book as read under it (the book given first, as every write
+    /// here): what `f` reads of [`Locked::book`] is what its writes start
+    /// from, and what it reads after them is what they left, with no other
+    /// app on this machine writing in between. The lock isn't re-entrant:
+    /// inside `f`, write through `Locked`, never through `self`.
+    ///
+    /// # Errors
+    /// [`TimeOpError::NotSetUp`] before setup; whatever `f` refuses.
+    pub fn exclusive<T>(
+        &self,
+        f: impl FnOnce(&Locked<'_>) -> Result<T, TimeOpError>,
+    ) -> Result<T, TimeOpError> {
+        self.stops.exclusive(|| {
+            self.with_book(|book| {
+                f(&Locked {
+                    tracking: *self,
+                    book,
+                })
+            })
+        })
+    }
+
     /// Toggle `target` at `now`: the running account stops; any other
     /// starts, stopping what runs ([`track::toggle`]).
     ///
     /// # Errors
     /// As [`Self::account`] and [`track::toggle`].
     pub fn toggle(&self, target: &Target, now: &Moment) -> Result<Tracked, TimeOpError> {
-        self.writing(|book| {
-            let account = account_in(book, self.prefs, target)?;
-            let written = track::toggle(self.books, Some(book), self.person(), &account, now)?;
-            Ok(self.tracked(book, Some((target, &account)), written))
-        })
+        self.exclusive(|locked| locked.toggle(target, now))
     }
 
     /// Start `target` at `now`, stopping what else runs; nothing when it
@@ -155,11 +176,7 @@ impl Tracking<'_> {
     /// # Errors
     /// As [`Self::account`] and [`track::start`].
     pub fn start(&self, target: &Target, now: &Moment) -> Result<Tracked, TimeOpError> {
-        self.writing(|book| {
-            let account = account_in(book, self.prefs, target)?;
-            let written = track::start(self.books, Some(book), self.person(), &account, now)?;
-            Ok(self.tracked(book, Some((target, &account)), written))
-        })
+        self.exclusive(|locked| locked.start(target, now))
     }
 
     /// Stop my timer at `at`, or discard it ([`track::stop`]).
@@ -167,10 +184,7 @@ impl Tracking<'_> {
     /// # Errors
     /// [`TimeOpError::Conflict`] when nothing runs.
     pub fn stop(&self, at: &Moment, discard: bool) -> Result<Tracked, TimeOpError> {
-        self.writing(|book| {
-            let written = track::stop(self.books, Some(book), self.person(), at, discard)?;
-            Ok(self.tracked(book, None, written))
-        })
+        self.exclusive(|locked| locked.stop(at, discard))
     }
 
     /// `+`/`−` on `target`: `minutes` (default the step); on the running
@@ -184,19 +198,7 @@ impl Tracking<'_> {
         minutes: Option<i64>,
         now: &Moment,
     ) -> Result<Tracked, TimeOpError> {
-        self.writing(|book| {
-            let account = account_in(book, self.prefs, target)?;
-            let minutes = minutes.unwrap_or(self.prefs.step);
-            let written = track::adjust(
-                self.books,
-                Some(book),
-                self.person(),
-                &account,
-                minutes,
-                now,
-            )?;
-            Ok(self.tracked(book, None, written))
-        })
+        self.exclusive(|locked| locked.adjust(target, minutes, now))
     }
 
     /// Snap my running timer's start back to `to`; else to the last stop
@@ -207,15 +209,7 @@ impl Tracking<'_> {
     /// [`TimeOpError::Conflict`] when nothing runs or no earlier end is
     /// known.
     pub fn snap(&self, to: Option<&Moment>, now: &Moment) -> Result<Tracked, TimeOpError> {
-        let to = to.cloned().or_else(|| {
-            self.last_stop()
-                .map(|stop| stop.at)
-                .filter(|at| at.date == now.date)
-        });
-        self.writing(|book| {
-            let written = track::snap(self.books, Some(book), self.person(), to.as_ref())?;
-            Ok(self.tracked(book, None, written))
-        })
+        self.exclusive(|locked| locked.snap(to, now))
     }
 
     /// Set the note of `target`'s line on `date` ([`track::note`]).
@@ -228,10 +222,7 @@ impl Tracking<'_> {
         date: &str,
         text: &str,
     ) -> Result<Written<()>, TimeOpError> {
-        self.writing(|book| {
-            let account = account_in(book, self.prefs, target)?;
-            track::note(self.books, Some(book), self.person(), &account, date, text)
-        })
+        self.exclusive(|locked| locked.note(target, date, text))
     }
 
     /// Set the note of `account`'s line on `date`, only while it is my
@@ -247,9 +238,7 @@ impl Tracking<'_> {
         date: &str,
         text: &str,
     ) -> Result<Written<()>, TimeOpError> {
-        self.writing(|book| {
-            track::note_running(self.books, Some(book), self.person(), account, date, text)
-        })
+        self.exclusive(|locked| locked.note_running(account, date, text))
     }
 
     /// `written`, with slot 0 to remember (an account `chosen` by name and
@@ -288,6 +277,183 @@ impl Tracking<'_> {
             remember_other,
             warnings,
         }
+    }
+}
+
+/// The tracker under its write lock, over the book read under it
+/// ([`Tracking::exclusive`]): the same writes as [`Tracking`]'s, made
+/// without taking the lock again.
+#[derive(Debug, Clone, Copy)]
+pub struct Locked<'a> {
+    tracking: Tracking<'a>,
+    book: &'a TimeBook,
+}
+
+impl Locked<'_> {
+    /// The book as read under the lock: what the next write starts from.
+    #[must_use]
+    pub fn book(&self) -> &TimeBook {
+        self.book
+    }
+
+    fn person(&self) -> Option<&str> {
+        self.tracking.person()
+    }
+
+    /// As [`Tracking::toggle`].
+    ///
+    /// # Errors
+    /// As [`Tracking::toggle`].
+    pub fn toggle(&self, target: &Target, now: &Moment) -> Result<Tracked, TimeOpError> {
+        let account = account_in(self.book, self.tracking.prefs, target)?;
+        let written = track::toggle(
+            self.tracking.books,
+            Some(self.book),
+            self.person(),
+            &account,
+            now,
+        )?;
+        Ok(self
+            .tracking
+            .tracked(self.book, Some((target, &account)), written))
+    }
+
+    /// As [`Tracking::start`].
+    ///
+    /// # Errors
+    /// As [`Tracking::start`].
+    pub fn start(&self, target: &Target, now: &Moment) -> Result<Tracked, TimeOpError> {
+        let account = account_in(self.book, self.tracking.prefs, target)?;
+        let written = track::start(
+            self.tracking.books,
+            Some(self.book),
+            self.person(),
+            &account,
+            now,
+        )?;
+        Ok(self
+            .tracking
+            .tracked(self.book, Some((target, &account)), written))
+    }
+
+    /// As [`Tracking::stop`].
+    ///
+    /// # Errors
+    /// As [`Tracking::stop`].
+    pub fn stop(&self, at: &Moment, discard: bool) -> Result<Tracked, TimeOpError> {
+        let written = track::stop(
+            self.tracking.books,
+            Some(self.book),
+            self.person(),
+            at,
+            discard,
+        )?;
+        Ok(self.tracking.tracked(self.book, None, written))
+    }
+
+    /// As [`Tracking::adjust`].
+    ///
+    /// # Errors
+    /// As [`Tracking::adjust`].
+    pub fn adjust(
+        &self,
+        target: &Target,
+        minutes: Option<i64>,
+        now: &Moment,
+    ) -> Result<Tracked, TimeOpError> {
+        let account = account_in(self.book, self.tracking.prefs, target)?;
+        let written = track::adjust(
+            self.tracking.books,
+            Some(self.book),
+            self.person(),
+            &account,
+            minutes.unwrap_or(self.tracking.prefs.step),
+            now,
+        )?;
+        Ok(self.tracking.tracked(self.book, None, written))
+    }
+
+    /// `+`/`−` on my running timer, whichever it is when the write reads
+    /// the files: its start moves by `minutes` (default the step)
+    /// ([`track::adjust_running`]). Never banked time: with nothing running
+    /// nothing is written.
+    ///
+    /// # Errors
+    /// [`TimeOpError::Conflict`] when nothing runs; as [`track::adjust`].
+    pub fn adjust_running(
+        &self,
+        minutes: Option<i64>,
+        now: &Moment,
+    ) -> Result<Tracked, TimeOpError> {
+        let written = track::adjust_running(
+            self.tracking.books,
+            Some(self.book),
+            self.person(),
+            minutes.unwrap_or(self.tracking.prefs.step),
+            now,
+        )?;
+        Ok(self.tracking.tracked(self.book, None, written))
+    }
+
+    /// As [`Tracking::snap`].
+    ///
+    /// # Errors
+    /// As [`Tracking::snap`].
+    pub fn snap(&self, to: Option<&Moment>, now: &Moment) -> Result<Tracked, TimeOpError> {
+        let to = to.cloned().or_else(|| {
+            self.tracking
+                .last_stop()
+                .map(|stop| stop.at)
+                .filter(|at| at.date == now.date)
+        });
+        let written = track::snap(
+            self.tracking.books,
+            Some(self.book),
+            self.person(),
+            to.as_ref(),
+        )?;
+        Ok(self.tracking.tracked(self.book, None, written))
+    }
+
+    /// As [`Tracking::note`].
+    ///
+    /// # Errors
+    /// As [`Tracking::note`].
+    pub fn note(
+        &self,
+        target: &Target,
+        date: &str,
+        text: &str,
+    ) -> Result<Written<()>, TimeOpError> {
+        let account = account_in(self.book, self.tracking.prefs, target)?;
+        track::note(
+            self.tracking.books,
+            Some(self.book),
+            self.person(),
+            &account,
+            date,
+            text,
+        )
+    }
+
+    /// As [`Tracking::note_running`].
+    ///
+    /// # Errors
+    /// As [`Tracking::note_running`].
+    pub fn note_running(
+        &self,
+        account: &str,
+        date: &str,
+        text: &str,
+    ) -> Result<Written<()>, TimeOpError> {
+        track::note_running(
+            self.tracking.books,
+            Some(self.book),
+            self.person(),
+            account,
+            date,
+            text,
+        )
     }
 }
 
