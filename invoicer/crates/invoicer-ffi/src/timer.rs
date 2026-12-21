@@ -1373,16 +1373,14 @@ fn banked_by_day(
 /// The settings in the effective preferences' wire object.
 fn settings_of(prefs: &Value) -> TimerSettings {
     let timer = &prefs["timer"];
-    let text = |key: &str| {
-        timer[key]
+    TimerSettings {
+        books: invoicer_prefs::timer_books(prefs),
+        hotkey: timer["hotkey"]
             .as_str()
             .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_string)
-    };
-    TimerSettings {
-        books: text("books"),
-        hotkey: text("hotkey").unwrap_or_else(|| TIMER_HOTKEY_DEFAULT.to_string()),
+            .filter(|hotkey| !hotkey.is_empty())
+            .unwrap_or(TIMER_HOTKEY_DEFAULT)
+            .to_string(),
         direct_keys: timer["direct-keys"].as_bool().unwrap_or(false),
         toast: timer["toast"].as_bool().unwrap_or(true),
         running_shows: shows::RunningShows::from_prefs(prefs).into(),

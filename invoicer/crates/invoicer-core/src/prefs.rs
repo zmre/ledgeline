@@ -103,6 +103,18 @@ const TIMER_HOTKEY: Spec = Spec {
 /// Ledgeline Timer's activation key when `timer.hotkey` is unset.
 pub const TIMER_HOTKEY_DEFAULT: &str = "ctrl+alt+cmd+t";
 
+/// Ledgeline Timer's books (`timer.books`) in effective preferences
+/// ([`ledgeline_core::ui_prefs::WireUiPrefs::prefs`]): trimmed, and `None`
+/// when unset or blank. What the Invoicer and the Timer both go by.
+#[must_use]
+pub fn timer_books(prefs: &serde_json::Value) -> Option<String> {
+    prefs["timer"]["books"]
+        .as_str()
+        .map(str::trim)
+        .filter(|books| !books.is_empty())
+        .map(str::to_string)
+}
+
 /// Where the books' `ledgeline.toml` is, and how `ui-prefs.toml` keys the
 /// books' own values: beside the main journal `main` in `vault`, keyed by
 /// the main journal's key in the vault (its absolute path on the desktop).
@@ -160,5 +172,23 @@ pub fn global_context(session: &UiPrefsSession, global_file: Option<PathBuf>) ->
         global_file,
         ledger: LedgerSlot::NoLedger,
         ledger_id: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_timer_books_read_trimmed_and_blank_is_none() {
+        let books = |value| timer_books(&json!({ "timer": { "books": value } }));
+        assert_eq!(
+            books(json!("  /books/main.journal \n")),
+            Some("/books/main.journal".to_string())
+        );
+        assert_eq!(books(json!("   ")), None);
+        assert_eq!(books(json!(null)), None);
+        assert_eq!(timer_books(&json!({})), None);
     }
 }

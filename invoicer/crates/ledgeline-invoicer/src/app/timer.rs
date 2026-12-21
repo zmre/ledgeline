@@ -251,7 +251,7 @@ async fn open(State(state): State<AppState>) -> ApiResult {
 /// longer than a saved path may be): the Timer then asks for its books.
 fn hand_over_books(state: &AppState) -> Result<Option<String>, ApiError> {
     let books_of = |wire: &ledgeline_core::ui_prefs::WireUiPrefs| {
-        wire.prefs()["timer"]["books"].as_str().map(str::to_string)
+        invoicer_core::prefs::timer_books(wire.prefs())
     };
     if let Some(books) = books_of(&prefs::current_global(state)) {
         return Ok(Some(books));
