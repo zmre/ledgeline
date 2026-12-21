@@ -108,6 +108,7 @@ fn project_file(file: &str, journal_text: &str, count: usize) -> Projection {
             count,
             depth: 99,
             declared: &declared,
+            styles: &journal.commodity_styles,
             value_in: None,
         },
     )

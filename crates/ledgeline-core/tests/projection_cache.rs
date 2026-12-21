@@ -115,6 +115,7 @@ impl Run<'_> {
                     lookback: self.lookback,
                     depth,
                     declared: &self.facts.shape().declared,
+                    styles: &self.journal.commodity_styles,
                     value_in: self.value_in.clone(),
                 },
             )

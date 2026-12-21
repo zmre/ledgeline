@@ -98,6 +98,7 @@ mod forecast;
 mod layout;
 mod real_side;
 pub mod serialize;
+mod unusual;
 
 pub use backtest::{
     ComparedStatements, PROJECTED_KEY_PREFIX, backtest_warnings, compared_accounts,
@@ -119,6 +120,7 @@ pub use real_side::{
     project_cached, projected_accounts, projected_statements, reference_accounts,
     reference_statements,
 };
+pub use unusual::{Unusual, UnusualKind};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -782,6 +784,10 @@ pub struct ProjectionOpts<'a> {
     /// Declared account types, so every classification here is by effective
     /// type rather than by root name.
     pub declared: &'a BTreeMap<String, AccountType>,
+    /// The journal's declared commodity styles (its `commodity` directives,
+    /// [`crate::Journal::commodity_styles`]): the precision an unusual amount is
+    /// shown at ([`Projection::unusual`]).
+    pub styles: &'a [(Commodity, AmountStyle)],
     /// Override the commodity opening balances are valued into.
     pub value_in: Option<Commodity>,
 }
@@ -890,6 +896,12 @@ pub struct Projection {
     /// Everything the projection could not do. A projection that quietly drops a
     /// line is worse than one that says so.
     pub warnings: Vec<String>,
+    /// Accounts whose projected monthly flow is far from their recent history
+    /// (an extra zero, a dropped digit, a yearly amount on a monthly rule,
+    /// income with an expense's sign), sorted by account, commodity and kind.
+    /// Empty when nothing looks out of line, and always empty on a backtest,
+    /// whose history is the very periods it projects.
+    pub unusual: Vec<Unusual>,
     /// The expansion every series above was read from: the generated
     /// transactions and in-memory prices the projected statements are built
     /// over ([`merged_transactions`], [`merged_prices`]), and the defaults it
@@ -963,17 +975,22 @@ pub fn project(
         &types,
         opts.declared,
     )?;
-    roll_forward(
-        forecast,
-        &RealRead {
-            openings: &openings,
-            balances: &balances,
-            prices: &real_prices,
-            db: &db,
-        },
-        &types,
-        opts.depth,
-    )
+    let cutoff = forecast.window.cutoff.clone();
+    let recent = unusual::RecentFlows::scan(txns, &cutoff, &types, opts.styles)?;
+    Ok(Projection {
+        unusual: unusual::unusual_amounts(scenario, &recent, &types, &cutoff)?,
+        ..roll_forward(
+            forecast,
+            &RealRead {
+                openings: &openings,
+                balances: &balances,
+                prices: &real_prices,
+                db: &db,
+            },
+            &types,
+            opts.depth,
+        )?
+    })
 }
 
 /// The real figures a projection opens on, all strictly before the cutoff:
@@ -1231,6 +1248,9 @@ pub(crate) fn roll_forward(
         runway,
         assets: forecast.assets.clone(),
         warnings: forecast.warnings.clone(),
+        // The caller's: it needs the scenario and the history, neither of
+        // which a roll-forward reads.
+        unusual: Vec::new(),
         buckets: window.buckets.clone(),
         lookback: window.lookback.clone(),
         start: window.cutoff.clone(),
@@ -2111,6 +2131,7 @@ mod tests {
                 count,
                 depth,
                 declared,
+                styles: &[],
                 value_in,
             },
         )
@@ -2252,6 +2273,7 @@ mod tests {
                 lookback: DEFAULT_LOOKBACK,
                 depth: 99,
                 declared: &declared,
+                styles: &[],
                 value_in: None,
             },
         )
@@ -3988,6 +4010,7 @@ mod tests {
                 count,
                 depth: 99,
                 declared: &BTreeMap::new(),
+                styles: &[],
                 value_in: None,
             },
         )

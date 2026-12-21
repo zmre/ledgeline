@@ -64,6 +64,7 @@ use crate::reports::{
 use crate::reports::{account_decls, declared_types};
 
 use super::forecast::{self, RealInputs};
+use super::unusual::{RecentFlows, unusual_amounts};
 use super::{
     AccountBalances, CounterDefaults, Forecast, ForecastWindow, Openings, Projection, RealRead,
     Scenario, account_balances_at, forecast_cutoff, latest_real_date, merged_prices,
@@ -200,6 +201,8 @@ pub struct RealSide {
     /// Built with no `; cash:` header; each run applies its scenario's.
     pub(super) defaults: CounterDefaults,
     openings: Openings,
+    /// The whole months before the cutoff, for the unusual-amount check.
+    recent: RecentFlows,
 
     // --- The statements (`merged_transactions`, `merged_prices`). ---
     /// The real EXPLICIT directives before the cutoff, and their table.
@@ -272,6 +275,7 @@ impl RealSide {
             &types,
             &declared,
         )?;
+        let recent = RecentFlows::scan(txns, cutoff, &types, &journal.commodity_styles)?;
 
         let explicit = PriceStack::new(vec![PriceLayer::before(journal.prices.clone(), cutoff)]);
         let explicit_db = explicit.db();
@@ -293,6 +297,7 @@ impl RealSide {
             balances,
             defaults,
             openings,
+            recent,
             explicit,
             explicit_db,
             priced,
@@ -494,7 +499,8 @@ pub fn project_cached(
 /// The one expansion and roll-forward behind [`project_cached`] and
 /// [`super::project_backtest`]: `scenario` against `real`, with `defaults` as
 /// the counter defaults (a backtest takes the forward run's) and
-/// [`RealInputs::backtest`] as given.
+/// [`RealInputs::backtest`] as given. A backtest checks no amounts
+/// ([`Projection::unusual`]): its history would be the periods it projects.
 pub(super) fn run_with(
     scenario: &Scenario,
     real: &RealSide,
@@ -504,6 +510,11 @@ pub(super) fn run_with(
     backtest: bool,
 ) -> Result<Projection, ReportError> {
     let types = AccountTypes::from_declared(real.declared.clone());
+    let unusual = if backtest {
+        Vec::new()
+    } else {
+        unusual_amounts(scenario, &real.recent, &types, &real.key.cutoff)?
+    };
     let window = ForecastWindow::from_cutoff(
         real.key.cutoff.clone(),
         real.key.interval,
@@ -524,17 +535,20 @@ pub(super) fn run_with(
             backtest,
         },
     )?;
-    roll_forward(
-        forecast,
-        &RealRead {
-            openings: &real.openings,
-            balances: &real.balances,
-            prices: &real.prices,
-            db: &real.db,
-        },
-        &types,
-        depth,
-    )
+    Ok(Projection {
+        unusual,
+        ..roll_forward(
+            forecast,
+            &RealRead {
+                openings: &real.openings,
+                balances: &real.balances,
+                prices: &real.prices,
+                db: &real.db,
+            },
+            &types,
+            depth,
+        )?
+    })
 }
 
 /// How the projected statements are presented.
