@@ -68,9 +68,20 @@
 //! `AppState`'s own doc comment gives for that field.
 //!
 //! The automatic updater (`auto_prices`) writes through the same
-//! [`plan_update`] and [`apply_update`], which is why phase 3 takes a LIST of
+//! [`plan_update_with`] and [`apply_update`], which is why phase 3 takes a LIST of
 //! closes per symbol: the button fetches one (the latest), the updater may
 //! bring back the latest plus a close for each week it backfills.
+//!
+//! # Exchange rates
+//!
+//! The currencies ticked in `exchangeRates` ride the same three phases as
+//! securities ([`crate::fx_rates`]): each is a [`WirePriceSymbol`] whose
+//! [`rate`](WirePriceSymbol::rate) names the pair, looked up as Yahoo's
+//! `EURUSD=X`, written in the books' own commodity for its other side, and
+//! routed by the same rules (a new file is named by the currency's code,
+//! `prices/EUR.prices`). The button prices each ticked currency held or used
+//! at the latest close; `GET /api/prices/status` lists the books' currencies
+//! for Settings.
 //!
 //! # No absolute path is ever echoed
 //!
@@ -101,9 +112,10 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 use crate::AppState;
-use crate::auto_prices::{WireAutoStatus, now_seconds};
+use crate::auto_prices::{WireAutoStatus, latest_rate_close, now_seconds};
 use crate::edit_api::{infer_style, json_body};
 use crate::error::{AppError, editing_disabled};
+use crate::fx_rates::{RatePair, book_rates};
 use crate::location::JournalLocation;
 use crate::price_files::{self, PRICES_DIR, PRICES_EXT, PRICES_INCLUDE};
 use crate::reports_api::{WireDec, compute, today_utc};
@@ -179,6 +191,44 @@ pub(crate) struct WirePricesStatus {
     /// The automatic updater: whether it is on for this ledger, and what it
     /// last did — for the quiet "Prices auto-updated 2 h ago" line.
     auto: WireAutoStatus,
+    /// The books' most-used currency, which an exchange rate is priced in
+    /// unless the books already price that currency another way. `None` for
+    /// books with fewer than two currencies.
+    rates_in: Option<String>,
+    /// The books' other currencies, most used first: what Settings → Prices
+    /// offers exchange rates for ([`crate::fx_rates`]). Empty for books with
+    /// one currency.
+    rates: Vec<WireRate>,
+}
+
+/// One of the books' currencies other than `ratesIn`.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireRate {
+    /// The currency, as the books write it (`€`).
+    commodity: String,
+    /// Its ISO code (`EUR`), when Ledgeline knows it.
+    code: Option<String>,
+    /// The effective `exchangeRates` setting names it.
+    ticked: bool,
+    /// What its `P` lines price, and what in: `€` and `$` for
+    /// `P DATE € $1.08`. `None` with a `note`.
+    from: Option<String>,
+    to: Option<String>,
+    /// The Yahoo Finance ticker its rate is looked up as (`EURUSD=X`).
+    yahoo_ticker: Option<String>,
+    /// The last date on or before today it was held or used: today while an
+    /// asset or liability account holds it. `None`: never.
+    last_held: Option<String>,
+    /// Held or used on or after the latest completed close, so Update prices
+    /// fetches its rate when it is ticked.
+    due: bool,
+    /// The file its next rate goes to, whether or not it exists yet.
+    journal_id: Option<String>,
+    /// That file does not exist yet; the update creates it.
+    create: bool,
+    /// Why no rate can be fetched for it.
+    note: Option<String>,
 }
 
 /// Where one symbol's next price goes.
@@ -214,11 +264,28 @@ pub(crate) struct WirePriceSymbol {
     /// Why the ticker is not what the user might expect, when it is not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) note: Option<String>,
+    /// An exchange rate rather than a security: `symbol` is the currency a
+    /// `P` line prices, and this says what in ([`crate::fx_rates`]).
+    #[serde(skip)]
+    pub(crate) rate: Option<RatePair>,
 }
 
-#[cfg(test)]
 impl WirePriceSymbol {
+    /// The exchange rate `pair`, priced as `P DATE from …`.
+    pub(crate) fn rate(from: &Commodity, pair: RatePair) -> Self {
+        Self {
+            symbol: from.0.clone(),
+            yahoo_ticker: pair.ticker(),
+            crypto: false,
+            explicit: false,
+            coin_pair: String::new(),
+            note: None,
+            rate: Some(pair),
+        }
+    }
+
     /// An untagged stock looked up as itself.
+    #[cfg(test)]
     pub(crate) fn plain(symbol: &str) -> Self {
         Self {
             symbol: symbol.to_string(),
@@ -227,6 +294,7 @@ impl WirePriceSymbol {
             explicit: false,
             coin_pair: format!("{symbol}-USD"),
             note: None,
+            rate: None,
         }
     }
 }
@@ -297,6 +365,9 @@ pub(crate) struct WirePriceResult {
     /// What Yahoo says it priced (`Bitcoin USD`), when it says.
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    /// An exchange rate, not a security's price: `symbol` in `commodity`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    rate: bool,
     /// Something the user should know about this symbol's price: it was
     /// priced as something that is not the coin its symbol suggests, it was
     /// refused for that reason, or its ticker could not be chosen as asked
@@ -359,7 +430,14 @@ pub(crate) async fn update(
             .journal_id
             .as_deref()
             .map_or(Fallback::Default, Fallback::Chosen);
-        let plan = plan_update(&plan_state, fallback)?;
+        // The ticked exchange rates ride on this press too.
+        let rates = rates_due(
+            &plan_state.snapshot().journal,
+            &crate::ui_prefs::exchange_rates(&plan_state),
+            &today_utc(),
+            now_seconds(),
+        )?;
+        let plan = plan_update_with(&plan_state, fallback, rates)?;
         if plan.routes.is_empty() {
             return Err(AppError::BadRequest(
                 "no journal file can hold a price update".to_string(),
@@ -382,13 +460,16 @@ pub(crate) async fn update(
                     .map(|reply| {
                         // The reply's market quote refreshes the intraday
                         // cache for free, unless the guard refuses what it
-                        // priced. Memory only.
-                        quotes.record_reply(
-                            &symbol,
-                            reply.quote,
-                            reply.instrument.clone(),
-                            now_seconds(),
-                        );
+                        // priced. Memory only, and never for a rate, which
+                        // values nothing held.
+                        if symbol.rate.is_none() {
+                            quotes.record_reply(
+                                &symbol,
+                                reply.quote,
+                                reply.instrument.clone(),
+                                now_seconds(),
+                            );
+                        }
                         ChartReply {
                             data: reply.data.into_iter().collect(),
                             quote: None,
@@ -418,6 +499,12 @@ fn prices_status(state: &AppState, editable: bool) -> Result<WirePricesStatus, A
     let journal = &snapshot.journal;
     let as_of = today_utc();
     let (symbols, quote) = symbols_to_price(journal, &as_of)?;
+    let book = book_rates(journal, &as_of)?;
+    let rate_symbols: Vec<WirePriceSymbol> = book
+        .candidates
+        .iter()
+        .filter_map(|candidate| candidate.symbol.as_ref().ok().cloned())
+        .collect();
 
     // A journal with no backing file has no files to offer.
     let location = snapshot.storage();
@@ -431,10 +518,45 @@ fn prices_status(state: &AppState, editable: bool) -> Result<WirePricesStatus, A
                 .collect()
         })
         .unwrap_or_default();
+    // Stocks and rates together, so a new file's name is never given twice.
+    let everything: Vec<WirePriceSymbol> = symbols.iter().chain(&rate_symbols).cloned().collect();
     let routing = location
         .as_ref()
-        .map(|location| route(location, journal, &symbols, Fallback::Default))
+        .map(|location| route(location, journal, &everything, Fallback::Default))
         .transpose()?;
+    let rate_close = latest_rate_close(now_seconds());
+    let ticked = crate::ui_prefs::exchange_rates(state);
+    let rates = book
+        .candidates
+        .iter()
+        .map(|candidate| {
+            let symbol = candidate.symbol.as_ref().ok();
+            let destination = symbol.and_then(|symbol| {
+                routing
+                    .as_ref()
+                    .and_then(|routing| routing.routes.get(&symbol.symbol))
+            });
+            WireRate {
+                commodity: candidate.commodity.0.clone(),
+                code: candidate.iso.clone(),
+                ticked: ticked.contains(&candidate.commodity.0),
+                from: symbol.map(|symbol| symbol.symbol.clone()),
+                to: symbol
+                    .and_then(|symbol| symbol.rate.as_ref())
+                    .map(|pair| pair.to.0.clone()),
+                yahoo_ticker: symbol.map(|symbol| symbol.yahoo_ticker.clone()),
+                last_held: candidate.last_held.clone(),
+                due: symbol.is_some()
+                    && candidate
+                        .last_held
+                        .as_deref()
+                        .is_some_and(|last| last >= rate_close.as_str()),
+                journal_id: destination.map(|destination| destination.id().to_string()),
+                create: destination.is_some_and(Destination::is_new),
+                note: candidate.symbol.as_ref().err().cloned(),
+            }
+        })
+        .collect();
     let routes = routing
         .map(|routing| {
             symbols
@@ -463,7 +585,31 @@ fn prices_status(state: &AppState, editable: bool) -> Result<WirePricesStatus, A
         routes,
         files,
         auto,
+        rates_in: book.base.map(|base| base.0),
+        rates,
     })
+}
+
+/// The ticked exchange rates Update prices fetches now, from `journal` as of
+/// `today` at `now` (Unix seconds): each one held or used on or after the
+/// latest completed close ([`latest_rate_close`]), as a stock must be held
+/// for the button to price it. The automatic updates also backfill the weeks
+/// before ([`crate::auto_prices`]).
+pub(crate) fn rates_due(
+    journal: &Journal,
+    ticked: &[String],
+    today: &str,
+    now: i64,
+) -> Result<Vec<WirePriceSymbol>, AppError> {
+    if ticked.is_empty() {
+        return Ok(Vec::new());
+    }
+    let close = latest_rate_close(now);
+    Ok(book_rates(journal, today)?
+        .fetchable(ticked)
+        .filter(|(_, _, last_held)| *last_held >= close.as_str())
+        .map(|(_, symbol, _)| symbol.clone())
+        .collect())
 }
 
 /// Every currently-held stock symbol (from the same engine the Stocks tab
@@ -835,7 +981,14 @@ pub(crate) fn route(
         let new_home = layout
             .filter(|layout| layout.state != DirState::Blocked)
             .and_then(|layout| {
-                let stem = price_files::file_stem(&symbol.symbol);
+                // A rate's file is named by its currency code: `EUR.prices`
+                // for `€`, never `_.prices`.
+                let stem = price_files::file_stem(
+                    symbol
+                        .rate
+                        .as_ref()
+                        .map_or(&symbol.symbol, |pair| &pair.from_iso),
+                );
                 (1..=MAX_NAME_ATTEMPTS).find_map(|n| {
                     let name = price_files::numbered(&stem, n);
                     if taken.contains(&name.to_ascii_lowercase()) {
@@ -928,8 +1081,8 @@ struct PlannedFile {
     /// after the network round trip, must still find. `None` for a new
     /// `prices/` file.
     read: Option<(String, Revision)>,
-    /// For a new file, the symbol its header names.
-    symbol: Option<String>,
+    /// For a new file, the comment it starts with.
+    header: Option<String>,
 }
 
 /// Everything phase 2 (the async fetch) and phase 3 (the write) need, computed
@@ -954,16 +1107,11 @@ pub(crate) struct UpdatePlan {
 
 /// Phase 1: work out what to fetch, route every symbol to its file
 /// ([`route`]), and read each existing file it names.
-pub(crate) fn plan_update(
-    state: &AppState,
-    fallback: Fallback<'_>,
-) -> Result<UpdatePlan, AppError> {
-    plan_update_with(state, fallback, Vec::new())
-}
-
-/// [`plan_update`] for every currently-held symbol plus `also`: the automatic
-/// updater's backfill also prices a position sold since, which is no longer
-/// held but still needs a file to go to.
+///
+/// Every currently-held symbol, plus `also`: the button's ticked exchange
+/// rates ([`rates_due`]), and the automatic updater's closes, which may price
+/// a position sold since (no longer held, but it still needs a file to go
+/// to) and its rates.
 pub(crate) fn plan_update_with(
     state: &AppState,
     fallback: Fallback<'_>,
@@ -998,11 +1146,21 @@ pub(crate) fn plan_update_with(
             Destination::Existing { id, path } => Some(read_journal(&location, path, id)?),
             Destination::New { .. } => None,
         };
+        let header = || {
+            symbols
+                .iter()
+                .find(|wanted| wanted.symbol == symbol)
+                .and_then(|wanted| wanted.rate.as_ref())
+                .map_or_else(
+                    || price_files::header(symbol),
+                    |pair| price_files::rate_header(symbol, &pair.to.0),
+                )
+        };
         files.push(PlannedFile {
             id: destination.id().to_string(),
             path: destination.path().clone(),
             read,
-            symbol: destination.is_new().then(|| symbol.to_string()),
+            header: destination.is_new().then(header),
         });
         Ok(files.len() - 1)
     };
@@ -1274,7 +1432,11 @@ pub(crate) fn apply_update(
         let name = instrument
             .as_ref()
             .and_then(|instrument| instrument.name.clone());
-        let warning = match judge(&symbol, instrument.as_ref()) {
+        let verdict = match &symbol.rate {
+            Some(pair) => rate_verdict(pair, &symbol.yahoo_ticker, currency.as_deref()),
+            None => judge(&symbol, instrument.as_ref()),
+        };
+        let warning = match verdict {
             Verdict::Refuse(message) => {
                 results.push(WirePriceResult {
                     name,
@@ -1286,8 +1448,17 @@ pub(crate) fn apply_update(
             Verdict::Warn(message) => Some(message),
             Verdict::Accept => symbol.note.clone(),
         };
-        // The journal's commodity for the currency Yahoo quoted it in.
-        let written = currencies.written_in(&symbol.symbol, currency.as_deref());
+        // The journal's commodity for the currency Yahoo quoted it in; a
+        // rate's is the pair's own, chosen from the books' symbols.
+        let written = match &symbol.rate {
+            Some(pair) => WrittenIn {
+                commodity: pair.to.clone(),
+                quote: None,
+                warning: None,
+            },
+            None => currencies.written_in(&symbol.symbol, currency.as_deref()),
+        };
+        let target = symbol.rate.as_ref().map(|pair| pair.to.0.as_str());
         let warning = match (warning, written.warning.clone()) {
             (Some(first), Some(second)) => Some(format!("{first} {second}")),
             (first, second) => first.or(second),
@@ -1315,7 +1486,7 @@ pub(crate) fn apply_update(
             let on_record = file
                 .read
                 .as_ref()
-                .is_some_and(|(text, _)| line_exists(text, &price.date, &symbol.symbol));
+                .is_some_and(|(text, _)| line_exists(text, &price.date, &symbol.symbol, target));
             let outcome = if on_record {
                 Outcome::Duplicate
             } else {
@@ -1347,6 +1518,7 @@ pub(crate) fn apply_update(
                 price: Some(WireDec::from(quantity)),
                 commodity: Some(written.commodity.0.clone()),
                 name: name.clone(),
+                rate: symbol.rate.is_some(),
                 warning: warning.clone(),
             });
         }
@@ -1432,9 +1604,7 @@ fn write_planned(
             None if lines.is_empty() => {}
             None => created.push(FileWrite {
                 file,
-                text: inserted(&price_files::header(
-                    file.symbol.as_deref().unwrap_or_default(),
-                )),
+                text: inserted(file.header.as_deref().unwrap_or_default()),
             }),
         }
     }
@@ -1621,9 +1791,27 @@ fn with_line_appended(text: &str, line: &str) -> String {
     format!("{text}{lead}{line}{newline}")
 }
 
+/// The guard for an exchange rate: Yahoo's reply must be in the currency
+/// the rate is written in, or the number would be recorded as the wrong
+/// money. A reply that names no currency is taken as asked.
+fn rate_verdict(pair: &RatePair, ticker: &str, currency: Option<&str>) -> Verdict {
+    let Some(currency) = currency else {
+        return Verdict::Accept;
+    };
+    match quote_currency(currency) {
+        Some(quote) if quote.iso == pair.to_iso && quote.minor_places == 0 => Verdict::Accept,
+        _ => Verdict::Refuse(format!(
+            "Yahoo Finance answered {ticker} in {currency}, not {}, so the rate was not \
+             recorded.",
+            pair.to_iso
+        )),
+    }
+}
+
 /// A symbol's result when it brought back no close at all.
 fn no_price(symbol: WirePriceSymbol, outcome: Outcome) -> WirePriceResult {
     WirePriceResult {
+        rate: symbol.rate.is_some(),
         warning: symbol.note,
         symbol: symbol.symbol,
         yahoo_ticker: symbol.yahoo_ticker,
@@ -1809,7 +1997,11 @@ fn price_line_date(line: &str) -> Option<String> {
 /// the last-declared one for a tied date; see `PriceDb`'s own doc comment), so
 /// this does not need to be parser-exact, only good enough to avoid the common
 /// case of running the update twice in a row.
-fn line_exists(text: &str, date: &str, symbol: &str) -> bool {
+///
+/// With a `target`, only a line priced in that commodity counts: an exchange
+/// rate's commodity can be priced in two currencies on one date (`P $ ₹83`
+/// and `P $ €0.92`), and one is not the other.
+fn line_exists(text: &str, date: &str, symbol: &str, target: Option<&str>) -> bool {
     text.lines().any(|line| {
         let Some(rest) = line.trim_start().strip_prefix('P') else {
             return false;
@@ -1827,7 +2019,23 @@ fn line_exists(text: &str, date: &str, symbol: &str) -> bool {
             next
         };
         commodity_token.is_some_and(|token| token.trim_matches('"') == symbol)
+            && target.is_none_or(|target| priced_in(tokens, target))
     })
+}
+
+/// Whether the rest of a `P` line, after its commodity, is an amount in
+/// `target`: what is left once the number (digits, marks, signs, spaces) and
+/// any comment are taken away.
+fn priced_in<'a>(tokens: impl Iterator<Item = &'a str>, target: &str) -> bool {
+    let amount: String = tokens.take_while(|token| !token.starts_with(';')).collect();
+    let symbol: String = amount
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_ascii_digit() && !matches!(c, '.' | ',' | '-' | '+' | '\'' | '_'))
+        .collect();
+    symbol.trim_matches('"') == target
 }
 
 // ===========================================================================
@@ -2578,21 +2786,65 @@ mod tests {
     #[test]
     fn line_exists_matches_date_and_symbol_exactly() {
         let text = "P 2026-06-30 AAPL $228.00\nP 2026-06-30 VTI $268.90\n";
-        assert!(line_exists(text, "2026-06-30", "AAPL"));
-        assert!(line_exists(text, "2026-06-30", "VTI"));
-        assert!(!line_exists(text, "2026-07-01", "AAPL"));
-        assert!(!line_exists(text, "2026-06-30", "TSLA"));
+        assert!(line_exists(text, "2026-06-30", "AAPL", None));
+        assert!(line_exists(text, "2026-06-30", "VTI", None));
+        assert!(!line_exists(text, "2026-07-01", "AAPL", None));
+        assert!(!line_exists(text, "2026-06-30", "TSLA", None));
     }
 
     #[test]
     fn line_exists_skips_an_optional_clock_time_token() {
         let text = "P 2026-06-30 12:00:00 AAPL $228.00\n";
-        assert!(line_exists(text, "2026-06-30", "AAPL"));
+        assert!(line_exists(text, "2026-06-30", "AAPL", None));
+        assert!(line_exists(text, "2026-06-30", "AAPL", Some("$")));
     }
 
     #[test]
     fn line_exists_is_false_on_an_empty_file() {
-        assert!(!line_exists("", "2026-06-30", "AAPL"));
+        assert!(!line_exists("", "2026-06-30", "AAPL", None));
+    }
+
+    /// A rate's commodity may be priced in two currencies on one date: with
+    /// a target, only a line in that one counts, wherever its symbol sits.
+    #[test]
+    fn line_exists_with_a_target_reads_the_amounts_commodity() {
+        let text = "P 2026-06-30 $ ₹85.25\nP 2026-06-30 $ 0.92 EUR ; from the bank\n\
+                    P 2026-06-30 € $1,100.5\n";
+        assert!(line_exists(text, "2026-06-30", "$", Some("₹")));
+        assert!(line_exists(text, "2026-06-30", "$", Some("EUR")));
+        assert!(!line_exists(text, "2026-06-30", "$", Some("€")));
+        assert!(line_exists(text, "2026-06-30", "€", Some("$")));
+        assert!(!line_exists(text, "2026-06-30", "€", Some("₹")));
+        assert!(line_exists(
+            "P 2026-06-30 € 1.08\n",
+            "2026-06-30",
+            "€",
+            Some("")
+        ));
+    }
+
+    #[test]
+    fn a_rate_is_refused_when_yahoo_answers_in_another_currency() {
+        let pair = RatePair {
+            currency: Commodity("€".to_string()),
+            to: Commodity("$".to_string()),
+            from_iso: "EUR".to_string(),
+            to_iso: "USD".to_string(),
+        };
+        assert_eq!(
+            rate_verdict(&pair, "EURUSD=X", Some("USD")),
+            Verdict::Accept
+        );
+        assert_eq!(rate_verdict(&pair, "EURUSD=X", None), Verdict::Accept);
+        for other in ["EUR", "USd", "dollars"] {
+            assert!(
+                matches!(
+                    rate_verdict(&pair, "EURUSD=X", Some(other)),
+                    Verdict::Refuse(_)
+                ),
+                "{other}"
+            );
+        }
     }
 
     fn insert(text: &str, lines: &[(&str, &str)]) -> String {
