@@ -58,6 +58,7 @@
      Total Assets to carry the per-column verdict. -->
 <script lang="ts">
     import HScroll from "#ui/components/HScroll.svelte";
+    import AccountRowLabel from "./AccountRowLabel.svelte";
     import type {MixedAmount} from "#lib/domain/money.js";
     import type {AmountStyle} from "#lib/domain/types.js";
     import {openJournal} from "#lib/journal/openJournal.js";
@@ -94,6 +95,7 @@
         compareLabel = null,
         compareBase = null,
         depthSpec = null,
+        onAccount,
     }: {
         /** A single-date sheet (the Reports tab) or a multi-column one (Projections). */
         report: BalanceSheetReport | BalanceSheetColumns;
@@ -112,6 +114,12 @@
         compareBase?: string | null;
         /** hledger.conf's `--depth` for `[balancesheet]`: which groups start expanded. Null: all start collapsed. */
         depthSpec?: DepthSpec | null;
+        /**
+         * A click (or Enter) on an account row: the Projections tab narrows its
+         * scenario list to that account. Absent, Enter opens the journal and
+         * the label is plain text.
+         */
+        onAccount?: (account: string) => void;
     } = $props();
 
     /** Every sheet as columns: one template, whichever shape arrived. */
@@ -188,7 +196,9 @@
         // `preset: "all"`: the balance sheet's as-of date lives in its controls,
         // not in the row, so narrowing the journal to dates the user cannot see
         // here would read as data loss.
-        if (row.account !== null) void openJournal({accounts: [row.account], preset: "all", pin: {account: row.account}});
+        if (row.account === null) return;
+        if (onAccount !== undefined) onAccount(row.account);
+        else void openJournal({accounts: [row.account], preset: "all", pin: {account: row.account}});
     }
 
     registerKeys({
@@ -433,9 +443,14 @@
                                                 <!-- Inline padding, not a class: the level is data, and `ReportTable`
                                              indents its own rows the same way (1rem per level). The
                                              full account path is the hover text. -->
-                                                <span class="whitespace-nowrap text-muted" style="padding-left: {row.indent}rem" title={row.account}>
+                                                <AccountRowLabel
+                                                    account={row.account ?? row.label}
+                                                    onAccount={row.account === null ? undefined : onAccount}
+                                                    class="whitespace-nowrap text-muted"
+                                                    style="padding-left: {row.indent}rem"
+                                                >
                                                     {row.label}
-                                                </span>
+                                                </AccountRowLabel>
                                             {/if}
                                         </th>
                                         {@render figures(row.amount, row.kind === "group" ? "font-medium" : "text-muted")}

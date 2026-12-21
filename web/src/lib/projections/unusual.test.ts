@@ -1,0 +1,72 @@
+import {describe, expect, it} from "vitest";
+import {dec} from "#lib/domain/money.js";
+import type {AmountStyle} from "#lib/domain/types.js";
+import {DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
+import type {UnusualAmount} from "./types";
+import {unusualFor, unusualLabel, unusualRatio, unusualSentence} from "./unusual";
+
+const STYLES: ReadonlyMap<string, AmountStyle> = new Map([["$", DEFAULT_AMOUNT_STYLE]]);
+
+function verdict(overrides: Partial<UnusualAmount> = {}): UnusualAmount {
+    return {
+        account: "liabilities:mortgage",
+        commodity: "$",
+        kind: "high",
+        projected: dec(1850000, 2),
+        usual: dec(185000, 2),
+        months: 12,
+        groups: ["rule:3"],
+        ...overrides,
+    };
+}
+
+describe("UNIT unusual — the pill's words", () => {
+    it("an extra zero reads as ten times the usual", () => {
+        expect(unusualRatio(verdict())).toBe(10);
+        expect(unusualLabel(verdict())).toBe("10× usual");
+    });
+
+    it("keeps one decimal below ten", () => {
+        expect(unusualLabel(verdict({projected: dec(62000, 2), usual: dec(18200, 2)}))).toBe("3.4× usual");
+    });
+
+    it("a dropped digit reads as a share of the usual, never 0%", () => {
+        expect(unusualLabel(verdict({kind: "low", projected: dec(6000, 2), usual: dec(60000, 2)}))).toBe("10% of usual");
+        expect(unusualLabel(verdict({kind: "low", projected: dec(100, 2), usual: dec(1000000, 2)}))).toBe("under 1% of usual");
+    });
+
+    it("compares magnitudes whatever the sign: income is negative on both sides", () => {
+        expect(unusualRatio(verdict({account: "income:salary", projected: dec(-5000000, 2), usual: dec(-500000, 2)}))).toBe(10);
+    });
+
+    it("a reversed sign says so, and says how hledger signs income and spending", () => {
+        const reversed = verdict({account: "income:salary", kind: "reversed", projected: dec(500000, 2), usual: dec(-520000, 2)});
+        expect(unusualLabel(reversed)).toBe("sign reversed");
+        expect(unusualSentence(reversed, STYLES)).toBe(
+            "Projected $5,000.00 a month through income:salary, but over the last 12 months it only moved the other way (−$5,200.00 a month). Check the sign: hledger writes income negative and spending positive."
+        );
+    });
+});
+
+describe("UNIT unusual — the sentence", () => {
+    it("sets the monthly projection beside the monthly average", () => {
+        expect(unusualSentence(verdict(), STYLES)).toBe(
+            "Projected $18,500.00 a month through liabilities:mortgage; over the last 12 months it averaged $1,850.00 a month."
+        );
+    });
+
+    it("says 'the last month' for a one-month window", () => {
+        expect(unusualSentence(verdict({months: 1}), STYLES)).toContain("over the last month it averaged");
+    });
+});
+
+describe("UNIT unusual — which posting carries it", () => {
+    it("is the posting to the flagged account, in a rule the verdict names", () => {
+        const verdicts = [verdict()];
+        expect(unusualFor(verdicts, "rule:3", "liabilities:mortgage")).toBe(verdicts[0]);
+        expect(unusualFor(verdicts, "rule:3", " liabilities:mortgage ")).toBe(verdicts[0]);
+        expect(unusualFor(verdicts, "rule:3", "expenses:interest")).toBeNull();
+        expect(unusualFor(verdicts, "rule:4", "liabilities:mortgage")).toBeNull();
+        expect(unusualFor(verdicts, "rule:3", null)).toBeNull();
+    });
+});

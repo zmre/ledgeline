@@ -9,28 +9,181 @@ tags: [projections]
 
 The Projections tab answers one question: _if things carry on like this, when
 does the cash run out?_ You can change the assumptions and watch the answer
-change. The top half is the
-scenario, a list of what you expect, seeded from your budget plus whatever your
-budget does not cover. The bottom half is that list read forward in time: the runway, and
-the same balance sheet, income statement and cash flow statement the Reports
-tab shows, run forward. Press <kbd>g</kbd> <kbd>p</kbd> to get here from
-anywhere, and <kbd>1</kbd> to <kbd>6</kbd> to switch between those readings
-(see [Keyboard shortcuts](../journal/keyboard.md)).
+change. The top half is the answer: the runway, and the same balance sheet,
+income statement and cash flow statement the Reports tab shows, run forward.
+Below it is the scenario those readings are made of, a list of what you
+expect, seeded from your budget plus whatever your budget does not cover.
+Start with the readings, then work down to the entries behind a number
+([From a number to the entries behind it](#from-a-number-to-the-entries-behind-it)).
+Press <kbd>g</kbd> <kbd>p</kbd> to get here from anywhere, and <kbd>1</kbd> to
+<kbd>6</kbd> to switch between the readings (see
+[Keyboard shortcuts](../journal/keyboard.md)).
 
 A scenario is **an ordinary hledger journal file that nothing includes**, so it
 can be edited in your own editor, diffed, committed, and read by `hledger`
 itself. Editing a what-if scenario never changes your main journal or your
 budget.
 
-![The Projections tab seeded from the journal: the scenario picker, the Default cash account box, the filter chips, and the first seeded rules with their counter-accounts](images/seeded.png)
+![The Projections tab seeded from the journal: the scenario picker, the controls bar, the six reading tabs and the runway sentence and chart, with the scenario list starting below them](images/seeded.png)
 
 This section has five pages:
 
-- this one: the scenario list, the editor, where scenario files live and how saving works;
+- this one: the readings, the scenario list, the editor, where scenario files live and how saving works;
 - [The scenario file format](file-format.md): the `~` rules, the tag vocabulary, growth, and reading a scenario with hledger;
 - [What moves cash](cash.md): counter-accounts, the defaults Ledgeline picks, and where a projection starts;
 - [Asset rows](asset-rows.md): balances that compound, contributions, and `opening:` overrides;
 - [Comparing with actuals](compare.md): re-running the scenario from the first actual period and setting it beside what happened.
+
+## The six readings
+
+| Tab | What it shows |
+|---|---|
+| **Runway** | when your cash runs out, in a sentence, above a chart of your cash balance. Cash accounts only; investments are not runway. |
+| **Balance sheet** | the Reports tab's balance sheet at the end of every period, side by side |
+| **Income statement** | the Reports tab's income statement, one column per period plus a Total |
+| **Cash flow** | the Reports tab's statement of cash flows over the same periods |
+| **Accounts** | every account, one row each, one column per period: balances for assets and liabilities, what moved for the rest |
+| **Journal** | the transactions the scenario generates, in date order, one block per transaction |
+
+The statements are computed by the same code as on the Reports tab, with the
+same groups, sections, valuation and balance check, over your real
+transactions up to the projection's start and the scenario's projected
+transactions after it. They begin with a few **actual** periods, so you can see
+where the forecast starts from: the **Actuals** control sets how many (two by
+default; `0` shows the forecast alone). A rule and the word **Projected** mark
+the first projected column. The projection starts at the first period that is
+not yet complete; [What moves cash](cash.md#where-the-projection-starts) gives
+the exact rule.
+
+**Interval** and **Periods** set the columns for every reading. The depth
+slider rolls up the income statement's and cash flow statement's lines and the
+Accounts rows. **Compare vs actuals** turns every reading into a comparison of
+the actual periods with the scenario as it would have projected them; see
+[Comparing with actuals](compare.md).
+
+**Export .xlsx**, beside the tabs, downloads the reading you're looking at as an
+Excel workbook. In the statements and Accounts, every projected column's heading
+says **(projected)**, so nobody reading the file can mistake a forecast for an
+actual. The
+Runway workbook starts from the real opening balance. The Journal downloads in
+the same accountant-ready layout as the Journal tab's own export, holding exactly
+the transactions your search lists.
+
+![The Runway reading over the default 24 months: the controls bar, the six reading tabs, the sentence saying cash never turns negative, and the projected cash chart](images/runway.png)
+
+![The projected balance sheet's Assets section over two actual and four projected months, with Actual and Projected labels above the columns and a rule before July 2026](images/balance-sheet.png)
+
+### Accounts
+
+This reading is the plain ledger the statements are built from, over the same
+columns, with the same Actual and Projected marking. Accounts are grouped by type, and each
+group reads the way that kind of account is read:
+
+| Section | Each period's column | The last column |
+| --- | --- | --- |
+| Assets, Liabilities | the **balance** at the end of the period, everything before it included | **Δ**: how much the balance changed from the start of the first period to the end of the last, every figure marked "Δ" |
+| Equity, Revenue, Expenses | what **moved** in the period | **Total**: the sum of the periods |
+
+Each section has a total row. There's no grand total, because adding balances
+to movements means nothing. Every account is a row in a tree, cut off at the
+depth slider. Amounts are shown as written, one line per commodity, and are not
+valued into one currency. Signs are hledger's: revenue and liabilities read
+negative. A short note above the table says all this on the page.
+
+**Show empty accounts** adds the accounts nothing touches in these periods:
+every account the journal declares or has ever posted to, and every account the
+scenario books to. They show as zero rows, which is how to see what the
+projection leaves out. This is `-E --declared`, plus any undeclared account
+your journal used outside these periods, which hledger leaves out.
+
+The **Accounts** dropdown narrows the table to the accounts you tick, and the
+arrow on a parent row folds its accounts away, as on the [Accounts tab on
+Reports](../reports/accounts.md#controls).
+
+The same report, over your recorded transactions only, is the
+[Accounts tab on Reports](../reports/accounts.md).
+
+[What moves cash](cash.md#where-the-projection-starts) gives the exact hledger
+commands for both readings and for the Journal, and the three ways they differ.
+
+### Journal
+
+This reading lists only the generated transactions, never your real ones. It is
+`hledger print --forecast=<cutoff>..<end> tag:generated`, in hledger's order:
+by date, then by where each rule sits in the file. Each transaction shows
+its date, its description (the rule's note, or `projection`), and a badge for
+what produced it: the rule's period (`~ monthly`), `event` for a dated event,
+or `growth` for an asset row's appreciation. Click the badge to go to that
+entry in the scenario list. Every posting follows on its own
+line with its account and amount. The list is read-only and shows 100
+transactions per page. Over a very long horizon it stops at the first 5,000 and
+says so.
+
+![The Journal reading: "Generated transactions 1–48 of 48", then each generated transaction's date, description and ~ monthly badge above its postings](images/journal.png)
+
+The Accounts and Journal readings are computed only while their tab is open.
+Switching to one runs the projection again.
+
+The depth slider also sets how finely a **new** scenario is seeded. At depth 2
+you get `expenses:housing`, and at depth 3 you get `expenses:housing:rent`. Once
+the seed exists, it's only a starting point. You can put rows on any account
+you like, mixing a parent such as `expenses:food` with leaves such as
+`expenses:travel:flights`. The statements show a parent's own projected amount
+as its own row, next to its children. Moving the slider later doesn't re-seed
+the list. If you haven't edited the seed yet, and it didn't come from a file,
+a **Re-seed at depth N** button appears beside the slider.
+
+A link to an older `tab=net` or `tab=worth` reading opens Runway.
+
+## From a number to the entries behind it
+
+When a projected figure looks wrong, there are three ways from it to the
+entries that make it.
+
+**Click an account** in the balance sheet, the income statement, the cash flow
+statement or the Accounts reading, or move to its row with <kbd>j</kbd> and
+<kbd>k</kbd> and press <kbd>Enter</kbd>. The scenario list below then shows
+only the entries that post to that account or one of its subaccounts, the
+counter-account included, and scrolls to them. The account shows as a chip
+beside the filter chips; its ✕ shows everything again. A statement can have a
+row the scenario plans nothing for, such as `expenses:housing:rent` when the
+scenario plans `expenses:housing`. The list then says no entries post there and
+offers the nearest parent account that has some. On the Reports tab, the same
+click and <kbd>Enter</kbd> open the journal instead.
+
+**The Journal reading's badges** (`~ monthly`, `event`, `growth`) are buttons:
+each one goes to the scenario entry that generated the transaction.
+
+**Amounts that look out of line** get a pill. Ledgeline compares each recurring
+rule with what your journal did over the 12 whole months before the projection
+starts. When a posting moves its account at least three times as much as usual
+(`10× usual`), at most a third as much (`8% of usual`), or the opposite way to
+everything the account did (`sign reversed`), the posting carries a pill, and a
+note above the readings lists the accounts with a **Show them** button. Hover
+over a pill to see both monthly figures. An extra zero on a mortgage payment, a
+dropped digit, a yearly premium entered on a `~ monthly` rule, and income typed
+as a positive amount all show up this way.
+
+How the comparison works:
+
+- Both figures are per month. A rule counts at its own frequency, so a
+  `~ yearly` rule is a twelfth of its amount a month, and a rule that ends soon
+  still counts at its full monthly rate.
+- An account is read with its subaccounts, and every rule on it is added up,
+  so two rules that split one category between them are compared together.
+  Of a step change, only the step in force counts.
+- Money in and money out are compared separately. A credit card payment rule
+  is compared with the card's past payments, not with its balance, which
+  charges also move.
+- Only recurring rules are checked. One-offs, asset rows and automatic
+  postings are not. Neither are cash, equity and conversion accounts, the
+  engine's default counter-account, or an account with no history in that
+  commodity.
+- With less than three months of history there is no comparison at all, and a
+  difference smaller than 1% of your monthly spending is never flagged.
+
+A pill is a hint, not an error. A planned raise or a spending cut you mean to
+make shows up the same way, and stays until the plan and your history agree.
 
 ## The scenario list
 
@@ -75,13 +228,20 @@ the other step, and hovering one card outlines the other.
 
 ### Filters
 
-The chips above the list count the entries of each kind in the file. There is
-one chip per account type present, then One-off, Auto, Off and Notes. A chip with
-nothing under it is hidden. Choosing one shows only the matching entries.
+The chips above the list count the entries of each kind in the file. After
+All comes **Unusual**, the rules with an [out-of-line amount](#from-a-number-to-the-entries-behind-it),
+then one chip per account type present, then One-off, Auto, Off and Notes. A
+chip with nothing under it is hidden. Choosing one shows only the matching entries.
 Section headings stay, so you can still see where you are. An entry matches a
 type when any of its postings has that type, the counter-account included, so a
 deferred-revenue rule is under both Income and Liability. The chip you choose is
 kept in the address bar (`?show=liability`).
+
+The **Accounts** dropdown before the chips narrows the list to the entries that
+post to the accounts you tick, counter-accounts included, and the chips then
+count only those. Press <kbd>a</kbd> to open it. It is what a click on an
+account in a reading sets. Unlike the chip, the accounts you choose are not
+kept in the address bar.
 
 While a filter is on, entries can't be moved, because Ledgeline cannot tell
 where you want an entry to go relative to ones you can't see. Choose **All** to reorder.
@@ -166,107 +326,8 @@ lists them all):
 | <kbd>t</kbd> | turn off or on |
 | <kbd>x</kbd> then <kbd>x</kbd> | delete (the first press asks) |
 | <kbd>n</kbd> | open the **+ Add** menu |
+| <kbd>a</kbd> | open the **Accounts** filter |
 | <kbd>Escape</kbd> | cancel a delete, or clear the selection |
-
-## The six readings
-
-| Tab | What it shows |
-|---|---|
-| **Runway** | when your cash runs out, in a sentence, above a chart of your cash balance. Cash accounts only; investments are not runway. |
-| **Balance sheet** | the Reports tab's balance sheet at the end of every period, side by side |
-| **Income statement** | the Reports tab's income statement, one column per period plus a Total |
-| **Cash flow** | the Reports tab's statement of cash flows over the same periods |
-| **Accounts** | every account, one row each, one column per period: balances for assets and liabilities, what moved for the rest |
-| **Journal** | the transactions the scenario generates, in date order, one block per transaction |
-
-The statements are computed by the same code as on the Reports tab, with the
-same groups, sections, valuation and balance check, over your real
-transactions up to the projection's start and the scenario's projected
-transactions after it. They begin with a few **actual** periods, so you can see
-where the forecast starts from: the **Actuals** control sets how many (two by
-default; `0` shows the forecast alone). A rule and the word **Projected** mark
-the first projected column. The projection starts at the first period that is
-not yet complete; [What moves cash](cash.md#where-the-projection-starts) gives
-the exact rule.
-
-**Interval** and **Periods** set the columns for every reading. The depth
-slider rolls up the income statement's and cash flow statement's lines and the
-Accounts rows. **Compare vs actuals** turns every reading into a comparison of
-the actual periods with the scenario as it would have projected them; see
-[Comparing with actuals](compare.md).
-
-**Export .xlsx**, beside the tabs, downloads the reading you're looking at as an
-Excel workbook. In the statements and Accounts, every projected column's heading
-says **(projected)**, so nobody reading the file can mistake a forecast for an
-actual. The
-Runway workbook starts from the real opening balance. The Journal downloads in
-the same accountant-ready layout as the Journal tab's own export, holding exactly
-the transactions your search lists.
-
-![The Runway reading over the default 24 months: the controls bar, the six reading tabs, the sentence saying cash never turns negative, and the projected cash chart](images/runway.png)
-
-![The projected balance sheet's Assets section over two actual and four projected months, with Actual and Projected labels above the columns and a rule before July 2026](images/balance-sheet.png)
-
-### Accounts
-
-This reading is the plain ledger the statements are built from, over the same
-columns, with the same Actual and Projected marking. Accounts are grouped by type, and each
-group reads the way that kind of account is read:
-
-| Section | Each period's column | The last column |
-| --- | --- | --- |
-| Assets, Liabilities | the **balance** at the end of the period, everything before it included | **Δ**: how much the balance changed from the start of the first period to the end of the last, every figure marked "Δ" |
-| Equity, Revenue, Expenses | what **moved** in the period | **Total**: the sum of the periods |
-
-Each section has a total row. There's no grand total, because adding balances
-to movements means nothing. Every account is a row in a tree, cut off at the
-depth slider. Amounts are shown as written, one line per commodity, and are not
-valued into one currency. Signs are hledger's: revenue and liabilities read
-negative. A short note above the table says all this on the page.
-
-**Show empty accounts** adds the accounts nothing touches in these periods:
-every account the journal declares or has ever posted to, and every account the
-scenario books to. They show as zero rows, which is how to see what the
-projection leaves out. This is `-E --declared`, plus any undeclared account
-your journal used outside these periods, which hledger leaves out.
-
-The **Accounts** dropdown narrows the table to the accounts you tick, and the
-arrow on a parent row folds its accounts away, as on the [Accounts tab on
-Reports](../reports/accounts.md#controls).
-
-The same report, over your recorded transactions only, is the
-[Accounts tab on Reports](../reports/accounts.md).
-
-[What moves cash](cash.md#where-the-projection-starts) gives the exact hledger
-commands for both readings and for the Journal, and the three ways they differ.
-
-### Journal
-
-This reading lists only the generated transactions, never your real ones. It is
-`hledger print --forecast=<cutoff>..<end> tag:generated`, in hledger's order:
-by date, then by where each rule sits in the file. Each transaction shows
-its date, its description (the rule's note, or `projection`), and a badge for
-what produced it: the rule's period (`~ monthly`), `event` for a dated event,
-or `growth` for an asset row's appreciation. Every posting follows on its own
-line with its account and amount. The list is read-only and shows 100
-transactions per page. Over a very long horizon it stops at the first 5,000 and
-says so.
-
-![The Journal reading: "Generated transactions 1–48 of 48", then each generated transaction's date, description and ~ monthly badge above its postings](images/journal.png)
-
-The Accounts and Journal readings are computed only while their tab is open.
-Switching to one runs the projection again.
-
-The depth slider also sets how finely a **new** scenario is seeded. At depth 2
-you get `expenses:housing`, and at depth 3 you get `expenses:housing:rent`. Once
-the seed exists, it's only a starting point. You can put rows on any account
-you like, mixing a parent such as `expenses:food` with leaves such as
-`expenses:travel:flights`. The statements show a parent's own projected amount
-as its own row, next to its children. Moving the slider later doesn't re-seed
-the list. If you haven't edited the seed yet, and it didn't come from a file,
-a **Re-seed at depth N** button appears beside the slider.
-
-A link to an older `tab=net` or `tab=worth` reading opens Runway.
 
 ## Where the files live, and what Ledgeline will write
 

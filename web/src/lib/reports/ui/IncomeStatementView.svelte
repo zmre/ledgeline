@@ -44,6 +44,7 @@
      disclosure (on a group) or drills into the journal (on an account). -->
 <script lang="ts">
     import HScroll from "#ui/components/HScroll.svelte";
+    import AccountRowLabel from "./AccountRowLabel.svelte";
     import type {AmountStyle} from "#lib/domain/types.js";
     import type {MixedAmount} from "#lib/domain/money.js";
     import {openJournal} from "#lib/journal/openJournal.js";
@@ -82,6 +83,7 @@
         compareLabel = null,
         compareBase = null,
         depthSpec = null,
+        onAccount,
     }: {
         report: IncomeStatementReport;
         styles: ReadonlyMap<string, AmountStyle>;
@@ -99,6 +101,12 @@
         compareBase?: string | null;
         /** hledger.conf's `--depth` for `[incomestatement]`: which groups start expanded. Null: all start collapsed. */
         depthSpec?: DepthSpec | null;
+        /**
+         * A click (or Enter) on an account row: the Projections tab narrows its
+         * scenario list to that account. Absent, Enter opens the journal and
+         * the label is plain text.
+         */
+        onAccount?: (account: string) => void;
     } = $props();
 
     /**
@@ -169,7 +177,9 @@
         // as-of date, a P&L's window IS the report — every figure on this screen
         // is "what happened between these dates", so a drill-down that widened to
         // the whole journal would show postings that are not in the number clicked.
-        if (row.account !== null) void openJournal({accounts: [row.account], from: report.from, to: report.to});
+        if (row.account === null) return;
+        if (onAccount !== undefined) onAccount(row.account);
+        else void openJournal({accounts: [row.account], from: report.from, to: report.to});
     }
 
     registerKeys({
@@ -437,17 +447,18 @@
                                                 <!-- Inline padding, not a class: the level is data, and `ReportTable`
                                          indents its own rows the same way (1rem per level). The label is the
                                          engine's outline label; the full path is on hover. -->
-                                                <span
+                                                <AccountRowLabel
+                                                    account={row.account ?? row.label}
+                                                    onAccount={row.account === null ? undefined : onAccount}
                                                     class="whitespace-nowrap {row.kind === 'heading'
                                                         ? ''
                                                         : row.kind === 'total'
                                                           ? 'font-medium'
                                                           : 'text-muted'}"
                                                     style="padding-left: {row.indent}rem"
-                                                    title={row.account}
                                                 >
                                                     {row.label}
-                                                </span>
+                                                </AccountRowLabel>
                                             {/if}
                                         </th>
                                         {#if row.amounts === null}

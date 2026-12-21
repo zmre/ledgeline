@@ -1,13 +1,17 @@
 <script lang="ts">
     // The Projections tab: a what-if you can edit, and the runway it implies.
     //
-    // Top half is the editable scenario table, bottom half is that scenario read
-    // forward as the runway and the three official statements. They
-    // are one subject read two ways, so they share a page and a recompute: every
-    // edit bumps the store's
-    // revision and schedules one debounced `POST /api/projections/run`, and the
-    // charts below say so while it is in flight rather than showing a projection
-    // of a table that is no longer on screen.
+    // Top half is the scenario read forward as the runway and the three
+    // official statements; bottom half is the editable list they are made of.
+    // High level first: a reader starts at the answer and drills down to the
+    // entries behind it — a click on an account in any statement narrows the
+    // list to the entries that post to it, and the engine's verdicts against
+    // recent history (`unusual`) put a pill on any rule whose amount looks
+    // out of line. They are one subject read two ways, so they share a page
+    // and a recompute: every edit bumps the store's revision and schedules one
+    // debounced `POST /api/projections/run`, and the charts above say so while
+    // it is in flight rather than showing a projection of a list that has
+    // since changed.
     //
     // The controls, the URL mirroring and the load effect follow
     // `routes/budget/+page.svelte` verbatim — same `searchMirror`, same
@@ -37,7 +41,7 @@
     // instead, which is where a user who deleted a file outside Ledgeline should
     // end up. Coming back to the tab within a session opens NOTHING: whatever
     // was on screen, unsaved edits included, is still in `scenarioStore`.
-    import {onMount} from "svelte";
+    import {onMount, tick} from "svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import FoldedControls from "#ui/components/FoldedControls.svelte";
     import DepthSlider from "#lib/insights/DepthSlider.svelte";
@@ -57,6 +61,7 @@
     import SaveScenarioDialog from "#lib/projections/ui/SaveScenarioDialog.svelte";
     import ScenarioFileBar from "#lib/projections/ui/ScenarioFileBar.svelte";
     import type {ScenarioFile} from "#lib/projections/types.js";
+    import {unusualLabel} from "#lib/projections/unusual.js";
     import {bucketStart, today} from "#lib/reports/periods.js";
     import {MAX_COUNT} from "#lib/reports/ui/params.js";
     import {dataView} from "#lib/stores/loadState.js";
@@ -72,6 +77,16 @@
     // ProjectionReports: AsyncSection unmounts it on every re-run.
     let accountFilter = $state<ReadonlySet<string>>(new Set());
     let accountsCollapsed = $state<ReadonlySet<string>>(new Set());
+    /**
+     * The scenario list's account filter: subtree roots, empty for all. Set by
+     * a click on a report's account; page state, never the URL, like every
+     * account name this page holds.
+     */
+    let listAccounts = $state<ReadonlySet<string>>(new Set());
+    /** The scenario list's panel: where a click on a report's account scrolls to. */
+    let listPanel: HTMLElement | undefined = $state();
+    /** The list itself, for `showEntry` from the Journal tab. */
+    let list: {showEntry: (key: string) => void} | undefined = $state();
 
     onMount(() => {
         if (window.location.search !== "") Object.assign(params, searchToProjectionParams(window.location.search, defaultProjectionParams()));
@@ -450,6 +465,40 @@
      * "default" meanwhile rather than another rule's account.
      */
     const forecastDefaults = $derived(projection.value?.defaults ?? null);
+    /**
+     * The engine's verdicts against recent history, off the last good answer
+     * for the same reason: keyed to `current`, every pill would blink out on
+     * each keystroke and back a moment later. A fix shows when its run lands.
+     */
+    const unusual = $derived(projection.value?.unusual ?? []);
+    /** The flagged rules still in the scenario: a deleted rule's verdict waits for the next run. */
+    const unusualRules = $derived.by(() => {
+        const groups = new Set(scenarioStore.scenario.lines.map((line) => line.group));
+        return new Set(unusual.flatMap((verdict) => verdict.groups).filter((group) => groups.has(group)));
+    });
+
+    /** Bring the list into view (under the pinned header) once a filter change has drawn it. */
+    function revealList(): void {
+        void tick().then(() => listPanel?.scrollIntoView({block: "start", behavior: "smooth"}));
+    }
+
+    /** A report's account, clicked: every entry that posts to it, whatever the chip was. */
+    function showAccount(account: string): void {
+        listAccounts = new Set([account]);
+        params.show = "all";
+        revealList();
+    }
+
+    /** A generated transaction's origin, clicked: its entry, under the cursor. */
+    function showEntry(key: string): void {
+        list?.showEntry(key);
+    }
+
+    function showUnusual(): void {
+        listAccounts = new Set();
+        params.show = "unusual";
+        revealList();
+    }
 
     function setCount(value: string): void {
         const n = Number(value);
@@ -544,39 +593,6 @@
             {/if}
         </div>
     {/if}
-
-    <!-- The what-if. Seeded once from the journal: the budget's own `~` rules,
-         plus one monthly line per category the budget does not mention. -->
-    <AsyncSection
-        view={tableView}
-        value={scenarioStore.adopted ? scenarioStore.scenario : seed.value}
-        error={seed.error}
-        testid="projections-seed-error"
-        label="a starting scenario"
-        loadingLabel="Loading a starting scenario"
-        onRetry={retrySeed}
-    >
-        <!-- Implicit children: the list renders the STORE's scenario, not the
-             seed payload. The seed is adopted once, cloned into `$state`, and
-             then edited — so the held payload is the thing that gates this
-             section, never the thing it draws. -->
-        <ScenarioList
-            scenario={scenarioStore.scenario}
-            accountNames={journal.openAccountNames}
-            {declared}
-            {commodity}
-            {stepDate}
-            {assetBalances}
-            defaults={forecastDefaults}
-            {styles}
-            seeded={scenarioStore.seedDepth !== null && fileStore.currentId === null}
-            readOnly={fileStore.currentId !== null && !fileStore.canSave}
-            bind:filter={params.show}
-            onCommit={(next) => scenarioStore.commit(next)}
-        />
-    </AsyncSection>
-
-    <div class="divider my-0"></div>
 
     <!-- Picking a reading scrolls THIS bar to the top of the window (under the
          pinned header), so interval and depth stay in view above the strip.
@@ -677,6 +693,31 @@
         </div>
     {/if}
 
+    {#if unusualRules.size > 0}
+        <!-- The engine's verdicts, summed up where a reader looking for a wrong
+             number starts: above the statements. Each account once, with its
+             pill's words; the pills themselves are on the entries below. -->
+        {@const shown = unusual.filter((verdict) => verdict.groups.some((group) => unusualRules.has(group)))}
+        <div
+            class="alert flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box px-3 py-2 text-sm alert-warning"
+            role="status"
+            data-testid="projection-unusual"
+        >
+            <span class="grow">
+                {unusualRules.size === 1 ? "1 rule looks" : `${unusualRules.size} rules look`} out of line with
+                {shown[0].months === 1 ? "the last month" : `the last ${shown[0].months} months`}:
+                {#each shown.slice(0, 3) as verdict, at (`${verdict.account}|${verdict.commodity}|${verdict.kind}`)}
+                    {#if at > 0},
+                    {/if}<span class="font-mono">{verdict.account}</span> ({unusualLabel(verdict)}){/each}{shown.length > 3
+                    ? `, and ${shown.length - 3} more`
+                    : ""}.
+            </span>
+            <button type="button" class="btn btn-sm" onclick={showUnusual} data-testid="projection-unusual-show">
+                {unusualRules.size === 1 ? "Show it" : "Show them"}
+            </button>
+        </div>
+    {/if}
+
     <div class="flex flex-col gap-2">
         <!-- Always one line tall, text or not. Picking a reading scrolls the
              controls bar above to the top of the window, and when this line
@@ -711,11 +752,53 @@
                         scenarioName={scenarioStore.scenario.name}
                         scrollTarget={controls}
                         {comparing}
+                        onAccount={showAccount}
+                        onOrigin={showEntry}
                     />
                 {/snippet}
             </AsyncSection>
         </div>
     </div>
+
+    <div class="divider my-0"></div>
+
+    <section bind:this={listPanel} class="flex scroll-mt-14 flex-col gap-3" aria-labelledby="projection-list-heading" data-testid="projection-list-section">
+        <h2 id="projection-list-heading" class="text-base font-semibold">Scenario entries</h2>
+        <!-- The what-if, below what it adds up to. Seeded once from the journal:
+             the budget's own `~` rules, plus one monthly line per category the
+             budget does not mention. -->
+        <AsyncSection
+            view={tableView}
+            value={scenarioStore.adopted ? scenarioStore.scenario : seed.value}
+            error={seed.error}
+            testid="projections-seed-error"
+            label="a starting scenario"
+            loadingLabel="Loading a starting scenario"
+            onRetry={retrySeed}
+        >
+            <!-- Implicit children: the list renders the STORE's scenario, not the
+                 seed payload. The seed is adopted once, cloned into `$state`, and
+                 then edited — so the held payload is the thing that gates this
+                 section, never the thing it draws. -->
+            <ScenarioList
+                bind:this={list}
+                scenario={scenarioStore.scenario}
+                accountNames={journal.openAccountNames}
+                {declared}
+                {commodity}
+                {stepDate}
+                {assetBalances}
+                defaults={forecastDefaults}
+                {styles}
+                seeded={scenarioStore.seedDepth !== null && fileStore.currentId === null}
+                readOnly={fileStore.currentId !== null && !fileStore.canSave}
+                bind:filter={params.show}
+                bind:accounts={listAccounts}
+                {unusual}
+                onCommit={(next) => scenarioStore.commit(next)}
+            />
+        </AsyncSection>
+    </section>
 </div>
 
 {#if saveAsOpen && fileIndex !== null}

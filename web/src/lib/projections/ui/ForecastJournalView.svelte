@@ -20,7 +20,11 @@
      accounts, posting comments, amounts as displayed), and matches it the way
      the main journal's filter does: one case-insensitive substring. Every
      entry is already here, so filtering is instant and never re-runs the
-     projection. -->
+     projection.
+
+     With `onOrigin`, each transaction's origin badge is a button that takes
+     the reader to the scenario entry that generated it: the shortest path
+     from "where did this figure come from" to the rule to fix. -->
 <script lang="ts">
     import AccountLabel from "#lib/components/AccountLabel.svelte";
     import AmountCell from "#lib/journal/AmountCell.svelte";
@@ -31,7 +35,18 @@
     // this list shows.
     // `heading`: what these transactions are, when it needs saying —
     // while comparing they are the projection made on the first actual day.
-    let {journal, query = $bindable(""), heading = null}: {journal: ForecastJournal; query?: string; heading?: string | null} = $props();
+    let {
+        journal,
+        query = $bindable(""),
+        heading = null,
+        onOrigin,
+    }: {
+        journal: ForecastJournal;
+        query?: string;
+        heading?: string | null;
+        /** Go to the scenario entry a transaction came from, by its key (a rule's group, an event's id, an asset row's group). */
+        onOrigin?: (key: string) => void;
+    } = $props();
 
     const PAGE_SIZE = 100;
     let page = $state(0);
@@ -112,9 +127,22 @@
                             <td class="font-medium" colspan="2">
                                 <span class="mr-2 font-mono text-xs font-normal whitespace-nowrap tabular-nums sm:hidden">{entry.txn.date}</span>
                                 <span>{entry.txn.description}</span>
-                                <span class="ml-2 badge badge-ghost font-mono badge-xs" title="From the scenario's {entry.origin.kind} {entry.origin.key}">
-                                    {originLabel(entry)}
-                                </span>
+                                {#if onOrigin === undefined}
+                                    <span class="ml-2 badge badge-ghost font-mono badge-xs" title="From the scenario's {entry.origin.kind} {entry.origin.key}">
+                                        {originLabel(entry)}
+                                    </span>
+                                {:else}
+                                    {@const key = entry.origin.key}
+                                    <button
+                                        type="button"
+                                        class="ml-2 badge cursor-pointer badge-ghost font-mono badge-xs font-normal hover:badge-primary"
+                                        title="Show the scenario entry this came from"
+                                        data-testid="forecast-origin"
+                                        onclick={() => onOrigin(key)}
+                                    >
+                                        {originLabel(entry)} <span aria-hidden="true">↓</span>
+                                    </button>
+                                {/if}
                             </td>
                         </tr>
                         {#each entry.txn.postings as posting, p (p)}

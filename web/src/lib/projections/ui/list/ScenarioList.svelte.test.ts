@@ -17,7 +17,8 @@ import ScenarioListHarness from "#lib/testing/ScenarioListHarness.svelte";
 import {ACCOUNT_NAMES, DECLARED, FILE, SEED, STYLES, TYPES, TYPES_DECLARED} from "#lib/testing/scenarioListFixture.js";
 import {emptyScenario, runBody} from "../../scenarioModel";
 import {scenarioStore} from "../../scenarioStore.svelte";
-import type {Scenario} from "../../types";
+import {dec} from "#lib/domain/money.js";
+import type {Scenario, UnusualAmount} from "../../types";
 
 const RENDERED = "~ monthly  rendered\n    expenses:x  $1.00\n    assets:checking\n";
 const renderMock = vi.fn(async () => RENDERED);
@@ -335,6 +336,103 @@ describe("COMPONENT ScenarioList — filter chips", () => {
         await fireEvent.click(card("rule:0"));
         await press("J");
         expect(scenarioStore.revision).toBe(before);
+    });
+});
+
+describe("COMPONENT ScenarioList — the account filter", () => {
+    it("keeps the entries posting under a chosen account, counter-accounts included, and the chips count them", () => {
+        mount({declared: TYPES_DECLARED, accounts: new Set(["expenses"])});
+        // Payroll's two steps, and the `=` rule that posts to expenses:taxes; headings stay for context.
+        expect(keysShown().filter((key) => !key.startsWith("comment:"))).toEqual(["rule:1", "rule:2", "auto:0"]);
+        expect(keysShown()).toContain("comment:0");
+        expect(screen.getByTestId("projection-filter-all").textContent).toMatch(/All\s*3/);
+        expect(screen.getByTestId("projection-account-filter").dataset.account).toBe("expenses");
+        expect(screen.getByTestId("projection-filter-hint").textContent).toContain("Clear the filter to reorder");
+    });
+
+    it("finds a one-off by its counter-account", () => {
+        mount({declared: TYPES_DECLARED, accounts: new Set(["equity:capital"])});
+        expect(keysShown().filter((key) => !key.startsWith("comment:"))).toEqual(["rule:3"]);
+    });
+
+    it("its ✕ clears it", async () => {
+        mount({declared: TYPES_DECLARED, accounts: new Set(["expenses"])});
+        await fireEvent.click(screen.getByRole("button", {name: "Stop filtering by expenses"}));
+        expect(screen.queryByTestId("projection-account-filter")).toBeNull();
+        expect(cards().length).toBeGreaterThan(3);
+    });
+
+    it("a report account deeper than any entry says nothing posts there, and offers the nearest parent that has some", async () => {
+        mount({declared: TYPES_DECLARED, accounts: new Set(["expenses:payroll:bonus"])});
+        const empty = screen.getByTestId("projection-filter-empty");
+        expect(empty.textContent).toContain("No entries post to");
+        expect(empty.textContent).toContain("expenses:payroll:bonus");
+        await fireEvent.click(within(empty).getByTestId("projection-filter-nearer"));
+        expect(screen.getByTestId("projection-account-filter").dataset.account).toBe("expenses:payroll");
+        expect(keysShown().filter((key) => !key.startsWith("comment:"))).toEqual(["rule:1", "rule:2"]);
+    });
+
+    it("`a` opens the account tree, which offers every account an entry posts to; ticking one filters", async () => {
+        mount({declared: TYPES_DECLARED});
+        await press("a");
+        const tree = screen.getByLabelText("Search accounts").closest("details") as HTMLElement;
+        expect(tree.hasAttribute("open")).toBe(true);
+        const labels = [...tree.querySelectorAll("li label")].map((label) => label.textContent?.trim());
+        // The counter-account of the one-off is offered, as is every posting's account.
+        expect(labels).toContain("capital");
+        expect(labels).toContain("payroll");
+        const payroll = [...tree.querySelectorAll<HTMLLabelElement>("li label")].find((label) => label.textContent?.trim() === "payroll");
+        await fireEvent.click(payroll?.querySelector("input") as HTMLInputElement);
+        expect(screen.getByTestId("projection-account-filter").dataset.account).toBe("expenses:payroll");
+    });
+});
+
+describe("COMPONENT ScenarioList — showing one entry", () => {
+    it("clears the filters that hide it, then puts the cursor on it", async () => {
+        const view = mount({declared: TYPES_DECLARED, accounts: new Set(["income"])});
+        expect(keysShown()).not.toContain("rule:1");
+        (view.component as unknown as {showEntry: (key: string) => void}).showEntry("rule:1");
+        await tick();
+        await tick();
+        expect(screen.queryByTestId("projection-account-filter")).toBeNull();
+        expect(card("rule:1").getAttribute("aria-current")).toBe("true");
+        await vi.waitFor(() => expect(screen.getByTestId("projection-list-status").textContent).toBe("Showing payroll (entry 5)"));
+    });
+});
+
+describe("COMPONENT ScenarioList — what looks out of line", () => {
+    const payroll: UnusualAmount = {
+        account: "expenses:payroll",
+        commodity: "$",
+        kind: "high",
+        projected: dec(5000000, 2),
+        usual: dec(500000, 2),
+        months: 12,
+        groups: ["rule:1"],
+    };
+
+    it("puts a pill on the flagged posting, worded and explained", () => {
+        mount({declared: TYPES_DECLARED, unusual: [payroll]});
+        const pill = within(card("rule:1")).getByTestId("unusual-pill");
+        expect(pill.textContent).toContain("10× usual");
+        expect(pill.getAttribute("title")).toBe(
+            "Projected $50,000.00 a month through expenses:payroll; over the last 12 months it averaged $5,000.00 a month."
+        );
+        // The other step is not named by the verdict.
+        expect(within(card("rule:2")).queryByTestId("unusual-pill")).toBeNull();
+    });
+
+    it("an Unusual chip shows only the flagged rules", async () => {
+        mount({declared: TYPES_DECLARED, unusual: [payroll]});
+        expect(screen.getByTestId("projection-filter-unusual").textContent).toMatch(/Unusual\s*1/);
+        await fireEvent.click(screen.getByTestId("projection-filter-unusual"));
+        expect(keysShown().filter((key) => !key.startsWith("comment:"))).toEqual(["rule:1"]);
+    });
+
+    it("no verdicts, no chip and no pill", () => {
+        mount({declared: TYPES_DECLARED});
+        expect(screen.queryByTestId("projection-filter-unusual")).toBeNull();
+        expect(screen.queryAllByTestId("unusual-pill")).toHaveLength(0);
     });
 });
 

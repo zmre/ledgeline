@@ -25,6 +25,7 @@
 // `scenarioStore.commit`, so every edit is one revision and one run.
 
 import {accountTypeOf, type AccountClasses} from "#lib/domain/accountClass.js";
+import {accountMatches} from "#lib/domain/accounts.js";
 import type {ISODate} from "#lib/domain/types.js";
 import {
     blankAssetLine,
@@ -41,7 +42,19 @@ import {
     withBounds,
     withLayout,
 } from "./scenarioModel";
-import type {AutoRule, CommentStyle, FixedPiece, ForecastDefaults, ItemKind, LayoutItem, Scenario, ScenarioComment, ScenarioEvent, ScenarioLine} from "./types";
+import type {
+    AutoRule,
+    CommentStyle,
+    FixedPiece,
+    ForecastDefaults,
+    ItemKind,
+    LayoutItem,
+    Scenario,
+    ScenarioComment,
+    ScenarioEvent,
+    ScenarioLine,
+    UnusualAmount,
+} from "./types";
 
 // ---------------------------------------------------------------------------
 // Entries
@@ -117,6 +130,15 @@ interface EntryBase {
     badges: Badge[];
     /** Every type badge its accounts carry, the counter-account's included, in `TYPE_BADGES` order: what the type filters match. */
     types: TypeBadge[];
+    /**
+     * Every account the entry posts to, each once: its postings, its
+     * counter-account (the engine's default included), an asset row's gains
+     * account, an automatic posting's matched account. What the account
+     * filter matches, and what a click on a report row narrows the list by.
+     */
+    accounts: string[];
+    /** The engine's verdicts that name this rule: accounts its amounts make look far from their recent history. Rules only. */
+    unusual: UnusualAmount[];
 }
 
 export type Entry =
@@ -125,6 +147,11 @@ export type Entry =
     | (EntryBase & {kind: "auto"; rule: AutoRule})
     | (EntryBase & {kind: "comment"; comment: ScenarioComment})
     | (EntryBase & {kind: "fixed"; fixed: FixedPiece});
+
+/** The non-blank names in `accounts`, trimmed, each once, in first-seen order. */
+function distinctAccounts(accounts: readonly (string | null | undefined)[]): string[] {
+    return [...new Set(accounts.map((account) => account?.trim() ?? "").filter((account) => account !== ""))];
+}
 
 /** The type badges of `accounts`, each once, in `TYPE_BADGES` order. */
 function typesOf(accounts: readonly (string | null)[], classes: AccountClasses): TypeBadge[] {
@@ -170,7 +197,7 @@ export function attachedText(item: LayoutItem): string {
  * thrown on: the engine refuses such a layout on save with its own sentence,
  * and the list should still draw everything else.
  */
-export function entriesOf(full: Scenario, classes: AccountClasses, defaults: ForecastDefaults | null = null): Entry[] {
+export function entriesOf(full: Scenario, classes: AccountClasses, defaults: ForecastDefaults | null = null, unusual: readonly UnusualAmount[] = []): Entry[] {
     const scenario = withLayout(full);
     const groups = new Map<string, ScenarioLine[]>();
     for (const line of scenario.lines) {
@@ -186,12 +213,15 @@ export function entriesOf(full: Scenario, classes: AccountClasses, defaults: For
 
     const out: Entry[] = [];
     scenario.layout.forEach((item, index) => {
-        const base = {key: item.key, index, item, disabled: item.disabled};
+        const base = {key: item.key, index, item, disabled: item.disabled, unusual: [] as UnusualAmount[]};
         switch (item.kind) {
             case "rule": {
                 const lines = groups.get(item.key);
                 if (lines === undefined) return;
                 const counter = counterLine(lines[0].counter, linesBalance(lines), defaults?.lines.get(item.key), defaults, item.disabled);
+                // An asset row books its appreciation to its gains account, so
+                // a click on that account in a report finds the row.
+                const gains = lines.filter((line) => line.role === "asset").map((line) => line.gains ?? defaults?.gains ?? null);
                 out.push({
                     ...base,
                     kind: "rule",
@@ -201,6 +231,8 @@ export function entriesOf(full: Scenario, classes: AccountClasses, defaults: For
                     name: "",
                     badges: isOneOffRule(lines) ? ["oneoff"] : [],
                     types: typesOf([...lines.map((line) => line.account), counter?.account ?? null], classes),
+                    accounts: distinctAccounts([...lines.map((line) => line.account), counter?.account, ...gains]),
+                    unusual: unusual.filter((verdict) => verdict.groups.includes(item.key)),
                 });
                 return;
             }
@@ -216,6 +248,7 @@ export function entriesOf(full: Scenario, classes: AccountClasses, defaults: For
                     name: "",
                     badges: ["oneoff"],
                     types: typesOf([...event.postings.map((posting) => posting.account), counter?.account ?? null], classes),
+                    accounts: distinctAccounts([...event.postings.map((posting) => posting.account), counter?.account]),
                 });
                 return;
             }
@@ -224,17 +257,17 @@ export function entriesOf(full: Scenario, classes: AccountClasses, defaults: For
                 if (rule === undefined) return;
                 const form = rule.form;
                 const accounts = form === null ? [] : [form.matchAccount, ...form.postings.map((posting) => posting.account), form.counter];
-                out.push({...base, kind: "auto", rule, name: "", badges: ["auto"], types: typesOf(accounts, classes)});
+                out.push({...base, kind: "auto", rule, name: "", badges: ["auto"], types: typesOf(accounts, classes), accounts: distinctAccounts(accounts)});
                 return;
             }
             case "comment": {
                 const comment = comments.get(item.key);
-                if (comment !== undefined) out.push({...base, kind: "comment", comment, name: "", badges: [], types: []});
+                if (comment !== undefined) out.push({...base, kind: "comment", comment, name: "", badges: [], types: [], accounts: []});
                 return;
             }
             case "fixed": {
                 const piece = fixed.get(item.key);
-                if (piece !== undefined) out.push({...base, kind: "fixed", fixed: piece, name: "", badges: [], types: []});
+                if (piece !== undefined) out.push({...base, kind: "fixed", fixed: piece, name: "", badges: [], types: [], accounts: []});
                 return;
             }
         }
@@ -318,9 +351,13 @@ function nameEntries(entries: Entry[]): Entry[] {
 // Filters
 // ---------------------------------------------------------------------------
 
-/** All, one per account type, then the kinds. A type's URL value is its badge's word (`?show=income`). */
-export type EntryFilter = "all" | TypeBadge | "oneoff" | "auto" | "off" | "notes";
-export const ENTRY_FILTERS: readonly EntryFilter[] = ["all", ...TYPE_BADGES, "oneoff", "auto", "off", "notes"];
+/**
+ * All, then Unusual (the rules the engine flagged against recent history), one
+ * per account type, then the kinds. A type's URL value is its badge's word
+ * (`?show=income`).
+ */
+export type EntryFilter = "all" | "unusual" | TypeBadge | "oneoff" | "auto" | "off" | "notes";
+export const ENTRY_FILTERS: readonly EntryFilter[] = ["all", "unusual", ...TYPE_BADGES, "oneoff", "auto", "off", "notes"];
 
 /** Whether `entry` is shown under `filter`, ignoring the section-heading exception (see `entryVisible`). */
 export function entryMatches(entry: Entry, filter: EntryFilter): boolean {
@@ -335,10 +372,46 @@ export function entryMatches(entry: Entry, filter: EntryFilter): boolean {
             return entry.kind === "auto";
         case "oneoff":
             return entry.badges.includes("oneoff");
+        case "unusual":
+            return entry.unusual.length > 0;
         default:
             // An account type: ANY of the entry's accounts, its counter's included.
             return entry.types.includes(filter);
     }
+}
+
+/**
+ * Whether `entry` posts to an account in one of the `selected` subtrees (all
+ * of them when `selected` is empty). `expenses:housing` covers an entry on
+ * `expenses:housing:rent`, never the other way round: a rule on the parent
+ * moves none of the child's figures.
+ */
+export function entryCoversAccounts(entry: Entry, selected: ReadonlySet<string>): boolean {
+    if (selected.size === 0) return true;
+    return entry.accounts.some((account) => [...selected].some((root) => accountMatches(root, account)));
+}
+
+/**
+ * The nearest ancestor of `account` that some entry posts under, or null.
+ *
+ * A report row can name an account deeper than the scenario does: the
+ * statements read the real journal, so `expenses:housing:rent` has a row of
+ * actuals while the scenario plans only `expenses:housing`. Filtering to the
+ * row then finds nothing, and this is where the list points instead.
+ */
+export function nearestCoveredAncestor(entries: readonly Entry[], account: string): string | null {
+    const segments = account.split(":");
+    for (let length = segments.length - 1; length > 0; length -= 1) {
+        const ancestor = segments.slice(0, length).join(":");
+        const roots = new Set([ancestor]);
+        if (entries.some((entry) => entryCoversAccounts(entry, roots))) return ancestor;
+    }
+    return null;
+}
+
+/** Every account the entries post to, each once, sorted: what the account filter offers. */
+export function entryAccounts(entries: readonly Entry[]): string[] {
+    return [...new Set(entries.flatMap((entry) => entry.accounts))].sort();
 }
 
 /** Whether a comment is a section heading. Headings stay visible under every filter, so the context survives. */

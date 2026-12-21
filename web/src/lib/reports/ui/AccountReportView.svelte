@@ -26,6 +26,7 @@
      (`filterAccountReport`), so the export narrows with it. -->
 <script lang="ts">
     import HScroll from "#ui/components/HScroll.svelte";
+    import AccountRowLabel from "./AccountRowLabel.svelte";
     import type {MixedAmount} from "#lib/domain/money.js";
     import type {AmountStyle} from "#lib/domain/types.js";
     import {formatTotals} from "#lib/journal/rowModel.js";
@@ -48,6 +49,7 @@
         compareBase = null,
         collapsed = $bindable(new Set()),
         filtered = false,
+        onAccount,
     }: {
         report: AccountReport;
         styles: ReadonlyMap<string, AmountStyle>;
@@ -62,6 +64,12 @@
         collapsed?: ReadonlySet<string>;
         /** Whether the report was narrowed to chosen accounts, so its totals are theirs alone. */
         filtered?: boolean;
+        /**
+         * A click on an account's name: the Projections tab narrows its
+         * scenario list to that account. With it, a parent row's disclosure is
+         * the arrow alone, so the name is free to be clicked.
+         */
+        onAccount?: (account: string) => void;
     } = $props();
 
     const sections = $derived(accountDisplaySections(report));
@@ -167,7 +175,22 @@
                                     <!-- Every label sits after a 0.75rem disclosure slot, empty on a
                                          leaf, so siblings line up whether or not they have children. -->
                                     <span class="flex items-center gap-1 whitespace-nowrap" style="padding-left: {display.indent + 0.5}rem">
-                                        {#if parent}
+                                        {#if onAccount !== undefined}
+                                            {#if parent}
+                                                <button
+                                                    type="button"
+                                                    class="inline-flex w-3 shrink-0 cursor-pointer justify-center text-[0.65rem] text-muted hover:text-primary-text"
+                                                    aria-expanded={expanded}
+                                                    aria-label="{expanded ? 'Collapse' : 'Expand'} {display.row.account}"
+                                                    onclick={() => toggle(display.row.account)}
+                                                >
+                                                    <span class="inline-block transition-transform {expanded ? 'rotate-90' : ''}" aria-hidden="true">▶</span>
+                                                </button>
+                                            {:else}
+                                                <span class="inline-block w-3 shrink-0" aria-hidden="true"></span>
+                                            {/if}
+                                            <AccountRowLabel account={display.row.account} {onAccount}>{display.label}</AccountRowLabel>
+                                        {:else if parent}
                                             <button
                                                 type="button"
                                                 class="flex cursor-pointer items-center gap-1 text-left hover:text-primary-text"

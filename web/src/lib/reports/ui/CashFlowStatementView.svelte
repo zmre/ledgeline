@@ -23,6 +23,7 @@
      a line or shows an account's postings for the report's dates. -->
 <script lang="ts">
     import HScroll from "#ui/components/HScroll.svelte";
+    import AccountRowLabel from "./AccountRowLabel.svelte";
     import type {MixedAmount} from "#lib/domain/money.js";
     import type {AmountStyle} from "#lib/domain/types.js";
     import {openJournal} from "#lib/journal/openJournal.js";
@@ -54,6 +55,7 @@
         compareFrom = null,
         compareLabel = null,
         compareBase = null,
+        onAccount,
     }: {
         report: CashFlowStatement;
         styles: ReadonlyMap<string, AmountStyle>;
@@ -67,6 +69,12 @@
          * projection's dominant commodity. Without it every Δ% read "—".
          */
         compareBase?: string | null;
+        /**
+         * A click (or Enter) on an account row: the Projections tab narrows its
+         * scenario list to that account. Absent, Enter opens the journal and
+         * the label is plain text.
+         */
+        onAccount?: (account: string) => void;
     } = $props();
 
     /** Folds the user has flipped from their starting state, keyed by `cfFoldKey`, so they survive a refetch. */
@@ -99,7 +107,9 @@
             toggle(row);
             return;
         }
-        if (row.account !== null) void openJournal({accounts: [row.account], from: report.from, to: report.to});
+        if (row.account === null) return;
+        if (onAccount !== undefined) onAccount(row.account);
+        else void openJournal({accounts: [row.account], from: report.from, to: report.to});
     }
 
     registerKeys({
@@ -219,6 +229,15 @@
                     </span>
                     {row.label}
                 </button>
+            {:else if isOutlineRow(row) && row.account !== null && onAccount !== undefined}
+                <AccountRowLabel
+                    account={row.account}
+                    {onAccount}
+                    class="whitespace-nowrap {row.kind === 'heading' ? 'font-medium text-base-content/80' : 'text-muted'}"
+                    style="padding-left: {row.indent * 1.25}rem"
+                >
+                    {row.label}
+                </AccountRowLabel>
             {:else if isOutlineRow(row)}
                 <span
                     class="whitespace-nowrap {row.kind === 'heading' ? 'font-medium text-base-content/80' : 'text-muted'}"

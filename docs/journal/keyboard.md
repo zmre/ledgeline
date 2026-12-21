@@ -233,10 +233,11 @@ The goal is the row holding focus (<kbd>Tab</kbd> to its figure or its Edit butt
 | <kbd>t</kbd>                 | Turn the entry off or on                                                  |
 | <kbd>x</kbd> <kbd>x</kbd>    | Delete the entry (press twice)                                            |
 | <kbd>n</kbd>                 | Open the **+ Add** menu                                                   |
+| <kbd>a</kbd>                 | Open the scenario list's **Accounts** filter                              |
 | <kbd>Shift</kbd>+<kbd>E</kbd> | Open the scenario's file in [your own editor](../settings/external-editor.md), once it is saved |
 | <kbd>Esc</kbd>               | Cancel a delete, or clear the cursor                                      |
 
-In the entry editor, <kbd>⌘</kbd> <kbd>Enter</kbd> is Done and <kbd>Esc</kbd> is Cancel. Like every shortcut, the list's keys are ignored while you're typing in a field. Click outside the field first.
+In a statement or the Accounts reading, <kbd>Enter</kbd> on an account's row shows the scenario entries that post to it. In the entry editor, <kbd>⌘</kbd> <kbd>Enter</kbd> is Done and <kbd>Esc</kbd> is Cancel. Like every shortcut, the list's keys are ignored while you're typing in a field. Click outside the field first.
 
 ## Reports
 

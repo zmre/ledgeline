@@ -696,3 +696,40 @@ test("projections: a comparison too wide for the page says it scrolls, and the c
     await expect(page.getByTestId("is-scroller-left")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
+
+test("projections: the readings come first, and an account clicked in one lists the scenario entries that post to it", async ({page}) => {
+    await page.goto("/projections?tab=accounts");
+    const readings = page.getByTestId("projection-accounts");
+    await expect(readings.getByTestId("accounts-table")).toBeVisible();
+    // The answer above, what makes it below.
+    const tabsBox = await page.getByRole("tablist", {name: "Projection report"}).boundingBox();
+    const listBox = await page.getByTestId("projection-list-section").boundingBox();
+    expect(tabsBox !== null && listBox !== null && tabsBox.y < listBox.y).toBe(true);
+
+    const link = readings.locator('[data-testid="report-account-link"][data-account^="expenses:"]').first();
+    const account = await link.getAttribute("data-account");
+    expect(account).not.toBeNull();
+    await link.click();
+    await expect(page.getByTestId("projection-account-filter")).toHaveAttribute("data-account", account ?? "");
+    // Every entry still shown names the account, or an account under it.
+    const shown = page.getByTestId("projection-list").locator('[data-testid="projection-entry"]:not([data-kind="comment"])');
+    await expect(shown.first()).toBeVisible();
+    for (const entry of await shown.all()) await expect(entry).toContainText(account ?? "");
+    await expect(page.getByTestId("projection-list-section")).toBeInViewport();
+
+    // Its ✕ shows everything again.
+    const filtered = await shown.count();
+    await page.getByRole("button", {name: `Stop filtering by ${account}`}).click();
+    await expect.poll(() => shown.count()).toBeGreaterThan(filtered);
+});
+
+test("projections: a generated transaction's badge goes to the entry that made it", async ({page}) => {
+    await page.goto("/projections?tab=journal");
+    const origin = page.getByTestId("forecast-origin").first();
+    await expect(origin).toBeVisible();
+    const key = await page.getByTestId("forecast-entry").first().getAttribute("data-key");
+    await origin.click();
+    const entry = page.locator(`[data-testid="projection-entry"][data-key="${key}"]`);
+    await expect(entry).toHaveAttribute("aria-current", "true");
+    await expect(entry).toBeInViewport();
+});

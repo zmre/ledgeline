@@ -156,7 +156,16 @@ import type {
     RulesWarning,
 } from "#lib/imports/types.js";
 import type {AutoRuleForm} from "#lib/autoRules/ruleForm.js";
-import {COMMENT_STYLES, FORECAST_ORIGIN_KINDS, GROWTH_UNITS, ITEM_KINDS, LINE_ROLES, LINE_SOURCES, SCENARIO_INTERVALS, UNUSUAL_KINDS} from "#lib/projections/types.js";
+import {
+    COMMENT_STYLES,
+    FORECAST_ORIGIN_KINDS,
+    GROWTH_UNITS,
+    ITEM_KINDS,
+    LINE_ROLES,
+    LINE_SOURCES,
+    SCENARIO_INTERVALS,
+    UNUSUAL_KINDS,
+} from "#lib/projections/types.js";
 import type {
     AssetRow,
     AutoRule,

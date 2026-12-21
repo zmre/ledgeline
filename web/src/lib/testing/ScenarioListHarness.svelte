@@ -9,7 +9,7 @@
     import type {AmountStyle} from "#lib/domain/types.js";
     import type {EntryFilter} from "#lib/projections/entries.js";
     import {scenarioStore} from "#lib/projections/scenarioStore.svelte.js";
-    import type {AssetRow, ForecastDefaults} from "#lib/projections/types.js";
+    import type {AssetRow, ForecastDefaults, UnusualAmount} from "#lib/projections/types.js";
     import ScenarioList from "#lib/projections/ui/list/ScenarioList.svelte";
 
     let {
@@ -21,6 +21,8 @@
         seeded = false,
         readOnly = false,
         filter = "all",
+        accounts = new Set(),
+        unusual = [],
         render,
     }: {
         accountNames: string[];
@@ -31,14 +33,25 @@
         seeded?: boolean;
         readOnly?: boolean;
         filter?: EntryFilter;
+        /** The initial account filter; the list owns it after, as with the chip. */
+        accounts?: ReadonlySet<string>;
+        unusual?: readonly UnusualAmount[];
         render?: (body: RenderProjectionBody) => Promise<string>;
     } = $props();
 
     // The initial chip only; the list owns it after.
     let shown = $state<EntryFilter>(untrack(() => filter));
+    let chosen = $state<ReadonlySet<string>>(untrack(() => accounts));
+    let list: {showEntry: (key: string) => void} | undefined = $state();
+
+    /** The page's way in from a generated transaction. */
+    export function showEntry(key: string): void {
+        list?.showEntry(key);
+    }
 </script>
 
 <ScenarioList
+    bind:this={list}
     scenario={scenarioStore.scenario}
     {accountNames}
     {declared}
@@ -50,6 +63,8 @@
     {seeded}
     {readOnly}
     bind:filter={shown}
+    bind:accounts={chosen}
+    {unusual}
     {...render === undefined ? {} : {render}}
     onCommit={(next) => scenarioStore.commit(next)}
 />
