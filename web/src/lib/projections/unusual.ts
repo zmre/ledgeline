@@ -5,6 +5,7 @@
 // what is unusual. This module only words them and finds the one a posting
 // carries. Pure, so the wording is tested without a mount.
 
+import {accountMatches} from "#lib/domain/accounts.js";
 import {toNumber} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import {amountText} from "./entryText";
@@ -61,9 +62,16 @@ export function unusualSentence(verdict: UnusualAmount, styles: ReadonlyMap<stri
     return `${head}; over ${span(verdict.months)} it averaged ${usual} a month.`;
 }
 
-/** The verdict a posting to `account` in rule `group` carries, if the engine flagged that account for that rule. */
+/**
+ * The verdict a posting to `account` in rule `group` carries: one that names
+ * the rule, on the account itself or the nearest parent the engine checked.
+ * A parent's verdict counts the rule in when its posting is on a child
+ * (`expenses:housing` over `expenses:housing:rent`), so the pill goes there
+ * rather than leaving the rule under the Unusual chip with nothing on it.
+ */
 export function unusualFor(verdicts: readonly UnusualAmount[], group: string, account: string | null): UnusualAmount | null {
     if (account === null) return null;
     const name = account.trim();
-    return verdicts.find((verdict) => verdict.account === name && verdict.groups.includes(group)) ?? null;
+    const covering = verdicts.filter((verdict) => verdict.groups.includes(group) && accountMatches(verdict.account, name));
+    return covering.reduce<UnusualAmount | null>((best, verdict) => (best === null || verdict.account.length > best.account.length ? verdict : best), null);
 }

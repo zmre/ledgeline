@@ -179,8 +179,9 @@ How the comparison works:
   postings are not. Neither are cash, equity and conversion accounts, the
   engine's default counter-account, or an account with no history in that
   commodity.
-- With less than three months of history there is no comparison at all, and a
-  difference smaller than 1% of your monthly spending is never flagged.
+- History is your real transactions over those months, closing entries left
+  out. With less than three months of history there is no comparison at all,
+  and a difference smaller than 1% of your monthly spending is never flagged.
 
 A pill is a hint, not an error. A planned raise or a spending cut you mean to
 make shows up the same way, and stays until the plan and your history agree.

@@ -69,4 +69,12 @@ describe("UNIT unusual — which posting carries it", () => {
         expect(unusualFor(verdicts, "rule:4", "liabilities:mortgage")).toBeNull();
         expect(unusualFor(verdicts, "rule:3", null)).toBeNull();
     });
+
+    it("is the nearest flagged parent when the posting is on a child, never a sibling that shares its letters", () => {
+        const housing = verdict({account: "expenses:housing", groups: ["rule:1", "rule:2"]});
+        const rent = verdict({account: "expenses:housing:rent", groups: ["rule:2"]});
+        expect(unusualFor([housing, rent], "rule:1", "expenses:housing:utilities")).toBe(housing);
+        expect(unusualFor([housing, rent], "rule:2", "expenses:housing:rent")).toBe(rent);
+        expect(unusualFor([verdict({account: "expenses:rent"})], "rule:3", "expenses:rent-old")).toBeNull();
+    });
 });
