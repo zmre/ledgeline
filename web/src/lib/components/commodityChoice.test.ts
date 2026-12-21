@@ -1,0 +1,181 @@
+// The Commodities choice: its label, how the Include list's ticks and "only"
+// edit it, and how a remembered one is read back. Invented commodities in the
+// shape of the multi-currency fixture (rupees most used, dollar and euro cash,
+// points, tokens, three stocks).
+
+import {describe, expect, it} from "vitest";
+import {
+    AS_RECORDED,
+    canUntick,
+    choiceLabel,
+    choiceNote,
+    cleanCommodityChoice,
+    commodityQuery,
+    hiddenCount,
+    includeAll,
+    includedOf,
+    isAsRecorded,
+    isOnly,
+    listKey,
+    offersChoice,
+    onlyThis,
+    parseList,
+    sameChoice,
+    showsChoice,
+    toggleIncluded,
+    withAtCost,
+    withShowIn,
+    type CommodityChoice,
+} from "./commodityChoice";
+
+const PRESENT = ["₹", "$", "€", "POINTS", "TOK", "AAPL", "SAP", "VTI"];
+
+describe("UNIT commodityChoice — offering the control", () => {
+    it("is offered only with two or more commodities", () => {
+        expect(offersChoice({present: PRESENT, showIn: ["₹"], hasCosts: true})).toBe(true);
+        expect(offersChoice({present: ["$", "AAPL"], showIn: ["$"], hasCosts: false})).toBe(true);
+        expect(offersChoice({present: ["$"], showIn: [], hasCosts: false})).toBe(false);
+        expect(offersChoice({present: [], showIn: [], hasCosts: false})).toBe(false);
+        expect(offersChoice(undefined)).toBe(false);
+        expect(offersChoice(null)).toBe(false);
+    });
+
+    it("stays shown under two commodities while the choice narrows or converts, so it can be undone", () => {
+        const one = {present: ["$"], showIn: [], hasCosts: false};
+        expect(showsChoice(one, AS_RECORDED)).toBe(false);
+        expect(showsChoice(one, {showIn: null, atCost: false, only: ["$"]})).toBe(true);
+        expect(showsChoice(null, {showIn: null, atCost: false, only: ["$"]})).toBe(false);
+    });
+});
+
+describe("UNIT commodityChoice — the workbook's note", () => {
+    it("says nothing for As recorded, and names every commodity left out otherwise", () => {
+        expect(choiceNote(AS_RECORDED)).toBe("");
+        expect(choiceNote({showIn: "₹", atCost: true, except: ["POINTS", "TOK"]})).toBe("in ₹, at cost, without POINTS, TOK");
+        expect(choiceNote({showIn: null, atCost: false, only: ["AAPL"]})).toBe("AAPL only");
+        expect(choiceNote({showIn: null, atCost: false, except: [""]})).toBe("without bare numbers");
+    });
+});
+
+describe("UNIT commodityChoice — the label is the state", () => {
+    it("reads As recorded by default", () => {
+        expect(choiceLabel(AS_RECORDED, PRESENT)).toBe("As recorded");
+        expect(isAsRecorded(AS_RECORDED)).toBe(true);
+    });
+
+    it("names the conversion, at cost and what is hidden, in that order", () => {
+        expect(choiceLabel({showIn: "₹", atCost: false, except: []}, PRESENT)).toBe("In ₹");
+        expect(choiceLabel({showIn: "₹", atCost: true, except: ["POINTS"]}, PRESENT)).toBe("In ₹ · at cost · 1 hidden");
+        expect(choiceLabel({showIn: null, atCost: true, except: []}, PRESENT)).toBe("At cost");
+        expect(choiceLabel({showIn: null, atCost: false, except: ["POINTS", "TOK"]}, PRESENT)).toBe("As recorded · 2 hidden");
+    });
+
+    it("names the one commodity an only choice keeps", () => {
+        expect(choiceLabel({showIn: null, atCost: false, only: ["AAPL"]}, PRESENT)).toBe("As recorded · AAPL only");
+        expect(choiceLabel({showIn: "$", atCost: false, only: ["AAPL", "VTI"]}, PRESENT)).toBe("In $ · 6 hidden");
+        // Bare numbers have no symbol to show.
+        expect(choiceLabel({showIn: null, atCost: false, only: [""]}, ["", "$"])).toBe("As recorded · bare numbers only");
+    });
+
+    it("counts only what the report holds: a remembered commodity that is gone hides nothing", () => {
+        const choice: CommodityChoice = {showIn: null, atCost: false, except: ["GONE", "POINTS"]};
+        expect(hiddenCount(choice, PRESENT)).toBe(1);
+        expect(choiceLabel(choice, PRESENT)).toBe("As recorded · 1 hidden");
+    });
+});
+
+describe("UNIT commodityChoice — editing", () => {
+    it("Show in and At cost leave the Include list alone", () => {
+        const choice: CommodityChoice = {showIn: null, atCost: false, except: ["POINTS"]};
+        expect(withShowIn(choice, "€")).toEqual({showIn: "€", atCost: false, except: ["POINTS"]});
+        expect(withAtCost(choice, true)).toEqual({showIn: null, atCost: true, except: ["POINTS"]});
+    });
+
+    it("unticking a row adds it to except, and ticking takes it back out", () => {
+        const hidden = toggleIncluded(AS_RECORDED, "POINTS", PRESENT);
+        expect(hidden).toEqual({showIn: null, atCost: false, except: ["POINTS"]});
+        expect(includedOf(hidden, PRESENT)).not.toContain("POINTS");
+        expect(toggleIncluded(hidden, "POINTS", PRESENT)).toEqual(AS_RECORDED);
+    });
+
+    it("'only' keeps one commodity and stores only, so a commodity added later stays out", () => {
+        const only = onlyThis({showIn: "₹", atCost: true, except: ["TOK"]}, "$");
+        expect(only).toEqual({showIn: "₹", atCost: true, only: ["$"]});
+        expect(isOnly(only)).toBe(true);
+        expect(includedOf(only, [...PRESENT, "NEW"])).toEqual(["$"]);
+    });
+
+    it("an only choice stays one as rows are ticked and unticked", () => {
+        const two = toggleIncluded(onlyThis(AS_RECORDED, "$"), "€", PRESENT);
+        expect(two).toEqual({showIn: null, atCost: false, only: ["$", "€"]});
+        expect(toggleIncluded(two, "$", PRESENT)).toEqual({showIn: null, atCost: false, only: ["€"]});
+    });
+
+    it("never unticks the last included commodity", () => {
+        const one = onlyThis(AS_RECORDED, "$");
+        expect(canUntick(one, "$", PRESENT)).toBe(false);
+        expect(toggleIncluded(one, "$", PRESENT)).toBe(one);
+        const lastLeft: CommodityChoice = {showIn: null, atCost: false, except: PRESENT.slice(1)};
+        expect(canUntick(lastLeft, "₹", PRESENT)).toBe(false);
+        expect(toggleIncluded(lastLeft, "₹", PRESENT)).toBe(lastLeft);
+        expect(canUntick(AS_RECORDED, "₹", PRESENT)).toBe(true);
+    });
+
+    it("'All' includes everything again, as except", () => {
+        expect(includeAll({showIn: "€", atCost: true, only: ["SAP"]})).toEqual({showIn: "€", atCost: true, except: []});
+    });
+
+    it("compares lists as sets", () => {
+        expect(sameChoice({showIn: null, atCost: false, except: ["TOK", "POINTS"]}, {showIn: null, atCost: false, except: ["POINTS", "TOK"]})).toBe(true);
+        expect(sameChoice({showIn: null, atCost: false, except: ["$"]}, {showIn: null, atCost: false, only: ["$"]})).toBe(false);
+        expect(sameChoice(AS_RECORDED, {showIn: "₹", atCost: false, except: []})).toBe(false);
+    });
+});
+
+describe("UNIT commodityChoice — lists", () => {
+    it("spells a list sorted and deduplicated, and reads it back", () => {
+        expect(listKey(["TOK", "POINTS", "TOK"])).toBe("POINTS,TOK");
+        expect(parseList("POINTS,TOK")).toEqual(["POINTS", "TOK"]);
+    });
+
+    it("keeps the bare-number commodity, which is spelled as an empty entry", () => {
+        expect(listKey(["", "$"])).toBe(",$");
+        expect(parseList(",$")).toEqual(["", "$"]);
+        expect(parseList("")).toEqual([""]);
+    });
+});
+
+describe("UNIT commodityChoice — reading a remembered choice", () => {
+    it("reads a whole choice as written", () => {
+        expect(cleanCommodityChoice({showIn: "₹", atCost: true, except: ["POINTS"]})).toEqual({showIn: "₹", atCost: true, except: ["POINTS"]});
+        expect(cleanCommodityChoice({showIn: null, atCost: false, only: ["AAPL"]})).toEqual({showIn: null, atCost: false, only: ["AAPL"]});
+    });
+
+    it("falls back to As recorded for anything that is not a choice", () => {
+        for (const raw of [undefined, null, 3, "₹", [], {}]) expect(cleanCommodityChoice(raw)).toEqual(AS_RECORDED);
+    });
+
+    it("drops unusable parts, keeping the rest", () => {
+        expect(cleanCommodityChoice({showIn: 7, atCost: "yes", except: ["POINTS", 3, "POINTS", "a\u0007b"]})).toEqual({
+            showIn: null,
+            atCost: false,
+            except: ["POINTS"],
+        });
+        // An empty `only` would include nothing: no narrowing at all.
+        expect(cleanCommodityChoice({showIn: "", atCost: true, only: [], except: ["TOK"]})).toEqual({showIn: null, atCost: true, except: ["TOK"]});
+        // `only` wins when both are written, as the engine reads a file.
+        expect(cleanCommodityChoice({only: ["$"], except: ["TOK"]})).toEqual({showIn: null, atCost: false, only: ["$"]});
+    });
+});
+
+describe("UNIT commodityChoice — the engine query", () => {
+    it("says value=none when nothing is converted, valueIn otherwise", () => {
+        expect(commodityQuery(AS_RECORDED)).toEqual({value: "none", valueIn: null, atCost: false, only: null, except: null});
+        expect(commodityQuery({showIn: "₹", atCost: true, except: []})).toEqual({value: null, valueIn: "₹", atCost: true, only: null, except: null});
+    });
+
+    it("sends whichever list the choice keeps, sorted", () => {
+        expect(commodityQuery({showIn: null, atCost: false, except: ["TOK", "POINTS"]})).toMatchObject({except: "POINTS,TOK", only: null});
+        expect(commodityQuery({showIn: null, atCost: false, only: ["€", "$"]})).toMatchObject({only: "$,€", except: null});
+    });
+});

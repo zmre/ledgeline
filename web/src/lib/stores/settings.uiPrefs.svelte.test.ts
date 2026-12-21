@@ -147,6 +147,30 @@ describe("COMPONENT settings — view state on the engine", () => {
         expect(persisted()).toEqual({serverUrl: ENGINE});
     });
 
+    it("remembers a Reports tab's Commodities choice by saving all three tabs, and reads it back", async () => {
+        const fake = engine();
+        const settings = await loadWith({serverUrl: ENGINE});
+        await settings.loadUiPrefs(ENGINE);
+        vi.useFakeTimers();
+        const rupees = {showIn: "₹", atCost: true, except: ["POINTS"]};
+        const dollarsOnly = {showIn: null, atCost: false, only: ["$"]};
+        settings.setReportCommodities("bs", rupees);
+        settings.setReportCommodities("is", dollarsOnly);
+        await vi.advanceTimersByTimeAsync(500);
+        const patches = () => fake.calls.filter((c) => c.method === "PATCH");
+        expect(patches().map((c) => c.body)).toEqual([{reportCommodities: {bs: rupees, is: dollarsOnly, accounts: {showIn: null, atCost: false, except: []}}}]);
+        // The same choice again is no change.
+        settings.setReportCommodities("is", {showIn: null, atCost: false, only: ["$"]});
+        await vi.advanceTimersByTimeAsync(500);
+        expect(patches()).toHaveLength(1);
+        vi.useRealTimers();
+
+        const again = await loadWith(persisted());
+        await again.loadUiPrefs(ENGINE);
+        expect(again.reportCommodities.bs).toEqual(rupees);
+        expect(again.reportCommodities.is).toEqual(dollarsOnly);
+    });
+
     it("reports a failed save rather than throwing", async () => {
         engine({patchStatus: 409});
         const settings = await loadWith({serverUrl: ENGINE});

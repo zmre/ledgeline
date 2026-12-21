@@ -10,7 +10,8 @@ import {connectFakeEngine, FAKE_ENGINE} from "#lib/testing/fakeEngine.js";
 import {pricesStore} from "#lib/stores/prices.svelte.js";
 import UpdatePricesButton from "./UpdatePricesButton.svelte";
 
-const format = (qty: {m: bigint; p: number}): string => `$${(Number(qty.m) / 10 ** qty.p).toFixed(2)}`;
+/** The page's formatter, in the base ($) unless told the price's own commodity. */
+const format = (qty: {m: bigint; p: number}, commodity = "$"): string => `${commodity}${(Number(qty.m) / 10 ** qty.p).toFixed(2)}`;
 
 const STATUS_ONE_SYMBOL = {
     editable: true,
@@ -147,6 +148,25 @@ describe("COMPONENT UpdatePricesButton", () => {
         expect(calls).toContain("POST /api/prices/update");
         expect(payloads["/api/prices/update"]).toBe(JSON.stringify({}));
         expect(screen.queryByTestId("update-prices-included")).toBeNull();
+    });
+
+    it("shows a price in the commodity the engine wrote it in, when that is not the base", async () => {
+        const sap = {symbol: "SAP", yahooTicker: "SAP.DE", outcome: "updated", journalId: "prices.journal", date: "2026-06-30"};
+        const response = {
+            files: UPDATED_RESPONSE.files,
+            results: [...UPDATED_RESPONSE.results, {...sap, price: {mantissa: "18000", places: 2}, commodity: "€"}],
+        };
+        await stub({"/api/prices/status": STATUS_ONE_SYMBOL, "/api/prices/update": response});
+        await pricesStore.reloadStatus(FAKE_ENGINE);
+        render(UpdatePricesButton, {format});
+
+        await fireEvent.click(screen.getByTestId("update-prices"));
+        await vi.waitFor(() => expect(screen.getByTestId("update-prices-results")).toBeTruthy());
+
+        const results = screen.getByTestId("update-prices-results").textContent ?? "";
+        expect(results).toContain("SAP: €180.00 as of 2026-06-30");
+        // No commodity is the base.
+        expect(results).toContain("AAPL: $228.00 as of 2026-06-30");
     });
 
     it("offers a journal with no prices its first update, and says what it added to the main journal", async () => {

@@ -937,13 +937,55 @@ export interface BalanceSheetQuery {
     asOf?: string;
     depth?: number;
 }
+
 /**
- * The grouped balance sheet's query. `value`/`valueIn` are optional
- * because the engine's defaults — market, valued in `prices.base_commodity()` —
- * are exactly what the screen wants, and there is no control for either; sending
- * them anyway would pin the SPA to a base commodity it had to guess.
+ * What the Commodities control asks of a report: which commodities to keep,
+ * and what to show them in. Taken by the grouped balance sheet, its columns,
+ * the grouped income statement, its flows and Accounts.
+ *
+ * - `value`: `none` is as recorded (the engine's default on these routes),
+ *   `market` with no `valueIn` is hledger's `-V`, `cost` the old spelling of
+ *   `atCost` with no conversion.
+ * - `valueIn`: convert to this commodity (hledger `-X`), which implies market.
+ * - `atCost`: amounts with a cost become that cost first (hledger `-B`), then
+ *   `valueIn` applies.
+ * - `only` / `except`: keep only, or drop, amounts in these commodities,
+ *   before any conversion. Never both.
  */
-export interface GroupedBalanceSheetQuery {
+export interface CommodityParams {
+    value?: "market" | "cost" | "none";
+    valueIn?: string;
+    atCost?: boolean;
+    only?: readonly string[];
+    except?: readonly string[];
+}
+
+/** The keys `commodityParams` may send empty: `only=` / `except=` naming the bare-number commodity `""`. */
+const COMMODITY_LIST_KEYS = ["only", "except"] as const;
+
+/**
+ * `value`, `valueIn`, `atCost=1`, and the comma lists `only`/`except`, each
+ * left out when unset. An empty list is left out too (it narrows nothing),
+ * while a list holding only `""` is sent as `only=` — see `queryString`'s
+ * `keepEmpty`, which the callers pass `COMMODITY_LIST_KEYS` for.
+ */
+export function commodityParams(query: CommodityParams): Record<string, QueryValue> {
+    const list = (commodities: readonly string[] | undefined): string | undefined =>
+        commodities === undefined || commodities.length === 0 ? undefined : commodities.join(",");
+    return {
+        value: query.value,
+        valueIn: query.valueIn,
+        atCost: query.atCost === true ? "1" : undefined,
+        only: list(query.only),
+        except: list(query.except),
+    };
+}
+
+/**
+ * The grouped balance sheet's query. The commodity params come from the
+ * Commodities control; with none the engine reads as recorded.
+ */
+export interface GroupedBalanceSheetQuery extends CommodityParams {
     asOf?: string;
     /**
      * Account-depth clamp for the rows inside an expanded group. OMIT IT for no
@@ -951,8 +993,6 @@ export interface GroupedBalanceSheetQuery {
      * `depth=0` already means hledger's totals-only. The reports page omits it.
      */
     depth?: number;
-    value?: "market" | "cost" | "none";
-    valueIn?: string;
 }
 /**
  * The grouped balance sheet at the end of each period across `[from, to]`
@@ -971,21 +1011,14 @@ export interface IncomeStatementQuery {
     depth?: number;
 }
 /**
- * The grouped income statement's query. Note what is NOT here:
- * `depth`. This report has no depth control and the endpoint takes no such
- * param — groups are the reading, and the accounts inside one are a drill-down.
- *
- * `value`/`valueIn`/`compare` are optional for the same reason they are on the
- * grouped balance sheet: the engine's defaults (market, valued in
- * `prices.base_commodity()`, comparing against the previous equal-length window)
- * are exactly what the screen wants, and there is no control for any of them.
- * Sending them anyway would pin the SPA to a base commodity it had to guess.
+ * The grouped income statement's query. The commodity params are the
+ * Commodities control's, as on the balance sheet. `compare` is optional
+ * because the engine's default (the previous equal-length window) is what the
+ * Total statement shows.
  */
-export interface GroupedIncomeStatementQuery {
+export interface GroupedIncomeStatementQuery extends CommodityParams {
     from?: string;
     to?: string;
-    value?: "market" | "cost" | "none";
-    valueIn?: string;
     compare?: "previous" | "none";
     /**
      * `total` (the engine's default) is one column beside the prior window's;
@@ -999,18 +1032,14 @@ export interface GroupedIncomeStatementQuery {
     budget?: boolean;
 }
 /**
- * The flow graphs' query (the Sankey diagrams above the P&L's boxes). Note what
- * is NOT here: `value` and `compare`. A link's width is one number, so the
- * graphs are always market-valued, and neither has a comparison column.
- *
- * `valueIn` is optional for the reason it is on the statement: the engine
- * defaults to `prices.base_commodity()`, which is exactly what the screen wants,
- * and sending one would pin the SPA to a base commodity it had to guess.
+ * The flow graphs' query (the Sankey diagrams above the P&L's boxes): the
+ * statement's window and the statement's commodity choice, so the diagrams
+ * decompose the figures in the boxes below them. No `compare`: neither graph
+ * has a comparison column.
  */
-export interface IncomeStatementFlowsQuery {
+export interface IncomeStatementFlowsQuery extends CommodityParams {
     from?: string;
     to?: string;
-    valueIn?: string;
 }
 /**
  * Cash flow's window is EITHER `from`/`to` (what the tab sends; `interval:
@@ -1637,21 +1666,23 @@ export class LedgelineApi {
     /** The grouped, market-valued balance sheet the Balance Sheet tab renders (decode with `decodeBalanceSheetReport`). */
     balanceSheetGrouped(query: GroupedBalanceSheetQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/balancesheet/grouped${queryString({asOf: query.asOf, depth: query.depth, value: query.value, valueIn: query.valueIn})}`
+            `/api/reports/balancesheet/grouped${queryString({asOf: query.asOf, depth: query.depth, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
         );
     }
 
     /** The multi-period grouped balance sheet, pivoted (decode with `decodeBalanceSheetColumns`). */
     balanceSheetColumns(query: BalanceSheetColumnsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/balancesheet/columns${queryString({
-                from: query.from,
-                to: query.to,
-                interval: query.interval,
-                depth: query.depth,
-                value: query.value,
-                valueIn: query.valueIn,
-            })}`
+            `/api/reports/balancesheet/columns${queryString(
+                {
+                    from: query.from,
+                    to: query.to,
+                    interval: query.interval,
+                    depth: query.depth,
+                    ...commodityParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
@@ -1667,39 +1698,45 @@ export class LedgelineApi {
     /** The grouped, market-valued income statement the P&L tab renders (decode with `decodeIncomeStatementReport`). */
     incomeStatementGrouped(query: GroupedIncomeStatementQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/incomestatement/grouped${queryString({
-                from: query.from,
-                to: query.to,
-                value: query.value,
-                valueIn: query.valueIn,
-                compare: query.compare,
-                interval: query.interval,
-                depth: query.depth,
-                budget: query.budget === true ? "1" : undefined,
-            })}`
+            `/api/reports/incomestatement/grouped${queryString(
+                {
+                    from: query.from,
+                    to: query.to,
+                    ...commodityParams(query),
+                    compare: query.compare,
+                    interval: query.interval,
+                    depth: query.depth,
+                    budget: query.budget === true ? "1" : undefined,
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
     /** The two money-flow graphs the P&L tab draws above its boxes (decode with `decodeFlowReport`). */
     incomeStatementFlows(query: IncomeStatementFlowsQuery = {}): Promise<unknown> {
-        return this.getJson(`/api/reports/incomestatement/flows${queryString({from: query.from, to: query.to, valueIn: query.valueIn})}`);
+        return this.getJson(
+            `/api/reports/incomestatement/flows${queryString({from: query.from, to: query.to, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
+        );
     }
 
     /**
-     * `GET /api/reports/accounts` — every account per period, each section read its own way (2026-10-28). Cash flow's window, plus `empty`.
-     * `valueIn` shows every figure in that commodity, valued at each period's end; `commodity` narrows to one commodity first.
+     * `GET /api/reports/accounts` — every account per period, each section read its own way (2026-10-28). Cash flow's window, plus `empty`,
+     * plus the Commodities control's params (`only` replaces the old one-commodity `commodity`).
      */
-    accounts(query: CashFlowQuery & {empty?: boolean; commodity?: string; valueIn?: string} = {}): Promise<unknown> {
+    accounts(query: CashFlowQuery & {empty?: boolean} & CommodityParams = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/accounts${queryString({
-                from: query.from,
-                to: query.to,
-                interval: query.interval,
-                depth: query.depth,
-                empty: query.empty === true ? "1" : undefined,
-                commodity: query.commodity,
-                valueIn: query.valueIn,
-            })}`
+            `/api/reports/accounts${queryString(
+                {
+                    from: query.from,
+                    to: query.to,
+                    interval: query.interval,
+                    depth: query.depth,
+                    empty: query.empty === true ? "1" : undefined,
+                    ...commodityParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 

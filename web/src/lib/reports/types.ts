@@ -48,6 +48,35 @@ export interface SectionedReport {
 export interface ReportMeta {
     /** Commodities skipped during valuation because no direct price to the target existed (sorted, deduped). */
     unpriced: string[];
+    /**
+     * The prices a figure was valued at that came from a cost (`@`/`@@`)
+     * rather than a `P` line: a purchase price that may be stale. Empty when
+     * nothing used one.
+     */
+    fromCosts: PriceFromCost[];
+}
+
+/** A price inferred from a cost: one `commodity` was worth `price` `target` on `date`, the transaction's date. */
+export interface PriceFromCost {
+    commodity: string;
+    target: string;
+    date: ISODate;
+    /** Per unit of `commodity`, in `target`. */
+    price: Dec;
+}
+
+/**
+ * The commodities a report holds and what they can be shown in: the
+ * Commodities control's choices. It sits beside `meta` on the balance sheet,
+ * its columns, the P&L, its flows and Accounts.
+ */
+export interface ReportCommodities {
+    /** Every commodity in the UNFILTERED, UNCONVERTED report, most used first. The control shows only with two or more. */
+    present: string[];
+    /** The commodities the included ones can be shown in (`valueIn` targets), most used first. */
+    showIn: string[];
+    /** Some included amount carries a cost, so "At cost" is offered. */
+    hasCosts: boolean;
 }
 
 // --- Grouped balance sheet --------------
@@ -230,6 +259,8 @@ export interface BalanceSheetReport {
     balanced: boolean;
     /** Present only when something noteworthy happened (commodities with no price to `base`). */
     meta?: ReportMeta;
+    /** What the Commodities control offers; absent from an engine that does not list it. */
+    commodities?: ReportCommodities;
 }
 
 // --- Multi-column balance sheet -----------
@@ -282,6 +313,7 @@ export interface BalanceSheetColumns {
     /** The engine's verdict per column — never re-derived from `check`. */
     balanced: boolean[];
     meta?: ReportMeta;
+    commodities?: ReportCommodities;
 }
 
 // --- Grouped income statement --------
@@ -501,6 +533,7 @@ export interface IncomeStatementReport {
     maxDepth: number;
     /** Present only when something noteworthy happened (commodities with no price to `base`). */
     meta?: ReportMeta;
+    commodities?: ReportCommodities;
 }
 
 // --- Income-statement money flows (the two Sankey diagrams) ------------------
@@ -564,6 +597,7 @@ export interface FlowReport {
     inflows: FlowGraph;
     outflows: FlowGraph;
     meta?: ReportMeta;
+    commodities?: ReportCommodities;
 }
 
 /**
@@ -628,20 +662,10 @@ export interface AccountReport {
     buckets: string[];
     periods: PeriodInfo[];
     sections: AccountReportSection[];
-    /**
-     * Reports › Accounts: every commodity of the UNVALUED report, most used
-     * first, each with what its prices can show it in (the "Show as"
-     * choices). Empty on Projections, which the engine does not list.
-     */
-    commodities: AccountCommodity[];
+    /** Reports › Accounts: what the Commodities control offers. Absent on Projections, which the engine does not list. */
+    commodities?: ReportCommodities;
     /** Present on a report shown in another commodity (`valueIn`). */
     meta?: ReportMeta;
-}
-
-/** One commodity the Accounts report holds, and the commodities it can be shown as. */
-export interface AccountCommodity {
-    commodity: string;
-    valueTargets: string[];
 }
 
 /** Net worth, projections, and the cash-flow chart's input: one column per bucket, oldest → newest. */

@@ -19,7 +19,12 @@
     import type {PriceResult} from "#lib/holdings/pricesTypes.js";
     import {pricesStore} from "#lib/stores/prices.svelte.js";
 
-    let {format}: {format: (qty: Dec) => string} = $props();
+    let {
+        format,
+    }: {
+        /** A price as money: in `commodity` when given (a price the engine wrote in another currency), else in the Holdings base. */
+        format: (qty: Dec, commodity?: string) => string;
+    } = $props();
 
     const status = $derived(pricesStore.status.value);
     let error = $state<string | null>(null);
@@ -115,7 +120,8 @@
                 <ul class="list-inside list-disc text-xs opacity-80">
                     {#each lastResults.filter((r) => r.outcome === "updated") as result (result.symbol)}
                         <li>
-                            {result.symbol}: {result.price !== null ? format(result.price) : ""} as of {result.date}{result.name !== null
+                            {result.symbol}: {result.price !== null ? format(result.price, result.commodity ?? undefined) : ""} as of {result.date}{result.name !==
+                            null
                                 ? ` (${result.name})`
                                 : ""}{result.journalId !== null ? ` → ${result.journalId}` : ""}
                         </li>

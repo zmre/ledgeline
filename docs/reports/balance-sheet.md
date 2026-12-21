@@ -8,8 +8,9 @@ tags: [reports, account-tags, prices]
 # The balance sheet, and the `bsgroup:` / `bsterm:` tags
 
 The balance sheet has three boxes: **Assets**, **Liabilities** and **Equity**.
-Their lines are _groups_ rather than raw accounts, valued into a single currency
-so every line is one number. Under the boxes is a spreadsheet tie-out that
+Their lines are _groups_ rather than raw accounts. As recorded, a line lists
+each commodity it holds; pick one under **Commodities** and every line is one
+number in it (see [Valuation](#valuation)). Under the boxes is a spreadsheet tie-out that
 checks the statement balances. There is no separate net-worth line. Net worth is
 assets minus liabilities, which is Total Equity, so it would print the same
 number twice. The [Net Worth tab](net-worth.md) shows it over time.
@@ -67,7 +68,8 @@ Multi-period adds `from` and `interval`:
 another tab and back returns to Single date, the way the P&L returns to Total.
 
 The hledger equivalent, for a From on a period boundary, is
-`hledger bs -V -Q -b 2025-07-01 -e 2026-07-09`. `-e` is exclusive, so it is As
+`hledger bs -Q -b 2025-07-01 -e 2026-07-09`, with
+`-X '$' --infer-market-prices` added for Show in $. `-e` is exclusive, so it is As
 of plus one day. hledger heads its last column with the period's end
 (2026-09-30), but the figures are as of 2026-07-08 and agree with ours. With a
 From in the middle of a period, hledger starts its periods at `-b`, while
@@ -264,14 +266,21 @@ else follows alphabetically. The two computed equity lines always sort last.
 
 ## Valuation
 
-Lines are **valued at market in your base currency** by default, so a portfolio
-reads as money rather than as a column of share counts. Prices come from the
-journal's `P` directives only, matching `hledger bs -V`. Ledgeline does not
-infer prices from costs.
+The sheet opens **as recorded**, as `hledger bs` prints it without `-V`: a line
+holding dollars and euros shows both. To read a portfolio as money rather than
+as a column of share counts, pick a commodity under **Show in** on the
+[Commodities button](index.md#commodities-and-valuation). Every line is then
+valued at the report date (in a multi-period sheet, at each column's end), with
+the journal's `P` directives and the prices implied by `@` and `@@` costs,
+matching `hledger bs -X '$' --infer-market-prices`. **At cost** shows the cost
+basis instead, and **Include** leaves commodities out. The sheet remembers the
+choice for each ledger.
 
-A commodity with no usable `P` directive on or before the report date is **not**
-dropped. It stays on its line as a secondary figure and a warning banner above
-the report names it. If your stocks show as share counts, add `P` directives.
+A commodity with no price on or before the report date is **not** dropped. It
+stays on its line as a secondary figure and a warning banner above the report
+names it. If your stocks show as share counts, add `P` directives. A value
+taken from a purchase price, for want of a market price, is named in a second
+banner.
 
 `?value=cost` and `?value=none` are available on the API for the cost basis and
 for raw, unvalued commodities.
@@ -367,10 +376,10 @@ check the number yourself.
 The XLSX export matches the screen: filled section headers, bold group rows,
 indented accounts (each label's full account path as a cell note), ruled
 subtotals, then the tie-out and its verdict.
-Because every line is valued into one commodity, the amount column holds real
-numbers with a number format rather than text, so you can do arithmetic on
-them in the workbook. Anything unpriced goes in its own column rather than being
-dropped. Groups are written expanded whatever is collapsed on screen, so the
+The amount column holds the report's main commodity (the one chosen under Show
+in) as real numbers with a number format rather than text, so you can do
+arithmetic on them in the workbook. Any other commodity, such as one with no
+price, goes in its own column rather than being dropped. Groups are written expanded whatever is collapsed on screen, so the
 export doesn't depend on which groups you had open.
 
 A multi-period sheet exports one figure column per period. The unpriced column

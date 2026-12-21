@@ -204,7 +204,7 @@ function crowdedReport(lines: number): FlowReport {
             total: usd(total),
             sectionTotal: usd(total),
         },
-        meta: {unpriced: []},
+        meta: {unpriced: [], fromCosts: []},
     });
 }
 

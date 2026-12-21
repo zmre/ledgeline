@@ -2,7 +2,11 @@
 // shows, which Interval options it offers, and which params its From/To edit.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";
-import {describe, expect, it} from "vitest";
+import {tick} from "svelte";
+import {afterEach, describe, expect, it, vi} from "vitest";
+import {keymap} from "#ui/keys/keymap.svelte.js";
+import {AS_RECORDED} from "#lib/components/commodityChoice.js";
+import type {ReportCommodities} from "#lib/reports/types.js";
 import {defaultReportParams, type ReportParams, type ReportTab} from "./params";
 import ReportControls from "./ReportControls.svelte";
 
@@ -84,5 +88,50 @@ describe("COMPONENT ReportControls", () => {
         expect(screen.getByLabelText("Number of periods")).toBeDefined();
         expect(screen.queryByLabelText("From")).toBeNull();
         expect(intervalOptions()).toEqual(["Monthly", "Quarterly", "Yearly"]);
+    });
+});
+
+describe("COMPONENT ReportControls — the Commodities control", () => {
+    // multi-currency.journal's commodities, as the engine lists them.
+    const OFFER: ReportCommodities = {present: ["₹", "$", "€", "POINTS", "TOK", "AAPL", "SAP", "VTI"], showIn: ["₹", "$", "€"], hasCosts: true};
+
+    afterEach(() => {
+        keymap.reset();
+    });
+
+    it("shows on the balance sheet, the P&L and Accounts, and nowhere else", () => {
+        for (const tab of ["bs", "is", "accounts", "cf", "nw"] as const) {
+            render(ReportControls, {params: {...defaultReportParams("2026-07-08"), tab}, maxDepth: 4, commodities: OFFER});
+            expect(screen.queryByTestId("commodities") !== null, tab).toBe(tab === "bs" || tab === "is" || tab === "accounts");
+            document.body.innerHTML = "";
+        }
+    });
+
+    it("is not offered without the report's block", () => {
+        mount("bs");
+        expect(screen.queryByTestId("commodities")).toBeNull();
+    });
+
+    it("writes the active tab's choice alone, tells the page, and sums it up when folded", async () => {
+        const params = $state<ReportParams>({...defaultReportParams("2026-07-08"), tab: "is"});
+        const onCommodities = vi.fn();
+        render(ReportControls, {params, maxDepth: 4, commodities: OFFER, onCommodities});
+
+        await fireEvent.click(screen.getByTestId("commodities-show-in-₹"));
+        expect(params.commodities.is).toEqual({showIn: "₹", atCost: false, except: []});
+        expect(params.commodities.bs).toEqual(AS_RECORDED);
+        expect(onCommodities).toHaveBeenCalledWith("is", {showIn: "₹", atCost: false, except: []});
+        await fireEvent.click(screen.getByTestId("commodities-include-TOK"));
+        expect(screen.getByTestId("commodities-label").textContent?.trim()).toBe("In ₹ · 1 hidden");
+        expect(screen.getByTestId("report-controls-summary").textContent).toContain("In ₹ · 1 hidden");
+    });
+
+    it("its key unfolds the folded bar before opening the panel", async () => {
+        render(ReportControls, {params: {...defaultReportParams("2026-07-08"), tab: "bs"}, maxDepth: 4, commodities: OFFER});
+        expect(screen.getByTestId("report-controls").classList.contains("hidden")).toBe(true);
+        keymap.handle(new KeyboardEvent("keydown", {key: "c", cancelable: true}));
+        await tick();
+        expect(screen.getByTestId("report-controls").classList.contains("hidden")).toBe(false);
+        expect((screen.getByTestId("commodities") as HTMLDetailsElement).open).toBe(true);
     });
 });

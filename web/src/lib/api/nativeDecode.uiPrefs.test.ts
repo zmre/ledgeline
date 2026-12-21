@@ -95,6 +95,41 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
         expect(decodeUiPrefsState({...body, prefs: older}).prefs.receivableMatching).toBe("invoice-tag");
     });
 
+    it("decodes each Reports tab's remembered Commodities choice, and defaults it from an older engine", () => {
+        const body = golden("ui-prefs");
+        const prefs = body.prefs as Record<string, unknown>;
+        const reportCommodities = {
+            bs: {showIn: "₹", atCost: true, except: ["POINTS"]},
+            is: {showIn: null, atCost: false, only: ["$", "€"]},
+            accounts: {showIn: null, atCost: false, except: []},
+        };
+        const decoded = decodeUiPrefsState({...body, prefs: {...prefs, reportCommodities}}).prefs.reportCommodities;
+        expect(decoded).toEqual(reportCommodities);
+        expect(Object.isFrozen(decoded.bs)).toBe(true);
+        const older = {...prefs};
+        delete older.reportCommodities;
+        expect(decodeUiPrefsState({...body, prefs: older}).prefs.reportCommodities).toEqual(defaultUiPrefs().reportCommodities);
+    });
+
+    describe("refuses a remembered Commodities choice it cannot read", () => {
+        const choice = {showIn: null, atCost: false, except: []};
+        const withChoices = (reportCommodities: unknown) => {
+            const body = golden("ui-prefs");
+            return {...body, prefs: {...(body.prefs as Record<string, unknown>), reportCommodities}};
+        };
+        it.each([
+            ["not an object", withChoices([])],
+            ["a missing tab", withChoices({bs: choice, is: choice})],
+            ["a missing atCost", withChoices({bs: {showIn: null, except: []}, is: choice, accounts: choice})],
+            ["an absent showIn", withChoices({bs: {atCost: false, except: []}, is: choice, accounts: choice})],
+            ["both only and except", withChoices({bs: {...choice, only: ["$"]}, is: choice, accounts: choice})],
+            ["neither only nor except", withChoices({bs: {showIn: null, atCost: false}, is: choice, accounts: choice})],
+            ["a non-string commodity", withChoices({bs: {...choice, except: [3]}, is: choice, accounts: choice})],
+        ])("%s", (_label, body) => {
+            expect(() => decodeUiPrefsState(body)).toThrow(ApiShapeError);
+        });
+    });
+
     describe("refuses a body it cannot trust", () => {
         const withPrefs = (prefs: Record<string, unknown>) => {
             const body = golden("ui-prefs");

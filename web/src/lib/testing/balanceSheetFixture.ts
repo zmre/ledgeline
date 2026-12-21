@@ -185,7 +185,7 @@ export const GROUPED_BALANCE_SHEET: unknown = {
     balanced: true,
     // GLD and TSLA have no `P` directive anywhere in the fixture journal, so the
     // valuation genuinely could not convert them.
-    meta: {unpriced: ["GLD", "TSLA"]},
+    meta: {unpriced: ["GLD", "TSLA"], fromCosts: []},
 };
 
 /**

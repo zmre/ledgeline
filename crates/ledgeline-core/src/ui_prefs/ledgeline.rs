@@ -300,6 +300,29 @@ const SPECS: &[Spec] = &[
         key: SYNC_APPROVED,
         kind: Kind::Names { max: 500 },
     },
+    // Each Reports tab's Commodities choice: the commodity amounts are
+    // shown in, at cost or not, and the commodities included. Per ledger:
+    // commodity names only mean something beside one journal.
+    Spec {
+        key: REPORT_COMMODITIES[0],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[1],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[2],
+        kind: Kind::CommodityView,
+    },
+];
+
+/// The Reports tabs' Commodities choices: the Balance sheet's, the P&L's
+/// and Accounts'.
+pub const REPORT_COMMODITIES: [&str; 3] = [
+    "reportCommodities.bs",
+    "reportCommodities.is",
+    "reportCommodities.accounts",
 ];
 
 /// The key of the sync rows this computer has dismissed.
@@ -315,11 +338,16 @@ pub const SYNC_APPROVED: &str = "syncApproved";
 /// reopened on this one, where it does not exist. `dismissedSuggestions` names
 /// accounts, which likewise only exist in one ledger; `syncDismissed` names
 /// one ledger's connections and sources, and `syncApproved` its fetchers.
+/// The [`REPORT_COMMODITIES`] choices name commodities, which likewise
+/// belong to one ledger.
 pub const PER_LEDGER: &[&str] = &[
     "lastProjectionId",
     "dismissedSuggestions",
     SYNC_DISMISSED,
     SYNC_APPROVED,
+    REPORT_COMMODITIES[0],
+    REPORT_COMMODITIES[1],
+    REPORT_COMMODITIES[2],
 ];
 
 /// Ledgeline's preferences.

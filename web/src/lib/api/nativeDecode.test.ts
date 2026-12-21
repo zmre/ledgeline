@@ -8,10 +8,12 @@ import {
     OUTLINED_INCOME_STATEMENT,
     UNCOMPARED_INCOME_STATEMENT,
 } from "#lib/testing/incomeStatementFixture.js";
+import {FLOW_REPORT} from "#lib/testing/flowsFixture.js";
 import {ApiShapeError} from "./client";
 import {periodsOf} from "#lib/reports/test-helpers.js";
 import {
     decodeAccountReference,
+    decodeAccountReport,
     decodeBalanceSheetColumns,
     decodeBalanceSheetReport,
     decodeBudgetGaps,
@@ -27,6 +29,7 @@ import {
     decodeCashFlowStatement,
     decodeDefaultChange,
     decodePeriodReport,
+    decodePricesUpdateResponse,
     decodeProjection,
     decodeProjectionIndex,
     decodeQbCommitResult,
@@ -3108,6 +3111,110 @@ describe("UNIT nativeDecode — a projection run", () => {
     it("throws on a body that is not a projection", () => {
         expect(() => decodeProjection(null)).toThrow(ApiShapeError);
         expect(() => decodeProjection("nope")).toThrow(ApiShapeError);
+    });
+});
+
+describe("UNIT nativeDecode — a prices update", () => {
+    const updated = (extra: Record<string, unknown> = {}) => ({
+        files: [{journalId: "prices.journal", label: "prices.journal", writable: true, priceCount: 4}],
+        results: [
+            {
+                symbol: "SAP",
+                yahooTicker: "SAP.DE",
+                outcome: "updated",
+                journalId: "prices.journal",
+                date: "2026-06-30",
+                price: {mantissa: "18000", places: 2},
+                ...extra,
+            },
+        ],
+    });
+
+    it("reads the commodity a price was written in, when it is not the base", () => {
+        expect(decodePricesUpdateResponse(updated({commodity: "€"})).results[0]!.commodity).toBe("€");
+    });
+
+    it("reads an absent commodity as the base", () => {
+        expect(decodePricesUpdateResponse(updated()).results[0]!.commodity).toBeNull();
+    });
+
+    it("refuses a commodity that is not a string", () => {
+        expect(() => decodePricesUpdateResponse(updated({commodity: 3}))).toThrow(ApiShapeError);
+    });
+});
+
+describe("UNIT nativeDecode — the Commodities block and the prices taken from costs", () => {
+    // Literals in the shape of fixtures/conversions/multi-currency.journal:
+    // the engine goldens (sample.journal) carry the block once the engine
+    // writes it, but not the cost-inferred prices this needs.
+    const BLOCK = {present: ["₹", "$", "€", "POINTS", "TOK", "AAPL", "SAP", "VTI"], showIn: ["₹", "$", "€"], hasCosts: true};
+    const FROM_COSTS = [
+        {commodity: "VTI", target: "$", date: "2026-05-01", price: dec(25000, 2)},
+        {commodity: "TOK", target: "$", date: "2026-04-10", price: dec(25, 7)},
+    ];
+    const ACCOUNTS = {buckets: ["2026-06"], periods: periodsOf(["2026-06"]), sections: []};
+
+    it("decodes the block beside meta on every report that offers the control", () => {
+        const reports = [
+            decodeBalanceSheetReport({...(GROUPED_BALANCE_SHEET as object), commodities: BLOCK}),
+            decodeBalanceSheetColumns({...(golden("balancesheet-columns") as object), commodities: BLOCK}),
+            decodeIncomeStatementReport({...(GROUPED_INCOME_STATEMENT as object), commodities: BLOCK}),
+            decodeFlowReport({...(FLOW_REPORT as object), commodities: BLOCK}),
+            decodeAccountReport({...ACCOUNTS, commodities: BLOCK}),
+        ];
+        for (const report of reports) {
+            expect(report.commodities).toEqual(BLOCK);
+            expect(Object.isFrozen(report.commodities)).toBe(true);
+            expect(Object.isFrozen(report.commodities?.present)).toBe(true);
+        }
+    });
+
+    it("reads no block as no control: Projections and an older engine send none", () => {
+        expect(decodeBalanceSheetReport(GROUPED_BALANCE_SHEET).commodities).toBeUndefined();
+        expect(decodeIncomeStatementReport(GROUPED_INCOME_STATEMENT).commodities).toBeUndefined();
+        expect(decodeAccountReport(ACCOUNTS).commodities).toBeUndefined();
+        expect(decodeAccountReport({...ACCOUNTS, commodities: null}).commodities).toBeUndefined();
+    });
+
+    it("demands every member of a block that is sent", () => {
+        for (const key of ["present", "showIn", "hasCosts"] as const) {
+            const partial = without(BLOCK, key);
+            expect(() => decodeBalanceSheetReport({...(GROUPED_BALANCE_SHEET as object), commodities: partial}), key).toThrow(ApiShapeError);
+        }
+        expect(() => decodeIncomeStatementReport({...(GROUPED_INCOME_STATEMENT as object), commodities: {...BLOCK, present: [1]}})).toThrow(/present/);
+    });
+
+    it("refuses Accounts' old per-commodity list rather than reading it as no block", () => {
+        const old = [{commodity: "AAPL", valueTargets: ["$"]}];
+        expect(() => decodeAccountReport({...ACCOUNTS, commodities: old})).toThrow(ApiShapeError);
+    });
+
+    it("decodes meta.fromCosts, each price exact", () => {
+        const report = decodeBalanceSheetReport({...(GROUPED_BALANCE_SHEET as object), meta: {unpriced: ["POINTS"], fromCosts: FROM_COSTS}});
+        expect(report.meta?.unpriced).toEqual(["POINTS"]);
+        expect(report.meta?.fromCosts).toEqual([
+            {commodity: "VTI", target: "$", date: "2026-05-01", price: {m: 25000n, p: 2}},
+            {commodity: "TOK", target: "$", date: "2026-04-10", price: {m: 25n, p: 7}},
+        ]);
+        expect(Object.isFrozen(report.meta?.fromCosts)).toBe(true);
+    });
+
+    it("reads an absent fromCosts as none, on every report's meta", () => {
+        expect(decodeBalanceSheetReport(GROUPED_BALANCE_SHEET).meta?.fromCosts).toEqual([]);
+        const flows = decodeFlowReport({...(FLOW_REPORT as object), meta: {unpriced: ["BTC"]}});
+        expect(flows.meta).toEqual({unpriced: ["BTC"], fromCosts: []});
+        const accounts = decodeAccountReport({...ACCOUNTS, meta: {unpriced: [], fromCosts: FROM_COSTS.slice(0, 1)}});
+        expect(accounts.meta?.fromCosts.map((price) => price.commodity)).toEqual(["VTI"]);
+    });
+
+    it("refuses a price from a cost that does not say what, in what, when and how much", () => {
+        const meta = (entry: Record<string, unknown>) => ({...(GROUPED_BALANCE_SHEET as object), meta: {unpriced: [], fromCosts: [entry]}});
+        const whole = FROM_COSTS[0];
+        for (const key of ["commodity", "target", "date", "price"] as const) {
+            expect(() => decodeBalanceSheetReport(meta(without(whole, key))), key).toThrow(ApiShapeError);
+        }
+        expect(() => decodeBalanceSheetReport(meta({...whole, date: "May 1"}))).toThrow(/YYYY-MM-DD/);
+        expect(() => decodeBalanceSheetReport({...(GROUPED_BALANCE_SHEET as object), meta: {unpriced: [], fromCosts: {}}})).toThrow(/fromCosts/);
     });
 });
 

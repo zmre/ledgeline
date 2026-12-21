@@ -12,22 +12,23 @@
 
 import {flushSync} from "svelte";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {AS_RECORDED, commodityQuery} from "#lib/components/commodityChoice.js";
 import {FLOW_REPORT} from "#lib/testing/flowsFixture.js";
 import {journalInfoBody} from "#lib/testing/fakeEngine.js";
-import {loadFlowsWhenWatched} from "./flows.svelte";
+import {loadFlowsWhenWatched, sameFlowsQuery, type FlowsQueryParams} from "./flows.svelte";
 import {journal} from "./journal.svelte";
 import {settings} from "./settings.svelte";
 
-const QUERY = {from: "2026-01-01", to: "2026-07-08"};
+const QUERY: FlowsQueryParams = {from: "2026-01-01", to: "2026-07-08", ...commodityQuery(AS_RECORDED)};
 
 /** URLs the gate actually asked for, in order. */
 let requested: string[] = [];
 let stop: () => void = () => {};
 
 /** Run the page's effect inside a root, and return a handle that flushes it. */
-function watch(tab: () => string): void {
+function watch(tab: () => string, query: FlowsQueryParams = QUERY): void {
     stop = $effect.root(() => {
-        loadFlowsWhenWatched(() => ({tab: tab(), query: QUERY}));
+        loadFlowsWhenWatched(() => ({tab: tab(), query}));
     });
     flushSync();
 }
@@ -100,6 +101,31 @@ describe("UNIT flows are fetched only while a panel is watching", () => {
         flushSync();
 
         expect(requested.length).toBe(1);
+    });
+});
+
+describe("UNIT flows follow the P&L's Commodities choice", () => {
+    it("asks for the diagrams in the statement's own choice", () => {
+        requested = [];
+        watch(() => "is", {...QUERY, ...commodityQuery({showIn: "₹", atCost: true, except: ["POINTS"]})});
+
+        const url = new URL(requested[0] ?? "http://engine/");
+        expect(url.searchParams.get("valueIn")).toBe("₹");
+        expect(url.searchParams.get("atCost")).toBe("1");
+        expect(url.searchParams.get("except")).toBe("POINTS");
+        expect(url.searchParams.has("value")).toBe(false);
+    });
+
+    it("asks as recorded by default", () => {
+        requested = [];
+        watch(() => "is");
+
+        expect(new URL(requested[0] ?? "http://engine/").searchParams.get("value")).toBe("none");
+    });
+
+    it("tells two choices apart, so a diagram for one is never shown under the other", () => {
+        expect(sameFlowsQuery(QUERY, {...QUERY})).toBe(true);
+        expect(sameFlowsQuery(QUERY, {...QUERY, ...commodityQuery({showIn: "$", atCost: false, except: []})})).toBe(false);
     });
 });
 

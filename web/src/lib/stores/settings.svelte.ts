@@ -23,6 +23,8 @@ import {HledgerApi, SETTINGS_STORAGE_KEY} from "#lib/api/client.js";
 import {LedgelineApi} from "#lib/api/native.js";
 import {decodeUiPrefsState} from "#lib/api/nativeDecode.js";
 import type {LookupPref, PieDimension} from "#lib/holdings/profileTypes.js";
+import {cleanCommodityChoice, sameChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
+import type {CommodityChoices, CommodityTab} from "#lib/reports/ui/params.js";
 import type {CheckPref} from "#ui/update/update.js";
 import {
     applyPatch,
@@ -892,6 +894,17 @@ export const settings = {
         if (!RECOGNITION_ROWS.includes(mode)) return;
         state.recognitionRows = mode;
         save({recognitionRows: mode});
+    },
+    /** Each Reports tab's Commodities choice, per ledger. A link's own choice wins over it. */
+    get reportCommodities(): CommodityChoices {
+        return state.reportCommodities;
+    },
+    /** Remember one tab's Commodities choice. The whole set is saved, so a ledger file holds all three tabs. */
+    setReportCommodities(tab: CommodityTab, choice: CommodityChoice): void {
+        const clean = cleanCommodityChoice(choice);
+        if (sameChoice(state.reportCommodities[tab], clean)) return;
+        state.reportCommodities = Object.freeze({...state.reportCommodities, [tab]: clean});
+        save({reportCommodities: state.reportCommodities});
     },
     /** How far back the invoice ↔ payment matcher looks, clamped to 0 (no limit)–3650 days. */
     get settlementLookbackDays(): number {
