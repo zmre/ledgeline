@@ -75,7 +75,8 @@ impl Investments {
         types: &AccountTypes,
         overrides: &HashMap<String, QifAccountType>,
     ) -> Self {
-        let currencies = Currencies::from_journal(&applied.transactions, |a| types.resolve(a));
+        let currencies = Currencies::from_journal(&applied.transactions, |a| types.resolve(a))
+            .with_currency_tags(&journal.commodity_tags);
         let classes = declared_holdings_classes(&journal.accounts);
         let override_for = |account: &str| -> Option<(String, QifAccountType)> {
             AccountName(account.to_string())
