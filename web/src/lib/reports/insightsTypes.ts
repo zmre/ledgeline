@@ -9,6 +9,7 @@
 
 import type {Dec, MixedAmount} from "../domain/money";
 import type {ISODate} from "../domain/types";
+import type {ReportCommodities, ReportMeta} from "./types";
 
 /** The resolved comparison window: the whole span plus its midpoint split. */
 export interface InsightsPeriod {
@@ -94,6 +95,8 @@ export type Cadence = "monthly" | "annual";
 export interface Subscription {
     /** Payee as written in the journal (description before `|`). */
     payee: string;
+    /** The commodity every amount of this entry is in: the one it was charged in, or the one it is shown in. */
+    commodity: string;
     cadence: Cadence;
     /** The representative charge (median of the matched cluster). */
     typicalAmount: Dec;
@@ -110,18 +113,29 @@ export interface Subscription {
     manual: boolean;
 }
 
+/** One commodity's yearly cost over a list of subscriptions. */
+export interface CommodityCost {
+    commodity: string;
+    perYear: Dec;
+}
+
 /**
- * Detected subscriptions, split by cadence and sorted by annual cost desc.
- * Deliberately independent of the dashboard's comparison period — it always
- * scans a trailing window ending at `asOf`.
+ * Detected subscriptions, split by cadence, grouped by commodity and sorted by
+ * annual cost desc within one. Deliberately independent of the dashboard's
+ * comparison period — it always scans a trailing window ending at `asOf`.
  */
 export interface SubscriptionsReport {
-    /** The commodity every amount is in: the one charges were detected in (`""` for bare numbers). */
-    base: string;
     asOf: ISODate;
     lookbackStart: ISODate;
     monthly: Subscription[];
     annual: Subscription[];
+    /** Each list's yearly cost, one entry per commodity, in list order. */
+    monthlyTotals: CommodityCost[];
+    annualTotals: CommodityCost[];
+    /** What the Commodities choice could not convert. Absent from an engine that predates it. */
+    meta?: ReportMeta;
+    /** The Commodities control's choices. Absent from an engine that predates it. */
+    commodities?: ReportCommodities;
 }
 
 /** One of the largest transactions in the current period (Box 10). */

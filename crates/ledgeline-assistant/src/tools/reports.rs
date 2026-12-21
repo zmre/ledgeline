@@ -421,9 +421,15 @@ pub(crate) const REPORTS: &[Report] = &[
         name: "subscriptions",
         path: "/api/subscriptions",
         doc: "Recurring charges found in the books: monthly and annual subscriptions with payee, \
-              usual amount, last charge, next expected charge and whether they look stale.",
+              usual amount in its own commodity, last charge, next expected charge and whether \
+              they look stale, with each list's yearly cost per commodity.",
         params: &[
             P_AS_OF,
+            opt(
+                "valueIn",
+                Kind::Commodity,
+                "show every charge in this commodity, each at its own date; default each in its own",
+            ),
             opt(
                 "lookback",
                 Kind::Int { min: 1, max: 120 },

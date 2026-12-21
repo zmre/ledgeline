@@ -1328,7 +1328,7 @@ export interface SaasQuery {
      */
     asOf?: string;
 }
-export interface SubscriptionsQuery {
+export interface SubscriptionsQuery extends CommodityParams {
     asOf?: string;
     /** Months of history to scan (default 24). */
     lookback?: number;
@@ -1881,7 +1881,10 @@ export class LedgelineApi {
     /** Recurring monthly/annual charges inferred from expense history. */
     subscriptions(query: SubscriptionsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/subscriptions${queryString({asOf: query.asOf, lookback: query.lookback, minMonthly: query.minMonthly, minAnnual: query.minAnnual})}`
+            `/api/subscriptions${queryString(
+                {asOf: query.asOf, lookback: query.lookback, minMonthly: query.minMonthly, minAnnual: query.minAnnual, ...commodityParams(query)},
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 

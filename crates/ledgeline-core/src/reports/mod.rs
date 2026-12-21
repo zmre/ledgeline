@@ -139,8 +139,8 @@ pub use saas::{
 };
 pub use statement_shape::StatementShape;
 pub use subscriptions::{
-    Cadence, DEFAULT_EXCLUDE_DESC, Subscription, SubscriptionOpts, SubscriptionsReport,
-    detect_subscriptions,
+    Cadence, CommodityCost, DEFAULT_EXCLUDE_DESC, Subscription, SubscriptionOpts,
+    SubscriptionsReport, detect_subscriptions, detect_subscriptions_converted,
 };
 pub use types::{
     FromCost, PeriodReport, PeriodRow, ReportMeta, ReportRow, RowKind, Section, SectionedReport,

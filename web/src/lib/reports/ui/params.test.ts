@@ -478,9 +478,9 @@ describe("UNIT reports/ui/params — the Commodities choice in the URL", () => {
     const dflt = defaultReportParams("2026-07-08");
     const with_ = (tab: CommodityTab, choice: CommodityChoice): ReportParams => ({...dflt, tab, commodities: {...dflt.commodities, [tab]: choice}});
 
-    it("is offered on the balance sheet, the P&L and Accounts only", () => {
-        expect(COMMODITY_TABS).toEqual(["bs", "is", "accounts"]);
-        expect(TAB_ORDER.filter(hasCommodityChoice)).toEqual(["bs", "is", "accounts"]);
+    it("is offered on the balance sheet, the P&L, Accounts, Insights and Subscriptions", () => {
+        expect(COMMODITY_TABS).toEqual(["bs", "is", "accounts", "insights", "subs"]);
+        expect(TAB_ORDER.filter(hasCommodityChoice)).toEqual(["insights", "bs", "is", "accounts", "subs"]);
     });
 
     it.each<[string, CommodityChoice, string]>([

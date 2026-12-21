@@ -220,3 +220,65 @@ async fn a_one_commodity_budget_offers_nothing_to_choose() {
     assert_eq!(body["commodities"]["present"], json!(["$"]));
     assert_eq!(body["meta"]["unpriced"], json!([]));
 }
+
+// ---------------------------------------------------------------------------
+// Subscriptions
+// ---------------------------------------------------------------------------
+
+/// Six monthly charges in euros and six in dollars, and a euro price.
+fn two_currency_charges() -> Journal {
+    let mut text = String::from("P 2025-01-01 EUR $1.10\n\n");
+    for month in 1..=6 {
+        text.push_str(&format!(
+            "2025-{month:02}-10 Euro Streamer\n    expenses:subscriptions   9.99 EUR\n    assets:bank:checking\n\n\
+             2025-{month:02}-12 Dollar Streamer\n    expenses:subscriptions   $9.99\n    assets:bank:checking\n\n"
+        ));
+    }
+    parse_journal(&text, "charges.journal").expect("journal parses")
+}
+
+const SUBSCRIPTIONS: &str = "/api/subscriptions?asOf=2025-07-31";
+
+fn subscription<'a>(body: &'a Value, payee: &str) -> &'a Value {
+    body["monthly"]
+        .as_array()
+        .expect("monthly")
+        .iter()
+        .find(|row| row["payee"] == payee)
+        .unwrap_or_else(|| panic!("{payee} in {body}"))
+}
+
+/// As recorded, each charge in its own commodity, each list totalled per
+/// commodity.
+#[tokio::test]
+async fn subscriptions_list_each_charge_in_its_own_commodity() {
+    let journal = two_currency_charges();
+    let body = body_ok(&journal, SUBSCRIPTIONS).await;
+    assert_eq!(subscription(&body, "Euro Streamer")["commodity"], "EUR");
+    assert_eq!(subscription(&body, "Dollar Streamer")["commodity"], "$");
+    let totals = body["monthlyTotals"].as_array().expect("monthlyTotals");
+    assert_eq!(totals.len(), 2, "{totals:?}");
+    assert!(
+        totals
+            .iter()
+            .all(|total| dec(&total["perYear"]) == (11988, 2))
+    );
+    assert_eq!(body["meta"], json!({"unpriced": [], "fromCosts": []}));
+    assert_eq!(
+        body["commodities"]["present"].as_array().map(Vec::len),
+        Some(2)
+    );
+}
+
+/// `valueIn=$` values each euro charge on its date and totals one commodity.
+#[tokio::test]
+async fn subscriptions_shown_in_dollars_total_in_one_commodity() {
+    let journal = two_currency_charges();
+    let body = body_ok(&journal, &format!("{SUBSCRIPTIONS}&valueIn=$")).await;
+    let euro = subscription(&body, "Euro Streamer");
+    assert_eq!(euro["commodity"], "$");
+    assert_eq!(dec(&euro["typicalAmount"]), (10989, 3));
+    assert_eq!(body["monthlyTotals"].as_array().map(Vec::len), Some(1));
+    let (status, _) = get(&journal, &format!("{SUBSCRIPTIONS}&valueIn=GBP")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

@@ -201,6 +201,11 @@
         settings.setReportCommodities(tab, choice);
         rememberedCommodities = settings.reportCommodities;
     }
+    /** Insights' and Subscriptions' own controls: the choice into `params` (so the URL), then remembered. */
+    function chooseInPanel(tab: "insights" | "subs", choice: CommodityChoice): void {
+        params.commodities = {...params.commodities, [tab]: choice};
+        chooseCommodities(tab, choice);
+    }
     // Another ledger's choices when the book changes under the page. A plain
     // `let` latch: the effect must not depend on it.
     $effect(() => {
@@ -491,7 +496,12 @@
     {#if params.tab === "insights"}
         <InsightsDashboard bind:params serverUrl={settings.serverUrl} {styles} />
     {:else if params.tab === "subs"}
-        <SubscriptionsPanel serverUrl={settings.serverUrl} {styles} />
+        <SubscriptionsPanel
+            serverUrl={settings.serverUrl}
+            {styles}
+            choice={params.commodities.subs}
+            onCommodities={(choice) => chooseInPanel("subs", choice)}
+        />
     {:else}
         <AsyncSection
             {view}

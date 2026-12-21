@@ -175,13 +175,13 @@ fn subscriptions_are_detected_and_labelled_in_the_empty_commodity() {
         },
     )
     .expect("detection succeeds");
-    assert_eq!(report.base, bare());
-    let payees: Vec<&str> = report
+    let streaming = report
         .monthly
         .iter()
-        .map(|row| row.payee.as_str())
-        .collect();
-    assert!(payees.contains(&"Streaming"), "{payees:?}");
+        .find(|row| row.payee == "Streaming")
+        .unwrap_or_else(|| panic!("{:?}", report.monthly));
+    assert_eq!(streaming.commodity, bare());
+    assert_eq!(report.monthly_totals[0].commodity, bare());
 }
 
 #[test]

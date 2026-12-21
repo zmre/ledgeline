@@ -1565,12 +1565,12 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
 
     it("decodes the detected monthly charges", () => {
         const report = decodeSubscriptionsReport(raw);
-        expect(report.base).toBe("$");
         expect(report.asOf).toBe("2026-07-08");
         expect(report.lookbackStart).toBe("2024-07-08");
 
         const rent = report.monthly[0];
         expect(rent.payee).toBe("Oakview Properties");
+        expect(rent.commodity).toBe("$");
         expect(rent.cadence).toBe("monthly");
         expect(rent.typicalAmount).toEqual({m: 187500n, p: 2});
         expect(rent.annualizedCost).toEqual({m: 22500n, p: 0});
@@ -1580,6 +1580,11 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
         expect(rent.nextExpected).toBe("2026-08-01");
         expect(rent.accounts).toEqual(["expenses:housing:rent"]);
         expect(rent.manual).toBe(false);
+        // Each list's yearly cost, one entry per commodity, and the control's choices.
+        expect(report.monthlyTotals).toEqual([{commodity: "$", perYear: {m: 2286564n, p: 2}}]);
+        expect(report.annualTotals).toEqual([{commodity: "$", perYear: {m: 13900n, p: 2}}]);
+        expect(report.meta).toEqual({unpriced: [], fromCosts: []});
+        expect(report.commodities?.present).toEqual(["$", "EUR"]);
     });
 
     it("finds Prime as the only annual subscription, and that is deliberate", () => {
@@ -1610,13 +1615,13 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
     // flag is `false` everywhere in the golden.
     it("decodes a manually-tagged subscription", () => {
         const report = decodeSubscriptionsReport({
-            base: "",
             asOf: "2026-07-08",
             lookbackStart: "2024-07-08",
             monthly: [],
             annual: [
                 {
                     payee: "Domain Registrar",
+                    commodity: "",
                     cadence: "annual",
                     typicalAmount: dec(1800, 2),
                     annualizedCost: dec(1800, 2),
@@ -1628,24 +1633,32 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
                     manual: true,
                 },
             ],
+            monthlyTotals: [],
+            annualTotals: [{commodity: "", perYear: dec(1800, 2)}],
         });
         expect(report.annual[0].cadence).toBe("annual");
         expect(report.annual[0].manual).toBe(true);
-        // The bare-number commodity is a base like any other, not a missing one.
-        expect(report.base).toBe("");
+        // The bare-number commodity is a commodity like any other, not a missing one.
+        expect(report.annual[0].commodity).toBe("");
+        expect(report.annualTotals[0].commodity).toBe("");
     });
 
     it("rejects an unknown cadence", () => {
-        const bad = {base: "$", asOf: "2026-07-08", lookbackStart: "2024-07-08", monthly: [{...(raw as {monthly: object[]}).monthly[0], cadence: "weekly"}]};
+        const bad = {...(raw as object), monthly: [{...(raw as {monthly: object[]}).monthly[0], cadence: "weekly"}]};
         expect(() => decodeSubscriptionsReport(bad)).toThrow(/unknown cadence/);
     });
 
     it("throws ApiShapeError when lookbackStart is missing", () => {
-        expect(() => decodeSubscriptionsReport({base: "$", asOf: "2026-07-08"})).toThrow(ApiShapeError);
+        expect(() => decodeSubscriptionsReport({asOf: "2026-07-08"})).toThrow(ApiShapeError);
     });
 
-    it("throws ApiShapeError when base is missing, rather than assuming dollars", () => {
-        expect(() => decodeSubscriptionsReport({asOf: "2026-07-08", lookbackStart: "2024-07-08"})).toThrow(/base/);
+    it("throws ApiShapeError when a charge has no commodity, rather than assuming dollars", () => {
+        const row = without((raw as {monthly: object[]}).monthly[0] as {commodity: string}, "commodity");
+        expect(() => decodeSubscriptionsReport({...(raw as object), monthly: [row]})).toThrow(/commodity/);
+    });
+
+    it("throws ApiShapeError when a list's totals are missing, rather than reading nothing spent", () => {
+        expect(() => decodeSubscriptionsReport(without(raw as {monthlyTotals: object}, "monthlyTotals"))).toThrow(/monthlyTotals/);
     });
 });
 
@@ -3302,13 +3315,17 @@ describe("UNIT nativeDecode — renaming any wire key is detected, not absorbed"
         // second heading in the e2e picker (see that fixture's own comment).
         "projections-asset $.isDefault",
         // An ABSENT `meta.fromCosts` must decode as none: the reports that
-        // can't be converted (cash flow, net worth, budget) send no key, and
+        // can't be converted (cash flow, net worth) send no key, and
         // `decodeReportMeta` is shared by all of them. sample.journal's
-        // statements and as-recorded sheet value nothing through a cost, so
+        // statements, budget, subscriptions and as-recorded sheet value
+        // nothing through a cost, so
         // the list is `[]` on both sides of a rename. The balance-sheet
         // columns golden, shown in $, does use cost-implied prices, so a
         // rename IS caught there, by the same decoder.
         "balancesheet-grouped $.meta.fromCosts",
+        "budget $.meta.fromCosts",
+        "budget-gaps $.meta.fromCosts",
+        "subscriptions $.meta.fromCosts",
         "incomestatement-flows $.meta.fromCosts",
         "incomestatement-grouped $.meta.fromCosts",
         "incomestatement-grouped-monthly $.meta.fromCosts",

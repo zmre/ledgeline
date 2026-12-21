@@ -189,6 +189,7 @@ import type {
 } from "#lib/projections/types.js";
 import type {
     Cadence,
+    CommodityCost,
     ChangeKind,
     ChangeRow,
     CostOfLiving,
@@ -962,6 +963,7 @@ interface RawMoverRow {
 
 interface RawSubscription {
     payee?: string;
+    commodity?: string;
     cadence?: string;
     typicalAmount?: RawDec;
     annualizedCost?: RawDec;
@@ -973,12 +975,20 @@ interface RawSubscription {
     manual?: boolean;
 }
 
+interface RawCommodityCost {
+    commodity?: string;
+    perYear?: RawDec;
+}
+
 interface RawSubscriptionsReport {
-    base?: string;
     asOf?: string;
     lookbackStart?: string;
     monthly?: RawSubscription[];
     annual?: RawSubscription[];
+    monthlyTotals?: RawCommodityCost[];
+    annualTotals?: RawCommodityCost[];
+    meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 interface RawTopTxn {
@@ -3880,6 +3890,7 @@ function decodeSubscription(raw: RawSubscription | undefined, context: string): 
     }
     return Object.freeze({
         payee: raw.payee,
+        commodity: str(raw.commodity, `${context} commodity`),
         cadence: decodeCadence(raw.cadence, context),
         typicalAmount: decodeDec(raw.typicalAmount, `${context} typicalAmount`),
         annualizedCost: decodeDec(raw.annualizedCost, `${context} annualizedCost`),
@@ -3892,23 +3903,34 @@ function decodeSubscription(raw: RawSubscription | undefined, context: string): 
     });
 }
 
+/** A list's yearly cost per commodity. Required: the box headers quote it, and an absent list would read as nothing spent. */
+function decodeCommodityCosts(raw: RawCommodityCost[] | undefined, context: string): CommodityCost[] {
+    if (!Array.isArray(raw)) throw new ApiShapeError(`${context}: expected an array`);
+    return frozen(
+        raw.map((cost, i) =>
+            Object.freeze({
+                commodity: str(cost.commodity, `${context}[${i}] commodity`),
+                perYear: decodeDec(cost.perYear, `${context}[${i}] perYear`),
+            })
+        )
+    );
+}
+
 export function decodeSubscriptionsReport(raw: unknown): SubscriptionsReport {
     const report = raw as RawSubscriptionsReport;
-    if (
-        typeof report !== "object" ||
-        report === null ||
-        typeof report.base !== "string" ||
-        typeof report.asOf !== "string" ||
-        typeof report.lookbackStart !== "string"
-    ) {
-        throw new ApiShapeError("subscriptions report: expected base/asOf/lookbackStart");
+    if (typeof report !== "object" || report === null || typeof report.asOf !== "string" || typeof report.lookbackStart !== "string") {
+        throw new ApiShapeError("subscriptions report: expected asOf/lookbackStart");
     }
+    const commodities = decodeReportCommodities(report.commodities, "subscriptions commodities");
     return Object.freeze({
-        base: report.base,
         asOf: report.asOf as ISODate,
         lookbackStart: report.lookbackStart as ISODate,
         monthly: frozen((report.monthly ?? []).map((row, i) => decodeSubscription(row, `subscriptions monthly[${i}]`))),
         annual: frozen((report.annual ?? []).map((row, i) => decodeSubscription(row, `subscriptions annual[${i}]`))),
+        monthlyTotals: decodeCommodityCosts(report.monthlyTotals, "subscriptions monthlyTotals"),
+        annualTotals: decodeCommodityCosts(report.annualTotals, "subscriptions annualTotals"),
+        ...(report.meta === undefined || report.meta === null ? {} : {meta: decodeReportMeta(report.meta, "subscriptions meta")}),
+        ...(commodities === undefined ? {} : {commodities}),
     });
 }
 

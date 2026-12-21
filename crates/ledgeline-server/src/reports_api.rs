@@ -43,9 +43,9 @@ use ledgeline_core::reports::{
     BsColumnSection, BsColumnSubsection, BsGroup, BsRow, BsSection, BsSectionKind, BsSubsection,
     BsTerm, BucketSpan, BudgetBar, BudgetCell, BudgetGaps, BudgetHealth, BudgetOpts, BudgetReport,
     BudgetRow, BudgetSection, BudgetSectionKind, BudgetSummary, Cadence, CashFlowStatement,
-    CfLineSource, CfOpts, CfTags, ChangeKind, ChangeRow, Columns, CommodityFilter, Conversion,
-    Converted, CostOfLiving, DEFAULT_EXCLUDE_DESC, DateRange, FlowGraph, FlowLink, FlowNode,
-    FlowOpts, FlowReport, FlowSide, FromCost, GapRow, GroupSource, IS_GROUP_TAG,
+    CfLineSource, CfOpts, CfTags, ChangeKind, ChangeRow, Columns, CommodityCost, CommodityFilter,
+    Conversion, Converted, CostOfLiving, DEFAULT_EXCLUDE_DESC, DateRange, FlowGraph, FlowLink,
+    FlowNode, FlowOpts, FlowReport, FlowSide, FromCost, GapRow, GroupSource, IS_GROUP_TAG,
     IncomeStatementReport, InsightsOpts, InsightsPeriod, InsightsReport, Interval, InvestmentPerf,
     IsGroup, IsOpts, IsRow, IsSection, IsSectionKind, IsSubtotal, IsSubtotalKind, LabelKind,
     MetricDelta, MixedAmount, MoverRow, NetWorthOpts, PayeeRow, PerfPoint, PeriodReport, PeriodRow,
@@ -54,9 +54,10 @@ use ledgeline_core::reports::{
     Valuation, account_decls, account_report_converted, account_sections, balance_sheet,
     balance_sheet_columns_converted, balance_sheet_converted, budget_gaps_converted,
     budget_report_converted, budget_summary, cash_flow_statement, declared_groups, declared_types,
-    detect_subscriptions, gap_totals, income_statement, income_statement_columns_converted,
-    income_statement_converted, income_statement_flows_converted, insights, net_worth,
-    pivot_balance_sheets, range_buckets, range_goals,
+    detect_subscriptions_converted, gap_totals, income_statement,
+    income_statement_columns_converted, income_statement_converted,
+    income_statement_flows_converted, insights, net_worth, pivot_balance_sheets, range_buckets,
+    range_goals,
 };
 use ledgeline_core::reports::{
     BillingCustomers, Bridge, BridgeCustomers, COVERAGE_MIN_DEFAULT, CustomerMove, CustomerRow,
@@ -2348,11 +2349,13 @@ impl From<&SaasReport> for WireSaasReport {
 // Wire representation of the subscriptions report
 // ===========================================================================
 
-/// One detected recurring charge. `cadence` is `"monthly" | "annual"`.
+/// One detected recurring charge. `cadence` is `"monthly" | "annual"`; every
+/// amount is in `commodity`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireSubscription {
     payee: String,
+    commodity: String,
     cadence: &'static str,
     typical_amount: WireDec,
     annualized_cost: WireDec,
@@ -2369,6 +2372,7 @@ impl From<&Subscription> for WireSubscription {
     fn from(subscription: &Subscription) -> Self {
         Self {
             payee: subscription.payee.clone(),
+            commodity: subscription.commodity.0.clone(),
             cadence: match subscription.cadence {
                 Cadence::Monthly => "monthly",
                 Cadence::Annual => "annual",
@@ -2385,26 +2389,61 @@ impl From<&Subscription> for WireSubscription {
     }
 }
 
-/// Detected subscriptions split by cadence, each sorted by annual cost desc.
+/// One commodity's yearly cost over a list: `{commodity, perYear}`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireCommodityCost {
+    commodity: String,
+    per_year: WireDec,
+}
+
+impl From<&CommodityCost> for WireCommodityCost {
+    fn from(cost: &CommodityCost) -> Self {
+        Self {
+            commodity: cost.commodity.0.clone(),
+            per_year: cost.per_year.into(),
+        }
+    }
+}
+
+/// Detected subscriptions split by cadence, each grouped by commodity and
+/// sorted by annual cost desc within one, with each list's yearly cost per
+/// commodity.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireSubscriptionsReport {
-    /// The commodity every amount is in (`""` for bare numbers).
-    base: String,
     as_of: String,
     lookback_start: String,
     monthly: Vec<WireSubscription>,
     annual: Vec<WireSubscription>,
+    monthly_totals: Vec<WireCommodityCost>,
+    annual_totals: Vec<WireCommodityCost>,
+    /// What the conversion could not convert. Always present.
+    meta: WireReportMeta,
+    /// The Commodities control's choices (see [`WireCommodities`]).
+    commodities: WireCommodities,
 }
 
-impl From<&SubscriptionsReport> for WireSubscriptionsReport {
-    fn from(report: &SubscriptionsReport) -> Self {
+impl From<&Converted<SubscriptionsReport>> for WireSubscriptionsReport {
+    fn from(converted: &Converted<SubscriptionsReport>) -> Self {
+        let report = &converted.report;
         Self {
-            base: report.base.0.clone(),
             as_of: report.as_of.clone(),
             lookback_start: report.lookback_start.clone(),
             monthly: report.monthly.iter().map(WireSubscription::from).collect(),
             annual: report.annual.iter().map(WireSubscription::from).collect(),
+            monthly_totals: report
+                .monthly_totals
+                .iter()
+                .map(WireCommodityCost::from)
+                .collect(),
+            annual_totals: report
+                .annual_totals
+                .iter()
+                .map(WireCommodityCost::from)
+                .collect(),
+            meta: WireReportMeta::converted(&report.meta),
+            commodities: WireCommodities::from(&converted.commodities),
         }
     }
 }
@@ -3838,7 +3877,20 @@ pub(crate) struct SubscriptionsQuery {
     /// (default [`DEFAULT_EXCLUDE_DESC`]). An explicit empty value excludes
     /// nothing.
     exclude_desc: Option<String>,
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    value: Option<String>,
+    /// Show every charge in this commodity, each valued at its own date. A
+    /// commodity no charge converts into is a `400`.
+    value_in: Option<String>,
+    /// `1`: charges with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only charges in these, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop charges in these, before any conversion.
+    except: Option<String>,
 }
+
+conversion_query!(SubscriptionsQuery);
 
 /// `?asOf=&accounts=&mode=&gainSince=&valueIn=` — holdings snapshot.
 #[derive(Deserialize)]
@@ -4977,11 +5029,17 @@ pub(crate) async fn saas_report(
 /// `GET /api/subscriptions` — recurring monthly/annual charges inferred from
 /// the journal's expense history. Independent of the insights comparison period:
 /// it always scans the trailing `lookback` months ending at `asOf`.
+///
+/// As recorded by default: each charge in the commodity it was billed in, and
+/// each list's yearly cost totalled per commodity. The conversion params
+/// filter the charges and convert them, each at its own date; a charge nothing
+/// converts stays in its own commodity and is named in `meta.unpriced`.
 pub(crate) async fn subscriptions(
     State(state): State<AppState>,
     Query(query): Query<SubscriptionsQuery>,
 ) -> Result<Json<WireSubscriptionsReport>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, _) = parse_conversion(query.conversion())?;
     let as_of = parse_date("asOf", query.as_of, today_utc)?;
     let defaults = SubscriptionOpts::default();
     let exclude_desc = parse_csv(query.exclude_desc.as_deref(), DEFAULT_EXCLUDE_DESC);
@@ -4999,8 +5057,13 @@ pub(crate) async fn subscriptions(
             exclude_desc: &exclude_desc,
             ..SubscriptionOpts::default()
         };
-        let report = detect_subscriptions(&snapshot.journal, &opts)?;
-        Ok(WireSubscriptionsReport::from(&report))
+        let converted = detect_subscriptions_converted(
+            &snapshot.journal,
+            &report_prices(&snapshot.journal)?,
+            &conversion,
+            &opts,
+        )?;
+        Ok(WireSubscriptionsReport::from(&converted))
     })
     .await
 }
