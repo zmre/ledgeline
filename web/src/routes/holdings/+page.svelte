@@ -238,11 +238,11 @@
     // Banners about the conversion the loaded report was asked for.
     const unconverted = $derived(unconvertedNote(report?.meta?.unpriced, holdingsData.scope?.commodities.showIn ?? null));
     const ratesFromCosts = $derived(fromCostsNote(report?.meta?.fromCosts));
-    const otherOtherCurrencies = $derived(
+    const otherTabCurrencies = $derived(
         otherReport === null ? null : otherCurrenciesNote(otherReport.totalsByCurrency, otherReport.base, format, "The chart counts")
     );
-    const otherUnconverted = $derived(unconvertedNote(otherReport?.meta?.unpriced, otherHoldingsData.scope?.commodities.showIn ?? null));
-    const otherRatesFromCosts = $derived(fromCostsNote(otherReport?.meta?.fromCosts));
+    const otherTabUnconverted = $derived(unconvertedNote(otherReport?.meta?.unpriced, otherHoldingsData.scope?.commodities.showIn ?? null));
+    const otherTabRatesFromCosts = $derived(fromCostsNote(otherReport?.meta?.fromCosts));
 
     // The stat tiles read the FILTERED report while a holdings filter is set:
     // the engine's own totals over just those holdings, never a sum taken here.
@@ -540,8 +540,8 @@
                          order. HoldingsTrend itself is unchanged: the Other series is
                          the stock series' wire shape byte for byte, which is exactly
                          why the engine reuses it. -->
-                        {#if otherOtherCurrencies !== null}
-                            <p class="px-1 text-xs text-muted" data-testid="other-holdings-other-currencies">{otherOtherCurrencies}</p>
+                        {#if otherTabCurrencies !== null}
+                            <p class="px-1 text-xs text-muted" data-testid="other-holdings-other-currencies">{otherTabCurrencies}</p>
                         {/if}
                         {#if otherTrend !== null}
                             <!-- Coloured by its direction, like Stocks. -->
@@ -570,14 +570,14 @@
                     <!-- Below the table, not above it: an unpriced asset is a row that
                      contributes to no total, so the warning explains the em-dashes
                      the reader has just looked at. -->
-                    {#if otherUnconverted !== null}
+                    {#if otherTabUnconverted !== null}
                         <div class="alert rounded-box px-3 py-2 text-sm alert-warning" role="alert" data-testid="other-holdings-unconverted">
-                            <span>{otherUnconverted}</span>
+                            <span>{otherTabUnconverted}</span>
                         </div>
                     {/if}
-                    {#if otherRatesFromCosts !== null}
+                    {#if otherTabRatesFromCosts !== null}
                         <div class="alert rounded-box px-3 py-2 text-sm alert-info" role="status" data-testid="other-holdings-from-costs">
-                            <span>{otherRatesFromCosts}</span>
+                            <span>{otherTabRatesFromCosts}</span>
                         </div>
                     {/if}
                     {#if report.warnings.length > 0}
