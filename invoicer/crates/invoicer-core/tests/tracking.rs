@@ -249,15 +249,12 @@ fn slot_0_remembers_an_account_started_by_name_outside_the_slots() {
         Some("clients:initech:roadmap")
     );
     assert_eq!(pressed.remember_other, None);
-    // Started by name while it sits in slot 0 only: still outside 1–9.
+    // Started by name while it sits in slot 0 already: nothing to save.
     tracking.stop(&now, true).expect("discard");
     let by_name = tracking
         .start(&account("clients:initech:roadmap"), &now)
         .expect("start");
-    assert_eq!(
-        by_name.remember_other.as_deref(),
-        Some("clients:initech:roadmap")
-    );
+    assert_eq!(by_name.remember_other, None);
 }
 
 #[test]

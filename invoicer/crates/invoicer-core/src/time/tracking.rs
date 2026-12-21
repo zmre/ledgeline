@@ -66,8 +66,9 @@ pub struct Tracking<'a> {
 pub struct Tracked {
     /// The write and its outcome.
     pub written: Written<TrackOutcome>,
-    /// An account started by name that no slot 1–9 holds: slot 0's from now
-    /// on, for the caller to save as the books' `time.other`.
+    /// An account started by name that no slot 1–9 holds, and not slot 0's
+    /// already: slot 0's from now on, for the caller to save as the books'
+    /// `time.other`.
     pub remember_other: Option<String>,
     /// What went wrong after the write, for the log (the last stop not
     /// kept). The write is done either way.
@@ -257,7 +258,9 @@ impl Tracking<'_> {
     ) -> Tracked {
         let remember_other = match chosen {
             Some((Target::Account(_), account))
-                if written.done.started.is_some() && !in_slots(book, self.prefs, account) =>
+                if written.done.started.is_some()
+                    && !in_slots(book, self.prefs, account)
+                    && self.prefs.other.as_deref() != Some(account) =>
             {
                 Some(account.to_string())
             }
