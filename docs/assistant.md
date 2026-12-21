@@ -255,7 +255,6 @@ These still need hledger:
 
 - pivoting on `amt`, `cost` or the `type` tag, and pivoting `balancesheetequity`;
 - the `expr:`, `any:`, `all:`, `find:` (`::`), `change:`, `balance:` and `date2:` queries, and `status:` or `real:` in an `aregister` query;
-- periods on a custom day, such as `every tue` or `every 15th day`;
 - books that include a CSV file;
 - every other report: `print`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi`.
 

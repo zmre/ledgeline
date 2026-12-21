@@ -72,7 +72,7 @@ use crate::model::{
     Transaction,
 };
 use crate::report_options::{
-    Accumulation, DataRange, DateSpan, JournalDates, Layout, ReportInterval, ReportOptions,
+    Accumulation, DataRange, DateSpan, JournalDates, Layout, ReportOptions,
 };
 use crate::reports::budget::{UNBUDGETED, occurrences};
 use crate::reports::mixed_amount::MixedAmount;
@@ -439,7 +439,7 @@ impl RuleInterval {
     /// or year, the latest such weekday; `date` itself for a day count, a
     /// day of the month or of the year, or a rule that fires once.
     fn boundary_before(&self, date: &str) -> String {
-        let aligned = |unit| crate::report_options::dates::align(date, ReportInterval::one(unit));
+        let aligned = |unit| crate::report_options::dates::align(date, unit);
         match self {
             Self::Weeks(_) => aligned(Interval::Weekly),
             Self::Months(_) => aligned(Interval::Monthly),

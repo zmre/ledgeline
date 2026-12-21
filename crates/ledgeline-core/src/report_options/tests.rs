@@ -143,7 +143,7 @@ fn period_expressions_set_the_bounds_they_name() {
 
 #[test]
 fn intervals_in_a_period_expression() {
-    let every = |unit, every| Some(ReportInterval { unit, every });
+    let every = |unit, every| Some(ReportInterval::Every { unit, every });
     let cases: &[(&str, Option<ReportInterval>, Option<&str>)] = &[
         ("monthly in 2026", monthly(), Some("2026-01-01")),
         ("monthly", monthly(), None),
@@ -199,20 +199,115 @@ fn dates_hledger_rejects_or_reads_by_rules_not_covered_are_refused() {
 }
 
 #[test]
-fn intervals_on_a_custom_day_are_refused_by_name() {
-    // hledger starts `every 15th day` on 2026-01-15 for F (after its first
-    // date) but `every 2nd monday` on 2025-12-08 (before it): no one rule.
-    for text in [
-        "every 15th day",
-        "every 2nd monday",
-        "every tue",
-        "every 11/05",
-        "every mon,wed,fri",
-    ] {
-        let error = period_expression(text, TODAY).expect_err(text);
-        assert!(
-            matches!(&error, OptionsError::Unsupported(m) if m.contains("custom day")),
-            "`{text}`: {error}"
+fn intervals_on_a_custom_day_read_as_hledger_reads_them() {
+    use ReportInterval::{DaysOfWeek, MonthAndDay, MonthDay, NthWeekdayOfMonth};
+    let cases: &[(&str, ReportInterval, Option<&str>)] = &[
+        ("every 15th day", MonthDay(15), None),
+        (
+            "every 15th day of month in 2026",
+            MonthDay(15),
+            Some("2026-01-01"),
+        ),
+        (
+            "every 2nd monday",
+            NthWeekdayOfMonth { nth: 2, weekday: 1 },
+            None,
+        ),
+        (
+            "every 3rd fri of month from 2026-02",
+            NthWeekdayOfMonth { nth: 3, weekday: 5 },
+            Some("2026-02-01"),
+        ),
+        ("every 11/05", MonthAndDay { month: 11, day: 5 }, None),
+        ("every 29th nov", MonthAndDay { month: 11, day: 29 }, None),
+        ("every nov 29th", MonthAndDay { month: 11, day: 29 }, None),
+        ("every tue", DaysOfWeek(0b000_0010), None),
+        ("every 2nd day of week", DaysOfWeek(0b000_0010), None),
+        ("every fri,mon", DaysOfWeek(0b001_0001), None),
+        ("every weekday", DaysOfWeek(0b001_1111), None),
+        ("every weekendday", DaysOfWeek(0b110_0000), None),
+    ];
+    for (text, interval, begin) in cases {
+        let parts = period_expression(text, TODAY).unwrap_or_else(|e| panic!("`{text}`: {e}"));
+        assert_eq!(parts.interval, Some(*interval), "`{text}`");
+        assert_eq!(parts.begin.as_deref(), *begin, "`{text}`");
+    }
+}
+
+#[test]
+fn intervals_on_a_custom_day_split_as_hledger_splits_them() {
+    // `bal -p PERIOD -O json` (prDates) with hledger 2.0.99 on a journal
+    // dated 2026-01-07 (a Wednesday) to 2026-03-31.
+    let data = range("2026-01-07", "2026-03-31");
+    let cases: &[(&str, &str)] = &[
+        // Moves forward from an inferred start, past the journal's first date.
+        (
+            "every 15th day",
+            "2026-01-15..2026-02-15 2026-02-15..2026-03-15 2026-03-15..2026-04-15",
+        ),
+        (
+            "every 15th day to 2026-03-01",
+            "2026-01-15..2026-02-15 2026-02-15..2026-03-15",
+        ),
+        // Forward past the end: nothing.
+        ("every 15th day from 2026-01-20 to 2026-02-10", "empty"),
+        (
+            "every 15th day from 2026-01-10 to 2026-02-10",
+            "2026-01-15..2026-02-15",
+        ),
+        // The 31st is the last day of a shorter month, and comes back.
+        (
+            "every 31st day",
+            "2026-01-31..2026-02-28 2026-02-28..2026-03-31 2026-03-31..2026-04-30",
+        ),
+        (
+            "every 30th day from 2026-01-31",
+            "2026-02-28..2026-03-30 2026-03-30..2026-04-30",
+        ),
+        // Back when inferred, forward when given.
+        (
+            "every 2nd monday",
+            "2025-12-08..2026-01-12 2026-01-12..2026-02-09 2026-02-09..2026-03-09 \
+             2026-03-09..2026-04-13",
+        ),
+        (
+            "every 2nd monday from 2026-01-07",
+            "2026-01-12..2026-02-09 2026-02-09..2026-03-09 2026-03-09..2026-04-13",
+        ),
+        // A fifth Monday a month lacks falls in the next month, and the start
+        // rule applies twice.
+        (
+            "every 5th monday",
+            "2025-12-29..2026-02-02 2026-02-02..2026-03-02 2026-03-02..2026-03-30 \
+             2026-03-30..2026-05-04",
+        ),
+        ("every 5th monday from 2026-01-01", "2026-03-02..2026-05-04"),
+        // Once a year; a day past the month's end runs on.
+        ("every 1/20", "2026-01-20..2027-01-20"),
+        ("every 29th feb", "2026-03-01..2027-03-01"),
+        // Weekdays move back, given a start or not.
+        (
+            "every tue from 2026-02-01 to 2026-02-20",
+            "2026-01-27..2026-02-03 2026-02-03..2026-02-10 2026-02-10..2026-02-17 \
+             2026-02-17..2026-02-24",
+        ),
+        (
+            "every fri,mon to 2026-01-20",
+            "2026-01-05..2026-01-09 2026-01-09..2026-01-12 2026-01-12..2026-01-16 \
+             2026-01-16..2026-01-19 2026-01-19..2026-01-23",
+        ),
+        (
+            "every weekendday to 2026-01-12",
+            "2026-01-03..2026-01-04 2026-01-04..2026-01-10 2026-01-10..2026-01-11 \
+             2026-01-11..2026-01-17",
+        ),
+    ];
+    for (period, expected) in cases {
+        let flag = format!("--period={period}");
+        assert_eq!(
+            columns(Command::Balance, &[flag.as_str()], &[], Some(&data)),
+            *expected,
+            "`{period}`"
         );
     }
 }

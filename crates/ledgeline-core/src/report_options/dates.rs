@@ -34,15 +34,29 @@
 //! rejects `from D until D2`), and two dates side by side aren't a range.
 //!
 //! The interval is `daily` … `yearly`, `biweekly`, `fortnightly`,
-//! `bimonthly`, or `every [N] day(s)|week(s)|month(s)|quarter(s)|year(s)`.
-//! Intervals on a custom day (`every 15th day`, `every tue`, `every 11/05`,
-//! `every mon,wed,fri`) are refused: hledger starts their first column by
-//! rules that differ between the forms (`every 15th day` starts after the
-//! journal's first date, `every 2nd monday` before it).
+//! `bimonthly`, `every [N] day(s)|week(s)|month(s)|quarter(s)|year(s)`, or
+//! one on a custom day: `every 15th day [of month]`, `every 2nd monday [of
+//! month]`, `every 11/29` or `every 29th nov`, `every tue`, `every
+//! mon,wed,fri`, `every weekday`, `every weekendday`.
+//!
+//! # Where columns start
+//!
+//! [`ReportInterval::first_boundary`] and [`ReportInterval::boundary`] are
+//! hledger's `splitSpanBoundaries`, each form by its own rule. A week, month,
+//! quarter or year moves back to its natural start (Monday, the 1st) only when
+//! the report's start was inferred; an explicit one is kept. `every 2nd
+//! monday` moves back to the latest such day when inferred, forward to the
+//! next one when explicit. `every 15th day` and `every 11/29` always move
+//! forward, to the next such day on or after the start, so a report can begin
+//! after the journal's first date or be empty. `every tue` and a list of
+//! weekdays always move back, to the latest of the earliest weekday named.
+//! hledger applies the start rule twice, which shows only when a fifth
+//! weekday runs into the next month: `every 5th monday from 2026-01-01`
+//! starts on 2026-03-02, not 2026-02-02 (checked with hledger 2.0.99).
 
-use crate::model::{PeriodExpr, PeriodKind};
+use crate::model::{Anchor, PeriodExpr, PeriodKind};
 use crate::parse::{absolute_date_span, interval_words};
-use crate::reports::periods::{Interval, add_days, add_months};
+use crate::reports::periods::{Interval, add_days, add_months, clamped_date, parts, weekday_of};
 
 use super::OptionsError;
 
@@ -61,20 +75,211 @@ impl DateSpan {
     }
 }
 
-/// A report interval: `every` units per column.
+/// A report interval, in hledger's forms (its `Interval`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReportInterval {
-    /// The unit.
-    pub unit: Interval,
-    /// How many units each column spans (1 for `-M`, 2 for `biweekly`).
-    pub every: u32,
+pub enum ReportInterval {
+    /// `every` units per column: `-D/-W/-M/-Q/-Y`, `biweekly`, `every 2
+    /// weeks`.
+    Every {
+        /// The unit.
+        unit: Interval,
+        /// How many units each column spans (1 for `-M`, 2 for `biweekly`).
+        every: u32,
+    },
+    /// `every 15th day [of month]`: from that day of each month (the last
+    /// day in a shorter month) to the next.
+    MonthDay(u32),
+    /// `every 2nd monday [of month]`: from that weekday of each month to the
+    /// next. A fifth weekday a month lacks falls in the next month.
+    NthWeekdayOfMonth {
+        /// 1 to 5.
+        nth: u32,
+        /// ISO weekday, 1 = Monday.
+        weekday: u32,
+    },
+    /// `every 11/29`, `every 29th nov`: from that day of each year to the
+    /// next. A day past the month's end runs on into the next month.
+    MonthAndDay {
+        /// 1 to 12.
+        month: u32,
+        /// 1 to 31.
+        day: u32,
+    },
+    /// `every tue`, `every mon,fri`, `every weekday`: a column from each of
+    /// these weekdays to the next. A bit per ISO weekday, bit 0 = Monday;
+    /// never zero.
+    DaysOfWeek(u8),
 }
 
 impl ReportInterval {
     /// One unit per column, as `-D/-W/-M/-Q/-Y` set.
     #[must_use]
     pub const fn one(unit: Interval) -> Self {
-        Self { unit, every: 1 }
+        Self::Every { unit, every: 1 }
+    }
+
+    /// The interval a period expression's words give.
+    fn of_kind(kind: PeriodKind) -> Option<Self> {
+        Some(match kind {
+            PeriodKind::Every { unit, multiplier } => Self::Every {
+                unit: interval_of(unit),
+                every: multiplier,
+            },
+            PeriodKind::Anchored { anchor, .. } => match anchor {
+                Anchor::DayOfMonth(day) => Self::MonthDay(day),
+                Anchor::NthWeekday { nth, weekday } => Self::NthWeekdayOfMonth { nth, weekday },
+                Anchor::Weekday(weekday) => Self::DaysOfWeek(1 << (weekday.clamp(1, 7) - 1)),
+                Anchor::Weekdays(mask) => Self::DaysOfWeek(mask & 0b111_1111),
+            },
+            PeriodKind::Annual { month, day } => Self::MonthAndDay { month, day },
+            PeriodKind::Once | PeriodKind::Unsupported => return None,
+        })
+        .filter(|interval| *interval != Self::DaysOfWeek(0))
+    }
+
+    /// The first column's start for a report starting on `date`: hledger's
+    /// start rule for this form, applied twice as hledger applies it (see
+    /// the module docs). `adjust` is whether the start was inferred rather
+    /// than given.
+    #[must_use]
+    pub fn first_boundary(&self, date: &str, adjust: bool) -> String {
+        self.start(&self.start(date, adjust), adjust)
+    }
+
+    /// hledger's start rule for this form, once.
+    pub(crate) fn start(&self, date: &str, adjust: bool) -> String {
+        match *self {
+            Self::Every { unit, .. } if adjust => align(date, unit),
+            Self::Every { .. } => date.to_string(),
+            Self::NthWeekdayOfMonth { nth, weekday } if adjust => {
+                prev_nth_weekday_of_month(nth, weekday, date)
+            }
+            Self::NthWeekdayOfMonth { nth, weekday } => {
+                next_nth_weekday_of_month(nth, weekday, date)
+            }
+            Self::MonthDay(day) => next_day_of_month(day, date),
+            Self::MonthAndDay { month, day } => next_month_and_day(month, day, date),
+            Self::DaysOfWeek(mask) => weekday_containing(lead_weekday(mask), date),
+        }
+    }
+
+    /// The `k`th column boundary after `first`, the first column's start
+    /// (`k = 0` is `first` itself). Each is counted from `first`, so a
+    /// month-end start keeps its day where it can (2026-01-31, 02-28, 03-31).
+    #[must_use]
+    pub fn boundary(&self, first: &str, k: i64) -> String {
+        match *self {
+            Self::Every { unit, every } => step(first, unit, k * i64::from(every)),
+            Self::NthWeekdayOfMonth { .. } if k == 0 => first.to_string(),
+            Self::NthWeekdayOfMonth { nth, weekday } => {
+                advance_to_nth_weekday(nth, weekday, &month_start(&add_months(first, k)))
+            }
+            Self::MonthDay(day) => {
+                let (year, month, _) = parts(&add_months(first, k));
+                clamped_date(year, month, i64::from(day))
+            }
+            Self::MonthAndDay { .. } => add_months(first, 12 * k),
+            Self::DaysOfWeek(mask) => {
+                let lead = lead_weekday(mask);
+                let offsets: Vec<i64> = (1..=7_i64)
+                    .filter(|weekday| mask & (1 << (weekday - 1)) != 0)
+                    .map(|weekday| weekday - lead)
+                    .collect();
+                let per_week = i64::try_from(offsets.len()).unwrap_or(1).max(1);
+                let offset = offsets
+                    .get(usize::try_from(k.rem_euclid(per_week)).unwrap_or(0))
+                    .copied()
+                    .unwrap_or(0);
+                add_days(first, 7 * k.div_euclid(per_week) + offset)
+            }
+        }
+    }
+}
+
+/// The earliest weekday in `mask` (1 = Monday): hledger sorts a weekday list,
+/// and its first column starts on the first of them.
+fn lead_weekday(mask: u8) -> i64 {
+    (1..=7_i64)
+        .find(|weekday| mask & (1 << (weekday - 1)) != 0)
+        .unwrap_or(1)
+}
+
+fn month_start(date: &str) -> String {
+    format!("{}-01", &date[..7])
+}
+
+/// The latest `weekday` on or before `date` (hledger's
+/// `nthdayofweekcontaining`).
+fn weekday_containing(weekday: i64, date: &str) -> String {
+    let same_week = add_days(&align(date, Interval::Weekly), weekday - 1);
+    if same_week.as_str() <= date {
+        same_week
+    } else {
+        add_days(&same_week, -7)
+    }
+}
+
+/// The `nth` `weekday` counted from `start`: the first such weekday on or
+/// after it, then `nth - 1` weeks on (hledger's `advanceToNthWeekday`). A
+/// fifth weekday can land in the next month.
+fn advance_to_nth_weekday(nth: u32, weekday: u32, start: &str) -> String {
+    let same_week = add_days(&align(start, Interval::Weekly), i64::from(weekday) - 1);
+    let first = if same_week.as_str() < start {
+        add_days(&same_week, 7)
+    } else {
+        same_week
+    };
+    add_days(&first, 7 * (i64::from(nth) - 1))
+}
+
+/// The `nth` `weekday` of `date`'s month if it is on or after `date`, else
+/// of the next month (hledger's `nextNthWeekdayOfMonth`).
+fn next_nth_weekday_of_month(nth: u32, weekday: u32, date: &str) -> String {
+    let this_month = advance_to_nth_weekday(nth, weekday, &month_start(date));
+    if this_month.as_str() >= date {
+        this_month
+    } else {
+        advance_to_nth_weekday(nth, weekday, &month_start(&add_months(date, 1)))
+    }
+}
+
+/// The `nth` `weekday` of `date`'s month if it is on or before `date`, else
+/// of the month before (hledger's `prevNthWeekdayOfMonth`).
+fn prev_nth_weekday_of_month(nth: u32, weekday: u32, date: &str) -> String {
+    let this_month = advance_to_nth_weekday(nth, weekday, &month_start(date));
+    if this_month.as_str() <= date {
+        this_month
+    } else {
+        advance_to_nth_weekday(nth, weekday, &month_start(&add_months(date, -1)))
+    }
+}
+
+/// Day `day` of `date`'s month (its last day if shorter) if it is on or
+/// after `date`, else of the next month (hledger's `nextnthdayofmonth`).
+fn next_day_of_month(day: u32, date: &str) -> String {
+    let (year, month, _) = parts(date);
+    let this_month = clamped_date(year, month, i64::from(day));
+    if this_month.as_str() >= date {
+        this_month
+    } else {
+        clamped_date(year, month + 1, i64::from(day))
+    }
+}
+
+/// `month`/`day` of `date`'s year if it is on or after `date`, else of the
+/// next year (hledger's `nextmonthandday`). The day is counted from the
+/// month's 1st without clamping: `29th feb` in 2026 is March 1st.
+fn next_month_and_day(month: u32, day: u32, date: &str) -> String {
+    let (year, _, _) = parts(date);
+    let in_year = |year: i64| {
+        let first = add_months(&format!("{year:04}-01-01"), i64::from(month) - 1);
+        add_days(&first, i64::from(day) - 1)
+    };
+    let this_year = in_year(year);
+    if this_year.as_str() >= date {
+        this_year
+    } else {
+        in_year(year + 1)
     }
 }
 
@@ -111,29 +316,20 @@ pub fn smart_date_start(text: &str, today: &str) -> Result<String, OptionsError>
 /// Read a period expression (`-p`, `date:`), `today` being the caller's.
 ///
 /// # Errors
-/// [`OptionsError`] naming the expression: unreadable, or a form the native
-/// engine refuses (an interval on a custom day).
+/// [`OptionsError`] naming the expression when it can't be read.
 pub fn period_expression(text: &str, today: &str) -> Result<PeriodParts, OptionsError> {
     let lower = text.trim().to_ascii_lowercase();
     let words: Vec<&str> = lower.split_whitespace().collect();
     // The interval half has no marker where it ends (`monthly 2026` vs
     // `every 2 weeks`), so every cut is tried, longest interval first.
-    let mut custom_day = false;
     for cut in (0..=words.len()).rev() {
         let (head, tail) = words.split_at(cut);
         let interval = if head.is_empty() {
             None
         } else {
-            match interval_words(head) {
-                Some(PeriodKind::Every { unit, multiplier }) => Some(ReportInterval {
-                    unit: interval_of(unit),
-                    every: multiplier,
-                }),
-                Some(PeriodKind::Anchored { .. } | PeriodKind::Annual { .. }) => {
-                    custom_day = true;
-                    continue;
-                }
-                _ => continue,
+            match interval_words(head).and_then(ReportInterval::of_kind) {
+                Some(interval) => Some(interval),
+                None => continue,
             }
         };
         if let Some((begin, end)) = bounds(tail, today) {
@@ -143,14 +339,6 @@ pub fn period_expression(text: &str, today: &str) -> Result<PeriodParts, Options
                 end,
             });
         }
-    }
-    if custom_day {
-        return Err(OptionsError::Unsupported(format!(
-            "the period `{}`: intervals on a custom day (every 15th day, every tue, \
-             every 11/05, …) are not read natively yet; use daily, weekly, monthly, \
-             quarterly, yearly or every N days|weeks|months|quarters|years",
-            text.escape_debug()
-        )));
     }
     Err(unreadable("period", text))
 }
@@ -354,23 +542,24 @@ fn month_number(word: &str) -> Option<u32> {
 
 /// The unit containing `date`, shifted by `n` units.
 fn unit_span(unit: Interval, date: &str, n: i64) -> Option<DateSpan> {
-    let start = align(date, ReportInterval::one(unit));
-    let first = step(&start, ReportInterval::one(unit), n);
-    let next = step(&start, ReportInterval::one(unit), n + 1);
-    Some(DateSpan::new(first, next))
+    let start = align(date, unit);
+    Some(DateSpan::new(
+        step(&start, unit, n),
+        step(&start, unit, n + 1),
+    ))
 }
 
-/// The start of the unit containing `date`: the day itself, the Monday on or
-/// before it, the first of its month, quarter or year. A multi-unit interval
-/// aligns to its single unit (`every 2 quarters` from 2026-02-10 starts on
-/// 2026-01-01, verified).
+/// The start of the `unit` containing `date`: the day itself, the Monday on
+/// or before it, the first of its month, quarter or year. A multi-unit
+/// interval aligns to its single unit (`every 2 quarters` from 2026-02-10
+/// starts on 2026-01-01, verified).
 #[must_use]
-pub fn align(date: &str, interval: ReportInterval) -> String {
+pub fn align(date: &str, unit: Interval) -> String {
     let month = |date: &str| date[5..7].parse::<u32>().unwrap_or(1);
-    match interval.unit {
+    match unit {
         Interval::Daily => date.to_string(),
         Interval::Weekly => {
-            let weekday = crate::reports::periods::weekday_of(date);
+            let weekday = weekday_of(date);
             add_days(date, 1 - weekday)
         }
         Interval::Monthly => format!("{}-01", &date[..7]),
@@ -382,12 +571,10 @@ pub fn align(date: &str, interval: ReportInterval) -> String {
     }
 }
 
-/// `start` moved by `n` intervals, counted from `start` itself so a month-end
+/// `start` moved by `k` units, counted from `start` itself so a month-end
 /// start keeps its day where it can (2026-01-31, 02-28, 03-31: verified).
-#[must_use]
-pub fn step(start: &str, interval: ReportInterval, n: i64) -> String {
-    let k = n * i64::from(interval.every);
-    match interval.unit {
+fn step(start: &str, unit: Interval, k: i64) -> String {
+    match unit {
         Interval::Daily => add_days(start, k),
         Interval::Weekly => add_days(start, 7 * k),
         Interval::Monthly => add_months(start, k),

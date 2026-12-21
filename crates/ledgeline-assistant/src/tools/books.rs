@@ -1299,7 +1299,10 @@ include more.journal
             (all.begin.as_deref(), all.end.as_deref()),
             (Some("2026-01-01"), Some("2026-04-01"))
         );
-        assert_eq!(all.interval.map(|i| i.unit), Some(Interval::Monthly));
+        assert_eq!(
+            all.interval,
+            Some(report_options::ReportInterval::one(Interval::Monthly))
+        );
         assert_eq!(all.depth.flat, Some(2));
         assert!(all.valuation.is_some() && all.cost.is_none());
         assert_eq!(all.pivot, Some(vec![PivotField::Payee]));
@@ -1312,15 +1315,13 @@ include more.journal
             options(json!({"command": "balance", "valuation": "cost", "period": "last month"}));
         assert_eq!(cost.cost, Some(CostMode::Cost));
         assert!(cost.begin.is_some() && cost.end.is_some());
-        let interval = |name: &str| {
-            options(json!({"command": "balance", "interval": name}))
-                .interval
-                .map(|i| i.unit)
-        };
-        assert_eq!(interval("daily"), Some(Interval::Daily));
-        assert_eq!(interval("weekly"), Some(Interval::Weekly));
-        assert_eq!(interval("quarterly"), Some(Interval::Quarterly));
-        assert_eq!(interval("yearly"), Some(Interval::Yearly));
+        let interval =
+            |name: &str| options(json!({"command": "balance", "interval": name})).interval;
+        let one = |unit| Some(report_options::ReportInterval::one(unit));
+        assert_eq!(interval("daily"), one(Interval::Daily));
+        assert_eq!(interval("weekly"), one(Interval::Weekly));
+        assert_eq!(interval("quarterly"), one(Interval::Quarterly));
+        assert_eq!(interval("yearly"), one(Interval::Yearly));
         assert_eq!(interval("none"), None);
     }
 
@@ -1406,17 +1407,15 @@ include more.journal
             change.0.contains("change:") && change.0.contains("needs hledger"),
             "{change}"
         );
-        let custom = ask(
-            &state,
-            json!({"command": "register", "period": "every tue"}),
-        )
-        .await
-        .unwrap_err();
+        // Columns on a custom day and costs are computed natively.
         assert!(
-            custom.0.contains("custom day") && custom.0.contains("needs hledger"),
-            "{custom}"
+            ask(
+                &state,
+                json!({"command": "register", "period": "every tue"})
+            )
+            .await
+            .is_ok()
         );
-        // Costs are computed natively.
         assert!(
             ask(&state, json!({"command": "register", "valuation": "cost"}))
                 .await

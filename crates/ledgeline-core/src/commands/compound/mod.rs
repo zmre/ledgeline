@@ -578,8 +578,10 @@ fn title(name: &str, options: &ReportOptions, columns: &[DateSpan]) -> String {
 /// `titleInterval`: twelve months are a year, one quarter three months,
 /// two quarters six); `Periodic` for any other.
 fn interval_word(interval: Option<ReportInterval>) -> Option<&'static str> {
-    let interval = interval?;
-    Some(match (interval.unit, interval.every) {
+    let ReportInterval::Every { unit, every } = interval? else {
+        return Some("Periodic");
+    };
+    Some(match (unit, every) {
         (Interval::Daily, 1) => "Daily",
         (Interval::Weekly, 1) => "Weekly",
         (Interval::Weekly, 2) => "Biweekly",

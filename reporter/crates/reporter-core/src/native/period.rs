@@ -74,15 +74,18 @@ impl Window {
                     if parts.end.is_some() {
                         window.to = parts.end;
                     }
-                    if let Some(interval) = parts.interval {
-                        if interval.every != 1 {
+                    match parts.interval {
+                        None => {}
+                        Some(dates::ReportInterval::Every { unit, every: 1 }) => {
+                            window.interval = Some(unit);
+                        }
+                        Some(_) => {
                             return Err(format!(
                                 "Reporter's own commands group by one day, week, month, quarter \
                                  or year at a time, not by the period `{}`",
                                 value.escape_debug()
                             ));
                         }
-                        window.interval = Some(interval.unit);
                     }
                 }
                 "daily" => window.interval = Some(Interval::Daily),

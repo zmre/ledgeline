@@ -48,11 +48,10 @@
 //! # What it refuses
 //!
 //! Anything it can't read exactly is an [`OptionsError::Unsupported`],
-//! never a guess: intervals on a custom day, `last|next WEEKDAY`-style dates,
-//! `not:date:`, `--value=cost,COMM`, `-B` together with
-//! `--value=transacted`, `--depth 0` with per-account rules, flag and query
-//! per-account depth rules together, and query terms core's [`Query`]
-//! refuses (`expr:`, `any:`, `all:`, `change:`, `balance:`, `find:`).
+//! never a guess: `last|next WEEKDAY`-style dates, `not:date:`, `--depth 0`
+//! with per-account rules, flag and query per-account depth rules together,
+//! and query terms core's [`Query`] refuses (`expr:`, `any:`, `all:`,
+//! `change:`, `balance:`, `find:`).
 
 pub mod dates;
 pub mod depth;

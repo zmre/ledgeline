@@ -296,13 +296,17 @@ fn a_report_with_no_days_has_no_dates_in_its_title() {
 
 #[test]
 fn the_title_names_the_interval_as_hledger_does() {
-    let word = |unit, every| interval_word(Some(ReportInterval { unit, every }));
+    let word = |unit, every| interval_word(Some(ReportInterval::Every { unit, every }));
     assert_eq!(interval_word(None), None);
     assert_eq!(word(Interval::Weekly, 2), Some("Biweekly"));
     assert_eq!(word(Interval::Monthly, 3), Some("Quarterly"));
     assert_eq!(word(Interval::Quarterly, 2), Some("Half-yearly"));
     assert_eq!(word(Interval::Monthly, 12), Some("Yearly"));
     assert_eq!(word(Interval::Yearly, 2), Some("Biennial"));
+    assert_eq!(
+        interval_word(Some(ReportInterval::MonthDay(15))),
+        Some("Periodic")
+    );
     // Checked: `every 7 days`, `every 4 quarters`, `every 24 months`.
     assert_eq!(word(Interval::Daily, 7), Some("Periodic"));
     assert_eq!(word(Interval::Quarterly, 4), Some("Periodic"));

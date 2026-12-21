@@ -17,19 +17,23 @@
 //!    never moves it). Prices inferred from `@` costs never count.
 //! 3. **No interval:** one column over those days, or empty when they don't
 //!    leave a day (a start after the journal's end, or no journal dates).
-//! 4. **With an interval:** a start given explicitly is kept as it is
-//!    (`-M -b 2026-02-10` gives columns from the 10th to the 10th). An
-//!    inferred start is the journal's first day, or the requested end if
-//!    that is earlier, moved back to its unit's start (the Monday, the 1st
-//!    of the month, quarter or year). Columns then follow one another until
-//!    one reaches the end, so the last column always runs to a whole
-//!    interval, past an explicit `-e` if need be. There is always at least
-//!    one column: a period wholly outside the journal still shows its first
-//!    interval. With no start at all (a journal of prices only), the end
-//!    stands in for the journal's first day.
+//! 4. **With an interval:** the first column starts where the interval's
+//!    start rule puts the report's start ([`ReportInterval::first_boundary`]).
+//!    A start given explicitly is kept as it is for a day, week, month,
+//!    quarter or year (`-M -b 2026-02-10` gives columns from the 10th to the
+//!    10th); an inferred one moves back to its unit's start (the Monday, the
+//!    1st of the month, quarter or year). An interval on a custom day has its
+//!    own rule, which can move the start forward (`every 15th day`). Columns
+//!    then follow one another until one reaches the end, so the last column
+//!    always runs to a whole interval, past an explicit `-e` if need be.
+//!    When the journal leaves no day in the requested period, a period
+//!    wholly outside it still shows one interval, from the bound that was
+//!    given (with no start at all, as in a journal of prices only, from the
+//!    end). The report is empty when the first column would start on or after
+//!    the end, which only a start moved forward can do.
 
 use super::OptionsError;
-use super::dates::{DateSpan, ReportInterval, align, step};
+use super::dates::{DateSpan, ReportInterval};
 use crate::model::{Journal, Transaction};
 use crate::reports::periods::{MAX_BUCKETS, add_days};
 
@@ -215,44 +219,50 @@ pub fn report_span(
         .map(|d| d.last.as_str())
         .max(last_price)
         .map(|last| add_days(last, 1));
+    // The journal fills the bounds not given, unless that leaves no day
+    // between them (hledger's `spanValidDefaultsFrom`).
+    let (start, stop) = match (
+        begin.or(data.map(|d| d.first.as_str())),
+        end.or(data_end.as_deref()),
+    ) {
+        (Some(start), Some(stop)) if start >= stop => (begin, end),
+        filled => filled,
+    };
     let Some(interval) = interval else {
-        let start = begin.or(data.map(|d| d.first.as_str()));
-        let stop = end.or(data_end.as_deref());
         return Ok(match (start, stop) {
-            (Some(start), Some(stop)) if start < stop => ReportSpan::Columns(vec![DateSpan {
+            (Some(start), Some(stop)) => ReportSpan::Columns(vec![DateSpan {
                 start: start.to_string(),
                 end: stop.to_string(),
             }]),
             _ => ReportSpan::Empty,
         });
     };
-    let start = match begin {
-        Some(begin) => begin.to_string(),
-        None => {
-            let first = match (data, end.or(data_end.as_deref())) {
-                (Some(d), Some(end)) => d.first.as_str().min(end),
-                (Some(d), None) => d.first.as_str(),
-                (None, Some(end)) => end,
-                (None, None) => return Ok(ReportSpan::Empty),
-            };
-            align(first, interval)
+    let adjust = begin.is_none();
+    let (first, stop) = match (start, stop) {
+        (Some(start), Some(stop)) => (interval.first_boundary(start, adjust), stop.to_string()),
+        // One bound: one interval from it (hledger's `dateSpanSplitLimits`).
+        (Some(bound), None) | (None, Some(bound)) => {
+            let once = interval.start(bound, adjust);
+            let stop = interval.boundary(&once, 1);
+            (interval.start(&once, adjust), stop)
         }
+        (None, None) => return Ok(ReportSpan::Empty),
     };
-    let stop = match (end, data_end) {
-        (Some(end), _) => end.to_string(),
-        (None, Some(data_end)) => data_end.max(start.clone()),
-        (None, None) => start.clone(),
-    };
-    let mut columns = Vec::new();
-    for n in 0.. {
+    if first >= stop {
+        return Ok(ReportSpan::Empty);
+    }
+    let mut columns: Vec<DateSpan> = Vec::new();
+    for k in 1.. {
         if columns.len() >= MAX_BUCKETS {
             return Err(OptionsError::Unsupported(format!(
                 "a report with more than {MAX_BUCKETS} columns"
             )));
         }
         let column = DateSpan {
-            start: step(&start, interval, n),
-            end: step(&start, interval, n + 1),
+            start: columns
+                .last()
+                .map_or_else(|| first.clone(), |last| last.end.clone()),
+            end: interval.boundary(&first, k),
         };
         let done = column.end >= stop;
         columns.push(column);

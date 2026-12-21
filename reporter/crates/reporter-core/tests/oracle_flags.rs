@@ -27,7 +27,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ledgeline_core::report_options::flags::Command as HledgerCommand;
-use ledgeline_core::report_options::{JournalDates, OptionsError, ReportOptions, ReportSpan};
+use ledgeline_core::report_options::{
+    Calculation, JournalDates, OptionsError, ReportOptions, ReportSpan,
+};
 use ledgeline_core::vault::VaultPath;
 use reporter_core::{BlockBody, DataSpec, HledgerSpec, ReportRoot};
 use serde_json::Value;
@@ -266,12 +268,19 @@ fn every_case_resolves_to_hledgers_columns_and_depth() {
         };
         let golden = case.golden();
         let mut problems = too_deep(&options, &golden);
+        // A budget report's columns also cover its goals' own span (goals
+        // can start earlier, as from the 1st of the month for `~ monthly`
+        // in `every 15th day` columns), so the actual side's columns need
+        // only appear among them; the report oracle checks the rest.
+        let budget = matches!(options.calculation, Calculation::Budget(_));
         if let Some(want) = golden_columns(&golden) {
             with_dates += 1;
             match options.span(&case.dates(options.date2, &options.today)) {
                 Ok(span) => {
                     let ours = our_columns(&span);
-                    if ours != want {
+                    let among =
+                        budget && want.windows(ours.len()).any(|run| run == ours.as_slice());
+                    if ours != want && !among {
                         problems.push(format!("columns: hledger {want:?}\n      ours {ours:?}"));
                     }
                 }
