@@ -5,7 +5,7 @@
 //! split), the change and the balance.
 
 use super::*;
-use crate::commands::register::tests::{amounts, journal, options};
+use crate::commands::register::tests::{SECONDARY, amounts, journal, options};
 use crate::report_options::Command;
 
 fn run(text: &str, words: &[&str]) -> Result<Vec<json::AregisterRow>, CommandError> {
@@ -208,23 +208,7 @@ fn a_posting_dated_before_the_period_counts_twice_as_hledger_does() {
 
 #[test]
 fn date2_dates_and_orders_rows_by_secondary_dates() {
-    let text = "\
-2026-01-10=2026-02-05 late
-    expenses:a       $1
-    assets:b
-
-2026-01-20 plain
-    expenses:a       $2
-    assets:b
-
-2026-02-01=2026-01-15 early
-    expenses:a       $4  ; date2: 2026-03-03
-    assets:b
-
-2026-02-10 dated
-    expenses:a       $8  ; date: 2026-02-12
-    assets:b
-";
+    let text = SECONDARY;
     assert_eq!(
         rows(text, &["expenses", "--date2"]),
         [
@@ -242,6 +226,37 @@ fn date2_dates_and_orders_rows_by_secondary_dates() {
             "2026-02-05 | late | expenses:a | $-1 | $-7",
             "2026-02-10 | dated | expenses:a | $-8 | $-15",
         ]
+    );
+}
+
+/// With `--date2`, `-b` selects postings by both kinds of date: "early"
+/// shows through its expense posting (both dates in the period), dated by
+/// its secondary date, as the account's posting isn't selected. The
+/// balance brought forward is the postings before `-b` by secondary date.
+/// Checked on hledger 2.0.99, 2026-12-21.
+#[test]
+fn date2_with_a_period_selects_by_both_kinds_of_date() {
+    let rows_from_feb = [
+        "2026-01-15 | early | expenses:a | $-4 | $-10",
+        "2026-02-10 | dated | expenses:a | $-8 | $-18",
+    ];
+    assert_eq!(
+        rows(SECONDARY, &["assets", "--date2", "--begin=2026-02-01"]),
+        rows_from_feb
+    );
+    // A `date:` term reads primary dates only, here leaving the rows as
+    // they were.
+    assert_eq!(
+        rows(
+            SECONDARY,
+            &[
+                "assets",
+                "--date2",
+                "--begin=2026-02-01",
+                "date:2026-01..2026-03"
+            ]
+        ),
+        rows_from_feb
     );
 }
 
@@ -295,19 +310,16 @@ fn an_account_pattern_is_required_and_must_match() {
 
 #[test]
 fn what_it_cannot_compute_yet_is_refused_by_name() {
-    for (words, refused) in [
-        (
-            &["assets:bank", "--date2", "--begin=2026-02-01"][..],
-            "aregister --date2 with a report period",
-        ),
-        (
-            &["assets:bank", "status:*"][..],
-            "aregister with a status: or real:",
-        ),
+    for words in [
+        &["assets:bank", "status:*"][..],
+        &["assets:bank", "real:1"][..],
     ] {
         match run(BOOKS, words) {
             Err(CommandError::Unsupported(what)) => {
-                assert!(what.contains(refused), "{words:?}: {what}");
+                assert!(
+                    what.contains("aregister with a status: or real:"),
+                    "{words:?}: {what}"
+                );
             }
             other => panic!("{words:?} should be refused, got {other:?}"),
         }

@@ -342,12 +342,31 @@ fn invert_negates_amounts_and_assertions_but_not_unit_costs() {
     assert_eq!(assertion.amount.quantity.floating_point(), -5.0);
 }
 
+/// With `--date2`, the period reads secondary dates and orders by them; a
+/// `date:` term still reads primary dates. Checked on hledger 2.0.99,
+/// 2026-12-21.
 #[test]
-fn what_print_does_not_compute_yet_is_refused_by_name() {
-    let a = journal("a.journal", A);
-    let options = options(&["--date2"], &[]).expect("options");
-    let error = print(&[&a], &options).expect_err("refused");
-    assert!(error.unsupported().is_some(), "--date2: {error}");
+fn date2_selects_and_orders_by_secondary_dates() {
+    let text = crate::commands::register::tests::SECONDARY;
+    let books = journal("books.journal", text);
+    let descriptions = |flags: &[&str], query: &[&str]| -> Vec<String> {
+        printed(&[&books], flags, query)
+            .into_iter()
+            .map(|txn| format!("{} {}", txn.date, txn.description))
+            .collect()
+    };
+    assert_eq!(
+        descriptions(&["--date2", "--begin=2026-02-01"], &[]),
+        ["2026-01-10 late", "2026-02-10 dated"]
+    );
+    assert_eq!(
+        descriptions(&["--date2"], &["date:2026-02"]),
+        ["2026-02-01 early", "2026-02-10 dated"]
+    );
+    assert_eq!(
+        descriptions(&[], &["date2:2026-01"]),
+        ["2026-01-20 plain", "2026-02-01 early"]
+    );
 }
 
 #[test]

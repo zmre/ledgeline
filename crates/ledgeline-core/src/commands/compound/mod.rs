@@ -277,11 +277,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
             options.depth.rules.iter().any(|rule| rule.depth == 0),
             "a per-account depth of 0".to_string(),
         ),
-        // As in `balance`, a `date2:` term leaves the query for the period.
-        (
-            options.query.has_date2(),
-            format!("{command} with a date2: query"),
-        ),
     ];
     if let Some((_, what)) = refused.into_iter().find(|(set, _)| *set) {
         return Err(CommandError::Unsupported(what));

@@ -1,0 +1,12 @@
+; Invented: a goal on the second Monday of each month.
+
+~ every 2nd monday from 2026-01
+    (expenses:cleaning)    $50
+
+2026-01-12 cleaning
+    expenses:cleaning   $45
+    assets:cash
+
+2026-02-09 cleaning
+    expenses:cleaning   $55
+    assets:cash

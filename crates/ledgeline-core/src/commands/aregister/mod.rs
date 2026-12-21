@@ -14,7 +14,8 @@
 //!   postings `-C`/`-P`/`-U` and `-R` keep, when given). Positive `cur:` and
 //!   `amt:` terms then keep only matching amounts in every posting, and drop
 //!   postings left with none. A transaction shows when the query, the flags
-//!   and the period select one of its postings (by the posting's own date).
+//!   and the date terms select one of its postings, each term by its own
+//!   kind of date ([`dates_select`]: `-b`/`-e`/`-p` with `--date2` by both).
 //! - **Its row:** the date is the earliest of its selected postings to the
 //!   account, else the transaction's. The change is what those postings
 //!   add up to; when the query selects none of them (`areg checking
@@ -27,8 +28,8 @@
 //!   order the rows too.
 //! - **Order:** by date, then journal order.
 //! - **Balance:** historical by default (from the account's selected
-//!   postings before the period's start, when it has one), `--cumulative`
-//!   from zero. `-A` shows the running average change per transaction and
+//!   postings before the start [`prior_cutoff`] picks, when there is one),
+//!   `--cumulative` from zero. `-A` shows the running average change per transaction and
 //!   starts from zero unless `-H` (then from the average over the earlier
 //!   transactions). A transaction that changes nothing is hidden unless
 //!   `-E` or `-A`, but still counts.
@@ -85,8 +86,9 @@ pub fn aregister(
     let valuer = Valuer::over(&journal, options, account_txns.iter().map(|(txn, _)| *txn))?;
     let mut items = Vec::new();
     let mut prior = Prior::default();
+    let cutoff = prior_cutoff(options);
     for (txn, postings) in account_txns {
-        let kept = kept_postings(txn, postings, &matcher, valuer.as_ref())?;
+        let kept = kept_postings(txn, postings, &matcher, valuer.as_ref(), cutoff.as_ref())?;
         prior.add(&kept, &in_account)?;
         if let Some(item) = Item::of(txn, kept, &in_account, options.date2)? {
             items.push(item);
@@ -113,18 +115,11 @@ pub fn aregister(
 
 /// What `aregister` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    let refused: [(bool, &str); 4] = [
+    let refused: [(bool, &str); 2] = [
         (
             options.calculation != Calculation::Sum,
             "aregister with a calculation other than --sum",
         ),
-        // With a period, hledger selects by both kinds of date, and a
-        // `date:` term differently from -b/-e/-p: not followed yet.
-        (
-            options.date2 && (options.begin.is_some() || options.end.is_some()),
-            "aregister --date2 with a report period",
-        ),
-        (options.query.has_date2(), "aregister with a date2: query"),
         // hledger picks the transactions by the account's postings that
         // these terms keep, and the rows by every term: not followed yet.
         (
@@ -252,8 +247,8 @@ fn is_within(name: &str, account: &str) -> bool {
 
 /// A posting after the `cur:`/`amt:` filter: the amount kept (`raw`), as
 /// shown (`shown`, negated with `--invert`), its precisions, its date,
-/// whether the query, flags and period select it, and whether (ignoring the
-/// period) it is selected before the period's start.
+/// whether the query, flags and date terms select it, and whether (ignoring
+/// the date terms) it is selected before `-H`'s start.
 struct Kept<'j> {
     posting: &'j Posting,
     names: Names,
@@ -265,15 +260,63 @@ struct Kept<'j> {
     before_start: bool,
 }
 
+/// Whether the date terms select a posting dated `primary` (its own date,
+/// else its transaction's) and `secondary` (its secondary date, else its
+/// transaction's, else `primary`), each term by its own kind of date, as
+/// hledger matches its report query: `-b`/`-e`/`-p` by primary dates, and
+/// with `--date2` by secondary dates too; `date:` by primary dates; each
+/// `date2:` by secondary dates. Checked on hledger 2.0.99, 2026-12-21.
+fn dates_select(options: &ReportOptions, primary: &str, secondary: &str) -> bool {
+    let dates = &options.dates;
+    dates.period.as_ref().is_none_or(|period| {
+        period.contains(primary) && (!options.date2 || period.contains(secondary))
+    }) && dates
+        .date
+        .as_ref()
+        .is_none_or(|date| date.contains(primary))
+        && dates.date2.iter().all(|date2| date2.contains(secondary))
+}
+
+/// The day `-H` brings the balance forward from, and whether postings are
+/// compared with it by their secondary dates (hledger's `tostartdateq`):
+/// the latest start among the date terms of the report's kind (secondary
+/// with `--date2`), else among the other kind's. `-b`/`-e`/`-p` count as
+/// primary terms always, and with `--date2` as secondary ones too. `None`
+/// without a start.
+fn prior_cutoff(options: &ReportOptions) -> Option<(bool, String)> {
+    let dates = &options.dates;
+    let period = dates.period.as_ref().and_then(|p| p.begin.as_deref());
+    let primary = [period, dates.date.as_ref().and_then(|d| d.begin.as_deref())]
+        .into_iter()
+        .flatten()
+        .max();
+    let secondary = options
+        .date2
+        .then_some(period)
+        .flatten()
+        .into_iter()
+        .chain(dates.date2.iter().filter_map(|d| d.begin.as_deref()))
+        .max();
+    let (first, second) = if options.date2 {
+        ((true, secondary), (false, primary))
+    } else {
+        ((false, primary), (true, secondary))
+    };
+    [first, second]
+        .into_iter()
+        .find_map(|(by_date2, start)| start.map(|start| (by_date2, start.to_string())))
+}
+
 /// A transaction's postings that survive the `cur:`/`amt:` filter (their
 /// kept amounts valued by `valuer`, if there is one), each judged against
 /// the query (its kept amounts in place of its own), the flags and the
-/// period.
+/// date terms, and against `cutoff` ([`prior_cutoff`]) for `-H`.
 fn kept_postings<'j>(
     txn: &'j Transaction,
     postings: &[(&'j Posting, Names)],
     matcher: &Matcher<'_>,
     valuer: Option<&Valuer<'_>>,
+    cutoff: Option<&(bool, String)>,
 ) -> Result<Vec<Kept<'j>>, CommandError> {
     let options = matcher.options;
     let filters = options.query.filters_amounts();
@@ -282,11 +325,11 @@ fn kept_postings<'j>(
         let Some((raw, precisions)) = matcher.kept_amount(posting)? else {
             continue;
         };
-        let date = posting_date(txn, posting, options.date2);
+        let primary = posting_date(txn, posting, false);
+        let secondary = posting_date(txn, posting, true);
+        let date = if options.date2 { secondary } else { primary };
         let (raw, precisions) = match valuer {
-            Some(valuer) => {
-                valuer.posting(&raw, &precisions, posting_date(txn, posting, false), date)?
-            }
+            Some(valuer) => valuer.posting(&raw, &precisions, primary, date)?,
             None => (raw, precisions),
         };
         let shown = if options.invert {
@@ -310,8 +353,9 @@ fn kept_postings<'j>(
             posting
         };
         let (_, matched) = matcher.selects(txn, judged)?;
-        let after_begin = options.begin.as_deref().is_none_or(|begin| date >= begin);
-        let before_end = options.end.as_deref().is_none_or(|end| date < end);
+        let before_start = cutoff.is_some_and(|(by_date2, start)| {
+            (if *by_date2 { secondary } else { primary }) < start.as_str()
+        });
         kept.push(Kept {
             posting,
             names: names.clone(),
@@ -319,8 +363,8 @@ fn kept_postings<'j>(
             shown,
             precisions,
             date,
-            selected: matched && after_begin && before_end,
-            before_start: matched && !after_begin,
+            selected: matched && dates_select(options, primary, secondary),
+            before_start: matched && before_start,
         });
     }
     Ok(kept)

@@ -19,7 +19,11 @@
 //!   bounds it names and keeps the other (`-e 2026-04 -p "from 2026-02"`
 //!   keeps the end), plus an interval if it has one. For each bound the last
 //!   flag that sets it wins. `date:` query terms intersect with the flags'
-//!   period wherever they are written.
+//!   period wherever they are written. `date2:` terms narrow the span only
+//!   for `register` or with `--date2`, as in hledger (`balance date2:2026-02`
+//!   is all of `balance`). Each kind is also kept apart ([`DateTerms`]), for
+//!   `print` and `aregister`, which match each term on its own kind of date,
+//!   and `register`, whose kind of term picks the date it selects by.
 //! - **Interval:** the last of `-D/-W/-M/-Q/-Y` and an interval inside `-p`
 //!   wins; a `-p` without one keeps the earlier interval. An interval in a
 //!   `date:` term beats every flag, wherever it is written, and the last such
@@ -189,6 +193,64 @@ pub struct Forecast {
     pub explicit: bool,
 }
 
+/// A period's bounds: an inclusive first day and an exclusive end, either
+/// open.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Bounds {
+    /// The first day.
+    pub begin: Option<String>,
+    /// The day after the last.
+    pub end: Option<String>,
+}
+
+impl Bounds {
+    /// `Some` when at least one bound is given.
+    fn of(begin: Option<String>, end: Option<String>) -> Option<Self> {
+        (begin.is_some() || end.is_some()).then_some(Self { begin, end })
+    }
+
+    /// Whether `date` falls within.
+    #[must_use]
+    pub fn contains(&self, date: &str) -> bool {
+        self.begin.as_deref().is_none_or(|begin| date >= begin)
+            && self.end.as_deref().is_none_or(|end| date < end)
+    }
+
+    /// The days both bounds hold.
+    fn intersect(self, other: Self) -> Self {
+        Self {
+            begin: max_opt(self.begin, other.begin),
+            end: min_opt(self.end, other.end),
+        }
+    }
+
+    /// As a period expression [`Query`] reads: `from B to E`.
+    fn as_period(&self) -> String {
+        match (&self.begin, &self.end) {
+            (Some(b), Some(e)) => format!("from {b} to {e}"),
+            (Some(b), None) => format!("from {b}"),
+            (None, Some(e)) => format!("to {e}"),
+            (None, None) => String::new(),
+        }
+    }
+}
+
+/// A report's date terms by kind, as hledger keeps them apart in its
+/// query. Each command combines them its own way; [`ReportOptions::begin`]
+/// and [`ReportOptions::end`] hold the span they request.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DateTerms {
+    /// `-b`/`-e`/`-p`, when they bound the period: matched against
+    /// secondary dates with `--date2`, else primary ones.
+    pub period: Option<Bounds>,
+    /// The `date:` terms, intersected (hledger merges them), when there are
+    /// any: matched against primary dates.
+    pub date: Option<Bounds>,
+    /// Each positive `date2:` term, matched against secondary dates. hledger
+    /// doesn't merge these, and a negated one stays in the query.
+    pub date2: Vec<Bounds>,
+}
+
 /// A report command line, resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportOptions {
@@ -196,15 +258,21 @@ pub struct ReportOptions {
     pub command: Command,
     /// `aregister`'s account argument (its first query term).
     pub account: Option<String>,
-    /// The query terms that filter postings (everything but `date:` and
-    /// `depth:`, which are in [`Self::begin`]/[`Self::end`]/[`Self::interval`]
-    /// and [`Self::depth`]).
+    /// The query terms that filter postings (everything but `date:`,
+    /// `date2:` and `depth:`, which are in [`Self::dates`],
+    /// [`Self::begin`]/[`Self::end`]/[`Self::interval`] and
+    /// [`Self::depth`]; a negated `date2:` stays).
     pub query: Query,
     /// The requested start: the flags' bounds intersected with the `date:`
-    /// terms. Missing bounds come from the journal ([`report_span`]).
+    /// terms and, for `register` or with `--date2`, the `date2:` terms
+    /// (hledger's `reportSpan`; `register`'s reads every kind). Missing
+    /// bounds come from the journal ([`report_span`]).
     pub begin: Option<String>,
     /// The requested exclusive end.
     pub end: Option<String>,
+    /// The date terms by kind, for the commands that match each kind on
+    /// its own kind of date.
+    pub dates: DateTerms,
     /// The report interval.
     pub interval: Option<ReportInterval>,
     /// How deep accounts are shown.
@@ -331,6 +399,7 @@ pub fn interpret<S: AsRef<str>>(
         query: Query::from_terms::<&str>(&[]),
         begin: None,
         end: None,
+        dates: DateTerms::default(),
         interval: None,
         depth: DepthSpec::default(),
         accumulation: match command {
@@ -658,6 +727,9 @@ fn apply_query<S: AsRef<str>>(
     let mut query_flat: Option<usize> = None;
     let mut query_rules = Vec::new();
     let mut query_interval = None;
+    let period = Bounds::of(o.begin.clone(), o.end.clone());
+    let mut date_terms: Option<Bounds> = None;
+    let mut date2_terms: Vec<Bounds> = Vec::new();
     for term in terms {
         let positive = term.trim_start_matches("not:");
         let negated = positive.len() != term.len();
@@ -671,8 +743,14 @@ fn apply_query<S: AsRef<str>>(
             }
             "date" => {
                 let parts = dates::period_expression(value, &o.today)?;
-                o.begin = max_opt(o.begin.take(), parts.begin);
-                o.end = min_opt(o.end.take(), parts.end);
+                if let Some(bounds) = Bounds::of(parts.begin, parts.end) {
+                    o.begin = max_opt(o.begin.take(), bounds.begin.clone());
+                    o.end = min_opt(o.end.take(), bounds.end.clone());
+                    date_terms = Some(match date_terms {
+                        None => bounds,
+                        Some(seen) => seen.intersect(bounds),
+                    });
+                }
                 if parts.interval.is_some() {
                     query_interval = parts.interval;
                 }
@@ -681,14 +759,15 @@ fn apply_query<S: AsRef<str>>(
                 // Resolved here, where today is known; an interval in it is
                 // ignored, as hledger ignores it.
                 let parts = dates::period_expression(value, &o.today)?;
-                let bound = match (parts.begin, parts.end) {
-                    (Some(b), Some(e)) => format!("from {b} to {e}"),
-                    (Some(b), None) => format!("from {b}"),
-                    (None, Some(e)) => format!("to {e}"),
-                    (None, None) => continue,
+                let Some(bounds) = Bounds::of(parts.begin, parts.end) else {
+                    continue;
                 };
-                let not = &term[..term.len() - positive.len()];
-                filters.push(format!("{not}date2:{bound}"));
+                if negated {
+                    let not = &term[..term.len() - positive.len()];
+                    filters.push(format!("{not}date2:{}", bounds.as_period()));
+                } else {
+                    date2_terms.push(bounds);
+                }
             }
             "depth" => match depth_value(value)? {
                 DepthValue::Flat(n) => {
@@ -702,6 +781,19 @@ fn apply_query<S: AsRef<str>>(
     if query_interval.is_some() {
         o.interval = query_interval;
     }
+    // hledger's report span reads `date2:` terms only with `--date2`, but
+    // `register`'s reads both kinds of date term always.
+    if o.command == Command::Register || o.date2 {
+        for bounds in &date2_terms {
+            o.begin = max_opt(o.begin.take(), bounds.begin.clone());
+            o.end = min_opt(o.end.take(), bounds.end.clone());
+        }
+    }
+    o.dates = DateTerms {
+        period,
+        date: date_terms,
+        date2: date2_terms,
+    };
     if let Some(n) = query_flat {
         o.depth.flat = Some(o.depth.flat.map_or(n, |m| m.min(n)));
     }

@@ -401,7 +401,9 @@ fn a_posting_date_places_the_posting_on_its_own_day() {
     );
 }
 
-const SECONDARY: &str = "\
+/// Secondary dates on entries and on a posting, one moving each entry to
+/// another month, and a posting dated on its own.
+pub(crate) const SECONDARY: &str = "\
 2026-01-10=2026-02-05 late
     expenses:a       $1
     assets:b
@@ -471,12 +473,26 @@ fn the_secondary_date_column_stays_empty() {
     assert!(rows.iter().all(|row| row.date2.is_none()));
 }
 
+/// The span selects by secondary dates, the rows stay in primary date
+/// order, and every row from the first in the span on is listed, even one
+/// whose dates are both before it ("plain"). Checked on hledger 2.0.99,
+/// 2026-12-21.
 #[test]
-fn what_it_cannot_compute_yet_is_refused_by_name() {
-    match run(BOOKS, &["date2:2026"]) {
-        Err(CommandError::Unsupported(what)) => {
-            assert!(what.contains("register with a date2: query"), "{what}");
-        }
-        other => panic!("a date2: query should be refused, got {other:?}"),
-    }
+fn a_date2_term_selects_by_secondary_dates_from_the_first_row_in_its_span() {
+    assert_eq!(
+        rows(SECONDARY, &["date2:2026-02", "expenses"]),
+        [
+            "2026-01-10 | late | expenses:a | $1 | $1",
+            "2026-01-20 | plain | expenses:a | $2 | $3",
+            "2026-02-12 | dated | expenses:a | $8 | $11",
+        ]
+    );
+    // With a primary date term too, the span selects by primary dates.
+    assert_eq!(
+        rows(SECONDARY, &["--period=2026-01", "date2:2026-01", "assets"]),
+        [
+            "2026-01-10 | late | assets:b | $-1 | $-1",
+            "2026-01-20 | plain | assets:b | $-2 | $-3",
+        ]
+    );
 }

@@ -547,11 +547,25 @@ fn what_balance_does_not_compute_yet_is_refused_by_name() {
             "balance --budget with --pivot",
         ),
         (&["--related"][..], "balance --related (-r)"),
-        (&["date2:2026-01"][..], "balance with a date2: query"),
     ] {
         let error = run(TAGGED, words).expect_err("refused");
         assert_eq!(error.unsupported(), Some(why), "{words:?}");
     }
+}
+
+/// Without `--date2` a `date2:` term is dropped; with it, it narrows the
+/// period, read by secondary dates.
+#[test]
+fn a_date2_term_narrows_the_period_only_with_date2() {
+    use crate::commands::register::tests::SECONDARY;
+    assert_eq!(
+        rows(SECONDARY, &["date2:2026-02", "expenses"]),
+        ["expenses:a $15", "= $15"]
+    );
+    assert_eq!(
+        rows(SECONDARY, &["--date2", "date2:2026-02", "expenses"]),
+        ["expenses:a $9", "= $9"]
+    );
 }
 
 /// Shares priced each month end, bought in two lots and mostly sold from

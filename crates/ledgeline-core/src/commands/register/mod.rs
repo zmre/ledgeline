@@ -5,7 +5,8 @@
 //!
 //! What it does, checked on hledger 2.0.99, 2026-12-20:
 //!
-//! - **The span** is the report period, its open ends filled from the
+//! - **The span** is the report period (`-b`/`-e`/`-p`, `date:` and
+//!   `date2:` terms, all intersected), its open ends filled from the
 //!   journal's dates, primary and secondary both (`balance` reads one kind),
 //!   then widened to whole intervals as [`ReportOptions::span`] does.
 //! - **Postings** are selected one at a time as `balance` selects them: the
@@ -14,11 +15,16 @@
 //!   `-P`, `-U` (a posting's own mark, else its transaction's) and `-R`.
 //!   Each is dated by its own date (a `date:` tag, else its transaction's;
 //!   with `--date2` its secondary date first, a `date2:` tag, else its
-//!   transaction's, which then also orders, groups and shows the rows and
-//!   is what `-b`/`-e`/`-p` and `date:` select by).
+//!   transaction's, which then also orders, groups and shows the rows).
 //!   Positive `cur:` and `amt:` terms then keep only a posting's matching
-//!   amounts, and drop a posting left with none. Postings after the span
-//!   are left out; those before it only start `-H`'s running total.
+//!   amounts, and drop a posting left with none.
+//! - **The span selects** by one kind of date ([`selects_by_date2`]), which
+//!   needn't be the kind the rows are ordered by: postings after the span
+//!   are left out, and, in row order, those up to the first not before its
+//!   start only start `-H`'s running total. So `reg date2:2026-02` lists
+//!   an entry dated in February whose secondary date is in January when an
+//!   earlier row is in the span, as hledger does. With an interval, a row
+//!   whose own date is outside the columns is left out.
 //! - **`--related`** shows, for every transaction with a selected posting,
 //!   its other postings instead: those the query (with the span's end)
 //!   doesn't select, whatever their date, amount-filtered the same way.
@@ -81,8 +87,14 @@ pub fn register(
     let matcher = Matcher::new(&journal, options);
     let valuer = valuer(&journal, options, &dates, &last.end)?;
     let lines = select(&journal, &matcher, &last.end, valuer.as_ref())?;
-    let (before, during) =
-        lines.split_at(lines.partition_point(|line| line.date < first.start.as_str()));
+    // A prefix, not a filter: the rows are in date order, which needn't be
+    // the order of the dates the span selects by.
+    let (before, during) = lines.split_at(
+        lines
+            .iter()
+            .position(|line| line.selected_by >= first.start.as_str())
+            .unwrap_or(lines.len()),
+    );
     let show_empty = options.empty || options.average;
     let shown: Vec<Shown<'_>> = if options.interval.is_some() {
         summarise(during, columns, options, show_empty)?
@@ -111,13 +123,10 @@ pub fn register(
 
 /// What `register` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    let refused: [(bool, &str); 2] = [
-        (
-            options.calculation != Calculation::Sum,
-            "register with a calculation other than --sum",
-        ),
-        (options.query.has_date2(), "register with a date2: query"),
-    ];
+    let refused: [(bool, &str); 1] = [(
+        options.calculation != Calculation::Sum,
+        "register with a calculation other than --sum",
+    )];
     if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
         return Err(CommandError::Unsupported((*what).to_string()));
     }
@@ -163,14 +172,39 @@ fn both_dates(journal: &Journal, today: &str) -> JournalDates {
     }
 }
 
+/// Whether `register` selects postings by their secondary dates (hledger's
+/// `dateqtype`): when its one date term is a `date2:` term, or `-b`/`-e`/`-p`
+/// with `--date2`; or when every date term is a primary one (`date:` terms,
+/// and `-b`/`-e`/`-p` without `--date2`, which hledger merges into one) and
+/// `--date2` is given. Any other mix (two `date2:` terms, or one with a
+/// primary term) selects by primary dates, over the span all of them make.
+/// Checked on hledger 2.0.99, 2026-12-21.
+pub(super) fn selects_by_date2(options: &ReportOptions) -> bool {
+    let dates = &options.dates;
+    let period = usize::from(dates.period.is_some());
+    let (primary, secondary) = if options.date2 {
+        (0, period)
+    } else {
+        (period, 0)
+    };
+    let primary = primary + usize::from(dates.date.is_some());
+    let secondary = secondary + dates.date2.len();
+    match (primary, secondary) {
+        (0, 1) => true,
+        (1.., 0) => options.date2,
+        _ => false,
+    }
+}
+
 /// One selected posting: the name it goes by (pivoted, not yet clipped),
-/// its date, and the amounts it adds (filtered and inverted), with their
-/// precisions.
+/// its date, the date the span selected it by, and the amounts it adds
+/// (filtered and inverted), with their precisions.
 pub(super) struct Line<'j> {
     pub(super) txn: &'j Transaction,
     pub(super) posting: &'j Posting,
     pub(super) account: String,
     pub(super) date: &'j str,
+    pub(super) selected_by: &'j str,
     pub(super) amount: MixedAmount,
     pub(super) precisions: Precisions,
 }
@@ -183,6 +217,7 @@ fn select<'j>(
     end: &str,
     valuer: Option<&Valuer<'_>>,
 ) -> Result<Vec<Line<'j>>, CommandError> {
+    let by_date2 = selects_by_date2(matcher.options);
     let mut lines = Vec::new();
     for txn in &journal.transactions {
         let candidates = txn
@@ -192,11 +227,18 @@ fn select<'j>(
             .map(|posting| {
                 let (account, selected) = matcher.selects(txn, posting)?;
                 let date = posting_date(txn, posting, matcher.options.date2);
-                Ok((posting, account, date, selected && date < end))
+                let selected_by = posting_date(txn, posting, by_date2);
+                Ok((
+                    posting,
+                    account,
+                    date,
+                    selected_by,
+                    selected && selected_by < end,
+                ))
             })
             .collect::<Result<Vec<_>, CommandError>>()?;
         let any_selected = candidates.iter().any(|(.., selected)| *selected);
-        for (posting, account, date, selected) in candidates {
+        for (posting, account, date, selected_by, selected) in candidates {
             let shown = if matcher.options.related {
                 any_selected && !selected
             } else {
@@ -223,6 +265,7 @@ fn select<'j>(
                     posting,
                     account,
                     date,
+                    selected_by,
                     amount,
                     precisions,
                 });
@@ -364,7 +407,8 @@ fn summarise<'j>(
     show_empty: bool,
 ) -> Result<Vec<Shown<'j>>, CommandError> {
     let mut shown = Vec::new();
-    let mut rest = lines;
+    let start = columns.first().map_or("", |column| column.start.as_str());
+    let mut rest = &lines[lines.partition_point(|line| line.date < start)..];
     for (k, column) in columns.iter().enumerate() {
         let inside = rest.partition_point(|line| line.date < column.end.as_str());
         let (here, later) = rest.split_at(inside);

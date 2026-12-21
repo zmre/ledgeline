@@ -12,8 +12,9 @@
 //!   also keep only the matching amounts of a posting
 //!   ([`Query::keeps_amount`](crate::query::Query::keeps_amount)); an
 //!   amountless posting counts as a zero. `type:` reads hledger's account
-//!   types ([`super::load::account_types`]). A `date2:` term is refused:
-//!   hledger moves it out of the query into the report period.
+//!   types ([`super::load::account_types`]). A `date2:` term isn't in the
+//!   query: hledger moves it into the report period with `--date2`, and
+//!   drops it without (see [`ReportOptions::begin`]).
 //! - **Columns** come from [`ReportOptions::span`]. A posting after `-e`
 //!   but inside the last column (which always runs to a whole interval)
 //!   counts. `-H` starts each account from everything before the first
@@ -262,25 +263,15 @@ pub(super) fn report<'a>(
 
 /// What `balance` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    let calculation = match &options.calculation {
-        Calculation::Sum => None,
-        Calculation::Budget(_) => {
-            budget::refuse_options(options)?;
-            None
-        }
-        Calculation::Count | Calculation::ValueChange | Calculation::Gain => None,
-    };
+    if matches!(options.calculation, Calculation::Budget(_)) {
+        budget::refuse_options(options)?;
+    }
     let refused = [
-        (calculation.is_some(), calculation.unwrap_or_default()),
         (options.related, "balance --related (-r)"),
         (
             options.depth.rules.iter().any(|rule| rule.depth == 0),
             "a per-account depth of 0",
         ),
-        // hledger's balance takes `date2:` out of the query: without
-        // --date2 it is ignored, with it it narrows the report period.
-        // Checked on hledger 2.0.99, 2026-12-20.
-        (options.query.has_date2(), "balance with a date2: query"),
     ];
     if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
         return Err(CommandError::Unsupported((*what).to_string()));

@@ -4,11 +4,14 @@
 //!
 //! - A transaction is printed whole when the query matches it as a whole
 //!   ([`Query::matches_transaction`](crate::query::Query::matches_transaction)):
-//!   `-b`/`-e`/`date:` against its own date, `-C`/`-P`/`-U` against its own
-//!   mark, `-R` keeps transactions with a real posting (and doesn't drop
-//!   their virtual ones).
-//! - In date order; transactions on one date stay in the order they were
-//!   read (forecast ones after each file's own).
+//!   `-b`/`-e`/`-p` against its own date (with `--date2`, its secondary
+//!   date, else its own), `date:` against its own date, each `date2:`
+//!   against its secondary date, `-C`/`-P`/`-U` against its own mark, `-R`
+//!   keeps transactions with a real posting (and doesn't drop their virtual
+//!   ones). Checked on hledger 2.0.99, 2026-12-21.
+//! - In date order (with `--date2`, secondary date order); transactions on
+//!   one date stay in the order they were read (forecast ones after each
+//!   file's own). Their dates are printed as written.
 //! - `--depth`, `-D`…`-Y` and `-E` change nothing, except that `-D`…`-Y`
 //!   split the span `--value=end` values each posting at the end of a
 //!   period of ([`super::value`]).
@@ -24,14 +27,14 @@ use crate::model::{Journal, Posting, Transaction};
 use crate::report_options::ReportOptions;
 
 use super::CommandError;
-use super::balance::Pivot;
+use super::balance::{Pivot, posting_date};
 use super::value::Valuer;
 
 /// `hledger print` over `files` (one per `-f`, in order).
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for an option this engine doesn't compute
-/// for `print` yet (`--date2`, an unsupported query); otherwise what
+/// for `print` yet (an unsupported query); otherwise what
 /// [`super::load`] refuses.
 pub fn print(
     files: &[&Journal],
@@ -52,7 +55,7 @@ pub fn print(
         .filter(|txn| selects(options, txn, &tags_of, &type_of))
         .cloned()
         .collect();
-    selected.sort_by(|a, b| a.date.cmp(&b.date));
+    selected.sort_by(|a, b| sort_date(options, a).cmp(sort_date(options, b)));
     if let Some(pivot) = Pivot::of(&journal, options) {
         for txn in &mut selected {
             rename(txn, &pivot, &tags_of);
@@ -65,7 +68,7 @@ pub fn print(
     }
     if let Some(valuer) = Valuer::over(&journal, options, &selected)? {
         for txn in &mut selected {
-            value(txn, &valuer)?;
+            value(txn, &valuer, options.date2)?;
         }
     }
     let printed = Journal {
@@ -81,13 +84,18 @@ pub fn print(
 
 /// What `print` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    let refused = [(options.date2, "--date2")];
-    if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
-        return Err(CommandError::Unsupported((*what).to_string()));
-    }
     match options.query.unsupported() {
         Some(why) => Err(CommandError::Unsupported(why.to_string())),
         None => Ok(()),
+    }
+}
+
+/// The date `print` orders `txn` by: its secondary date with `--date2`
+/// (else its own), else its own.
+fn sort_date<'t>(options: &ReportOptions, txn: &'t Transaction) -> &'t str {
+    match &txn.date2 {
+        Some(date2) if options.date2 => date2,
+        _ => &txn.date,
     }
 }
 
@@ -98,11 +106,18 @@ fn selects(
     tags_of: &dyn Fn(&Posting) -> Vec<(String, String)>,
     type_of: &dyn Fn(&str) -> Option<crate::lots::config::AcctType>,
 ) -> bool {
-    let in_span = options
-        .begin
+    let secondary = txn.date2.as_deref().unwrap_or(&txn.date);
+    let dates = &options.dates;
+    let by_period = if options.date2 { secondary } else { &txn.date };
+    let in_span = dates
+        .period
         .as_ref()
-        .is_none_or(|begin| txn.date >= *begin)
-        && options.end.as_ref().is_none_or(|end| txn.date < *end);
+        .is_none_or(|period| period.contains(by_period))
+        && dates
+            .date
+            .as_ref()
+            .is_none_or(|date| date.contains(&txn.date))
+        && dates.date2.iter().all(|date2| date2.contains(secondary));
     in_span
         && (options.statuses.is_empty() || options.statuses.contains(&txn.status))
         && (!options.real
@@ -130,13 +145,21 @@ fn to_cost(
 }
 
 /// `txn` with each posting's amounts valued on its date's valuation day
-/// ([`Valuer::day`]); a valued amount has no cost, and amounts of one
+/// ([`Valuer::day`]; with `--date2` (`date2`), `end` finds the period by
+/// the posting's secondary date); a valued amount has no cost, and amounts of one
 /// commodity with none are added together, as hledger's do.
-fn value(txn: &mut Transaction, valuer: &Valuer<'_>) -> Result<(), CommandError> {
-    let txn_date = txn.date.clone();
-    for posting in &mut txn.postings {
-        let date = posting.date.as_deref().unwrap_or(&txn_date);
-        let day = valuer.day(date, date);
+fn value(txn: &mut Transaction, valuer: &Valuer<'_>, date2: bool) -> Result<(), CommandError> {
+    let days: Vec<String> = txn
+        .postings
+        .iter()
+        .map(|posting| {
+            valuer.day(
+                posting_date(txn, posting, false),
+                posting_date(txn, posting, date2),
+            )
+        })
+        .collect();
+    for (posting, day) in txn.postings.iter_mut().zip(days) {
         let valued = posting
             .amounts
             .iter()

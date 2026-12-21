@@ -1,0 +1,18 @@
+; Invented books where the unrealised gain account declares a tag, and
+; equity doesn't: balancesheetequity adds that account's postings when it
+; values the report.
+
+account assets:bank:checking   ; type: C
+account assets:broker          ; entity: home
+account equity:unrealised gain  ; entity: home
+
+P 2026-01-01 ACME $10.00
+P 2026-03-01 ACME $12.00
+
+2026-01-02 * opening
+    assets:bank:checking   $1,000.00
+    equity:opening
+
+2026-01-10 * buy
+    assets:broker            10 ACME @ $10.00
+    assets:bank:checking

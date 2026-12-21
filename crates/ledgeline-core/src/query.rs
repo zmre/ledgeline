@@ -405,17 +405,6 @@ impl Query {
         }
     }
 
-    /// Whether the query has a `date2:` term that isn't negated.
-    #[must_use]
-    pub(crate) fn has_date2(&self) -> bool {
-        self.compiled.as_ref().is_ok_and(|compiled| {
-            compiled
-                .others
-                .iter()
-                .any(|(negated, term)| !negated && matches!(term, Term::Date2(..)))
-        })
-    }
-
     /// Whether the query has a `tag:` term, negated or not.
     #[must_use]
     pub(crate) fn has_tag(&self) -> bool {

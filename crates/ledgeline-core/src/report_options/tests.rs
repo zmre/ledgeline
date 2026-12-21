@@ -849,6 +849,48 @@ fn repeated_flags_last_wins_or_accumulate() {
     );
 }
 
+/// `date2:` terms narrow the requested span for `register` always and for
+/// the others only with `--date2` (hledger 2.0.99's `reportSpan`, checked
+/// 2026-12-21); each kind of term is also kept apart, and a negated
+/// `date2:` stays in the query.
+#[test]
+fn date2_terms_narrow_the_span_for_register_or_with_date2() {
+    let query = [
+        "date:2026-01..2026-06",
+        "date2:2026-02..2026-04",
+        "not:date2:2026-03",
+    ];
+    let bounded = |begin: &str, end: &str| Bounds {
+        begin: Some(begin.to_string()),
+        end: Some(end.to_string()),
+    };
+    let balance = bal(&["--begin=2026-01-15"], &query);
+    assert_eq!(bounds(&balance), (Some("2026-01-15"), Some("2026-06-01")));
+    assert_eq!(
+        balance.dates,
+        DateTerms {
+            period: Some(Bounds {
+                begin: Some("2026-01-15".to_string()),
+                end: None,
+            }),
+            date: Some(bounded("2026-01-01", "2026-06-01")),
+            date2: vec![bounded("2026-02-01", "2026-04-01")],
+        }
+    );
+    assert!(
+        balance
+            .query
+            .raw()
+            .contains("not:date2:from 2026-03-01 to 2026-04-01"),
+        "{}",
+        balance.query.raw()
+    );
+    let narrowed = (Some("2026-02-01"), Some("2026-04-01"));
+    assert_eq!(bounds(&bal(&["--date2"], &query)), narrowed);
+    let register = opts(Command::Register, &[], &query).expect("reads");
+    assert_eq!(bounds(&register), narrowed);
+}
+
 #[test]
 fn query_terms_become_a_core_query_and_aregister_takes_its_account() {
     let o = bal(
@@ -856,11 +898,7 @@ fn query_terms_become_a_core_query_and_aregister_takes_its_account() {
         &["expenses", "not:desc:transfer", "type:RX", "date2:2026-02"],
     );
     assert_eq!(o.query.unsupported(), None);
-    assert!(
-        o.query
-            .raw()
-            .contains("date2:from 2026-02-01 to 2026-03-01")
-    );
+    assert!(!o.query.raw().contains("date2"), "{}", o.query.raw());
     let areg = opts(Command::Aregister, &[], &["assets:checking", "desc:x"]).expect("reads");
     assert_eq!(areg.account.as_deref(), Some("assets:checking"));
     assert_eq!(areg.query.raw(), "desc:x");

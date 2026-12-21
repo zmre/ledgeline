@@ -254,7 +254,7 @@ Today that is `balance`, `register`, `aregister`, `balancesheet`, `balancesheete
 These still need hledger:
 
 - pivoting `balancesheetequity`;
-- the `expr:`, `any:`, `all:`, `find:` (`::`), `change:`, `balance:` and `date2:` queries, and `status:` or `real:` in an `aregister` query;
+- the `expr:`, `any:`, `all:`, `find:` (`::`), `change:` and `balance:` queries, and `status:` or `real:` in an `aregister` query;
 - books that include a CSV file;
 - every other report: `print`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi`.
 

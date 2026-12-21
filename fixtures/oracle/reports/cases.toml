@@ -1275,6 +1275,330 @@ journals = ["fixtures/oracle/reports/reading/pivots.journal"]
 source = "cashflow --pivot cost -M"
 notes = "Cash postings named by cost, monthly."
 
+[[case]]
+name = "date2-print-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "print --date2"
+notes = "Entries by their secondary dates, which print shows as the date."
+
+[[case]]
+name = "date2-reg-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register date2:2026-02"
+notes = "Postings whose secondary date is in February, shown by primary date."
+
+[[case]]
+name = "date2-reg-query-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register --date2 date2:2026-02"
+notes = "Postings whose secondary date is in February, shown by it."
+
+[[case]]
+name = "date2-reg-not-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register not:date2:2026-02"
+notes = "Postings whose secondary date isn't in February."
+
+[[case]]
+name = "date2-bal-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balance date2:2026-02"
+notes = "Without --date2, balance drops the date2: term."
+
+[[case]]
+name = "date2-bal-query-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balance --date2 date2:2026-02"
+notes = "With --date2, the date2: term narrows the report period."
+
+[[case]]
+name = "date2-bal-query-monthly"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balance -M --date2 date2:2026-01..2026-03"
+notes = "Monthly columns over the date2: term's period."
+
+[[case]]
+name = "date2-bs-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balancesheet date2:2026-02"
+notes = "A balance sheet with a date2: term and no --date2."
+
+[[case]]
+name = "date2-is-query-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "incomestatement --date2 date2:2026-02"
+notes = "An income statement over the date2: term's period."
+
+[[case]]
+name = "date2-areg-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking date2:2026-02"
+notes = "The account's transactions with a secondary date in February."
+
+[[case]]
+name = "date2-areg-flag-period"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking --date2 -p 2026-02"
+notes = "--date2 with a report period."
+
+[[case]]
+name = "date2-areg-flag-date"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking --date2 date:2026-02"
+notes = "--date2 with a date: term."
+
+[[case]]
+name = "areg-status-term"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank:checking status:*"
+notes = "Transactions picked by the account's cleared postings."
+
+[[case]]
+name = "areg-real-term"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank:checking real:1"
+notes = "Transactions picked by the account's real postings."
+
+[[case]]
+name = "related-bal"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r assets:bank:checking"
+notes = "The other postings of the entries that touch checking."
+
+[[case]]
+name = "related-bal-monthly"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r -M expenses:food"
+notes = "What paid for food, by month."
+
+[[case]]
+name = "depth0-bal-flag"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance --depth expenses=0"
+notes = "A per-account depth of 0 from the flag."
+
+[[case]]
+name = "depth0-bal-query"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance depth:expenses=0"
+notes = "A per-account depth of 0 from the query."
+
+[[case]]
+name = "depth0-is"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "incomestatement --depth expenses=0"
+notes = "A per-account depth of 0 in a statement."
+
+[[case]]
+name = "depth0-bs-query"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "balancesheet depth:assets=0"
+notes = "A per-account depth of 0 in a statement, from the query."
+
+[[case]]
+name = "depth-rules-both-ways"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance --depth assets=1 depth:expenses=1"
+notes = "Per-account depths from the flag and from the query."
+
+[[case]]
+name = "depth0-with-rules"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance --depth 0 --depth expenses=1"
+notes = "Depth 0 with a per-account depth."
+
+[[case]]
+name = "depth-negated"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance not:depth:1"
+notes = "A negated depth: term."
+
+[[case]]
+name = "date-negated"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance not:date:2026-01"
+notes = "A negated date: term."
+
+[[case]]
+name = "dates-next-month-name"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "register '--begin=next february' --today=2025-12-15"
+notes = "The next February after today."
+
+[[case]]
+name = "dates-last-weekday"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "register '--end=last tuesday' --today=2026-02-12"
+notes = "The last Tuesday before today."
+
+[[case]]
+name = "dates-long-year"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "register --end=10000"
+notes = "A five-digit year."
+
+[[case]]
+name = "bse-pivot"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "balancesheetequity --pivot payee"
+notes = "Retained earnings with the postings pivoted."
+
+[[case]]
+name = "bse-tag-tagged-equity"
+journals = ["fixtures/oracle/reports/statements/tagged-equity.journal"]
+source = "balancesheetequity tag:entity=work"
+notes = "A tag: query when the retained earnings account inherits a tag."
+
+[[case]]
+name = "bse-tag-tagged-gain"
+journals = ["fixtures/oracle/reports/statements/tagged-gain.journal"]
+source = "balancesheetequity -V tag:entity=home"
+notes = "A tag: query when the unrealised gain account declares a tag."
+
+[[case]]
+name = "budget-pivot"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "balance --budget --pivot desc"
+notes = "Goals and actuals pivoted by description."
+
+[[case]]
+name = "budget-rule-nth-weekday"
+journals = ["fixtures/oracle/reports/budget/nth-weekday.journal"]
+source = "balance --budget -M -b 2026-01 -e 2026-03"
+notes = "A goal on the second Monday of each month."
+
+[[case]]
+name = "budget-rule-weekdays"
+journals = ["fixtures/oracle/reports/budget/weekdays.journal"]
+source = "balance --budget -M -b 2026-01 -e 2026-03"
+notes = "A goal on two weekdays of each week."
+
+[[case]]
+name = "budget-rule-posting-date"
+journals = ["fixtures/oracle/reports/budget/posting-date.journal"]
+source = "balance --budget -M -b 2026-01 -e 2026-03"
+notes = "A goal whose posting carries its own date."
+
+[[case]]
+name = "budget-rule-assertion"
+journals = ["fixtures/oracle/reports/budget/assertion.journal"]
+source = "balance --budget -M -b 2026-01 -e 2026-02"
+notes = "A goal whose posting carries a balance assertion, checked over the goals."
+
+[[case]]
+name = "time-asserted-bal"
+journals = ["fixtures/oracle/reports/reading/time/asserted.journal"]
+source = "balance"
+notes = "Clocked time posts to an account a balance assertion checks."
+
+[[case]]
+name = "time-assert-directive-bal"
+journals = ["fixtures/oracle/reports/reading/time/assert-directive.journal"]
+source = "balance"
+notes = "An assert directive among clocked time."
+
+[[case]]
+name = "date2-reg-two-terms"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register date2:2026-01..2026-03 date2:2026-02..2026-04"
+notes = "Two date2: terms: their span, selected by primary dates."
+
+[[case]]
+name = "date2-reg-with-period"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register -p 2026-02 date2:2026-02"
+notes = "A period and a date2: term: selected by primary dates."
+
+[[case]]
+name = "date2-reg-flag-period-date"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register --date2 -p 2026-02 date:2026-01..2026-03"
+notes = "With --date2, a period and a date: term: selected by primary dates, shown by secondary ones."
+
+[[case]]
+name = "date2-reg-monthly"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register -M date2:2026-01..2026-03"
+notes = "Selected by secondary dates, grouped by primary ones."
+
+[[case]]
+name = "date2-reg-monthly-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register -M --date2 date2:2026-01..2026-03"
+notes = "Selected and grouped by secondary dates."
+
+[[case]]
+name = "date2-reg-historical"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register -H assets date2:2026-02"
+notes = "The running total from the postings before the first in the span."
+
+[[case]]
+name = "date2-print-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "print date2:2026-02"
+notes = "Entries whose secondary date is in February."
+
+[[case]]
+name = "date2-print-flag-period"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "print --date2 -p 2026-02"
+notes = "The period by secondary dates."
+
+[[case]]
+name = "date2-print-flag-date"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "print --date2 date:2026-02"
+notes = "A date: term by primary dates, in secondary date order."
+
+[[case]]
+name = "date2-print-period-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "print -p 2026-02 date2:2026-01"
+notes = "A period by primary dates and a date2: term by secondary ones."
+
+[[case]]
+name = "date2-areg-flag-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking --date2 date2:2026-02"
+notes = "Rows by secondary date, the balance from before it."
+
+[[case]]
+name = "date2-areg-begin-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking -b 2026-02 date2:2026-01..2026-03"
+notes = "The balance brought forward by primary date."
+
+[[case]]
+name = "date2-areg-flag-date-term"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking --date2 date:2026-02"
+notes = "A date: term by primary dates, rows by secondary ones."
+
+[[case]]
+name = "date2-areg-two-terms"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking date2:2026-02 date2:2026-01..2026-03"
+notes = "Two date2: terms, each by secondary dates."
+
+[[case]]
+name = "date2-cf-query-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "cashflow --date2 date2:2026-02"
+notes = "A cash flow statement over the date2: term's period."
+
+[[case]]
+name = "date2-bal-flag-period-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balance --date2 -p 2026-01..2026-03 date2:2026-02..2026-04"
+notes = "The period and the date2: term intersected, by secondary dates."
+
+[[case]]
+name = "date2-budget-query-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balance --budget --date2 date2:2026-02"
+notes = "A budget over the date2: term's period."
+
 # --- upstream: hledger/test (generated by scripts/extract-upstream-report-tests.sh; do not edit) ---
 
 [[case]]
