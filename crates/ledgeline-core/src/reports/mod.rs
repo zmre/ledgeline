@@ -47,6 +47,7 @@ pub mod saas;
 mod sections;
 mod statement_shape;
 pub mod subscriptions;
+pub mod type_words;
 pub mod types;
 
 // `pub(crate)`, not private: `crate::projections` builds the same fixtures
@@ -144,6 +145,7 @@ pub use subscriptions::{
     Cadence, CommodityCost, DEFAULT_EXCLUDE_DESC, Subscription, SubscriptionOpts,
     SubscriptionsReport, detect_subscriptions, detect_subscriptions_converted,
 };
+pub use type_words::{NameHint, languages_text, name_hint};
 pub use types::{
     FromCost, PeriodReport, PeriodRow, ReportMeta, ReportRow, RowKind, Section, SectionedReport,
 };

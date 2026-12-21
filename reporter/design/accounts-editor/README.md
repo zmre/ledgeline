@@ -126,10 +126,13 @@ At most three cards are shown, ordered by impact: missing from a report, then wr
 | S7 | Asset or liability with mortgage/loan/property/vehicle in the name and no `bsterm:` | `bsterm: noncurrent` | "Long-term items sit below current ones on the balance sheet." |
 | S8 | At least half of its declared siblings share a statement tag (`issection`, `bsgroup`, `bsterm`, `cfsection`, `kpi`) that it lacks | That tag and value | "expenses:hosting, your other declared expense, uses issection: opex. Match it so both land in the same box of the income statement." |
 | S9 | Named transfers/clearing, and its postings net to zero in pairs | `clearing:` | "Find Matches pairs the two halves of your transfers on a clearing account." |
+| S10 | The engine's name hint (a type's word in another language, from GnuCash's translated charts) names a type the account doesn't read, and no `type:` on it or above it declares one; not a tracker or virtual-only. Replaces S1 and S2 on that account | `type: <hint>` on the account the word names (the root, or a bank or cash subaccount) | ""Ingresos" is the Spanish word for revenue. Nothing declares a type, and hledger reads only English names as types, so the balance sheet, P&L and cash flow leave this account out." |
 | T1 | No `track:` tag, but the tracker inference gives a kind (Reporter) | `track: <kind>`: **Save as a tracker** (`T`) | "Writes track: check, so Track shows it with streaks and a calendar. Today it's only a guess from 64 postings that are all 1; one entry of 2 would change the guess to sum." |
 | T2 | Tracker with no `unit:`, and every posting uses one commodity | `unit: <commodity>` | "Every entry so far uses mi." |
 | T3 | sum, level or score tracker with no `better:` | Up / Down (two buttons, no default) | "Colours a change green or red in charts and cards." |
 | T4 | A tag on at least 25% of the last 50 entries that `tags:` doesn't list | Add it to `tags:` | "31 of your recent runs carry a shoes: tag. Adding it to tags: puts it beside type and route as a chip in quick log." |
+
+S3 also fires for a declared asset whose name hint is Cash (`Aktiva:Girokonto`). Above the table, one box gathers S10 across the book: every account the hints name that holds postings no type reaches, each with its type, and **Declare these types** writes them all in one save; **Not now** puts S10 aside for each.
 
 Money rules (S) run in both apps. Tracker rules (T) run in Reporter only. A level `target:` isn't a suggestion; the Target field notes that hledger can't express it as a budget.
 

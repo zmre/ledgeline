@@ -16,7 +16,7 @@ use crate::projections::is_generated;
 use crate::reports::account_types::{infer_account_type, listed_account_type};
 use crate::reports::aggregate::slot_mut;
 use crate::reports::periods::add_months;
-use crate::reports::{AccountType, account_decls, declared_types};
+use crate::reports::{AccountType, NameHint, account_decls, declared_types, name_hint};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How many of an account's latest postings its recent tags are counted over.
@@ -141,6 +141,9 @@ pub struct AccountOverview {
     pub recent_tags: Vec<(String, usize)>,
     /// The first `~` rule posting to exactly this account, as one line.
     pub goal: Option<String>,
+    /// The type the name points to in another language ([`name_hint`]),
+    /// whatever the journal declares: the editor weighs it.
+    pub name_hint: Option<NameHint>,
 }
 
 /// Per exact account, gathered in one pass.
@@ -164,7 +167,7 @@ struct Usage<'j> {
     tags: Vec<(&'j str, BTreeSet<&'j str>)>,
 }
 
-fn single_letter(ty: AccountType) -> &'static str {
+pub(crate) fn single_letter(ty: AccountType) -> &'static str {
     match ty {
         AccountType::Asset => "A",
         AccountType::Liability => "L",
@@ -304,6 +307,7 @@ pub fn overview(journal: &Journal, today: &str) -> Vec<AccountOverview> {
                 closed: effective_closed(&closed, &name).map(str::to_string),
                 recent_tags: own.map_or_else(Vec::new, recent_tags),
                 goal: goal(journal, &name),
+                name_hint: name_hint(&name),
                 name,
             }
         })

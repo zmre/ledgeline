@@ -11,6 +11,7 @@ import type {
     AccountListing,
     AccountTag,
     CreatedAccountsFile,
+    NameHint,
     RenamePreview,
     TagCount,
     TypeCode,
@@ -108,6 +109,24 @@ function decodeInfo(raw: unknown, context: string): AccountInfo {
         closed: optStr(info.closed, `${context} closed`),
         recentTags: frozen(arr(info.recentTags ?? [], `${context} recentTags`).map((t, i) => decodeTagCount(t, `${context} recentTags[${i}]`))),
         goal: optStr(info.goal, `${context} goal`),
+        nameHint: decodeNameHint(info.nameHint, `${context} nameHint`),
+    });
+}
+
+/** A hint is advice, so one this editor can't read (an unknown type from a newer engine) is dropped with a warning. */
+function decodeNameHint(raw: unknown, context: string): NameHint | null {
+    if (raw === null || raw === undefined) return null;
+    const hint = obj(raw, context);
+    const type = str(hint.type, `${context} type`);
+    if (!TYPE_CODES.includes(type as TypeCode)) {
+        console.warn(`[decode] ${context}: unknown type ${JSON.stringify(type)}, hint dropped`);
+        return null;
+    }
+    return Object.freeze({
+        account: str(hint.account, `${context} account`),
+        type: type as TypeCode,
+        word: str(hint.word, `${context} word`),
+        languages: frozen(arr(hint.languages ?? [], `${context} languages`).map((l, i) => str(l, `${context} languages[${i}]`))),
     });
 }
 

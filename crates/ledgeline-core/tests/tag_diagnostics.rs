@@ -1067,3 +1067,74 @@ fn an_untyped_parent_is_typed_only_as_a_group() {
         Some(AccountType::Revenue)
     );
 }
+
+/// `untyped-type-name`: a Spanish book with nothing declared warns once per
+/// account its words name (the root, or a cash subaccount), counting the
+/// accounts each covers. What a type reaches already, an English root, a
+/// tracker, and `(account)` postings are quiet.
+#[test]
+fn an_untyped_account_named_for_its_type_is_a_finding() {
+    let found = findings(
+        "account salud  ; track: level\n\
+         \n\
+         2026-03-01 client\n    Activo:Caja  $500\n    Ingresos:Consultoría  $-300\n    Ingresos:Cursos  $-200\n\
+         \n\
+         2026-03-02 rent\n    Gastos:Alquiler  $100\n    Activo:Caja  $-100\n\
+         \n\
+         2026-03-03 interest\n    assets:Girokonto  $5\n    income:interest  $-5\n\
+         \n\
+         2026-03-04 log\n    (salud:Gastos)  1\n    (Pasivo:nota)  1\n",
+    );
+    let named: Vec<_> = found
+        .iter()
+        .filter(|(rule, _, _)| rule == "untyped-type-name")
+        .map(|(_, account, message)| (account.as_str(), message.as_str()))
+        .collect();
+    let accounts: Vec<&str> = named.iter().map(|(account, _)| *account).collect();
+    assert_eq!(
+        accounts,
+        ["Activo:Caja", "Gastos", "Ingresos"],
+        "{found:#?}"
+    );
+    let message = |account: &str| named.iter().find(|(a, _)| *a == account).unwrap().1;
+    for part in [
+        "account 'Ingresos' has no type",
+        "reports leave out 2 accounts' postings",
+        "'Ingresos' is the Spanish word for revenue",
+        "`account Ingresos  ; type: R`",
+    ] {
+        assert!(
+            message("Ingresos").contains(part),
+            "{part}: {}",
+            message("Ingresos")
+        );
+    }
+    assert!(message("Gastos").contains("leave out an account's postings"));
+    assert!(
+        message("Activo:Caja").contains("'Caja' is the Spanish word for a bank or cash account")
+            && message("Activo:Caja").contains("`account Activo:Caja  ; type: C`"),
+        "{}",
+        message("Activo:Caja")
+    );
+    assert!(wire::DIAGNOSTIC_RULES.contains(&"untyped-type-name"));
+}
+
+/// A declared type, here or above, ends the finding; so does `untyped-parent`
+/// naming the same account first.
+#[test]
+fn a_declared_or_already_named_account_is_not_an_untyped_type_name() {
+    let found = findings(
+        "account Gastos  ; type: X\n\
+         account Ingresos:Cursos  ; type: R\n\
+         \n\
+         2026-03-01 rent\n    Gastos:Alquiler  $100\n    Ingresos  $-100\n\
+         \n\
+         2026-03-02 course\n    Gastos:Alquiler  $20\n    Ingresos:Cursos  $-20\n",
+    );
+    let rules: Vec<(&str, &str)> = found
+        .iter()
+        .filter(|(rule, _, _)| rule.starts_with("untyped"))
+        .map(|(rule, account, _)| (rule.as_str(), account.as_str()))
+        .collect();
+    assert_eq!(rules, [("untyped-parent", "Ingresos")], "{found:#?}");
+}

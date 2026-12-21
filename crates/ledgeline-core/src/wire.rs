@@ -15,7 +15,9 @@ use crate::model::{
     FindingKind, Generated, Journal, Posting, PostingType, SourcePos, Status, Transaction,
 };
 use crate::reports::account_class::account_classes_among;
-use crate::reports::account_types::{declared_descendant_types, infer_account_type, root_type};
+use crate::reports::account_types::{
+    declared_descendant_types, infer_account_type, resolve_account_type, root_type,
+};
 use crate::reports::{
     ACCOUNT_TYPE_TAG, AccountClass, AccountType, AccountTypes, BS_GROUP_TAG, BS_TERM_TAG, BsTerm,
     CF_GROUP_TAG, CF_SECTION_TAG, IS_GROUP_TAG, IS_SECTION_TAG, KPI_TAG, KpiRole, Money,
@@ -715,7 +717,8 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// journal's own `account` directives and `commodity-tag` a `commodity`
 /// directive's Ledgeline-only tag (a `currency:` that isn't a code,
 /// [`journal_to_parse_diagnostics`]); `untyped-parent` an untyped account
-/// with postings whose subaccounts are typed; `kpi-type-mismatch` is a `kpi:` role on
+/// with postings whose subaccounts are typed, and `untyped-type-name` one named
+/// for its type in another language; `kpi-type-mismatch` is a `kpi:` role on
 /// an account of the wrong type; `recurring-billing-clearing` and
 /// `customer-name-variants` are the startup-metrics findings
 /// ([`journal_to_saas_diagnostics`]); the last three are the stock findings from
@@ -724,7 +727,7 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// `/api/diagnostics` follows these with the five local check rules
 /// (`crate::view::checks`). The SPA no longer allow-lists rule ids:
 /// the engine is the only producer of every rule.
-pub const DIAGNOSTIC_RULES: [&str; 18] = [
+pub const DIAGNOSTIC_RULES: [&str; 19] = [
     "unbalanced",
     "assertion",
     "assert-rule",
@@ -737,6 +740,7 @@ pub const DIAGNOSTIC_RULES: [&str; 18] = [
     "commodity-tag",
     "duplicate-account-declaration",
     "untyped-parent",
+    "untyped-type-name",
     "kpi-type-mismatch",
     "recurring-billing-clearing",
     "customer-name-variants",
@@ -1051,6 +1055,7 @@ pub fn journal_to_tag_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
     ));
     findings.extend(duplicate_declaration_diagnostics(journal));
     findings.extend(untyped_parent_diagnostics(journal, &declared));
+    findings.extend(untyped_type_name_diagnostics(journal, &declared));
     findings
 }
 
@@ -1093,6 +1098,98 @@ fn untyped_parent_diagnostics(
             }
         })
         .collect()
+}
+
+/// The rule id of [`untyped_type_name_diagnostics`].
+pub const UNTYPED_TYPE_NAME: &str = "untyped-type-name";
+
+/// `untyped-type-name`: an account with no type whose name is a type's word
+/// in another language ([`crate::reports::name_hint`]: `ingresos` is Spanish
+/// for revenue). One warning per account the word names, in name order,
+/// counting the postings below it that reports leave out.
+///
+/// Only postings no type reaches count, so an English root (`assets:girokonto`
+/// is an asset already) and a declared ancestor never warn; nor do unbalanced
+/// `(account)` postings, Reporter's trackers (`track:`), or an account
+/// `untyped-parent` already names.
+fn untyped_type_name_diagnostics(
+    journal: &Journal,
+    declared: &BTreeMap<String, AccountType>,
+) -> Vec<WireDiagnostic> {
+    let tracked: HashSet<&str> = journal
+        .accounts
+        .iter()
+        .filter(|decl| {
+            decl.tags
+                .iter()
+                .any(|(key, _)| key.eq_ignore_ascii_case("track"))
+        })
+        .map(|decl| decl.name.0.as_str())
+        .collect();
+    let posted: BTreeSet<&str> = journal
+        .transactions
+        .iter()
+        .flat_map(|txn| &txn.postings)
+        .filter(|posting| posting.ptype != PostingType::Virtual)
+        .map(|posting| posting.account.0.as_str())
+        .collect();
+    let named_by_parent_rule = crate::reports::account_types::untyped_parents_with_postings(
+        posted.iter().copied(),
+        declared,
+    );
+    let mut named: BTreeMap<String, (crate::reports::NameHint, usize)> = BTreeMap::new();
+    for account in posted {
+        if resolve_account_type(account, declared).is_some()
+            || crate::lots::config::self_and_ancestors(account).any(|a| tracked.contains(a))
+        {
+            continue;
+        }
+        let Some(hint) = crate::reports::name_hint(account) else {
+            continue;
+        };
+        if named_by_parent_rule.contains_key(hint.account.as_str()) {
+            continue;
+        }
+        named
+            .entry(hint.account.clone())
+            .or_insert_with(|| (hint, 0))
+            .1 += 1;
+    }
+    named
+        .into_iter()
+        .map(|(name, (hint, accounts))| {
+            let whose = match accounts {
+                1 => "an account's postings".to_string(),
+                n => format!("{n} accounts' postings"),
+            };
+            WireDiagnostic {
+                txn_index: None,
+                account: Some(name.clone()),
+                rule: UNTYPED_TYPE_NAME,
+                severity: DIAGNOSTIC_WARNING,
+                message: format!(
+                    "account '{name}' has no type, so reports leave out {whose}; '{}' is the \
+                     {} word for {}, so declare its type (`account {name}  ; type: {}`)",
+                    hint.word,
+                    crate::reports::languages_text(&hint.languages),
+                    type_word_for_name(hint.account_type),
+                    crate::accounts::overview::single_letter(hint.account_type),
+                ),
+            }
+        })
+        .collect()
+}
+
+/// What a type's word means, for [`untyped_type_name_diagnostics`].
+fn type_word_for_name(ty: AccountType) -> &'static str {
+    match ty {
+        AccountType::Asset => "assets",
+        AccountType::Liability => "liabilities",
+        AccountType::Equity | AccountType::Conversion => "equity",
+        AccountType::Revenue | AccountType::Gain => "revenue",
+        AccountType::Expense => "expenses",
+        AccountType::Cash => "a bank or cash account",
+    }
 }
 
 /// The rule id of [`duplicate_declaration_diagnostics`].

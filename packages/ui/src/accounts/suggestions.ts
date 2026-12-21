@@ -17,15 +17,16 @@ import {
     mainOf,
     parentOf,
     TYPE_LABELS,
+    toForm,
     trackerKind,
     type AccountForm,
     type AccountRow,
 } from "./model";
-import type {AccountEntry, MainType, TypeCode} from "./types";
+import type {AccountEntry, MainType, NameHint, TypeCode} from "./types";
 
 /** One suggestion card. */
 export interface Suggestion {
-    /** `S1`…`S9`, `T1`…`T4`. */
+    /** `S1`…`S10`, `T1`…`T4`. */
     readonly rule: string;
     /** The tag it writes. */
     readonly tag: string;
@@ -75,7 +76,7 @@ export function dismissKey(rule: string, account: string): string {
 }
 
 // Impact order: missing from a report, then wrong role, then consistency, then cosmetic.
-const RANK: Readonly<Record<string, number>> = {S2: 0, S1: 1, S3: 2, S4: 2, S5: 2, S6: 2, T1: 2, S7: 3, S8: 3, T2: 4, T3: 4, S9: 4, T4: 5};
+const RANK: Readonly<Record<string, number>> = {S2: 0, S10: 0, S1: 1, S3: 2, S4: 2, S5: 2, S6: 2, T1: 2, S7: 3, S8: 3, T2: 4, T3: 4, S9: 4, T4: 5};
 
 const MAIN_NOUN: Readonly<Record<MainType, [string, string]>> = {
     A: ["asset", "assets"],
@@ -124,6 +125,71 @@ function ancestorNamed(name: string, word: string): string | null {
     return ancestors(name).find((ancestor) => leafOf(ancestor).toLowerCase().includes(word)) ?? null;
 }
 
+/** What a hint's word means, for S10's reason. */
+const HINT_MEANS: Readonly<Record<TypeCode, string>> = {
+    A: "assets",
+    L: "liabilities",
+    E: "equity",
+    R: "revenue",
+    X: "expenses",
+    C: "a bank or cash account",
+    G: "gains",
+    V: "conversions",
+};
+
+/** `Spanish`; `Spanish or Portuguese`; `a, b or c`. */
+export function languagesText(languages: readonly string[]): string {
+    if (languages.length <= 1) return languages[0] ?? "";
+    return `${languages.slice(0, -1).join(", ")} or ${languages[languages.length - 1]}`;
+}
+
+/**
+ * The engine's {@link NameHint} for `row`, when it is worth a card: the name
+ * points to a type the account doesn't read now, no `type:` on it or above
+ * it says otherwise (S3 handles a declared asset that should be cash), and
+ * it is neither a tracker nor virtual-only.
+ */
+function typeHint(row: AccountRow, form: AccountForm, declared: ReadonlyMap<string, AccountEntry>): NameHint | null {
+    const hint = row.info?.nameHint ?? null;
+    if (hint === null || row.info?.virtualOnly === true || trackerKind(form, row.info, declared) !== null) return null;
+    const type = effectiveType(form, row.info, declared);
+    if (type.source === "own" || type.source === "inherited" || type.code === hint.type) return null;
+    return hint;
+}
+
+/** One line "Declare these types" writes: `type:` on an account its name types. */
+export interface TypeOffer {
+    readonly account: string;
+    readonly type: TypeCode;
+    readonly word: string;
+    readonly languages: readonly string[];
+}
+
+/**
+ * The editor's one offer for a book whose names are types in another
+ * language: the accounts those names type, where an account with postings of
+ * its own ({@link typeHint}) reads no type, or a guessed one its name
+ * corrects, and nothing declares the named account's type. By name; one
+ * "Not now" (S10, per named account) puts each aside.
+ */
+export function typeOffers(rows: readonly AccountRow[], declared: ReadonlyMap<string, AccountEntry>, dismissed: readonly string[]): TypeOffer[] {
+    const put = new Set(dismissed);
+    const byName = new Map(rows.map((row) => [row.name, row]));
+    const offers = new Map<string, TypeOffer>();
+    for (const row of rows) {
+        if ((row.info?.postings ?? 0) === 0) continue;
+        const hint = typeHint(row, toForm(row.name, row.entry), declared);
+        if (hint === null || offers.has(hint.account) || put.has(dismissKey("S10", hint.account))) continue;
+        const named = byName.get(hint.account);
+        if (named !== undefined && named !== row) {
+            const type = effectiveType(toForm(named.name, named.entry), named.info, declared);
+            if (type.source === "own" || type.source === "inherited") continue;
+        }
+        offers.set(hint.account, {account: hint.account, type: hint.type, word: hint.word, languages: hint.languages});
+    }
+    return [...offers.values()].sort((a, b) => (a.account < b.account ? -1 : a.account > b.account ? 1 : 0));
+}
+
 function moneyRules(input: SuggestionInput): Suggestion[] {
     const {row, form, declared} = input;
     const out: Suggestion[] = [];
@@ -132,8 +198,30 @@ function moneyRules(input: SuggestionInput): Suggestion[] {
     const main: MainType | null = type.code === null ? null : mainOf(type.code);
     const root = row.name.split(":")[0] ?? row.name;
 
+    // S10: the name is a type's word in another language, and nothing
+    // declares the type. It stands in for S1 and S2 on the same account.
+    const hint = typeHint(row, form, declared);
+    if (hint !== null) {
+        const label = TYPE_LABELS[hint.type];
+        const target = hint.account === row.name ? null : hint.account;
+        const now =
+            type.code === null
+                ? "Nothing declares a type, and hledger reads only English names as types, so the balance sheet, P&L and cash flow leave this account out."
+                : `Right now reports guess ${TYPE_LABELS[type.code]} from the name “${root}”.${hint.type === "C" ? " The cash flow statement only counts Cash accounts as cash." : ""}`;
+        out.push(
+            card(
+                "S10",
+                "type",
+                hint.type,
+                target === null ? `Set the type to ${label}` : `Set ${target} to ${label}`,
+                `“${hint.word}” is the ${languagesText(hint.languages)} word for ${HINT_MEANS[hint.type]}. ${now}`,
+                {target}
+            )
+        );
+    }
+
     // S1: the type is only a guess from the root name.
-    if (type.source === "name" && type.code !== null) {
+    if (hint === null && type.source === "name" && type.code !== null) {
         const label = TYPE_LABELS[type.code];
         out.push(
             card(
@@ -147,14 +235,28 @@ function moneyRules(input: SuggestionInput): Suggestion[] {
     }
 
     // S2: no type at all, and real money moves through it.
-    if (type.code === null && info !== null && info.postings > 0 && !info.virtualOnly) {
+    if (hint === null && type.code === null && info !== null && info.postings > 0 && !info.virtualOnly) {
         out.push(card("S2", "type", "", "Pick a type", "Without a type this account is left out of the balance sheet, P&L and cash flow. Pick what it is."));
     }
 
     // S3: a bank account declared Asset rather than Cash.
+    // Its name may say so in English, or in another language (`Aktiva:Girokonto`),
+    // which then names the account to write to.
     const declaredType = type.source === "own" || type.source === "inherited" ? type.code : null;
-    if (declaredType === "A" && (input.bankLinked || nameHas(row.name, ["bank", "checking", "chequing", "savings", "cash"]))) {
-        out.push(card("S3", "type", "C", "Count it as cash", "The cash flow statement only counts Cash accounts as cash."));
+    const english = input.bankLinked || nameHas(row.name, ["bank", "checking", "chequing", "savings", "cash"]);
+    const cashHint = info?.nameHint?.type === "C" ? info.nameHint : null;
+    if (declaredType === "A" && (english || cashHint !== null)) {
+        const target = !english && cashHint !== null && cashHint.account !== row.name ? cashHint.account : null;
+        out.push(
+            card(
+                "S3",
+                "type",
+                "C",
+                target === null ? "Count it as cash" : `Count ${target} as cash`,
+                "The cash flow statement only counts Cash accounts as cash.",
+                {target}
+            )
+        );
     }
 
     // S4 / S5: a receivable or payable the aging can't see.

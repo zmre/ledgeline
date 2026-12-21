@@ -2,8 +2,18 @@
 // book shaped like the mockups' `data.js`. No real journal.
 import {describe, expect, it} from "vitest";
 import {declarations, mergedRows, setTag, toForm, type AccountRow} from "./model";
-import {allSuggestions, attentionCount, childrenIndex, dismissKey, MAX_SUGGESTIONS, suggestionsFor, type SuggestionInput} from "./suggestions";
-import type {AccountEntry, AccountFile, AccountInfo} from "./types";
+import {
+    allSuggestions,
+    attentionCount,
+    childrenIndex,
+    dismissKey,
+    languagesText,
+    MAX_SUGGESTIONS,
+    suggestionsFor,
+    typeOffers,
+    type SuggestionInput,
+} from "./suggestions";
+import type {AccountEntry, AccountFile, AccountInfo, NameHint} from "./types";
 
 let line = 0;
 function decl(name: string, tags: Record<string, string> = {}): AccountEntry {
@@ -34,6 +44,7 @@ function info(name: string, over: Partial<AccountInfo> = {}): AccountInfo {
         closed: null,
         recentTags: [],
         goal: null,
+        nameHint: null,
         ...over,
     };
 }
@@ -173,5 +184,90 @@ describe("cards", () => {
     it("counts S0 (posted to, never declared) toward the attention dot", () => {
         expect(attentionCount(input("gastos:food"))).toBe(2);
         expect(attentionCount(input("expenses:hosting"))).toBe(0);
+    });
+});
+
+// A Spanish and German book with nothing declared, as the engine lists it:
+// each account carries the engine's name hint. Invented names only.
+describe("names that are types in another language", () => {
+    const hint = (account: string, type: NameHint["type"], word: string, languages = ["Spanish"]): NameHint => ({account, type, word, languages});
+    const files: AccountFile[] = [
+        {
+            journalId: "accounts.journal",
+            label: "accounts.journal",
+            revision: "r",
+            writable: true,
+            accounts: [decl("Aktiva", {type: "A"}), decl("Pasivo:Tarjeta", {type: "L"}), decl("salud", {track: "level"})],
+        },
+    ];
+    const infos: AccountInfo[] = [
+        info("Ingresos", {postings: 0, nameHint: hint("Ingresos", "R", "Ingresos")}),
+        info("Ingresos:Consultoría", {nameHint: hint("Ingresos", "R", "Ingresos")}),
+        info("Ingresos:Cursos", {nameHint: hint("Ingresos", "R", "Ingresos")}),
+        info("Activo", {postings: 0, nameHint: hint("Activo", "A", "Activo", ["Spanish", "Portuguese"])}),
+        info("Activo:Caja", {nameHint: hint("Activo:Caja", "C", "Caja")}),
+        info("Gastos:Alquiler", {nameHint: hint("Gastos", "X", "Gastos")}),
+        info("Aktiva:Girokonto", {type: "A", typeSource: "inherited", typeFrom: "Aktiva", nameHint: hint("Aktiva:Girokonto", "C", "Girokonto", ["German"])}),
+        info("assets:Girokonto", {type: "A", typeSource: "name", nameHint: hint("assets:Girokonto", "C", "Girokonto", ["German"])}),
+        info("Pasivo:Tarjeta", {type: "L", typeSource: "own", nameHint: hint("Pasivo", "L", "Pasivo")}),
+        info("salud:Gastos", {nameHint: null}),
+        info("Uscite:Note", {virtualOnly: true, nameHint: hint("Uscite", "X", "Uscite", ["Italian"])}),
+    ];
+    const rows = mergedRows([], files, infos);
+    const declared = declarations(files);
+    const at = (name: string, over: Partial<SuggestionInput> = {}): SuggestionInput => {
+        const row = rows.find((r) => r.name === name) as AccountRow;
+        return {row, form: toForm(name, row.entry), childrenOf: childrenIndex(rows), declared, app: "ledgeline", bankLinked: false, dismissed: [], ...over};
+    };
+    const cards = (name: string) => allSuggestions(at(name));
+
+    it("S10 sets the type the word names, on the account it names, in place of S2", () => {
+        const [s10, ...rest] = cards("Ingresos:Consultoría");
+        expect(rest.map((s) => s.rule)).not.toContain("S2");
+        expect(s10).toMatchObject({rule: "S10", tag: "type", value: "R", target: "Ingresos", title: "Set Ingresos to Revenue"});
+        expect(s10?.reason).toContain("“Ingresos” is the Spanish word for revenue.");
+        expect(s10?.reason).toContain("hledger reads only English names as types");
+    });
+
+    it("S10 on the named account itself writes there", () => {
+        const [s10] = cards("Activo:Caja");
+        expect(s10).toMatchObject({rule: "S10", value: "C", target: null, title: "Set the type to Cash"});
+        expect(s10?.reason).toContain("a bank or cash account");
+    });
+
+    it("S10 corrects a type guessed from an English root, in place of S1", () => {
+        const found = cards("assets:Girokonto");
+        expect(found.map((s) => `${s.rule} ${s.value}`)).toEqual(["S10 C"]);
+        expect(found[0]?.reason).toContain("Right now reports guess Asset from the name “assets”. The cash flow statement only counts Cash accounts as cash.");
+    });
+
+    it("S3 counts a declared asset named for cash in another language as cash", () => {
+        const s3 = cards("Aktiva:Girokonto").find((s) => s.rule === "S3");
+        expect(s3).toMatchObject({value: "C", target: null});
+        expect(cards("Aktiva:Girokonto").map((s) => s.rule)).not.toContain("S10");
+    });
+
+    it("no card once a type is declared on or above it, for trackers, or for virtual-only accounts", () => {
+        expect(cards("Pasivo:Tarjeta").map((s) => s.rule)).not.toContain("S10");
+        expect(cards("salud:Gastos").map((s) => s.rule)).not.toContain("S10");
+        expect(cards("Uscite:Note").map((s) => s.rule)).not.toContain("S10");
+    });
+
+    it("the form's own pick ends it", () => {
+        const input = at("Activo:Caja");
+        expect(allSuggestions({...input, form: setTag(input.form, "type", "A")}).map((s) => s.rule)).not.toContain("S10");
+    });
+
+    it("typeOffers lists each named account once, by name, and leaves out what is declared, put aside or not posted to", () => {
+        const offers = typeOffers(rows, declared, []);
+        expect(offers.map((o) => `${o.account} ${o.type}`)).toEqual(["Activo:Caja C", "Gastos X", "Ingresos R", "assets:Girokonto C"]);
+        expect(offers.find((o) => o.account === "Ingresos")).toMatchObject({word: "Ingresos", languages: ["Spanish"]});
+        expect(typeOffers(rows, declared, [dismissKey("S10", "Gastos")]).map((o) => o.account)).not.toContain("Gastos");
+    });
+
+    it("languagesText reads as prose", () => {
+        expect(languagesText(["Spanish"])).toBe("Spanish");
+        expect(languagesText(["Spanish", "Portuguese"])).toBe("Spanish or Portuguese");
+        expect(languagesText(["a", "b", "c"])).toBe("a, b or c");
     });
 });

@@ -98,6 +98,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Unknown commodity tag value](#unknown-commodity-tag-value) | `commodity-tag` |
 | [Account declared more than once](#account-declared-more-than-once) | `duplicate-account-declaration` |
 | [Postings to an account with no type](#postings-to-an-account-with-no-type) | `untyped-parent` |
+| [An account named for its type, with no type](#an-account-named-for-its-type-with-no-type) | `untyped-type-name` |
 | [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | `kpi-type-mismatch` |
 | [Customer name variants](#customer-name-variants) | `customer-name-variants` |
 | [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) | `recurring-billing-clearing` |
@@ -134,6 +135,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Unknown commodity tag value](#unknown-commodity-tag-value) | warning | file and line |
 | [Account declared more than once](#account-declared-more-than-once) | warning | account |
 | [Postings to an account with no type](#postings-to-an-account-with-no-type) | warning | account |
+| [An account named for its type, with no type](#an-account-named-for-its-type-with-no-type) | warning | account |
 | [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | warning | account |
 | [Customer name variants](#customer-name-variants) | warning | transaction |
 | [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) | info | transaction |
@@ -329,6 +331,20 @@ account ingresos:cursos       ; type: R
 Reports classify each posting by its own account's type, so the $500 posted to `ingresos` itself is left out of the income statement, as hledger leaves it out. The `ingresos` row of a report still reads as revenue, because a row stands for all the accounts under it.
 
 Declare the parent's type, here `account ingresos  ; type: R`, or move the postings to one of the subaccounts.
+
+### An account named for its type, with no type
+
+An account has no type, but its name is the word for one in another language. hledger reads only English names as types, so in this journal nothing has a type, and every report leaves these postings out:
+
+```journal
+2026-03-01 Client payment
+    Activo:Caja                 $500
+    Ingresos:Consultoría       $-500
+```
+
+Problems names each account the words type: `Ingresos` is the Spanish word for revenue, and `Caja`, under an asset root, the word for a bank or cash account. The message gives the line to add, such as `account Ingresos  ; type: R`, and **Settings → Accounts** offers to declare all of them at once (see [Suggestions](../settings/accounts.md#suggestions)). A declared type puts the postings back in Ledgeline's reports, in Reporter's and in hledger's.
+
+The words cover Spanish, German, French, Italian, Portuguese, Dutch, Japanese and Chinese. They come from GnuCash's translated account charts: the top-level names for the five main types, such as `Aktiva`, `Passif` or `資産`, and the names of bank and cash accounts under an asset root, such as `Girokonto` or `Conta corrente`. Case and accents don't matter, and `Ertraege` reads as `Erträge`. Ledgeline never classifies an account by these words on its own; they only suggest what to declare. An account with a `track:` tag, or with only `(account)` postings, isn't checked.
 
 ### Startup metric role on the wrong type
 
