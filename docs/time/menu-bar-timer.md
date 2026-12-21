@@ -93,11 +93,13 @@ Each time the clock starts, switches or stops, a small dark box shows under the 
 ⇄ Beta · support (Acme · website 1h 23m)
 ```
 
-Moving the running clock's start shows one too: `Acme · website +5m` for <kbd>+</kbd>, `Acme · website since 14:20` for <kbd>_</kbd>.
+A stop after midnight shows the whole stretch, the time before midnight included, though the time files put each part on its own day.
 
-It shows for a change made anywhere: in the Timer, in the Invoicer, from the [command line](tracking.md#the-command-line), from a Stream Deck, or on another computer whose time files sync to this one. A change made somewhere else shows about a second after it reaches the file.
+Moving the running clock's start shows one too: `Acme · website +5m` for <kbd>+</kbd>, `Acme · website since 14:20` for <kbd>_</kbd>. It shows the minutes the start really moved. That can be less than your step, because <kbd>−</kbd> never moves the start past now: on a clock started 3 minutes ago, <kbd>−</kbd> shows `−3m`.
 
-Clicks pass through the box, and it shows over full-screen apps. It needs no notification permission and leaves nothing in Notification Center. To turn it off, clear **Show a confirmation** in the Timer's settings. Something that went wrong, such as a slot with nothing in it, still shows in the box. That box stays for about 5 seconds, and a long message wraps onto more lines. The Invoicer shows no confirmation of its own.
+It shows for a change made anywhere: in the Timer, in the Invoicer, from the [command line](tracking.md#the-command-line), from a Stream Deck, or on another computer whose time files sync to this one. A change made somewhere else shows within about a second and a half of reaching the file, even while a sync app keeps writing to the folder.
+
+Clicks pass through the box, and it shows over full-screen apps. It needs no notification permission and leaves nothing in Notification Center. To turn it off, clear **Show a confirmation** in the Timer's settings. Something that went wrong, such as a slot with nothing in it, still shows in the box. That box stays for about 5 seconds, and a long message wraps onto more lines. If the Invoicer or the `time` command is saving time at that moment, the Timer waits for it, up to 5 seconds, then says "another app is still saving time on this computer; try again in a moment". The Invoicer shows no confirmation of its own.
 
 ## Settings
 
@@ -120,5 +122,7 @@ The Timer keeps its settings in `ui-prefs.toml`, beside your other view settings
 The Timer and the Invoicer read and write the same time files. While both have the same books, they share one running clock: start a slot in either and the other shows it running, with the same time. Stopping it in one stops it in both.
 
 When the Timer's books differ from the books open in the Invoicer, each has its own clock, in its own books' time files.
+
+The Timer watches your books' time files, including a time folder that's a link to a folder elsewhere. Books on a drive that isn't there yet, such as an external disk or a network share, are found within about 30 seconds of it mounting.
 
 The same goes for other computers. If your books sync between machines (iCloud Drive, Dropbox, git), a clock started on one shows on the others once the file arrives, and the Timer flashes the confirmation for it.

@@ -170,6 +170,8 @@ title = "Zeit"
 | `[time.tags]`   | A new name for any of `customer`, `billable`, `item`, `archived`, `person`, `invoice`, `bill`, `nobill`. The key is the default name. |
 | `[time.words]`  | `weekdays` (seven, Monday first) and `months` (twelve) for date lines and file headers; `clients`, `internal` and `admin` for the accounts setup seeds; `title` for the first word of a tracker file's header. |
 
+On macOS and Windows, folder names ignore case, so a person `PJW` and a folder `time/pjw/` are the same folder.
+
 Paths are relative to the journal's folder, and must stay inside it. The invoicer ignores a value it can't use and applies the default.
 
 When the invoicer writes a new time file the roll-up doesn't include yet, such as the first file in a new folder, it adds the `include` line the roll-up needs. It only adds lines, and leaves the ones you wrote alone.

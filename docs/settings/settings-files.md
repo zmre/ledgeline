@@ -41,6 +41,8 @@ books = "/Users/pat/books/books.journal"
 direct-keys = true
 ```
 
+`timerButton`, `menuBarTimer`, the `[timer]` keys and `[time] running-shows` belong to this computer, so they are only read from `ui-prefs.toml`. Books you share can't choose them for someone else. One of them in a books folder's `ledgeline.toml` is ignored, with a message saying so.
+
 The list of recently opened journals stays in `recent.json`, in the same config folder.
 
 ## The config folder
@@ -54,7 +56,7 @@ The list of recently opened journals stays in `recent.json`, in the same config 
 
 The portable zip uses its own folder because it ships with a `data` folder beside `ledgeline.exe`. Delete that folder and the portable copy uses `%APPDATA%` like the installed app. Ledgeline still reads your `hledger.conf` from your Windows profile in portable mode, because it belongs to hledger, not to Ledgeline.
 
-Set `LEDGELINE_CONFIG_DIR` to use a different folder. It moves all of these files at once.
+Set `LEDGELINE_CONFIG_DIR` to use a different folder. It moves all of these files at once. The Invoicer passes it on to the [menu bar timer](../time/menu-bar-timer.md) it opens, with `LEDGELINE_DATA_DIR` if you set that too. A Timer that's already running keeps the folders it started with until you quit it.
 
 ## Which value wins
 
