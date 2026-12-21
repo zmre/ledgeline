@@ -291,27 +291,29 @@ fn selection_of(rows: &BTreeSet<String>) -> BTreeSet<String> {
     }
 }
 
-/// The Show in offer: the currencies reachable from one of `included` (the
-/// currencies the rows are in) by some price, converting one of them at
-/// `as_of`, most used first. A shown row's own currency is offered too when
-/// another currency could be converted into it. Never a security: AAPL is
-/// no currency to show holdings in.
+/// The Show in offer: of the currencies something is priced in by `db` and
+/// the book's own money (every currency its entries are written in), each
+/// that `rate` converts one of `included` (the currencies the rows are in)
+/// into at `as_of`, most used first. `db` is the price database the tab
+/// converts with, so a listed target always converts. A shown row's own
+/// currency is offered too when another currency could be converted into
+/// it. Never a security: AAPL is no currency to show holdings in.
 fn show_in_offer(
     included: &[Commodity],
-    prices: &ReportPrices,
+    db: &PriceDb,
     usage: &HashMap<Commodity, usize>,
     is_currency: impl Fn(&Commodity) -> bool,
     rate: impl Fn(&Commodity, &Commodity) -> Result<bool, ReportError>,
 ) -> Result<Vec<Commodity>, ReportError> {
     let from: BTreeSet<Commodity> = included.iter().cloned().collect();
-    let mut candidates: BTreeSet<Commodity> = prices
-        .targets()
-        .iter()
-        .filter(|target| is_currency(target))
-        .cloned()
+    let mut candidates: BTreeSet<Commodity> = db
+        .targets_from(0)
+        .into_iter()
+        .chain(usage.keys().cloned())
+        .filter(|commodity| is_currency(commodity))
         .collect();
     candidates.extend(from.iter().cloned());
-    let reachable = prices.db().connected_targets(&from, &candidates);
+    let reachable = db.connected_targets(&from, &candidates);
     let mut offer = Vec::with_capacity(reachable.len());
     for candidate in reachable {
         let mut converts = false;
@@ -325,7 +327,7 @@ fn show_in_offer(
             offer.push(candidate);
         }
     }
-    let ranked = prices.db().base_candidates();
+    let ranked = db.base_candidates();
     offer.sort_by_key(|commodity| {
         (
             Reverse(usage.get(commodity).copied().unwrap_or(0)),
@@ -378,7 +380,7 @@ pub fn shown_holdings(
     let included: Vec<Commodity> = groups.currencies();
     let show_in = show_in_offer(
         &included,
-        prices,
+        prices.db(),
         &usage,
         |commodity| is_money(&inputs, &commodity.0),
         |from, to| Ok(rate_at(from, to)?.is_some()),
@@ -715,7 +717,6 @@ pub fn shown_other_holdings(
     explicit: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     commodity_tags: &[(Commodity, Vec<(String, String)>)],
-    prices: &ReportPrices,
     scope: &HoldingsScope,
     view: &HoldingsView,
 ) -> Result<ShownOtherHoldings, ReportError> {
@@ -740,7 +741,7 @@ pub fn shown_other_holdings(
     let included = groups.currencies();
     let show_in = show_in_offer(
         &included,
-        prices,
+        inputs.db(),
         &usage,
         |commodity| inputs.currencies().is_currency(&commodity.0),
         converts,

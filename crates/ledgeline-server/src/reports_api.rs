@@ -5572,7 +5572,6 @@ pub(crate) async fn other_holdings_report(
             &prices,
             &journal.accounts,
             &journal.commodity_tags,
-            &live_report_prices(journal, &prices)?,
             &scope,
             &view,
         )

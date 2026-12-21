@@ -7,8 +7,10 @@
 //! `fixtures/conversions/multi-currency.journal` holds AAPL and VTI in
 //! dollars and SAP in euros, among rupee, dollar and euro cash.
 //! `unconnected-quote.journal` adds BHP, quoted in Australian dollars that no
-//! price connects to anything. `sample.journal` keeps everything in dollars,
-//! and must read exactly as it did before.
+//! price connects to anything. `euro-book.journal` is kept in euros and holds
+//! one stock quoted in dollars. `sample.journal` quotes every holding in
+//! dollars and must read exactly as it did before; its euro cash makes euros
+//! a currency to show it in.
 
 mod common;
 
@@ -403,8 +405,9 @@ fn the_chart_draws_one_currency_and_names_the_rest() {
     assert_eq!(last.market_value, d("2496"));
 }
 
-/// `sample.journal` keeps every holding in dollars: as recorded is the
-/// report it always was, row for row, and there is nothing to show it in.
+/// `sample.journal` quotes every holding in dollars: as recorded is the
+/// report it always was, row for row. Its euro cash makes euros a currency
+/// to show either tab in.
 #[test]
 fn a_book_in_one_currency_reads_as_before() {
     let journal = common::fixture_journal();
@@ -420,7 +423,8 @@ fn a_book_in_one_currency_reads_as_before() {
         let shown = shown(&journal, as_of, &HoldingsView::default()).expect("holdings");
         assert_eq!(shown.report, before, "as of {as_of}");
         assert_eq!(shown.by_currency.len(), 1);
-        assert_eq!(shown.commodities.present.len(), 1);
+        assert_eq!(shown.commodities.present, vec![c("$")]);
+        assert_eq!(shown.commodities.show_in, vec![c("EUR")]);
         assert!(shown.meta.unpriced.is_empty() && shown.meta.from_costs.is_empty());
 
         let window = SeriesWindow::counted(Interval::Monthly, 6);
@@ -460,13 +464,13 @@ fn a_book_in_one_currency_reads_as_before() {
             &journal.prices,
             &journal.accounts,
             &journal.commodity_tags,
-            &prices(&journal),
             &scope(as_of),
             &HoldingsView::default(),
         )
         .expect("other");
         assert_eq!(other.report, other_before, "as of {as_of}");
         assert_eq!(other.by_currency.len(), 1);
+        assert_eq!(other.commodities.show_in, vec![c("EUR")]);
 
         let other_series_before = other_holdings_series(
             &journal.transactions,
@@ -507,7 +511,6 @@ fn the_other_tab_keeps_each_row_in_its_currency() {
             &journal.prices,
             &journal.accounts,
             &journal.commodity_tags,
-            &prices(&journal),
             &scope("2026-06-30"),
             view,
         )
@@ -584,4 +587,42 @@ fn a_filter_that_keeps_nothing_shows_nothing() {
     for point in &series.series.points {
         assert_eq!(point.market_value, d("0"), "{}", point.date);
     }
+}
+
+/// Books kept in euros whose only stock is quoted in dollars can be shown in
+/// euros, the book's own money, though no holding is quoted in them. The one
+/// dollar purchase is the only rate:
+///
+/// ```text
+/// hledger -f fixtures/conversions/euro-book.journal bal assets:broker -V -X € --infer-market-prices -e 2026-07-01 -N
+///            €1,785.00  assets:broker
+/// hledger -f fixtures/conversions/euro-book.journal bal assets:broker --gain -X € --infer-market-prices -e 2026-07-01 -N
+///              €212.50  assets:broker
+/// ```
+///
+/// The basis is $1,850.00 at the €0.85 the dollars cost, and the rate has not
+/// moved since, so the whole gain is the price's.
+#[test]
+fn a_book_can_be_shown_in_its_own_money_though_no_holding_is_quoted_in_it() {
+    let journal = fixture("euro-book.journal");
+    let recorded = shown(&journal, "2026-06-30", &HoldingsView::default()).expect("holdings");
+    assert_eq!(recorded.commodities.present, vec![c("$")]);
+    assert_eq!(recorded.commodities.show_in, vec![c("€")]);
+    assert_eq!(row(&recorded, "AAPL").currency, "$");
+
+    let in_euros = shown(&journal, "2026-06-30", &show_in("€")).expect("holdings");
+    let aapl = row(&in_euros, "AAPL");
+    assert_eq!(aapl.currency, "€");
+    assert_eq!(aapl.market_value, Some(d("1785")));
+    assert_eq!(aapl.basis, Some(d("1572.5")));
+    assert_eq!(aapl.gain, Some(d("212.5")));
+    assert_eq!(aapl.price_gain, Some(d("212.5")));
+    assert_eq!(aapl.currency_gain, Some(d("0")));
+    assert!(in_euros.meta.unpriced.is_empty());
+    assert_eq!(
+        in_euros.meta.from_costs.len(),
+        1,
+        "{:?}",
+        in_euros.meta.from_costs
+    );
 }

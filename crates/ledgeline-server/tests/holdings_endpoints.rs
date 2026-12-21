@@ -561,9 +561,11 @@ async fn other_series_since_inception_uses_the_other_tabs_first_activity() {
 /// `fixtures/conversions/multi-currency.journal`: AAPL and VTI quoted in `$`,
 /// SAP in `€`, among rupee, dollar and euro cash.
 fn multi_currency() -> Journal {
-    let path = common::fixtures_dir()
-        .join("conversions")
-        .join("multi-currency.journal");
+    conversions_fixture("multi-currency.journal")
+}
+
+fn conversions_fixture(name: &str) -> Journal {
+    let path = common::fixtures_dir().join("conversions").join(name);
     let text = std::fs::read_to_string(&path).expect("fixture readable");
     ledgeline_core::parse_journal(&text, &path.to_string_lossy()).expect("journal parses")
 }
@@ -665,6 +667,31 @@ async fn the_currency_filter_keeps_holdings_by_quote_currency() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// Books kept in euros whose only stock is quoted in dollars are offered
+/// their own money, and showing in it converts at the rate the dollars were
+/// bought at:
+///
+/// ```text
+/// hledger -f fixtures/conversions/euro-book.journal bal assets:broker -V -X € --infer-market-prices -e 2026-07-01 -N
+///   €1,785.00
+/// hledger -f fixtures/conversions/euro-book.journal bal assets:broker --gain -X € --infer-market-prices -e 2026-07-01 -N
+///   €212.50
+/// ```
+#[tokio::test]
+async fn a_book_is_offered_its_own_money_over_http() {
+    let journal = conversions_fixture("euro-book.journal");
+    let recorded = body_ok(&journal, "/api/holdings?asOf=2026-06-30").await;
+    assert_eq!(recorded["commodities"]["present"], serde_json::json!(["$"]));
+    assert_eq!(recorded["commodities"]["showIn"], serde_json::json!(["€"]));
+    let euros = body_ok(&journal, "/api/holdings?asOf=2026-06-30&valueIn=%E2%82%AC").await;
+    assert_eq!(euros["base"], "€");
+    let aapl = holding(&euros, "AAPL");
+    assert_eq!(aapl["currency"], "€");
+    assert_eq!(canon(&aapl["marketValue"]), (1_785, 0));
+    assert_eq!(canon(&aapl["gain"]), (2_125, 1));
+    assert_eq!(euros["meta"]["fromCosts"].as_array().map(Vec::len), Some(1));
 }
 
 /// Holdings are always at market and their basis is their cost: an at-cost
