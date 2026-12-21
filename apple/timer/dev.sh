@@ -39,7 +39,12 @@ FFI="$OUT/ffi"
 mkdir -p "$FFI/lib" "$FFI/swift"
 echo "== Rust: invoicer-ffi with the timer feature"
 (cd "$ROOT" && cargo build --release --locked -p invoicer-ffi --no-default-features --features timer --lib)
-cp "$ROOT/target/release/libinvoicer_ffi.a" "$FFI/lib/"
+# Where cargo put it: CARGO_TARGET_DIR, a config's build.target-dir, else
+# target/ (cargo metadata knows which).
+CARGO_TARGET="$(cd "$ROOT" && cargo metadata --format-version 1 --no-deps \
+    | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')"
+[[ -n "$CARGO_TARGET" ]] || die "cargo metadata named no target directory"
+cp "$CARGO_TARGET/release/libinvoicer_ffi.a" "$FFI/lib/"
 # The generator's own build rebuilds the crate's lib with `bindgen` on, so it
 # reads the copy taken above. The same flags as flake.nix.
 echo "== UniFFI bindings"
