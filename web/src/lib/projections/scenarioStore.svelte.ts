@@ -30,6 +30,7 @@
 // else writes `dirty`, so "is there unsaved work" has exactly one answer.
 
 import {LedgelineApi} from "#lib/api/native.js";
+import type {CommodityQuery} from "#lib/components/commodityChoice.js";
 import {decodeProjection, decodeScenario} from "#lib/api/nativeDecode.js";
 import type {PeriodInterval} from "#lib/reports/ui/params.js";
 import {dataView, type DataView, type LoadStatus} from "#lib/stores/loadState.js";
@@ -59,6 +60,8 @@ export interface ProjectionWindow {
     journal: boolean;
     /** Compare vs actuals: already `compare && lookback > 0`. Runs the backtest only while ticked. */
     compare: boolean;
+    /** The income statement's Commodities choice; its Show in commodity values the balance sheet and cash too. */
+    commodities: CommodityQuery;
 }
 
 /** The exact question a held projection answers. */
@@ -98,7 +101,12 @@ export function sameProjectionQuery(a: ProjectionQuery, b: ProjectionQuery): boo
         a.depth === b.depth &&
         a.journal === b.journal &&
         a.compare === b.compare &&
-        a.accounts?.empty === b.accounts?.empty
+        a.accounts?.empty === b.accounts?.empty &&
+        a.commodities.value === b.commodities.value &&
+        a.commodities.valueIn === b.commodities.valueIn &&
+        a.commodities.atCost === b.commodities.atCost &&
+        a.commodities.only === b.commodities.only &&
+        a.commodities.except === b.commodities.except
     );
 }
 

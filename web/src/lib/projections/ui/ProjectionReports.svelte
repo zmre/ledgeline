@@ -28,8 +28,10 @@
 
      The runway chart plots one commodity (`chartCommodity`) because a mixed
      amount has no single number in it; what that leaves out is named under the
-     chart rather than silently dropped. The statements need no such rule: they
-     are valued into one base commodity by the engine, as on the Reports tab. -->
+     chart rather than silently dropped. The statements need no such rule. The
+     balance sheet is valued into one base commodity by the engine; the income
+     statement follows the page's Commodities control, as the Reports P&L
+     does (as recorded by default), and names what it could not convert. -->
 <script lang="ts">
     import HScroll from "#ui/components/HScroll.svelte";
     import PeriodLineChart from "#lib/components/PeriodLineChart.svelte";
@@ -49,6 +51,7 @@
     import {balanceNumbers, chartCommodity, otherCommodities, runwayStatement} from "../projectionView";
     import type {Projection} from "../types";
     import ForecastJournalView from "./ForecastJournalView.svelte";
+    import ConversionNotices from "#lib/components/ConversionNotices.svelte";
     import AccountReportControls from "#lib/reports/ui/AccountReportControls.svelte";
     import AccountReportView from "#lib/reports/ui/AccountReportView.svelte";
     import {filterAccountReport} from "#lib/reports/ui/accountReportRows.js";
@@ -65,6 +68,7 @@
         scenarioName = "",
         scrollTarget,
         comparing = false,
+        commoditiesNote = "",
     }: {
         tab: ProjectionTab;
         /** The Accounts tab: whether accounts with nothing in any column are rows too. */
@@ -88,6 +92,8 @@
         scrollTarget?: HTMLElement;
         /** Compare vs actuals is on (and Actuals > 0): every reading shows the comparison, or says it is running. */
         comparing?: boolean;
+        /** The income statement's Commodities choice in words, for its download; empty as recorded. */
+        commoditiesNote?: string;
     } = $props();
 
     const commodity = $derived(chartCommodity(projection, fallbackCommodity));
@@ -143,6 +149,7 @@
                       journalQuery,
                       styleOf: (symbol) => styleOf(styles, symbol),
                       compare: compare === null ? null : {...compare, accounts: compareAccounts},
+                      commoditiesNote,
                   }
               )
     );
@@ -239,7 +246,8 @@
             <BalanceSheetView report={compare.balanceSheet} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
         </div>
     {:else if compare !== null && tab === "is"}
-        <div data-testid="projection-is">
+        <div class="flex flex-col gap-3" data-testid="projection-is">
+            <ConversionNotices meta={compare.incomeStatement.meta} />
             <IncomeStatementView report={compare.incomeStatement} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
         </div>
     {:else if compare !== null && tab === "cf"}
@@ -318,7 +326,8 @@
             <BalanceSheetView report={projection.balanceSheet} {styles} projectedFrom={projection.projectedFrom} />
         </div>
     {:else if tab === "is"}
-        <div data-testid="projection-is">
+        <div class="flex flex-col gap-3" data-testid="projection-is">
+            <ConversionNotices meta={projection.incomeStatement.meta} />
             <IncomeStatementView report={projection.incomeStatement} {styles} projectedFrom={projection.projectedFrom} />
         </div>
     {:else if tab === "cf"}

@@ -1270,7 +1270,16 @@ export interface RunProjectionBody {
     /** Full actual periods the statements show before the forecast (default 2, `0` allowed). */
     lookback?: number;
     depth?: number;
+    /** Show in: the balance sheet and cash are valued into it, and the income statement converts into it. */
     valueIn?: string;
+    /**
+     * The income statement's Commodities choice beside `valueIn`, read as the
+     * Reports P&L reads it. Sent only when it differs from as recorded.
+     */
+    value?: "market" | "cost" | "none";
+    atCost?: boolean;
+    only?: readonly string[];
+    except?: readonly string[];
     /** Ask for the Accounts reading (`accounts` is null in the answer otherwise). */
     accounts?: {empty: boolean};
     /** Ask for the generated transactions (`journal` is null in the answer otherwise). */

@@ -31,6 +31,7 @@ import {add, cmp, isZero, type Dec} from "#lib/domain/money.js";
 import {blankRuleForm, cloneRuleForm, ruleFormComplete, ruleFormToWire, type AutoRuleForm, type RuleAmount} from "#lib/autoRules/ruleForm.js";
 import {isAccountType, type AccountClasses, type AccountType} from "#lib/domain/accountClass.js";
 import type {ISODate} from "#lib/domain/types.js";
+import {parseList, type CommodityQuery} from "#lib/components/commodityChoice.js";
 import {isIsoDate as isIsoDateExact} from "#lib/url/params.js";
 import type {
     AccountsRequest,
@@ -824,7 +825,16 @@ export function renderBody(scenario: Scenario, key: string, item?: WireLayoutIte
  */
 export function runBody(
     scenario: Scenario,
-    window: {interval: string; count: number; lookback: number; depth: number; accounts?: AccountsRequest | null; journal?: boolean; compare?: boolean}
+    window: {
+        interval: string;
+        count: number;
+        lookback: number;
+        depth: number;
+        accounts?: AccountsRequest | null;
+        journal?: boolean;
+        compare?: boolean;
+        commodities?: CommodityQuery | null;
+    }
 ): RunProjectionBody {
     return {
         scenario: scenarioToWire(projectable(scenario)),
@@ -836,6 +846,22 @@ export function runBody(
         ...(window.accounts != null ? {accounts: {empty: window.accounts.empty}} : {}),
         ...(window.journal === true ? {journal: true} : {}),
         ...(window.compare === true ? {compare: true} : {}),
+        ...runCommodities(window.commodities),
+    };
+}
+
+/**
+ * The income statement's Commodities fields of a run body: only what differs
+ * from as recorded (the engine's default), so a run as recorded is the body
+ * it always was.
+ */
+function runCommodities(query: CommodityQuery | null | undefined): Pick<RunProjectionBody, "valueIn" | "atCost" | "only" | "except"> {
+    if (query == null) return {};
+    return {
+        ...(query.valueIn !== null ? {valueIn: query.valueIn} : {}),
+        ...(query.atCost ? {atCost: true} : {}),
+        ...(query.only !== null ? {only: parseList(query.only)} : {}),
+        ...(query.except !== null ? {except: parseList(query.except)} : {}),
     };
 }
 
