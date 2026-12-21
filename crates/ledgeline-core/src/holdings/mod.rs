@@ -34,6 +34,7 @@ pub mod live;
 pub mod other;
 pub mod performance;
 pub mod series;
+pub mod shown;
 pub mod types;
 pub mod window;
 
@@ -63,6 +64,11 @@ pub use other::{
 };
 pub use performance::{ReturnRange, return_anchor_range};
 pub use series::{HoldingsPoint, HoldingsSeries, holdings_series, holdings_series_and_flows};
+pub use shown::{
+    CurrencyTotals, HoldingsView, Shown, ShownHoldings, ShownOtherHoldings, ShownSeries,
+    same_currency, shown_holdings, shown_holdings_series, shown_other_holdings,
+    shown_other_holdings_series,
+};
 pub use types::{
     ClosedPosition, DEFAULT_RETURN_INCOME, Holding, HoldingPrice, HoldingsReport, HoldingsScope,
     HoldingsTotals, HoldingsWarning, PriceSource, ReturnIncome, ScopeMode, WarningKind,

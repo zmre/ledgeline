@@ -1,0 +1,57 @@
+; Invented books with one holding quoted in a currency nothing converts.
+;
+; AAPL is quoted in dollars and SAP in euros, and a price connects the two.
+; BHP is quoted in Australian dollars, and no price connects AUD to anything
+; else, so BHP can be shown only in AUD. A flat booked in euros and a car
+; booked in dollars are the Other tab's.
+
+commodity $1,000.00
+commodity €1,000.00
+commodity AUD 1,000.00
+commodity 1,000. AAPL
+commodity 1,000. SAP
+commodity 1,000. BHP
+
+account assets:bank:us       ; type: C
+account assets:bank:de       ; type: C
+account assets:bank:au       ; type: C
+account assets:brokerage:us  ; type: A
+account assets:brokerage:de  ; type: A
+account assets:brokerage:au  ; type: A
+account assets:property:flat ; type: A
+account assets:vehicles:car  ; type: A
+account equity:opening       ; type: E
+
+P 2026-01-01 € $1.08
+P 2026-06-30 € $1.10
+P 2026-06-30 AAPL $210.00
+P 2026-06-30 SAP €180.00
+P 2026-06-30 BHP AUD 45.00
+
+2026-01-01 Opening balances
+    assets:bank:us          $5,000.00
+    assets:bank:de          €1,000.00
+    assets:bank:au       AUD 2,000.00
+    equity:opening         $-5,000.00
+    equity:opening         €-1,000.00
+    equity:opening      AUD -2,000.00
+
+2026-01-15 Buy Apple
+    assets:brokerage:us     10 AAPL @ $185.00
+    assets:bank:us         $-1,850.00
+
+2026-02-01 Buy BHP
+    assets:brokerage:au     20 BHP @ AUD 40.00
+    assets:bank:au        AUD -800.00
+
+2026-03-01 Buy SAP
+    assets:brokerage:de      2 SAP @ €170.00
+    assets:bank:de           €-340.00
+
+2026-04-01 Buy a flat
+    assets:property:flat   €200,000.00
+    equity:opening        €-200,000.00
+
+2026-04-02 Buy a car
+    assets:vehicles:car     $20,000.00
+    equity:opening         $-20,000.00
