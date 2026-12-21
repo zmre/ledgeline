@@ -805,7 +805,7 @@ pub struct Converted<T> {
 /// # Errors
 /// [`ReportError::Unconvertible`] for a target nothing converts into;
 /// [`ReportError::Decimal`] on overflow.
-pub(super) fn admit(
+pub(crate) fn admit(
     tally: &CommodityTally,
     conversion: &Conversion,
     prices: &ReportPrices,

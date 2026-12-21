@@ -123,6 +123,7 @@ impl Fixture {
             classes: &self.classes,
             signs: &self.signs,
             declared: &self.declared,
+            shown: None,
         }
     }
 
