@@ -105,24 +105,11 @@ export function hasCommodityChoice(tab: ReportTab): tab is CommodityTab {
 
 /**
  * What `showIn: null` reads as on `tab`: "Market value" on Net worth, which
- * always values (hledger `-V`), and "As recorded" everywhere else.
+ * always values (each holding at its latest price, as hledger's `-V`, or else
+ * at what it cost), and "As recorded" everywhere else.
  */
 export function unconvertedLabel(tab: CommodityTab): string {
     return tab === "nw" ? MARKET_VALUE_LABEL : AS_RECORDED_LABEL;
-}
-
-/**
- * The banner over what a valuation couldn't price, on `tab` under its
- * Commodities choice `showIn`. Net worth leaves such amounts out, where the
- * other reports keep them as themselves. Under its market value that is what
- * has no market price (as `hledger bal -V` leaves it), and Show in, which
- * reads purchase prices too, may value it, so the banner says so when Show in
- * is `offered`; under Show in nothing reaches it at all.
- */
-export function unpricedBanner(tab: ReportTab, showIn: string | null, offered: boolean): {lead: string; hint: string | null} {
-    if (tab !== "nw") return {lead: "Some holdings are not valued — no market price for:", hint: null};
-    if (showIn !== null) return {lead: "Left out of net worth — no price or cost for:", hint: null};
-    return {lead: "Left out of net worth — no market price for:", hint: offered ? "Show in reads purchase prices too." : null};
 }
 
 /**
