@@ -45,6 +45,7 @@ pub(crate) mod settings;
 pub(crate) mod settings_wire;
 pub(crate) mod templates;
 pub(crate) mod time;
+pub(crate) mod timer;
 #[cfg(feature = "server")]
 pub(crate) mod watch;
 
@@ -155,6 +156,9 @@ pub(crate) struct AppState {
     /// checks unless the desktop boot or `--server` installed a real one
     /// ([`AppState::with_update_checker`]).
     update: Arc<UpdateChecker>,
+    /// Ledgeline Timer, the macOS menu bar timer: unavailable unless the
+    /// desktop window installed it ([`AppState::with_timer`]).
+    timer: Arc<timer::TimerHelper>,
 }
 
 struct Shared {
@@ -203,6 +207,7 @@ impl AppState {
                 native,
             }),
             update: Arc::new(UpdateChecker::unavailable(env!("CARGO_PKG_VERSION"))),
+            timer: Arc::new(timer::TimerHelper::unavailable()),
         }
     }
 
@@ -218,6 +223,23 @@ impl AppState {
     /// This launch's update check.
     pub(crate) fn update(&self) -> &UpdateChecker {
         &self.update
+    }
+
+    /// Open Ledgeline Timer with `timer`: the macOS window passes
+    /// [`timer::TimerHelper::for_this_install`]; tests a fake launcher.
+    #[cfg(any(
+        all(target_os = "macos", feature = "gui", not(feature = "mobile")),
+        test
+    ))]
+    #[must_use]
+    pub(crate) fn with_timer(mut self, timer: timer::TimerHelper) -> Self {
+        self.timer = Arc::new(timer);
+        self
+    }
+
+    /// Ledgeline Timer, as this process can open it.
+    pub(crate) fn timer(&self) -> &timer::TimerHelper {
+        &self.timer
     }
 
     /// The desktop's native side, if this process has one.
@@ -370,6 +392,8 @@ mod spa_shell_csp_tests;
 mod tests;
 #[cfg(test)]
 mod time_tests;
+#[cfg(test)]
+mod timer_tests;
 #[cfg(test)]
 mod update_tests;
 

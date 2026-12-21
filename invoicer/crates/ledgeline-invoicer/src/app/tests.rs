@@ -94,14 +94,31 @@ fn app_with_prefs(
     let (dir, journal) = fixture_named(name);
     prepare(&dir.path().join("books"));
     let app_dirs = AppDirs::under(dir.path().join("config"));
-    app_over(dir, &journal, app_dirs, native, prefs)
+    app_over(dir, &journal, app_dirs, native, prefs, |state| state)
 }
 
 /// [`app_on`] with its UI preferences in `app_dirs`, so two copies of the
 /// books can share one config folder.
 pub(super) fn app_on_config(name: &str, app_dirs: AppDirs) -> App {
+    app_on_config_with(name, app_dirs, |state| state)
+}
+
+/// [`app_on_config`], its state finished by `finish` (something only a few
+/// tests give it, such as Ledgeline Timer's launcher).
+pub(super) fn app_on_config_with(
+    name: &str,
+    app_dirs: AppDirs,
+    finish: impl FnOnce(AppState) -> AppState,
+) -> App {
     let (dir, journal) = fixture_named(name);
-    app_over(dir, &journal, app_dirs, None, UiPrefsSession::default())
+    app_over(
+        dir,
+        &journal,
+        app_dirs,
+        None,
+        UiPrefsSession::default(),
+        finish,
+    )
 }
 
 fn app_over(
@@ -110,9 +127,15 @@ fn app_over(
     app_dirs: AppDirs,
     native: Option<Arc<dyn super::native::Native>>,
     prefs: UiPrefsSession,
+    finish: impl FnOnce(AppState) -> AppState,
 ) -> App {
     let books = Arc::new(OpenBooks::open(journal, false).expect("opens"));
-    let state = AppState::with_prefs(Some(Arc::clone(&books)), app_dirs, native, prefs);
+    let state = finish(AppState::with_prefs(
+        Some(Arc::clone(&books)),
+        app_dirs,
+        native,
+        prefs,
+    ));
     let token = AccessToken::parse(TOKEN).expect("token");
     let security = Security::local(token.clone(), PORT);
     App {

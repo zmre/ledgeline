@@ -53,9 +53,36 @@ fn with_context<T>(state: &AppState, f: impl FnOnce(&core::Context<'_>) -> T) ->
     f(&ctx)
 }
 
+/// [`with_context`] without the books: `ui-prefs.toml` alone, for keys that
+/// belong to this computer and must never be read from, or saved to, a books
+/// folder's `ledgeline.toml` (Ledgeline Timer's `[timer]`, which the Timer
+/// reads from `ui-prefs.toml` only).
+fn with_global_context<T>(state: &AppState, f: impl FnOnce(&core::Context<'_>) -> T) -> T {
+    let ctx = core::Context {
+        schema: &SCHEMA,
+        session: state.ui_prefs(),
+        global_file: state.app_dirs().config_file(core::GLOBAL_FILE),
+        ledger: LedgerSlot::NoLedger,
+        ledger_id: None,
+    };
+    f(&ctx)
+}
+
 /// The effective preferences. Reads only.
 pub(crate) fn current(state: &AppState) -> WireUiPrefs {
     with_context(state, core::current)
+}
+
+/// The preferences as `ui-prefs.toml` alone has them, whatever the books'
+/// `ledgeline.toml` says ([`with_global_context`]). Reads only.
+pub(crate) fn current_global(state: &AppState) -> WireUiPrefs {
+    with_global_context(state, core::current)
+}
+
+/// Save `patch` to `ui-prefs.toml`, never to the books' `ledgeline.toml`
+/// ([`with_global_context`]); answers [`current_global`] after.
+pub(crate) fn apply_global(state: &AppState, patch: &Patch) -> Result<WireUiPrefs, UiPrefsError> {
+    with_global_context(state, |ctx| core::apply(ctx, patch))
 }
 
 /// The payment matcher's effective settings: the books' pin, else
