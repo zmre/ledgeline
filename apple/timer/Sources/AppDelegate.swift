@@ -21,6 +21,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     /// While Settings' key recorder listens: no global key is registered, and
     /// a save meanwhile doesn't register them again.
     private var hotKeysSuspended = false
+    /// What the global keys are registered as; nil while none are.
+    private var registeredKeys: KeyRegistration?
+
+    private struct KeyRegistration: Equatable {
+        var activation: KeyCombo
+        var directKeys: Bool
+    }
 
     private static let welcomedKey = "welcomed"
 
@@ -154,8 +161,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         let (combo, warning) = KeyCombo.activation(settings.hotkey)
         if let warning { Log.app.error("timer.hotkey: \(warning, privacy: .public)") }
         panel.activationDisplay = combo.display
-        guard !hotKeysSuspended else { return }
-        hotKeyFailures = hotKeys.register(activation: combo, directKeys: settings.directKeys)
+        registerHotKeys(KeyRegistration(activation: combo, directKeys: settings.directKeys))
+    }
+
+    /// Registers the global keys when they differ from what is registered,
+    /// or some failed last time (whoever held one may have let go): a pin or
+    /// the toast saved leaves Carbon alone. Never while the recorder listens.
+    private func registerHotKeys(_ keys: KeyRegistration) {
+        guard !hotKeysSuspended, keys != registeredKeys || !hotKeyFailures.isEmpty else { return }
+        hotKeyFailures = hotKeys.register(activation: keys.activation, directKeys: keys.directKeys)
+        registeredKeys = keys
     }
 
     // MARK: Status item
@@ -353,6 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         hotKeysSuspended = suspended
         if suspended {
             hotKeys.unregisterAll()
+            registeredKeys = nil
         } else {
             applySettings()
         }
