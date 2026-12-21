@@ -291,16 +291,18 @@ fn is_glyph(commodity: &str) -> bool {
 /// is: `commodity $1,000.00 ; currency: CAD`. hledger ignores it.
 pub const CURRENCY_TAG: &str = "currency";
 
-/// A `currency:` tag's value as a code: three ASCII capital letters, the
-/// whitespace around them trimmed. `None` for anything else, which Ledgeline
-/// ignores ([`currency_tag_problem`] says so at the directive).
+/// A `currency:` tag's value as a code: three ASCII letters in any case, the
+/// whitespace around them trimmed, in capitals (`cad` is `CAD`). `None` for
+/// anything else, which Ledgeline ignores ([`currency_tag_problem`] says so at
+/// the directive).
 ///
-/// Any three capitals, not only the codes in Ledgeline's own table: a code
-/// it doesn't list (a new one, or `XAU`) is still the user's to declare.
+/// Any three letters, not only the codes in Ledgeline's own table: a code it
+/// doesn't list (a new one, or `XAU`) is still the user's to declare.
 #[must_use]
-pub fn parse_currency_tag(value: &str) -> Option<&str> {
+pub fn parse_currency_tag(value: &str) -> Option<String> {
     let code = value.trim();
-    is_code_shape(code).then_some(code)
+    (code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_alphabetic()))
+        .then(|| code.to_ascii_uppercase())
 }
 
 /// Three ASCII capital letters: the shape of every ISO-4217 code.
@@ -313,9 +315,11 @@ fn is_code_shape(code: &str) -> bool {
 /// from the directives before this one.
 ///
 /// A value that is not a code is ignored (an empty one says nothing and is no
-/// finding). A second directive for the same symbol naming another code is
-/// ignored too: the first one read wins, as [`CurrencyCodes::from_tags`]
-/// reads them.
+/// finding), and of two codes on one directive the first counts. A later
+/// directive for the same symbol naming another code replaces the earlier
+/// one, as hledger lets a later declaration's tag win and
+/// [`CurrencyCodes::from_tags`] reads it; that is a finding too, since one
+/// symbol standing for two currencies is most likely a mistake.
 pub(crate) fn currency_tag_problem(
     commodity: &Commodity,
     tags: &[(String, String)],
@@ -327,17 +331,17 @@ pub(crate) fn currency_tag_problem(
         .map(|(_, value)| value.trim())
         .filter(|value| !value.is_empty());
     let shown = display_symbol(commodity);
-    let mut first: Option<&str> = None;
+    let mut first: Option<String> = None;
     for value in values {
         let Some(code) = parse_currency_tag(value) else {
             return Some(format!(
                 "commodity {shown} has `currency: {value}`, which isn't a three-letter currency \
-                 code in capitals (like USD or CAD), so Ledgeline ignores it"
+                 code (like USD or CAD), so Ledgeline ignores it"
             ));
         };
-        match first {
+        match &first {
             None => first = Some(code),
-            Some(seen) if seen != code => {
+            Some(seen) if *seen != code => {
                 return Some(format!(
                     "commodity {shown} has both `currency: {seen}` and `currency: {code}`; \
                      Ledgeline reads it as {seen}, the first"
@@ -347,16 +351,20 @@ pub(crate) fn currency_tag_problem(
         }
     }
     let code = first?;
-    let declared = earlier
+    // The latest earlier directive naming a code: the one this replaces.
+    let replaced = earlier
         .iter()
+        .rev()
         .filter(|(seen, _)| seen == commodity)
-        .flat_map(|(_, tags)| tags)
-        .filter(|(key, _)| key == CURRENCY_TAG)
-        .find_map(|(_, value)| parse_currency_tag(value))?;
-    (declared != code).then(|| {
+        .find_map(|(_, tags)| {
+            tags.iter()
+                .filter(|(key, _)| key == CURRENCY_TAG)
+                .find_map(|(_, value)| parse_currency_tag(value))
+        })?;
+    (replaced != code).then(|| {
         format!(
-            "commodity {shown} is declared again with `currency: {code}`, but an earlier \
-             directive says `currency: {declared}`; Ledgeline reads it as {declared}, the first"
+            "commodity {shown} is declared again with `currency: {code}`, replacing the \
+             `currency: {replaced}` an earlier directive gives it"
         )
     })
 }
@@ -387,7 +395,9 @@ pub struct CurrencyCodes {
 impl CurrencyCodes {
     /// Read the `currency:` tags off a journal's commodity directives
     /// (`Journal::commodity_tags`). A symbol tagged more than once keeps the
-    /// first readable value; an unreadable one is ignored
+    /// first readable value in that list, which holds its latest declaration's
+    /// tags first: a later directive's tag wins, as in hledger, and of two on
+    /// one directive the first. An unreadable value is ignored
     /// ([`parse_currency_tag`]).
     #[must_use]
     pub fn from_tags(commodity_tags: &[(Commodity, Vec<(String, String)>)]) -> Self {
@@ -398,9 +408,7 @@ impl CurrencyCodes {
                 .filter(|(key, _)| key == CURRENCY_TAG)
                 .find_map(|(_, value)| parse_currency_tag(value));
             if let Some(code) = code {
-                declared
-                    .entry(commodity.0.clone())
-                    .or_insert_with(|| code.to_string());
+                declared.entry(commodity.0.clone()).or_insert(code);
             }
         }
         Self { declared }
@@ -773,10 +781,20 @@ mod tests {
     }
 
     #[test]
-    fn a_currency_tag_is_three_capitals() {
-        assert_eq!(parse_currency_tag("CAD"), Some("CAD"));
-        assert_eq!(parse_currency_tag("  XAU "), Some("XAU"));
-        for value in ["cad", "Cad", "CA", "CADX", "C$", "", "C D", "ÇAD"] {
+    fn a_currency_tag_is_three_letters_in_any_case() {
+        for (value, code) in [
+            ("CAD", "CAD"),
+            ("  XAU ", "XAU"),
+            ("cad", "CAD"),
+            ("Cad", "CAD"),
+        ] {
+            assert_eq!(
+                parse_currency_tag(value).as_deref(),
+                Some(code),
+                "{value:?}"
+            );
+        }
+        for value in ["CA", "CADX", "C$", "", "C D", "ÇAD", "US1"] {
             assert_eq!(parse_currency_tag(value), None, "{value:?}");
         }
     }
@@ -787,12 +805,14 @@ mod tests {
             tags("$", &[("currency", "CAD")]),
             tags("¥", &[("currency", " JPY ")]),
             tags("Rs", &[("currency", "INR")]),
-            tags("€", &[("currency", "eur")]),
+            tags("kr", &[("currency", "sek")]),
+            tags("€", &[("currency", "euro")]),
             tags("VTI", &[("type", "stock")]),
         ]);
         assert_eq!(codes.iso_code("$"), Some("CAD"));
         assert_eq!(codes.iso_code("¥"), Some("JPY"));
         assert_eq!(codes.iso_code("Rs"), Some("INR"));
+        assert_eq!(codes.iso_code("kr"), Some("SEK"), "read in capitals");
         // An unreadable value is ignored: the table decides.
         assert_eq!(codes.iso_code("€"), Some("EUR"));
         assert_eq!(codes.iso_code("£"), Some("GBP"));
@@ -822,14 +842,28 @@ mod tests {
             "empty says nothing"
         );
         assert!(problem(&[("type", "cash")], &[]).is_none());
-        let lower = problem(&[("currency", "cad")], &[]).expect("a problem");
-        assert!(lower.contains("`currency: cad`"), "{lower}");
+        assert!(problem(&[("currency", "cad")], &[]).is_none(), "any case");
+        let bad = problem(&[("currency", "C$")], &[]).expect("a problem");
+        assert!(bad.contains("`currency: C$`"), "{bad}");
         let both = problem(&[("currency", "CAD"), ("currency", "USD")], &[]).expect("a problem");
         assert!(both.contains("reads it as CAD"), "{both}");
+        assert!(problem(&[("currency", "CAD"), ("currency", "cad")], &[]).is_none());
         let earlier = [tags("$", &[("currency", "CAD")])];
         let again = problem(&[("currency", "USD")], &earlier).expect("a problem");
-        assert!(again.contains("reads it as CAD"), "{again}");
+        assert!(
+            again.contains("`currency: USD`, replacing the `currency: CAD`"),
+            "{again}"
+        );
         assert!(problem(&[("currency", "CAD")], &earlier).is_none());
+        assert!(problem(&[("currency", "cad")], &earlier).is_none());
+        // Against the latest earlier directive, the one it replaces.
+        let twice = [
+            tags("$", &[("currency", "CAD")]),
+            tags("$", &[("currency", "USD")]),
+        ];
+        assert!(problem(&[("currency", "USD")], &twice).is_none());
+        let back = problem(&[("currency", "CAD")], &twice).expect("a problem");
+        assert!(back.contains("replacing the `currency: USD`"), "{back}");
     }
 
     #[test]

@@ -136,7 +136,7 @@ P 2026-01-01 SAP 180.00 EUR
 fn an_unreadable_currency_tag_is_a_warning_at_its_directive() {
     let journal = parse_journal(
         "\
-commodity $1,000.00  ; currency: cad
+commodity $1,000.00  ; currency: dollars
 commodity 1,000.00 EUR
 
 2026-01-01 opening
@@ -169,8 +169,55 @@ commodity 1,000.00 EUR
     let (rule, severity, message) = found[0];
     assert_eq!((rule, severity), ("commodity-tag", "warning"));
     assert!(message.starts_with("bad-tag.journal:1: "), "{message}");
-    assert!(message.contains("`currency: cad`"), "{message}");
+    assert!(message.contains("`currency: dollars`"), "{message}");
     assert!(wire::DIAGNOSTIC_RULES.contains(&"commodity-tag"));
+}
+
+/// A code in lower case is read in capitals, and is no problem.
+#[test]
+fn a_lower_case_currency_tag_is_read_in_capitals() {
+    let journal = parse_journal(
+        "commodity $1,000.00  ; currency: cad\n\n2026-01-01 opening\n    assets:cash    $10.00\n    equity\n",
+        "lower.journal",
+    )
+    .expect("parses");
+    assert_eq!(
+        CurrencyCodes::from_tags(&journal.commodity_tags).iso_code("$"),
+        Some("CAD")
+    );
+    assert!(journal.findings.is_empty(), "{:?}", journal.findings);
+}
+
+/// A later directive naming another currency wins, as hledger lets a later
+/// declaration's tag win, and the Problems list says so at that directive.
+#[test]
+fn a_later_directive_naming_another_currency_replaces_the_earlier() {
+    let journal = parse_journal(
+        "\
+commodity $1,000.00  ; currency: CAD
+commodity $1,000.00  ; currency: USD
+
+2026-01-01 opening
+    assets:cash      $10.00
+    equity
+",
+        "twice.journal",
+    )
+    .expect("parses");
+    assert_eq!(
+        CurrencyCodes::from_tags(&journal.commodity_tags).iso_code("$"),
+        Some("USD")
+    );
+    let messages: Vec<String> = journal
+        .findings
+        .iter()
+        .map(|finding| finding.message.clone())
+        .collect();
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(
+        messages[0].contains("`currency: USD`, replacing the `currency: CAD`"),
+        "{messages:?}"
+    );
 }
 
 /// Books in bare numbers can say which currency theirs is, and a tag on the
