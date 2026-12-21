@@ -12,7 +12,10 @@ use common::fixtures_dir;
 use ledgeline_core::decimal::Dec;
 use ledgeline_core::model::{Commodity, Journal};
 use ledgeline_core::parse_journal;
-use ledgeline_core::reports::{CommodityFilter, Conversion, ReportError, ReportPrices, ShowIn};
+use ledgeline_core::reports::{
+    CommodityFilter, Conversion, InsightsOpts, Money, ReportError, ReportPrices, ShowIn,
+    insights_converted,
+};
 use ledgeline_core::view::Classes;
 use ledgeline_core::view::cash::{cash_balances_view, cash_balances_view_shown};
 use ledgeline_core::view::filter::{JournalFilter, display_order};
@@ -30,6 +33,7 @@ struct Books {
     classes: Classes,
     signs: SignTable,
     declared: DeclaredStyles,
+    money: Money,
     prices: ReportPrices,
     order: Vec<u32>,
 }
@@ -38,10 +42,15 @@ impl Books {
     fn load(rel: &str) -> Self {
         let path = fixtures_dir().join(rel);
         let text = std::fs::read_to_string(&path).expect("fixture readable");
-        let journal = parse_journal(&text, &path.to_string_lossy()).expect("fixture parses");
+        Self::parse(&text, &path.to_string_lossy())
+    }
+
+    fn parse(text: &str, name: &str) -> Self {
+        let journal = parse_journal(text, name).expect("journal parses");
         let classes = Classes::of(&journal);
         let signs = sign_table(&journal, &classes);
         let declared = DeclaredStyles::of(&journal);
+        let money = Money::with_rates(&journal);
         let prices = ReportPrices::of(&journal).expect("prices");
         let order = display_order(&journal);
         Self {
@@ -49,6 +58,7 @@ impl Books {
             classes,
             signs,
             declared,
+            money,
             prices,
             order,
         }
@@ -60,6 +70,7 @@ impl Books {
             classes: &self.classes,
             signs: &self.signs,
             declared: &self.declared,
+            money: &self.money,
             shown: None,
         }
     }
@@ -517,4 +528,134 @@ fn the_panel_leads_with_what_income_and_expenses_are_in() {
     let figures =
         serde_json::to_value(summary(books.view(), &books.order, &everything())).expect("json");
     assert_eq!(figures["primary"], json!("₹"));
+}
+
+impl Books {
+    /// The panel's summary of every transaction, as recorded, as JSON.
+    fn recorded(&self) -> Value {
+        serde_json::to_value(summary(self.view(), &self.order, &everything())).expect("json")
+    }
+
+    /// What the Insights dashboard over January 2026 draws in, as recorded.
+    fn insights_base(&self) -> String {
+        insights_converted(
+            &self.journal,
+            &self.prices,
+            &Conversion::default(),
+            &InsightsOpts {
+                start: "2026-01-01",
+                end: "2026-01-31",
+                cost_exclude: &[],
+                change_min: Dec::zero(),
+            },
+        )
+        .expect("insights")
+        .report
+        .base
+    }
+}
+
+/// A rupee book that spends AI tokens (`1000 TOK @ ₹0.25`) more often than it
+/// earns or spends rupees. Tokens are no money, so the panel leads with
+/// rupees, as the Insights dashboard draws in them; the visible net and the
+/// commodity list still lead with the most used.
+#[test]
+fn the_panel_leads_with_money_never_with_tokens_spent_more_often() {
+    let ai: String = (11..17)
+        .map(|day| {
+            format!("2026-01-{day} ai\n    expenses:ai    1000 TOK @ ₹0.25\n    assets:bank\n\n")
+        })
+        .collect();
+    let text = format!(
+        "\
+account assets:bank       ; type: C
+account income:salary     ; type: R
+account expenses:food     ; type: X
+account expenses:ai       ; type: X
+account equity:opening    ; type: E
+
+2026-01-01 opening
+    assets:bank        ₹100,000.00
+    equity:opening
+
+2026-01-05 salary
+    assets:bank        ₹50,000.00
+    income:salary
+
+2026-01-06 groceries
+    expenses:food      ₹2,000.00
+    assets:bank
+
+{ai}"
+    );
+    let books = Books::parse(&text, "tokens.journal");
+    let figures = books.recorded();
+    assert_eq!(figures["primary"], json!("₹"));
+    assert_eq!(books.insights_base(), "₹");
+    assert_eq!(figures["commodities"], json!(["₹", "TOK"]));
+    assert_eq!(figures["visibleNet"][0]["commodity"], json!("₹"));
+}
+
+/// The panel counts the income and expense ACCOUNTS that hold each money, as
+/// the Insights dashboard does, not their postings: five rupee meals in one
+/// account lose to dollars in two.
+#[test]
+fn the_panel_counts_accounts_holding_money_as_insights_does() {
+    let meals: String = (20..25)
+        .map(|day| format!("2026-01-{day} meal\n    expenses:food    ₹500.00\n    assets:inr\n\n"))
+        .collect();
+    let text = format!(
+        "\
+account assets:inr        ; type: C
+account assets:usd        ; type: C
+account expenses:food     ; type: X
+account expenses:travel   ; type: X
+account expenses:fees     ; type: X
+
+2026-01-20 flight
+    expenses:travel    $400.00
+    assets:usd
+
+2026-01-21 fee
+    expenses:fees      $5.00
+    assets:usd
+
+{meals}"
+    );
+    let books = Books::parse(&text, "accounts.journal");
+    let figures = books.recorded();
+    assert_eq!(figures["primary"], json!("$"));
+    assert_eq!(books.insights_base(), "$");
+    // Rupees are still the most used, so the list and the net lead with them.
+    assert_eq!(figures["commodities"], json!(["₹", "$"]));
+    assert_eq!(figures["visibleNet"][0]["commodity"], json!("₹"));
+}
+
+/// With no money earned or spent at all, the panel leads with the most used
+/// commodity, as the Insights dashboard draws in the one most amounts are in.
+#[test]
+fn with_no_money_earned_or_spent_the_panel_leads_with_the_most_used() {
+    let moves: String = (20..24)
+        .map(|day| format!("2026-01-{day} save\n    assets:savings    $10.00\n    assets:bank\n\n"))
+        .collect();
+    let text = format!(
+        "\
+account assets:bank       ; type: C
+account assets:savings    ; type: C
+account liabilities:ai    ; type: L
+account expenses:ai       ; type: X
+
+2026-01-25 ai
+    expenses:ai        1000 TOK
+    liabilities:ai
+
+2026-01-26 ai
+    expenses:ai        2000 TOK
+    liabilities:ai
+
+{moves}"
+    );
+    let books = Books::parse(&text, "no-money.journal");
+    assert_eq!(books.recorded()["primary"], json!("$"));
+    assert_eq!(books.insights_base(), "$");
 }

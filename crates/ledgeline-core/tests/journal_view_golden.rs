@@ -22,7 +22,7 @@ mod common;
 use common::fixtures_dir;
 use ledgeline_core::model::Journal;
 use ledgeline_core::parse_journal;
-use ledgeline_core::reports::Interval;
+use ledgeline_core::reports::{Interval, Money};
 use ledgeline_core::view::Classes;
 use ledgeline_core::view::filter::{JournalFilter, display_order, filter_positions};
 use ledgeline_core::view::rows::haystack;
@@ -89,6 +89,7 @@ struct Fixture {
     classes: Classes,
     signs: SignTable,
     declared: DeclaredStyles,
+    money: Money,
     order: Vec<u32>,
     haystacks: Vec<Box<str>>,
 }
@@ -101,6 +102,7 @@ impl Fixture {
         let classes = Classes::of(&journal);
         let signs = sign_table(&journal, &classes);
         let declared = DeclaredStyles::of(&journal);
+        let money = Money::with_rates(&journal);
         let order = display_order(&journal);
         let haystacks = journal
             .transactions
@@ -112,6 +114,7 @@ impl Fixture {
             classes,
             signs,
             declared,
+            money,
             order,
             haystacks,
         }
@@ -123,6 +126,7 @@ impl Fixture {
             classes: &self.classes,
             signs: &self.signs,
             declared: &self.declared,
+            money: &self.money,
             shown: None,
         }
     }

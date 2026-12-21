@@ -234,7 +234,7 @@ The panel above the table has two tabs. Click the panel's header to collapse it.
 
 **Activity** summarizes the filtered transactions:
 
-- Income, Expenses and Net for the period, in the journal's main commodity, or in the one you show it in.
+- Income, Expenses and Net for the period, in the currency most of its income and expense accounts hold, or in the one you show it in. Shares, tokens and reward points never lead.
 - A pie chart of where the money went, or a line chart over time by day, week or month.
 - A commodity picker when the period uses more than one, and a category picker (expenses by default).
 - An **Account depth** slider that rolls the chart up to fewer, broader accounts.

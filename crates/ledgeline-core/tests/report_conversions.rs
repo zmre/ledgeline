@@ -235,6 +235,75 @@ fn market_values_each_commodity_in_its_own_price_as_hledger_bal_v() {
     assert!(report.check.is_zero());
 }
 
+/// Market value never values a share in another share. The swap's cost
+/// prices AAPL in GOOG, and `-V` shows the AAPL in GOOG; market value takes
+/// the AAPL's own latest price in money (its purchase), and values the GOOG
+/// back through the AAPL it cost, as `-X $` does.
+#[test]
+fn market_never_values_a_share_in_another_share() {
+    // hledger -f fixtures/conversions/share-swap.journal bal type:AL -V --infer-market-prices -e 2026-07-01
+    //   10 GOOG assets:broker
+    // hledger -f fixtures/conversions/share-swap.journal bal assets:broker -X $ --infer-market-prices -e 2026-07-01
+    //   $3,700.00
+    let path = common::fixtures_dir().join("conversions/share-swap.journal");
+    let text = std::fs::read_to_string(&path).expect("fixture readable");
+    let book = parse_journal(&text, &path.to_string_lossy()).expect("fixture parses");
+    let Converted { report, .. } = try_sheet(
+        &book,
+        &Conversion {
+            show_in: ShowIn::Market,
+            ..Conversion::default()
+        },
+    )
+    .expect("sheet");
+    assert_eq!(member(&report, "assets:broker"), ma(&[("$", "3700")]));
+    assert!(
+        report.meta.unpriced.is_empty(),
+        "{:?}",
+        report.meta.unpriced
+    );
+    // The swap is named the way the GOOG's value read it: GOOG in AAPL.
+    let priced: Vec<(&str, &str)> = report
+        .meta
+        .from_costs
+        .iter()
+        .map(|cost| (cost.commodity.0.as_str(), cost.target.0.as_str()))
+        .collect();
+    assert_eq!(priced, [("AAPL", "$"), ("GOOG", "AAPL")]);
+}
+
+/// A book whose prices never reach money has nothing else to value in:
+/// market value reads each commodity in its own latest price, as `-V` does,
+/// just as Show in keeps whatever such a book's prices reach.
+#[test]
+fn market_on_a_book_without_money_reads_its_prices_as_hledger_bal_v() {
+    // hledger -f <this book> bal type:AL -V --infer-market-prices -e 2026-07-01
+    //   1.00 BTC assets:wallet:btc, 0.50 BTC assets:wallet:eth
+    let text = "\
+account assets:wallet:btc ; type: A
+account assets:wallet:eth ; type: A
+account equity:opening    ; type: E
+
+P 2026-01-01 ETH 0.05 BTC
+
+2026-01-02 opening
+    assets:wallet:btc    1 BTC
+    assets:wallet:eth    10 ETH
+    equity:opening
+";
+    let book = parse_journal(text, "inline.journal").expect("parses");
+    let Converted { report, .. } = try_sheet(
+        &book,
+        &Conversion {
+            show_in: ShowIn::Market,
+            ..Conversion::default()
+        },
+    )
+    .expect("sheet");
+    assert_eq!(member(&report, "assets:wallet:eth"), ma(&[("BTC", "0.5")]));
+    assert_eq!(member(&report, "assets:wallet:btc"), ma(&[("BTC", "1")]));
+}
+
 #[test]
 fn at_cost_matches_hledger_bal_b() {
     // hledger bal -B -e 2026-07-01

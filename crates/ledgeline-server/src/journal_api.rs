@@ -32,7 +32,7 @@ use axum::response::Response;
 use ledgeline_core::journal_meta;
 use ledgeline_core::model::{AmountStyle, Commodity};
 use ledgeline_core::reports::{
-    Conversion, Interval, ReportCommodities, ReportError, ReportMeta, ReportPrices,
+    Conversion, Interval, Money, ReportCommodities, ReportError, ReportMeta, ReportPrices,
 };
 use ledgeline_core::review::ReviewIndex;
 use ledgeline_core::view::Classes;
@@ -103,6 +103,9 @@ pub(crate) struct ViewCache {
     transfers: OnceLock<Arc<Transfers>>,
     /// Every commodity's sign conventions over the whole journal.
     signs: OnceLock<Arc<SignTable>>,
+    /// Which commodities are money ([`Money::with_rates`]): what the summary
+    /// leads with. A pass over every posting, so built once per snapshot.
+    money: OnceLock<Arc<Money>>,
     /// Each posted commodity's report style ([`journal_meta::report_styles`]):
     /// what the debit and credit totals round to, as the xlsx export does.
     report_styles: OnceLock<Arc<BTreeMap<Commodity, AmountStyle>>>,
@@ -220,11 +223,12 @@ impl ViewCache {
     /// a `OnceLock`, so a request racing a step simply shares its answer.
     fn prewarm(cache: &std::sync::Weak<Self>, journal: &Journal) {
         let today = today_utc();
-        let steps: [&dyn Fn(&Self); 7] = [
+        let steps: [&dyn Fn(&Self); 8] = [
             &|view| drop(view.order(journal)),
             &|view| drop(view.transfers(journal)),
             &|view| drop(view.diagnostics(journal, &today)),
             &|view| drop(view.signs(journal)),
+            &|view| drop(view.money(journal)),
             &|view| drop(view.declared(journal)),
             &|view| drop(view.review(journal)),
             &|view| drop(view.haystacks(journal)),
@@ -262,6 +266,14 @@ impl ViewCache {
 
     pub(crate) fn classes(&self, journal: &Journal) -> Arc<Classes> {
         Arc::clone(self.classes.get_or_init(|| Arc::new(Classes::of(journal))))
+    }
+
+    /// Which of `journal`'s commodities are money, built on first use.
+    fn money(&self, journal: &Journal) -> Arc<Money> {
+        Arc::clone(
+            self.money
+                .get_or_init(|| Arc::new(Money::with_rates(journal))),
+        )
     }
 
     /// The review index for `journal`, built on first use. A transaction is
@@ -1541,12 +1553,14 @@ fn journal_view<'a>(
     classes: &'a Classes,
     signs: &'a SignTable,
     declared: &'a DeclaredStyles,
+    money: &'a Money,
 ) -> JournalView<'a> {
     JournalView {
         journal: &snapshot.journal,
         classes,
         signs,
         declared,
+        money,
         shown: None,
     }
 }
@@ -1644,13 +1658,14 @@ pub(crate) async fn summary_route(
             mode,
             expand.as_deref(),
         );
-        let (classes, signs, declared) = (
+        let (classes, signs, declared, money) = (
             cache.classes(&snapshot.journal),
             cache.signs(&snapshot.journal),
             cache.declared(&snapshot.journal),
+            cache.money(&snapshot.journal),
         );
         let transfers = cache.transfers(&snapshot.journal);
-        let view = journal_view(snapshot, &classes, &signs, &declared);
+        let view = journal_view(snapshot, &classes, &signs, &declared, &money);
         // The figures sum every kept transaction's postings; the count is
         // the rows the journal shows.
         let recorded = summary(view, &filtered.positions, &filter);
@@ -1818,12 +1833,13 @@ pub(crate) async fn chart_route(
     conditional(state.snapshot(), &headers, move |snapshot| {
         let cache = &snapshot.view;
         let filtered = cache.filtered(&snapshot.journal, &filter);
-        let (classes, signs, declared) = (
+        let (classes, signs, declared, money) = (
             cache.classes(&snapshot.journal),
             cache.signs(&snapshot.journal),
             cache.declared(&snapshot.journal),
+            cache.money(&snapshot.journal),
         );
-        let view = journal_view(snapshot, &classes, &signs, &declared);
+        let view = journal_view(snapshot, &classes, &signs, &declared, &money);
         // Postings, never rows: a collapsed transfer still charts both halves.
         if conversion.is_identity() {
             return to_bytes(&ChartBody {
