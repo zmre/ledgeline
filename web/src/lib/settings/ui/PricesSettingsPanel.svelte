@@ -1,7 +1,9 @@
 <script lang="ts">
-    // Settings → Prices: automatic stock price updates, and the two consents
-    // to sending held tickers to Yahoo (classification lookups, intraday
-    // quotes). The consents are global only, so they are never pinnable.
+    // Settings → Prices: automatic stock price updates, the exchange rates
+    // fetched beside them (`ExchangeRatesSettings`, for books in two or more
+    // currencies), and the two consents to sending held tickers to Yahoo
+    // (classification lookups, intraday quotes). The consents are global
+    // only, so they are never pinnable.
     //
     // The engine does the work (`auto_prices.rs`); this panel only edits its
     // two settings. Both are pinnable, like the theme: "Use for this ledger
@@ -15,6 +17,7 @@
     import {AUTO_PRICES_WEEKS_RANGE, RETURN_INCOME_DEFAULT} from "#lib/settings/uiPrefs.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
+    import ExchangeRatesSettings from "./ExchangeRatesSettings.svelte";
 
     let pinBusy = $state(false);
     async function pin(pinned: boolean): Promise<void> {
@@ -127,6 +130,8 @@
         {/if}
     </div>
 </section>
+
+<ExchangeRatesSettings />
 
 {#if settings.engineKeepsPrefs}
     <section class="mt-8 flex max-w-3xl flex-col gap-4" data-testid="settings-holdings-lookups">
