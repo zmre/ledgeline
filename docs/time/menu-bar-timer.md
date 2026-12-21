@@ -35,12 +35,12 @@ Once open, it stays in the menu bar until you quit it. Opening it again while it
 
 ## In the menu bar
 
-| State                         | Shows                                                                   |
-|-------------------------------|-------------------------------------------------------------------------|
-| Running                       | A stopwatch and the running time: `0m` in the first minute, then `12m`, then `1h 05m` |
-| Stopped                       | The stopwatch alone, dimmed                                             |
-| No books chosen               | The stopwatch, dimmed. The panel offers **Choose books…** and **Open Invoicer** |
-| Time tracking not set up      | The stopwatch, dimmed. The panel says to set up time tracking in the Invoicer   |
+| State                           | Shows                                                                                         |
+|---------------------------------|-----------------------------------------------------------------------------------------------|
+| Running                         | A stopwatch and the running time: `0m` in the first minute, then `12m`, then `1h 05m`         |
+| Stopped                         | The stopwatch alone, dimmed                                                                   |
+| No books, or books it can't use | The stopwatch, dimmed. The panel offers **Choose books…**, with **Open Invoicer** at its foot |
+| Time tracking not set up        | The stopwatch, dimmed. The panel says to set up time tracking in the Invoicer                 |
 
 The time moves on as each minute is reached, never in seconds. What it counts is one choice shared with the Invoicer's light, timer button and window title, set in **Settings → Appearance → Time tracker → The running time counts**, or in the Timer's own settings:
 
@@ -58,28 +58,28 @@ Click the stopwatch, or press <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command<
 
 - the books' name and today's total;
 - the running line: the account, when it started and the running time, with **−5m**, **+5m** and **Stop** under it (your step, if it isn't 5 minutes), and a field for its note;
-- the ten slots, each with its digit, its name and today's total, and **Other…** for any other account;
-- **Open Invoicer** and **Settings…** at the foot.
+- the ten slots, each with its digit, its name and today's total. Slot 0 reads **Other…**, for any other account. Once you've chosen one there, it shows beside **Other…** with its time today, and ▶ while it runs;
+- **Open Invoicer** and **Settings…** (<kbd>Command</kbd>+<kbd>,</kbd>) as menu lines at the foot.
 
 The panel takes your keys without pulling you out of the app you're in. <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd> then <kbd>2</kbd> starts slot 2: two key presses from anywhere.
 
-| Key                            | Does                                                                     |
-|--------------------------------|--------------------------------------------------------------------------|
-| <kbd>1</kbd> … <kbd>9</kbd>    | Start that slot, or stop it if it's running. The panel closes            |
-| <kbd>0</kbd> or <kbd>/</kbd>   | Choose another account and start it                                      |
-| <kbd>.</kbd>                   | Stop the clock                                                           |
-| <kbd>+</kbd>                   | Start the running clock a step earlier                                   |
-| <kbd>−</kbd>                   | Start it a step later                                                    |
-| <kbd>n</kbd>                   | Write a note on the running line. <kbd>Return</kbd> saves it, <kbd>Esc</kbd> puts it back |
-| <kbd>_</kbd>                   | Start the running clock where your previous entry ended                  |
-| <kbd>Esc</kbd>                 | Close the panel. A click outside it closes it too                        |
-| <kbd>Command</kbd>+<kbd>,</kbd> | Open the Timer's settings                                               |
+| Key                             | Does                                                                                      |
+|---------------------------------|-------------------------------------------------------------------------------------------|
+| <kbd>1</kbd> … <kbd>9</kbd>     | Start that slot, or stop it if it's running. The panel closes                             |
+| <kbd>0</kbd> or <kbd>/</kbd>    | Open the account search. The account slot 0 holds comes first                             |
+| <kbd>.</kbd>                    | Stop the clock                                                                            |
+| <kbd>+</kbd>                    | Start the running clock a step earlier                                                    |
+| <kbd>−</kbd>                    | Start it a step later                                                                     |
+| <kbd>n</kbd>                    | Write a note on the running line. <kbd>Return</kbd> saves it, <kbd>Esc</kbd> puts it back |
+| <kbd>_</kbd>                    | Start the running clock where your previous entry ended                                   |
+| <kbd>Esc</kbd>                  | Close the panel                                                                           |
+| <kbd>Command</kbd>+<kbd>,</kbd> | Open the Timer's settings                                                                 |
 
-The panel closes after a start, a switch or a stop. <kbd>+</kbd>, <kbd>−</kbd> and <kbd>_</kbd> leave it open, so you can press them again.
+The panel closes after a start, a switch or a stop. <kbd>+</kbd>, <kbd>−</kbd> and <kbd>_</kbd> leave it open, so you can press them again. It also closes on a click outside it, or when another app or window takes the keyboard, as <kbd>Command</kbd>+<kbd>Tab</kbd> and <kbd>Command</kbd>+<kbd>Space</kbd> do.
 
 In the account search, type to narrow the list, choose with <kbd>↑</kbd> and <kbd>↓</kbd>, and press <kbd>Return</kbd> to start the account (or stop it, if it's the one running). <kbd>Esc</kbd> goes back to the slots. The account you start there stays in slot 0 (unless one of slots 1–9 already holds it), as on Track.
 
-A click on a line does what its digit does: a click on the running line stops the clock, and a click on another line switches to it. A click on slot 0 starts the account it holds; the <kbd>0</kbd> key always opens the search.
+A click on a line does what its digit does: a click on the running line stops the clock, and a click on another line switches to it. A click on **Other…** opens the search, as <kbd>0</kbd> and <kbd>/</kbd> do. The account slot 0 holds comes first there, so <kbd>Return</kbd> starts it, or stops it if it's running.
 
 Right-click (or Control-click) the stopwatch for a menu with what's running, **Stop**, **Open Invoicer**, **Settings…** and **Quit Ledgeline Timer**.
 
@@ -97,7 +97,7 @@ Moving the running clock's start shows one too: `Acme · website +5m` for <kbd>+
 
 It shows for a change made anywhere: in the Timer, in the Invoicer, from the [command line](tracking.md#the-command-line), from a Stream Deck, or on another computer whose time files sync to this one. A change made somewhere else shows about a second after it reaches the file.
 
-Clicks pass through the box, and it shows over full-screen apps. It needs no notification permission and leaves nothing in Notification Center. To turn it off, clear **Show a confirmation** in the Timer's settings. Something that went wrong, such as a slot with nothing in it, still shows in the box. The Invoicer shows no confirmation of its own.
+Clicks pass through the box, and it shows over full-screen apps. It needs no notification permission and leaves nothing in Notification Center. To turn it off, clear **Show a confirmation** in the Timer's settings. Something that went wrong, such as a slot with nothing in it, still shows in the box. That box stays for about 5 seconds, and a long message wraps onto more lines. The Invoicer shows no confirmation of its own.
 
 ## Settings
 

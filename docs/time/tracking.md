@@ -19,7 +19,7 @@ Open it from the sidebar (**Time → Track**) or with <kbd>g</kbd> <kbd>r</kbd>.
 |---------------|--------------------------------------------------------------------------------------------------|
 | <kbd>1</kbd>–<kbd>5</kbd> | Your pins: the accounts you choose.                                                  |
 | <kbd>6</kbd>–<kbd>9</kbd> | The accounts you used most recently that aren't pinned, under a **recent** divider.  |
-| <kbd>0</kbd>  | **Other…**: a search over every time account, with **Create account…** at the bottom. The account you choose there stays in slot 0 until you choose another. |
+| <kbd>0</kbd>  | **Other…**: a search over every time account, with **Create account…** at the bottom. The account you choose there stays in slot 0 until you choose another. The slot always reads **Other…**, with that account beside it, its time today, and ▶ while it runs. |
 
 Each slot shows its account, its time today, and either when it started (if it's running), its latest note, or the day you last used it.
 
@@ -34,12 +34,12 @@ Recent accounts come from your own time files, so there's nothing extra to keep.
 
 ## Starting, switching and stopping
 
-| Key                       | Does                                                                                         |
-|---------------------------|----------------------------------------------------------------------------------------------|
-| <kbd>1</kbd>–<kbd>9</kbd> | Start that slot, stopping whatever runs. On the running slot, stop it.                       |
-| <kbd>0</kbd>              | The same for slot 0. With nothing in slot 0 yet, open the account search.                    |
-| <kbd>.</kbd>              | Stop the clock.                                                                              |
-| <kbd>↑</kbd> / <kbd>↓</kbd> | Select the slot above or below. <kbd>Enter</kbd> or <kbd>Space</kbd> presses it.            |
+| Key                         | Does                                                                                                                        |
+|-----------------------------|-----------------------------------------------------------------------------------------------------------------------------|
+| <kbd>1</kbd>–<kbd>9</kbd>   | Start that slot, stopping whatever runs. On the running slot, stop it.                                                      |
+| <kbd>0</kbd>                | Open the account search. The account slot 0 holds comes first, so <kbd>Enter</kbd> starts it, or stops it if it's running.  |
+| <kbd>.</kbd>                | Stop the clock.                                                                                                             |
+| <kbd>j</kbd> / <kbd>k</kbd> | Select the slot below or above. <kbd>↓</kbd> and <kbd>↑</kbd> do the same. <kbd>Enter</kbd> or <kbd>Space</kbd> presses it. |
 
 Clicking a slot does the same as its key.
 
@@ -116,20 +116,21 @@ Colour is never the only sign. The shape (▶ or ■) and the time show it too, 
 Click the light, or press <kbd>T</kbd> (<kbd>Shift</kbd>+<kbd>T</kbd>) on any screen, and a small tracker opens beside it. You can start, switch and correct the clock from there without leaving the invoice you're on. In a narrow window, where the sidebar is a bar across the top, it opens under the bar.
 
 - At the top is the running line: the account, when it started, the running time, and **− 5m**, **+ 5m**, **Note** and **Stop**.
-- Below that are the ten slots, as on Track: each one's digit, its name and today's total.
+- Below that are the ten slots, as on Track: each one's digit, its name and today's total. Slot 0 reads **Other…**, with the account it holds beside it.
 - At the foot, **Open Track** goes to the full page.
 
 While it's open, these keys work in it, on top of whatever the page uses them for:
 
-| Key                            | Does                                                                     |
-|--------------------------------|--------------------------------------------------------------------------|
-| <kbd>1</kbd> … <kbd>9</kbd>    | Start that slot, or stop it if it's running                              |
-| <kbd>0</kbd>                   | Choose another account (or create one) and start it                      |
-| <kbd>+</kbd> (or <kbd>=</kbd>) | Start the running clock a step earlier                                   |
-| <kbd>-</kbd>                   | Start it a step later                                                    |
-| <kbd>n</kbd>                   | Write a note on the running line                                         |
-| <kbd>.</kbd>                   | Stop the clock                                                           |
-| <kbd>T</kbd> or <kbd>Esc</kbd> | Close the tracker. The focus goes back to the light (or the timer button) |
+| Key                            | Does                                                                                      |
+|--------------------------------|-------------------------------------------------------------------------------------------|
+| <kbd>1</kbd> … <kbd>9</kbd>    | Start that slot, or stop it if it's running                                               |
+| <kbd>0</kbd>                   | Choose another account (or create one) and start it. The account slot 0 holds comes first |
+| <kbd>j</kbd> / <kbd>k</kbd>    | Move to the slot below or above. <kbd>↓</kbd> and <kbd>↑</kbd> do the same                |
+| <kbd>+</kbd> (or <kbd>=</kbd>) | Start the running clock a step earlier                                                    |
+| <kbd>-</kbd>                   | Start it a step later                                                                     |
+| <kbd>n</kbd>                   | Write a note on the running line                                                          |
+| <kbd>.</kbd>                   | Stop the clock                                                                            |
+| <kbd>T</kbd> or <kbd>Esc</kbd> | Close the tracker. The focus goes back to the light (or the timer button)                 |
 
 A click on a slot does what its digit does. An empty slot opens Track with the account search, so you can fill it there. A click anywhere outside the tracker closes it too.
 

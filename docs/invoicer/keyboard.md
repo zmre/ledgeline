@@ -39,6 +39,8 @@ A capital letter means Shift: <kbd>N</kbd> is <kbd>Shift</kbd>+<kbd>N</kbd>. A s
 
 The text size keys work from inside a field too, and over a dialog. The desktop app's View menu has the same three. See [Appearance](settings.md#appearance).
 
+In the New menu, <kbd>j</kbd> and <kbd>k</kbd> (or <kbd>↓</kbd> and <kbd>↑</kbd>) move, and <kbd>Enter</kbd> makes the one you're on.
+
 ## Go to
 
 | Keys                      | Goes to                      |
@@ -109,7 +111,7 @@ In the search box, <kbd>Esc</kbd> clears what you typed, and a second <kbd>Esc</
 | <kbd>D</kbd>                | Discard the changes, after asking                          |
 | <kbd>P</kbd>                | Export the PDF                                             |
 
-Send, Re-book, Void and Discard each open a confirmation with the focus on Cancel, so a stray key does nothing until you choose. Apply payment opens with the best-matching deposit chosen. <kbd>↑</kbd> and <kbd>↓</kbd> choose another. Only the Apply payment button applies the payment, and it waits for the preview.
+Send, Re-book, Void and Discard each open a confirmation with the focus on Cancel, so a stray key does nothing until you choose. Apply payment opens with the best-matching deposit chosen. <kbd>j</kbd> and <kbd>k</kbd>, or <kbd>↓</kbd> and <kbd>↑</kbd>, choose another. Only the Apply payment button applies the payment, and it waits for the preview.
 
 In the customer field, <kbd>↓</kbd> opens the list of customers. Then <kbd>↑</kbd> and <kbd>↓</kbd> move through it, and <kbd>Enter</kbd> chooses one.
 
@@ -167,7 +169,7 @@ In a template's code, <kbd>Tab</kbd> indents. To move on to the next control, pr
 | <kbd>1</kbd> / <kbd>2</kbd> | These books / Appearance               |
 | <kbd>←</kbd> / <kbd>→</kbd> | The other tab, with the focus on a tab |
 
-<kbd>Tab</kbd> moves through every setting in screen order. In a list of choices, <kbd>↑</kbd> and <kbd>↓</kbd> pick one. In a word list, <kbd>Enter</kbd> or <kbd>,</kbd> adds the word you typed. See [Settings](settings.md).
+<kbd>Tab</kbd> moves through every setting in screen order. In a list of choices, <kbd>j</kbd> and <kbd>k</kbd>, or <kbd>↓</kbd> and <kbd>↑</kbd>, pick one. In a word list, <kbd>Enter</kbd> or <kbd>,</kbd> adds the word you typed. See [Settings](settings.md).
 
 ## Dialogs
 
