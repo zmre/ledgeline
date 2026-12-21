@@ -146,19 +146,23 @@ impl Tracking<'_> {
     /// inside `f`, write through `Locked`, never through `self`.
     ///
     /// # Errors
-    /// [`TimeOpError::NotSetUp`] before setup; whatever `f` refuses.
+    /// [`TimeOpError::NotSetUp`] before setup; [`TimeOpError::Conflict`] when
+    /// another app holds the lock for all of its wait ([`super::last_stop::Busy`]);
+    /// whatever `f` refuses.
     pub fn exclusive<T>(
         &self,
         f: impl FnOnce(&Locked<'_>) -> Result<T, TimeOpError>,
     ) -> Result<T, TimeOpError> {
-        self.stops.exclusive(|| {
-            self.with_book(|book| {
-                f(&Locked {
-                    tracking: *self,
-                    book,
+        self.stops
+            .exclusive(|| {
+                self.with_book(|book| {
+                    f(&Locked {
+                        tracking: *self,
+                        book,
+                    })
                 })
             })
-        })
+            .map_err(|busy| TimeOpError::Conflict(busy.to_string()))?
     }
 
     /// Toggle `target` at `now`: the running account stops; any other
