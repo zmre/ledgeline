@@ -269,14 +269,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     }
 
     /// Runs one change, then toasts what the core says it did (when the toast
-    /// is on) or why it couldn't (always: a key that did nothing must say so).
+    /// is on), or why it did nothing or couldn't (always: a key that did
+    /// nothing must say so, the toast off or not).
     private func perform(closingPanel: Bool, _ action: (TimerCore) throws -> TimerChange) {
         guard let core else { return }
         if closingPanel { panel.close() }
         do {
             let change = try action(core)
             refresh()
-            if settings?.toast == true {
+            if settings?.toast == true || change.kind == .nothing {
                 toast.show(change.text, on: statusScreen)
             }
         } catch {
