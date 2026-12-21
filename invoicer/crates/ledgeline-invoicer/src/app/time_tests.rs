@@ -6,7 +6,11 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 
-use super::tests::{App, HOST, TOKEN, app_on, app_on_browser_prefs, authed, json_of, post_json};
+use ledgeline_shell::AppDirs;
+
+use super::tests::{
+    App, HOST, TOKEN, app_on, app_on_browser_prefs, app_on_config, authed, json_of, post_json,
+};
 
 const NOW: &str = "2026-11-26T14:05:12";
 
@@ -658,5 +662,103 @@ async fn browser_storage_keeps_the_trackers_prefs_for_the_process() {
             .expect("parent")
             .join("config/config/ui-prefs.toml")
             .exists()
+    );
+}
+
+/// The pins and slot 0 the app shows for `app`'s books.
+async fn shown_pins(app: &App) -> (Value, Value) {
+    let state = ok(app, authed(&format!("/api/time/state?now={NOW}"))).await;
+    assert_eq!(state["slots"][9]["key"], 0);
+    (
+        state["pinned"].clone(),
+        state["slots"][9]["account"].clone(),
+    )
+}
+
+/// The pins and slot 0 the `time` command line reads for `app`'s books.
+fn command_line_pins(app: &App, app_dirs: &AppDirs) -> (Value, Value) {
+    let prefs = crate::time_cli::time_prefs(app_dirs, &app.books.session());
+    (json!(prefs.pinned), json!(prefs.other))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pins_and_slot_0_are_each_books_own_in_the_app_and_the_command_line() {
+    // Two copies of the books over one config folder; the app and the
+    // command line agree on what each shows before anything is saved.
+    let config = tempfile::tempdir().expect("tempdir");
+    let app_dirs = AppDirs::under(config.path());
+    let a = app_on_config("time", app_dirs.clone());
+    let b = app_on_config("time", app_dirs.clone());
+    let fresh = shown_pins(&b).await;
+    assert_eq!(shown_pins(&a).await, fresh);
+    assert_eq!(command_line_pins(&a, &app_dirs), fresh);
+    assert_eq!(command_line_pins(&b, &app_dirs), fresh);
+
+    // A pin changed in one set of books (as Track saves it) is theirs only.
+    let (status, _, body) = super::tests::send(
+        &a.router,
+        with_body(
+            "PATCH",
+            "/api/ui-prefs",
+            &json!({"time": {"pinned": ["clients:acme:advisory", "internal:admin"]}}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let a_now = (
+        json!(["clients:acme:advisory", "internal:admin"]),
+        fresh.1.clone(),
+    );
+    assert_eq!(shown_pins(&a).await, a_now);
+    assert_eq!(command_line_pins(&a, &app_dirs), a_now);
+    assert_eq!(shown_pins(&b).await, fresh, "the other books keep theirs");
+    assert_eq!(command_line_pins(&b, &app_dirs), fresh);
+
+    // Slot 0 chosen from the command line in the other books is theirs only.
+    crate::time_cli::save_time_prefs(
+        &app_dirs,
+        &b.books.session(),
+        json!({"other": "clients:acme:tax-return"}),
+    )
+    .expect("saves");
+    let b_now = (fresh.0.clone(), json!("clients:acme:tax-return"));
+    assert_eq!(shown_pins(&b).await, b_now);
+    assert_eq!(command_line_pins(&b, &app_dirs), b_now);
+    assert_eq!(shown_pins(&a).await, a_now);
+
+    // Each books' own sit under their main journal, the key both sides
+    // use; nothing goes to the top of `[time]`.
+    let file = app_dirs
+        .config_file("ui-prefs.toml")
+        .expect("a config folder");
+    let saved: toml::Table =
+        toml::from_str(&std::fs::read_to_string(&file).expect("reads")).expect("TOML");
+    let top = saved.get("time");
+    assert_eq!(top.and_then(|t| t.get("pinned")), None, "{saved}");
+    assert_eq!(top.and_then(|t| t.get("other")), None, "{saved}");
+    let own = |app: &App| {
+        let key = app.books.vault().key(app.books.main());
+        saved["ledgers"][key.to_string_lossy().as_ref()]["time"].clone()
+    };
+    assert_eq!(
+        own(&a)
+            .get("pinned")
+            .and_then(toml::Value::as_array)
+            .map(Vec::len),
+        Some(2)
+    );
+    assert_eq!(
+        own(&a).get("other"),
+        None,
+        "nothing written for slot 0 in a"
+    );
+    assert_eq!(
+        own(&b).get("other").and_then(toml::Value::as_str),
+        Some("clients:acme:tax-return")
+    );
+    assert_eq!(
+        own(&b).get("pinned"),
+        None,
+        "nothing written for the pins in b"
     );
 }

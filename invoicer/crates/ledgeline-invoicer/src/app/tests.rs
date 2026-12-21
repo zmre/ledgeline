@@ -93,8 +93,25 @@ fn app_with_prefs(
 ) -> App {
     let (dir, journal) = fixture_named(name);
     prepare(&dir.path().join("books"));
-    let books = Arc::new(OpenBooks::open(&journal, false).expect("opens"));
     let app_dirs = AppDirs::under(dir.path().join("config"));
+    app_over(dir, &journal, app_dirs, native, prefs)
+}
+
+/// [`app_on`] with its UI preferences in `app_dirs`, so two copies of the
+/// books can share one config folder.
+pub(super) fn app_on_config(name: &str, app_dirs: AppDirs) -> App {
+    let (dir, journal) = fixture_named(name);
+    app_over(dir, &journal, app_dirs, None, UiPrefsSession::default())
+}
+
+fn app_over(
+    dir: tempfile::TempDir,
+    journal: &Path,
+    app_dirs: AppDirs,
+    native: Option<Arc<dyn super::native::Native>>,
+    prefs: UiPrefsSession,
+) -> App {
+    let books = Arc::new(OpenBooks::open(journal, false).expect("opens"));
     let state = AppState::with_prefs(Some(Arc::clone(&books)), app_dirs, native, prefs);
     let token = AccessToken::parse(TOKEN).expect("token");
     let security = Security::local(token.clone(), PORT);

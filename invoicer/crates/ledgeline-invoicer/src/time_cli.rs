@@ -5,7 +5,8 @@
 //!
 //! The tracker's person, pins and slot 0 are the app's (`ui-prefs.toml
 //! [time]`, read as the app reads them), so `time toggle 2` toggles the
-//! same slot the app shows.
+//! same slot the app shows. The pins and slot 0 are the open books' own,
+//! keyed by their main journal as the app keys them.
 
 use crate::{Cli, Failure, emit, open, today};
 use invoicer_core::session::Session;
@@ -236,24 +237,36 @@ fn fail(error: impl Into<TimeOpError>) -> Failure {
     time_failure(&error.into())
 }
 
-/// The ui-prefs context the app uses, from the files (never the browser).
-fn with_prefs<T>(session: &Session, f: impl FnOnce(&core::Context<'_>) -> T) -> T {
+/// The ui-prefs context the app uses for `session`'s books, from the files
+/// in `app_dirs` (never the browser): the same schema and the same ledger id,
+/// the main journal, so the pins and slot 0 are these books' own.
+fn with_prefs<T>(
+    app_dirs: &AppDirs,
+    session: &Session,
+    f: impl FnOnce(&core::Context<'_>) -> T,
+) -> T {
     let (ledger, ledger_id) = crate::matching::ledger_of(&session.shared_vault(), session.main());
     let prefs = UiPrefsSession::default();
     let ctx = core::Context {
         schema: &crate::matching::SCHEMA,
         session: &prefs,
-        global_file: AppDirs::from_env().config_file(core::GLOBAL_FILE),
+        global_file: app_dirs.config_file(core::GLOBAL_FILE),
         ledger,
         ledger_id: Some(ledger_id),
     };
     f(&ctx)
 }
 
-fn prefs_of(session: &Session, args: &TimeArgs) -> TimePrefs {
-    let mut prefs = with_prefs(session, |ctx| {
+/// The tracker's preferences for `session`'s books, read as the app reads
+/// them from the files in `app_dirs`.
+pub(crate) fn time_prefs(app_dirs: &AppDirs, session: &Session) -> TimePrefs {
+    with_prefs(app_dirs, session, |ctx| {
         TimePrefs::from_prefs(core::current(ctx).prefs())
-    });
+    })
+}
+
+fn prefs_of(session: &Session, args: &TimeArgs) -> TimePrefs {
+    let mut prefs = time_prefs(&AppDirs::from_env(), session);
     if let Some(person) = &args.person {
         prefs.person = Some(person.trim().to_string()).filter(|p| !p.is_empty());
     }
@@ -261,14 +274,24 @@ fn prefs_of(session: &Session, args: &TimeArgs) -> TimePrefs {
 }
 
 fn save_prefs(session: &Session, time: Value) {
-    let result = Patch::from_json(&crate::matching::SCHEMA, &json!({ "time": time }))
-        .map_err(|e| format!("{e:?}"))
-        .and_then(|patch| {
-            with_prefs(session, |ctx| core::apply(ctx, &patch)).map_err(|e| format!("{e:?}"))
-        });
-    if let Err(error) = result {
+    if let Err(error) = save_time_prefs(&AppDirs::from_env(), session, time) {
         eprintln!("ledgeline-invoicer: the time preference wasn't saved: {error}");
     }
+}
+
+/// Save `time` (members of `[time]`) for `session`'s books, as the app saves
+/// them, to the files in `app_dirs`: the pins and slot 0 to these books'
+/// own table.
+pub(crate) fn save_time_prefs(
+    app_dirs: &AppDirs,
+    session: &Session,
+    time: Value,
+) -> Result<(), String> {
+    let patch = Patch::from_json(&crate::matching::SCHEMA, &json!({ "time": time }))
+        .map_err(|e| format!("{e:?}"))?;
+    with_prefs(app_dirs, session, |ctx| core::apply(ctx, &patch))
+        .map(drop)
+        .map_err(|e| format!("{e:?}"))
 }
 
 /// `--now`, else the local clock, dated `--today` when that is given: the

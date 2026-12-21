@@ -2113,3 +2113,61 @@ fn old_starter_copies_are_upgraded_and_edited_ones_flagged() {
         "the fix points at the docs: {report}"
     );
 }
+
+/// Slot 0 is each set of books' own from the command line too: two copies
+/// sharing one config folder, an account picked in one stays in that one,
+/// saved under its main journal and never at the top of `[time]`.
+#[test]
+fn time_slot_0_is_per_books_from_the_command_line() {
+    let a = Books::of("time");
+    let b = Books::of("time");
+    let config = a.dir.path().join("config");
+    let time = |books: &Books, args: &[&str]| -> Value {
+        let out = books
+            .bare()
+            .env("LEDGELINE_CONFIG_DIR", &config)
+            .arg("-f")
+            .arg(books.journal())
+            .args([
+                "--today",
+                "2026-11-26",
+                "--json",
+                "time",
+                "--now",
+                "2026-11-26T09:00:00",
+            ])
+            .args(args)
+            .output()
+            .expect("runs");
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{args:?}: stdout {} stderr {}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("json")
+    };
+    let slot_0 = |books: &Books| time(books, &["status"])["slots"][9]["account"].clone();
+    let fresh = slot_0(&b);
+    assert_eq!(slot_0(&a), fresh);
+
+    // Other…: an account outside the slots becomes slot 0, in a only.
+    let started = time(&a, &["toggle", "internal:sales"]);
+    assert_eq!(started["done"]["started"], "internal:sales");
+    assert_eq!(started["state"]["slots"][9]["account"], "internal:sales");
+    assert_eq!(slot_0(&a), "internal:sales");
+    assert_eq!(slot_0(&b), fresh);
+
+    let text = fs::read_to_string(config.join("ui-prefs.toml")).expect("reads");
+    let saved: toml::Table = toml::from_str(&text).expect("TOML");
+    assert_eq!(
+        saved.get("time").and_then(|t| t.get("other")),
+        None,
+        "{text}"
+    );
+    let ledgers = saved["ledgers"].as_table().expect("a ledgers table");
+    assert_eq!(ledgers.len(), 1, "{text}");
+    let own = ledgers.values().next().expect("one");
+    assert_eq!(own["time"]["other"].as_str(), Some("internal:sales"));
+}
