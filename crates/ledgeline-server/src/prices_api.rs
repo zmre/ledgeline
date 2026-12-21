@@ -284,6 +284,15 @@ impl WirePriceSymbol {
         }
     }
 
+    /// The price series one fetch adds to: a security's symbol, whatever
+    /// ticker it is looked up as, or an exchange rate's commodity and
+    /// ticker, since two rates can price one commodity (`P $ €…` from
+    /// `USDEUR=X` and `P $ £…` from `USDGBP=X`).
+    pub(crate) fn series(&self) -> (&str, Option<&str>) {
+        let ticker = self.rate.as_ref().map(|_| self.yahoo_ticker.as_str());
+        (&self.symbol, ticker)
+    }
+
     /// An untagged stock looked up as itself.
     #[cfg(test)]
     pub(crate) fn plain(symbol: &str) -> Self {
@@ -948,6 +957,8 @@ pub(crate) fn route(
             .map(existing),
     };
 
+    // One destination per commodity, rates included: `P $ €…` and `P $ £…`
+    // both price `$` and go to its one file, named by its code either way.
     let mut sorted: Vec<&WirePriceSymbol> = symbols.iter().collect();
     sorted.sort_by(|a, b| a.symbol.cmp(&b.symbol));
     sorted.dedup_by(|a, b| a.symbol == b.symbol);
@@ -1128,7 +1139,7 @@ pub(crate) fn plan_update_with(
     let as_of = today_utc();
     let (mut symbols, quote) = symbols_to_price(journal, &as_of)?;
     for symbol in also {
-        if !symbols.iter().any(|held| held.symbol == symbol.symbol) {
+        if !symbols.iter().any(|held| held.series() == symbol.series()) {
             symbols.push(symbol);
         }
     }
@@ -1146,15 +1157,18 @@ pub(crate) fn plan_update_with(
             Destination::Existing { id, path } => Some(read_journal(&location, path, id)?),
             Destination::New { .. } => None,
         };
+        // A rate's file names every currency `symbol` is priced in here.
         let header = || {
-            symbols
+            let targets: Vec<&str> = symbols
                 .iter()
-                .find(|wanted| wanted.symbol == symbol)
-                .and_then(|wanted| wanted.rate.as_ref())
-                .map_or_else(
-                    || price_files::header(symbol),
-                    |pair| price_files::rate_header(symbol, &pair.to.0),
-                )
+                .filter(|wanted| wanted.symbol == symbol)
+                .filter_map(|wanted| Some(wanted.rate.as_ref()?.to.0.as_str()))
+                .collect();
+            if targets.is_empty() {
+                price_files::header(symbol)
+            } else {
+                price_files::rate_header(symbol, &targets)
+            }
         };
         files.push(PlannedFile {
             id: destination.id().to_string(),
@@ -1587,7 +1601,10 @@ fn write_planned(
     let mut writes: Vec<FileWrite> = Vec::new();
     let mut created: Vec<FileWrite> = Vec::new();
     for (file, mut lines) in plan.files.iter().zip(new_lines) {
-        lines.sort_by(|a, b| a.0.cmp(&b.0));
+        // By date and symbol, then text: two rates pricing one commodity on
+        // one date (`P $ €…`, `P $ £…`) land in the same order whichever
+        // fetch came back first.
+        lines.sort();
         let inserted = |text: &str| {
             insert_price_lines(
                 text,

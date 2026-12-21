@@ -2121,6 +2121,162 @@ async fn a_reversed_pair_keeps_its_direction_and_a_rate_in_another_currency_is_n
     );
 }
 
+/// [`EURO_CASH`] with pound cash as well, its prices in `prices.journal`.
+fn euro_and_pound_cash() -> String {
+    format!(
+        "commodity £1,000.00\naccount assets:cash:gbp  ; type: C\n\n{EURO_CASH}\n\
+         2026-02-03 pounds\n    assets:cash:gbp      £300.00 @@ $380.00\n    assets:bank\n\n\
+         include prices.journal\n"
+    )
+}
+
+/// Books that price the dollar in both euros and pounds (`P $ €…` and
+/// `P $ £…`) have two rates for one commodity, `$`: `USDEUR=X` and
+/// `USDGBP=X`. A press with both ticked fetches and writes both, as the
+/// automatic run does, each beside the other in date-then-text order.
+#[tokio::test]
+async fn two_ticked_rates_that_price_one_commodity_are_both_fetched() {
+    let prices = "; Market prices.\n\nP 2026-02-01 $ €0.92\nP 2026-02-01 $ £0.79\n";
+    let feed = FakeFeed::new([
+        ("USDEUR=X", FakeQuote::Price("2026-07-02", dec(9123, 4))),
+        ("USDGBP=X", FakeQuote::Price("2026-07-02", dec(7812, 4))),
+    ])
+    .currency("USDEUR=X", "EUR")
+    .currency("USDGBP=X", "GBP");
+    let tree = Tree::with_files(
+        &euro_and_pound_cash(),
+        &[
+            ("prices.journal", prices),
+            ("ledgeline.toml", &ticking("\"€\", \"£\"", "")),
+        ],
+        feed,
+    );
+    let (_, status) = get(&tree, "/api/prices/status").await;
+    for (commodity, ticker) in [("€", "USDEUR=X"), ("£", "USDGBP=X")] {
+        let row = rate_row(&status, commodity);
+        assert_eq!(row["yahooTicker"], json!(ticker), "{row}");
+        assert_eq!(row["due"], json!(true), "{row}");
+        assert_eq!(row["journalId"], json!("prices.journal"), "{row}");
+    }
+
+    let (code, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let rates: Vec<(&Value, &Value, &Value)> = body["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .filter(|result| result["rate"] == json!(true))
+        .map(|result| {
+            (
+                &result["yahooTicker"],
+                &result["outcome"],
+                &result["commodity"],
+            )
+        })
+        .collect();
+    assert_eq!(
+        rates.len(),
+        2,
+        "one result per ticked rate, both pricing $: {body}"
+    );
+    for (ticker, commodity) in [("USDEUR=X", "€"), ("USDGBP=X", "£")] {
+        assert!(
+            rates.contains(&(&json!(ticker), &json!("updated"), &json!(commodity))),
+            "{ticker} written in {commodity}: {body}"
+        );
+    }
+    assert_eq!(
+        tree.read("prices.journal"),
+        format!("{prices}P 2026-07-02 $ £0.7812\nP 2026-07-02 $ €0.9123\n")
+    );
+
+    // Again: both already current.
+    let (_, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    let outcomes: Vec<&Value> = body["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .filter(|result| result["rate"] == json!(true))
+        .map(|result| &result["outcome"])
+        .collect();
+    assert_eq!(
+        outcomes,
+        [&json!("duplicate"), &json!("duplicate")],
+        "{body}"
+    );
+}
+
+/// The same two rates, when the file holding their `P` lines can't be
+/// written (a link out of the folder): both go to one new
+/// `prices/USD.prices`, whose header names both currencies.
+#[cfg(unix)]
+#[tokio::test]
+async fn two_rates_that_price_one_commodity_share_a_new_file_named_for_both() {
+    // Visible: an include never reads a hidden location, as `.tmpXXXX` is.
+    let outside = tempfile::Builder::new()
+        .prefix("shared-fx")
+        .tempdir()
+        .expect("temp dir");
+    let shared = outside.path().join("fx.journal");
+    std::fs::write(&shared, "P 2026-02-01 $ €0.92\nP 2026-02-01 $ £0.79\n").expect("write");
+    let dir = TempDir::new().expect("temp dir");
+    std::os::unix::fs::symlink(&shared, dir.path().join("fx.journal")).expect("link");
+    let main = euro_and_pound_cash().replace(
+        "include prices.journal\n",
+        "include fx.journal\ninclude prices/*.prices\n",
+    );
+    std::fs::write(dir.path().join("main.journal"), &main).expect("write");
+    // The glob must match something, as in hledger.
+    std::fs::create_dir(dir.path().join("prices")).expect("mkdir");
+    std::fs::write(
+        dir.path().join("prices/AAPL.prices"),
+        "P 2026-01-02 AAPL $190.00\n",
+    )
+    .expect("write");
+    std::fs::write(
+        dir.path().join("ledgeline.toml"),
+        ticking("\"€\", \"£\"", ""),
+    )
+    .expect("write");
+    let feed = FakeFeed::new([
+        ("USDEUR=X", FakeQuote::Price("2026-07-02", dec(9123, 4))),
+        ("USDGBP=X", FakeQuote::Price("2026-07-02", dec(7812, 4))),
+    ])
+    .currency("USDEUR=X", "EUR")
+    .currency("USDGBP=X", "GBP");
+    let requests = Arc::clone(&feed.requests);
+    let state = AppState::from_journal_path(dir.path().join("main.journal"))
+        .expect("the scratch journal opens")
+        .with_app_dirs(AppDirs::under(dir.path().join("app")))
+        .with_price_source(Arc::new(feed));
+    let tree = Tree {
+        dir,
+        state,
+        requests,
+    };
+
+    let (_, status) = get(&tree, "/api/prices/status").await;
+    for commodity in ["€", "£"] {
+        let row = rate_row(&status, commodity);
+        assert_eq!(row["journalId"], json!("prices/USD.prices"), "{row}");
+        assert_eq!(row["create"], json!(true), "{row}");
+    }
+    let (code, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(
+        tree.read("prices/USD.prices"),
+        "; Exchange rates for $ in € and £, one `P` line per date.\n\
+         ; Ledgeline adds to this file from Holdings → Update prices; hledger reads it\n\
+         ; for valuation.\nP 2026-07-02 $ £0.7812\nP 2026-07-02 $ €0.9123\n"
+    );
+    assert_eq!(tree.read("main.journal"), main, "already included");
+    assert_eq!(
+        std::fs::read_to_string(&shared).expect("read"),
+        "P 2026-02-01 $ €0.92\nP 2026-02-01 $ £0.79\n",
+        "never written through the link"
+    );
+}
+
 /// A reply in another currency than the pair's is never recorded.
 #[tokio::test]
 async fn a_rate_answered_in_the_wrong_currency_is_refused() {
