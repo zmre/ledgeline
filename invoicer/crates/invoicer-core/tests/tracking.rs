@@ -249,15 +249,12 @@ fn slot_0_remembers_an_account_started_by_name_outside_the_slots() {
         Some("clients:initech:roadmap")
     );
     assert_eq!(pressed.remember_other, None);
-    // Started by name while it sits in slot 0 only: still outside 1–9.
+    // Started by name while it sits in slot 0 already: nothing to save.
     tracking.stop(&now, true).expect("discard");
     let by_name = tracking
         .start(&account("clients:initech:roadmap"), &now)
         .expect("start");
-    assert_eq!(
-        by_name.remember_other.as_deref(),
-        Some("clients:initech:roadmap")
-    );
+    assert_eq!(by_name.remember_other, None);
 }
 
 #[test]
@@ -417,4 +414,149 @@ fn two_apps_writing_the_same_books_retry_and_lose_nothing() {
     assert_eq!(banked(&after, "clients:acme:travel"), rounds);
     assert_eq!(banked(&after, "clients:acme:advisory"), 90);
     assert_eq!(banked(&after, "internal:admin"), 45);
+}
+
+#[test]
+fn a_discard_is_no_last_stop() {
+    let books = books();
+    let (time, prefs, stops) = (books.open(), pat(), books.stops());
+    let tracking = Tracking {
+        books: &time,
+        book: None,
+        prefs: &prefs,
+        stops: &stops,
+    };
+    tracking
+        .start(
+            &account("clients:acme:tax-return"),
+            &at("2026-11-26T13:00:00"),
+        )
+        .expect("start");
+    tracking
+        .stop(&at("2026-11-26T13:40:20"), false)
+        .expect("stop");
+    // A timer started by mistake and discarded ended nothing.
+    tracking
+        .start(
+            &account("clients:initech:roadmap"),
+            &at("2026-11-26T13:50:00"),
+        )
+        .expect("start");
+    let discarded = tracking
+        .stop(&at("2026-11-26T13:55:00"), true)
+        .expect("discard");
+    assert!(discarded.warnings.is_empty(), "{:?}", discarded.warnings);
+    assert_eq!(
+        tracking.last_stop(),
+        Some(LastStop {
+            at: at("2026-11-26T13:40:20"),
+            account: "clients:acme:tax-return".to_string(),
+        })
+    );
+    let state = tracking.state(&at("2026-11-26T14:00:00")).expect("state");
+    assert_eq!(
+        state.last.as_ref().map(|l| l.account.as_str()),
+        Some("clients:acme:tax-return")
+    );
+    // Snap still goes back to the real stop.
+    tracking
+        .start(&Target::Slot(2), &at("2026-11-26T14:10:00"))
+        .expect("start");
+    let snapped = tracking
+        .snap(None, &at("2026-11-26T14:11:00"))
+        .expect("snap");
+    assert_eq!(
+        snapped.written.done.since.as_deref(),
+        Some("2026-11-26T13:40:20")
+    );
+}
+
+#[test]
+fn the_resume_hint_outlives_a_last_stop_with_no_line() {
+    let books = books();
+    let (time, prefs, stops) = (books.open(), pat(), books.stops());
+    let tracking = Tracking {
+        books: &time,
+        book: None,
+        prefs: &prefs,
+        stops: &stops,
+    };
+    // Under 30 s banks nothing: the last stop names an account with no line.
+    tracking
+        .start(
+            &account("clients:initech:roadmap"),
+            &at("2026-11-26T13:50:00"),
+        )
+        .expect("start");
+    tracking
+        .stop(&at("2026-11-26T13:50:10"), false)
+        .expect("stop");
+    assert_eq!(
+        tracking.last_stop().map(|stop| stop.account),
+        Some("clients:initech:roadmap".to_string())
+    );
+    let state = tracking.state(&at("2026-11-26T14:00:00")).expect("state");
+    // The latest line instead: today's last.
+    assert_eq!(
+        state
+            .last
+            .as_ref()
+            .map(|l| (l.account.as_str(), l.date.as_str())),
+        Some(("internal:admin", TODAY))
+    );
+}
+
+#[test]
+fn a_timeclock_snap_takes_the_later_end_a_sync_brought_in() {
+    let books = books();
+    let settings = books.read("ledgeline.toml");
+    std::fs::write(
+        books.root.join("ledgeline.toml"),
+        format!(
+            "{settings}\n[time]\ntrack-file = \"clock/{{person}}.timeclock\"\nrecord = \"timeclock\"\n"
+        ),
+    )
+    .expect("settings");
+    let (time, prefs, stops) = (books.open(), pat(), books.stops());
+    let here = Tracking {
+        books: &time,
+        book: None,
+        prefs: &prefs,
+        stops: &stops,
+    };
+    here.start(&account("internal:admin"), &at("2026-11-26T09:00:00"))
+        .expect("start");
+    here.stop(&at("2026-11-26T10:00:00"), false).expect("stop");
+    // Another machine, its own last stops, works 10:30–11:00 in the same
+    // file (synced in).
+    {
+        let (time, stops) = (
+            books.open(),
+            LastStops::in_dir(Some(&books.dir.path().join("other-machine"))),
+        );
+        let there = Tracking {
+            books: &time,
+            book: None,
+            prefs: &prefs,
+            stops: &stops,
+        };
+        there
+            .start(
+                &account("clients:acme:advisory"),
+                &at("2026-11-26T10:30:00"),
+            )
+            .expect("start there");
+        there
+            .stop(&at("2026-11-26T11:00:00"), false)
+            .expect("stop there");
+    }
+    // This machine remembers its own 10:00 stop, but the file's 11:00 end
+    // is later: snap goes there.
+    here.start(&Target::Slot(2), &at("2026-11-26T11:10:00"))
+        .expect("start");
+    let snapped = here.snap(None, &at("2026-11-26T11:11:00")).expect("snap");
+    assert_eq!(
+        snapped.written.done.since.as_deref(),
+        Some("2026-11-26T11:00:00")
+    );
 }

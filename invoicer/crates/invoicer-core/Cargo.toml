@@ -19,6 +19,10 @@ autobenches = false
 
 [dependencies]
 ledgeline-core = { workspace = true }
+# A local clock reading as a `Moment` (`time::moment_at`): one conversion for
+# the app, its command line and Ledgeline Timer. Already in Cargo.lock; no
+# clock here, each app reads its own.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

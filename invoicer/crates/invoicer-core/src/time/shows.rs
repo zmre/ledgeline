@@ -140,23 +140,50 @@ impl Figures {
     }
 }
 
-/// What a timer that just stopped came to, as `shows` counts it, from
-/// banked seconds today: `session`, what the stop banked on its account
-/// (`account_after` less `account_before`, in rounded minutes); `account`,
-/// the account's total after it; `day`, the day's total after it.
+/// What a stop banked on its account, in seconds: all of it, and the part
+/// of it on days before today (a stretch begun before midnight banks each
+/// day's part on that day).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Banked {
+    /// Everything the stop banked.
+    pub total: i64,
+    /// The part on days before today.
+    pub before_today: i64,
+}
+
+impl Banked {
+    /// From what a stop banked per day (date, seconds), today being `today`
+    /// (`YYYY-MM-DD`).
+    #[must_use]
+    pub fn of_days<'d>(days: impl IntoIterator<Item = (&'d str, i64)>, today: &str) -> Self {
+        days.into_iter()
+            .fold(Self::default(), |banked, (date, seconds)| Self {
+                total: banked.total + seconds,
+                before_today: banked.before_today + if date < today { seconds } else { 0 },
+            })
+    }
+}
+
+/// What a timer that just stopped came to, as `shows` counts it: the
+/// figure it showed as it stopped. `session`: what the stop banked
+/// (`banked`, every day of it). `account`: the account's banked time today
+/// after the stop (`account_today`, seconds, rounded once as its slot
+/// rounds it), plus what the stop banked on earlier days. `day`: the same
+/// for everything banked today (`day_today`). A stop the same day is
+/// just the account's (or the day's) total after it; one just after
+/// midnight still counts the stretch's minutes before midnight.
 #[must_use]
 pub fn stopped_minutes(
     shows: RunningShows,
-    account_before: i64,
-    account_after: i64,
-    day_after: i64,
+    banked: Banked,
+    account_today: i64,
+    day_today: i64,
 ) -> i64 {
+    let earlier = banked_minutes(banked.before_today);
     match shows {
-        RunningShows::Session => {
-            (banked_minutes(account_after) - banked_minutes(account_before)).max(0)
-        }
-        RunningShows::Account => banked_minutes(account_after),
-        RunningShows::Day => banked_minutes(day_after),
+        RunningShows::Session => banked_minutes(banked.total),
+        RunningShows::Account => banked_minutes(account_today) + earlier,
+        RunningShows::Day => banked_minutes(day_today) + earlier,
     }
 }
 
@@ -221,21 +248,55 @@ mod tests {
     #[test]
     fn a_stop_comes_to_what_the_figure_counts() {
         // 1h banked, then a 12m45s stretch banked as 13m; 1h 15m in the day.
-        let (before, after, day) = (3600, 3600 + 13 * 60, 4500 + 13 * 60);
+        let banked = Banked::of_days([("2026-11-26", 13 * 60)], "2026-11-26");
         assert_eq!(
-            stopped_minutes(RunningShows::Session, before, after, day),
+            banked,
+            Banked {
+                total: 13 * 60,
+                before_today: 0
+            }
+        );
+        let (account, day) = (3600 + 13 * 60, 4500 + 13 * 60);
+        assert_eq!(
+            stopped_minutes(RunningShows::Session, banked, account, day),
             13
         );
         assert_eq!(
-            stopped_minutes(RunningShows::Account, before, after, day),
+            stopped_minutes(RunningShows::Account, banked, account, day),
             73
         );
-        assert_eq!(stopped_minutes(RunningShows::Day, before, after, day), 88);
+        assert_eq!(stopped_minutes(RunningShows::Day, banked, account, day), 88);
         // A discard banks nothing.
-        assert_eq!(
-            stopped_minutes(RunningShows::Session, before, before, day),
-            0
+        let none = Banked::of_days([], "2026-11-26");
+        assert_eq!(stopped_minutes(RunningShows::Session, none, 3600, 4500), 0);
+        assert_eq!(stopped_minutes(RunningShows::Account, none, 3600, 4500), 60);
+    }
+
+    #[test]
+    fn a_stop_just_after_midnight_counts_the_minutes_before_it() {
+        // 23:00 → 00:20: 60m banked yesterday, 20m today, nothing else
+        // today but 15m on another account.
+        let banked = Banked::of_days(
+            [("2026-11-25", 60 * 60), ("2026-11-26", 20 * 60)],
+            "2026-11-26",
         );
+        assert_eq!(
+            banked,
+            Banked {
+                total: 80 * 60,
+                before_today: 60 * 60
+            }
+        );
+        let (account, day) = (20 * 60, 35 * 60);
+        assert_eq!(
+            stopped_minutes(RunningShows::Session, banked, account, day),
+            80
+        );
+        assert_eq!(
+            stopped_minutes(RunningShows::Account, banked, account, day),
+            80
+        );
+        assert_eq!(stopped_minutes(RunningShows::Day, banked, account, day), 95);
     }
 
     #[test]

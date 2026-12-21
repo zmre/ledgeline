@@ -4,14 +4,13 @@
 //! keys the same way ([`ledgeline_core::ui_prefs`] is the engine).
 
 use ledgeline_core::ui_prefs::{
-    CHECK_FOR_UPDATES, Context, EXTERNAL_EDITOR, EXTERNAL_EDITOR_COMMAND, GLOBAL_FILE, Kind,
-    LedgerSlot, RECEIVABLE_MATCHING, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS,
-    SETTLEMENT_TOLERANCE_BPS, SKIPPED_UPDATE_VERSION, Schema, Spec, THEME, TIME_LONG_RUNNING,
-    TIME_OTHER, TIME_PERSON, TIME_PINNED, TIME_RUNNING_SHOWS, TIME_STEP, TIME_WEEKLY_TARGET,
-    UI_SCALE, UiPrefsSession, flag,
+    CHECK_FOR_UPDATES, Context, EXTERNAL_EDITOR, EXTERNAL_EDITOR_COMMAND, Kind, LedgerSlot,
+    RECEIVABLE_MATCHING, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS, SETTLEMENT_TOLERANCE_BPS,
+    SKIPPED_UPDATE_VERSION, Schema, Spec, THEME, TIME_LONG_RUNNING, TIME_OTHER, TIME_PERSON,
+    TIME_PINNED, TIME_RUNNING_SHOWS, TIME_STEP, TIME_WEEKLY_TARGET, UI_SCALE, UiPrefsSession, flag,
 };
 use ledgeline_core::vault::{Vault, VaultPath};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The invoicer's preferences: the theme and scale, the matcher's
@@ -103,6 +102,18 @@ const TIMER_HOTKEY: Spec = Spec {
 /// Ledgeline Timer's activation key when `timer.hotkey` is unset.
 pub const TIMER_HOTKEY_DEFAULT: &str = "ctrl+alt+cmd+t";
 
+/// Ledgeline Timer's books (`timer.books`) in effective preferences
+/// ([`ledgeline_core::ui_prefs::WireUiPrefs::prefs`]): trimmed, and `None`
+/// when unset or blank. What the Invoicer and the Timer both go by.
+#[must_use]
+pub fn timer_books(prefs: &serde_json::Value) -> Option<String> {
+    prefs["timer"]["books"]
+        .as_str()
+        .map(str::trim)
+        .filter(|books| !books.is_empty())
+        .map(str::to_string)
+}
+
 /// Where the books' `ledgeline.toml` is, and how `ui-prefs.toml` keys the
 /// books' own values: beside the main journal `main` in `vault`, keyed by
 /// the main journal's key in the vault (its absolute path on the desktop).
@@ -119,12 +130,6 @@ pub fn ledger_of(vault: &Arc<dyn Vault>, main: &VaultPath) -> (LedgerSlot, Strin
 #[must_use]
 pub fn ledger_id(vault: &dyn Vault, main: &VaultPath) -> String {
     vault.key(main).to_string_lossy().into_owned()
-}
-
-/// `ui-prefs.toml` in the config folder `config_dir`, if there is one.
-#[must_use]
-pub fn global_file(config_dir: Option<&Path>) -> Option<PathBuf> {
-    config_dir.map(|dir| dir.join(GLOBAL_FILE))
 }
 
 /// The context that reads and saves the invoicer's preferences for the books
@@ -160,5 +165,23 @@ pub fn global_context(session: &UiPrefsSession, global_file: Option<PathBuf>) ->
         global_file,
         ledger: LedgerSlot::NoLedger,
         ledger_id: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_timer_books_read_trimmed_and_blank_is_none() {
+        let books = |value| timer_books(&json!({ "timer": { "books": value } }));
+        assert_eq!(
+            books(json!("  /books/main.journal \n")),
+            Some("/books/main.journal".to_string())
+        );
+        assert_eq!(books(json!("   ")), None);
+        assert_eq!(books(json!(null)), None);
+        assert_eq!(timer_books(&json!({})), None);
     }
 }

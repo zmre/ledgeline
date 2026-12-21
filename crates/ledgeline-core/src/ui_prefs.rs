@@ -191,6 +191,10 @@ const FORBIDDEN_LEDGER_KEYS: &[&str] = &[
     "timer.hotkey",
     "timer.direct-keys",
     "timer.toast",
+    // How the running time is counted, and whether the round timer button
+    // shows: THIS computer's, as the Invoicer's settings page says.
+    "timerButton",
+    TIME_RUNNING_SHOWS.key,
 ];
 
 /// Theme ids. A family id (`github`) follows the OS light/dark
@@ -3067,9 +3071,10 @@ unknownKey = { deep = [1, 2] }
         assert_eq!(prefs["externalEditor"], true);
     }
 
-    /// The Invoicer's menu bar timer keys are this computer's: a ledger
-    /// file's are ignored and named, group members included, and a save of
-    /// one never goes there.
+    /// The Invoicer's menu bar timer keys, its timer button and what the
+    /// running time counts are this computer's: a ledger file's are ignored
+    /// and named, group members included, and a save of one never goes
+    /// there.
     #[test]
     fn the_menu_bar_timer_keys_are_never_read_from_the_ledger_file() {
         static TIMER: Schema = Schema {
@@ -3087,6 +3092,8 @@ unknownKey = { deep = [1, 2] }
                     kind: Kind::FileId,
                 },
                 flag("timer.toast", true),
+                flag("timerButton", true),
+                TIME_RUNNING_SHOWS,
             ],
             pinnable: &[],
             per_ledger: &[],
@@ -3095,13 +3102,22 @@ unknownKey = { deep = [1, 2] }
         let ledger = concat!(
             "[ui]\n",
             "menuBarTimer = \"off\"\n",
+            "timerButton = false\n",
             "[ui.timer]\n",
             "books = \"/elsewhere/main.journal\"\n",
             "toast = false\n",
+            "[ui.time]\n",
+            "running-shows = \"session\"\n",
         );
         let layer = ledger_layer(&TIMER, &parse(ledger));
         assert!(layer.values.is_empty(), "{:?}", layer.values);
-        for key in ["ui.menuBarTimer", "ui.timer.books", "ui.timer.toast"] {
+        for key in [
+            "ui.menuBarTimer",
+            "ui.timer.books",
+            "ui.timer.toast",
+            "ui.timerButton",
+            "ui.time.running-shows",
+        ] {
             let mine: Vec<&Issue> = layer
                 .issues
                 .iter()

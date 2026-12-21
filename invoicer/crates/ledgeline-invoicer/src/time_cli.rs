@@ -306,12 +306,8 @@ fn now_of(cli: &Cli, args: &TimeArgs) -> Result<Moment, Failure> {
         Some(text) => parse_moment(text)
             .ok_or_else(|| Failure(format!("--now {text}: not YYYY-MM-DDTHH:MM:SS"), None)),
         None => {
-            let local = chrono::Local::now();
-            Ok(Moment::new(
-                today(cli)?,
-                invoicer_core::time::parse_time_of_day(&local.format("%H:%M:%S").to_string())
-                    .unwrap_or(0),
-            ))
+            let clock = invoicer_core::time::moment_at(&chrono::Local::now().naive_local());
+            Ok(Moment::new(today(cli)?, clock.seconds))
         }
     }
 }
@@ -323,9 +319,7 @@ fn time_books(session: &Session) -> Result<TimeBooks, Failure> {
 /// A tracker write's outcome, its warnings (the last stop not kept)
 /// logged.
 fn logged(tracked: Tracked) -> Written<TrackOutcome> {
-    for warning in &tracked.warnings {
-        eprintln!("ledgeline-invoicer: {warning}");
-    }
+    tracked.log_warnings("ledgeline-invoicer");
     tracked.written
 }
 
