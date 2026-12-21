@@ -81,7 +81,9 @@ use super::ReportError;
 use super::account_groups::humanized_path;
 use super::account_types::{AccountType, AccountTypes};
 use super::aggregate::{PostingFilter, account_totals, effective_date, slot_mut};
-use super::conversion::{CommodityTally, Conversion, Converted, Converter, ReportPrices, admit};
+use super::conversion::{
+    CommodityTally, Conversion, Converted, Converter, ReportPrices, ShowIn, admit,
+};
 use super::income_statement::{
     DateRange, IsSectionKind, prior_window, section_groups, section_resolver,
 };
@@ -644,14 +646,18 @@ pub fn income_statement_flows(
 
 /// [`income_statement_flows`] with its amounts filtered and shown as
 /// `conversion` says, through `prices`, and the commodities block over the
-/// statement's postings in the window. `opts.value_in` is not read: the
+/// statement's postings in the window and the equal-length one before it (the
+/// statement's comparison column). `opts.value_in` is not read: the
 /// conversion decides.
 ///
 /// Every kept posting is valued at its own date, as the statement beside the
 /// diagrams values it. A link's width is one number, so the widths are in the
 /// conversion's target, or, as recorded and under `-V`, in the commodity most
-/// of the statement's postings come out in. Whatever else a transaction holds
-/// is left out of the widths and named in [`ReportMeta::unpriced`].
+/// of the window's statement postings come out in (ties to the lexically
+/// first). Whatever else a transaction holds is left out of the widths. Under
+/// a valuation those commodities are named in [`ReportMeta::unpriced`]; as
+/// recorded nothing was converted, so nothing is unpriced, and the commodities
+/// block's `present` is where the reader finds the others (`only` draws one).
 ///
 /// # Errors
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
@@ -679,9 +685,10 @@ pub fn income_statement_flows_converted(
     let within =
         |range: &DateRange, date: &str| range.from.as_str() <= date && date <= range.to.as_str();
 
-    // Pass 1: the statement's own postings — the commodities block, each
-    // account's figure for the section totals, the membership the line names
-    // are read from, and how often each commodity comes out of the conversion.
+    // Pass 1: the statement's own postings in this window and the one before
+    // it — the commodities block, each account's figure for the section totals,
+    // the membership the line names are read from, and how often each
+    // commodity comes out of the conversion.
     let mut tally = CommodityTally::default();
     let mut converter = Converter::new(conversion, prices);
     let mut totals: WindowTotals = BTreeMap::new();
@@ -698,9 +705,7 @@ pub fn income_statement_flows_converted(
             if !current && !within(&prior, date) {
                 continue;
             }
-            if current {
-                tally.note(posting, conversion)?;
-            }
+            tally.note(posting, conversion)?;
             if !converter.keeps(posting) {
                 continue;
             }
@@ -722,9 +727,13 @@ pub fn income_statement_flows_converted(
             }
         }
     }
-    admit(&tally, conversion, prices, &[window.to.as_str()])?;
-    let commodities = tally.commodities(prices, &[window.to.as_str()])?;
+    // Over the prior window too, as the statement beside the diagrams reads
+    // it: a target the table accepts is never refused here.
+    let dates = [prior.to.as_str(), window.to.as_str()];
+    admit(&tally, conversion, prices, &dates)?;
+    let commodities = tally.commodities(prices, &dates)?;
 
+    let valued = conversion.show_in != ShowIn::AsRecorded;
     let base = conversion.target().cloned().or_else(|| {
         shown_in
             .iter()
@@ -769,7 +778,7 @@ pub fn income_statement_flows_converted(
         let mut nets: Vec<(&str, Dec)> = Vec::with_capacity(raw.len());
         for (account, net) in &raw {
             for (commodity, quantity) in net.iter() {
-                if commodity != &base && !quantity.is_zero() {
+                if valued && commodity != &base && !quantity.is_zero() {
                     converter.note_left_out(commodity);
                 }
             }

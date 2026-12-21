@@ -134,6 +134,9 @@ pub struct ReportPrices {
     /// Every commodity something is priced in by a market price (a `P`
     /// directive or a cost).
     targets: BTreeSet<Commodity>,
+    /// Every commodity a `P` directive prices something in: where market
+    /// value (`-V`) ends.
+    declared_targets: BTreeSet<Commodity>,
     /// Each unit alias symbol, with the commodity it is a unit of.
     aliases: BTreeMap<Commodity, Commodity>,
 }
@@ -165,6 +168,7 @@ impl ReportPrices {
             .collect();
         Ok(Self {
             targets: db.targets_from(INFERRED_LAYER),
+            declared_targets: db.targets_from(DECLARED_LAYER),
             db,
             aliases,
         })
@@ -202,6 +206,8 @@ pub struct Converter<'a> {
     rates: HashMap<String, HashMap<Commodity, Option<Rate>>>,
     unpriced: BTreeSet<Commodity>,
     from_costs: BTreeSet<FromCost>,
+    /// How many market-valued amounts came out in each commodity.
+    valued_into: BTreeMap<Commodity, usize>,
 }
 
 impl<'a> Converter<'a> {
@@ -214,6 +220,7 @@ impl<'a> Converter<'a> {
             rates: HashMap::new(),
             unpriced: BTreeSet::new(),
             from_costs: BTreeSet::new(),
+            valued_into: BTreeMap::new(),
         }
     }
 
@@ -307,6 +314,24 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// The one commodity the report is shown in, when there is one: the
+    /// `valueIn` target, or under market value (where each commodity goes to
+    /// the commodity of its own latest price) the commodity most of the
+    /// valued amounts so far came out in, ties to the lexically first. `None`
+    /// as recorded and at cost, which keep every commodity apart.
+    #[must_use]
+    pub fn shown_in(&self) -> Option<Commodity> {
+        match &self.conversion.show_in {
+            ShowIn::In(target) => Some(target.clone()),
+            ShowIn::Market => self
+                .valued_into
+                .iter()
+                .max_by_key(|&(commodity, count)| (*count, std::cmp::Reverse(commodity)))
+                .map(|(commodity, _)| commodity.clone()),
+            ShowIn::AsRecorded => None,
+        }
+    }
+
     /// What the conversion could not convert, and the cost-implied prices it
     /// used, so far.
     #[must_use]
@@ -325,6 +350,10 @@ impl<'a> Converter<'a> {
         as_of: &str,
         into: &mut MixedAmount,
     ) -> Result<(), DecError> {
+        if quantity.is_zero() {
+            // Nothing to value: a closed position is not an unpriced one.
+            return into.accumulate(commodity, quantity);
+        }
         let target = match &self.conversion.show_in {
             ShowIn::AsRecorded => return into.accumulate(commodity, quantity),
             ShowIn::In(target) if target == commodity => {
@@ -348,10 +377,17 @@ impl<'a> Converter<'a> {
             )?;
             by_commodity.insert(commodity.clone(), rate);
         }
-        match &by_commodity[commodity] {
-            Some(rate) => into.accumulate(&rate.target, mul_raw(quantity, rate.rate)?),
-            None => into.accumulate(commodity, quantity),
+        let (shown, quantity) = match &by_commodity[commodity] {
+            Some(rate) => (&rate.target, mul_raw(quantity, rate.rate)?),
+            None => (commodity, quantity),
+        };
+        match self.valued_into.get_mut(shown) {
+            Some(count) => *count += 1,
+            None => {
+                self.valued_into.insert(shown.clone(), 1);
+            }
         }
+        into.accumulate(shown, quantity)
     }
 }
 
@@ -371,9 +407,9 @@ fn resolve(
         None => match prices.db.latest_from(commodity, as_of, DECLARED_LAYER) {
             Some(price) => price.target,
             None => {
-                // A currency other things are priced in is where `-V` ends,
-                // not something it failed to convert.
-                if !prices.targets.contains(commodity) {
+                // A currency a `P` directive prices other things in is where
+                // `-V` ends, not something it failed to convert.
+                if !prices.declared_targets.contains(commodity) {
                     unpriced.insert(commodity.clone());
                 }
                 return Ok(None);

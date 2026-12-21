@@ -381,7 +381,8 @@ pub struct IncomeStatementReport<A = Amounts> {
     /// mode.
     pub buckets: Vec<BucketSpan>,
     /// The commodity everything is valued into — `Some` only when
-    /// [`Valuation::Market`] found a target.
+    /// [`Valuation::Market`] found a target. On a converted statement
+    /// ([`income_statement_converted`]), [`Converter::shown_in`].
     pub base: Option<Commodity>,
     /// Non-empty sections only, in ladder order.
     pub sections: Vec<IsSection<A>>,
@@ -1496,7 +1497,7 @@ fn converted_statement<A>(
     )?;
     Ok(Converted {
         report: IncomeStatementReport {
-            base: conversion.target().cloned(),
+            base: converter.shown_in(),
             meta: converter.meta(),
             ..report
         },

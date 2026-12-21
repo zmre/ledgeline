@@ -275,7 +275,8 @@ pub struct BalanceSheetReport {
     pub as_of: String,
     /// The commodity everything is valued into — `Some` only when
     /// [`Valuation::Market`] found a target, since neither of the other bases
-    /// collapses to a single commodity.
+    /// collapses to a single commodity. On a converted sheet
+    /// ([`balance_sheet_converted`]), [`Converter::shown_in`].
     pub base: Option<Commodity>,
     /// Always exactly three, in order: Assets, Liabilities, Equity.
     pub sections: Vec<BsSection>,
@@ -668,16 +669,18 @@ pub fn balance_sheet_columns_converted(
                 valuation_adjustment,
             },
             || running.precision.clone(),
-            conversion.target().cloned(),
+            None,
             ReportMeta::default(),
         )?);
     }
 
     let meta = converter.meta();
+    let base = converter.shown_in();
     let report = ends
         .iter()
         .map(|end| {
             let mut sheet = by_date[dates.partition_point(|date| *date < end.as_str())].clone();
+            sheet.base.clone_from(&base);
             sheet.meta = meta.clone();
             sheet
         })

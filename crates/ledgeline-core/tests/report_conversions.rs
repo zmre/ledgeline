@@ -6,9 +6,10 @@
 //! `-f fixtures/conversions/multi-currency.journal`). hledger's `-e` is
 //! exclusive, so its `-e 2026-07-01` is our inclusive `2026-06-30`.
 //!
-//! `LEDGELINE_HLEDGER_CONVERSION_CHECK=1` re-runs those commands against the
-//! hledger binary (`LEDGELINE_HLEDGER`, else `hledger` on `PATH`) and checks
-//! every quoted figure is still what it prints, so the expectations cannot
+//! `LEDGELINE_HLEDGER_CONVERSION_CHECK=1` (set by `just hledger-checks`)
+//! re-runs the headline commands against the hledger binary
+//! (`LEDGELINE_HLEDGER`, else `hledger` on `PATH`) and checks the figures
+//! quoted from them are still what it prints, so the expectations cannot
 //! drift from hledger unnoticed.
 
 mod common;
@@ -226,7 +227,11 @@ fn market_values_each_commodity_in_its_own_price_as_hledger_bal_v() {
     ] {
         assert_eq!(member(&report, account), expected, "{account}");
     }
-    assert_eq!(report.base, None, "-V has no single commodity");
+    assert_eq!(
+        report.base,
+        Some(c("₹")),
+        "-V has no single target; the base is where most of it lands"
+    );
     assert!(report.check.is_zero());
 }
 
@@ -482,7 +487,7 @@ fn market_without_a_target_matches_hledger_value_then() {
             ("₹", "443500.00")
         ])
     );
-    assert_eq!(report.base, None);
+    assert_eq!(report.base, Some(c("₹")), "where most of it lands");
 }
 
 #[test]
@@ -669,19 +674,26 @@ fn flows_in_rupees_decompose_the_statement_valued_then() {
 }
 
 #[test]
-fn flows_as_recorded_draw_the_most_used_commodity_and_name_the_rest() {
+fn flows_as_recorded_draw_the_most_used_commodity_and_list_the_rest() {
     let journal = journal();
-    let Converted { report, .. } =
-        flows_of(&journal, &Conversion::default(), "2026-01-01", "2026-06-30");
+    let Converted {
+        report,
+        commodities,
+    } = flows_of(&journal, &Conversion::default(), "2026-01-01", "2026-06-30");
     // Rupees are what most statement postings are in.
     assert_eq!(report.base, Some(c("₹")));
     assert_eq!(report.outflows.total, dec("6500.00"));
+    assert!(
+        report.meta.unpriced.is_empty(),
+        "nothing was converted, so nothing is unpriced"
+    );
     assert_eq!(
-        report.meta.unpriced,
-        ["$", "POINTS", "TOK", "€"]
+        commodities.present,
+        ["₹", "TOK", "POINTS", "€"]
             .iter()
             .map(|s| c(s))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>(),
+        "the statement's own commodities, the others offered to draw instead"
     );
 }
 
@@ -792,4 +804,119 @@ fn accounts_narrowed_to_one_commodity_value_only_it() {
         account_row(&report, "assets:brokerage:us"),
         [ma(&[("$", "1850.00")]), ma(&[("$", "2100.00")])]
     );
+}
+
+/// The headline hledger commands this file's figures were read from, each
+/// with lines its output must still hold (column padding aside).
+const HLEDGER_FIGURES: &[(&[&str], &[&str])] = &[
+    (
+        &[
+            "bal",
+            "-X",
+            "₹",
+            "--infer-market-prices",
+            "-e",
+            "2026-07-01",
+            "assets",
+        ],
+        &[
+            "₹943,500.00  assets:bank:hdfc",
+            "₹61,296.90  assets:bank:chase",
+            "₹284,750.00  assets:brokerage:us",
+            "₹33,660.00  assets:brokerage:de",
+            "₹61,710.00  assets:cash:eur",
+            "500 POINTS  assets:rewards",
+            "₹1,384,916.90",
+        ],
+    ),
+    (
+        &[
+            "is",
+            "--value=then,₹",
+            "--infer-market-prices",
+            "-b",
+            "2026-01-01",
+            "-e",
+            "2026-07-01",
+        ],
+        &[
+            "income:salary || ₹450,000.00",
+            "expenses:food || ₹6,500.00",
+            "expenses:travel || ₹7,304.00",
+            "expenses:ai || ₹71.88",
+            "|| ₹13,875.88",
+            "Net: || 500 POINTS, ₹436,124.12",
+        ],
+    ),
+    (
+        &[
+            "bs",
+            "-V",
+            "-e",
+            "2026-07-01",
+            "assets:brokerage",
+            "assets:cash",
+        ],
+        &[
+            "assets:brokerage:us || $2,100.00, 5 VTI",
+            "assets:brokerage:de || €360.00",
+            "assets:cash:eur || $726.00",
+        ],
+    ),
+    (
+        &[
+            "bal",
+            "-B",
+            "-X",
+            "₹",
+            "--infer-market-prices",
+            "-e",
+            "2026-07-01",
+            "assets:brokerage",
+            "assets:cash",
+        ],
+        &[
+            "₹263,500.00  assets:brokerage:us",
+            "₹31,790.00  assets:brokerage:de",
+            "₹60,860.00  assets:cash:eur",
+        ],
+    ),
+];
+
+/// Every figure quoted from [`HLEDGER_FIGURES`] is still what hledger prints.
+#[test]
+fn the_quoted_figures_are_still_what_hledger_prints() {
+    const CHECK: &str = "LEDGELINE_HLEDGER_CONVERSION_CHECK";
+    if std::env::var_os(CHECK).is_none() {
+        eprintln!("skipping: set {CHECK}=1 (or run `just hledger-checks`)");
+        return;
+    }
+    let hledger = std::env::var_os("LEDGELINE_HLEDGER").unwrap_or_else(|| "hledger".into());
+    let file = common::fixtures_dir().join(FIXTURE);
+    // Runs of spaces are column padding; compare with them squeezed to one.
+    let squeeze = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for (args, figures) in HLEDGER_FIGURES {
+        let mut command = std::process::Command::new(&hledger);
+        command.arg("-f").arg(&file).args(*args);
+        if std::env::var_os("LC_ALL").is_none() && std::env::var_os("LANG").is_none() {
+            command.env("LC_ALL", "C.UTF-8");
+        }
+        let output = command.output().expect("hledger runs");
+        assert!(
+            output.status.success(),
+            "hledger {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let printed = String::from_utf8(output.stdout).expect("UTF-8 output");
+        let lines: Vec<String> = printed.lines().map(squeeze).collect();
+        for figure in *figures {
+            let figure = squeeze(figure);
+            assert!(
+                lines.iter().any(|line| line.contains(&figure)),
+                "hledger {} no longer prints {figure:?}:\n{printed}",
+                args.join(" ")
+            );
+        }
+    }
 }
