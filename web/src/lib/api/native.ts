@@ -1136,6 +1136,12 @@ export interface WireAmountIn {
      * price the amount without them.
      */
     annotation?: string;
+    /**
+     * The quantity `annotation` was served on, once the quantity has been
+     * edited: the engine moves a total cost or lot to the new quantity at the
+     * same unit price. Sent only beside an `annotation`.
+     */
+    annotatedQuantity?: WireDec;
 }
 
 /**

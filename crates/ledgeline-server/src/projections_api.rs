@@ -61,7 +61,7 @@ use ledgeline_core::model::{
 };
 use ledgeline_core::parse::{JournalStyles, parse_period_spec};
 use ledgeline_core::projections::serialize::{
-    ProjectionDoc, ScenarioRead, SerializeError, amount_annotation, annotated, attached_raw,
+    ProjectionDoc, ScenarioRead, SerializeError, amount_annotation, annotated_on, attached_raw,
     check_layout, comment_raw, comment_style, comment_text, is_default_marked, legacy_layout,
     new_file_with_styles, read_scenario_file, render_entry, scenario_account_types,
     set_default_marker, write_scenario,
@@ -1037,6 +1037,15 @@ struct AmountIn {
     /// them. Read by the journal parser under the main journal's styles.
     #[serde(default)]
     annotation: Option<String>,
+    // MERGE SEAM: added for the projection editor's quantity edits; the
+    // scenario body only, no query parameter.
+    /// The quantity `annotation` was served on, once an edit has moved the
+    /// amount off it: a total cost (`@@`) or lot (`{{…}}`) then moves with
+    /// the quantity at the same unit price ([`annotated_on`]). Absent: the
+    /// annotation is on this amount's own quantity. Read only beside an
+    /// `annotation`.
+    #[serde(default)]
+    annotated_quantity: Option<WireDecIn>,
 }
 
 /// A recurrence on the way in: `{"raw": "monthly from 2027-04-01"}`.
@@ -1460,7 +1469,14 @@ fn annotated_from_wire(amount: &AmountIn, styles: &JournalStyles<'_>) -> Result<
     let decoded = amount_from_wire(amount)?;
     match amount.annotation.as_deref() {
         None => Ok(decoded),
-        Some(annotation) => annotated(&decoded, annotation, styles).map_err(refused),
+        Some(annotation) => {
+            let written_on = amount
+                .annotated_quantity
+                .as_ref()
+                .map(dec_from_wire)
+                .transpose()?;
+            annotated_on(&decoded, annotation, written_on, styles).map_err(refused)
+        }
     }
 }
 

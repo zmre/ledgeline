@@ -113,12 +113,13 @@ use std::ops::Range;
 use crate::decimal::Dec;
 use crate::edit::render_amount;
 use crate::model::{
-    AccountName, Amount, AutoPostingRule, Commodity, PeriodKind, PeriodicTransaction, Posting,
+    AccountName, Amount, AutoPostingRule, Commodity, Cost, CostKind, Lot, LotCost, PeriodKind,
+    PeriodicTransaction, Posting,
 };
 use crate::parse::{self, ParseError};
 use crate::periodic::{MAX_ACCOUNT_BYTES, MAX_DESCRIPTION_BYTES};
 use crate::projections::discovery::{DEFAULT_SCENARIO_KEY, DEFAULT_SCENARIO_ON, parse_header};
-use crate::projections::forecast::{event_balances, lines_balance};
+use crate::projections::forecast::{event_balances, lines_balance, scaled_total};
 use crate::projections::layout::{self, Confirmed, RawKind};
 use crate::projections::{
     CommentStyle, DEFAULT_GAINS_ACCOUNT, FixedPiece, Growth, GrowthUnit, ItemKind, LayoutItem,
@@ -1136,6 +1137,11 @@ impl ProjectionDoc {
     /// one-off's posting by its account, then by its place.
     #[must_use]
     pub fn with_written_amounts(&self, scenario: &Scenario) -> Option<Scenario> {
+        // The styles this file's amounts were read under.
+        let styles = parse::JournalStyles {
+            declared: &self.inherited,
+            ..parse::JournalStyles::default()
+        };
         // The file's amounts per (rule, row, commodity), consumed in order so a
         // posting with two amounts in one commodity pairs one for one.
         let mut by_rule: BTreeMap<(&str, &str, &str), VecDeque<&Amount>> = BTreeMap::new();
@@ -1159,7 +1165,7 @@ impl ProjectionDoc {
                     .get_mut(&(line.group.as_str(), line.id.as_str(), commodity))
                     .and_then(VecDeque::pop_front)
                     .or_else(|| by_row.get(&(line.id.as_str(), commodity)).copied())
-                    .and_then(|written| as_written(written, &line.amount))
+                    .and_then(|written| as_written(written, &line.amount, &styles))
             })
             .collect();
 
@@ -1175,7 +1181,7 @@ impl ProjectionDoc {
             .map(|event| {
                 read_events
                     .get(event.id.as_str())
-                    .map_or_else(Vec::new, |read| event_as_written(read, event))
+                    .map_or_else(Vec::new, |read| event_as_written(read, event, &styles))
             })
             .collect();
 
@@ -3168,12 +3174,101 @@ pub fn annotated(
     })
 }
 
+/// [`annotated`], for an annotation written on `written_on` units of the
+/// amount and sent back on `amount`'s quantity after an edit moved it: read
+/// on the quantity it was written on, then moved onto the new one at the same
+/// unit price ([`moved_annotation`]), so `10 AAPL @@ $1500` edited to 20 is
+/// `20 AAPL @@ $3000`, as the forecast scales a total cost with growth.
+/// `None`, or the amount's own quantity, is plain [`annotated`].
+///
+/// # Errors
+/// As [`annotated`].
+pub fn annotated_on(
+    amount: &Amount,
+    annotation: &str,
+    written_on: Option<Dec>,
+    styles: &parse::JournalStyles<'_>,
+) -> Result<Amount, SerializeError> {
+    match written_on {
+        Some(on) if on.cmp(&amount.quantity).is_ne() => {
+            let read = annotated(
+                &Amount {
+                    quantity: on,
+                    ..amount.clone()
+                },
+                annotation,
+                styles,
+            )?;
+            moved_annotation(&read, amount.quantity, styles)
+        }
+        _ => annotated(amount, annotation, styles),
+    }
+}
+
+/// `written`, its cost and lot included, at `quantity` instead: a total cost
+/// (`@@`) or total lot (`{{…}}`) moves with the quantity at the same unit
+/// price ([`scaled_total`]), and a unit one stays as written. Read back
+/// through [`annotated`], so a total lot's per-unit basis is the parser's. On
+/// a zero quantity there is no unit price to keep, so the totals stay.
+fn moved_annotation(
+    written: &Amount,
+    quantity: Dec,
+    styles: &parse::JournalStyles<'_>,
+) -> Result<Amount, SerializeError> {
+    let out_of_range = |error| invalid(&format!("an amount's cost is out of range: {error}"));
+    let scale = |total: &Amount| -> Result<Amount, SerializeError> {
+        if written.quantity.is_zero() {
+            return Ok(total.clone());
+        }
+        scaled_total(total, written.quantity, quantity).map_err(out_of_range)
+    };
+    let cost = match written.cost.as_deref() {
+        Some(cost) if cost.kind == CostKind::Total => Some(Box::new(Cost {
+            amount: scale(&cost.amount)?,
+            ..cost.clone()
+        })),
+        other => other.cloned().map(Box::new),
+    };
+    let lot = match written.lot.as_deref() {
+        Some(lot) => Some(Box::new(Lot {
+            cost: match &lot.cost {
+                Some(basis) if basis.kind == CostKind::Total => Some(LotCost {
+                    amount: scale(&basis.amount)?,
+                    ..basis.clone()
+                }),
+                other => other.clone(),
+            },
+            ..lot.clone()
+        })),
+        None => None,
+    };
+    let bare = Amount {
+        quantity,
+        cost: None,
+        lot: None,
+        ..written.clone()
+    };
+    let moved = Amount {
+        cost,
+        lot,
+        ..bare.clone()
+    };
+    match amount_annotation(&moved) {
+        Some(annotation) => annotated(&bare, &annotation, styles),
+        None => Ok(moved),
+    }
+}
+
 /// The amounts of one-off `sent` that take back what `read`, the same one-off
 /// in the file, writes ([`as_written`]), by (posting, amount) place. A sent
 /// amount pairs with the file's in the same account and commodity, in order,
 /// else with the file's at the same place in the same commodity (its account
 /// was edited).
-fn event_as_written(read: &ScenarioEvent, sent: &ScenarioEvent) -> Vec<((usize, usize), Amount)> {
+fn event_as_written(
+    read: &ScenarioEvent,
+    sent: &ScenarioEvent,
+    styles: &parse::JournalStyles<'_>,
+) -> Vec<((usize, usize), Amount)> {
     let flat = |postings: &[Posting]| -> Vec<(usize, usize)> {
         postings
             .iter()
@@ -3214,6 +3309,7 @@ fn event_as_written(read: &ScenarioEvent, sent: &ScenarioEvent) -> Vec<((usize, 
         if let Some(restored) = as_written(
             &read.postings[w_at].amounts[w_i],
             &sent.postings[at].amounts[i],
+            styles,
         ) {
             out.push(((at, i), restored));
         }
@@ -3223,13 +3319,29 @@ fn event_as_written(read: &ScenarioEvent, sent: &ScenarioEvent) -> Vec<((usize, 
 
 /// `sent` with `written`'s style, keeping `sent`'s quantity and precision,
 /// and with `written`'s cost and lot annotation unless `sent` states its own:
-/// what [`ProjectionDoc::with_written_amounts`] puts back. `None` when the two
-/// are in different commodities or nothing would change.
-fn as_written(written: &Amount, sent: &Amount) -> Option<Amount> {
+/// what [`ProjectionDoc::with_written_amounts`] puts back. `written`'s moves
+/// onto `sent`'s quantity at the same unit price ([`moved_annotation`]), so a
+/// total cost follows an edited number as it does when sent. `None` when the
+/// two are in different commodities or nothing would change.
+fn as_written(
+    written: &Amount,
+    sent: &Amount,
+    styles: &parse::JournalStyles<'_>,
+) -> Option<Amount> {
     if written.commodity != sent.commodity {
         return None;
     }
-    let annotation = if sent.is_annotated() { sent } else { written };
+    let moved;
+    let annotation = if sent.is_annotated() {
+        sent
+    } else if written.is_annotated() && written.quantity.cmp(&sent.quantity).is_ne() {
+        // Out of range, the file's own stays: a cost is never dropped.
+        moved =
+            moved_annotation(written, sent.quantity, styles).unwrap_or_else(|_| written.clone());
+        &moved
+    } else {
+        written
+    };
     let restored = Amount {
         cost: annotation.cost.clone(),
         lot: annotation.lot.clone(),
@@ -4082,6 +4194,80 @@ mod tests {
         ] {
             let error = annotated(&bare, annotation, &styles).expect_err(annotation);
             assert!(error.to_string().contains(why), "{annotation}: {error}");
+        }
+    }
+
+    /// An annotation sent back on an edited quantity, with the quantity it
+    /// was written on, keeps its unit price: a `@@` total and a `{{…}}` total
+    /// lot move with the quantity (to their own cents, as the forecast moves
+    /// a growing total), a unit cost or lot stays, and the quantity it was
+    /// written on gives back the file's own exactly. With no quantity to go
+    /// by, or none on record, the annotation is read as written.
+    #[test]
+    fn an_annotation_on_an_edited_quantity_keeps_its_unit_price() {
+        const TOTALS: &str = "\
+~ monthly  priced
+    expenses:travel      €20.00 @@ $23.50
+    assets:brokerage      2 VTI {{$500.00}}
+    expenses:travel      €40.00 @ $1.15
+    assets:brokerage      2 VTI {$250.00} @@ $520.00
+    assets:cash
+";
+        let read = read(TOTALS);
+        let styles = parse::JournalStyles::default();
+        let on = |at: usize, quantity: Dec| {
+            let served = &read.lines[at].amount;
+            let edited = Amount {
+                quantity,
+                cost: None,
+                lot: None,
+                ..served.clone()
+            };
+            let annotation = amount_annotation(served).expect("annotated");
+            let moved =
+                annotated_on(&edited, &annotation, Some(served.quantity), &styles).expect("reads");
+            assert_eq!(moved.quantity, quantity);
+            amount_annotation(&moved).expect("annotated")
+        };
+        assert_eq!(on(0, Dec::new(2500, 2)), "@@ $29.38");
+        assert_eq!(on(0, Dec::new(-4000, 2)), "@@ $47.00");
+        assert_eq!(on(0, Dec::new(2000, 2)), "@@ $23.50");
+        assert_eq!(on(1, Dec::new(6, 0)), "{{$1500.00}}");
+        assert_eq!(on(2, Dec::new(5000, 2)), "@ $1.15");
+        assert_eq!(on(3, Dec::new(3, 0)), "{$250.00} @@ $780.00");
+
+        // The moved lot's basis is the parser's, from the moved total.
+        let lot = annotated_on(
+            &Amount {
+                quantity: Dec::new(6, 0),
+                ..read.lines[1].amount.clone()
+            },
+            "{{$500.00}}",
+            Some(Dec::new(2, 0)),
+            &styles,
+        )
+        .expect("reads");
+        let basis = &lot
+            .lot
+            .as_deref()
+            .and_then(|lot| lot.cost.as_ref())
+            .expect("a cost")
+            .basis;
+        assert_eq!(
+            basis.quantity.cmp(&Dec::new(250, 0)),
+            std::cmp::Ordering::Equal
+        );
+
+        // No quantity it was written on, or a zero one: as written.
+        let twenty = Amount {
+            quantity: Dec::new(2500, 2),
+            cost: None,
+            lot: None,
+            ..read.lines[0].amount.clone()
+        };
+        for written_on in [None, Some(Dec::zero())] {
+            let kept = annotated_on(&twenty, "@@ $23.50", written_on, &styles).expect("reads");
+            assert_eq!(amount_annotation(&kept).as_deref(), Some("@@ $23.50"));
         }
     }
 
