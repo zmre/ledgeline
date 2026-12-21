@@ -20,6 +20,27 @@ View settings are the choices Ledgeline remembers as you work: the theme and int
 
 Ledgeline Invoicer reads and writes the same `ui-prefs.toml` for the settings it shares with Ledgeline: the theme, the interface scale and the three invoice matching settings. It also keeps a few of its own there, which Ledgeline leaves alone, such as `sidebarLibraryOpen`, whether its sidebar's Library is open, and `timerButton`, whether its round timer button shows (on unless set to `false`).
 
+On a Mac, `menuBarTimer` holds the answer to the Invoicer's **Keep the timer in the menu bar?**: `ask` until you answer, then `on` or `off`. [Ledgeline Timer](../time/menu-bar-timer.md) keeps its own settings under `[timer]`, and shares `running-shows` under `[time]` with the Invoicer:
+
+| Key                    | Default            | Means                                                                                       |
+|------------------------|--------------------|---------------------------------------------------------------------------------------------|
+| `[timer] books`        | none               | The main journal the Timer tracks, as an absolute path. Set to the Invoicer's books the first time the Invoicer opens the Timer |
+| `[timer] hotkey`       | `"ctrl+alt+cmd+t"` | The key that opens the Timer's panel from any app                                           |
+| `[timer] direct-keys`  | `false`            | Whether Control+Option+Command+1 … 9, 0 and . act without the panel                         |
+| `[timer] toast`        | `true`             | Whether the Timer shows its confirmation for each start and stop                            |
+| `[time] running-shows` | `"account"`        | What a running time counts: `account` (that account's time today), `day` (all of today's) or `session` (this stretch) |
+
+```toml
+menuBarTimer = "on"
+
+[time]
+running-shows = "account"
+
+[timer]
+books = "/Users/pat/books/books.journal"
+direct-keys = true
+```
+
 The list of recently opened journals stays in `recent.json`, in the same config folder.
 
 ## The config folder
@@ -198,7 +219,7 @@ Your comments, the order of the keys, `[ui]`, `[books]`, `[sync]` and keys it do
 
 ### `[time]`
 
-[Time tracking](../time/index.md) keeps the names and places of its files under `[time]`, with `[time.tags]` and `[time.words]` for tag names and the words it writes. Only you, or **Use existing…** in its setup, write there. [Time file settings](../time/formats.md#book-settings) lists the keys. Your own time choices, such as your name in the time files, go under `[time]` in `ui-prefs.toml`.
+[Time tracking](../time/index.md) keeps the names and places of its files under `[time]`, with `[time.tags]` and `[time.words]` for tag names and the words it writes. Only you, or **Use existing…** in its setup, write there. [Time file settings](../time/formats.md#book-settings) lists the keys. Your own time choices, such as your name in the time files and what a running time counts, go under `[time]` in `ui-prefs.toml`.
 
 ### Choosing the assistant for one ledger
 

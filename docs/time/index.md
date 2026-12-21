@@ -32,6 +32,8 @@ Time shows up outside the Time group too:
 
 Above the sidebar's links, on every screen, a light shows what's being timed: a green ▶ with the account and the running time, or a grey ■ with the last account and the key that resumes it. Click it to stop or resume. The round [timer button](tracking.md#the-timer-button) at the bottom right opens the same tracker.
 
+On a Mac, [Ledgeline Timer](menu-bar-timer.md) keeps the tracker in the menu bar, where it runs while the Invoicer is closed and opens from any app with <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd>.
+
 ## Setting up
 
 The first time you open Track, it offers to set up time tracking. Nothing is written until you press a button.
@@ -107,7 +109,8 @@ Ledgeline reads the time files then, but keeps their hours apart from your trans
 
 ## In this section
 
-- [Tracking time](tracking.md): the Track page, the slots, the light, keys on each platform, and the `time` command line for scripts and launchers.
+- [Tracking time](tracking.md): the Track page, the slots, the light, keys on each platform, and the `time` command line for scripts, launchers and global keys.
+- [Ledgeline Timer (macOS)](menu-bar-timer.md): the tracker in the menu bar, its keys from any app, the confirmation for every start and stop, and its settings.
 - [Entries and accounts](entries-and-accounts.md): adding and correcting time, the weekly grid, and managing the account tree and its tags.
 - [Overview](dashboard.md): where your time went, with the hledger command behind every figure.
 - [Billing time](billing.md): unbilled time, billing it on an invoice draft, rounding, and paying contractors for theirs.
