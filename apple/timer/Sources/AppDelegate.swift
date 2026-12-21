@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     private let hotKeys = HotKeys()
     private var settingsWindow: SettingsWindowController?
     private var tick: Timer?
+    private var observers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
     private(set) var hotKeyFailures: [String] = []
 
     private static let welcomedKey = "welcomed"
@@ -43,11 +44,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         })
         refresh()
 
-        let workspace = NSWorkspace.shared.notificationCenter
-        workspace.addObserver(self, selector: #selector(clockMayHaveMoved), name: NSWorkspace.didWakeNotification, object: nil)
-        let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(clockMayHaveMoved), name: .NSSystemClockDidChange, object: nil)
-        center.addObserver(self, selector: #selector(clockMayHaveMoved), name: .NSCalendarDayChanged, object: nil)
+        // The clock may have moved (a wake, a change of the clock, midnight).
+        refresh(on: [NSWorkspace.didWakeNotification], from: NSWorkspace.shared.notificationCenter)
+        refresh(on: [.NSSystemClockDidChange, .NSCalendarDayChanged], from: .default)
 
         if !UserDefaults.standard.bool(forKey: Self.welcomedKey) {
             // The status item has no place on screen for about a second after
@@ -69,6 +68,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
 
     func applicationWillTerminate(_ notification: Notification) {
         core?.unwatch()
+        for (center, token) in observers {
+            center.removeObserver(token)
+        }
+        observers.removeAll()
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
@@ -114,8 +117,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         tick = timer
     }
 
-    @objc private func clockMayHaveMoved(_ notification: Notification) {
-        refresh()
+    /// Re-reads on each of `names`. Blocks on the main queue, not selectors:
+    /// `NSCalendarDayChanged` and `NSSystemClockDidChange` are posted on
+    /// whatever thread noticed, and a main-actor method called there by
+    /// selector traps (Swift 6 checks the isolation of `@objc` entry points).
+    private func refresh(on names: [Notification.Name], from center: NotificationCenter) {
+        for name in names {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+            observers.append((center, token))
+        }
     }
 
     /// The listener's report: a start, stop or switch from anywhere (the
