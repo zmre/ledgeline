@@ -644,9 +644,10 @@ describe("UNIT nativeDecode — IncomeStatementReport (interval mode)", () => {
         const net = report.netIncome;
         expect(net.values).toHaveLength(7);
         expect(net.prior).toBeUndefined();
-        // $5,185.21 — the same net income the Total statement reports, because
-        // nothing on sample.journal is revalued between the month ends.
-        expect(net.current.get("$")).toEqual({m: 51852100n, p: 4});
+        // $5,187.4975 — the same net income the Total statement reports in $,
+        // because each posting is valued at its own date either way
+        // (`hledger is -X '$' --value=then --infer-market-prices`).
+        expect(net.current.get("$")).toEqual({m: 51874975n, p: 4});
         expect(report.sections[0].groups[0].rows[0].amounts.values).toHaveLength(7);
     });
 
@@ -3300,6 +3301,19 @@ describe("UNIT nativeDecode — renaming any wire key is detected, not absorbed"
         // fixture to be a marked `projection-*.journal`, which would put a
         // second heading in the e2e picker (see that fixture's own comment).
         "projections-asset $.isDefault",
+        // An ABSENT `meta.fromCosts` must decode as none: the reports that
+        // can't be converted (cash flow, net worth, budget) send no key, and
+        // `decodeReportMeta` is shared by all of them. sample.journal's
+        // statements and as-recorded sheet value nothing through a cost, so
+        // the list is `[]` on both sides of a rename. The balance-sheet
+        // columns golden, shown in $, does use cost-implied prices, so a
+        // rename IS caught there, by the same decoder.
+        "balancesheet-grouped $.meta.fromCosts",
+        "incomestatement-flows $.meta.fromCosts",
+        "incomestatement-grouped $.meta.fromCosts",
+        "incomestatement-grouped-monthly $.meta.fromCosts",
+        "projections-run $.compare.incomeStatement.meta.fromCosts",
+        "projections-run $.incomeStatement.meta.fromCosts",
         // `incomestatement-grouped $.meta.unpriced` used to sit here: no income
         // or expense account in sample.journal holds an unpriced commodity at
         // ANY range, so the list is `[]` on both sides of that rename. It is

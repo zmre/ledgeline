@@ -552,11 +552,13 @@ describe("UNIT export/xlsx", () => {
                 throw new Error(`no ${label} row`);
             };
             const total = rowOf("Total Assets");
-            // $525,218.88 at the end of April … $547,488.615 as of July 8, rounded as the screen rounds
-            // (`hledger bs -V -e 2026-06-01` prints May's $527,188.565 half-even, as .56).
-            expect([2, 3, 4, 5].map((col) => ws.getCell(total, col).value)).toEqual([525218.88, 527188.57, 549363.62, 547488.62]);
-            // GLD and TSLA could not be valued: the NEWEST column's leftovers.
-            expect(ws.getCell(total, 6).value).toBe("5 GLD, -2 TSLA");
+            // Shown in $ (`valueIn=$`): $526,141.78 at the end of April … $547,858.62 as of July 8, rounded as
+            // the screen rounds (`hledger bs -X '$' --infer-market-prices -e 2026-06-01` prints May's
+            // $528,111.465 half-even, as .46).
+            expect([2, 3, 4, 5].map((col) => ws.getCell(total, col).value)).toEqual([526141.78, 528111.47, 549733.62, 547858.62]);
+            // GLD and TSLA, which no `P` line prices, are valued at the prices their
+            // costs imply, so nothing is left over in the newest column.
+            expect(ws.getCell(total, 6).value).toBeNull();
             // Every column balances, so the verdict row says so once.
             const verdict = rowOf("Balanced");
             expect(ws.getCell(verdict, 2).value).toBeNull();
@@ -912,8 +914,9 @@ describe("UNIT export/xlsx", () => {
             const at = net ?? 0;
             const months = MONTHS.map((_, i) => ws.getCell(at, i + 2).value as number);
             expect(months.every((value) => typeof value === "number")).toBe(true);
-            expect(ws.getCell(at, 9).value).toBe(5185.21);
-            expect(months.reduce((sum, value) => sum + value, 0)).toBeCloseTo(5185.21, 2);
+            // `hledger is -X '$' --value=then --infer-market-prices` nets $5,187.50.
+            expect(ws.getCell(at, 9).value).toBe(5187.5);
+            expect(months.reduce((sum, value) => sum + value, 0)).toBeCloseTo(5187.5, 2);
             // No percentage anywhere in the sheet.
             for (const row of rows) for (let col = 2; col <= 10; col += 1) expect(ws.getCell(row, col).numFmt).not.toBe("0.0%");
         });

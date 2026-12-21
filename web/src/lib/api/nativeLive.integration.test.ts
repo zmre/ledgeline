@@ -83,12 +83,18 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
     // carrying the `Amounts`/`prior` present-vs-absent convention that no type
     // system checks across the language boundary.
     it("grouped balance sheet ties out and names its unpriced commodities", async () => {
-        const report = decodeBalanceSheetReport(await new LedgelineApi(url).balanceSheetGrouped({asOf: AS_OF}));
+        const api = new LedgelineApi(url);
+        const report = decodeBalanceSheetReport(await api.balanceSheetGrouped({asOf: AS_OF}));
         expect(report.asOf).toBe(AS_OF);
         expect(report.sections.map((s) => s.kind)).toEqual(["assets", "liabilities", "equity"]);
         expect(report.balanced).toBe(true);
-        // GLD and TSLA have no `P` directive at any date — the genuinely unpriced path.
-        expect(report.meta?.unpriced).toEqual(["GLD", "TSLA"]);
+        // As recorded (the default) nothing is converted, so nothing is unpriced.
+        expect(report.meta?.unpriced).toEqual([]);
+        // GLD and TSLA have no `P` directive at any date: under market value
+        // (hledger `bs -V`) they are the genuinely unpriced path.
+        const market = decodeBalanceSheetReport(await api.balanceSheetGrouped({asOf: AS_OF, value: "market"}));
+        expect(market.balanced).toBe(true);
+        expect(market.meta?.unpriced).toEqual(["GLD", "TSLA"]);
     });
 
     it("multi-period balance sheet ends a column at each quarter's end and the last at As of", async () => {
@@ -104,7 +110,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
 
     it("grouped P&L groups by segment, valued, against the prior equal-length window", async () => {
         const styles = decodeJournalInfo(await new LedgelineApi(url).journalInfo()).reportStyles;
-        const report = decodeIncomeStatementReport(await new LedgelineApi(url).incomeStatementGrouped({from: "2026-01-01", to: AS_OF}));
+        const report = decodeIncomeStatementReport(await new LedgelineApi(url).incomeStatementGrouped({from: "2026-01-01", to: AS_OF, valueIn: "$"}));
 
         // Untagged journal ⇒ the simple two-box shape, no GAAP ladder.
         expect(report.multiStep).toBe(false);
@@ -112,22 +118,23 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         expect(report.sections.map((s) => s.title)).toEqual(["Revenue", "Expenses"]);
         expect(report.sections.flatMap((s) => s.trailing)).toEqual([]);
 
-        // hledger 1.52: `is -V -b 2026-01-01 -e 2026-07-09 --depth 2`. Expenses
+        // hledger 2.0.99: `is -X '$' --value=then --infer-market-prices -b 2026-01-01
+        // -e 2026-07-09 --depth 2`, each posting valued at its own date. Expenses
         // INCLUDE the vehicle write-downs — `expenses:depreciation` is a declared
         // expense account, so the 2026-06-30 $3,500.00 vehicle depreciation is
         // in the current column and the 2025-06-30 $4,000.00 one is in prior.
         const [revenue, expenses] = report.sections;
         expect(dollarLine(revenue.total.current, styles)).toBe("$34,010.00");
-        expect(dollarLine(expenses.total.current, styles)).toBe("$28,824.79");
-        expect(dollarLine(report.netIncome.current, styles)).toBe("$5,185.21");
+        expect(dollarLine(expenses.total.current, styles)).toBe("$28,822.50");
+        expect(dollarLine(report.netIncome.current, styles)).toBe("$5,187.50");
         expect(revenue.groups.map((g) => g.name)).toEqual(["Dividends", "Salary"]);
         expect(revenue.groups.every((g) => g.source === "segment")).toBe(true);
 
         // The prior window is equal-LENGTH, not the prior calendar year:
-        // `is -V -b 2025-06-26 -e 2026-01-01 --depth 2`.
+        // the same command with `-b 2025-06-26 -e 2026-01-01`.
         expect(report.prior).toEqual({from: "2025-06-26", to: "2025-12-31"});
         expect(dollarLine(revenue.total.prior!, styles)).toBe("$39,397.50");
-        expect(dollarLine(report.netIncome.prior!, styles)).toBe("$10,402.97");
+        expect(dollarLine(report.netIncome.prior!, styles)).toBe("$10,395.93");
     });
 
     it("omits every prior figure, not just the header, when compare=none", async () => {
@@ -172,7 +179,8 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         // The engine lists the commodities present and what they can be shown in: AAPL has $ prices.
         expect(report.commodities?.present).toContain("AAPL");
         expect(report.commodities?.showIn).toContain("$");
-        expect(report.meta).toBeUndefined();
+        // As recorded: nothing converted, so nothing unpriced or taken from a cost.
+        expect(report.meta).toEqual({unpriced: [], fromCosts: []});
     });
 
     it("Reports › Accounts shows only AAPL, in $: every figure in dollars, the Commodities list unchanged", async () => {

@@ -28,12 +28,13 @@
 //     older number — do not "correct" the assertions to it. Its prior
 //     column is the previous equal-length window, which for a full calendar
 //     year is the previous calendar year: 2025 reads, in $, $66,428.75 /
-//     $49,349.22 / $17,079.52.
+//     $49,349.2250 / $17,079.5250, shown rounded half away from zero as
+//     $49,349.23 / $17,079.53 (hledger prints the half-even .22 / .52).
 //   - `hledger bs -X $ --infer-market-prices -e 2026-07-09` (CLI -e is
-//     exclusive ≙ our asOf 2026-07-08; the same figures as `-V` on this
-//     journal): the Balance Sheet tab In $ reads
-//     Total Assets $547,488.615 (+ 5 GLD − 2 TSLA, both unpriced), Liabilities
-//     $337,546.92, net worth $209,941.695 — the home ($468,000.00), car
+//     exclusive ≙ our asOf 2026-07-08): the Balance Sheet tab In $ reads
+//     Total Assets $547,858.62 (GLD and TSLA valued at the prices their
+//     costs imply, which `-V` alone leaves unpriced), Liabilities
+//     $337,546.92, net worth $210,311.70 — the home ($468,000.00), car
 //     ($20,500.00 net of accumulated depreciation) and $336,000.00 mortgage
 //     all included. As recorded (`hledger bs`, the tab's default) the dollar
 //     column alone reads $68,278.56, with the stocks, EUR and HOME left as raw
@@ -130,36 +131,36 @@ test("reports: balance sheet shows known fixture numbers", async ({page}) => {
 
     // In $, these are `hledger bs -X $ --infer-market-prices`'s numbers, not
     // `hledger bs`'s. Verified against hledger 2.0.99:
-    //   bal assets -X $ -e 2026-07-09 → $547488.615, 5.0 GLD, -2.0 TSLA
+    //   bal assets -X $ --infer-market-prices -e 2026-07-09 → $547,858.62
     //   liabilities                   → $337546.92
     // The six figures are the home ($468,000.00 at its 2026-06-30 price)
     // and car ($20,500.00), against the $336,000.00 mortgage that bought them.
     // Scoped to each box: "Total Assets" is deliberately repeated in the summary
     // and the tie-out below, so an unscoped locator is a strict-mode violation.
-    await expect(page.getByTestId("bs-section-assets").locator("tr", {has: page.locator('th:text-is("Total Assets")')})).toContainText("$547,488.62");
+    await expect(page.getByTestId("bs-section-assets").locator("tr", {has: page.locator('th:text-is("Total Assets")')})).toContainText("$547,858.62");
     await expect(page.getByTestId("bs-section-liabilities").locator("tr", {has: page.locator('th:text-is("Total Liabilities")')})).toContainText("$337,546.92");
 
     // The tie-out: liabilities + equity must come back to total assets, and that
     // pair — not net worth — carries the verdict.
     const tieOut = page.getByTestId("bs-tie-out");
     await expect(page.getByTestId("bs-summary")).toContainText("Liabilities + Equity");
-    await expect(tieOut).toContainText("$547,488.62");
+    await expect(tieOut).toContainText("$547,858.62");
     await expect(tieOut).toContainText("Balanced");
 
-    // Total equity = assets − liabilities = $209,941.695 exactly. We show
-    // $209,941.70: `formatDec` rounds half AWAY FROM ZERO everywhere in this app.
-    // hledger's CLI happens to print $209,941.70 too, but only because its
-    // half-to-even rounding lands on the even cent here; on a half-cent whose
-    // lower neighbour is even the two would differ by a cent, as a display
-    // convention, not a disagreement.
+    // Total equity = assets − liabilities = $210,311.70, as hledger prints it.
+    // `formatDec` rounds half AWAY FROM ZERO everywhere in this app, where
+    // hledger rounds half to even, so on a half-cent the two can differ by a
+    // cent, as a display convention, not a disagreement.
     // There is no separate net-worth line: it would repeat this figure.
-    await expect(page.getByTestId("bs-summary").getByRole("row", {name: /Total Equity/})).toContainText("$209,941.70");
+    await expect(page.getByTestId("bs-summary").getByRole("row", {name: /Total Equity/})).toContainText("$210,311.70");
     await expect(page.getByTestId("bs-net-worth")).toHaveCount(0);
 
-    // GLD and TSLA have no `P` directive, so the valuation could not convert
-    // them. They must be visible, never silently dropped from the total.
-    await expect(page.getByTestId("unpriced-warning")).toContainText("GLD");
-    await expect(page.getByTestId("unpriced-warning")).toContainText("TSLA");
+    // GLD and TSLA have no `P` directive, so they are valued at the prices
+    // their costs imply. Such a price is only as current as the purchase, so
+    // the banner names both, and nothing is left unpriced.
+    await expect(page.getByTestId("from-costs-notice")).toContainText("GLD");
+    await expect(page.getByTestId("from-costs-notice")).toContainText("TSLA");
+    await expect(page.getByTestId("unpriced-warning")).toHaveCount(0);
 
     // The journal balances, so the check line stays off the screen entirely.
     await expect(page.getByTestId("bs-check")).toHaveCount(0);
@@ -211,9 +212,10 @@ test("reports: P&L shows grouped boxes with known fixture numbers", async ({page
 
     // The prior column: the previous equal-length window, which for a full
     // calendar year is the previous calendar year (hledger `-b 2025-01-01
-    // -e 2026-01-01`, in $ as above → $66,428.75 / $49,349.22).
+    // -e 2026-01-01`, in $ as above → $66,428.75 / $49,349.2250, which the
+    // screen rounds half away from zero to $49,349.23).
     await expect(revenue.locator("tfoot")).toContainText("$66,428.75");
-    await expect(expenses.locator("tfoot")).toContainText("$49,349.22");
+    await expect(expenses.locator("tfoot")).toContainText("$49,349.23");
 
     // % change against that prior year, from the exact Decs (this replaced
     // "% of revenue"): (34,010.00 − 66,428.75) / 66,428.75 = −48.80% → -48.8%,
@@ -229,7 +231,7 @@ test("reports: P&L shows grouped boxes with known fixture numbers", async ({page
     // duplicate-total complaint this redesign exists to fix, one panel down.
     const net = page.getByTestId("is-net-income");
     await expect(net).toContainText("$5,187.50");
-    await expect(net).toContainText("$17,079.52"); // the prior year's
+    await expect(net).toContainText("$17,079.53"); // the prior year's $17,079.5250
     await expect(net).toContainText("-69.6%"); // (5,187.50 − 17,079.52) / 17,079.52
     await expect(page.getByTestId("is-summary")).toHaveCount(0);
     // So each section total is on the page exactly once, in its own footer.
@@ -489,9 +491,11 @@ test("reports: P&L groups start collapsed and open to their accounts", async ({p
     // A group that ran in only ONE window still appears, with an explicit zero on
     // the other side — the union join the engine does over section/group/account
     // keys. Nothing landed in `expenses:unknown` during 2025-06-26..2025-12-31.
+    // As recorded, in several commodities, there is no one commodity to write
+    // the zero in, so it reads `0`, as `hledger is` prints it.
     const unknownRow = page.locator('[data-is-row="opex/Unknown"]');
     await expect(unknownRow).toContainText("$75.00");
-    await expect(unknownRow).toContainText("$0.00");
+    await expect(unknownRow.locator("td").nth(1)).toHaveText("0");
 });
 
 test("reports: P&L depth folds a group's accounts into their ancestor row", async ({page}) => {
@@ -574,7 +578,7 @@ test("reports: the balance sheet switches between a single date and one column p
     await expect(assetsHead.last()).toHaveAttribute("title", "as of 2026-07-08");
     const total = page.getByTestId("bs-section-assets").locator("tfoot td");
     await expect(total).toHaveCount(5);
-    await expect(total.last()).toContainText("$547,488.62");
+    await expect(total.last()).toContainText("$547,858.62");
     await expect(page.getByTestId("bs-tie-out")).toContainText("Balanced");
 
     // Groups still open, across every column.
@@ -590,7 +594,7 @@ test("reports: the balance sheet switches between a single date and one column p
     await interval.selectOption("total");
     await expect(page).toHaveURL(/tab=bs&asof=2026-07-08&in=%24$/);
     await expect(total).toHaveCount(1);
-    await expect(total).toContainText("$547,488.62");
+    await expect(total).toContainText("$547,858.62");
 });
 
 // UNRUN in the sandbox this was written in — no browser could be launched — so
@@ -619,16 +623,17 @@ test("reports: balance sheet bands assets and liabilities into current and non-c
     // "assets" against "liabilities" below, which is why the label is a wire
     // field and not something composed on this side.
     //   Current     = cash $48,435.99
-    //   Non-current = investments $10,552.625 + home $468,000 + car $20,500
-    //               = $499,052.625 → $499,052.63 (half away from zero)
+    //   Non-current = total assets $547,858.62 − current $48,435.99
+    //               = $499,422.63, the investments now including GLD and
+    //               TSLA at the prices their costs imply
     await expect(page.getByTestId("bs-subtotal-assets-current")).toContainText("Total current assets");
     await expect(page.getByTestId("bs-subtotal-assets-current")).toContainText("$48,435.99");
     await expect(page.getByTestId("bs-subtotal-assets-noncurrent")).toContainText("Total non-current assets");
-    await expect(page.getByTestId("bs-subtotal-assets-noncurrent")).toContainText("$499,052.63");
+    await expect(page.getByTestId("bs-subtotal-assets-noncurrent")).toContainText("$499,422.63");
 
     // The bands are parts; the box footer is still the whole, and still the
     // figure the tie-out ties to.
-    await expect(assets.locator("tfoot")).toContainText("$547,488.62");
+    await expect(assets.locator("tfoot")).toContainText("$547,858.62");
 
     // A subheading is a heading, not a line: the band's total is on the row that
     // closes it, and printing it twice would invite a hunt for the difference.
