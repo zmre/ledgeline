@@ -33,6 +33,7 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::{Mutex, PoisonError};
 
 use crate::decimal::{Dec, DecError};
 use crate::model::{AccountDeclaration, Commodity, Cost, CostKind, Tindex, Transaction};
@@ -42,8 +43,8 @@ use crate::reports::account_types::{
 };
 use crate::reports::prices::{div_round_half_even, mul_raw, per_unit_from_total, pow10};
 use crate::reports::{
-    AccountType, MixedAmount, PostingFilter, PriceDb, ReportError, ValuationMeta, account_matches,
-    account_totals, infer_market_prices, value_at,
+    AccountType, FromCost, MixedAmount, PostingFilter, PriceDb, ReportError, ReportPrices,
+    ValuationMeta, account_matches, account_totals, infer_market_prices, value_at,
 };
 use crate::wire::{account_tag_map, inherited_account_tags};
 
@@ -270,7 +271,7 @@ fn sale_gain(
     basis_before: Dec,
     basis_after: Dec,
     basis_known: bool,
-    db: &PriceDb,
+    inputs: &HoldingsInputs<'_>,
     base: &Commodity,
     date: &str,
 ) -> Result<Option<Option<Dec>>, ReportError> {
@@ -280,7 +281,7 @@ fn sale_gain(
     if !basis_known || leg_after.mantissa < 0 {
         return Ok(Some(None));
     }
-    let Some(value) = signed_cost_in_base(entry.qty, cost, db, base, date)? else {
+    let Some(value) = signed_cost_in_base(entry.qty, cost, inputs, base, date)? else {
         return Ok(Some(None));
     };
     // A sale's value is signed like its quantity, so the proceeds are its
@@ -354,9 +355,8 @@ fn lot_bases(
             Some(lot.cost)
         } else {
             inputs
-                .db
-                .lookup_in(&lot.unit_cost.commodity, base, &lot.date)
-                .map(|rate| mul_raw(lot.cost, rate.quantity))
+                .rate(&lot.unit_cost.commodity, base, &lot.date)?
+                .map(|rate| mul_raw(lot.cost, rate))
                 .transpose()?
         };
         let entry = bases
@@ -433,10 +433,13 @@ fn stock_order<'a>(txns: &'a [Transaction], currencies: &Currencies) -> Vec<&'a 
 
 /// A buy lot's cost in the base commodity, or `None` when it has none (or an
 /// unconvertible one). Port of the TS `costInBase`.
+///
+/// The rate is the one on the lot's own date, so a lot bought in another
+/// currency keeps the basis it cost at the time ([`HoldingsInputs::rate`]).
 fn cost_in_base(
     qty: Dec,
     cost: Option<&Cost>,
-    db: &PriceDb,
+    inputs: &HoldingsInputs<'_>,
     base: &Commodity,
     date: &str,
 ) -> Result<Option<Dec>, ReportError> {
@@ -451,8 +454,8 @@ fn cost_in_base(
     if cost.amount.commodity == *base {
         return Ok(Some(own));
     }
-    match db.lookup_in(&cost.amount.commodity, base, date) {
-        Some(rate) => Ok(Some(mul_raw(own, rate.quantity)?)),
+    match inputs.rate(&cost.amount.commodity, base, date)? {
+        Some(rate) => Ok(Some(mul_raw(own, rate)?)),
         None => Ok(None),
     }
 }
@@ -464,11 +467,11 @@ fn cost_in_base(
 fn signed_cost_in_base(
     qty: Dec,
     cost: &Cost,
-    db: &PriceDb,
+    inputs: &HoldingsInputs<'_>,
     base: &Commodity,
     date: &str,
 ) -> Result<Option<Dec>, ReportError> {
-    let Some(value) = cost_in_base(qty, Some(cost), db, base, date)? else {
+    let Some(value) = cost_in_base(qty, Some(cost), inputs, base, date)? else {
         return Ok(None);
     };
     if cost.kind == CostKind::Unit {
@@ -491,15 +494,15 @@ fn signed_cost_in_base(
 fn leg_flow(
     entry: &LotEntry,
     commodity: &Commodity,
-    db: &PriceDb,
+    inputs: &HoldingsInputs<'_>,
     base: &Commodity,
     date: &str,
 ) -> Result<Option<Dec>, ReportError> {
     match entry.cost.as_ref() {
-        Some(cost) => signed_cost_in_base(entry.qty, cost, db, base, date),
-        None => db
-            .lookup_in(commodity, base, date)
-            .map(|price| mul_raw(entry.qty, price.quantity))
+        Some(cost) => signed_cost_in_base(entry.qty, cost, inputs, base, date),
+        None => inputs
+            .security_price(commodity, base, date)?
+            .map(|price| mul_raw(entry.qty, price))
             .transpose()
             .map_err(ReportError::from),
     }
@@ -545,8 +548,8 @@ impl IncomeFunding {
                 let value = if amount.commodity == *base {
                     amount.quantity
                 } else {
-                    match inputs.db.lookup_in(&amount.commodity, base, &txn.date) {
-                        Some(rate) => mul_raw(amount.quantity, rate.quantity)?,
+                    match inputs.rate(&amount.commodity, base, &txn.date)? {
+                        Some(rate) => mul_raw(amount.quantity, rate)?,
                         None => {
                             *self = IncomeFunding::Unconvertible;
                             return Ok(());
@@ -622,7 +625,7 @@ fn symbol_flows(
 ) -> Result<Vec<Option<Dec>>, ReportError> {
     let mut flows = entries
         .iter()
-        .map(|entry| leg_flow(entry, commodity, &inputs.db, base, &txn.date))
+        .map(|entry| leg_flow(entry, commodity, inputs, base, &txn.date))
         .collect::<Result<Vec<_>, _>>()?;
     let (counter_type, magnitude) = match net.mantissa.signum() {
         1 => (AccountType::Revenue, net),
@@ -847,7 +850,7 @@ fn is_redenomination(
 /// processed leg by leg.
 fn is_pure_transfer(
     entries: &[LotEntry],
-    db: &PriceDb,
+    inputs: &HoldingsInputs<'_>,
     base: &Commodity,
     date: &str,
 ) -> Result<bool, ReportError> {
@@ -863,7 +866,7 @@ fn is_pure_transfer(
         let Some(cost) = entry.cost.as_ref() else {
             return Ok(false); // a bare leg alongside costed ones: not comparable
         };
-        let Some(value) = signed_cost_in_base(entry.qty, cost, db, base, date)? else {
+        let Some(value) = signed_cost_in_base(entry.qty, cost, inputs, base, date)? else {
             return Ok(false); // unconvertible cost: cannot prove it nets out
         };
         total = total.add(value)?;
@@ -1058,6 +1061,23 @@ pub(crate) struct HoldingsInputs<'a> {
     lot_config: Option<std::sync::Arc<crate::lots::config::Config>>,
     /// The base when there are no prices to choose one from ([`FallbackBase`]).
     fallback_base: FallbackBase,
+    /// How a commodity converts into another: `None`, a direct `P` price
+    /// only (the rule every report but the Holdings page's own reads);
+    /// `Some`, any route ([`HoldingsInputs::routed`]).
+    routes: Option<Routes<'a>>,
+}
+
+/// Rates for a report that converts: any chain of `P` directives, prices
+/// implied by costs and unit alias rates, read either way along a price —
+/// hledger's `-X` with `--infer-market-prices` ([`ReportPrices::rate`]).
+/// Each rate is resolved once per pair and date, and every cost-implied price
+/// a rate took is kept, so the report can say so.
+struct Routes<'a> {
+    prices: &'a ReportPrices,
+    /// `(from, to, date)` → rate, `None` where nothing connects them.
+    memo: Mutex<HashMap<(Commodity, Commodity, String), Option<Dec>>>,
+    /// The cost-implied prices the rates used.
+    from_costs: Mutex<BTreeSet<FromCost>>,
 }
 
 impl<'a> HoldingsInputs<'a> {
@@ -1078,6 +1098,19 @@ impl<'a> HoldingsInputs<'a> {
             accounts,
             commodity_tags,
         )
+    }
+
+    /// [`HoldingsInputs::build`] for a caller outside this module.
+    ///
+    /// # Errors
+    /// As [`HoldingsInputs::build`].
+    pub(crate) fn build_from(
+        txns: &'a [Transaction],
+        prices: &(impl PriceSet + ?Sized),
+        accounts: &'a [AccountDeclaration],
+        commodity_tags: &'a [(Commodity, Vec<(String, String)>)],
+    ) -> Result<Self, ReportError> {
+        Self::build(txns, prices, accounts, commodity_tags)
     }
 
     /// [`HoldingsInputs::build`] over a price database the caller already has.
@@ -1113,6 +1146,130 @@ impl<'a> HoldingsInputs<'a> {
                 ))
             }),
             fallback_base: FallbackBase::default(),
+            routes: None,
+        })
+    }
+
+    /// These inputs converting one commodity into another by any route
+    /// through `prices` (P directives, costs and unit aliases, either way
+    /// along a price, chained), as the Holdings page's Show in does, rather
+    /// than by a direct `P` price alone.
+    ///
+    /// Three things change, all of them only where two commodities meet: a
+    /// lot's cost in another currency converts at its date by such a route;
+    /// a security quoted in another commodity converts at the valuation date
+    /// by one; and a price taken from a cost in another commodity converts at
+    /// the valuation date, as a price hledger inferred from the cost would. A
+    /// book in one currency reads the same either way.
+    pub(crate) fn routed(self, prices: &'a ReportPrices) -> Self {
+        Self {
+            routes: Some(Routes {
+                prices,
+                memo: Mutex::default(),
+                from_costs: Mutex::default(),
+            }),
+            ..self
+        }
+    }
+
+    /// Whether these inputs convert by route ([`HoldingsInputs::routed`]).
+    fn is_routed(&self) -> bool {
+        self.routes.is_some()
+    }
+
+    /// One unit of `from` in `to` on `date`: a direct `P` price, or with
+    /// [`HoldingsInputs::routed`] any route. `None` when nothing converts it.
+    ///
+    /// # Errors
+    /// Returns [`ReportError`] on decimal overflow along a route.
+    pub(crate) fn rate(
+        &self,
+        from: &Commodity,
+        to: &Commodity,
+        date: &str,
+    ) -> Result<Option<Dec>, ReportError> {
+        let Some(routes) = &self.routes else {
+            return Ok(self
+                .db
+                .lookup_in(from, to, date)
+                .map(|price| price.quantity));
+        };
+        let key = (from.clone(), to.clone(), date.to_string());
+        if let Some(rate) = routes
+            .memo
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+        {
+            return Ok(*rate);
+        }
+        let found = routes.prices.rate(from, to, date)?;
+        let rate = found.map(|(rate, used)| {
+            if !used.is_empty() {
+                routes
+                    .from_costs
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .extend(used);
+            }
+            rate
+        });
+        routes
+            .memo
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, rate);
+        Ok(rate)
+    }
+
+    /// The latest `P` price of `symbol` on or before `as_of`, in `base`
+    /// ([`latest_directive_price`]), converting one priced in another
+    /// commodity at [`HoldingsInputs::rate`].
+    fn directive_price(
+        &self,
+        symbol: &str,
+        base: &Commodity,
+        as_of: &str,
+    ) -> Result<Option<DatedPrice>, ReportError> {
+        directive_price_by(
+            &self.db,
+            &|from, to, date| self.rate(from, to, date),
+            symbol,
+            base,
+            as_of,
+        )
+    }
+
+    /// A security's market price in `base` on `date`, for a leg moved with
+    /// no cost: a direct `P` price, or with [`HoldingsInputs::routed`] its
+    /// latest `P` price converted to the base ([`Self::directive_price`]).
+    fn security_price(
+        &self,
+        symbol: &Commodity,
+        base: &Commodity,
+        date: &str,
+    ) -> Result<Option<Dec>, ReportError> {
+        if self.is_routed() {
+            return Ok(self
+                .directive_price(&symbol.0, base, date)?
+                .map(|price| price.qty));
+        }
+        Ok(self
+            .db
+            .lookup_in(symbol, base, date)
+            .map(|price| price.quantity))
+    }
+
+    /// Every cost-implied price a routed rate has used so far, in order.
+    pub(crate) fn used_cost_prices(&self) -> Vec<FromCost> {
+        self.routes.as_ref().map_or_else(Vec::new, |routes| {
+            routes
+                .from_costs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .cloned()
+                .collect()
         })
     }
 
@@ -1138,6 +1295,9 @@ impl<'a> HoldingsInputs<'a> {
             currencies: self.currencies.clone(),
             lot_config: self.lot_config.clone(),
             fallback_base: self.fallback_base.clone(),
+            // A repriced copy reads its own database directly: the routes
+            // belong to the prices they were built over.
+            routes: None,
         }
     }
 }
@@ -1148,7 +1308,7 @@ impl<'a> HoldingsInputs<'a> {
 #[derive(Default)]
 struct PoolSnapshot {
     pools: BTreeMap<String, SymbolPool>,
-    cost_prices: BTreeMap<String, DatedPrice>,
+    cost_prices: BTreeMap<String, CostPrice>,
 }
 
 /// Freeze the running state into a report-ready snapshot: clone the pools and
@@ -1158,7 +1318,7 @@ struct PoolSnapshot {
 fn freeze(
     pools: &BTreeMap<String, SymbolPool>,
     per_account: &BTreeMap<String, BTreeMap<String, Dec>>,
-    cost_prices: &BTreeMap<String, DatedPrice>,
+    cost_prices: &BTreeMap<String, CostPrice>,
 ) -> PoolSnapshot {
     let mut pools = pools.clone();
     for (symbol, accounts) in per_account {
@@ -1240,7 +1400,6 @@ fn replay_pools(
 ) -> Result<Vec<PoolSnapshot>, ReportError> {
     let HoldingsInputs {
         ordered,
-        db,
         account_tags,
         commodity_names,
         declared,
@@ -1253,7 +1412,7 @@ fn replay_pools(
     // Folded into the same pass rather than run as a second one: it is the same
     // date-ordered walk, and it is the ONLY other input that is a running
     // prefix of the journal.
-    let mut cost_prices: BTreeMap<String, DatedPrice> = BTreeMap::new();
+    let mut cost_prices: BTreeMap<String, CostPrice> = BTreeMap::new();
     let mut snapshots: Vec<PoolSnapshot> = Vec::with_capacity(as_ofs.len());
     let Some(&last) = as_ofs.last() else {
         return Ok(snapshots);
@@ -1277,7 +1436,7 @@ fn replay_pools(
             snapshots.push(freeze(&pools, &per_account, &cost_prices));
             window.restart(&mut pools);
         }
-        fold_cost_prices(txn, db, base, &mut cost_prices, currencies)?;
+        fold_cost_prices(txn, inputs, base, &mut cost_prices)?;
         // The gain window is half-open: `mv(window_start)` already includes
         // everything dated ≤ `window_start`, so only later flows are additions.
         let in_window = window_start.is_some_and(|start| txn.date.as_str() > start);
@@ -1316,8 +1475,9 @@ fn replay_pools(
                         let reduction = if amount.commodity == *base {
                             Some(amount.quantity)
                         } else {
-                            db.lookup_in(&amount.commodity, base, &txn.date)
-                                .map(|rate| mul_raw(amount.quantity, rate.quantity))
+                            inputs
+                                .rate(&amount.commodity, base, &txn.date)?
+                                .map(|rate| mul_raw(amount.quantity, rate))
                                 .transpose()?
                         };
                         if let Some(reduction) = reduction {
@@ -1391,7 +1551,7 @@ fn replay_pools(
             // A zero net is a move between in-scope accounts — but only when the
             // legs are cost-compatible. A sell-and-re-buy of equal size at
             // DIFFERENT prices also nets to zero and must not be swallowed.
-            if net.is_zero() && is_pure_transfer(entries, db, base, &txn.date)? {
+            if net.is_zero() && is_pure_transfer(entries, inputs, base, &txn.date)? {
                 continue; // zero shares, zero basis impact, zero flow
             }
             // A split only re-labels the share count: scale `shares` and leave
@@ -1482,7 +1642,7 @@ fn replay_pools(
                         // that no longer describe anything held.
                         pool.costless_buy_txns.clear();
                     }
-                    match cost_in_base(entry.qty, entry.cost.as_ref(), db, base, &txn.date)? {
+                    match cost_in_base(entry.qty, entry.cost.as_ref(), inputs, base, &txn.date)? {
                         None => {
                             pool.taint_with(match entry.cost.as_ref() {
                                 None => TaintReason::CostlessLot,
@@ -1514,7 +1674,7 @@ fn replay_pools(
                         basis_before,
                         pool.basis,
                         basis_known,
-                        db,
+                        inputs,
                         base,
                         &txn.date,
                     )? {
@@ -1658,8 +1818,31 @@ fn pool_snapshots(
 /// per-date one. Same element chosen, same tie-breaking: walking that prefix
 /// newest-first makes the first base-priced hit the latest one, and a later
 /// same-date directive is still reached before the earlier one it supersedes.
+#[cfg(test)]
 fn latest_directive_price(
     db: &PriceDb,
+    symbol: &str,
+    base: &Commodity,
+    as_of: &str,
+) -> Result<Option<DatedPrice>, ReportError> {
+    directive_price_by(
+        db,
+        &|from, to, date| Ok(db.lookup_in(from, to, date).map(|price| price.quantity)),
+        symbol,
+        base,
+        as_of,
+    )
+}
+
+/// One unit of the first commodity in the second at a date, or `None`:
+/// [`HoldingsInputs::rate`], or a bare direct lookup in a test.
+type RateFn<'r> = dyn Fn(&Commodity, &Commodity, &str) -> Result<Option<Dec>, ReportError> + 'r;
+
+/// [`latest_directive_price`] over `db`'s directives, converting a directive
+/// priced in another commodity with `rate`.
+fn directive_price_by(
+    db: &PriceDb,
+    rate: &RateFn<'_>,
     symbol: &str,
     base: &Commodity,
     as_of: &str,
@@ -1674,10 +1857,12 @@ fn latest_directive_price(
         // settles that — "none converts" without touching the prefix at all,
         // which is what a symbol quoted only in other currencies used to pay a
         // full in-effect scan for at every series point.
-        let rates: BTreeMap<&Commodity, Dec> = db
-            .price_targets(&key)
-            .filter_map(|target| Some((target, db.lookup_in(target, base, as_of)?.quantity)))
-            .collect();
+        let mut rates: BTreeMap<&Commodity, Dec> = BTreeMap::new();
+        for target in db.price_targets(&key) {
+            if let Some(rate) = rate(target, base, as_of)? {
+                rates.insert(target, rate);
+            }
+        }
         if rates.is_empty() {
             return Ok(None);
         }
@@ -1705,10 +1890,10 @@ fn latest_directive_price(
             }));
         }
         if converted.is_none()
-            && let Some(rate) = db.lookup_in(directive.price.commodity, base, as_of)
+            && let Some(rate) = rate(directive.price.commodity, base, as_of)?
         {
             converted = Some(DatedPrice {
-                qty: mul_raw(directive.price.quantity, rate.quantity)?,
+                qty: mul_raw(directive.price.quantity, rate)?,
                 date: directive.date.to_string(),
             });
         }
@@ -1722,19 +1907,24 @@ fn latest_directive_price(
 /// walking the journal in date order leaves the latest annotation ≤ the current
 /// date standing: the map is a running prefix, which is what lets a series read
 /// it off at each boundary instead of rescanning.
+///
+/// A converting report ([`HoldingsInputs::routed`]) keeps each cost in its own
+/// commodity instead ([`CostPrice::unit`]) and converts it at the valuation
+/// date, as hledger's `-X` values a price it inferred from a cost: VTI bought
+/// at `$250` is worth `$250` in rupees at today's rate, not at the purchase
+/// day's.
 fn fold_cost_prices(
     txn: &Transaction,
-    db: &PriceDb,
+    inputs: &HoldingsInputs<'_>,
     base: &Commodity,
-    latest: &mut BTreeMap<String, DatedPrice>,
-    currencies: &Currencies,
+    latest: &mut BTreeMap<String, CostPrice>,
 ) -> Result<(), ReportError> {
     for posting in &txn.postings {
         for amount in &posting.amounts {
             let Some(cost) = amount.effective_cost() else {
                 continue;
             };
-            if !currencies.is_security(&amount.commodity.0) || amount.quantity.is_zero() {
+            if !inputs.currencies.is_security(&amount.commodity.0) || amount.quantity.is_zero() {
                 continue;
             }
             let per_unit = if cost.kind == CostKind::Unit {
@@ -1742,24 +1932,64 @@ fn fold_cost_prices(
             } else {
                 per_unit_from_total(cost.amount.quantity, amount.quantity)?
             };
-            let in_base = if cost.amount.commodity == *base {
-                per_unit
+            let price = if cost.amount.commodity == *base {
+                CostPrice {
+                    qty: per_unit,
+                    date: txn.date.clone(),
+                    unit: None,
+                }
+            } else if inputs.is_routed() {
+                CostPrice {
+                    qty: per_unit,
+                    date: txn.date.clone(),
+                    unit: Some(cost.amount.commodity.clone()),
+                }
             } else {
-                match db.lookup_in(&cost.amount.commodity, base, &txn.date) {
-                    Some(rate) => mul_raw(per_unit, rate.quantity)?,
+                match inputs.rate(&cost.amount.commodity, base, &txn.date)? {
+                    Some(rate) => CostPrice {
+                        qty: mul_raw(per_unit, rate)?,
+                        date: txn.date.clone(),
+                        unit: None,
+                    },
                     None => continue,
                 }
             };
-            latest.insert(
-                amount.commodity.0.clone(),
-                DatedPrice {
-                    qty: in_base,
-                    date: txn.date.clone(),
-                },
-            );
+            latest.insert(amount.commodity.0.clone(), price);
         }
     }
     Ok(())
+}
+
+/// A security's latest cost annotation, as a per-unit price.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CostPrice {
+    /// Per unit, in the base, or in [`Self::unit`] when that is set.
+    qty: Dec,
+    /// The annotated transaction's date.
+    date: String,
+    /// `None`: `qty` is already in the base. `Some`: `qty` is in this
+    /// commodity, to be converted at the valuation date.
+    unit: Option<Commodity>,
+}
+
+impl CostPrice {
+    /// The price in `base` at `as_of`, or `None` when its commodity has no
+    /// rate to the base then.
+    fn in_base(
+        &self,
+        inputs: &HoldingsInputs<'_>,
+        base: &Commodity,
+        as_of: &str,
+    ) -> Result<Option<Dec>, ReportError> {
+        match &self.unit {
+            None => Ok(Some(self.qty)),
+            Some(unit) => inputs
+                .rate(unit, base, as_of)?
+                .map(|rate| mul_raw(self.qty, rate))
+                .transpose()
+                .map_err(ReportError::from),
+        }
+    }
 }
 
 /// Per symbol, the latest cost annotation ≤ `as_of` usable as a base-commodity
@@ -1769,18 +1999,16 @@ fn fold_cost_prices(
 /// before the replay has a base to fold prices in. The report's own copy comes
 /// out of the replay.
 fn latest_cost_prices(
-    ordered: &[&Transaction],
-    db: &PriceDb,
+    inputs: &HoldingsInputs<'_>,
     base: &Commodity,
     as_of: &str,
-    currencies: &Currencies,
-) -> Result<BTreeMap<String, DatedPrice>, ReportError> {
-    let mut latest: BTreeMap<String, DatedPrice> = BTreeMap::new();
-    for txn in ordered {
+) -> Result<BTreeMap<String, CostPrice>, ReportError> {
+    let mut latest: BTreeMap<String, CostPrice> = BTreeMap::new();
+    for txn in &inputs.ordered {
         if txn.date.as_str() > as_of {
             break; // `ordered` is date-ascending
         }
-        fold_cost_prices(txn, db, base, &mut latest, currencies)?;
+        fold_cost_prices(txn, inputs, base, &mut latest)?;
     }
     Ok(latest)
 }
@@ -1912,17 +2140,18 @@ fn stock_accounts(
 fn coverage(
     held: &[Commodity],
     target: &Commodity,
-    ordered: &[&Transaction],
-    db: &PriceDb,
+    inputs: &HoldingsInputs<'_>,
     as_of: &str,
-    currencies: &Currencies,
 ) -> Result<usize, ReportError> {
-    let cost_prices = latest_cost_prices(ordered, db, target, as_of, currencies)?;
+    let cost_prices = latest_cost_prices(inputs, target, as_of)?;
     let mut covered = 0;
     for symbol in held {
         let priced = symbol == target
-            || latest_directive_price(db, &symbol.0, target, as_of)?.is_some()
-            || cost_prices.contains_key(&symbol.0);
+            || inputs.directive_price(&symbol.0, target, as_of)?.is_some()
+            || match cost_prices.get(&symbol.0) {
+                Some(cost) => cost.in_base(inputs, target, as_of)?.is_some(),
+                None => false,
+            };
         if priced {
             covered += 1;
         }
@@ -1985,14 +2214,7 @@ fn choose_base(
     let mut best = &candidates[0];
     let mut best_covered = 0;
     for candidate in candidates {
-        let covered = coverage(
-            &held,
-            candidate,
-            &inputs.ordered,
-            db,
-            as_of,
-            &inputs.currencies,
-        )?;
+        let covered = coverage(&held, candidate, inputs, as_of)?;
         if covered > best_covered {
             best = candidate;
             best_covered = covered;
@@ -2057,14 +2279,7 @@ pub fn prices_any_held(
     if held.is_empty() {
         return Ok(true);
     }
-    Ok(coverage(
-        &held,
-        target,
-        &inputs.ordered,
-        &inputs.db,
-        &scope.as_of,
-        &inputs.currencies,
-    )? > 0)
+    Ok(coverage(&held, target, &inputs, &scope.as_of)? > 0)
 }
 
 /// [`prices_any_held`]'s admission question, asked about the OTHER tab: true
@@ -2216,6 +2431,104 @@ pub(super) fn scope_accounts(scope: &HoldingsScope) -> impl Fn(&str) -> bool + '
             ScopeMode::Exclude => !matches,
         }
     }
+}
+
+/// The securities a report over `scope` can have rows or closed positions
+/// for — every one posted to an in-scope holding account on or before
+/// `scope.as_of` and kept by its holdings filter — and, of those, the ones
+/// held (a positive net) at `scope.as_of`.
+pub(crate) fn scoped_securities(
+    inputs: &HoldingsInputs<'_>,
+    scope: &HoldingsScope,
+) -> Result<(BTreeSet<String>, BTreeSet<String>), ReportError> {
+    let in_scope = scope_predicate(scope, &inputs.classes);
+    let mut net: BTreeMap<&str, Dec> = BTreeMap::new();
+    for txn in &inputs.ordered {
+        if txn.date.as_str() > scope.as_of.as_str() {
+            break; // date-ascending
+        }
+        for posting in &txn.postings {
+            if !in_scope(&posting.account.0)
+                || !is_holding_account(&posting.account.0, &inputs.declared)
+            {
+                continue;
+            }
+            for amount in &posting.amounts {
+                let symbol = amount.commodity.0.as_str();
+                if !inputs.currencies.is_security(symbol) || !scope.selects(symbol) {
+                    continue;
+                }
+                let slot = net.entry(symbol).or_insert_with(Dec::zero);
+                *slot = slot.add(amount.quantity)?;
+            }
+        }
+    }
+    let held = net
+        .iter()
+        .filter(|(_, shares)| shares.mantissa > 0)
+        .map(|(symbol, _)| (*symbol).to_string())
+        .collect();
+    Ok((net.into_keys().map(str::to_string).collect(), held))
+}
+
+/// How many hops [`quote_currencies`] follows from a security quoted in
+/// another security (`P BTC 15 ETH`) toward a currency.
+pub(crate) const QUOTE_HOPS: usize = 3;
+
+/// The commodity each of `symbols` is quoted in at `as_of`: the commodity of
+/// its latest `P` price, else of its latest cost annotation (the price the
+/// report falls back to). A security quoted in another security is followed to
+/// that one's quote, a few hops at most, so `BTC` priced in `ETH` priced in `$`
+/// is quoted in `$`. A symbol with neither is absent: it has no price at all.
+pub(crate) fn quote_currencies(
+    inputs: &HoldingsInputs<'_>,
+    symbols: &BTreeSet<String>,
+    as_of: &str,
+) -> BTreeMap<String, Commodity> {
+    // Each security's latest cost commodity on or before `as_of`, from the
+    // same journal-wide walk the cost-price fallback reads.
+    let mut costs: BTreeMap<&str, &Commodity> = BTreeMap::new();
+    for txn in &inputs.ordered {
+        if txn.date.as_str() > as_of {
+            break;
+        }
+        for amount in txn.postings.iter().flat_map(|posting| &posting.amounts) {
+            if let Some(cost) = amount.effective_cost()
+                && !amount.quantity.is_zero()
+                && inputs.currencies.is_security(&amount.commodity.0)
+            {
+                costs.insert(amount.commodity.0.as_str(), &cost.amount.commodity);
+            }
+        }
+    }
+    let quote_of = |symbol: &Commodity| -> Option<Commodity> {
+        inputs
+            .db
+            .lookup(symbol, as_of)
+            .map(|price| price.commodity.clone())
+            .or_else(|| costs.get(symbol.0.as_str()).map(|&unit| unit.clone()))
+    };
+    symbols
+        .iter()
+        .filter_map(|symbol| {
+            let mut quote = quote_of(&Commodity(symbol.clone()))?;
+            for _ in 0..QUOTE_HOPS {
+                if !inputs.currencies.is_security(&quote.0) {
+                    break;
+                }
+                match quote_of(&quote) {
+                    Some(next) if next.0 != *symbol => quote = next,
+                    _ => break,
+                }
+            }
+            Some((symbol.clone(), quote))
+        })
+        .collect()
+}
+
+/// Whether `commodity` is money in these inputs' journal.
+pub(crate) fn is_money(inputs: &HoldingsInputs<'_>, commodity: &str) -> bool {
+    inputs.currencies.is_currency(commodity)
 }
 
 /// [`HoldingsScope::selects`] over a bare selection, for the replay, which is
@@ -2503,8 +2816,18 @@ pub(super) fn holdings_at_each_with_flows(
     flows_after: Option<&str>,
 ) -> Result<(Commodity, Vec<HoldingsReport>, Option<HoldingsFlows>), ReportError> {
     let inputs = HoldingsInputs::build(txns, prices, accounts, commodity_tags)?;
+    holdings_at_each_from(&inputs, scope, as_ofs, flows_after)
+}
+
+/// [`holdings_at_each_with_flows`] over inputs already built.
+pub(super) fn holdings_at_each_from(
+    inputs: &HoldingsInputs<'_>,
+    scope: &HoldingsScope,
+    as_ofs: &[String],
+    flows_after: Option<&str>,
+) -> Result<(Commodity, Vec<HoldingsReport>, Option<HoldingsFlows>), ReportError> {
     let predicate = scope_predicate(scope, &inputs.classes);
-    let base_commodity = choose_base(&inputs, &scope.as_of, scope.value_in.as_ref(), &predicate)?;
+    let base_commodity = choose_base(inputs, &scope.as_of, scope.value_in.as_ref(), &predicate)?;
     let Some(last) = as_ofs.last() else {
         return Ok((base_commodity, Vec::new(), None));
     };
@@ -2521,7 +2844,7 @@ pub(super) fn holdings_at_each_with_flows(
     // asked for) only feeds the log and no start snapshot is recursed into.
     let mut log: Vec<LoggedFlow> = Vec::new();
     let snapshots = pool_snapshots(
-        &inputs,
+        inputs,
         &facts,
         &base_commodity,
         as_ofs,
@@ -2536,7 +2859,7 @@ pub(super) fn holdings_at_each_with_flows(
         .zip(snapshots)
         .map(|(as_of, snapshot)| {
             assemble_report(
-                &inputs,
+                inputs,
                 &base_commodity,
                 as_of,
                 None,
@@ -2847,7 +3170,6 @@ fn assemble_report(
     in_scope: &dyn Fn(&str) -> bool,
     selection: &BTreeSet<String>,
 ) -> Result<HoldingsReport, ReportError> {
-    let db = &inputs.db;
     let base = base_commodity.0.clone();
     let PoolSnapshot { pools, cost_prices } = snapshot;
     let lot_bases = lot_bases(inputs, base_commodity, as_of, in_scope, selection)?;
@@ -2921,6 +3243,7 @@ fn assemble_report(
                     symbol: symbol.clone(),
                     name: pool.name.clone(),
                     realised,
+                    currency: base.clone(),
                 });
             }
             continue;
@@ -2954,17 +3277,23 @@ fn assemble_report(
             });
         }
 
-        let price = match latest_directive_price(db, symbol, base_commodity, as_of)? {
+        let price = match inputs.directive_price(symbol, base_commodity, as_of)? {
             Some(directive) => Some(HoldingPrice {
                 qty: directive.qty,
                 date: directive.date,
                 source: PriceSource::Directive,
             }),
-            None => cost_prices.get(symbol).map(|cost| HoldingPrice {
-                qty: cost.qty,
-                date: cost.date.clone(),
-                source: PriceSource::Cost,
-            }),
+            None => match cost_prices.get(symbol) {
+                Some(cost) => {
+                    cost.in_base(inputs, base_commodity, as_of)?
+                        .map(|qty| HoldingPrice {
+                            qty,
+                            date: cost.date.clone(),
+                            source: PriceSource::Cost,
+                        })
+                }
+                None => None,
+            },
         };
         if price.is_none() {
             warnings.push(HoldingsWarning {
@@ -3055,6 +3384,9 @@ fn assemble_report(
             gain,
             gain_pct: pct,
             realised,
+            currency: base.clone(),
+            price_gain: None,
+            currency_gain: None,
         });
     }
 
@@ -3132,16 +3464,44 @@ fn assemble_report(
         )
         .map(|(sum, known, unknown)| (known || !unknown).then_some(sum))?;
 
-    // Only real signs: gainers gain_pct > 0 (desc), losers gain_pct < 0 (asc).
-    // Filtering the already-MV-sorted list + a stable sort matches the TS
-    // tie-ordering.
-    //
-    // MEMBERSHIP is decided on the exact `gain`, not on the `f64` percent.
-    // `gain_pct` is `Some` only when the reference is strictly positive, so it
-    // carries the sign of `gain` exactly — except that a small gain over a large
-    // reference can underflow to `0.0`, which dropped the row from BOTH lists
-    // (DRY-5). The ORDER within each list still uses `gain_pct`, which is an
-    // `f64`-typed figure by definition.
+    let (top_gainers, top_losers) = top_movers(&holdings);
+
+    Ok(HoldingsReport {
+        as_of: as_of.to_string(),
+        base,
+        holdings,
+        closed,
+        accounts: inputs.accounts.clone(),
+        totals: HoldingsTotals {
+            market_value,
+            basis: basis_total,
+            gain: gain_total,
+            gain_pct: gain_pct_total,
+            realised: realised_total,
+            price_gain: None,
+            currency_gain: None,
+        },
+        top_gainers,
+        top_losers,
+        warnings,
+    })
+}
+
+/// The top five gainers and losers of `holdings`: `gain_pct > 0` by percent
+/// descending, `gain_pct < 0` ascending.
+///
+/// Only real signs: gainers gain_pct > 0 (desc), losers gain_pct < 0 (asc).
+/// Filtering the already-MV-sorted list + a stable sort matches the TS
+/// tie-ordering.
+///
+/// MEMBERSHIP is decided on the exact `gain`, not on the `f64` percent.
+/// `gain_pct` is `Some` only when the reference is strictly positive, so it
+/// carries the sign of `gain` exactly — except that a small gain over a large
+/// reference can underflow to `0.0`, which dropped the row from BOTH lists
+/// (DRY-5). The ORDER within each list still uses `gain_pct`, which is an
+/// `f64`-typed figure by definition. A percent means the same in any
+/// currency, so rows valued in different ones rank together.
+pub(super) fn top_movers(holdings: &[Holding]) -> (Vec<Holding>, Vec<Holding>) {
     let is_gain = |h: &Holding, positive: bool| {
         h.gain_pct.is_some()
             && h.gain.is_some_and(|g| {
@@ -3175,24 +3535,7 @@ fn assemble_report(
             .unwrap_or(Ordering::Equal)
     });
     top_losers.truncate(5);
-
-    Ok(HoldingsReport {
-        as_of: as_of.to_string(),
-        base,
-        holdings,
-        closed,
-        accounts: inputs.accounts.clone(),
-        totals: HoldingsTotals {
-            market_value,
-            basis: basis_total,
-            gain: gain_total,
-            gain_pct: gain_pct_total,
-            realised: realised_total,
-        },
-        top_gainers,
-        top_losers,
-        warnings,
-    })
+    (top_gainers, top_losers)
 }
 
 #[cfg(test)]

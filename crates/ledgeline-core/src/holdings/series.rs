@@ -13,7 +13,7 @@ use crate::model::{AccountDeclaration, Commodity, Transaction};
 use crate::price_table::PriceSet;
 use crate::reports::{ReportError, bucket_label, last_n_buckets};
 
-use super::engine::{HoldingsFlows, holdings_at_each_with_flows};
+use super::engine::{HoldingsFlows, HoldingsInputs, holdings_at_each_from};
 use super::performance::attach_returns;
 use super::types::HoldingsScope;
 use super::window::{SeriesWindow, series_dates};
@@ -103,6 +103,18 @@ fn series_and_flows(
     window: &SeriesWindow,
     with_flows: bool,
 ) -> Result<(HoldingsSeries, Option<HoldingsFlows>), ReportError> {
+    let inputs = HoldingsInputs::build_from(txns, prices, accounts, commodity_tags)?;
+    series_and_flows_from(&inputs, scope, window, with_flows)
+}
+
+/// [`holdings_series_and_flows`] over inputs already built, with the flows
+/// only when `with_flows`.
+pub(super) fn series_and_flows_from(
+    inputs: &HoldingsInputs<'_>,
+    scope: &HoldingsScope,
+    window: &SeriesWindow,
+    with_flows: bool,
+) -> Result<(HoldingsSeries, Option<HoldingsFlows>), ReportError> {
     let keys = last_n_buckets(&scope.as_of, window.interval, window.count)?;
     // Each bucket's last day (the first one at `window.start`, when given),
     // clamped so the final point never overshoots `scope.as_of`. Ascending,
@@ -118,15 +130,7 @@ fn series_and_flows(
     // net flow and the return chained from them); `with_flows` only decides
     // whether the caller also gets them back.
     let flows_after = dates.first().cloned();
-    let (_, reports, flows) = holdings_at_each_with_flows(
-        txns,
-        prices,
-        accounts,
-        commodity_tags,
-        scope,
-        &dates,
-        flows_after.as_deref(),
-    )?;
+    let (_, reports, flows) = holdings_at_each_from(inputs, scope, &dates, flows_after.as_deref())?;
 
     let mut base = "$".to_string();
     let mut has_basis = false;

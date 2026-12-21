@@ -70,6 +70,10 @@ pub struct OtherHolding {
     /// `change / reference × 100` (display-boundary float); `None` when the
     /// reference is missing or non-positive.
     pub change_pct: Option<f64>,
+    /// The commodity `value`, `cost` and `change` are in: the report's base,
+    /// unless the Holdings page shows this row in its own currency
+    /// ([`super::shown`]).
+    pub currency: String,
 }
 
 /// Why a row could not be valued (or costed).
@@ -663,144 +667,182 @@ pub fn other_holdings(
     accounts: &[AccountDeclaration],
     scope: &HoldingsScope,
 ) -> Result<OtherHoldingsReport, ReportError> {
-    let inputs = OtherInputs::build(txns, prices, accounts)?;
-    let base = inputs.base(scope);
-    let rows = rows_at(&inputs, scope, &scope.as_of, &base)?;
+    OtherInputs::build(txns, prices, accounts)?.report(scope)
+}
 
-    // The windowed reference: each account's value at the window start, priced
-    // as of the start.
-    //
-    // Three cases, and the difference between the last two matters. ABSENT from
-    // this map = not held at `start`, which references zero: buying a car
-    // mid-window shows the whole car as that window's change, which is what the
-    // phrase has to mean if the rows are to sum to the total. Present-and-`Some`
-    // = held and priced. Present-and-`None` = held at `start` but UNPRICEABLE
-    // then, which propagates null rather than collapsing to zero — treating it
-    // as zero would report the asset's entire current value as this window's
-    // change, a fabricated number that looks perfectly plausible. Same
-    // null-propagation the stock engine documents on `HoldingsScope::gain_since`.
-    let opening: BTreeMap<String, Option<Dec>> = match scope.gain_since.as_deref() {
-        Some(start) => rows_at(&inputs, scope, start, &base)?
-            .into_iter()
-            .map(|row| (row.account, row.value))
-            .collect(),
-        None => BTreeMap::new(),
-    };
-
-    let mut holdings = Vec::with_capacity(rows.len());
-    let mut warnings = Vec::new();
-    let mut total_value = Dec::zero();
-    let mut total_cost: Option<Dec> = None;
-    let mut total_change: Option<Dec> = None;
-    let mut total_reference: Option<Dec> = None;
-
-    for row in rows {
-        if !row.unpriced.is_empty() {
-            let names: Vec<&str> = row.unpriced.iter().map(|c| c.0.as_str()).collect();
-            warnings.push(OtherHoldingsWarning {
-                account: row.account.clone(),
-                kind: OtherWarningKind::Unpriced,
-                message: format!(
-                    "{} holds {} with no price in {} as of {} — excluded from totals",
-                    row.account,
-                    names.join(", "),
-                    base.0,
-                    scope.as_of
-                ),
-            });
-        } else if !row.unpriced_cost.is_empty() {
-            // Only when the value itself is priced: an unpriced value already
-            // excluded the row and warned wholesale, and a second warning about
-            // its (equally unpriceable) cost would restate the first.
-            let names: Vec<&str> = row.unpriced_cost.iter().map(|c| c.0.as_str()).collect();
-            warnings.push(OtherHoldingsWarning {
-                account: row.account.clone(),
-                kind: OtherWarningKind::UnpricedCost,
-                message: format!(
-                    "{}'s cost includes {} with no price in {} as of {} — cost and change unknown",
-                    row.account,
-                    names.join(", "),
-                    base.0,
-                    scope.as_of
-                ),
-            });
-        }
-
-        let reference = match scope.gain_since.as_deref() {
-            // Absent = not held at the window start = a real zero; present-and-
-            // `None` = held but unpriceable then, and stays `None`.
-            Some(_) => opening
-                .get(&row.account)
-                .copied()
-                .unwrap_or_else(|| Some(Dec::zero())),
-            None => row.cost,
-        };
-        let change = match (row.value, reference) {
-            (Some(value), Some(reference)) => Some(value.sub(reference)?),
-            _ => None,
-        };
-        let change_pct = match (change, reference) {
-            (Some(change), Some(reference)) => gain_pct(change, reference),
-            _ => None,
-        };
-
-        if let Some(value) = row.value {
-            total_value = total_value.add(value)?;
-            if let Some(cost) = row.cost {
-                total_cost = Some(match total_cost {
-                    Some(sum) => sum.add(cost)?,
-                    None => cost,
-                });
-            }
-            if let (Some(change), Some(reference)) = (change, reference) {
-                total_change = Some(match total_change {
-                    Some(sum) => sum.add(change)?,
-                    None => change,
-                });
-                total_reference = Some(match total_reference {
-                    Some(sum) => sum.add(reference)?,
-                    None => reference,
-                });
-            }
-        }
-
-        holdings.push(OtherHolding {
-            name: display_name(&row.account, &inputs.account_tags),
-            account: row.account,
-            commodities: row.commodities,
-            value: row.value,
-            cost: row.cost,
-            change,
-            change_pct,
-        });
+impl OtherInputs<'_> {
+    /// The price database this tab values with: `P` directives and the
+    /// prices implied by costs.
+    pub(crate) fn db(&self) -> &PriceDb {
+        &self.db
     }
 
-    // Value desc, unpriced last, then by account — the stock report's ordering,
-    // so the two tables read the same way.
-    holdings.sort_by(|a, b| match (a.value, b.value) {
-        (None, None) => a.account.cmp(&b.account),
-        (None, Some(_)) => Ordering::Greater,
-        (Some(_), None) => Ordering::Less,
-        (Some(av), Some(bv)) => bv.cmp(&av).then_with(|| a.account.cmp(&b.account)),
-    });
+    /// Which commodities this journal uses as money.
+    pub(crate) fn currencies(&self) -> &Currencies {
+        &self.currencies
+    }
 
-    let totals = OtherHoldingsTotals {
-        value: total_value,
-        cost: total_cost,
-        change: total_change,
-        change_pct: match (total_change, total_reference) {
-            (Some(change), Some(reference)) => gain_pct(change, reference),
-            _ => None,
-        },
-    };
-    Ok(OtherHoldingsReport {
-        as_of: scope.as_of.clone(),
-        base: base.0,
-        holdings,
-        accounts: candidate_accounts(&inputs)?,
-        totals,
-        warnings,
-    })
+    /// What each in-scope (and selected) row holds at `as_of`, as written,
+    /// by row.
+    ///
+    /// # Errors
+    /// Returns [`ReportError`] on decimal overflow.
+    pub(crate) fn row_balances(
+        &self,
+        scope: &HoldingsScope,
+        as_of: &str,
+    ) -> Result<BTreeMap<String, MixedAmount>, ReportError> {
+        Ok(rows_at(self, scope, as_of, &self.base(scope))?
+            .into_iter()
+            .map(|row| (row.account, row.commodities))
+            .collect())
+    }
+
+    /// [`other_holdings`] over inputs already built.
+    ///
+    /// # Errors
+    /// As [`other_holdings`].
+    pub fn report(&self, scope: &HoldingsScope) -> Result<OtherHoldingsReport, ReportError> {
+        let inputs = self;
+        let base = inputs.base(scope);
+        let rows = rows_at(inputs, scope, &scope.as_of, &base)?;
+
+        // The windowed reference: each account's value at the window start, priced
+        // as of the start.
+        //
+        // Three cases, and the difference between the last two matters. ABSENT from
+        // this map = not held at `start`, which references zero: buying a car
+        // mid-window shows the whole car as that window's change, which is what the
+        // phrase has to mean if the rows are to sum to the total. Present-and-`Some`
+        // = held and priced. Present-and-`None` = held at `start` but UNPRICEABLE
+        // then, which propagates null rather than collapsing to zero — treating it
+        // as zero would report the asset's entire current value as this window's
+        // change, a fabricated number that looks perfectly plausible. Same
+        // null-propagation the stock engine documents on `HoldingsScope::gain_since`.
+        let opening: BTreeMap<String, Option<Dec>> = match scope.gain_since.as_deref() {
+            Some(start) => rows_at(inputs, scope, start, &base)?
+                .into_iter()
+                .map(|row| (row.account, row.value))
+                .collect(),
+            None => BTreeMap::new(),
+        };
+
+        let mut holdings = Vec::with_capacity(rows.len());
+        let mut warnings = Vec::new();
+        let mut total_value = Dec::zero();
+        let mut total_cost: Option<Dec> = None;
+        let mut total_change: Option<Dec> = None;
+        let mut total_reference: Option<Dec> = None;
+
+        for row in rows {
+            if !row.unpriced.is_empty() {
+                let names: Vec<&str> = row.unpriced.iter().map(|c| c.0.as_str()).collect();
+                warnings.push(OtherHoldingsWarning {
+                    account: row.account.clone(),
+                    kind: OtherWarningKind::Unpriced,
+                    message: format!(
+                        "{} holds {} with no price in {} as of {} — excluded from totals",
+                        row.account,
+                        names.join(", "),
+                        base.0,
+                        scope.as_of
+                    ),
+                });
+            } else if !row.unpriced_cost.is_empty() {
+                // Only when the value itself is priced: an unpriced value already
+                // excluded the row and warned wholesale, and a second warning about
+                // its (equally unpriceable) cost would restate the first.
+                let names: Vec<&str> = row.unpriced_cost.iter().map(|c| c.0.as_str()).collect();
+                warnings.push(OtherHoldingsWarning {
+                    account: row.account.clone(),
+                    kind: OtherWarningKind::UnpricedCost,
+                    message: format!(
+                        "{}'s cost includes {} with no price in {} as of {} — cost and change unknown",
+                        row.account,
+                        names.join(", "),
+                        base.0,
+                        scope.as_of
+                    ),
+                });
+            }
+
+            let reference = match scope.gain_since.as_deref() {
+                // Absent = not held at the window start = a real zero; present-and-
+                // `None` = held but unpriceable then, and stays `None`.
+                Some(_) => opening
+                    .get(&row.account)
+                    .copied()
+                    .unwrap_or_else(|| Some(Dec::zero())),
+                None => row.cost,
+            };
+            let change = match (row.value, reference) {
+                (Some(value), Some(reference)) => Some(value.sub(reference)?),
+                _ => None,
+            };
+            let change_pct = match (change, reference) {
+                (Some(change), Some(reference)) => gain_pct(change, reference),
+                _ => None,
+            };
+
+            if let Some(value) = row.value {
+                total_value = total_value.add(value)?;
+                if let Some(cost) = row.cost {
+                    total_cost = Some(match total_cost {
+                        Some(sum) => sum.add(cost)?,
+                        None => cost,
+                    });
+                }
+                if let (Some(change), Some(reference)) = (change, reference) {
+                    total_change = Some(match total_change {
+                        Some(sum) => sum.add(change)?,
+                        None => change,
+                    });
+                    total_reference = Some(match total_reference {
+                        Some(sum) => sum.add(reference)?,
+                        None => reference,
+                    });
+                }
+            }
+
+            holdings.push(OtherHolding {
+                name: display_name(&row.account, &inputs.account_tags),
+                account: row.account,
+                commodities: row.commodities,
+                value: row.value,
+                cost: row.cost,
+                change,
+                change_pct,
+                currency: base.0.clone(),
+            });
+        }
+
+        // Value desc, unpriced last, then by account — the stock report's ordering,
+        // so the two tables read the same way.
+        holdings.sort_by(|a, b| match (a.value, b.value) {
+            (None, None) => a.account.cmp(&b.account),
+            (None, Some(_)) => Ordering::Greater,
+            (Some(_), None) => Ordering::Less,
+            (Some(av), Some(bv)) => bv.cmp(&av).then_with(|| a.account.cmp(&b.account)),
+        });
+
+        let totals = OtherHoldingsTotals {
+            value: total_value,
+            cost: total_cost,
+            change: total_change,
+            change_pct: match (total_change, total_reference) {
+                (Some(change), Some(reference)) => gain_pct(change, reference),
+                _ => None,
+            },
+        };
+        Ok(OtherHoldingsReport {
+            as_of: scope.as_of.clone(),
+            base: base.0,
+            holdings,
+            accounts: candidate_accounts(inputs)?,
+            totals,
+            warnings,
+        })
+    }
 }
 
 /// Total other-holdings value (and cost) at each of the last `count` period
