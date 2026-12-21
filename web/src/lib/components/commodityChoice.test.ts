@@ -9,6 +9,7 @@ import {
     AS_RECORDED,
     MARKET_VALUE_LABEL,
     canUntick,
+    followRemembered,
     choiceLabel,
     choiceOffer,
     choiceNote,
@@ -162,6 +163,14 @@ describe("UNIT commodityChoice — editing", () => {
 
     it("'All' includes everything again, as except", () => {
         expect(includeAll({showIn: "€", atCost: true, only: ["SAP"]})).toEqual({showIn: "€", atCost: true, except: []});
+    });
+
+    it("follows a remembered choice only when it really changed", () => {
+        const linked: CommodityChoice = {showIn: "€", atCost: false, except: []};
+        // A reconnect: the same choice again, under a new object.
+        expect(followRemembered(linked, AS_RECORDED, {showIn: null, atCost: false, except: []})).toBe(linked);
+        const rupees: CommodityChoice = {showIn: "₹", atCost: false, except: []};
+        expect(followRemembered(linked, AS_RECORDED, rupees)).toBe(rupees);
     });
 
     it("compares lists as sets", () => {

@@ -32,7 +32,7 @@
     // and chart are in the report's own currency, and a note names what else
     // is held. The choice is remembered per ledger, like the reports'.
     import {onMount, untrack} from "svelte";
-    import {choiceOffer, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import {choiceOffer, followRemembered, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import ErrorToast from "#ui/components/ErrorToast.svelte";
     import {formatAmount, toNumber, type Dec} from "#lib/domain/money.js";
@@ -189,13 +189,19 @@
         rememberedCommodities = settings.reportCommodities.holdings;
         holdingsScope.setCommodities(choice);
     }
-    // Another ledger's choice when the book changes under the page. A plain
-    // `let` latch: the effect must not depend on it.
+    // Another ledger's choice when the book changes under the page; a
+    // reconnect re-reading the same choice keeps a link's (`followRemembered`).
+    // A plain `let` latch: the effect must not depend on it.
     $effect(() => {
         const now = settings.reportCommodities.holdings;
         if (now === rememberedCommodities) return;
+        const before = rememberedCommodities;
         rememberedCommodities = now;
-        untrack(() => holdingsScope.setCommodities(now));
+        untrack(() => {
+            const shown = holdingsScope.value.commodities;
+            const next = followRemembered(shown, before, now);
+            if (next !== shown) holdingsScope.setCommodities(next);
+        });
     });
     // Readiness (`holdingsData.view`) is the ENGINE's report, nothing else. It
     // used to also require `journal.txns.length > 0` — a row count from the

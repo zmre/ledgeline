@@ -200,6 +200,17 @@ export function sameChoice(a: CommodityChoice, b: CommodityChoice): boolean {
     return listKey(isOnly(a) ? a.only : a.except) === listKey(isOnly(b) ? b.only : b.except);
 }
 
+/**
+ * What a view shows once its remembered choice moves from `before` to
+ * `after`: the new choice when it really changed (the book changed under the
+ * page, or another window chose), else `shown` as it is. A reconnect reads
+ * the same choice again under a new object, and must not take a link's
+ * choice off the view it opened, as a link's `depth` stays on the Reports.
+ */
+export function followRemembered(shown: CommodityChoice, before: CommodityChoice, after: CommodityChoice): CommodityChoice {
+    return sameChoice(before, after) ? shown : after;
+}
+
 /** A list as one stable string: deduplicated, sorted, comma-joined. The URL and the query both spell lists this way. */
 export function listKey(list: readonly string[]): string {
     return [...new Set(list)].sort().join(",");

@@ -28,6 +28,7 @@
         choiceNote,
         choiceOffer,
         commodityQuery,
+        followRemembered,
         isAsRecorded,
         offersChoice,
         showsChoice,
@@ -90,13 +91,19 @@
         settings.setReportCommodities("budget", choice);
         rememberedCommodities = settings.reportCommodities.budget;
     }
-    // Another ledger's choice when the book changes under the page. A plain
-    // `let` latch: the effect must not depend on it.
+    // Another ledger's choice when the book changes under the page; a
+    // reconnect re-reading the same choice keeps a link's (`followRemembered`).
+    // A plain `let` latch: the effect must not depend on it.
     $effect(() => {
         const now = settings.reportCommodities.budget;
         if (now === rememberedCommodities) return;
+        const before = rememberedCommodities;
         rememberedCommodities = now;
-        params.commodities = now;
+        params.commodities = followRemembered(
+            untrack(() => params.commodities),
+            before,
+            now
+        );
     });
 
     // Mirror params → URL, debounced, replaceState (no history entries, no loops).

@@ -45,6 +45,7 @@
         confDepthDefault,
         confIsDepth,
         defaultReportParams,
+        followRememberedChoices,
         hasCommodityChoice,
         INTERVAL_LABELS,
         paramsToSearch,
@@ -206,13 +207,18 @@
         params.commodities = {...params.commodities, [tab]: choice};
         chooseCommodities(tab, choice);
     }
-    // Another ledger's choices when the book changes under the page. A plain
-    // `let` latch: the effect must not depend on it.
+    // Another ledger's choices when the book changes under the page, view by
+    // view (`followRememberedChoices`): a reconnect re-reads the same choices,
+    // and must not take a link's choice off the tab it opened. A plain `let`
+    // latch: the effect must not depend on it.
     $effect(() => {
         const now = settings.reportCommodities;
         if (now === rememberedCommodities) return;
+        const before = rememberedCommodities;
         rememberedCommodities = now;
-        params.commodities = now;
+        const shown = untrack(() => params.commodities);
+        const next = followRememberedChoices(shown, before, now);
+        if (next !== shown) params.commodities = next;
     });
 
     // Load the journal once a server URL is configured (styles + max depth only — the report itself is native).
