@@ -48,6 +48,7 @@ import {
     type AutoPricesOutcome,
     type AutoPricesStatus,
     type PriceOutcome,
+    type PriceRate,
     type PriceResult,
     type PriceRoute,
     type PricesFile,
@@ -5502,6 +5503,14 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
         uiScale: whole(prefs.uiScale, "ui-prefs uiScale"),
         autoPrices: bool("autoPrices"),
         autoPricesWeeks: whole(prefs.autoPricesWeeks, "ui-prefs autoPricesWeeks"),
+        // Defaulted when absent: an engine older than exchange rates ticks none.
+        exchangeRates:
+            prefs.exchangeRates === undefined
+                ? []
+                : (() => {
+                      if (!Array.isArray(prefs.exchangeRates)) throw new ApiShapeError("ui-prefs exchangeRates: expected an array");
+                      return decodeStrings(prefs.exchangeRates, "ui-prefs exchangeRates");
+                  })(),
         // Bank sync. Defaulted when ABSENT — an engine from before
         // the sync keys must still load everyone's other settings — and strict
         // when present, like every key above.
@@ -5886,6 +5895,20 @@ interface RawPriceRoute {
     create?: boolean;
 }
 
+interface RawPriceRate {
+    commodity?: string;
+    code?: string | null;
+    ticked?: boolean;
+    from?: string | null;
+    to?: string | null;
+    yahooTicker?: string | null;
+    lastHeld?: string | null;
+    due?: boolean;
+    journalId?: string | null;
+    create?: boolean;
+    note?: string | null;
+}
+
 interface RawPricesStatus {
     editable?: boolean;
     quoteCommodity?: string;
@@ -5893,6 +5916,8 @@ interface RawPricesStatus {
     routes?: RawPriceRoute[];
     files?: RawPricesFile[];
     auto?: RawAutoPricesStatus;
+    ratesIn?: string | null;
+    rates?: RawPriceRate[];
 }
 
 interface RawAutoPricesStatus {
@@ -5912,6 +5937,7 @@ interface RawPriceResult {
     price?: RawDec;
     commodity?: string;
     name?: string;
+    rate?: boolean;
     warning?: string;
 }
 
@@ -5965,6 +5991,23 @@ function decodePriceRoute(raw: RawPriceRoute, context: string): PriceRoute {
     });
 }
 
+function decodePriceRate(raw: RawPriceRate, context: string): PriceRate {
+    if (typeof raw !== "object" || raw === null) throw new ApiShapeError(`${context}: expected an object`);
+    return Object.freeze({
+        commodity: str(raw.commodity, `${context} commodity`),
+        code: optStr(raw.code, `${context} code`),
+        ticked: raw.ticked === true,
+        from: optStr(raw.from, `${context} from`),
+        to: optStr(raw.to, `${context} to`),
+        yahooTicker: optStr(raw.yahooTicker, `${context} yahooTicker`),
+        lastHeld: optStr(raw.lastHeld, `${context} lastHeld`),
+        due: raw.due === true,
+        journalId: optStr(raw.journalId, `${context} journalId`),
+        create: raw.create === true,
+        note: optStr(raw.note, `${context} note`),
+    });
+}
+
 /** `GET /api/prices/status` → which symbols need a quote and where each one's prices go. */
 export function decodePricesStatus(raw: unknown): PricesStatus {
     const status = raw as RawPricesStatus;
@@ -5985,6 +6028,13 @@ export function decodePricesStatus(raw: unknown): PricesStatus {
         routes: frozen(status.routes.map((route, i) => decodePriceRoute(route, `prices status routes[${i}]`))),
         files: frozen(status.files.map((file, i) => decodePricesFile(file, `prices status files[${i}]`))),
         auto: decodeAutoPricesStatus(status.auto),
+        // Absent from an engine older than exchange rates: none offered.
+        ratesIn: optStr(status.ratesIn, "prices status ratesIn"),
+        rates: (() => {
+            if (status.rates === undefined) return frozen([]);
+            if (!Array.isArray(status.rates)) throw new ApiShapeError("prices status rates: expected an array");
+            return frozen(status.rates.map((rate, i) => decodePriceRate(rate, `prices status rates[${i}]`)));
+        })(),
     });
 }
 
@@ -5998,6 +6048,7 @@ function decodePriceResult(raw: RawPriceResult, context: string): PriceResult {
         price: decodeOptDec(raw.price, `${context} price`),
         commodity: optStr(raw.commodity, `${context} commodity`),
         name: optStr(raw.name, `${context} name`),
+        rate: raw.rate === true,
         warning: optStr(raw.warning, `${context} warning`),
     });
 }

@@ -29,6 +29,7 @@ import {
     decodeCashFlowStatement,
     decodeDefaultChange,
     decodePeriodReport,
+    decodePricesStatus,
     decodePricesUpdateResponse,
     decodeProjection,
     decodeProjectionIndex,
@@ -3141,6 +3142,104 @@ describe("UNIT nativeDecode — a prices update", () => {
 
     it("refuses a commodity that is not a string", () => {
         expect(() => decodePricesUpdateResponse(updated({commodity: 3}))).toThrow(ApiShapeError);
+    });
+
+    it("reads an exchange rate apart from a security's price, absent as a price", () => {
+        expect(decodePricesUpdateResponse(updated({symbol: "€", yahooTicker: "EURUSD=X", commodity: "$", rate: true})).results[0]).toMatchObject({
+            symbol: "€",
+            commodity: "$",
+            rate: true,
+        });
+        expect(decodePricesUpdateResponse(updated()).results[0]!.rate).toBe(false);
+    });
+});
+
+describe("UNIT nativeDecode — the prices status's exchange rates", () => {
+    // The shape `prices_api.rs` answers for a ₹ book that also holds $ and €
+    // (fixtures/conversions/multi-currency.journal); one currency can't be
+    // fetched, so it has a note and no pair.
+    const status = (extra: Record<string, unknown> = {}) => ({
+        editable: true,
+        quoteCommodity: "$",
+        symbols: [],
+        routes: [],
+        files: [],
+        ratesIn: "₹",
+        rates: [
+            {
+                commodity: "$",
+                code: "USD",
+                ticked: true,
+                from: "$",
+                to: "₹",
+                yahooTicker: "USDINR=X",
+                lastHeld: "2026-12-20",
+                due: true,
+                journalId: "prices/USD.prices",
+                create: true,
+                note: null,
+            },
+            {
+                commodity: "¥",
+                code: null,
+                ticked: false,
+                from: null,
+                to: null,
+                yahooTicker: null,
+                lastHeld: null,
+                due: false,
+                journalId: null,
+                create: false,
+                note: "¥ has no currency code Ledgeline knows.",
+            },
+        ],
+        ...extra,
+    });
+
+    it("reads each currency with its pair, ticker, file and note", () => {
+        const decoded = decodePricesStatus(status());
+        expect(decoded.ratesIn).toBe("₹");
+        expect(decoded.rates).toEqual([
+            {
+                commodity: "$",
+                code: "USD",
+                ticked: true,
+                from: "$",
+                to: "₹",
+                yahooTicker: "USDINR=X",
+                lastHeld: "2026-12-20",
+                due: true,
+                journalId: "prices/USD.prices",
+                create: true,
+                note: null,
+            },
+            {
+                commodity: "¥",
+                code: null,
+                ticked: false,
+                from: null,
+                to: null,
+                yahooTicker: null,
+                lastHeld: null,
+                due: false,
+                journalId: null,
+                create: false,
+                note: "¥ has no currency code Ledgeline knows.",
+            },
+        ]);
+    });
+
+    it("reads an engine older than exchange rates as offering none", () => {
+        const older: Record<string, unknown> = status();
+        delete older.ratesIn;
+        delete older.rates;
+        expect(decodePricesStatus(older)).toMatchObject({ratesIn: null, rates: []});
+    });
+
+    it("refuses rates it cannot read", () => {
+        expect(() => decodePricesStatus(status({rates: "€"}))).toThrow(ApiShapeError);
+        expect(() => decodePricesStatus(status({rates: [{commodity: 3}]}))).toThrow(ApiShapeError);
+        expect(() => decodePricesStatus(status({rates: [{commodity: "€", yahooTicker: 5}]}))).toThrow(ApiShapeError);
     });
 });
 

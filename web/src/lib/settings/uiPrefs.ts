@@ -162,6 +162,7 @@ export const PINNABLE_UI_PREF_KEYS = [
     "uiScale",
     "autoPrices",
     "autoPricesWeeks",
+    "exchangeRates",
     "autoSync",
     "autoSyncEveryHours",
     "syncSourceDir",
@@ -257,6 +258,14 @@ export interface UiPrefs {
     autoPrices: boolean;
     /** How many past Monday–Sunday weeks it backfills a missing weekly close for, 0–52. Default 6. */
     autoPricesWeeks: number;
+    /**
+     * The currencies, as the books write them (`€`), whose exchange rates
+     * Update prices and the automatic updates also fetch. None by default.
+     * Kept per ledger in ui-prefs.toml, or in the ledger's ledgeline.toml
+     * when it sets the key. No consent on its own: nothing is fetched
+     * without a press of Update prices or `autoPrices`.
+     */
+    exchangeRates: string[];
     /**
      * Bank sync in the background. Off by default: with it off,
      * Ledgeline only talks to SimpleFIN when Sync now is clicked.
@@ -374,6 +383,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "uiScale",
     "autoPrices",
     "autoPricesWeeks",
+    "exchangeRates",
     "autoSync",
     "autoSyncEveryHours",
     "syncSourceDir",
@@ -515,6 +525,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
     uiScale: UI_SCALE_DEFAULT,
     autoPrices: false,
     autoPricesWeeks: AUTO_PRICES_WEEKS_DEFAULT,
+    exchangeRates: [],
     autoSync: false,
     autoSyncEveryHours: AUTO_SYNC_HOURS_DEFAULT,
     syncSourceDir: SYNC_SOURCE_DIR_DEFAULT,
@@ -595,6 +606,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         uiScale: wholeIn(parsed.uiScale, UI_SCALE_RANGE, UI_SCALE_DEFAULT),
         autoPrices: flag(parsed.autoPrices, base.autoPrices),
         autoPricesWeeks: wholeIn(parsed.autoPricesWeeks, AUTO_PRICES_WEEKS_RANGE, AUTO_PRICES_WEEKS_DEFAULT),
+        exchangeRates: cleanFilters(parsed.exchangeRates),
         autoSync: flag(parsed.autoSync, base.autoSync),
         autoSyncEveryHours: wholeIn(parsed.autoSyncEveryHours, AUTO_SYNC_HOURS_RANGE, AUTO_SYNC_HOURS_DEFAULT),
         syncSourceDir: isOptionalRelDir(parsed.syncSourceDir) ? parsed.syncSourceDir : base.syncSourceDir,
