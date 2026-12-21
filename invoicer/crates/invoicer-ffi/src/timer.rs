@@ -38,7 +38,7 @@ mod watch;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -635,9 +635,9 @@ impl TimerCore {
     /// pin, the settings): the state now is what it left.
     fn own_write_now(&self) {
         let shared = &self.shared;
-        let (after, book) = shared.read(&(shared.clock)());
-        let missed = shared.missed(&after, book.as_ref());
-        self.own_write(missed, &after);
+        let read = shared.read(&(shared.clock)());
+        let missed = shared.missed(&read.snapshot, read.book.as_ref());
+        self.own_write(missed, &read.snapshot);
     }
 
     /// This core's own write left `after`: remember it as seen, so the
@@ -708,6 +708,47 @@ struct Open {
     main: VaultPath,
 }
 
+/// One read of the tracker: the state, the books (when they opened) and the
+/// book (when it parsed).
+struct Read {
+    snapshot: Snapshot,
+    open: Option<Open>,
+    book: Option<TimeBook>,
+}
+
+impl Read {
+    /// The folders the roll-up and every time file are in, canonical: the
+    /// watcher watches those outside the books' folder (a time folder
+    /// symlinked elsewhere).
+    fn folders(&self) -> BTreeSet<PathBuf> {
+        let Some(open) = &self.open else {
+            return BTreeSet::new();
+        };
+        let vault = open.time.vault();
+        let sources = self
+            .book
+            .iter()
+            .flat_map(|book| book.sources.iter().map(|source| &source.path));
+        std::iter::once(&open.time.paths.rollup)
+            .chain(sources)
+            .filter_map(|path| vault.local_path(path))
+            .filter_map(|file| file.parent().map(Path::to_path_buf))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter_map(|dir| dunce::canonicalize(dir).ok())
+            .collect()
+    }
+}
+
+/// What the watcher's look found.
+struct Look {
+    /// The state, and the start or stop, when anything differs from what
+    /// was last seen.
+    report: Option<(Option<TimerChange>, TimerState)>,
+    /// [`Read::folders`].
+    folders: BTreeSet<PathBuf>,
+}
+
 impl Shared {
     fn global_file(&self) -> Option<PathBuf> {
         self.dirs.config_file(ui_prefs::GLOBAL_FILE)
@@ -768,33 +809,38 @@ impl Shared {
 
     /// The tracker at `now`.
     fn snapshot(&self, now: &NaiveDateTime) -> Snapshot {
-        self.read(now).0
+        self.read(now).snapshot
     }
 
-    /// The tracker at `now`, and the book it was read from (`None` when the
-    /// books can't be used, or before setup).
-    fn read(&self, now: &NaiveDateTime) -> (Snapshot, Option<TimeBook>) {
+    /// The tracker at `now`, with the books and the book it was read from.
+    fn read(&self, now: &NaiveDateTime) -> Read {
         let global = self.global_prefs();
         let prefs = TimePrefs::from_prefs(&global);
         let settings = settings_of(&global);
+        let unusable = |problem: String, open: Option<Open>| Read {
+            snapshot: Snapshot::unusable(&settings, problem, &prefs),
+            open,
+            book: None,
+        };
         let Some(books) = settings.books.clone() else {
-            let snapshot = Snapshot::unusable(&settings, "No books chosen".to_string(), &prefs);
-            return (snapshot, None);
+            return unusable("No books chosen".to_string(), None);
         };
         let open = match open_books(&books) {
             Ok(open) => open,
-            Err(problem) => return (Snapshot::unusable(&settings, problem, &prefs), None),
+            Err(problem) => return unusable(problem, None),
         };
         let prefs = self.time_prefs(&open);
         match open.time.load() {
-            Ok(book) => (
-                self.snapshot_in(&open, &prefs, &settings, book.as_ref(), now),
+            Ok(book) => Read {
+                snapshot: self.snapshot_in(&open, &prefs, &settings, book.as_ref(), now),
+                open: Some(open),
                 book,
-            ),
-            Err(error) => (
-                Snapshot::unusable(&settings, sentence(&error), &prefs),
-                None,
-            ),
+            },
+            Err(error) => Read {
+                snapshot: Snapshot::unusable(&settings, sentence(&error), &prefs),
+                open: Some(open),
+                book: None,
+            },
         }
     }
 
@@ -840,14 +886,18 @@ impl Shared {
     /// look (or write), when anything did. A start or stop is reported only
     /// between two looks at the same usable books: books chosen anew, or
     /// found again (a volume mounted), are news, not a change.
-    fn look(&self) -> Option<(Option<TimerChange>, TimerState)> {
+    fn look(&self) -> Look {
         let _writing = lock(&self.writes);
-        let (snapshot, book) = self.read(&(self.clock)());
-        let change = self.missed(&snapshot, book.as_ref());
-        let previous = lock(&self.seen).replace(snapshot.seen());
-        match previous {
-            Some(previous) if previous.settled == snapshot.settled => None,
-            _ => Some((change, snapshot.state)),
+        let read = self.read(&(self.clock)());
+        let change = self.missed(&read.snapshot, read.book.as_ref());
+        let previous = lock(&self.seen).replace(read.snapshot.seen());
+        let folders = read.folders();
+        Look {
+            report: match previous {
+                Some(previous) if previous.settled == read.snapshot.settled => None,
+                _ => Some((change, read.snapshot.state)),
+            },
+            folders,
         }
     }
 

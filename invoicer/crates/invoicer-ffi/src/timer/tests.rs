@@ -734,8 +734,52 @@ fn a_stop_across_midnight_toasts_the_whole_stretch() {
     assert_eq!(core.state().title.as_deref(), Some("1h 19m"));
     fixture.invoicer_toggles(advisory, "2026-11-28T00:20:00");
     fixture.set_clock("2026-11-28T00:20:00");
-    let (change, state) = core.shared.look().expect("a change");
+    let (change, state) = core.shared.look().report.expect("a change");
     let change = change.expect("the Invoicer's stop");
     assert_eq!(change.text, "■ Stopped Acme Corp · advisory · 1h 20m");
     assert_eq!(state.running, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_watcher_follows_a_time_folder_linked_out_of_the_books() {
+    let fixture = fixture();
+    // The time files live elsewhere; the books' `time` links to them.
+    let elsewhere = fixture.dir.path().join("elsewhere");
+    std::fs::rename(fixture.root.join("time"), &elsewhere).expect("move");
+    std::os::unix::fs::symlink(&elsewhere, fixture.root.join("time")).expect("link");
+    let core = fixture.opened();
+    let state = core.state();
+    assert_eq!(state.problem, None);
+    assert_eq!(state.today_minutes, 75, "read through the link");
+    let (sender, heard) = mpsc::channel();
+    core.watch(Arc::new(Heard(Mutex::new(sender))));
+    std::thread::sleep(Duration::from_millis(300));
+    fixture.invoicer_toggles("clients:acme:advisory", "2026-11-26T14:00:00");
+    let (change, _) = heard.recv_timeout(HEARD_WITHIN).expect("heard");
+    assert_eq!(change.map(|c| c.kind), Some(TimerChangeKind::Started));
+}
+
+#[test]
+fn the_watcher_finds_books_that_appear_later() {
+    let fixture = fixture();
+    // The books are on a volume not mounted yet.
+    let unmounted = fixture.dir.path().join("unmounted");
+    std::fs::rename(&fixture.root, &unmounted).expect("unmount");
+    let core = fixture.opened();
+    assert!(core.state().problem.is_some());
+    let (sender, heard) = mpsc::channel();
+    core.watch(Arc::new(Heard(Mutex::new(sender))));
+    // Long enough for the watcher to settle what it heard of the setup.
+    std::thread::sleep(Duration::from_secs(2));
+    std::fs::rename(&unmounted, &fixture.root).expect("mount");
+    // News, not a change: the books are there now.
+    let (change, state) = heard.recv_timeout(HEARD_WITHIN).expect("heard");
+    assert_eq!(change, None);
+    assert_eq!(state.problem, None);
+    assert_eq!(state.today_minutes, 75);
+    // And watched from then on.
+    fixture.invoicer_toggles("clients:acme:advisory", "2026-11-26T14:00:00");
+    let (change, _) = heard.recv_timeout(HEARD_WITHIN).expect("heard");
+    assert_eq!(change.map(|c| c.kind), Some(TimerChangeKind::Started));
 }
