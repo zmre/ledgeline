@@ -30,7 +30,7 @@ import {decodeFlowReport} from "#lib/api/nativeDecode.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import {OTHER_LABEL} from "#lib/format/palette.js";
 import type {FlowReport} from "#lib/reports/types.js";
-import {EMPTY_FLOW_REPORT, FLOW_REPORT, UNPRICEABLE_FLOW_REPORT} from "#lib/testing/flowsFixture.js";
+import {EMPTY_FLOW_REPORT, FLOW_REPORT, NOT_DRAWN_FLOW_REPORT} from "#lib/testing/flowsFixture.js";
 import SankeyPanel from "./SankeyPanel.svelte";
 import type {FlowsPanel} from "./sankeyModel";
 
@@ -39,7 +39,7 @@ const STYLES: ReadonlyMap<string, AmountStyle> = new Map<string, AmountStyle>([
 ]);
 
 const REPORT = decodeFlowReport(FLOW_REPORT);
-const UNPRICEABLE = decodeFlowReport(UNPRICEABLE_FLOW_REPORT);
+const NOT_DRAWN = decodeFlowReport(NOT_DRAWN_FLOW_REPORT);
 const EMPTY = decodeFlowReport(EMPTY_FLOW_REPORT);
 
 const ready = (report: FlowReport, retry = () => {}): FlowsPanel => ({view: "data", report, error: null, retry});
@@ -132,15 +132,20 @@ describe("COMPONENT SankeyPanel", () => {
         expect(screen.queryByTestId("sankey-incomplete-money-out")).toBeNull();
     });
 
-    it("blames the missing prices when there is no base commodity", () => {
-        mount({panel: ready(UNPRICEABLE)});
-        const empty = screen.getByTestId("sankey-empty-money-out");
+    it("names the commodities an as-recorded diagram leaves out", () => {
+        mount({panel: ready(NOT_DRAWN)});
+        const note = screen.getByTestId("sankey-not-drawn-money-out").textContent?.replace(/\s+/g, " ").trim();
 
-        expect(empty.textContent).toContain("no prices between them");
-        expect(screen.queryByTestId("sankey-legend-money-out")).toBeNull();
+        expect(note).toContain("Drawn in $. Not drawn: POINTS, €.");
+        expect(note).toContain("Show in");
     });
 
-    it("blames the range when there is a base and nothing happened in it", () => {
+    it("says nothing about undrawn commodities when everything is drawn", () => {
+        mount();
+        expect(screen.queryByTestId("sankey-not-drawn-money-out")).toBeNull();
+    });
+
+    it("says the range is empty when there is nothing to draw", () => {
         mount({panel: ready(EMPTY)});
         expect(screen.getByTestId("sankey-empty-money-out").textContent).toContain("Nothing in this range");
     });

@@ -589,7 +589,7 @@ export interface FlowGraph {
     sectionTotal: Dec;
 }
 
-/** Both graphs over one window. `base: null` means nothing prices the journal's commodities against each other, and both graphs are then empty. */
+/** Both graphs over one window. `base: null` means the window has no income or expense to draw, and both graphs are then empty. */
 export interface FlowReport {
     from: ISODate;
     to: ISODate;
@@ -598,6 +598,13 @@ export interface FlowReport {
     outflows: FlowGraph;
     meta?: ReportMeta;
     commodities?: ReportCommodities;
+    /**
+     * As recorded: the commodities the drawn transactions hold besides `base`.
+     * A width is one number, so they are left out of the diagrams, and the
+     * panel names them. Absent when there are none, and whenever the report is
+     * valued (what a valuation can't reach is `meta.unpriced`).
+     */
+    notDrawn?: readonly string[];
 }
 
 /**

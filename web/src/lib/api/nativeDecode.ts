@@ -499,6 +499,7 @@ interface RawFlowReport {
     outflows?: RawFlowGraph;
     meta?: RawReportMeta | null;
     commodities?: RawReportCommodities | null;
+    notDrawn?: unknown;
 }
 
 interface RawPeriodRow {
@@ -2566,6 +2567,13 @@ export function decodeFlowReport(raw: unknown): FlowReport {
     }
     const commodities = decodeReportCommodities(report.commodities, "flow report commodities");
     if (commodities !== undefined) out.commodities = commodities;
+    // Absent reads as none: an engine from before the key drew a valued
+    // report, whose left-out commodities are `meta.unpriced`.
+    if (report.notDrawn !== undefined) {
+        if (!Array.isArray(report.notDrawn)) throw new ApiShapeError("flow report notDrawn: expected an array");
+        const notDrawn = decodeStrings(report.notDrawn, "flow report notDrawn");
+        if (notDrawn.length > 0) out.notDrawn = frozen(notDrawn);
+    }
     return Object.freeze(out);
 }
 

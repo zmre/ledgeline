@@ -1045,6 +1045,10 @@ pub(crate) struct WireFlowReport {
     meta: WireReportMeta,
     /// The Commodities control's choices (see [`WireCommodities`]).
     commodities: WireCommodities,
+    /// As recorded: the commodities the widths leave out because a width is
+    /// one number, so the panel can name them. Always sent, empty when there
+    /// are none and whenever the report is valued (those are in `unpriced`).
+    not_drawn: Vec<String>,
 }
 
 impl From<&Converted<FlowReport>> for WireFlowReport {
@@ -1058,6 +1062,11 @@ impl From<&Converted<FlowReport>> for WireFlowReport {
             outflows: WireFlowGraph::from(&report.outflows),
             meta: WireReportMeta::converted(&report.meta),
             commodities: WireCommodities::from(&converted.commodities),
+            not_drawn: report
+                .not_drawn
+                .iter()
+                .map(|commodity| commodity.0.clone())
+                .collect(),
         }
     }
 }

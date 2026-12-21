@@ -179,6 +179,11 @@ pub struct FlowReport {
     pub outflows: FlowGraph,
     /// Commodities the valuation could not reach (sorted, deduped).
     pub meta: ReportMeta,
+    /// As recorded only: the commodities a drawn transaction holds besides
+    /// `base`, which the widths leave out because a width is one number
+    /// (sorted). Under a valuation they are [`ReportMeta::unpriced`] instead,
+    /// so this is empty there.
+    pub not_drawn: Vec<Commodity>,
 }
 
 /// Inputs to [`income_statement_flows`].
@@ -577,6 +582,7 @@ pub fn income_statement_flows(
             inflows: FlowGraph::empty(),
             outflows: FlowGraph::empty(),
             meta: ReportMeta::default(),
+            not_drawn: Vec::new(),
         });
     };
 
@@ -641,6 +647,7 @@ pub fn income_statement_flows(
             unpriced: meta.unpriced,
             from_costs: Vec::new(),
         },
+        not_drawn: Vec::new(),
     })
 }
 
@@ -656,8 +663,8 @@ pub fn income_statement_flows(
 /// of the window's statement postings come out in (ties to the lexically
 /// first). Whatever else a transaction holds is left out of the widths. Under
 /// a valuation those commodities are named in [`ReportMeta::unpriced`]; as
-/// recorded nothing was converted, so nothing is unpriced, and the commodities
-/// block's `present` is where the reader finds the others (`only` draws one).
+/// recorded nothing was converted, so nothing is unpriced, and they are named
+/// in [`FlowReport::not_drawn`] instead (`only` draws one).
 ///
 /// # Errors
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
@@ -749,6 +756,7 @@ pub fn income_statement_flows_converted(
                 inflows: FlowGraph::empty(),
                 outflows: FlowGraph::empty(),
                 meta: converter.meta(),
+                not_drawn: Vec::new(),
             },
             commodities,
         });
@@ -758,6 +766,7 @@ pub fn income_statement_flows_converted(
     // counterparties in the width commodity.
     let mut inflows = Edges::new(Direction::In);
     let mut outflows = Edges::new(Direction::Out);
+    let mut not_drawn: BTreeSet<Commodity> = BTreeSet::new();
     for txn in txns {
         let in_window = |posting: &&Posting| within(&window, effective_date(txn, posting));
         if !txn
@@ -778,8 +787,13 @@ pub fn income_statement_flows_converted(
         let mut nets: Vec<(&str, Dec)> = Vec::with_capacity(raw.len());
         for (account, net) in &raw {
             for (commodity, quantity) in net.iter() {
-                if valued && commodity != &base && !quantity.is_zero() {
+                if commodity == &base || quantity.is_zero() {
+                    continue;
+                }
+                if valued {
                     converter.note_left_out(commodity);
+                } else if !not_drawn.contains(commodity) {
+                    not_drawn.insert(commodity.clone());
                 }
             }
             nets.push((account, net.get(&base).unwrap_or_else(Dec::zero)));
@@ -809,6 +823,7 @@ pub fn income_statement_flows_converted(
         to: window.to,
         base: Some(base),
         meta: converter.meta(),
+        not_drawn: not_drawn.into_iter().collect(),
     };
     Ok(Converted {
         report,
