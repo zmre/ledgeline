@@ -1296,24 +1296,42 @@ pub(crate) fn div_round_half_even(numerator: i128, denominator: i128) -> Result<
     Ok(if negative { -q } else { q })
 }
 
-/// Per-unit price from a `@@` total: `total / |qty|`, rounded half-even to
-/// `total.p + qty.p` decimal places (port of the TS `perUnitFromTotal`). Shared
-/// by the holdings engine and net-worth cost inference.
+/// Per-unit price from a `@@` total: `total / |qty|`. Shared by the holdings
+/// engine and cost inference ([`infer_market_prices`]).
+///
+/// hledger divides `Data.Decimal`s, so its unit price is effectively exact and
+/// `unit × qty` gives back the total. `Dec` is `i128`-backed, so, as for the
+/// rates we derive ([`MAX_RATE_PLACES`]), the quotient is kept to
+/// [`MAX_RATE_PLACES`] places (or `total.p + qty.p`, when that is more) and
+/// rounded half-even beyond. Trailing zeros are then dropped down to
+/// `total.p + qty.p`, so a total that divides evenly reads as it always has:
+/// `$2,000.00 @@ €1,700.00` is `€0.85`, while `$1,850.00 @@ €1,700.00` is
+/// `€0.9189189189`, not `€0.92`.
 pub(crate) fn per_unit_from_total(total: Dec, qty: Dec) -> Result<Dec, DecError> {
-    let places = total
+    let floor = total
         .places
         .checked_add(qty.places)
         .ok_or(DecError::Overflow)?;
-    let factor = pow10(qty.places.checked_mul(2).ok_or(DecError::Overflow)?)?;
+    let places = floor.max(MAX_RATE_PLACES);
+    // total / |qty| = (total.m / 10^total.p) / (|qty.m| / 10^qty.p), so the
+    // quotient's mantissa at `places` is total.m · 10^(places − total.p + qty.p)
+    // / |qty.m|.
+    let exponent = places
+        .checked_add(qty.places)
+        .and_then(|sum| sum.checked_sub(total.places))
+        .ok_or(DecError::Overflow)?;
     let scaled_total = total
         .mantissa
-        .checked_mul(factor)
+        .checked_mul(pow10(exponent)?)
         .ok_or(DecError::Overflow)?;
     let abs_qty = qty.mantissa.checked_abs().ok_or(DecError::Overflow)?;
-    Ok(Dec::new(
-        div_round_half_even(scaled_total, abs_qty)?,
-        places,
-    ))
+    let mut mantissa = div_round_half_even(scaled_total, abs_qty)?;
+    let mut kept = places;
+    while kept > floor && mantissa % 10 == 0 {
+        mantissa /= 10;
+        kept -= 1;
+    }
+    Ok(Dec::new(mantissa, kept))
 }
 
 /// The exact multiplicative reciprocal of `unit` as a terminating `Dec`, or
@@ -2330,6 +2348,35 @@ mod tests {
         assert_eq!(reverse_rate(Dec::new(-2, 0)), Some(Dec::new(-5, 1)));
         // hledger's `marketPriceReverse` maps a zero rate to a zero rate.
         assert_eq!(reverse_rate(Dec::zero()), Some(Dec::zero()));
+    }
+
+    /// A `@@` total keeps enough places that `unit × qty` gives back the total,
+    /// as hledger's `Data.Decimal` division does; one that divides evenly reads
+    /// as it always has.
+    #[test]
+    fn a_total_cost_keeps_the_places_its_unit_price_needs() {
+        // `$1,850.00 @@ €1,700.00`: 1700/1850 never terminates.
+        let unit = per_unit_from_total(Dec::new(1700, 0), Dec::new(185_000, 2)).expect("fits");
+        assert_eq!(unit, Dec::new(9_189_189_189, 10));
+        let back = unit
+            .mul(Dec::new(185_000, 2))
+            .expect("fits")
+            .rounded_even(2);
+        assert_eq!(back, Dec::new(170_000, 2));
+        // Even divisions keep the places they had: `$2,000.00 @@ €1,700.00`.
+        assert_eq!(
+            per_unit_from_total(Dec::new(1700, 0), Dec::new(200_000, 2)),
+            Ok(Dec::new(85, 2))
+        );
+        assert_eq!(
+            per_unit_from_total(Dec::new(-30_000, 2), Dec::new(-3, 0)),
+            Ok(Dec::new(-10_000, 2))
+        );
+        // More places written than MAX_RATE_PLACES are never cut.
+        assert_eq!(
+            per_unit_from_total(Dec::new(1, 6), Dec::new(3, 6)),
+            Ok(Dec::new(333_333_333_333, 12))
+        );
     }
 
     /// The MEDIUM half of RPT-3: `10 AAPL @ $220.00` must value the `-$2,200.00`

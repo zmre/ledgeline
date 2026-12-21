@@ -591,17 +591,20 @@ fn a_filter_that_keeps_nothing_shows_nothing() {
 
 /// Books kept in euros whose only stock is quoted in dollars can be shown in
 /// euros, the book's own money, though no holding is quoted in them. The one
-/// dollar purchase is the only rate:
+/// dollar purchase, `$1,850.00 @@ €1,700.00`, is the only rate, and it never
+/// terminates (€0.918918…): kept to too few places it gave €1,932.00.
 ///
 /// ```text
 /// hledger -f fixtures/conversions/euro-book.journal bal assets:broker -V -X € --infer-market-prices -e 2026-07-01 -N
-///            €1,785.00  assets:broker
+///            €1,929.73  assets:broker
 /// hledger -f fixtures/conversions/euro-book.journal bal assets:broker --gain -X € --infer-market-prices -e 2026-07-01 -N
-///              €212.50  assets:broker
+///              €229.73  assets:broker
+/// hledger -f fixtures/conversions/euro-book.journal bal assets:broker -B --value=then,€ --infer-market-prices -e 2026-07-01 -N
+///            €1,700.00  assets:broker
 /// ```
 ///
-/// The basis is $1,850.00 at the €0.85 the dollars cost, and the rate has not
-/// moved since, so the whole gain is the price's.
+/// The basis is the €1,700.00 the dollars cost, and the rate has not moved
+/// since, so the whole gain is the price's.
 #[test]
 fn a_book_can_be_shown_in_its_own_money_though_no_holding_is_quoted_in_it() {
     let journal = fixture("euro-book.journal");
@@ -613,11 +616,12 @@ fn a_book_can_be_shown_in_its_own_money_though_no_holding_is_quoted_in_it() {
     let in_euros = shown(&journal, "2026-06-30", &show_in("€")).expect("holdings");
     let aapl = row(&in_euros, "AAPL");
     assert_eq!(aapl.currency, "€");
-    assert_eq!(aapl.market_value, Some(d("1785")));
-    assert_eq!(aapl.basis, Some(d("1572.5")));
-    assert_eq!(aapl.gain, Some(d("212.5")));
-    assert_eq!(aapl.price_gain, Some(d("212.5")));
-    assert_eq!(aapl.currency_gain, Some(d("0")));
+    let cents = |value: Option<Dec>| value.map(|value| value.rounded_even(2));
+    assert_eq!(cents(aapl.market_value), Some(d("1929.73")));
+    assert_eq!(cents(aapl.basis), Some(d("1700")));
+    assert_eq!(cents(aapl.gain), Some(d("229.73")));
+    assert_eq!(cents(aapl.price_gain), Some(d("229.73")));
+    assert_eq!(cents(aapl.currency_gain), Some(d("0")));
     assert!(in_euros.meta.unpriced.is_empty());
     assert_eq!(
         in_euros.meta.from_costs.len(),

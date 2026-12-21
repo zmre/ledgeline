@@ -18,7 +18,7 @@ P 2026-06-30 AAPL $210.00
     equity:opening
 
 2026-01-15 Buy dollars
-    assets:bank:usd       $2,000.00 @@ €1,700.00
+    assets:bank:usd       $1,850.00 @@ €1,700.00
     assets:bank:eur
 
 2026-01-16 Buy Apple
