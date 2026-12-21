@@ -926,8 +926,9 @@ describe("UNIT nativeDecode — BudgetReport over the budget golden", () => {
 
 /**
  * The view block every holdings report carries, for literals: one currency,
- * nothing to convert to, nothing left unconverted. `sample.journal` reads the
- * same (see the goldens).
+ * nothing to convert to, nothing left unconverted. (`sample.journal`'s
+ * holdings are all in `$` too, but its euro cash puts `EUR` in `showIn`: see
+ * the goldens.)
  */
 const ONE_CURRENCY_VIEW = {
     totalsByCurrency: [],
@@ -1018,13 +1019,14 @@ describe("UNIT nativeDecode — HoldingsReport over the holdings golden", () => 
         expect(report.closed).toEqual([]);
     });
 
-    it("decodes each row's currency and the one-currency view block the golden carries", () => {
+    it("decodes each row's currency and the view block the golden carries", () => {
         const report = decodeHoldingsReport(raw);
         expect(report.holdings.map((h) => h.currency)).toEqual(["$", "$", "$", "$"]);
-        // sample.journal is a one-currency book: nothing split, no control offered.
+        // sample.journal's holdings are all in `$`: nothing split. Its euro
+        // cash is money the tab can be shown in, so the control is offered.
         expect(report.holdings.every((h) => h.priceGain === null && h.currencyGain === null)).toBe(true);
         expect(report.totals.priceGain).toBeNull();
-        expect(report.commodities).toEqual({present: ["$"], showIn: [], hasCosts: false});
+        expect(report.commodities).toEqual({present: ["$"], showIn: ["EUR"], hasCosts: false});
         expect(report.meta).toEqual({unpriced: [], fromCosts: []});
         expect(report.totalsByCurrency?.map((group) => group.currency)).toEqual(["$"]);
         expect(report.totalsByCurrency?.[0].totals.marketValue).toEqual(report.totals.marketValue);

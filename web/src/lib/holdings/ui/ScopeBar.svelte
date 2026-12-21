@@ -17,7 +17,7 @@
     import type {ReportCommodities} from "#lib/reports/types.js";
     import HoldingsSelect from "./HoldingsSelect.svelte";
     import type {HoldingOption} from "./selection";
-    import {scopeSummary} from "./view";
+    import {offersHoldingsChoice, scopeSummary} from "./view";
 
     let {
         accountNames,
@@ -112,6 +112,7 @@
             keyGroup="Holdings"
             onReveal={() => (unfolded = true)}
             testid="holdings-commodities"
+            offered={offersHoldingsChoice(commodities)}
         />
         <!-- Below sm each of these takes a full line, labels in one column,
              rather than wrapping wherever the widths happen to break. -->

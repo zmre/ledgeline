@@ -17,6 +17,7 @@ import {
     mixesCurrencies,
     otherCurrenciesNote,
     partitionShortPositions,
+    offersHoldingsChoice,
     scopeSummary,
     PIE_OTHER,
     pieSlices,
@@ -392,6 +393,16 @@ describe("UNIT holdings/ui/view — the folded scope bar's line", () => {
         expect(scopeSummary(scope([], "include"), "1 month", offer)).toBe("All accounts · 1 month · as of 2026-11-13");
         // Before the report lands there is no offer to name it against.
         expect(scopeSummary(inEuro, "1 month")).toBe("All accounts · 1 month · as of 2026-11-13");
+        // A tab in one currency that can be shown in the book's other money.
+        expect(scopeSummary(inEuro, "1 month", {present: ["$"], showIn: ["€"], hasCosts: false})).toBe("All accounts · In € · 1 month · as of 2026-11-13");
+    });
+
+    it("offers the Commodities control for two currencies, or for one with another to show it in", () => {
+        expect(offersHoldingsChoice(null)).toBe(false);
+        expect(offersHoldingsChoice({present: ["$"], showIn: [], hasCosts: false})).toBe(false);
+        expect(offersHoldingsChoice({present: ["$"], showIn: ["€"], hasCosts: false})).toBe(true);
+        expect(offersHoldingsChoice({present: ["$", "€"], showIn: [], hasCosts: false})).toBe(true);
+        expect(offersHoldingsChoice({present: ["$", "€"], showIn: ["€"], hasCosts: false})).toBe(true);
     });
 });
 

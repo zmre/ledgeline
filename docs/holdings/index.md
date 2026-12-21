@@ -99,8 +99,8 @@ rather than being silently counted as zero.
 
 ## Holdings in more than one currency
 
-Books in one currency see nothing here: no control, and the tabs read as they
-always have.
+Books written in one currency see nothing here: no control, and the tabs read
+as they always have.
 
 ### As recorded
 
@@ -123,8 +123,10 @@ bought it in wins.
 ### Show in one currency
 
 The **Commodities** button in the scope bar (<kbd>c</kbd>) is offered once
-the open tab holds two currencies. Its **Show in** list converts everything
-to one currency. Conversions use your `P` prices and the rates your own
+the open tab holds two currencies, or once your books use a currency its
+holdings convert into: books kept in euros whose stocks are quoted in dollars
+can show them in euros. Its **Show in** list converts everything to one
+currency, and lists only currencies something held converts into. Conversions use your `P` prices and the rates your own
 purchases imply (`€1,000.00 @@ $1,090.00`), read in either direction and
 chained when needed: a holding priced in `€` is shown in `₹` through `€ → $ →
 ₹`. A rate read off a purchase, for want of a `P` price, is named in a notice

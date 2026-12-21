@@ -307,6 +307,15 @@ export function sortOtherHoldings(holdings: readonly OtherHolding[], key: OtherS
 }
 
 /**
+ * Whether the Holdings Commodities control is worth offering: the tab holds
+ * two currencies, or there is a currency outside them to show it in (books
+ * kept in euros whose only holdings are quoted in dollars).
+ */
+export function offersHoldingsChoice(offer: ReportCommodities | null): boolean {
+    return offer !== null && (offer.present.length >= 2 || offer.showIn.some((target) => !offer.present.includes(target)));
+}
+
+/**
  * The scope bar's line when it is folded below `sm` (`FoldedControls`): which
  * accounts, the holdings filter when one is set, the Commodities choice when
  * it is not As recorded, the gain window, and the as-of date. One account (or
@@ -319,7 +328,10 @@ export function scopeSummary(scope: HoldingsScope, periodLabel: string, offer: R
             ? "All accounts"
             : `${scope.mode === "include" ? "Only" : "All except"} ${accounts.length === 1 ? accounts[0] : `${accounts.length} accounts`}`;
     const charting = scope.holdings.size === 0 ? [] : [`charting ${scope.holdings.size === 1 ? [...scope.holdings][0] : `${scope.holdings.size} holdings`}`];
-    const shownIn = showsChoice(offer, scope.commodities) && !isAsRecorded(scope.commodities) ? [choiceLabel(scope.commodities, offer.present)] : [];
+    const shownIn =
+        showsChoice(offer, scope.commodities, offersHoldingsChoice(offer)) && !isAsRecorded(scope.commodities)
+            ? [choiceLabel(scope.commodities, offer.present)]
+            : [];
     return [which, ...charting, ...shownIn, periodLabel, `as of ${scope.asOf}`].join(" · ");
 }
 

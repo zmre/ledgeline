@@ -47,6 +47,16 @@ describe("UNIT commodityChoice — offering the control", () => {
         expect(showsChoice(one, {showIn: null, atCost: false, only: ["$"]})).toBe(true);
         expect(showsChoice(null, {showIn: null, atCost: false, only: ["$"]})).toBe(false);
     });
+
+    it("follows a view's own rule for offering it, which a narrowed choice still overrides", () => {
+        const one = {present: ["$"], showIn: ["€"], hasCosts: false};
+        expect(showsChoice(one, AS_RECORDED)).toBe(false);
+        expect(showsChoice(one, AS_RECORDED, true)).toBe(true);
+        const two = {present: ["$", "€"], showIn: [], hasCosts: false};
+        expect(showsChoice(two, AS_RECORDED, false)).toBe(false);
+        expect(showsChoice(two, {showIn: "€", atCost: false, except: []}, false)).toBe(true);
+        expect(showsChoice(null, AS_RECORDED, true)).toBe(false);
+    });
 });
 
 describe("UNIT commodityChoice — the workbook's note", () => {
