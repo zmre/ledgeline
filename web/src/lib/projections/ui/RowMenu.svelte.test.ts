@@ -144,16 +144,30 @@ describe("COMPONENT RowMenu — dismissal", () => {
         expect(screen.queryByRole("menu")).not.toBeNull();
     });
 
-    it("closes on a scroll anywhere, so it cannot drift off its row", async () => {
+    it("closes on a scroll anywhere that moves its row, so it cannot drift off it", async () => {
         // The menu is `position: fixed` against a row inside a scroller that
         // `<svelte:window onscroll>` never sees. Closing beats drifting.
+        const {trigger} = mount();
+        await open(trigger);
+
+        trigger.getBoundingClientRect = () => new DOMRect(0, -120, 24, 24);
+        document.body.dispatchEvent(new Event("scroll", {bubbles: false}));
+        await tick();
+
+        expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("REGRESSION: stays open through the late scroll event of the scroll that brought its trigger into view", async () => {
+        // Below the fold, reaching the trigger scrolls the page, and the
+        // browser delivers that scroll event a frame after the menu has opened.
+        // The trigger is where the menu was placed from, so nothing moved.
         const {trigger} = mount();
         await open(trigger);
 
         document.body.dispatchEvent(new Event("scroll", {bubbles: false}));
         await tick();
 
-        expect(screen.queryByRole("menu")).toBeNull();
+        expect(screen.queryByRole("menu")).not.toBeNull();
     });
 });
 

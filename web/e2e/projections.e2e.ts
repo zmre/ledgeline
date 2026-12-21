@@ -706,8 +706,8 @@ test("projections: the readings come first, and an account clicked in one lists 
     const listBox = await page.getByTestId("projection-list-section").boundingBox();
     expect(tabsBox !== null && listBox !== null && tabsBox.y < listBox.y).toBe(true);
 
-    const link = readings.locator('[data-testid="report-account-link"][data-account^="expenses:"]').first();
-    const account = await link.getAttribute("data-account");
+    const link = readings.locator('[data-testid="report-account-link"][data-link-account^="expenses:"]').first();
+    const account = await link.getAttribute("data-link-account");
     expect(account).not.toBeNull();
     await link.click();
     await expect(page.getByTestId("projection-account-filter")).toHaveAttribute("data-account", account ?? "");

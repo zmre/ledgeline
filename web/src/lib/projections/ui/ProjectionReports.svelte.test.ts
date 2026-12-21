@@ -634,12 +634,12 @@ describe("COMPONENT ProjectionReports — an account leads to its entries", () =
     it("hands a clicked account name in the Accounts table to the page, its disclosure left to the arrow", async () => {
         const clicked: string[] = [];
         mount("accounts", projection({accounts: accountsFixture()}), {onAccount: (account) => clicked.push(account)});
-        const rent = screen.getAllByTestId("report-account-link").find((link) => link.dataset.account === "expenses:rent");
+        const rent = screen.getAllByTestId("report-account-link").find((link) => link.dataset.linkAccount === "expenses:rent");
         expect(rent).toBeDefined();
         await fireEvent.click(rent as HTMLElement);
         expect(clicked).toEqual(["expenses:rent"]);
         // The parent's name filters too; folding it is the arrow's job now.
-        const parent = screen.getAllByTestId("report-account-link").find((link) => link.dataset.account === "expenses");
+        const parent = screen.getAllByTestId("report-account-link").find((link) => link.dataset.linkAccount === "expenses");
         await fireEvent.click(parent as HTMLElement);
         expect(clicked).toEqual(["expenses:rent", "expenses"]);
         expect(screen.getByRole("button", {name: "Collapse expenses"}).getAttribute("aria-expanded")).toBe("true");
