@@ -32,6 +32,7 @@ pub mod budget;
 pub mod budget_summary;
 pub mod cash_flow;
 pub mod cash_flow_statement;
+pub mod conversion;
 pub mod flows;
 pub mod income_statement;
 pub mod insights;
@@ -67,7 +68,7 @@ pub use account_groups::{
 pub use account_periods::{AccountPeriodsOpts, BalanceMode, account_periods};
 pub use account_report::{
     AccountReport, AccountReportOpts, AccountReportRow, AccountReportSection, AccountSection,
-    AccountValuation, Reading, account_report, value_account_report,
+    Reading, account_report, account_report_converted,
 };
 pub use account_types::{
     ACCOUNT_TYPE_TAG, AccountDecl, AccountType, AccountTypes, accepted_type_tags, account_decls,
@@ -79,8 +80,8 @@ pub use aggregate::{PostingFilter, account_totals, at_depth, effective_date, rol
 pub use balance_sheet::{
     BalanceSheetColumns, BalanceSheetReport, BsColumnGroup, BsColumnRow, BsColumnSection,
     BsColumnSubsection, BsGroup, BsOpts, BsRow, BsSection, BsSectionKind, BsSubsection, Valuation,
-    balance_sheet, balance_sheet_columns, balance_sheet_grouped, pivot_balance_sheets,
-    prices_any_on_sheet, prices_any_on_sheets,
+    balance_sheet, balance_sheet_columns, balance_sheet_columns_converted, balance_sheet_converted,
+    balance_sheet_grouped, pivot_balance_sheets,
 };
 pub use budget::{
     BudgetCell, BudgetGaps, BudgetOpts, BudgetReport, BudgetRow, GapRow, UNBUDGETED, budget_gaps,
@@ -96,14 +97,20 @@ pub use cash_flow_statement::{
     CfOpts, CfRole, CfRow, CfSection, CfSectionKind, CfTags, cash_flow_statement, cf_role_resolver,
     declared_cf_sections, is_closing_entry, parse_cf_section_tag,
 };
+pub use conversion::{
+    CommodityFilter, CommodityTally, Conversion, Converted, Converter, ReportCommodities,
+    ReportPrices, ShowIn,
+};
 pub use flows::{
     FlowGraph, FlowLink, FlowNode, FlowOpts, FlowReport, FlowSide, income_statement_flows,
+    income_statement_flows_converted,
 };
 pub use income_statement::{
     Amounts, Columns, DateRange, IS_SECTION_TAG, IncomeStatementReport, IsGroup, IsOpts, IsRow,
     IsSection, IsSectionKind, IsSubtotal, IsSubtotalKind, UnplacedBudget, account_sections,
     account_sections_from, compared_windows, income_statement, income_statement_columns,
-    income_statement_grouped, interval_windows, parse_is_section_tag, prices_any_on_statement,
+    income_statement_columns_converted, income_statement_converted, income_statement_grouped,
+    parse_is_section_tag,
 };
 pub use insights::{
     ChangeKind, ChangeRow, CostOfLiving, InsightsOpts, InsightsPeriod, InsightsReport,
@@ -136,7 +143,7 @@ pub use subscriptions::{
     detect_subscriptions,
 };
 pub use types::{
-    PeriodReport, PeriodRow, ReportMeta, ReportRow, RowKind, Section, SectionedReport,
+    FromCost, PeriodReport, PeriodRow, ReportMeta, ReportRow, RowKind, Section, SectionedReport,
 };
 
 /// Errors surfaced by the report engine.
@@ -155,6 +162,13 @@ pub enum ReportError {
     /// message.
     #[error("{0}")]
     BalanceAssignment(String),
+    /// A report asked to show its amounts in a commodity that no price or
+    /// cost connects to anything the report holds.
+    #[error(
+        "cannot show this report in '{}': no price directive or cost connects any commodity on it to it",
+        .0.0
+    )]
+    Unconvertible(crate::model::Commodity),
 }
 
 impl From<crate::parse::ParseError> for ReportError {

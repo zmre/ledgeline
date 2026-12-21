@@ -7,6 +7,7 @@
 //! `PeriodReport` values keep natural signs.
 
 use super::mixed_amount::MixedAmount;
+use crate::decimal::Dec;
 use crate::model::Commodity;
 
 /// One row of a sectioned report.
@@ -56,6 +57,25 @@ pub struct ReportMeta {
     /// Commodities skipped during valuation because no direct price to the
     /// target existed (sorted, deduped).
     pub unpriced: Vec<Commodity>,
+    /// The prices implied by costs (hledger's `--infer-market-prices`) that
+    /// some figure was valued with, sorted and deduped. Such a price is only
+    /// as current as the purchase it came from, so a reader is told which.
+    /// Empty for every report that does not value through costs.
+    pub from_costs: Vec<FromCost>,
+}
+
+/// A price taken from a cost annotation: `10 AAPL @ $185.00` on `date` prices
+/// one AAPL (`commodity`) at `$185.00` (`price` units of `target`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FromCost {
+    /// The commodity priced.
+    pub commodity: Commodity,
+    /// The commodity it is priced in.
+    pub target: Commodity,
+    /// The date of the transaction the cost is written on.
+    pub date: String,
+    /// Units of `target` per unit of `commodity`.
+    pub price: Dec,
 }
 
 /// Which side of the balance sheet a net-worth row's balance comes from.

@@ -291,10 +291,14 @@ Equity holds your declared equity accounts plus up to two computed lines. The
 computed lines are what make `assets = liabilities + equity` hold:
 
 - **Retained earnings** is all revenues minus all expenses through the report
-  date, at cost. It is the same quantity the income statement calls net income.
-- **Valuation adjustment** is the sheet on the display basis minus the same
-  accounts at cost. At `value=cost` it is zero and disappears. At market it is
-  the unbooked revaluation.
+  date, on the income statement's basis: as recorded, at cost, or with each
+  posting valued at its own date. It is the same quantity the income statement
+  calls net income.
+- **Valuation adjustment** is what is left: the sheet as shown, minus retained
+  earnings, minus every account at cost. At cost it is zero and disappears. As
+  recorded it holds what the costs converted, the figure hledger books with
+  `--infer-equity`. Valued, it is the unbooked revaluation. With commodities
+  left out, it also holds what they would have balanced.
 
 The second line is deliberately not called "unrealized gains". The same
 subtraction also absorbs currency revaluation and unpriced holdings, so it can
@@ -393,15 +397,56 @@ interval, for example `balance-sheet-2025-08-01-to-2026-07-08-quarterly.xlsx`.
 GET /api/reports/balancesheet/grouped
       ?asOf=YYYY-MM-DD        (default: today)
       &depth=N                (optional; omit for full depth, 0 for totals only)
-      &value=market|cost|none (default: market)
-      &valueIn=$              (default: the journal's base commodity)
+      &value=none|market|cost (default: none, as recorded)
+      &valueIn=$              (optional; show every amount in $)
+      &atCost=1               (optional; amounts with a cost become that cost)
+      &only=$,EUR             (optional; or except=AAPL, not both)
 
 GET /api/reports/balancesheet/columns
       ?from=YYYY-MM-DD        (default: the 1st of the month 11 months before `to`)
       &to=YYYY-MM-DD          (default: today; the last column's end, the tab's As of)
       &interval=total|monthly|quarterly|yearly   (default: monthly; total = one column at `to`)
-      &depth, &value, &valueIn                   (as above, applied to every column)
+      &depth, &value, &valueIn, &atCost, &only, &except   (as above, for every column)
 ```
+
+### Commodities and valuation parameters
+
+The balance sheet, the [income statement and its
+diagrams](income-statement.md#api) and the [Accounts report](accounts.md#api)
+take the same parameters, each with its hledger equivalent:
+
+- `only` and `except` are comma lists of commodity symbols. Each amount is kept
+  or dropped by its own commodity before anything is converted, as hledger's
+  `cur:` query does. Sending both is a `400`.
+- `atCost=1` turns each amount with an `@` or `@@` cost into that cost, as
+  `-B` does. `value=cost` is the older spelling and gives the same response.
+- `valueIn=C` shows every amount in `C`, as `-X C --infer-market-prices` does:
+  through `P` directives, the prices implied by costs, and a commodity's unit
+  alias. It implies `value=market`, and with `atCost=1` it is `-B -X C`.
+  Balances are valued at the report date (each column's end). Money that moved
+  (income, expenses, retained earnings, the diagrams and the Accounts change
+  sections) is valued at each posting's date, as `--value=then,C` does. A `C`
+  that nothing on the report converts into is a `400`.
+- `value=market` without `valueIn` shows each commodity in the commodity of its
+  own latest `P` directive, as `-V` does.
+
+Each response says what it did:
+
+- `value` is `market` when anything was valued, `cost` at cost, else `none`.
+- `base` is the `valueIn` commodity. Under `value=market` without one, it is
+  the commodity most figures came out in, ties to the first in sort order. As
+  recorded and at cost it is `null`, and every figure carries its own
+  commodities.
+- `meta.unpriced` lists the commodities a valuation could not convert, always
+  empty when nothing is valued. `meta.fromCosts` lists each price taken from a
+  cost: `{commodity, target, date, price}`, with `price` an exact decimal
+  `{mantissa, places}` like every other amount.
+- `commodities` is `{present, showIn, hasCosts}`. `present` is every commodity
+  the report's postings hold, before any filter, most used first. `showIn` is
+  every `valueIn` that would convert something the report keeps, most used
+  first; a unit alias such as `kTOK` is offered only when the report keeps just
+  the commodity it is a unit of. `hasCosts` says whether any kept posting has a
+  cost, so whether `atCost=1` changes anything.
 
 Group `rows` are outline rows `{kind, label, level, account, amount}`, with
 `kind` one of `heading`, `account` or `other`. `amount` is one figure on
@@ -412,8 +457,8 @@ summed into their ancestor before the outline is built.
 `/columns` returns one tree with a figure per column, the same shape the
 [projection run](../projections/index.md) returns for its balance sheet. It
 has `columns: [{key, label, from, to}]`, and each column is the sheet as of
-its `to`. A `valueIn` that prices nothing the sheet shows in any column is a
-`400`, the same refusal the single-date endpoint gives. A backwards range is a
+its `to`. A `valueIn` that converts nothing the sheet holds at any column's
+end is a `400`, the same refusal the single-date endpoint gives. A backwards range is a
 `400`, and so is one that splits into more than 1,200 columns.
 
 The older `GET /api/reports/balancesheet` returns the flat, unvalued,

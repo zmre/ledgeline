@@ -4,12 +4,15 @@
 use super::ReportError;
 use super::account_groups::{GroupSource, humanized_segment, nearest_declared};
 use super::account_types::{AccountType, AccountTypes};
-use super::aggregate::{PostingFilter, account_totals, at_depth, roll_up};
+use super::aggregate::{
+    PostingFilter, account_totals, at_depth, effective_date, roll_up, slot_mut,
+};
 use super::balance_sheet::{Valuation, signed, valued_keeping_unpriced};
+use super::conversion::{CommodityTally, Conversion, Converted, Converter, ReportPrices, admit};
 use super::mixed_amount::MixedAmount;
 use super::outline::{OutlineKind, OutlineNode, label_for, outline};
 use super::periods::{BucketSpan, Interval, add_days, days_between, range_buckets};
-use super::prices::{PriceDb, ValuationMeta, priced_count};
+use super::prices::{PriceDb, ValuationMeta};
 use super::sections::build_section;
 use super::types::{ReportMeta, SectionedReport};
 use crate::model::{AccountDeclaration, Commodity, Journal, Transaction};
@@ -378,7 +381,8 @@ pub struct IncomeStatementReport<A = Amounts> {
     /// mode.
     pub buckets: Vec<BucketSpan>,
     /// The commodity everything is valued into — `Some` only when
-    /// [`Valuation::Market`] found a target.
+    /// [`Valuation::Market`] found a target. On a converted statement
+    /// ([`income_statement_converted`]), [`Converter::shown_in`].
     pub base: Option<Commodity>,
     /// Non-empty sections only, in ladder order.
     pub sections: Vec<IsSection<A>>,
@@ -660,30 +664,11 @@ pub(super) fn prior_window(current: &DateRange) -> DateRange {
 
 /// The windows a Total-mode statement over `window` reports: the window itself,
 /// then its [`prior_window`] when `compare` is on.
-///
-/// Public so the HTTP layer's admission test ([`prices_any_on_statement`]) asks
-/// its question about exactly the windows the statement will value.
 #[must_use]
 pub fn compared_windows(window: &DateRange, compare: bool) -> Vec<DateRange> {
     std::iter::once(window.clone())
         .chain(compare.then(|| prior_window(window)))
         .collect()
-}
-
-/// The windows an interval-mode statement over `[from, to]` reports: one per
-/// `interval` bucket, clamped to the range ([`range_buckets`]).
-///
-/// # Errors
-/// Returns [`ReportError`] on bad bucket math.
-pub fn interval_windows(
-    from: &str,
-    to: &str,
-    interval: Interval,
-) -> Result<Vec<DateRange>, ReportError> {
-    Ok(range_buckets(from, to, Some(interval))?
-        .iter()
-        .map(DateRange::from)
-        .collect())
 }
 
 impl From<&BucketSpan> for DateRange {
@@ -1320,6 +1305,199 @@ pub(crate) fn income_statement_windows(
     })
 }
 
+/// [`income_statement_grouped`] with its amounts filtered and shown as
+/// `conversion` says, through `prices`, and the commodities block over the
+/// statement's postings. `opts.value` and `opts.value_in` are not read: the
+/// conversion decides.
+///
+/// Each kept posting is valued at its own date (hledger's `--value=then`), so
+/// a line is what its postings were worth when they happened, and the Budget
+/// column's goals are valued at `to`. Everything after the posting pass is
+/// [`income_statement_grouped`]'s, so the two read the same sections, groups
+/// and ladder.
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
+/// the statement converts into; [`ReportError`] on decimal overflow.
+pub fn income_statement_converted(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &IsOpts,
+    declared: &BTreeMap<String, AccountType>,
+    sections: &BTreeMap<String, IsSectionKind>,
+    groups: &BTreeMap<String, String>,
+) -> Result<Converted<IncomeStatementReport>, ReportError> {
+    let current = DateRange {
+        from: opts.from.to_string(),
+        to: opts.to.to_string(),
+    };
+    let windows = compared_windows(&current, opts.compare);
+    let Converted {
+        report,
+        commodities,
+    } = converted_statement(
+        txns,
+        prices,
+        conversion,
+        opts,
+        &windows,
+        &StatementInputs {
+            declared,
+            sections,
+            groups,
+        },
+        Amounts::shaped,
+    )?;
+    Ok(Converted {
+        report: IncomeStatementReport {
+            prior: windows.get(1).cloned(),
+            ..report
+        },
+        commodities,
+    })
+}
+
+/// [`income_statement_converted`] in interval mode, as
+/// [`income_statement_columns`] is [`income_statement_grouped`]'s.
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
+/// the statement converts into; [`ReportError`] on decimal overflow or bad
+/// bucket math.
+#[allow(clippy::too_many_arguments)]
+pub fn income_statement_columns_converted(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &IsOpts,
+    interval: Interval,
+    declared: &BTreeMap<String, AccountType>,
+    sections: &BTreeMap<String, IsSectionKind>,
+    groups: &BTreeMap<String, String>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    let buckets = range_buckets(opts.from, opts.to, Some(interval))?;
+    let windows: Vec<DateRange> = buckets.iter().map(DateRange::from).collect();
+    let Converted {
+        report,
+        commodities,
+    } = converted_statement(
+        txns,
+        prices,
+        conversion,
+        opts,
+        &windows,
+        &StatementInputs {
+            declared,
+            sections,
+            groups,
+        },
+        Columns::shaped,
+    )?;
+    Ok(Converted {
+        report: IncomeStatementReport { buckets, ..report },
+        commodities,
+    })
+}
+
+/// The journal's declarations a statement reads.
+struct StatementInputs<'a> {
+    declared: &'a BTreeMap<String, AccountType>,
+    sections: &'a BTreeMap<String, IsSectionKind>,
+    groups: &'a BTreeMap<String, String>,
+}
+
+/// The converted statement over `windows` (non-overlapping), every figure
+/// handed out through `shape`.
+fn converted_statement<A>(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &IsOpts,
+    windows: &[DateRange],
+    inputs: &StatementInputs<'_>,
+    shape: Shape<A>,
+) -> Result<Converted<IncomeStatementReport<A>>, ReportError> {
+    let types = AccountTypes::from_declared(inputs.declared.clone());
+    let resolve_section = section_resolver(inputs.sections, &types);
+    let window_of = window_finder(windows);
+
+    let mut tally = CommodityTally::default();
+    let mut converter = Converter::new(conversion, prices);
+    let mut direct: Vec<Totals> = vec![Totals::new(); windows.len()];
+    for txn in txns {
+        for posting in &txn.postings {
+            let date = effective_date(txn, posting);
+            let Some(window) = window_of(date) else {
+                continue;
+            };
+            let account = posting.account.0.as_str();
+            if resolve_section(account).is_none() {
+                continue;
+            }
+            tally.note(posting, conversion)?;
+            if converter.keeps(posting) {
+                converter.flow(
+                    posting,
+                    date,
+                    slot_mut(&mut direct[window], account, MixedAmount::new),
+                )?;
+            }
+        }
+    }
+    let dates: Vec<&str> = windows.iter().map(|window| window.to.as_str()).collect();
+    admit(&tally, conversion, prices, &dates)?;
+    for totals in &mut direct {
+        totals.values_mut().for_each(MixedAmount::drop_zeros);
+    }
+
+    let goals = opts
+        .budget
+        .map(|budget| {
+            budget
+                .iter()
+                .map(|(account, goal)| Ok((account.clone(), converter.goal(goal, opts.to)?)))
+                .collect::<Result<BTreeMap<_, _>, ReportError>>()
+        })
+        .transpose()?;
+    let unvalued = IsOpts {
+        value: Valuation::None,
+        value_in: None,
+        budget: goals.as_ref(),
+        ..opts.clone()
+    };
+    let report = statement_from(
+        direct,
+        &vec![prices.db(); windows.len()],
+        &unvalued,
+        windows,
+        inputs.declared,
+        inputs.sections,
+        inputs.groups,
+        shape,
+    )?;
+    Ok(Converted {
+        report: IncomeStatementReport {
+            base: converter.shown_in(),
+            meta: converter.meta(),
+            ..report
+        },
+        commodities: tally.commodities(prices, &dates)?,
+    })
+}
+
+/// The index of the window of `windows` (non-overlapping) a date falls in,
+/// by binary search over their starts.
+fn window_finder(windows: &[DateRange]) -> impl Fn(&str) -> Option<usize> + '_ {
+    let mut order: Vec<usize> = (0..windows.len()).collect();
+    order.sort_by(|a, b| windows[*a].from.cmp(&windows[*b].from));
+    move |date: &str| {
+        let after = order.partition_point(|&index| windows[index].from.as_str() <= date);
+        let index = *order.get(after.checked_sub(1)?)?;
+        (date <= windows[index].to.as_str()).then_some(index)
+    }
+}
+
 /// One rendered box before the ladder titles it.
 struct SectionBox<A> {
     lines: Vec<IsGroup<A>>,
@@ -1539,74 +1717,15 @@ fn statement_from<A>(
         max_depth,
         meta: ReportMeta {
             unpriced: meta.unpriced,
+            from_costs: Vec::new(),
         },
-    })
-}
-
-/// True when valuing this income statement in `target` prices at least one of
-/// the commodities it would display (vacuously true for a statement with no
-/// rows in any window).
-///
-/// The HTTP layer's admission test for an explicit `valueIn` on
-/// `/api/reports/incomestatement/grouped` —
-/// `balance_sheet::prices_any_on_sheet`'s question, asked about THIS
-/// statement's own windows: the as-written direct totals of every on-statement
-/// account (the same section resolution [`income_statement_grouped`] narrows
-/// by), each window measured at ITS OWN end, exactly as [`window_totals`]
-/// values it, through the same explicit-`P`-only [`PriceDb`]. `windows` is what
-/// the statement will report — [`compared_windows`] in Total mode, where a
-/// commodity pricing only prior-period rows still retargets the prior column so
-/// is not refused, or [`interval_windows`] in interval mode.
-///
-/// # Errors
-/// Returns [`ReportError`] on decimal overflow.
-pub fn prices_any_on_statement(
-    txns: &[Transaction],
-    explicit_prices: &(impl PriceSet + ?Sized),
-    windows: &[DateRange],
-    declared: &BTreeMap<String, AccountType>,
-    sections: &BTreeMap<String, IsSectionKind>,
-    target: &Commodity,
-) -> Result<bool, ReportError> {
-    let types = AccountTypes::from_declared(declared.clone());
-    let on_statement = |account: &str| {
-        nearest_declared(sections, account).is_some()
-            || types.is_type(account, AccountType::Revenue)
-            || types.is_type(account, AccountType::Expense)
-    };
-    let held_in = |window: &DateRange| -> Result<BTreeSet<Commodity>, ReportError> {
-        let direct = account_totals(
-            txns,
-            &PostingFilter {
-                from: Some(&window.from),
-                to: Some(&window.to),
-                ..PostingFilter::default()
-            },
-        )?;
-        Ok(direct
-            .iter()
-            .filter(|(account, _)| on_statement(account))
-            .flat_map(|(_, ma)| ma.iter().map(|(commodity, _)| commodity.clone()))
-            .collect())
-    };
-    let windows: Vec<(BTreeSet<Commodity>, &str)> = windows
-        .iter()
-        .map(|window| Ok((held_in(window)?, window.to.as_str())))
-        .collect::<Result<_, ReportError>>()?;
-    if windows.iter().all(|(held, _)| held.is_empty()) {
-        return Ok(true);
-    }
-    let db = PriceDb::from_source(explicit_prices);
-    windows.iter().try_fold(false, |admitted, (held, to)| {
-        Ok(admitted || priced_count(held, target, &db, to)? > 0)
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{amount, mixed, price, txn, usd};
+    use super::super::test_support::{mixed, txn, usd};
     use super::*;
-    use crate::model::PriceDirective;
     use crate::reports::mixed_amount::MixedAmount;
 
     fn sample() -> Vec<Transaction> {
@@ -1659,100 +1778,6 @@ mod tests {
 
     fn usd_ma(cents: i128) -> MixedAmount {
         mixed(&[("$", cents, 2)])
-    }
-
-    /// The HTTP layer's admission question, measured over THIS statement's own
-    /// rows and windows: an off-statement commodity admits nothing, a priced
-    /// route into the current window's rows admits, and with `compare` on the
-    /// PRIOR window's rows count too — each at its own end, as
-    /// [`window_totals`] values them.
-    #[test]
-    fn prices_any_on_statement_measures_the_statements_own_rows_and_windows() {
-        let c = |symbol: &str| Commodity(symbol.to_string());
-        // One EUR expense in the current window, one GBP expense in the prior
-        // one, and an asset-only commodity (STK) the statement never shows.
-        let txns = vec![
-            txn(
-                1,
-                "2026-03-01",
-                vec![
-                    ("expenses:travel", vec![amount("EUR", 10_000, 2)]),
-                    ("assets:bank", vec![usd(-11_000)]),
-                ],
-            ),
-            txn(
-                2,
-                "2025-03-01",
-                vec![
-                    ("expenses:travel", vec![amount("GBP", 5_000, 2)]),
-                    ("assets:bank", vec![usd(-6_000)]),
-                ],
-            ),
-            txn(
-                3,
-                "2026-02-01",
-                vec![
-                    ("assets:broker:stk", vec![amount("STK", 1, 0)]),
-                    ("assets:bank", vec![usd(-100)]),
-                ],
-            ),
-        ];
-        let window = DateRange {
-            from: "2026-01-01".to_string(),
-            to: "2026-12-31".to_string(),
-        };
-        let admits = |prices: &[PriceDirective], compare: bool, target: &str| {
-            prices_any_on_statement(
-                &txns,
-                prices,
-                &compared_windows(&window, compare),
-                &BTreeMap::new(),
-                &BTreeMap::new(),
-                &c(target),
-            )
-            .expect("no overflow")
-        };
-
-        assert!(admits(&[], false, "EUR"), "EUR is itself on the statement");
-        assert!(
-            !admits(&[], false, "STK"),
-            "STK is held by an asset account only — the statement never values it"
-        );
-        assert!(
-            !admits(&[], false, "$"),
-            "with no prices, nothing routes the EUR row to the dollar"
-        );
-        let eur_price = vec![price("2026-06-30", "EUR", amount("$", 110, 2))];
-        assert!(
-            admits(&eur_price, false, "$"),
-            "P EUR $1.10 prices the current window's one row"
-        );
-        assert!(
-            !admits(&[], false, "GBP"),
-            "the prior window's rows do not count without a comparison"
-        );
-        assert!(
-            admits(&[], true, "GBP"),
-            "with compare on, a commodity pricing only the PRIOR window's rows \
-             still retargets the prior column"
-        );
-        // Vacuously true when neither window has a row to value.
-        let empty_window = DateRange {
-            from: "2020-01-01".to_string(),
-            to: "2020-12-31".to_string(),
-        };
-        assert!(
-            prices_any_on_statement(
-                &txns,
-                &[],
-                &compared_windows(&empty_window, true),
-                &BTreeMap::new(),
-                &BTreeMap::new(),
-                &c("USDD"),
-            )
-            .expect("no overflow"),
-            "an empty statement admits vacuously"
-        );
     }
 
     #[test]

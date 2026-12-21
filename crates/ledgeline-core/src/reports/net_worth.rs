@@ -331,7 +331,10 @@ pub(crate) fn net_worth_with_db(
         let mut unpriced = meta.unpriced;
         unpriced.sort();
         unpriced.dedup();
-        Some(ReportMeta { unpriced })
+        Some(ReportMeta {
+            unpriced,
+            from_costs: Vec::new(),
+        })
     };
 
     Ok(PeriodReport {
@@ -474,7 +477,8 @@ mod tests {
         assert_eq!(
             report.meta,
             Some(ReportMeta {
-                unpriced: vec![c("EUR")]
+                unpriced: vec![c("EUR")],
+                from_costs: Vec::new(),
             })
         );
     }
@@ -620,7 +624,8 @@ mod tests {
         assert_eq!(
             report.meta,
             Some(ReportMeta {
-                unpriced: vec![c("STK")]
+                unpriced: vec![c("STK")],
+                from_costs: Vec::new(),
             }),
             "STK is genuinely unvalued at the latest period"
         );

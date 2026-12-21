@@ -420,14 +420,22 @@ The two diagrams are **not** in the workbook. A picture has no numbers to calcul
 GET /api/reports/incomestatement/grouped
       ?from=YYYY-MM-DD        (default: Jan 1 of the current year)
       &to=YYYY-MM-DD          (default: today; both ends inclusive)
-      &value=market|cost|none (default: market)
-      &valueIn=$              (default: the journal's base commodity)
+      &value=none|market|cost (default: none, as recorded)
+      &valueIn=$, &atCost=1, &only=…, &except=…
+                              (optional; see below)
       &compare=previous|none  (default: previous)
       &interval=total|monthly|quarterly|yearly
                               (default: total; daily and weekly also work)
       &depth=N                (optional; omit for every level, 0 for totals only)
       &budget=1               (optional; adds the budget fields)
 ```
+
+`value`, `valueIn`, `atCost`, `only` and `except` are the [commodities and
+valuation parameters](balance-sheet.md#commodities-and-valuation-parameters)
+every statement takes. Each line is valued at each posting's date, as
+`hledger is --value=then` does, so the statement and the balance sheet's
+retained earnings agree. The response carries `value`, `base`, `meta` and
+`commodities` as described there.
 
 Each group's `rows` are outline rows: `{kind, label, level, account, depth,
 amounts}`, where `kind` is `heading`, `account`, `other` or (with a budget)
@@ -455,8 +463,8 @@ Interval mode refuses some requests with a `400`:
 - A range that needs more than 1,200 columns (a daily interval over four
   years, for example).
 
-`valueIn` is checked against each bucket's end date, so it has to price
-something in at least one of the windows the report values.
+A `valueIn` that converts nothing in any of the report's windows (the prior
+one included) is a `400`.
 
 The older `GET /api/reports/incomestatement` is unchanged. It returns the flat, unvalued, `hledger is`-shaped report, and the hledger parity golden test uses it.
 
@@ -464,8 +472,10 @@ The older `GET /api/reports/incomestatement` is unchanged. It returns the flat, 
 GET /api/reports/incomestatement/flows
       ?from=YYYY-MM-DD        (default: Jan 1 of the current year)
       &to=YYYY-MM-DD          (default: today; both ends inclusive)
-      &valueIn=$              (default: the journal's base commodity, else the
-                               single commodity the window is written in)
+      &value, &valueIn, &atCost, &only, &except
+                              (as on /grouped; default as recorded)
 ```
 
-This endpoint takes no `value=` and no `compare=`. A link's width is one number, so widths are always market-valued, and neither diagram has a comparison column. The response carries both graphs, each with its `nodes`, its `links`, the `total` they carry and the `sectionTotal` they decompose. `base` is `null` when the journal has several commodities and nothing prices them against each other, and both graphs are then empty.
+This endpoint takes no `compare=`, since neither diagram has a comparison column. The response carries both graphs, each with its `nodes`, its `links`, the `total` they carry and the `sectionTotal` they decompose, plus `meta` and `commodities` as on `/grouped`.
+
+A link's width is one number, so the diagrams draw one commodity, named in `base`: the `valueIn` commodity, else the one most of the window's income and expense postings come out in (ties to the first in sort order). Amounts in any other commodity are left out of the widths. Under a valuation they are named in `meta.unpriced`. As recorded nothing was converted, so `meta.unpriced` is empty, and `commodities.present` lists what else there is; `only=EUR` draws the euros. `base` is `null` only when the window has no income or expenses, and both graphs are then empty.
