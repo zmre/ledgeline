@@ -28,8 +28,8 @@ use ledgeline_core::holdings::{
     HoldingsScope, HoldingsSeries, HoldingsTotals, HoldingsWarning, OtherHolding,
     OtherHoldingsReport, OtherHoldingsTotals, OtherHoldingsWarning, OtherInputs, OtherWarningKind,
     PriceSource, ReturnIncome, ReturnRange, ScopeMode, SeriesWindow, ValueRange, WarningKind,
-    anchor_range, anchor_window, auto_interval, compute_holdings, first_holding_date_with,
-    last_held_dates_with, prices_any_held, return_anchor_range, series_count,
+    anchor_range, anchor_window, auto_interval, first_holding_date_with, last_held_dates_with,
+    return_anchor_range, series_count,
 };
 use ledgeline_core::holdings::{
     CurrencyTotals, HoldingsFlows, HoldingsView, ShownHoldings, ShownOtherHoldings, ShownSeries,
@@ -3432,54 +3432,6 @@ fn parse_mode(raw: Option<&str>) -> Result<ScopeMode, AppError> {
     }
 }
 
-/// Resolve the commodity `/api/holdings/lots` values its lots in, in
-/// precedence order: the explicit `valueIn` param, then the journal's own `D`
-/// default-commodity directive, then `None` — which hands the choice to the
-/// engine (see `holdings::valuation_base`, which picks the candidate that
-/// actually prices the portfolio). The Holdings page's own routes read
-/// `valueIn` as a Show in instead ([`holdings_view`]).
-///
-/// An explicit `valueIn` that prices NONE of the in-scope holdings is a `400`,
-/// matching [`parse_interval`]/[`parse_count`]/[`parse_date`]: a typo, or a real
-/// commodity with no route to the portfolio, would otherwise be answered with an
-/// all-zero total and one `unpriced` warning per row — a plausible-looking
-/// number in place of an error, which is exactly the failure HOLD-3 is about.
-///
-/// The `D` fallback is held to the same test but DEMOTED rather than rejected:
-/// nobody asked for it on this request, so a journal whose declared commodity
-/// happens not to price its securities falls through to the engine's own choice
-/// instead of being refused. `scope` is the request's scope with `value_in` not
-/// yet filled in; only its accounts/mode/`as_of` are read.
-fn resolve_value_in(
-    journal: &Journal,
-    scope: &HoldingsScope,
-    raw: Option<&str>,
-) -> Result<Option<Commodity>, AppError> {
-    let prices_anything = |target: &Commodity| -> Result<bool, AppError> {
-        Ok(prices_any_held(
-            &journal.transactions,
-            &journal.prices,
-            &journal.accounts,
-            scope,
-            target,
-        )?)
-    };
-    match raw.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(symbol) => {
-            let target = Commodity(symbol.to_string());
-            if prices_anything(&target)? {
-                Ok(Some(target))
-            } else {
-                Err(unvaluable(&target))
-            }
-        }
-        None => match journal.default_commodity.clone() {
-            Some(declared) if prices_anything(&declared)? => Ok(Some(declared)),
-            _ => Ok(None),
-        },
-    }
-}
-
 /// The `400` for a holdings `valueIn` nothing in scope converts into.
 fn unvaluable(target: &Commodity) -> AppError {
     AppError::BadRequest(format!(
@@ -3516,23 +3468,6 @@ fn request_scope(
         value_in: None,
         selection: BTreeSet::new(),
         return_income,
-    })
-}
-
-/// [`request_scope`] valued in `valueIn` or the `D` commodity, admitted by
-/// [`resolve_value_in`]: `/api/holdings/lots`' scope.
-fn lots_scope(
-    journal: &Journal,
-    accounts: Option<&str>,
-    mode: Option<&str>,
-    as_of: Option<String>,
-    value_in: Option<&str>,
-    return_income: ReturnIncome,
-) -> Result<HoldingsScope, AppError> {
-    let scope = request_scope(accounts, mode, as_of, None, return_income)?;
-    Ok(HoldingsScope {
-        value_in: resolve_value_in(journal, &scope, value_in)?,
-        ..scope
     })
 }
 
@@ -3958,8 +3893,7 @@ pub(crate) struct HoldingsQuery {
     mode: Option<String>,
     /// Commodity to show the holdings in (e.g. `$`, `EUR`), the Commodities
     /// control's Show in: see [`holdings_view`]. Absent, each holding is in
-    /// the currency it is quoted in. `/api/holdings/lots` still reads it as
-    /// the valuation base ([`resolve_value_in`]).
+    /// the currency it is quoted in.
     value_in: Option<String>,
     /// `none` | `market`: both as recorded on Holdings, which is always
     /// valued at market. `cost` is a `400`. See [`holdings_view`].
@@ -5216,11 +5150,18 @@ struct WireHeldLot {
     cost: WireDec,
     /// Gains realised so far by disposals from this lot, in `costCommodity`.
     realised: Option<WireDec>,
-    /// The commodity's price in `base` on `asOf`, as `/api/holdings` priced it.
+    /// What `price`, `value`, `basis` and `unrealised` are in: the lot's
+    /// holding's row currency on `/api/holdings` for the same view.
+    currency: String,
+    /// The commodity's price in `currency` on `asOf`, as `/api/holdings`
+    /// priced it.
     price: Option<WireHoldingPrice>,
     /// `units × price`, when priced.
     value: Option<WireDec>,
-    /// `value − cost`, when both are in `base`.
+    /// `cost` in `currency`: as written when the lot was bought in it, else
+    /// converted at the rate on the lot's date. `null` when no rate then.
+    basis: Option<WireDec>,
+    /// `value − basis`, when both are known.
     unrealised: Option<WireDec>,
 }
 
@@ -5244,11 +5185,18 @@ pub(crate) struct WireHoldingsLots {
     realised: Vec<WireRealisedGain>,
 }
 
-/// `GET /api/holdings/lots?asOf=&accounts=&mode=&valueIn=` — every lot held
-/// on `asOf` in the scope, with its cost basis, the gain realised from it, and
-/// its value and unrealised gain at `/api/holdings`' prices; and the gains
-/// realised per account (hledger 2's `holdings --lots`). Empty
-/// for a book that tracks no lots. Additive.
+/// `GET /api/holdings/lots?asOf=&accounts=&mode=&valueIn=&only=&except=` —
+/// every lot held on `asOf` in the scope, with its cost basis, the gain
+/// realised from it, and its value and unrealised gain at `/api/holdings`'
+/// prices for the same view ([`holdings_view`]); and the gains realised per
+/// account (hledger 2's `holdings --lots`). Empty for a book that tracks no
+/// lots.
+///
+/// Each lot is in its holding's row currency: as recorded, the one the
+/// holding is quoted in; with `valueIn`, that one unless nothing converts.
+/// A lot bought in another currency has its cost converted at the rate on
+/// its date (`basis`), as `/api/holdings` converts a basis. A lot of a
+/// holding `only`/`except` leaves out is left out too.
 pub(crate) async fn holdings_lots(
     State(state): State<AppState>,
     Query(query): Query<HoldingsQuery>,
@@ -5257,12 +5205,12 @@ pub(crate) async fn holdings_lots(
     let snapshot = state.snapshot();
     compute(move || {
         let journal = &snapshot.journal;
-        let scope = lots_scope(
-            journal,
+        let view = query.view()?;
+        let scope = request_scope(
             query.accounts.as_deref(),
             query.mode.as_deref(),
             query.as_of,
-            query.value_in.as_deref(),
+            None,
             return_income,
         )?;
         let in_scope = |account: &str| {
@@ -5277,51 +5225,71 @@ pub(crate) async fn holdings_lots(
                 ledgeline_core::holdings::ScopeMode::Exclude => !matches,
             }
         };
-        let report = compute_holdings(
+        let report_prices = live_report_prices(journal, &journal.prices)?;
+        let shown = shown_holdings(
             &journal.transactions,
             &journal.prices,
             &journal.accounts,
             &journal.commodity_tags,
+            &report_prices,
             &scope,
-        )?;
-        let prices: BTreeMap<&str, &ledgeline_core::holdings::HoldingPrice> = report
+            &view,
+        )
+        .map_err(holdings_error)?;
+        let report = &shown.report;
+        let rows: BTreeMap<&str, &ledgeline_core::holdings::Holding> = report
             .holdings
             .iter()
-            .filter_map(|holding| {
-                holding
-                    .price
-                    .as_ref()
-                    .map(|price| (holding.symbol.as_str(), price))
-            })
+            .map(|holding| (holding.symbol.as_str(), holding))
             .collect();
+        let filtered = view.filter != ledgeline_core::reports::CommodityFilter::All;
         let overflow = |_| AppError::Internal("lot arithmetic overflowed".to_string());
-        let lots = ledgeline_core::lots::holdings::held_lots(journal, &scope.as_of)
-            .map_err(overflow)?
-            .into_iter()
-            .filter(|lot| in_scope(&lot.account))
-            .map(|lot| {
-                let price = prices.get(lot.commodity.0.as_str()).copied();
-                let value = price.and_then(|price| lot.units.mul(price.qty).ok());
-                let unrealised = value
-                    .filter(|_| lot.unit_cost.commodity.0 == report.base)
-                    .and_then(|value| value.sub(lot.cost).ok());
-                WireHeldLot {
-                    account: lot.account,
-                    lot_account: lot.lot_account,
-                    commodity: lot.commodity.0,
-                    date: lot.date,
-                    label: lot.label,
-                    units: lot.units.into(),
-                    unit_cost: lot.unit_cost.quantity.into(),
-                    cost_commodity: lot.unit_cost.commodity.0,
-                    cost: lot.cost.into(),
-                    realised: lot.realised.map(|gain| gain.quantity.into()),
-                    price: price.map(WireHoldingPrice::from),
-                    value: value.map(WireDec::from),
-                    unrealised: unrealised.map(WireDec::from),
-                }
-            })
-            .collect();
+        let mut lots = Vec::new();
+        for lot in
+            ledgeline_core::lots::holdings::held_lots(journal, &scope.as_of).map_err(overflow)?
+        {
+            if !in_scope(&lot.account) {
+                continue;
+            }
+            let row = rows.get(lot.commodity.0.as_str()).copied();
+            if row.is_none() && filtered {
+                continue; // its holding is one the view leaves out
+            }
+            let currency = row.map_or_else(
+                || lot.unit_cost.commodity.clone(),
+                |row| Commodity(row.currency.clone()),
+            );
+            let price = row.and_then(|row| row.price.as_ref());
+            let value = price.and_then(|price| lot.units.mul(price.qty).ok());
+            let basis = if lot.unit_cost.commodity == currency {
+                Some(lot.cost)
+            } else {
+                report_prices
+                    .rate(&lot.unit_cost.commodity, &currency, &lot.date)
+                    .map_err(ReportError::from)?
+                    .and_then(|(rate, _)| lot.cost.mul(rate).ok())
+            };
+            let unrealised = value
+                .zip(basis)
+                .and_then(|(value, basis)| value.sub(basis).ok());
+            lots.push(WireHeldLot {
+                account: lot.account,
+                lot_account: lot.lot_account,
+                commodity: lot.commodity.0,
+                date: lot.date,
+                label: lot.label,
+                units: lot.units.into(),
+                unit_cost: lot.unit_cost.quantity.into(),
+                cost_commodity: lot.unit_cost.commodity.0,
+                cost: lot.cost.into(),
+                realised: lot.realised.map(|gain| gain.quantity.into()),
+                currency: currency.0,
+                price: price.map(WireHoldingPrice::from),
+                value: value.map(WireDec::from),
+                basis: basis.map(WireDec::from),
+                unrealised: unrealised.map(WireDec::from),
+            });
+        }
         let realised = ledgeline_core::lots::holdings::realised_gains(
             &journal.transactions,
             None,

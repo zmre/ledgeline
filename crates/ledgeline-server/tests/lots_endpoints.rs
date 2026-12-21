@@ -346,3 +346,99 @@ async fn the_lots_e2e_book_reads_as_its_spec_expects() {
         json!([{"commodity": "AAPL", "method": "FIFO"}])
     );
 }
+
+/// `fixtures/conversions/lots-two-currencies.journal`: AAPL lots quoted in
+/// dollars, one bought in dollars and one in euros. Each lot is in its
+/// holding's row currency, priced as `/api/holdings` prices the row, and a
+/// lot bought in another currency has its cost converted at the rate on its
+/// date:
+///
+/// ```text
+/// hledger -f fixtures/conversions/lots-two-currencies.journal bal assets:broker -V -e 2026-07-01 -N
+///   $3,150.00
+/// hledger -f fixtures/conversions/lots-two-currencies.journal bal assets:broker -B --value=then,$ -b 2026-03-01 -e 2026-07-01 -N
+///   $1,024.00   (the euro lot's cost in dollars)
+/// hledger -f fixtures/conversions/lots-two-currencies.journal bal assets:broker -X € -e 2026-07-01 -N
+///   €2,520.00   (the $210.00 quote at € $1.25)
+/// hledger -f fixtures/conversions/lots-two-currencies.journal bal assets:broker -B --value=then,€ -e 2026-07-01 -N
+///   €2,240.00   (€1,440.00 for the dollar lot, €800.00 as written for the euro one)
+/// ```
+///
+/// Holdings converts the dollar quote, so `--infer-market-prices`' direct
+/// €160.00 from the euro purchase (hledger's `-X €` then says €2,400.00) is
+/// not used.
+#[tokio::test]
+async fn lots_follow_the_holdings_view() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/conversions/lots-two-currencies.journal"),
+    )
+    .expect("the fixture");
+    let (state, _) = state_for(&text);
+    let lot_on = |body: &Value, date: &str| -> Value {
+        body["lots"]
+            .as_array()
+            .expect("lots")
+            .iter()
+            .find(|lot| lot["date"] == date)
+            .unwrap_or_else(|| panic!("no lot on {date}: {body:#}"))
+            .clone()
+    };
+    let figure = |lot: &Value, key: &str| -> f64 {
+        let mantissa: f64 = lot[key]["mantissa"]
+            .as_str()
+            .and_then(|m| m.parse().ok())
+            .unwrap_or_else(|| panic!("{key} in {lot:#}"));
+        let places = lot[key]["places"].as_i64().expect("places");
+        mantissa / 10f64.powi(i32::try_from(places).expect("places fit"))
+    };
+
+    let (status, recorded, text) =
+        request(&state, "GET", "/api/holdings/lots?asOf=2026-06-30", None).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let dollars = lot_on(&recorded, "2026-01-15");
+    let euros = lot_on(&recorded, "2026-03-02");
+    for lot in [&dollars, &euros] {
+        assert_eq!(lot["currency"], "$", "{lot:#}");
+    }
+    assert_eq!(euros["costCommodity"], "€");
+    assert_eq!(euros["cost"], dec("800", 0), "the cost stays as written");
+    assert!((figure(&dollars, "value") - 2_100.0).abs() < 1e-9);
+    assert!((figure(&dollars, "basis") - 1_800.0).abs() < 1e-9);
+    assert!((figure(&dollars, "unrealised") - 300.0).abs() < 1e-9);
+    assert!((figure(&euros, "value") - 1_050.0).abs() < 1e-9);
+    assert!((figure(&euros, "basis") - 1_024.0).abs() < 1e-9);
+    assert!((figure(&euros, "unrealised") - 26.0).abs() < 1e-9);
+
+    let (status, shown, text) = request(
+        &state,
+        "GET",
+        "/api/holdings/lots?asOf=2026-06-30&valueIn=%E2%82%AC",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(shown["base"], "€");
+    let dollars = lot_on(&shown, "2026-01-15");
+    let euros = lot_on(&shown, "2026-03-02");
+    for lot in [&dollars, &euros] {
+        assert_eq!(lot["currency"], "€", "{lot:#}");
+    }
+    assert!((figure(&dollars, "value") - 1_680.0).abs() < 1e-9);
+    assert!((figure(&dollars, "basis") - 1_440.0).abs() < 1e-9);
+    assert!((figure(&dollars, "unrealised") - 240.0).abs() < 1e-9);
+    assert!((figure(&euros, "value") - 840.0).abs() < 1e-9);
+    assert!((figure(&euros, "basis") - 800.0).abs() < 1e-9);
+    assert!((figure(&euros, "unrealised") - 40.0).abs() < 1e-9);
+
+    // A filter that leaves the holding out leaves its lots out too.
+    let (status, filtered, text) = request(
+        &state,
+        "GET",
+        "/api/holdings/lots?asOf=2026-06-30&only=EUR",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(filtered["lots"], json!([]), "{filtered:#}");
+}
