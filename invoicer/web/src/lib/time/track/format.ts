@@ -91,19 +91,20 @@ export const isRunningShows = (value: unknown): value is RunningShows => typeof 
  *
  * - `session`: the stretch's minutes;
  * - `account`: the running account's banked time today plus those, so a timer
- *   stopped or switched away from picks up where it left off. `banked.account`
- *   is null when no slot holds the running account, and then counts nothing;
+ *   stopped or switched away from picks up where it left off (slot or not:
+ *   the server's `banked_today`);
  * - `day`: all of today's banked time plus those.
  *
- * Ledgeline Timer's menu bar counts by the same rule, so the two agree.
+ * Ledgeline Timer's menu bar counts by the same rule
+ * (invoicer-core's `time/shows.rs`), so the two agree.
  */
-export function runningSeconds(shows: RunningShows, stretch: number, banked: {account: number | null; day: number}): number {
+export function runningSeconds(shows: RunningShows, stretch: number, banked: {account: number; day: number}): number {
     const minutes = Math.floor(Math.max(0, stretch) / 60) * 60;
     switch (shows) {
         case "session":
             return minutes;
         case "account":
-            return bankedAsShown(banked.account ?? 0) + minutes;
+            return bankedAsShown(banked.account) + minutes;
         case "day":
             return bankedAsShown(banked.day) + minutes;
     }
@@ -190,11 +191,14 @@ export function stamp(at: Date): string {
     return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
 }
 
+/** The local date (`YYYY-MM-DD`) at `ms` since the epoch. */
+export const dayOf = (ms: number): string => stamp(new Date(ms)).slice(0, 10);
+
 /** `state` with the running timer's `elapsed` seconds banked into its slot (and off). */
 function banked(state: TrackState, elapsed: number): TrackState {
     const running = state.running;
     if (running === null) return state;
-    const add = roundMinutes(Math.max(0, elapsed)) * 60;
+    const add = bankedAsShown(elapsed);
     const slots = state.slots.map((s) =>
         s.running || (running.slot !== null && s.key === running.slot) ? {...s, running: false, today: plus(s.today, add)} : s
     );
@@ -215,6 +219,10 @@ function banked(state: TrackState, elapsed: number): TrackState {
  * the running account it stops; on another, the running one stops and banks
  * its rounded minutes, and this one starts now. Null when there is nothing to
  * start (an empty slot): the request goes out and the server explains.
+ *
+ * The new timer's time already banked today is its slot's; for an account no
+ * slot holds it isn't known here, so its `banked_today` is null until the
+ * server's answer brings it (never a made-up `0m`).
  */
 export function optimisticToggle(
     state: TrackState,
@@ -235,7 +243,7 @@ export function optimisticToggle(
         slot: slot?.key ?? null,
         since: stamp(new Date(nowMs)),
         elapsed: zero(),
-        banked_today: (slot === undefined ? undefined : after.slots.find((s) => s.key === slot.key)?.today) ?? zero(),
+        banked_today: (slot === undefined ? undefined : after.slots.find((s) => s.key === slot.key)?.today) ?? null,
         note: slot?.last_note ?? null,
         person: state.person,
         file: state.running?.file ?? state.track_file ?? "",

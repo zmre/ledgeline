@@ -68,7 +68,8 @@ export function running(state: TrackState, key: number, seconds = 0, since = "20
         since,
         elapsed: qty(seconds),
         banked_today: held?.today ?? qty(0),
-        note: null,
+        // The latest note on its line today, as the slot has it.
+        note: held?.last_note ?? null,
         person: state.person,
         file: "time/pat/2026-11.timedot",
         format: "timedot",
