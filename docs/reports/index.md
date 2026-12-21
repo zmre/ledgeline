@@ -69,7 +69,7 @@ Press <kbd>c</kbd> to open the panel. <kbd>↓</kbd> and <kbd>↑</kbd> move thr
 
 Each tab remembers its choice for each ledger, in `ui-prefs.toml` (see [Settings files](../settings/settings-files.md#the-keys)), so picking ₹ once keeps that ledger's Balance Sheet in ₹. A link wins over the remembered choice. It carries the choice as `in`, `cost=1`, `only` or `except`, such as `?tab=bs&asof=2026-07-08&in=%24`, and as recorded adds nothing. An Accounts link saved with the older `commodity` and `as` still opens on the same figures.
 
-Net Worth always values, because a total of a house, a mortgage and a share count only means something in money. Its button reads **Market value** where the others read As recorded, and anything no price or cost reaches is left out of its figures and named. See [Valuation](net-worth.md#valuation). On Cash Flow, Show in values the flows at their dates and the cash balances at theirs, and the statement still reconciles. See [Commodities](cash-flow.md#commodities).
+Net Worth always values, because a total of a house, a mortgage and a share count only means something in money. Its button reads **Market value** where the others read As recorded, and anything without a market price is left out of its figures and named, as `hledger bal -V` leaves it unvalued. See [Valuation](net-worth.md#valuation). On Cash Flow, Show in values the flows at their dates and the cash balances at theirs, and the statement still reconciles. See [Commodities](cash-flow.md#commodities).
 
 The journal's insights panel has a Commodities button of its own. See [The insights panel](../journal/index.md#the-insights-panel).
 

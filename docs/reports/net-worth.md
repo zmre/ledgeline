@@ -41,12 +41,14 @@ Net Worth shows net worth at the end of each bucket, always valued (see [Valuati
 
 Net worth adds a house, a mortgage and a share count together, which only makes sense in money, so Net Worth always values. It never opens as recorded, the way the Balance Sheet and P&L do. Each bucket is valued at its end date. The **Commodities** button (<kbd>c</kbd>) offers:
 
-- **Market value**, the default. Each commodity is valued as `hledger bal type:AL -V` values it: in the commodity of its latest `P` price on or before the date. A currency with no `P` price of its own stays as itself. Anything else is valued by the price its purchase implies, when that is in a currency, and failing that by any route of prices to the commodity most things are priced in.
+- **Market value**, the default. Each commodity is valued as `hledger bal type:AL -V --infer-market-prices` values it: in the commodity of its own latest `P` price on or before the date. Before the journal's first `P` line, the price its own purchase implies stands in. A currency with no `P` price of its own stays as itself.
 - **Show in** values everything in one commodity, as `-X ₹ --infer-market-prices` does.
-- **At cost** turns each amount with an `@` or `@@` cost into that cost, as `-B` does, and values what has no cost by its `P` price.
+- **At cost** turns each amount with an `@` or `@@` cost into that cost, as `-B` does, keeps each currency as it is, and values anything else as Market value does.
 - **Include** keeps or leaves out commodities before anything is valued, as on the other tabs.
 
-A commodity that no price or cost reaches is left out of the figures, rather than added to them as a share count, and a yellow banner names it ("Left out of net worth — no price or cost for: POINTS"). A value taken from a purchase price, for want of a market price, is named in a blue banner. Add `P` directives, or turn on price updates on the Holdings page, to replace it. Books with no prices at all have nothing to value against and show as recorded.
+Under Market value, a holding with no `P` price is left out of the figures, where hledger would leave it as a share count, even when you know what it cost. A yellow banner names it: "Left out of net worth — no market price for: GLD. Show in reads purchase prices too." Show in values it from its purchase price, as `-X` does. Under Show in, the banner names only what neither a price nor a cost reaches. The banner covers every period on screen, not just the last. An account whose holdings are all left out, in every period, isn't shown, because a row of zeros would read as worthless. An account that is partly valued keeps its row.
+
+A value taken from a purchase price, for want of a market price, is named in a blue banner, such as "GLD in $, paid 2025-08-20". Add `P` directives, or turn on price updates on the Holdings page, to replace it. Books with no prices at all have nothing to value against and show as recorded.
 
 The choice is remembered for each ledger, as on the other tabs (see [Commodities and valuation](index.md#commodities-and-valuation)). Market value adds nothing to a link.
 
@@ -81,5 +83,8 @@ GET /api/reports/networth
 `valueIn`, `atCost`, `only` and `except` are the [commodities and valuation
 parameters](balance-sheet.md#commodities-and-valuation-parameters) the balance
 sheet takes, and `value=cost` is the older spelling of `atCost=1`. The
-response always carries `meta`, for the latest bucket: `meta.unpriced` lists
-what it left out, and `meta.fromCosts` each price it took from a cost.
+response always carries `meta`, covering every bucket: `meta.unpriced` lists
+what any figure left out, and `meta.fromCosts` each price taken from a cost,
+named the way it was read (a cost written on the other leg, `$-1,000.00 @ 0.005
+GLD`, that valued GLD in dollars is `GLD` in `$` at 200). An account whose
+amounts are all left out, in every bucket, has no row.
