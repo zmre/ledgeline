@@ -128,11 +128,17 @@ The **Commodities** button in the scope bar (<kbd>c</kbd>) is offered once
 the open tab holds two currencies, or once your books use a currency its
 holdings convert into: books kept in euros whose stocks are quoted in dollars
 can show them in euros. Its **Show in** list converts everything to one
-currency, and lists only currencies something held converts into. Conversions use your `P` prices and the rates your own
-purchases imply (`€1,000.00 @@ $1,090.00`), read in either direction and
-chained when needed: a holding priced in `€` is shown in `₹` through `€ → $ →
-₹`. A rate read off a purchase, for want of a `P` price, is named in a notice
-above the table.
+currency, and lists only currencies something held converts into. Conversions
+use your `P` prices and the rates your own purchases imply (`€1,000.00 @@
+$1,090.00`), read in either direction and chained when needed: a holding
+priced in `€` is shown in `₹` through `€ → $ → ₹`. A rate read off a
+purchase, for want of a `P` price, is named in a notice above the table.
+
+Show in values each holding through the currency it is quoted in: its latest
+price there, converted at the rate on the as-of date. A newer quote therefore
+wins over an older direct price, such as the one implied by buying a dollar
+stock with euros. hledger's `-X` uses a direct price when there is one, so for
+a holding like that its figure can differ.
 
 A holding that nothing converts stays in its own currency, in its own totals
 row, and a banner names it: *No price converts AUD to $, so holdings in AUD
