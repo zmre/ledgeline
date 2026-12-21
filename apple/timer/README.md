@@ -61,6 +61,12 @@ Timer alone.
 - A click on our own status item reaches the panel's global outside-click
   monitor (as a mouse-down) before the button's action; the monitor ignores
   points inside the status item's window, or the panel would reopen.
+- The monitor sees no ⌘Tab, ⌘Space or click in a window of ours, so the
+  panel also closes when it resigns key; with the pointer on the status item
+  it doesn't, for the same reason.
+- `NSCalendarDayChanged` and `NSSystemClockDidChange` arrive on any thread:
+  observe with a block on the main queue, never a selector on a main-actor
+  object (Swift 6 traps).
 - The status item has no frame for about a second after it is created; the
   first-launch welcome opens after that, and the panel falls back to the top
   right of the screen when the item has no place.
