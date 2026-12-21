@@ -419,6 +419,45 @@ fn monthly_columns_in_rupees_reconcile_and_chain() {
     );
 }
 
+/// Every line but cash is at cost already, so At cost is offered only when a
+/// cash posting has a cost: the fixture's euros bought `@@ $1,090.00` do,
+/// and a book whose costs are all on shares and expenses doesn't.
+#[test]
+fn at_cost_is_offered_only_when_cash_has_a_cost() {
+    assert!(
+        statement(&journal(), &Conversion::default(), None)
+            .commodities
+            .has_costs
+    );
+    let text = "\
+account assets:bank        ; type: C
+account assets:broker      ; type: A
+account liabilities:card   ; type: L
+account expenses:travel    ; type: X
+account equity:opening     ; type: E
+
+2026-01-02 Opening
+    assets:bank      $5,000.00
+    equity:opening
+
+2026-01-15 Buy Apple
+    assets:broker    10 AAPL @ $185.00
+    assets:bank
+
+2026-03-05 Dinner in Paris
+    expenses:travel  €80.00 @@ $88.00
+    liabilities:card
+";
+    let book = parse_journal(text, "inline.journal").expect("parses");
+    let Converted { commodities, .. } = statement(&book, &Conversion::default(), None);
+    assert!(
+        commodities.present.contains(&c("€")),
+        "{:?}",
+        commodities.present
+    );
+    assert!(!commodities.has_costs);
+}
+
 #[test]
 fn at_cost_takes_the_cash_at_cost_too() {
     // hledger bal type:C -B -e 2026-07-01

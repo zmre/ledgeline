@@ -666,6 +666,29 @@ impl CommodityTally {
     /// # Errors
     /// Returns [`DecError`] on decimal overflow while costing an amount.
     pub fn note(&mut self, posting: &Posting, conversion: &Conversion) -> Result<(), DecError> {
+        self.note_costs(posting, conversion, true)
+    }
+
+    /// Count `posting`'s amounts in, for a posting the report takes at cost
+    /// whatever the choice (a cash flow statement's non-cash lines): its costs
+    /// can't make At cost change anything, so they don't offer it.
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow while costing an amount.
+    pub fn note_at_cost(
+        &mut self,
+        posting: &Posting,
+        conversion: &Conversion,
+    ) -> Result<(), DecError> {
+        self.note_costs(posting, conversion, false)
+    }
+
+    fn note_costs(
+        &mut self,
+        posting: &Posting,
+        conversion: &Conversion,
+        costs_count: bool,
+    ) -> Result<(), DecError> {
         for amount in &posting.amounts {
             match self.counts.get_mut(&amount.commodity) {
                 Some(count) => *count += 1,
@@ -673,7 +696,8 @@ impl CommodityTally {
                     self.counts.insert(amount.commodity.clone(), 1);
                 }
             }
-            if !self.has_costs
+            if costs_count
+                && !self.has_costs
                 && conversion.filter.keeps(&amount.commodity)
                 && amount.effective_cost().is_some()
             {

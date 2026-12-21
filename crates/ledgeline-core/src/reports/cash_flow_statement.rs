@@ -810,10 +810,12 @@ impl CfAccumulator {
             let column = bucket_of(&self.buckets, date);
             match (class, column) {
                 (CfClass::Cash, _) => converters.tally.note(posting, conversion)?,
+                // Taken at cost whatever the choice: only cash's costs make
+                // At cost change anything.
                 (CfClass::NetIncome | CfClass::Line, Some(_)) => {
                     converters
                         .tally
-                        .note(posting, converters.flows.conversion())?;
+                        .note_at_cost(posting, converters.flows.conversion())?;
                 }
                 (CfClass::NetIncome | CfClass::Line, None) => {}
             }
