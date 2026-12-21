@@ -14,7 +14,7 @@
 //!
 //! Each question is only asked of a symbol that NEEDS a price on that date:
 //! one held at some point between that date and today
-//! (`ledgeline_core::holdings::last_held_dates`). So a position bought last
+//! (`ledgeline_core::holdings::last_held_dates_with`). So a position bought last
 //! week still gets its six weeks of history — what it did before you bought it
 //! is what a chart of it shows — while one sold in September gets nothing after
 //! the week it was sold, and one sold yesterday does not want today's close.
@@ -93,7 +93,7 @@ use std::time::Duration;
 
 use axum::Json;
 use futures::stream::{self, StreamExt};
-use ledgeline_core::holdings::{HoldingsScope, ScopeMode, last_held_dates};
+use ledgeline_core::holdings::{HoldingsScope, ScopeMode, last_held_dates_with};
 use ledgeline_core::model::Journal;
 use ledgeline_core::reports::periods::{days_from_iso, iso_from_days, weekday_on_or_before};
 use serde::Serialize;
@@ -677,7 +677,12 @@ fn journal_facts(state: &AppState, now: i64) -> Result<(String, JournalFacts), A
         selection: Default::default(),
         return_income: Default::default(),
     };
-    let last_held = last_held_dates(&journal.transactions, &journal.accounts, &scope)?;
+    let last_held = last_held_dates_with(
+        &journal.transactions,
+        &journal.accounts,
+        &journal.commodity_tags,
+        &scope,
+    )?;
     let today = scope.as_of.clone();
     let mut symbols = held_symbols(journal, &today, last_held, state.quotes());
     // The ticked exchange rates, asked about exactly as a stock is: wanted on

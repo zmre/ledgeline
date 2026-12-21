@@ -157,7 +157,8 @@ struct Latest<'j> {
 pub(crate) fn book_rates(journal: &Journal, today: &str) -> Result<BookRates, ReportError> {
     let types = AccountTypes::new(&account_decls(journal));
     let currencies =
-        Currencies::from_journal(&journal.transactions, |account| types.resolve(account));
+        Currencies::from_journal(&journal.transactions, |account| types.resolve(account))
+            .with_currency_tags(&journal.commodity_tags);
     let codes = CurrencyCodes::from_tags(&journal.commodity_tags);
     let is_money = |commodity: &str| {
         currencies.is_currency(commodity) && !currencies.is_counting_unit(commodity)
@@ -492,6 +493,21 @@ account equity:opening   ; type: E
             candidate(&rates, "€").priced_on.iter().collect::<Vec<_>>(),
             ["2026-02-01"]
         );
+    }
+
+    /// A `currency:` tag makes a symbol money even when nothing about its
+    /// spelling says so, so `Rs` is offered a rate like any glyph would be.
+    #[test]
+    fn a_currency_tag_makes_a_plain_symbol_a_rate_candidate() {
+        let rupees = "\
+commodity Rs1,000.00 ; currency: INR
+
+2026-03-05 dinner in Mumbai
+    expenses:travel      Rs800.00 @@ $9.60
+    liabilities:card
+";
+        let rates = rates(&format!("{DOLLAR_BOOKS}\n{rupees}"), "2026-07-01");
+        assert_eq!(fetched_as(&rates, "Rs"), triple("Rs", "$", "INRUSD=X"));
     }
 
     /// Held: today while an asset or liability account has a balance in it.

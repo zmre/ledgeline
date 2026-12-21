@@ -182,8 +182,8 @@ and Ledgeline reads it wherever it needs a currency's code:
 - A coin is looked up as its pair in that currency, `BTC-CAD`.
 - Today's delayed quotes on the Holdings chart count only when their currency
   is the one the stock is priced in.
-- [Benchmarks](benchmarks.md), which are priced in US dollars, need your base
-  currency to be the US dollar.
+- [Benchmarks](benchmarks.md), which are priced in US dollars, draw only when
+  the Holdings chart is drawn in US dollars.
 
 Without the tag, `$` is the US dollar. `¥` (the yen and the yuan), `kr` and
 `₨` each stand for several currencies. Untagged, they take prices in any of
