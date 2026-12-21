@@ -535,10 +535,13 @@ describe("UNIT reports/ui/params — the Commodities choice in the URL", () => {
         expect(paramsToSearch({...parsed, tab: "bs"})).not.toContain("%E2%82%AC");
     });
 
-    it("never writes or reads a choice on a tab without the control", () => {
+    it("Insights has the control too: its link carries its own choice, never another tab's", () => {
         const params = {...dflt, tab: "insights" as const, commodities: {...dflt.commodities, bs: {showIn: "₹", atCost: true, except: []} as CommodityChoice}};
         expect(paramsToSearch(params)).not.toContain("in=");
-        expect(searchToParams("tab=insights&in=%E2%82%B9&cost=1", dflt).commodities).toEqual(dflt.commodities);
+        expect(searchToParams("tab=insights&in=%E2%82%B9&cost=1", dflt).commodities).toEqual({
+            ...dflt.commodities,
+            insights: {showIn: "₹", atCost: true, except: []},
+        });
     });
 
     it("reads only over except when a link has both, and an empty only as no narrowing", () => {
