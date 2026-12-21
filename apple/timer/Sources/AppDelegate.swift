@@ -203,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         let tip = if let running = state.running {
             "\(running.label) · since \(running.since)"
         } else {
-            "Ledgeline Timer: no active timer"
+            "Ledgeline Timer: \(Text.noActiveTimer.lowercased())"
         }
         if button.toolTip != tip { button.toolTip = tip }
     }
@@ -426,7 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         let menu = NSMenu()
         menu.autoenablesItems = false
         let running = state?.running
-        let line = NSMenuItem(title: running.map { "▶ \($0.label) · \(Text.minutes($0.shownMinutes))" } ?? "No active timer", action: nil, keyEquivalent: "")
+        let line = NSMenuItem(title: running.map { "▶ \($0.label) · \(Text.minutes($0.shownMinutes))" } ?? Text.noActiveTimer, action: nil, keyEquivalent: "")
         line.isEnabled = false
         menu.addItem(line)
         let stop = NSMenuItem(title: "Stop", action: #selector(stopFromMenu), keyEquivalent: "")

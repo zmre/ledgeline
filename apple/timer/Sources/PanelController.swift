@@ -317,8 +317,8 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         add(header(state), fullWidth: true, spacingAfter: 8)
         if welcome {
             renderWelcome()
-        } else if let message = Self.message(for: state) {
-            renderMessage(title: message.title, body: message.body)
+        } else if let trouble = BooksTrouble(state) {
+            renderMessage(title: trouble.title, body: trouble.detail)
         } else if mode == .search {
             add(runningLine(state, clickable: false), fullWidth: true)
             add(UI.separator(), fullWidth: true)
@@ -356,7 +356,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
 
     private func runningLine(_ state: TimerState, clickable: Bool) -> NSView {
         guard let running = state.running else {
-            return UI.label("No active timer", color: .secondaryLabelColor)
+            return UI.label(Text.noActiveTimer, color: .secondaryLabelColor)
         }
         let marker = UI.label("▶", size: 11, color: .controlAccentColor)
         let name = UI.label(running.label, weight: .semibold)
@@ -495,20 +495,6 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         add(UI.row([spacer, UI.link("Settings…", target: self, action: #selector(settingsClicked))]), fullWidth: true)
-    }
-
-    /// Why these books can't be timed, if they can't.
-    private static func message(for state: TimerState) -> (title: String, body: String)? {
-        if state.books == nil {
-            return ("No books chosen", "Choose the books' main journal, or open the menu bar timer from the Invoicer (Settings → Appearance → Time tracker) to time the books it has open.")
-        }
-        if let problem = state.problem {
-            return ("These books can't be used", problem)
-        }
-        if !state.configured {
-            return ("Time tracking isn't set up", "Set up time tracking in the Invoicer, then come back here.")
-        }
-        return nil
     }
 
     // MARK: Buttons

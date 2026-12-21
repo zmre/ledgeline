@@ -4,6 +4,11 @@ import TimerFFI
 /// Presentation of the figures the core hands over. The core decides what
 /// they are; this only writes them.
 enum Text {
+    /// What shows where the running timer would: the panel, the menu, the
+    /// status item's tooltip. The core's toast for a stop with nothing
+    /// running says the same.
+    static let noActiveTimer = "No active timer"
+
     /// "0m", "45m", "1h 05m": the panel's totals and the menu's running line,
     /// written as the core writes the menu bar title (and as the Invoicer
     /// writes its figures).
@@ -30,6 +35,37 @@ enum Text {
     /// A path with the home folder written as `~`.
     static func abbreviated(_ path: String) -> String {
         (path as NSString).abbreviatingWithTildeInPath
+    }
+}
+
+/// Why the chosen books can't be timed, if they can't: the panel's message
+/// and Settings' line under the books, in one wording. The core's own
+/// `problem` text is used wherever it gives one.
+struct BooksTrouble: Equatable {
+    /// The panel's heading.
+    let title: String
+    /// What to do, or the core's reason: the panel's body, Settings' line.
+    let detail: String
+    /// Books are chosen but can't be read (red in Settings), as against
+    /// none chosen or not set up.
+    let isUnusable: Bool
+
+    init?(_ state: TimerState) {
+        if state.books == nil {
+            title = state.problem ?? "No books chosen"
+            detail = "Choose the books' main journal, or open the menu bar timer from the Invoicer (Settings → Appearance → Time tracker) to time the books it has open."
+            isUnusable = false
+        } else if let problem = state.problem {
+            title = "These books can't be used"
+            detail = problem
+            isUnusable = true
+        } else if !state.configured {
+            title = "Time tracking isn't set up"
+            detail = "Set up time tracking for these books in the Invoicer, then come back here."
+            isUnusable = false
+        } else {
+            return nil
+        }
     }
 }
 

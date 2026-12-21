@@ -22,7 +22,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let window: NSWindow
 
     private let booksPath = UI.label("", size: 12)
-    private let booksStatus = UI.label("", size: 11, color: .secondaryLabelColor)
+    private let booksStatus = UI.wrapping("", size: 11)
     private let pinsStack = NSStackView()
     private let recorder = KeyRecorder()
     private let keyWarning = UI.wrapping("", size: 11, color: .systemOrange)
@@ -80,16 +80,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             booksPath.stringValue = "None chosen"
             booksPath.toolTip = nil
         }
-        booksStatus.stringValue = if settings.books == nil {
-            "Choose the main journal of the books to time."
-        } else if let problem = state.problem {
-            problem
-        } else if !state.configured {
-            "Time tracking isn't set up in these books yet: set it up in the Invoicer."
-        } else {
-            state.booksName.map { "\($0)\(state.person.map { " · timing as \($0)" } ?? "")" } ?? ""
-        }
-        booksStatus.textColor = state.problem == nil ? .secondaryLabelColor : .systemRed
+        let trouble = BooksTrouble(state)
+        booksStatus.stringValue = trouble?.detail
+            ?? state.booksName.map { "\($0)\(state.person.map { " · timing as \($0)" } ?? "")" }
+            ?? ""
+        booksStatus.textColor = trouble?.isUnusable == true ? .systemRed : .secondaryLabelColor
 
         updatePins(state)
 
@@ -122,6 +117,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private func build() {
         let choose = UI.button("Choose…", target: self, action: #selector(chooseBooks), small: false)
         booksPath.lineBreakMode = .byTruncatingMiddle
+        // As wide as the column's widest control; a longer line wraps.
+        booksStatus.preferredMaxLayoutWidth = 360
         booksPath.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let booksRow = UI.row([booksPath, choose], spacing: 8)
         booksRow.alignment = .centerY
