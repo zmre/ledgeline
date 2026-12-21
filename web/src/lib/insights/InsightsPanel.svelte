@@ -23,7 +23,7 @@
 <script lang="ts">
     import {untrack} from "svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
-    import {commodityQuery, isAsRecorded, type CommodityChoice, type CommodityQuery} from "#lib/components/commodityChoice.js";
+    import {choiceOffer, commodityQuery, isAsRecorded, type CommodityChoice, type CommodityQuery} from "#lib/components/commodityChoice.js";
     import {formatAmount, toNumber} from "#lib/domain/money.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import {commodityName, DEFAULT_AMOUNT_STYLE, ZERO} from "#lib/format/amounts.js";
@@ -96,10 +96,12 @@
 
     // What the control offers, and what no price reached: the active view's.
     // While Activity's answer for a choice loads, its last block (or the
-    // journal view's) keeps the control up, so it never flickers away.
+    // journal view's) keeps the control up, so it never flickers away; on
+    // Balances, a refused choice keeps it up too (`choiceOffer`).
+    const balancesOffer = $derived(choiceOffer(cashBalances.value?.commodityOptions, cashBalances.status, cashBalances.error));
     const offer = $derived(
         settings.insightsTab === "balances"
-            ? (cashBalances.value?.commodityOptions ?? null)
+            ? balancesOffer.offer
             : ((converting ? homeSummary.value?.commodityOptions : undefined) ?? journalView.summary?.commodityOptions ?? null)
     );
     const meta = $derived(converting ? (settings.insightsTab === "balances" ? balancesView?.meta : summary?.meta) : undefined);
@@ -221,7 +223,15 @@
                         </button>
                     {/each}
                 </div>
-                <CommoditiesControl {offer} {choice} onChoose={choose} openKey="C" keyGroup="Journal" testid="insights-commodities" />
+                <CommoditiesControl
+                    {offer}
+                    {choice}
+                    onChoose={choose}
+                    openKey="C"
+                    keyGroup="Journal"
+                    testid="insights-commodities"
+                    refusal={settings.insightsTab === "balances" ? balancesOffer.refusal : choiceOffer(null, "error", homeError).refusal}
+                />
             </div>
             {#if meta !== undefined && meta.unpriced.length > 0}
                 <p class="text-xs text-muted" data-testid="insights-unpriced">

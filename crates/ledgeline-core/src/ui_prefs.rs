@@ -711,10 +711,11 @@ fn check_commodity(name: &str) -> Result<String, &'static str> {
     Ok(name.to_string())
 }
 
-/// A [`CommodityView::show_in`]: `""` is none, since amounts can't be
-/// converted to bare numbers.
+/// A [`CommodityView::show_in`]: any commodity, `""` (bare numbers) too. A
+/// price can take amounts into bare numbers (`P $ 1.35`), so the reports
+/// offer it; only `null` (no key in a file) converts nothing.
 fn check_show_in(name: &str) -> Result<Option<String>, &'static str> {
-    check_commodity(name).map(|name| (!name.is_empty()).then_some(name))
+    check_commodity(name).map(Some)
 }
 
 /// The view from its parts: `only` when it names something, else `except`.
@@ -3507,10 +3508,32 @@ unknownKey = { deep = [1, 2] }
             );
             assert_eq!(kind.check_json(&value.to_json()).as_ref(), Ok(value));
         }
-        let shown_in_nothing = kind
-            .check_json(&json!({"showIn": "", "atCost": false, "except": []}))
-            .expect("empty is none");
-        assert_eq!(shown_in_nothing, kind.default_value());
+        // `""` is the bare-number commodity, a Show in like any other: only
+        // `null` (or no key in the file) converts nothing.
+        let in_bare_numbers = kind
+            .check_json(&json!({"showIn": "", "atCost": false, "only": [""]}))
+            .expect("bare numbers are a target");
+        assert_eq!(
+            in_bare_numbers,
+            PrefValue::CommodityView(CommodityView {
+                show_in: Some(String::new()),
+                at_cost: false,
+                include: CommodityFilter::Only(vec![String::new()]),
+            })
+        );
+        assert_eq!(
+            in_bare_numbers.to_toml().to_string(),
+            r#"{ showIn = "", atCost = false, only = [""] }"#
+        );
+        assert_eq!(
+            kind.check_toml(&Item::Value(in_bare_numbers.to_toml()))
+                .expect("reads"),
+            (in_bare_numbers.clone(), None)
+        );
+        assert_eq!(
+            kind.check_json(&in_bare_numbers.to_json()).as_ref(),
+            Ok(&in_bare_numbers)
+        );
 
         let too_many: Vec<String> = (0..65).map(|n| format!("C{n}")).collect();
         for bad in [

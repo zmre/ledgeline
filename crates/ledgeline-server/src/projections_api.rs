@@ -1349,8 +1349,16 @@ impl RunRequest {
     /// statement echoes: the Reports P&L's own parse, so the two refuse the
     /// same things.
     fn conversion(&self) -> Result<(Conversion, &'static str), AppError> {
-        let only = self.only.as_ref().map(|symbols| symbols.join(","));
-        let except = self.except.as_ref().map(|symbols| symbols.join(","));
+        // Each list as the query string spells it. `[""]` is the
+        // bare-number commodity, which that spelling writes as `only=`; an
+        // empty list names nothing, so it filters nothing.
+        let comma_list = |symbols: &Option<Vec<String>>| {
+            symbols
+                .as_ref()
+                .filter(|symbols| !symbols.is_empty())
+                .map(|symbols| symbols.join(","))
+        };
+        let (only, except) = (comma_list(&self.only), comma_list(&self.except));
         parse_conversion(ConversionQuery {
             value: self.value.as_deref(),
             value_in: self.value_in.as_deref(),
@@ -2061,11 +2069,9 @@ pub(crate) async fn run(
     )?;
     let lookback = checked_lookback(request.lookback, window.count)?;
     checked_compare(request.compare, lookback)?; // MERGE SEAM: Compare vs actuals
-    let value_in = request
-        .value_in
-        .map(|symbol| symbol.trim().to_string())
-        .filter(|symbol| !symbol.is_empty())
-        .map(Commodity);
+    // The statements' own target, so `valueIn: ""` (bare numbers) values the
+    // balance sheet and cash in it too.
+    let value_in = conversion.target().cloned();
     // Decoded (and bounded) BEFORE a `compute` slot is claimed: a scenario we
     // are going to refuse must not first wait for a core.
     let decoded = scenario_from_wire(

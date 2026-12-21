@@ -12,6 +12,7 @@ import {
     confDepthDefault,
     confIsDepth,
     defaultReportParams,
+    followRememberedChoices,
     intervalLabel,
     isDepthFromSlider,
     isDepthShown,
@@ -551,10 +552,43 @@ describe("UNIT reports/ui/params — the Commodities choice in the URL", () => {
         expect(q("tab=bs")).toBeNull();
     });
 
+    it('round-trips Show in bare numbers, the commodity `""`, as `in=`', () => {
+        const bare: CommodityChoice = {showIn: "", atCost: false, only: [""]};
+        const q = new URLSearchParams();
+        commodityChoiceToSearch(bare, q);
+        expect(q.toString()).toBe("in=&only=");
+        expect(searchCommodityChoice(q)).toEqual(bare);
+    });
+
     it("writes into a URLSearchParams the page already holds", () => {
         const q = new URLSearchParams("tab=is");
         commodityChoiceToSearch({showIn: "$", atCost: false, except: ["TOK"]}, q);
         expect(q.toString()).toBe("tab=is&in=%24&except=TOK");
+    });
+});
+
+describe("UNIT reports/ui/params — following the remembered choices", () => {
+    const euros: CommodityChoice = {showIn: "EUR", atCost: false, except: []};
+    const rupees: CommodityChoice = {showIn: "₹", atCost: false, except: []};
+
+    it("a reconnect reading the same choices again changes nothing, a link's choice included", () => {
+        const before = asRecordedChoices();
+        const shown = {...before, bs: euros};
+        expect(followRememberedChoices(shown, before, asRecordedChoices())).toBe(shown);
+    });
+
+    it("a view whose remembered choice changed takes it; the others keep what they show", () => {
+        const before = asRecordedChoices();
+        const shown = {...before, bs: euros};
+        const next = followRememberedChoices(shown, before, {...before, is: rupees});
+        expect(next.is).toEqual(rupees);
+        expect(next.bs).toEqual(euros);
+    });
+
+    it("another book's choice for the link's tab replaces the link's", () => {
+        const before = asRecordedChoices();
+        const next = followRememberedChoices({...before, bs: euros}, before, {...before, bs: rupees});
+        expect(next.bs).toEqual(rupees);
     });
 });
 

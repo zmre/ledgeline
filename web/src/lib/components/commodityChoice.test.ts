@@ -4,11 +4,14 @@
 // points, tokens, three stocks).
 
 import {describe, expect, it} from "vitest";
+import {CommodityChoiceError, EngineRefusalError} from "#lib/api/native.js";
 import {
     AS_RECORDED,
     MARKET_VALUE_LABEL,
     canUntick,
+    followRemembered,
     choiceLabel,
+    choiceOffer,
     choiceNote,
     cleanCommodityChoice,
     commodityQuery,
@@ -138,8 +141,36 @@ describe("UNIT commodityChoice — editing", () => {
         expect(canUntick(AS_RECORDED, "₹", PRESENT)).toBe(true);
     });
 
+    it("a name the report lacks never counts as the last one kept", () => {
+        // "only $ and GONE": $ is the one commodity this report still shows.
+        const stale: CommodityChoice = {showIn: null, atCost: false, only: ["$", "GONE"]};
+        expect(canUntick(stale, "$", PRESENT)).toBe(false);
+        expect(toggleIncluded(stale, "$", PRESENT)).toBe(stale);
+        const staleExcept: CommodityChoice = {showIn: null, atCost: false, except: ["GONE", ...PRESENT.slice(1)]};
+        expect(canUntick(staleExcept, "₹", PRESENT)).toBe(false);
+    });
+
+    it("a name the report lacks can always go, and an only list left naming nothing is no narrowing", () => {
+        const stale: CommodityChoice = {showIn: "€", atCost: false, only: ["$", "GONE"]};
+        expect(canUntick(stale, "GONE", PRESENT)).toBe(true);
+        expect(toggleIncluded(stale, "GONE", PRESENT)).toEqual({showIn: "€", atCost: false, only: ["$"]});
+        const onlyGone: CommodityChoice = {showIn: "€", atCost: false, only: ["GONE"]};
+        expect(canUntick(onlyGone, "GONE", PRESENT)).toBe(true);
+        expect(toggleIncluded(onlyGone, "GONE", PRESENT)).toEqual({showIn: "€", atCost: false, except: []});
+        // Ticking a name the report lacks back on, in an except list, takes it out of except.
+        expect(toggleIncluded({showIn: null, atCost: false, except: ["GONE"]}, "GONE", PRESENT)).toEqual(AS_RECORDED);
+    });
+
     it("'All' includes everything again, as except", () => {
         expect(includeAll({showIn: "€", atCost: true, only: ["SAP"]})).toEqual({showIn: "€", atCost: true, except: []});
+    });
+
+    it("follows a remembered choice only when it really changed", () => {
+        const linked: CommodityChoice = {showIn: "€", atCost: false, except: []};
+        // A reconnect: the same choice again, under a new object.
+        expect(followRemembered(linked, AS_RECORDED, {showIn: null, atCost: false, except: []})).toBe(linked);
+        const rupees: CommodityChoice = {showIn: "₹", atCost: false, except: []};
+        expect(followRemembered(linked, AS_RECORDED, rupees)).toBe(rupees);
     });
 
     it("compares lists as sets", () => {
@@ -168,6 +199,13 @@ describe("UNIT commodityChoice — reading a remembered choice", () => {
         expect(cleanCommodityChoice({showIn: null, atCost: false, only: ["AAPL"]})).toEqual({showIn: null, atCost: false, only: ["AAPL"]});
     });
 
+    it('keeps Show in bare numbers: `""` is a commodity, and only null converts nothing', () => {
+        const bare: CommodityChoice = {showIn: "", atCost: false, except: []};
+        expect(cleanCommodityChoice(bare)).toEqual(bare);
+        expect(cleanCommodityChoice({...bare, atCost: true, only: [""]})).toEqual({showIn: "", atCost: true, only: [""]});
+        expect(commodityQuery(bare)).toEqual({value: null, valueIn: "", atCost: false, only: null, except: null});
+    });
+
     it("falls back to As recorded for anything that is not a choice", () => {
         for (const raw of [undefined, null, 3, "₹", [], {}]) expect(cleanCommodityChoice(raw)).toEqual(AS_RECORDED);
     });
@@ -179,7 +217,7 @@ describe("UNIT commodityChoice — reading a remembered choice", () => {
             except: ["POINTS"],
         });
         // An empty `only` would include nothing: no narrowing at all.
-        expect(cleanCommodityChoice({showIn: "", atCost: true, only: [], except: ["TOK"]})).toEqual({showIn: null, atCost: true, except: ["TOK"]});
+        expect(cleanCommodityChoice({showIn: "€", atCost: true, only: [], except: ["TOK"]})).toEqual({showIn: "€", atCost: true, except: ["TOK"]});
         // `only` wins when both are written, as the engine reads a file.
         expect(cleanCommodityChoice({only: ["$"], except: ["TOK"]})).toEqual({showIn: null, atCost: false, only: ["$"]});
     });
@@ -194,5 +232,32 @@ describe("UNIT commodityChoice — the engine query", () => {
     it("sends whichever list the choice keeps, sorted", () => {
         expect(commodityQuery({showIn: null, atCost: false, except: ["TOK", "POINTS"]})).toMatchObject({except: "POINTS,TOK", only: null});
         expect(commodityQuery({showIn: null, atCost: false, only: ["€", "$"]})).toMatchObject({only: "$,€", except: null});
+    });
+});
+
+describe("UNIT commodityChoice — a choice the engine refuses", () => {
+    const OFFER = {present: ["$", "€"], showIn: ["$", "€"], hasCosts: false};
+    const refused = new CommodityChoiceError("cannot show this report in '€': no price directive or cost connects any commodity on it to it");
+
+    it("keeps the last good offer and says why, while the refusal is the newest answer", () => {
+        expect(choiceOffer(OFFER, "error", refused)).toEqual({offer: OFFER, refusal: refused.message});
+    });
+
+    it("offers nothing but the choice itself when there is no good answer to read one off, so the control stays", () => {
+        const {offer, refusal} = choiceOffer(null, "error", refused);
+        expect(offer).toEqual({present: [], showIn: [], hasCosts: false});
+        expect(refusal).toBe(refused.message);
+        // Shown, since the refused choice is never As recorded.
+        expect(showsChoice(offer, {showIn: "€", atCost: false, except: []})).toBe(true);
+    });
+
+    it("keeps the control through the reload a new choice starts, without the old sentence", () => {
+        expect(choiceOffer(null, "loading", refused)).toEqual({offer: {present: [], showIn: [], hasCosts: false}, refusal: null});
+    });
+
+    it("leaves every other failure to the view: no offer to invent, nothing to say", () => {
+        expect(choiceOffer(null, "error", new EngineRefusalError("unknown mode"))).toEqual({offer: null, refusal: null});
+        expect(choiceOffer(OFFER, "error", new Error("boom"))).toEqual({offer: OFFER, refusal: null});
+        expect(choiceOffer(undefined, "ready", null)).toEqual({offer: null, refusal: null});
     });
 });

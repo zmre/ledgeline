@@ -9,8 +9,10 @@
 // commodity that turns up later. An "everything but points" view shows it; an
 // "only $" view keeps it out.
 
+import {CommodityChoiceError} from "#lib/api/native.js";
 import {commodityName} from "#lib/format/amounts.js";
 import type {ReportCommodities} from "#lib/reports/types.js";
+import type {LoadStatus} from "#lib/stores/loadState.js";
 
 /** A view's commodity choice, exactly as it is remembered and written to the URL. */
 export type CommodityChoice =
@@ -36,6 +38,36 @@ export function offersChoice(offer: ReportCommodities | null | undefined): offer
  */
 export function showsChoice(offer: ReportCommodities | null | undefined, choice: CommodityChoice, offered?: boolean): offer is ReportCommodities {
     return offer !== null && offer !== undefined && ((offered ?? offersChoice(offer)) || !isAsRecorded(choice));
+}
+
+/** An offer of nothing: the control still lists the choice's own names, and "As recorded" is always there. */
+const NOTHING_OFFERED: ReportCommodities = Object.freeze({present: [], showIn: [], hasCosts: false});
+
+/** What a view's Commodities control works from: its offer, and why the engine refused the choice, if it did. */
+export interface ChoiceOffer {
+    readonly offer: ReportCommodities | null;
+    /** The engine's sentence while its newest answer refuses the choice (a Show in nothing converts into); null otherwise. */
+    readonly refusal: string | null;
+}
+
+/**
+ * The Commodities control's offer for a view whose last good answer offered
+ * `held` (null before one), and whose newest load ended in `status`/`error`.
+ *
+ * The control renders from an offer, and a refused choice leaves no answer
+ * to read one off: a remembered Show in the engine can't convert into (€
+ * prices starting after January's P&L) took the control away, Retry asked
+ * the same thing again, and only other dates or a hand-edited ui-prefs.toml
+ * got the report back. So while the engine refuses the choice, the control
+ * keeps the last good offer, or an empty one, and says why. The choice itself
+ * is never changed here: the user picks another.
+ */
+export function choiceOffer(held: ReportCommodities | null | undefined, status: LoadStatus, error: Error | null): ChoiceOffer {
+    const refused = error instanceof CommodityChoiceError;
+    return {
+        offer: held ?? (refused ? NOTHING_OFFERED : null),
+        refusal: refused && status === "error" ? error.message : null,
+    };
 }
 
 /** Whether `choice` is the "only" kind. */
@@ -123,36 +155,60 @@ export function includeAll(choice: CommodityChoice): CommodityChoice {
     return {showIn: choice.showIn, atCost: choice.atCost, except: []};
 }
 
+/** Whether `choice` includes `commodity`, whether or not the report holds it. */
+function includes(choice: CommodityChoice, commodity: string): boolean {
+    return isOnly(choice) ? choice.only.includes(commodity) : !choice.except.includes(commodity);
+}
+
 /**
- * Tick or untick `commodity` on the Include list.
+ * Tick or untick `commodity` on the Include list, `present` being what the
+ * report itself holds (the offer's list, not the rows the control adds for
+ * names the choice keeps).
  *
  * An "only" choice stays one: a ticked row joins `only`, an unticked one
  * leaves it. Otherwise the row joins or leaves `except`. The last included
  * commodity can't be unticked, since a report of nothing answers nothing
- * (`canUntick`); asking anyway returns `choice` unchanged.
+ * (`canUntick`); asking anyway returns `choice` unchanged. An "only" list
+ * left naming nothing narrows nothing, so it becomes "All".
  */
 export function toggleIncluded(choice: CommodityChoice, commodity: string, present: readonly string[]): CommodityChoice {
-    const kept = includedOf(choice, present);
-    const on = kept.includes(commodity);
+    const on = includes(choice, commodity);
     if (on && !canUntick(choice, commodity, present)) return choice;
     if (isOnly(choice)) {
         const only = on ? choice.only.filter((c) => c !== commodity) : [...choice.only, commodity];
-        return {showIn: choice.showIn, atCost: choice.atCost, only};
+        return only.length === 0 ? includeAll(choice) : {showIn: choice.showIn, atCost: choice.atCost, only};
     }
     const except = on ? [...choice.except, commodity] : choice.except.filter((c) => c !== commodity);
     return {showIn: choice.showIn, atCost: choice.atCost, except};
 }
 
-/** Whether `commodity` may be unticked: it is included, and something else would still be. */
+/**
+ * Whether `commodity` may be unticked: it is included, and something the
+ * report holds (`present`) would still be. A name the report lacks (a
+ * remembered or linked choice, an older range) can always go, and never
+ * counts as what is left: "only $ and GONE" keeps $ ticked, since unticking
+ * it would ask for a report of nothing.
+ */
 export function canUntick(choice: CommodityChoice, commodity: string, present: readonly string[]): boolean {
-    const kept = includedOf(choice, present);
-    return kept.includes(commodity) && kept.length > 1;
+    if (!includes(choice, commodity)) return false;
+    return !present.includes(commodity) || includedOf(choice, present).some((c) => c !== commodity);
 }
 
 /** Whether two choices mean the same view (lists compared as sets). */
 export function sameChoice(a: CommodityChoice, b: CommodityChoice): boolean {
     if (a.showIn !== b.showIn || a.atCost !== b.atCost || isOnly(a) !== isOnly(b)) return false;
     return listKey(isOnly(a) ? a.only : a.except) === listKey(isOnly(b) ? b.only : b.except);
+}
+
+/**
+ * What a view shows once its remembered choice moves from `before` to
+ * `after`: the new choice when it really changed (the book changed under the
+ * page, or another window chose), else `shown` as it is. A reconnect reads
+ * the same choice again under a new object, and must not take a link's
+ * choice off the view it opened, as a link's `depth` stays on the Reports.
+ */
+export function followRemembered(shown: CommodityChoice, before: CommodityChoice, after: CommodityChoice): CommodityChoice {
+    return sameChoice(before, after) ? shown : after;
 }
 
 /** A list as one stable string: deduplicated, sorted, comma-joined. The URL and the query both spell lists this way. */
@@ -197,8 +253,9 @@ function cleanList(value: unknown): string[] {
 export function cleanCommodityChoice(raw: unknown): CommodityChoice {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return AS_RECORDED;
     const record = raw as Record<string, unknown>;
-    const shown = cleanCommodity(record.showIn);
-    const showIn = shown === null || shown === "" ? null : shown;
+    // `""` is Show in bare numbers, a commodity like any other; only a
+    // missing (or unusable) one converts nothing.
+    const showIn = cleanCommodity(record.showIn);
     const atCost = record.atCost === true;
     const only = cleanList(record.only);
     if (only.length > 0) return {showIn, atCost, only};

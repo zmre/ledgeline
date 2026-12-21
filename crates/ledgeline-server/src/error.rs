@@ -27,9 +27,10 @@
 //! `(StatusCode, String)` rendering the tuple alias produced, and the status +
 //! media type + body bytes of every error are pinned by
 //! `tests/error_surface.rs`. The enum discriminant is the machine-readable code
-//! the finding asked for; it is simply not on the wire yet. Putting it there is
-//! a one-line change here plus a matching change in `native.ts` — which is a
-//! coordinated Rust+SPA change, not a refactor.
+//! the finding asked for. It reaches the wire only where a client has to act
+//! on it: [`AppError::Unconvertible`] adds an [`ERROR_KIND_HEADER`] beside the
+//! same text body, so the SPA can tell a Commodities choice to change from any
+//! other `400` without the body changing shape.
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -37,7 +38,11 @@ use ledgeline_core::EditError;
 use ledgeline_core::import::ImportError;
 use ledgeline_core::reports::ReportError;
 use ledgeline_core::rules::RulesError;
+pub(crate) use ledgeline_shell::security::ERROR_KIND_HEADER;
 use thiserror::Error;
+
+/// [`ERROR_KIND_HEADER`]'s value on an [`AppError::Unconvertible`].
+pub(crate) const UNCONVERTIBLE_KIND: &str = "unconvertible";
 
 /// A failed `/api/*` request: the class of failure plus the sentence the client
 /// (and, on the write path, the user) sees.
@@ -56,6 +61,13 @@ pub(crate) enum AppError {
     /// never be asked to hold. `400`.
     #[error("{0}")]
     BadRequest(String),
+    /// A Commodities choice the view can't be shown under: a `valueIn`
+    /// nothing on it converts into ([`ReportError::Unconvertible`]). A `400`
+    /// like [`Self::BadRequest`], with [`ERROR_KIND_HEADER`]`: unconvertible`
+    /// beside the sentence: the remedy is another choice, so the client keeps
+    /// its Commodities control usable rather than showing only the error.
+    #[error("{0}")]
+    Unconvertible(String),
     /// The addressed transaction (or posting) does not exist. `404`.
     #[error("{0}")]
     NotFound(String),
@@ -103,7 +115,9 @@ impl From<ImportError> for AppError {
 impl From<AppError> for ImportError {
     fn from(error: AppError) -> Self {
         match error {
-            AppError::BadRequest(message) => Self::BadRequest(message),
+            AppError::BadRequest(message) | AppError::Unconvertible(message) => {
+                Self::BadRequest(message)
+            }
             AppError::NotFound(message) => Self::NotFound(message),
             AppError::Conflict(message) => Self::Conflict(message),
             AppError::EditingDisabled(message) => Self::EditingDisabled(message),
@@ -133,7 +147,7 @@ impl AppError {
     /// truth for the mapping.
     pub(crate) fn status(&self) -> StatusCode {
         match self {
-            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::BadRequest(_) | Self::Unconvertible(_) => StatusCode::BAD_REQUEST,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::EditingDisabled(_) => StatusCode::NOT_IMPLEMENTED,
@@ -147,6 +161,7 @@ impl AppError {
     pub(crate) fn with_message(self, message: String) -> Self {
         match self {
             Self::BadRequest(_) => Self::BadRequest(message),
+            Self::Unconvertible(_) => Self::Unconvertible(message),
             Self::NotFound(_) => Self::NotFound(message),
             Self::Conflict(_) => Self::Conflict(message),
             Self::EditingDisabled(_) => Self::EditingDisabled(message),
@@ -184,7 +199,8 @@ impl IntoResponse for AppError {
     /// Renders exactly as the `(StatusCode, String)` tuple this type replaced:
     /// the status, `Content-Type: text/plain; charset=utf-8`, and the message
     /// as the body. See the module docs for why it is not JSON. A
-    /// [`AppError::NotDownloaded`] adds a `Retry-After`.
+    /// [`AppError::NotDownloaded`] adds a `Retry-After`, and an
+    /// [`AppError::Unconvertible`] its [`ERROR_KIND_HEADER`].
     ///
     /// An [`AppError::Internal`] also carries its message in the response's
     /// extensions, where the shell's logging layer
@@ -194,6 +210,7 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let retry = matches!(self, Self::NotDownloaded(_));
         let internal = matches!(self, Self::Internal(_));
+        let unconvertible = matches!(self, Self::Unconvertible(_));
         let message = self.to_string();
         let mut response = (self.status(), message.clone()).into_response();
         if internal {
@@ -205,6 +222,12 @@ impl IntoResponse for AppError {
             response.headers_mut().insert(
                 axum::http::header::RETRY_AFTER,
                 axum::http::HeaderValue::from_static(NOT_DOWNLOADED_RETRY_SECS),
+            );
+        }
+        if unconvertible {
+            response.headers_mut().insert(
+                axum::http::HeaderName::from_static(ERROR_KIND_HEADER),
+                axum::http::HeaderValue::from_static(UNCONVERTIBLE_KIND),
             );
         }
         response
@@ -242,14 +265,16 @@ impl IntoResponse for AppError {
 /// you can do". [`ReportError::BalanceAssignment`] — a `~` rule's assignment
 /// hledger refuses to expand — is the journal's to fix, so a `400` with
 /// hledger's sentence. [`ReportError::Unconvertible`] — a `valueIn` nothing on
-/// the report converts into — is the request's.
+/// the report converts into — is the request's too, and its own
+/// [`AppError::Unconvertible`], since what fixes it is another choice.
 impl From<ReportError> for AppError {
     fn from(error: ReportError) -> Self {
         let message = error.to_string();
         match error {
-            ReportError::InvalidBucketKey(_)
-            | ReportError::BalanceAssignment(_)
-            | ReportError::Unconvertible(_) => Self::BadRequest(message),
+            ReportError::InvalidBucketKey(_) | ReportError::BalanceAssignment(_) => {
+                Self::BadRequest(message)
+            }
+            ReportError::Unconvertible(_) => Self::Unconvertible(message),
             ReportError::Decimal(_) => Self::Internal(message),
         }
     }
@@ -308,6 +333,10 @@ mod tests {
     fn each_variant_maps_to_its_status() {
         let cases = [
             (AppError::BadRequest(String::new()), StatusCode::BAD_REQUEST),
+            (
+                AppError::Unconvertible(String::new()),
+                StatusCode::BAD_REQUEST,
+            ),
             (AppError::NotFound(String::new()), StatusCode::NOT_FOUND),
             (AppError::Conflict(String::new()), StatusCode::CONFLICT),
             (

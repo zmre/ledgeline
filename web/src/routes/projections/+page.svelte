@@ -41,7 +41,17 @@
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import FoldedControls from "#ui/components/FoldedControls.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
-    import {choiceLabel, choiceNote, commodityQuery, isAsRecorded, offersChoice, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import {
+        choiceLabel,
+        choiceNote,
+        choiceOffer,
+        commodityQuery,
+        followRemembered,
+        isAsRecorded,
+        offersChoice,
+        showsChoice,
+        type CommodityChoice,
+    } from "#lib/components/commodityChoice.js";
     import DepthSlider from "#lib/insights/DepthSlider.svelte";
     import {fileStore} from "#lib/projections/fileStore.svelte.js";
     import {editorBinding} from "#lib/externalEditor/binding.js";
@@ -98,13 +108,19 @@
         settings.setReportCommodities("projections", choice);
         rememberedCommodities = settings.reportCommodities.projections;
     }
-    // Another ledger's choice when the book changes under the page. A plain
-    // `let` latch: the effect must not depend on it.
+    // Another ledger's choice when the book changes under the page; a
+    // reconnect re-reading the same choice keeps a link's (`followRemembered`).
+    // A plain `let` latch: the effect must not depend on it.
     $effect(() => {
         const now = settings.reportCommodities.projections;
         if (now === rememberedCommodities) return;
+        const before = rememberedCommodities;
         rememberedCommodities = now;
-        params.commodities = now;
+        params.commodities = followRemembered(
+            untrack(() => params.commodities),
+            before,
+            now
+        );
     });
 
     // Mirror params → URL, debounced, replaceState (no history entries, no loops).
@@ -359,10 +375,14 @@
     const INTERVAL_NAMES: Record<ProjectionParams["interval"], string> = {monthly: "Monthly", quarterly: "Quarterly", yearly: "Yearly"};
     /**
      * The Commodities control's offer: the held income statement's, so the
-     * control stays put while a new choice runs. A book in one commodity is
-     * offered nothing and sees no control.
+     * control stays put while a new choice runs, and while the engine refuses
+     * one (`choiceOffer`). A book in one commodity is offered nothing and sees
+     * no control.
      */
-    const offeredCommodities = $derived(scenarioStore.projection.value?.incomeStatement.commodities ?? null);
+    const commodityOffer = $derived(
+        choiceOffer(scenarioStore.projection.value?.incomeStatement.commodities, scenarioStore.projection.status, scenarioStore.projection.error)
+    );
+    const offeredCommodities = $derived(commodityOffer.offer);
     /** The folded bar's line below `sm`: what the controls are set to. */
     const controlsSummary = $derived(
         [
@@ -698,6 +718,7 @@
                         keyGroup="Projections"
                         onReveal={() => (unfolded = true)}
                         testid="projection-commodities"
+                        refusal={commodityOffer.refusal}
                     />
                 </div>
             {/if}

@@ -154,15 +154,17 @@ describe("COMPONENT settings — view state on the engine", () => {
         vi.useFakeTimers();
         const rupees = {showIn: "₹", atCost: true, except: ["POINTS"]};
         const dollarsOnly = {showIn: null, atCost: false, only: ["$"]};
+        // Show in bare numbers: `""` is a commodity, kept as one (not as none).
+        const inBareNumbers = {showIn: "", atCost: false, except: []};
         settings.setReportCommodities("bs", rupees);
         settings.setReportCommodities("is", dollarsOnly);
+        settings.setReportCommodities("accounts", inBareNumbers);
+        expect(settings.reportCommodities.accounts).toEqual(inBareNumbers);
         await vi.advanceTimersByTimeAsync(500);
         const patches = () => fake.calls.filter((c) => c.method === "PATCH");
         const asRecorded = {showIn: null, atCost: false, except: []};
-        const untouched = Object.fromEntries(
-            ["accounts", "nw", "cf", "insights", "subs", "budget", "projections", "holdings", "home"].map((view) => [view, asRecorded])
-        );
-        expect(patches().map((c) => c.body)).toEqual([{reportCommodities: {bs: rupees, is: dollarsOnly, ...untouched}}]);
+        const untouched = Object.fromEntries(["nw", "cf", "insights", "subs", "budget", "projections", "holdings", "home"].map((view) => [view, asRecorded]));
+        expect(patches().map((c) => c.body)).toEqual([{reportCommodities: {bs: rupees, is: dollarsOnly, accounts: inBareNumbers, ...untouched}}]);
         // The same choice again is no change.
         settings.setReportCommodities("is", {showIn: null, atCost: false, only: ["$"]});
         await vi.advanceTimersByTimeAsync(500);
@@ -173,6 +175,7 @@ describe("COMPONENT settings — view state on the engine", () => {
         await again.loadUiPrefs(ENGINE);
         expect(again.reportCommodities.bs).toEqual(rupees);
         expect(again.reportCommodities.is).toEqual(dollarsOnly);
+        expect(again.reportCommodities.accounts).toEqual(inBareNumbers);
     });
 
     it("reports a failed save rather than throwing", async () => {

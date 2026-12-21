@@ -122,6 +122,13 @@ const MAX_TOKEN_LEN: usize = 128;
 /// How long a browser may cache a CORS preflight for an allowlisted origin.
 const PREFLIGHT_MAX_AGE: Duration = Duration::from_secs(600);
 
+/// The response header an app's error carries when its client should tell
+/// this failure from the others of its status (Ledgeline's `unconvertible`:
+/// a Commodities choice to change, not a request to fix). The body stays the
+/// plain-text sentence; this is the machine-readable kind beside it.
+/// Exposed to allowlisted origins, which can read no other custom header.
+pub const ERROR_KIND_HEADER: &str = "x-ledgeline-error";
+
 /// Policy up to and including the `script-src` allowlist's `'self'`; per-response
 /// inline-script hashes are appended to this.
 const CSP_HEAD: &str = "default-src 'self'; script-src 'self'";
@@ -432,6 +439,10 @@ impl Security {
                         .chain(extra_headers.iter().cloned())
                         .collect::<Vec<_>>(),
                 )
+                // A cross-origin fetch sees only the safelisted response
+                // headers unless told otherwise; the error kind is the one
+                // the client reads.
+                .expose_headers([HeaderName::from_static(ERROR_KIND_HEADER)])
                 .max_age(PREFLIGHT_MAX_AGE),
         )
     }

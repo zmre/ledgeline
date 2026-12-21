@@ -52,6 +52,27 @@ export class EngineRefusalError extends Error {
     }
 }
 
+/** The response header naming an error's kind beside its plain-text sentence (the engine's `ERROR_KIND_HEADER`). */
+const ERROR_KIND_HEADER = "x-ledgeline-error";
+
+/**
+ * 400 for a view whose Commodities choice can't be shown: a Show in that
+ * nothing on it converts into, which the engine marks with
+ * `x-ledgeline-error: unconvertible`. A refusal like any other
+ * [`EngineRefusalError`], but its remedy is another choice, not the journal:
+ * the view keeps its Commodities control usable, with this sentence in it,
+ * so the user can switch back (`choiceOffer` in commodityChoice.ts).
+ */
+export class CommodityChoiceError extends EngineRefusalError {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "CommodityChoiceError";
+    }
+}
+
+/** Whether a 400 is the engine refusing a Commodities choice. */
+const refusesChoice = (response: Response): boolean => response.headers.get(ERROR_KIND_HEADER) === "unconvertible";
+
 /**
  * A 5xx the engine answered WITH a sentence: it was reachable, it tried, and
  * something on its side failed ("Internal error: …", "the import was undone
@@ -976,14 +997,19 @@ export interface CommodityParams {
     except?: readonly string[];
 }
 
-/** The keys `commodityParams` may send empty: `only=` / `except=` naming the bare-number commodity `""`. */
-const COMMODITY_LIST_KEYS = ["only", "except"] as const;
+/**
+ * The keys `commodityParams` may send empty, each naming the bare-number
+ * commodity `""`: `valueIn=` (show everything in bare numbers) and `only=` /
+ * `except=`. Only an absent `valueIn` converts nothing.
+ */
+const COMMODITY_LIST_KEYS = ["valueIn", "only", "except"] as const;
 
 /**
  * `value`, `valueIn`, `atCost=1`, and the comma lists `only`/`except`, each
  * left out when unset. An empty list is left out too (it narrows nothing),
- * while a list holding only `""` is sent as `only=` — see `queryString`'s
- * `keepEmpty`, which the callers pass `COMMODITY_LIST_KEYS` for.
+ * while a list holding only `""` is sent as `only=`, and a `valueIn` of `""`
+ * as `valueIn=` — see `queryString`'s `keepEmpty`, which the callers pass
+ * `COMMODITY_LIST_KEYS` for.
  */
 export function commodityParams(query: CommodityParams): Record<string, QueryValue> {
     const list = (commodities: readonly string[] | undefined): string | undefined =>
@@ -1488,7 +1514,7 @@ export class LedgelineApi {
                 // 5xx) still does mean the engine cannot usefully be reached
                 // from here.
                 if (response.status === 400) {
-                    throw new EngineRefusalError(message);
+                    throw refusesChoice(response) ? new CommodityChoiceError(message) : new EngineRefusalError(message);
                 }
                 if (response.status >= 500 && message !== fallbackLine(response, `GET ${url}`)) {
                     throw new EngineError(message, response.status);
@@ -3191,6 +3217,9 @@ export class LedgelineApi {
             if (extra !== undefined) throw extra(message, text);
             switch (response.status) {
                 case 400:
+                    // A projection run's Commodities choice is refused the way
+                    // a report's is, and kept usable the same way.
+                    if (refusesChoice(response)) throw new CommodityChoiceError(message);
                     throw new ValidationError(message || "The transaction is invalid.");
                 case 404:
                     throw new NotFoundError(message || "That transaction no longer exists — refresh the journal.");

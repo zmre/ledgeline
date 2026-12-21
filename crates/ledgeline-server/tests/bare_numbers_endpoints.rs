@@ -137,6 +137,90 @@ async fn a_projection_runs_in_the_empty_commodity() {
     assert!(run["cash"]["opening"].get("").is_some(), "{}", run["cash"]);
 }
 
+/// The book with dollars beside its bare numbers, and a price reading
+/// dollars in bare numbers, so the Commodities control offers both.
+fn mixed_book() -> AppState {
+    let text = std::fs::read_to_string(book_path()).expect("fixture readable");
+    read_only(&format!(
+        "{text}\nP 2026-01-01 $ 1.35\n\n\
+         2026-03-01 Gift\n    assets:checking  $100.00\n    income:salary\n\n\
+         2026-04-01 Gift\n    assets:checking  $50.00\n    income:salary\n"
+    ))
+}
+
+/// The commodities a figure (`{commodity: dec}`) holds.
+fn keys(figure: &Value) -> Vec<&str> {
+    figure
+        .as_object()
+        .expect("a figure")
+        .keys()
+        .map(String::as_str)
+        .collect()
+}
+
+/// Bare numbers are the commodity `""`, which the Commodities control lists
+/// and the SPA sends as an empty entry: `only=` keeps them alone, `except=`
+/// drops them, `only=$,` keeps them beside `$`, and `valueIn=` shows the
+/// sheet in them. Each used to be read as if the entry were not there.
+#[tokio::test]
+async fn the_bare_number_commodity_can_be_filtered_and_shown_in() {
+    let state = mixed_book();
+    let sheet = "/api/reports/balancesheet/grouped?asOf=2026-06-30";
+    let all = json_ok(&state, "GET", sheet, None).await;
+    assert_eq!(all["commodities"]["present"], json!(["", "$"]));
+    assert_eq!(all["commodities"]["showIn"], json!(["", "$"]));
+    assert_eq!(keys(&all["netWorth"]), ["", "$"]);
+
+    let worth = async |params: &str| {
+        let body = json_ok(&state, "GET", &format!("{sheet}&{params}"), None).await;
+        (body["base"].clone(), body["netWorth"].clone())
+    };
+    let (_, only_bare) = worth("only=").await;
+    assert_eq!(keys(&only_bare), [""], "only= keeps the bare amounts alone");
+    let (_, without_bare) = worth("except=").await;
+    assert_eq!(keys(&without_bare), ["$"], "except= drops them");
+    let (_, both) = worth("only=%24,").await;
+    assert_eq!(both, all["netWorth"], "only=$, keeps them beside $");
+    let (base, in_bare) = worth("valueIn=").await;
+    assert_eq!(base, "");
+    assert_eq!(
+        keys(&in_bare),
+        [""],
+        "valueIn= shows everything in bare numbers"
+    );
+    assert_ne!(
+        in_bare[""], all["netWorth"][""],
+        "the dollars were converted in"
+    );
+}
+
+/// A projection's income statement reads the same choice from its body:
+/// `only: [""]` keeps the bare amounts, `valueIn: ""` shows them in it,
+/// and an empty list still filters nothing.
+#[tokio::test]
+async fn a_projection_filters_and_shows_in_the_bare_number_commodity() {
+    let state = mixed_book();
+    let run = async |extra: Value| {
+        let mut body = json!({"scenario": {"name": "t", "lines": []}, "asOf": "2026-06-30", "count": 1, "lookback": 6});
+        body.as_object_mut()
+            .expect("object")
+            .extend(extra.as_object().expect("object").clone());
+        json_ok(&state, "POST", "/api/projections/run", Some(body)).await["incomeStatement"].clone()
+    };
+    let all = run(json!({})).await;
+    assert_eq!(all["commodities"]["present"], json!(["", "$"]));
+    let april = |statement: &Value| statement["netIncome"]["values"][3].clone();
+    assert_eq!(keys(&april(&all)), ["", "$"], "{}", april(&all));
+
+    assert_eq!(keys(&april(&run(json!({"only": [""]})).await)), [""]);
+    assert_eq!(keys(&april(&run(json!({"except": [""]})).await)), ["$"]);
+    assert_eq!(april(&run(json!({"only": ["$", ""]})).await), april(&all));
+    assert_eq!(april(&run(json!({"only": []})).await), april(&all));
+    let in_bare = run(json!({"valueIn": ""})).await;
+    assert_eq!(in_bare["base"], "");
+    assert_eq!(keys(&april(&in_bare)), [""]);
+}
+
 #[tokio::test]
 async fn a_bare_balance_assertion_is_written_when_no_default_commodity_applies() {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

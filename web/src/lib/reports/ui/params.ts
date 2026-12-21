@@ -27,6 +27,7 @@ import {
     listKey,
     MARKET_VALUE_LABEL,
     offersChoice,
+    followRemembered,
     parseList,
     type CommodityChoice,
 } from "#lib/components/commodityChoice.js";
@@ -625,6 +626,17 @@ function commoditiesFromSearch(q: URLSearchParams, tab: ReportTab, dflt: Commodi
     if (!hasCommodityChoice(tab)) return dflt;
     const stated = searchCommodityChoice(q);
     return stated === null ? dflt : {...dflt, [tab]: stated};
+}
+
+/**
+ * `followRemembered` for every view at once: the views whose remembered
+ * choice changed take it, and the rest keep what they show. Returns `shown`
+ * itself when no view moved, as on a reconnect.
+ */
+export function followRememberedChoices(shown: CommodityChoices, before: CommodityChoices, after: CommodityChoices): CommodityChoices {
+    const moved = COMMODITY_VIEWS.filter((view) => followRemembered(shown[view], before[view], after[view]) !== shown[view]);
+    if (moved.length === 0) return shown;
+    return Object.freeze({...shown, ...Object.fromEntries(moved.map((view) => [view, after[view]]))});
 }
 
 /** A P&L link's `depth`: null (unlimited) when absent or malformed. 0 is the sentinel, below the clamp's floor of 1. */

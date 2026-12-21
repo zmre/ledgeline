@@ -95,6 +95,10 @@ let puts: {path: string; body: unknown}[] = [];
 let opens: unknown[] = [];
 /** Every run body, when the engine answers runs (null: it does not). */
 let runs: Record<string, unknown>[] | null = null;
+/** A Show in the engine refuses on a run, as it does one nothing converts into (null: none). */
+let refusedShowIn: string | null = null;
+/** The engine's `GET /api/ui-prefs` answer (null: no such route, as before a test asks). */
+let uiPrefs: unknown = null;
 
 const json = (body: unknown) => Response.json(body);
 
@@ -141,7 +145,12 @@ function engine(url: string, init?: RequestInit): Response {
     // table answers with an error, so jsdom never has to draw a chart (it has
     // no layout engine).
     if (path === "/api/projections/run" && runs !== null) {
-        runs.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        runs.push(body);
+        if (refusedShowIn !== null && body.valueIn === refusedShowIn) {
+            const message = `cannot show this report in '${refusedShowIn}': no price directive or cost connects any commodity on it to it`;
+            return new Response(message, {status: 400, headers: {"x-ledgeline-error": "unconvertible"}});
+        }
         return json(rawProjectionRun());
     }
     const id = path.replace("/api/projections/", "");
@@ -150,6 +159,7 @@ function engine(url: string, init?: RequestInit): Response {
         opens.push(JSON.parse(String(init?.body)));
         return json({file: "projection-a.journal", line: 1});
     }
+    if (path === "/api/ui-prefs" && uiPrefs !== null) return json(uiPrefs);
     if (path === "/version") return json("1.52");
     if (path === "/api/journal") return json(FAKE_JOURNAL_INFO);
     if (path === "/api/diagnostics") return json({count: 0, maxSeverity: null, diagnostics: []});
@@ -181,7 +191,7 @@ async function pageLoad(lastProjectionId: string | null) {
     // The same graph's keymap and editor, for `E`.
     const {keymap} = await import("#ui/keys/keymap.svelte.js");
     const {editor} = await import("#lib/externalEditor/store.svelte.js");
-    return {settings, fileStore, scenarioStore, keymap, editor, mount: () => render(Page)};
+    return {settings, fileStore, scenarioStore, keymap, editor, fake, mount: () => render(Page)};
 }
 
 const gets = (path: string) => requests.filter((request) => request === `GET ${path}`).length;
@@ -204,6 +214,8 @@ beforeEach(() => {
     puts = [];
     opens = [];
     runs = null;
+    refusedShowIn = null;
+    uiPrefs = null;
 });
 
 afterEach(() => {
@@ -391,5 +403,36 @@ describe("COMPONENT Projections page — the income statement's Commodities cont
         page.mount();
         await vi.waitFor(() => expect(runs!.at(-1)).toMatchObject({only: ["EUR"]}));
         expect(page.settings.reportCommodities.projections).toEqual({showIn: null, atCost: false, except: []});
+    });
+
+    it("a link's choice outlives a reconnect that reads the same remembered choice", async () => {
+        runs = [];
+        window.history.replaceState(null, "", "/projections?tab=is&only=EUR");
+        const page = await pageLoad(null);
+        page.mount();
+        await vi.waitFor(() => expect(runs!.at(-1)).toMatchObject({only: ["EUR"]}));
+        // The layout's reconnect: the engine's view state read again, the same
+        // choice under a new object.
+        const before = page.settings.reportCommodities.projections;
+        uiPrefs = page.fake.uiPrefsBody();
+        await page.settings.loadUiPrefs(page.fake.FAKE_ENGINE);
+        expect(page.settings.reportCommodities.projections).not.toBe(before);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(runs!.at(-1)).toMatchObject({only: ["EUR"]});
+    });
+
+    it("a Show in the engine refuses keeps the control, says why, and As recorded gets the statement back", async () => {
+        runs = [];
+        refusedShowIn = "CHF";
+        window.history.replaceState(null, "", "/projections?tab=is&in=CHF");
+        const page = await pageLoad(null);
+        const view = page.mount();
+        const {fireEvent} = await import("@testing-library/svelte");
+        await vi.waitFor(() => expect(runs!.at(-1)).toMatchObject({valueIn: "CHF"}));
+        // No statement came back, so nothing offered the control: it stays for the refused choice.
+        expect((await view.findByTestId("projection-commodities-refused")).textContent).toContain("cannot show this report in 'CHF'");
+        await fireEvent.click(view.getByTestId("projection-commodities-show-in-recorded"));
+        await vi.waitFor(() => expect("valueIn" in runs!.at(-1)!).toBe(false));
+        await vi.waitFor(() => expect(view.queryByTestId("projection-commodities-refused")).toBeNull());
     });
 });

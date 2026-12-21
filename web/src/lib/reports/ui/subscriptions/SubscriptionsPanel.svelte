@@ -19,7 +19,7 @@
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
     import ConversionNotices from "#lib/components/ConversionNotices.svelte";
-    import {commodityQuery, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import {choiceOffer, commodityQuery, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import type {AmountStyle} from "#lib/domain/types.js";
     import {today} from "#lib/reports/periods.js";
     import {subscriptions, type SubscriptionsQuery} from "#lib/stores/subscriptions.svelte.js";
@@ -50,8 +50,9 @@
         void subscriptions.load(url, current);
     });
 
-    /** The held report's offer, so the control stays put while a choice loads. */
-    const offer = $derived(subscriptions.value?.commodities ?? null);
+    /** The held report's offer, so the control stays put while a choice loads, and while the engine refuses one (`choiceOffer`). */
+    const commodities = $derived(choiceOffer(subscriptions.value?.commodities, subscriptions.status, subscriptions.error));
+    const offer = $derived(commodities.offer);
 </script>
 
 <div class="flex flex-col gap-4" data-testid="subscriptions-panel">
@@ -59,7 +60,7 @@
         <div class="flex flex-wrap items-end gap-x-4 gap-y-2 rounded-box bg-base-200 px-3 py-2" data-testid="subs-controls">
             <div class="form-control min-w-0">
                 <span class="label-text mb-1 block text-xs text-muted" aria-hidden="true">Commodities</span>
-                <CommoditiesControl {offer} {choice} onChoose={onCommodities} openKey="c" />
+                <CommoditiesControl {offer} {choice} onChoose={onCommodities} openKey="c" refusal={commodities.refusal} />
             </div>
         </div>
     {/if}

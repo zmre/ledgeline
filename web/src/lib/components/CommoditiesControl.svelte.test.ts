@@ -69,6 +69,18 @@ describe("COMPONENT CommoditiesControl — when it shows", () => {
         expect(control()).toBeNull();
     });
 
+    it("shows a refused choice from an empty offer, says why, and can switch back", async () => {
+        const onChoose = vi.fn<(next: CommodityChoice) => void>();
+        const refusal = "cannot show this report in '€': no price directive or cost connects any commodity on it to it";
+        render(CommoditiesControl, {offer: {present: [], showIn: [], hasCosts: false}, choice: {showIn: "€", atCost: false, except: []}, onChoose, refusal});
+        expect(control()).not.toBeNull();
+        expect(label()).toBe("In €");
+        expect(byTestId("commodities-refused").textContent).toContain(refusal);
+        expect(byTestId<HTMLInputElement>("commodities-show-in-€").checked).toBe(true);
+        await fireEvent.change(byTestId("commodities-show-in-recorded"));
+        expect(onChoose).toHaveBeenCalledWith({showIn: null, atCost: false, except: []});
+    });
+
     it("lists a commodity the choice names but the report lacks", () => {
         mount({showIn: "CHF", atCost: false, except: ["DOGE"]});
         expect(byTestId("commodities-include-DOGE")).toBeTruthy();
@@ -131,6 +143,14 @@ describe("COMPONENT CommoditiesControl — the button and the panel", () => {
         mount({showIn: null, atCost: false, only: ["AAPL"]});
         expect(byTestId<HTMLInputElement>("commodities-include-AAPL").disabled).toBe(true);
         expect(byTestId<HTMLInputElement>("commodities-include-SAP").disabled).toBe(false);
+    });
+
+    it("a name the report lacks doesn't let the last real commodity go", async () => {
+        const {onChoose} = mount({showIn: null, atCost: false, only: ["AAPL", "GONE"]});
+        expect(byTestId<HTMLInputElement>("commodities-include-AAPL").disabled).toBe(true);
+        expect(byTestId<HTMLInputElement>("commodities-include-GONE").disabled).toBe(false);
+        await fireEvent.click(byTestId("commodities-include-GONE"));
+        expect(onChoose).toHaveBeenCalledWith({showIn: null, atCost: false, only: ["AAPL"]});
     });
 
     it("All includes every commodity again, offered only while some are hidden", async () => {

@@ -1067,6 +1067,47 @@ async fn a_choice_the_reports_pnl_refuses_is_refused() {
     }
 }
 
+/// A Show in nothing converts into is the Reports' refusal, kind and all:
+/// `x-ledgeline-error: unconvertible`, so the page keeps its Commodities
+/// control to change the choice. A malformed choice carries no kind.
+#[tokio::test]
+async fn a_show_in_nothing_converts_into_says_so_in_a_header() {
+    let kind = |extra: Value| async move {
+        let mut body = json!({
+            "scenario": scenario_with(vec![rent_line()], vec![]),
+            "asOf": "2026-07-08",
+            "count": 1
+        });
+        body.as_object_mut()
+            .expect("object")
+            .extend(extra.as_object().expect("object").clone());
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/projections/run")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .expect("request builds");
+        let response = app(&fixture_journal())
+            .oneshot(request)
+            .await
+            .expect("router responds");
+        let kind = response
+            .headers()
+            .get("x-ledgeline-error")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        (response.status(), kind)
+    };
+    assert_eq!(
+        kind(json!({"valueIn": "USDD"})).await,
+        (StatusCode::BAD_REQUEST, Some("unconvertible".to_string()))
+    );
+    assert_eq!(
+        kind(json!({"value": "bogus"})).await,
+        (StatusCode::BAD_REQUEST, None)
+    );
+}
+
 /// Only EUR: the income statement keeps the euro amounts alone, and the
 /// cash series and balance sheet are untouched by the choice.
 #[tokio::test]

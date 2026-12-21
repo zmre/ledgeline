@@ -23,7 +23,17 @@
     import FoldedControls from "#ui/components/FoldedControls.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
     import ConversionNotices from "#lib/components/ConversionNotices.svelte";
-    import {choiceLabel, choiceNote, commodityQuery, isAsRecorded, offersChoice, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import {
+        choiceLabel,
+        choiceNote,
+        choiceOffer,
+        commodityQuery,
+        followRemembered,
+        isAsRecorded,
+        offersChoice,
+        showsChoice,
+        type CommodityChoice,
+    } from "#lib/components/commodityChoice.js";
     import {
         activeBudgetPreset,
         budgetParamsToSearch,
@@ -81,13 +91,19 @@
         settings.setReportCommodities("budget", choice);
         rememberedCommodities = settings.reportCommodities.budget;
     }
-    // Another ledger's choice when the book changes under the page. A plain
-    // `let` latch: the effect must not depend on it.
+    // Another ledger's choice when the book changes under the page; a
+    // reconnect re-reading the same choice keeps a link's (`followRemembered`).
+    // A plain `let` latch: the effect must not depend on it.
     $effect(() => {
         const now = settings.reportCommodities.budget;
         if (now === rememberedCommodities) return;
+        const before = rememberedCommodities;
         rememberedCommodities = now;
-        params.commodities = now;
+        params.commodities = followRemembered(
+            untrack(() => params.commodities),
+            before,
+            now
+        );
     });
 
     // Mirror params → URL, debounced, replaceState (no history entries, no loops).
@@ -181,10 +197,12 @@
     const reportView = $derived(dataView(held.status, held.value !== null));
     /**
      * The Commodities control's offer: the held report's, so the control
-     * stays put while a new choice loads. A book in one commodity is offered
-     * nothing and sees no control.
+     * stays put while a new choice loads, and while the engine refuses one
+     * (`choiceOffer`). A book in one commodity is offered nothing and sees no
+     * control.
      */
-    const offeredCommodities = $derived(held.value?.commodities ?? null);
+    const commodityOffer = $derived(choiceOffer(held.value?.commodities, held.status, held.error));
+    const offeredCommodities = $derived(commodityOffer.offer);
 
     /**
      * Below `sm` the controls fold behind one line saying what they are set
@@ -495,6 +513,7 @@
                     openKey="c"
                     keyGroup="Budget"
                     onReveal={() => (unfolded = true)}
+                    refusal={commodityOffer.refusal}
                 />
             </div>
         {/if}

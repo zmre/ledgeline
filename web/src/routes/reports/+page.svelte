@@ -25,7 +25,7 @@
     import AccountMetricsChart from "#lib/reports/ui/AccountMetricsChart.svelte";
     import {chartCommodity} from "#lib/reports/ui/accountMetrics.js";
     import {filterAccountReport} from "#lib/reports/ui/accountReportRows.js";
-    import {choiceNote, commodityQuery, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import {choiceNote, choiceOffer, commodityQuery, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import {commodityName} from "#lib/format/amounts.js";
     import InsightsDashboard from "#lib/reports/ui/insights/InsightsDashboard.svelte";
     import BalanceSheetView from "#lib/reports/ui/BalanceSheetView.svelte";
@@ -45,6 +45,7 @@
         confDepthDefault,
         confIsDepth,
         defaultReportParams,
+        followRememberedChoices,
         hasCommodityChoice,
         INTERVAL_LABELS,
         paramsToSearch,
@@ -206,13 +207,18 @@
         params.commodities = {...params.commodities, [tab]: choice};
         chooseCommodities(tab, choice);
     }
-    // Another ledger's choices when the book changes under the page. A plain
-    // `let` latch: the effect must not depend on it.
+    // Another ledger's choices when the book changes under the page, view by
+    // view (`followRememberedChoices`): a reconnect re-reads the same choices,
+    // and must not take a link's choice off the tab it opened. A plain `let`
+    // latch: the effect must not depend on it.
     $effect(() => {
         const now = settings.reportCommodities;
         if (now === rememberedCommodities) return;
+        const before = rememberedCommodities;
         rememberedCommodities = now;
-        params.commodities = now;
+        const shown = untrack(() => params.commodities);
+        const next = followRememberedChoices(shown, before, now);
+        if (next !== shown) params.commodities = next;
     });
 
     // Load the journal once a server URL is configured (styles + max depth only — the report itself is native).
@@ -301,6 +307,8 @@
         if (report === null || loadedTab !== params.tab || !("commodities" in report)) return null;
         return report.commodities ?? null;
     });
+    /** …and while the engine refuses the tab's choice, still offered, saying why, so it can be changed back. */
+    const commodityOffer = $derived(choiceOffer(offeredCommodities, reports.status, reports.error));
 
     /**
      * The two Sankey diagrams above the P&L's boxes.
@@ -479,7 +487,13 @@
     </div>
 
     {#if !selfHosted}
-        <ReportControls bind:params {maxDepth} commodities={offeredCommodities} onCommodities={chooseCommodities} />
+        <ReportControls
+            bind:params
+            {maxDepth}
+            commodities={commodityOffer.offer}
+            commoditiesRefusal={commodityOffer.refusal}
+            onCommodities={chooseCommodities}
+        />
     {/if}
 
     {#if unpriced.length > 0}
