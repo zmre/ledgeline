@@ -30,6 +30,25 @@
 //! `-V`'s "own latest price" reads declared `P` directives only, as hledger's
 //! does: a commodity known only from a cost stays as itself under `-V` and is
 //! converted only when a target is named.
+//!
+//! # Net worth
+//!
+//! Net worth always values, and never leaves an amount in a commodity no
+//! price reaches ([`Converter::worth`]). Its "currencies" are the commodities
+//! a `P` directive prices something in, plus the commodity most things are
+//! priced in (counting costs), so a book priced only by its purchases still
+//! has one. Under market value each commodity is read, in this order:
+//!
+//! 1. with a `P` price on or before the date: in that price's commodity, one
+//!    hop, as `-V` does;
+//! 2. a currency with no `P` price of its own: as itself;
+//! 3. with a price its own cost implies, in a currency: in that currency;
+//! 4. reaching the most-priced-in commodity by any route: in that;
+//! 5. otherwise left out, and named in [`ReportMeta::unpriced`].
+//!
+//! At cost (`-B`) keeps every currency as it is and reads anything else from
+//! step 1. With a target (`-X`), whatever does not reach it is left out. A book
+//! with no prices at all has nothing to value against and reads as recorded.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -186,6 +205,16 @@ impl ReportPrices {
     pub fn base_commodity(&self) -> Option<&Commodity> {
         self.db.base_commodity()
     }
+
+    /// The commodity most things are priced in by a market price (a `P`
+    /// directive or a cost), unit aliases aside: where net worth takes what has
+    /// no currency price of its own.
+    fn market_base(&self) -> Option<&Commodity> {
+        self.db
+            .base_candidates()
+            .iter()
+            .find(|candidate| self.targets.contains(*candidate))
+    }
 }
 
 /// One commodity's conversion at one date, once resolved.
@@ -211,6 +240,20 @@ pub struct Converter<'a> {
     /// As recorded and at cost: every commodity a figure came out in, so a
     /// report in one commodity can still name it as its base.
     recorded_in: BTreeSet<Commodity>,
+    /// Net worth's reading of each commodity, by date then commodity
+    /// ([`Converter::worth`]).
+    worths: HashMap<String, HashMap<Commodity, Worth>>,
+}
+
+/// How net worth reads one commodity at one date ([`Converter::worth`]).
+#[derive(Debug, Clone)]
+enum Worth {
+    /// As itself: a currency, or the target.
+    Keep,
+    /// Converted.
+    Convert(Rate),
+    /// Left out: nothing prices it into a currency.
+    LeaveOut,
 }
 
 impl<'a> Converter<'a> {
@@ -225,6 +268,7 @@ impl<'a> Converter<'a> {
             from_costs: BTreeSet::new(),
             valued_into: BTreeMap::new(),
             recorded_in: BTreeSet::new(),
+            worths: HashMap::new(),
         }
     }
 
@@ -315,6 +359,45 @@ impl<'a> Converter<'a> {
             }
         }
         self.balance(&kept, as_of)
+    }
+
+    /// `balance` as net worth reads it at `as_of`: always valued, each
+    /// commodity by the steps in the module doc, and anything no price reaches
+    /// left out and named in [`ReportMeta::unpriced`]. Zeros dropped.
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow.
+    pub fn worth(&mut self, balance: &MixedAmount, as_of: &str) -> Result<MixedAmount, DecError> {
+        let mut out = MixedAmount::new();
+        for (commodity, quantity) in balance.iter() {
+            if quantity.is_zero() {
+                continue;
+            }
+            if !self.worths.contains_key(as_of) {
+                self.worths.insert(as_of.to_string(), HashMap::new());
+            }
+            let by_commodity = self.worths.get_mut(as_of).expect("inserted above");
+            if !by_commodity.contains_key(commodity) {
+                let worth = resolve_worth(
+                    self.prices,
+                    self.conversion,
+                    commodity,
+                    as_of,
+                    &mut self.unpriced,
+                    &mut self.from_costs,
+                )?;
+                by_commodity.insert(commodity.clone(), worth);
+            }
+            match &by_commodity[commodity] {
+                Worth::Keep => out.accumulate(commodity, *quantity)?,
+                Worth::Convert(rate) => {
+                    out.accumulate(&rate.target, mul_raw(*quantity, rate.rate)?)?;
+                }
+                Worth::LeaveOut => {}
+            }
+        }
+        out.drop_zeros();
+        Ok(out)
     }
 
     /// Name `commodity` in [`ReportMeta::unpriced`]: a report that draws one
@@ -451,6 +534,76 @@ fn resolve(
             Ok(None)
         }
     }
+}
+
+/// How net worth reads `commodity` at `as_of` under `conversion`: the steps
+/// in the module doc. Records what it leaves out, and every cost-implied price
+/// a route used.
+fn resolve_worth(
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    commodity: &Commodity,
+    as_of: &str,
+    unpriced: &mut BTreeSet<Commodity>,
+    from_costs: &mut BTreeSet<FromCost>,
+) -> Result<Worth, DecError> {
+    let mut convert = |target: &Commodity| {
+        let rate = prices.db.route(commodity, target, as_of)?;
+        Ok::<_, DecError>(rate.map(|route| {
+            from_costs.extend(
+                route
+                    .used
+                    .into_iter()
+                    .filter(|used| used.layer == INFERRED_LAYER)
+                    .map(from_cost),
+            );
+            Worth::Convert(Rate {
+                target: target.clone(),
+                rate: route.rate,
+            })
+        }))
+    };
+    if let ShowIn::In(target) = &conversion.show_in {
+        if target == commodity {
+            return Ok(Worth::Keep);
+        }
+        if let Some(worth) = convert(target)? {
+            return Ok(worth);
+        }
+        unpriced.insert(commodity.clone());
+        return Ok(Worth::LeaveOut);
+    }
+    // Nothing is priced at all: nothing to value against.
+    if prices.targets.is_empty() {
+        return Ok(Worth::Keep);
+    }
+    let base = prices.market_base();
+    let is_currency =
+        |c: &Commodity| prices.declared_targets.contains(c) || base.is_some_and(|base| base == c);
+    if conversion.at_cost && is_currency(commodity) {
+        return Ok(Worth::Keep);
+    }
+    if let Some(price) = prices.db.latest_from(commodity, as_of, DECLARED_LAYER)
+        && let Some(worth) = convert(&price.target)?
+    {
+        return Ok(worth);
+    }
+    if is_currency(commodity) {
+        return Ok(Worth::Keep);
+    }
+    if let Some(price) = prices.db.latest_from(commodity, as_of, INFERRED_LAYER)
+        && is_currency(&price.target)
+        && let Some(worth) = convert(&price.target)?
+    {
+        return Ok(worth);
+    }
+    if let Some(base) = base
+        && let Some(worth) = convert(base)?
+    {
+        return Ok(worth);
+    }
+    unpriced.insert(commodity.clone());
+    Ok(Worth::LeaveOut)
 }
 
 fn from_cost(used: UsedPrice) -> FromCost {
