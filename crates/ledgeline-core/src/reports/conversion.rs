@@ -168,11 +168,27 @@ impl ReportPrices {
         explicit: &(impl PriceSet + ?Sized),
         aliases: &[CommodityAlias],
     ) -> Self {
+        Self::with_inferred_layer(
+            PriceLayer::all(PriceTable::from(inferred)),
+            explicit,
+            aliases,
+        )
+    }
+
+    /// [`Self::with_inferred`] from a cost-implied layer already built: a
+    /// projection's real one is built once per journal and cut at each run's
+    /// cutoff ([`PriceLayer::before`]), never rebuilt.
+    #[must_use]
+    pub fn with_inferred_layer(
+        inferred: PriceLayer,
+        explicit: &(impl PriceSet + ?Sized),
+        aliases: &[CommodityAlias],
+    ) -> Self {
         let alias_rates = super::prices::unit_alias_directives(aliases);
         let db = PriceDb::layered(
             [
                 PriceLayer::all(PriceTable::from(alias_rates.as_slice())),
-                PriceLayer::all(PriceTable::from(inferred)),
+                inferred,
             ]
             .into_iter()
             .chain(explicit.price_layers()),

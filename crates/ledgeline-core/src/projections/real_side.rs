@@ -88,6 +88,9 @@ pub struct JournalFacts {
     /// layer of the converted income statement's [`ReportPrices`]: each run
     /// keeps those before its cutoff.
     cost_inferred: Vec<PriceDirective>,
+    /// `cost_inferred` as a table, built once: a run whose forecast implies
+    /// no price of its own cuts it at the cutoff instead of rebuilding it.
+    cost_inferred_table: PriceTable,
     /// Every declared account and every account a real transaction posts to.
     known: BTreeSet<String>,
     shape: StatementShape,
@@ -100,11 +103,13 @@ impl JournalFacts {
     /// # Errors
     /// [`ReportError`] on decimal overflow while inferring cost prices.
     pub fn new(journal: &Journal) -> Result<Self, ReportError> {
+        let cost_inferred = infer_cost_prices(&journal.transactions)?;
         Ok(Self {
             latest_real: latest_real_date(&journal.transactions).map(str::to_string),
             first_index: forecast::next_index(&journal.transactions),
             inferred: crate::reports::infer_market_prices(&journal.transactions)?,
-            cost_inferred: infer_cost_prices(&journal.transactions)?,
+            cost_inferred_table: PriceTable::from(cost_inferred.as_slice()),
+            cost_inferred,
             known: journal
                 .accounts
                 .iter()
@@ -394,18 +399,29 @@ impl RealSide {
             Some(forecast) => infer_cost_prices(&forecast.txns)?,
             None => Vec::new(),
         };
-        let inferred: Vec<PriceDirective> = facts
-            .cost_inferred
-            .iter()
-            .filter(|price| price.date.as_str() < cutoff)
-            .cloned()
-            .chain(generated)
-            .collect();
+        // The real prices before the cutoff, then the forecast's, in ONE layer
+        // (a same-day forecast price wins, as the later declaration). With no
+        // forecast price, that is the journal's table cut at the cutoff.
+        let inferred = if generated.is_empty() {
+            PriceLayer::before(facts.cost_inferred_table.clone(), cutoff)
+        } else {
+            PriceLayer::all(
+                facts
+                    .cost_inferred
+                    .iter()
+                    .filter(|price| price.date.as_str() < cutoff)
+                    .cloned()
+                    .chain(generated)
+                    .collect(),
+            )
+        };
         let explicit = match forecast {
             Some(forecast) => Cow::Owned(self.explicit.with_directives(&self.grown(forecast))),
             None => Cow::Borrowed(&self.explicit),
         };
-        Ok(ReportPrices::with_inferred(&inferred, &*explicit, aliases))
+        Ok(ReportPrices::with_inferred_layer(
+            inferred, &*explicit, aliases,
+        ))
     }
 
     /// The real transactions this side reads, `journal`'s dated before the
