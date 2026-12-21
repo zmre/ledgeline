@@ -3407,6 +3407,7 @@ dependencies = [
 name = "ledgeline-invoicer-core"
 version = "0.5.0"
 dependencies = [
+ "chrono",
  "criterion",
  "csv",
  "dunce",

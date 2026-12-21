@@ -229,6 +229,17 @@ pub fn moment_from_epoch(seconds: i64) -> Moment {
     )
 }
 
+/// A local clock reading (`chrono::Local::now().naive_local()`) as the time
+/// files write it: its date, and its whole seconds since midnight.
+#[must_use]
+pub fn moment_at(local: &chrono::NaiveDateTime) -> Moment {
+    use chrono::Timelike as _;
+    Moment::new(
+        local.date().format("%Y-%m-%d").to_string(),
+        local.num_seconds_from_midnight(),
+    )
+}
+
 /// `YYYY-MM-DDTHH:MM[:SS]` (or with a space) as a [`Moment`].
 #[must_use]
 pub fn parse_moment(text: &str) -> Option<Moment> {
@@ -828,6 +839,11 @@ mod tests {
             Some(Moment::new("2026-11-26", 50_700))
         );
         assert_eq!(parse_moment("2026-11-26"), None);
+        // A clock reading: the fraction of a second dropped.
+        let local = chrono::NaiveDate::from_ymd_opt(2026, 11, 26)
+            .and_then(|date| date.and_hms_milli_opt(14, 5, 12, 999))
+            .expect("a time");
+        assert_eq!(moment_at(&local), at);
         let prefs = TimePrefs::from_prefs(&serde_json::json!({
             "time": {"person": "pat", "pinned": ["a", "", "b"], "other": null, "step": 10}
         }));

@@ -132,15 +132,9 @@ fn now_of(given: Option<&str>) -> Result<Moment, ApiError> {
         Some(text) => parse_moment(text).ok_or_else(|| {
             ApiError::bad_request(format!("now={text}: not a moment (YYYY-MM-DDTHH:MM:SS)"))
         }),
-        None => {
-            let local = chrono::Local::now();
-            let date = local.format("%Y-%m-%d").to_string();
-            let seconds = local.format("%H:%M:%S").to_string();
-            Ok(Moment::new(
-                date,
-                invoicer_core::time::parse_time_of_day(&seconds).unwrap_or(0),
-            ))
-        }
+        None => Ok(invoicer_core::time::moment_at(
+            &chrono::Local::now().naive_local(),
+        )),
     }
 }
 

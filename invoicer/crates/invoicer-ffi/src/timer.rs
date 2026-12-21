@@ -49,9 +49,8 @@ use invoicer_core::time::last_stop::LastStops;
 use invoicer_core::time::shows::{self, Banked, Figures};
 use invoicer_core::time::track::{self, SlotKind, TrackState};
 use invoicer_core::time::tracking::{Target, Tracked, Tracking};
-use invoicer_core::time::{TimeBooks, TimeOpError, TimePrefs, parse_moment};
+use invoicer_core::time::{TimeBooks, TimeOpError, TimePrefs, moment_at, parse_moment};
 use ledgeline_core::time::model::TimeBook;
-use ledgeline_core::time::timeclock::Moment;
 use ledgeline_core::ui_prefs::{self as ui_prefs, Patch, UiPrefsSession};
 use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
 use ledgeline_shell::AppDirs;
@@ -557,7 +556,7 @@ impl TimerCore {
         let shared = &self.shared;
         let _writing = lock(&shared.writes);
         let now = (shared.clock)();
-        let moment = moment_of(&now);
+        let moment = moment_at(&now);
         let settings = shared.settings();
         let open = shared.chosen(&settings)?;
         let prefs = shared.time_prefs(&open);
@@ -854,7 +853,7 @@ impl Shared {
         book: Option<&TimeBook>,
         now: &NaiveDateTime,
     ) -> Snapshot {
-        let moment = moment_of(now);
+        let moment = moment_at(now);
         let tracking = Tracking {
             books: &open.time,
             book,
@@ -1436,19 +1435,12 @@ fn books_name(main: &Path) -> Option<String> {
         })
 }
 
-/// `now` as the time files write it.
-fn moment_of(now: &NaiveDateTime) -> Moment {
-    Moment::new(
-        now.date().format("%Y-%m-%d").to_string(),
-        now.num_seconds_from_midnight(),
-    )
-}
-
-/// `now` in local epoch seconds (as [`Moment::epoch_seconds`] counts them),
-/// with the fraction.
+/// `now` in local epoch seconds (as
+/// [`Moment::epoch_seconds`](ledgeline_core::time::timeclock::Moment::epoch_seconds)
+/// counts them), with the fraction.
 fn epoch_of(now: &NaiveDateTime) -> f64 {
     #[allow(clippy::cast_precision_loss, reason = "epoch seconds fit an f64")]
-    let whole = moment_of(now).epoch_seconds() as f64;
+    let whole = moment_at(now).epoch_seconds() as f64;
     whole + f64::from(now.nanosecond().min(999_999_999)) / 1e9
 }
 

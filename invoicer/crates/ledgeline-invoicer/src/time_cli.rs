@@ -306,12 +306,8 @@ fn now_of(cli: &Cli, args: &TimeArgs) -> Result<Moment, Failure> {
         Some(text) => parse_moment(text)
             .ok_or_else(|| Failure(format!("--now {text}: not YYYY-MM-DDTHH:MM:SS"), None)),
         None => {
-            let local = chrono::Local::now();
-            Ok(Moment::new(
-                today(cli)?,
-                invoicer_core::time::parse_time_of_day(&local.format("%H:%M:%S").to_string())
-                    .unwrap_or(0),
-            ))
+            let clock = invoicer_core::time::moment_at(&chrono::Local::now().naive_local());
+            Ok(Moment::new(today(cli)?, clock.seconds))
         }
     }
 }
