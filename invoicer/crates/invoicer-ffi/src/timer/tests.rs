@@ -459,8 +459,11 @@ fn other_adjust_snap_and_note() {
         "clients:initech:roadmap".to_string(),
         "re: kickoff".to_string(),
     );
+    // Why, in its first sentence (a one-line toast shows that much).
     assert!(
-        matches!(&refused, Err(TimerError::Write { message }) if message.contains("re:")),
+        matches!(&refused, Err(TimerError::Write { message })
+            if message.starts_with("`re:` would be read as a tag, so the note would change meaning. ")
+                && message.ends_with("(for example: \"re kickoff\")")),
         "{refused:?}"
     );
     // A note for an account that isn't the running one: refused, and

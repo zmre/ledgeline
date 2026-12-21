@@ -540,9 +540,12 @@ pub fn note_problem(note: &str) -> Option<NoteProblem> {
     } else {
         let name = &tags[0].0;
         let offending = format!("{name}:");
+        // A short first sentence: a one-line toast (Ledgeline Timer's) shows
+        // that much.
         let message = format!(
-            "hledger reads `{offending}` in a note as a tag named `{name}`, so the note \
-             would change meaning; reword it (add a tag separately)"
+            "`{offending}` would be read as a tag, so the note would change meaning. hledger \
+             reads `{offending}` in a note as a tag named `{name}`: reword it (add a tag \
+             separately)"
         );
         (offending, message)
     };
