@@ -140,16 +140,17 @@ async fn the_budget_defaults_to_as_recorded() {
     assert_eq!(ai["label"]["kind"], "unconverted");
 }
 
-/// `valueIn=₹`: actuals at their dates (`--value=then,₹`), goals at month end
-/// (`--value=end,₹`): travel ₹7,304.00 of ₹4,565.00 in March. Reward points
-/// have no price, so they stay and are named.
+/// `valueIn=₹`: actuals at their dates and goals on the day they fire, as
+/// `bal --budget --value=then,₹ --infer-market-prices` reads them: travel
+/// ₹7,304.00 of ₹4,523.50 in March. Reward points have no price, so they stay
+/// and are named.
 #[tokio::test]
 async fn the_budget_shown_in_rupees_converts_actuals_and_goals() {
     let journal = budgeted_books();
     let body = body_ok(&journal, &format!("{BUDGET}&valueIn={RUPEE}")).await;
     let travel = &budget_row(&body, "expenses:travel")["cells"][0];
     assert_eq!(dec(&travel["actual"]["₹"]), (7304, 0));
-    assert_eq!(dec(&travel["goal"]["₹"]), (4565, 0));
+    assert_eq!(dec(&travel["goal"]["₹"]), (45235, 1));
     assert_eq!(body["meta"]["unpriced"], json!(["POINTS"]));
     assert!(
         !body["meta"]["fromCosts"]
@@ -167,10 +168,10 @@ async fn the_budget_shown_in_rupees_converts_actuals_and_goals() {
         .iter()
         .find(|bar| bar["account"] == "expenses:travel")
         .expect("a travel bar");
-    // The bar is the span: ₹7,304.00 of March's ₹4,565.00 plus April's
+    // The bar is the span: ₹7,304.00 of March's ₹4,523.50 plus April's
     // ₹4,620.00, in one commodity, so it has a verdict.
     assert_eq!(dec(&travel_bar["actual"]["₹"]), (7304, 0));
-    assert_eq!(dec(&travel_bar["goal"]["₹"]), (9185, 0));
+    assert_eq!(dec(&travel_bar["goal"]["₹"]), (91435, 1));
     assert_eq!(travel_bar["health"], "healthy");
 }
 

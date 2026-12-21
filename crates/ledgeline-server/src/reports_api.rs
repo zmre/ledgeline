@@ -4876,10 +4876,10 @@ pub(crate) async fn networth(
 /// by default (`hledger bal -M --budget`).
 ///
 /// The conversion params filter and convert both sides: actuals are flows,
-/// each posting valued at its own date (`--value=then,X`); goals are valued at
-/// their bucket's end (`--value=end,X`). The summary's bars compare each leaf's
-/// actual with its goal in the report's basis; a part in another commodity
-/// withholds the verdict and is named. `meta` and `commodities` are always
+/// each posting valued at its own date, and goals on the day their rule fires,
+/// as `bal --budget --value=then,X` values both. The summary's bars compare
+/// each leaf's actual with its goal in the report's basis; a part in another
+/// commodity withholds the verdict and is named. `meta` and `commodities` are always
 /// present.
 pub(crate) async fn budget(
     State(state): State<AppState>,

@@ -363,14 +363,13 @@ whichever commodity it is).
 When the budget holds two or more commodities, the controls bar has the same
 **Commodities** button as the Balance Sheet and the P&L. Press <kbd>c</kbd> to
 open it. **Show in** converts goals and actuals into one commodity, using your
-`P` directives and the prices implied by `@` and `@@` costs:
+`P` directives and the prices implied by `@` and `@@` costs, as
+`hledger balance --budget --value=then,$ --infer-market-prices` does:
 
-- actual spending is converted at each posting's date, as
-  `hledger balance --budget --value=then,$ --infer-market-prices` does, so a
-  past month's bar doesn't move when rates do;
-- each month's goal is converted at that month's end: what the month's
-  budget was worth once it was over, as `--value=end,$` does for each column
-  of `hledger balance --budget -M`.
+- actual spending is converted at each posting's date, so a past month's bar
+  doesn't move when rates do;
+- each goal is converted on the day its rule fires: a `~ monthly` goal at the
+  rate on the first of each month.
 
 **At cost** and **Include** work as they do on the statements, on both sides:
 a commodity left out is left out of the goals too. The **Not budgeted** section

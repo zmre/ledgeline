@@ -568,18 +568,32 @@ fn first_date(txns: &[Transaction]) -> Option<&str> {
 }
 
 /// Add one firing's `postings` into `goals`: each posting's amounts on its
-/// account, clipped to `depth` segments.
+/// account, clipped to `depth` segments. With a converter, each posting is
+/// filtered and valued at the firing's date first, as hledger's
+/// `bal --budget --value=then,X` values a goal on the day its rule fires.
 fn accumulate_goal(
     goals: &mut BTreeMap<String, MixedAmount>,
     postings: &[Posting],
     depth: usize,
+    mut valued_at: Option<(&mut Converter<'_>, &str)>,
 ) -> Result<(), ReportError> {
     for posting in postings {
         let entry = goals
             .entry(clip(&posting.account.0, depth).to_string())
             .or_default();
-        for amount in &posting.amounts {
-            entry.accumulate(&amount.commodity, amount.quantity)?;
+        match valued_at.as_mut() {
+            None => {
+                for amount in &posting.amounts {
+                    entry.accumulate(&amount.commodity, amount.quantity)?;
+                }
+            }
+            Some((converter, date)) => {
+                let mut written = MixedAmount::new();
+                for amount in &posting.amounts {
+                    written.accumulate(&amount.commodity, amount.quantity)?;
+                }
+                accumulate_into(entry, &converter.goal(&written, date)?)?;
+            }
         }
     }
     Ok(())
@@ -609,7 +623,7 @@ pub fn range_goals(
     goal_entries(&selected, from, to, history_start)?
         .into_iter()
         .try_fold(BTreeMap::new(), |mut goals, (_, postings)| {
-            accumulate_goal(&mut goals, &postings, usize::MAX)?;
+            accumulate_goal(&mut goals, &postings, usize::MAX, None)?;
             Ok(goals)
         })
 }
@@ -636,10 +650,10 @@ pub fn budget_report(
 /// - **Actuals** are flows: each kept posting is valued at its own date,
 ///   hledger's `bal --budget --value=then,X`, so a month's figure never moves
 ///   when a later price arrives.
-/// - **Goals** are written in their own commodity and valued at the end of
-///   their bucket ([`Converter::goal`]): what that month's budget is worth in
-///   `X` once the month is over, hledger's `--value=end,X` for that column.
-///   The filter applies to them as it does to the actuals.
+/// - **Goals** are written in their own commodity and valued on the day their
+///   rule fires ([`Converter::goal`]), as hledger's `--value=then,X` values
+///   the goal transactions it generates: a `~ monthly` goal on each month's
+///   first day. The filter applies to them as it does to the actuals.
 ///
 /// Amounts nothing converts stay as their own commodity in the cell, as
 /// `hledger -X` keeps them, and are named in [`BudgetReport::meta`].
@@ -670,7 +684,8 @@ pub fn budget_report_converted(
 }
 
 /// A built budget report and each bucket's inclusive end (the last one
-/// clipped to the report end): the dates its goals were valued at.
+/// clipped to the report end): the dates its commodities block is offered
+/// at.
 struct BuiltBudget {
     report: BudgetReport,
     ends: Vec<String>,
@@ -678,7 +693,8 @@ struct BuiltBudget {
 
 /// The one budget pass behind [`budget_report`] and
 /// [`budget_report_converted`]: actuals through `converter.flow`, goals
-/// through `converter.goal` (skipped when nothing is filtered or converted,
+/// through `converter.goal` at each firing's date (skipped when nothing is
+/// filtered or converted,
 /// so a goal netting to zero keeps its zero), and every amount read counted
 /// into `tally` when there is one.
 fn budget_with(
@@ -814,6 +830,8 @@ fn budget_with(
         .collect();
     let mut goal_own: Vec<BTreeMap<String, MixedAmount>> =
         (0..buckets.len()).map(|_| BTreeMap::new()).collect();
+    // As written, a goal is left exactly as its rules sum it, zeros and all.
+    let converting = !conversion.filter.is_all() || conversion.show_in != ShowIn::AsRecorded;
     for (date, postings) in goal_entries(&selected, &report_start, opts.end, first_date(txns))? {
         let Some(&index) = bucket_index.get(bucket_key(&date, opts.interval).as_str()) else {
             continue;
@@ -823,15 +841,14 @@ fn budget_with(
                 tally.note(posting, conversion)?;
             }
         }
-        accumulate_goal(&mut goal_own[index], &postings, opts.depth)?;
+        let valued_at = converting.then_some((&mut *converter, date.as_str()));
+        accumulate_goal(&mut goal_own[index], &postings, opts.depth, valued_at)?;
     }
-    // Each bucket's goals valued at its end. As written, a goal is left
-    // exactly as its rules sum it, zeros and all.
-    if !conversion.filter.is_all() || conversion.show_in != ShowIn::AsRecorded {
-        for (own, (_, end)) in goal_own.iter_mut().zip(&ranges) {
-            for goal in own.values_mut() {
-                *goal = converter.goal(goal, end)?;
-            }
+    // A converted goal is a sum of valued firings: drop what nets to zero, as
+    // valuing the sum would.
+    if converting {
+        for goal in goal_own.iter_mut().flat_map(BTreeMap::values_mut) {
+            goal.drop_zeros();
         }
     }
     let goal_incl: Vec<BTreeMap<String, MixedAmount>> =

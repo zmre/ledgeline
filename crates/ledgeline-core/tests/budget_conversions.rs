@@ -9,11 +9,11 @@
 //! monthly columns, March and April). hledger's `-e` is exclusive, so its
 //! `-e 2026-05-01` is our inclusive `2026-04-30`.
 //!
-//! Actuals are flows, valued at each posting's date: hledger's
-//! `--value=then,X`. Goals are valued at their month's end: hledger's
-//! `--value=end,X`, whose goal cells differ from `then`'s only where a price
-//! moved inside the month (March travel: `then` reads €50.00 at 03-01, ₹4,523.50;
-//! `end` at 03-31, ₹4,565.00). The actual cells agree under both.
+//! Both sides are valued as hledger's `bal --budget --value=then,X` values
+//! them: an actual at its posting's date, and a goal on the day its rule
+//! fires, the first of each month for these `~ monthly` goals. March's travel
+//! goal of €50.00 is ₹4,523.50 at the 03-01 rate, where `--value=end,X` would
+//! read it at 03-31, ₹4,565.00.
 //!
 //! `LEDGELINE_HLEDGER_CONVERSION_CHECK=1` (set by `just hledger-checks`)
 //! re-runs the commands against the hledger binary (`LEDGELINE_HLEDGER`, else
@@ -184,13 +184,13 @@ fn as_recorded_matches_the_plain_report() {
 }
 
 #[test]
-fn shown_in_rupees_actuals_are_valued_at_their_dates_and_goals_at_month_end() {
-    // `bal --budget -M --value=then,₹ --infer-market-prices` (actuals):
-    //   expenses:food   || ₹6,500.00 [93% of ₹7,000.00]  0 [0% of ₹7,000.00]
-    //   expenses:travel || ₹7,304.00 [...]                0 [...]
-    //   expenses:ai     || ₹29.88 [72% of ₹41.50]         ₹42.00 [100% of ₹42.00]
-    // `bal --budget -M --value=end,₹ --infer-market-prices` (goals):
-    //   expenses:travel || ₹7,304.00 [160% of ₹4,565.00]  0 [0% of ₹4,620.00]
+fn shown_in_rupees_actuals_and_goals_are_valued_at_their_dates() {
+    // `bal --budget -M --value=then,₹ --infer-market-prices`:
+    //   expenses:food   || ₹6,500.00 [93% of ₹7,000.00]   0 [0% of ₹7,000.00]
+    //   expenses:travel || ₹7,304.00 [161% of ₹4,523.50]  0 [0% of ₹4,620.00]
+    //   expenses:ai     || ₹29.88 [72% of ₹41.50]          ₹42.00 [100% of ₹42.00]
+    // The travel goals are €50.00 valued on the day each fires, 03-01 and
+    // 04-01, not at the month's end (`--value=end,₹` reads March ₹4,565.00).
     let converted = budget(&in_("₹"));
     let report = &converted.report;
     assert_eq!(
@@ -203,7 +203,7 @@ fn shown_in_rupees_actuals_are_valued_at_their_dates_and_goals_at_month_end() {
     assert_eq!(
         row(report, "expenses:travel"),
         vec![
-            (ma(&[("₹", "7304")]), ma(&[("₹", "4565")])),
+            (ma(&[("₹", "7304")]), ma(&[("₹", "4523.50")])),
             (MixedAmount::new(), ma(&[("₹", "4620")])),
         ]
     );
@@ -235,21 +235,31 @@ fn shown_in_rupees_what_has_no_price_stays_and_is_named() {
 }
 
 #[test]
-fn shown_in_dollars_a_rupee_goal_is_valued_at_month_end() {
-    // `bal --budget -M --value=end,$ --infer-market-prices`: the ₹7,000.00
-    // food goal is $84.34 at 03-31 (₹83.00) and $83.33 at 04-30 (₹84.00).
-    // `bal --budget -M --value=then,$ --infer-market-prices`: food ₹6,500.00
-    // on 03-15 is $78.31.
+fn shown_in_dollars_a_goal_is_valued_on_the_day_it_fires() {
+    // `bal --budget -M --value=then,$ --infer-market-prices`:
+    //   expenses:food   || $78.31 [93% of $84.34]   0 [0% of $83.33]
+    //   expenses:travel || $88.00 [161% of $54.50]  0 [0% of $55.00]
+    // The ₹7,000.00 food goal is $84.34 on 03-01 (₹83.00) and $83.33 on 04-01
+    // (₹84.00, the price dated that day); food ₹6,500.00 on 03-15 is $78.31.
     let converted = budget(&in_("$"));
-    let food: Vec<(MixedAmount, MixedAmount)> = row(&converted.report, "expenses:food")
-        .iter()
-        .map(|(actual, goal)| (cents(actual), cents(goal)))
-        .collect();
+    let cents_row = |account: &str| -> Vec<(MixedAmount, MixedAmount)> {
+        row(&converted.report, account)
+            .iter()
+            .map(|(actual, goal)| (cents(actual), cents(goal)))
+            .collect()
+    };
     assert_eq!(
-        food,
+        cents_row("expenses:food"),
         vec![
             (ma(&[("$", "78.31")]), ma(&[("$", "84.34")])),
             (MixedAmount::new(), ma(&[("$", "83.33")])),
+        ]
+    );
+    assert_eq!(
+        cents_row("expenses:travel"),
+        vec![
+            (ma(&[("$", "88")]), ma(&[("$", "54.50")])),
+            (MixedAmount::new(), ma(&[("$", "55")])),
         ]
     );
 }
@@ -300,8 +310,8 @@ fn a_filter_keeps_its_commodities_in_actuals_and_goals_alike() {
             (MixedAmount::new(), ma(&[("₹", "7000")])),
         ]
     );
-    // `bal --budget -M cur:€ --value=end,₹ --infer-market-prices`:
-    //   expenses:travel || ₹7,304.00 [160% of ₹4,565.00]  0 [0% of ₹4,620.00]
+    // `bal --budget -M cur:€ --value=then,₹ --infer-market-prices`:
+    //   expenses:travel || ₹7,304.00 [161% of ₹4,523.50]  0 [0% of ₹4,620.00]
     let euros = budget(&Conversion {
         filter: CommodityFilter::Only(BTreeSet::from([c("€")])),
         show_in: ShowIn::In(c("₹")),
@@ -310,7 +320,7 @@ fn a_filter_keeps_its_commodities_in_actuals_and_goals_alike() {
     assert_eq!(
         row(&euros.report, "expenses:travel"),
         vec![
-            (ma(&[("₹", "7304")]), ma(&[("₹", "4565")])),
+            (ma(&[("₹", "7304")]), ma(&[("₹", "4523.50")])),
             (MixedAmount::new(), ma(&[("₹", "4620")])),
         ]
     );
@@ -375,6 +385,7 @@ const HLEDGER_FIGURES: &[(&[&str], &[&str])] = &[
         ],
         &[
             "expenses:food || ₹6,500.00 [ 93% of ₹7,000.00] 0 [ 0% of ₹7,000.00]",
+            "expenses:travel || ₹7,304.00 [161% of ₹4,523.50] 0 [ 0% of ₹4,620.00]",
             "expenses:ai || ₹29.88 [ 72% of ₹41.50] ₹42.00 [100% of ₹42.00]",
             "income || ₹-150,000.00 [100% of ₹-150,000.00] -500 POINTS [ ₹-150,000.00]",
         ],
@@ -384,20 +395,24 @@ const HLEDGER_FIGURES: &[(&[&str], &[&str])] = &[
             "bal",
             "--budget",
             "-M",
-            "--value=end,₹",
+            "--value=then,$",
             "--infer-market-prices",
         ],
-        &["expenses:travel || ₹7,304.00 [160% of ₹4,565.00] 0 [ 0% of ₹4,620.00]"],
+        &[
+            "expenses:food || $78.31 [ 93% of $84.34] 0 [ 0% of $83.33]",
+            "expenses:travel || $88.00 [161% of $54.50] 0 [ 0% of $55.00]",
+        ],
     ),
     (
         &[
             "bal",
             "--budget",
             "-M",
-            "--value=then,$",
+            "cur:€",
+            "--value=then,₹",
             "--infer-market-prices",
         ],
-        &["expenses:food || $78.31 [ 93% of $84.34] 0 [ 0% of $83.33]"],
+        &["expenses:travel || ₹7,304.00 [ 161% of ₹4,523.50] 0 [0% of ₹4,620.00]"],
     ),
     (
         &["bal", "--budget", "-M", "-B"],

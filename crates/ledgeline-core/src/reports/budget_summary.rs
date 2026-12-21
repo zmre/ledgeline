@@ -30,9 +30,9 @@
 //! The summary converts nothing itself: it reads a report already filtered and
 //! converted by the Commodities choice
 //! ([`budget_report_converted`](super::budget::budget_report_converted)), whose
-//! actuals are valued at each posting's date and whose goals at their bucket's
-//! end. As recorded, a $ goal against $ and EUR spending keeps the EUR as it
-//! is. Whatever part of an actual is in another commodity than its goal's
+//! actuals are valued at each posting's date and whose goals on the day their
+//! rule fires. As recorded, a $ goal against $ and EUR spending keeps the EUR
+//! as it is. Whatever part of an actual is in another commodity than its goal's
 //! withholds the bar: a [`LabelKind::Unconverted`] label names it as recorded,
 //! and a [`LabelKind::Unpriced`] one when the conversion found no price for
 //! it (the report's `meta.unpriced`).
@@ -975,14 +975,21 @@ P 2026-02-15 EUR $1.20
     }
 
     #[test]
-    fn shown_in_one_commodity_a_goal_in_another_is_converted_too() {
-        // The 100 EUR goal is valued at the bucket's end (01-31: $1.10), so
-        // it compares with the dollars spent abroad.
-        let summary = summary_of(VALUED, "2026-01-31", 1, &show_in("$"));
-        let abroad = bar_for(&summary, "expenses:abroad");
+    fn shown_in_one_commodity_a_goal_in_another_is_valued_on_the_day_it_fires() {
+        // February's 100 EUR goal fires on 02-01, at that day's $1.10: the
+        // $1.20 dated 02-15 comes later, as hledger's
+        // `bal --budget --value=then,$` reads it.
+        let february = summary_of(VALUED, "2026-02-28", 1, &show_in("$"));
+        let abroad = bar_for(&february, "expenses:abroad");
         assert_eq!(abroad.goal, usd(11000, 2));
-        assert_eq!(abroad.actual, usd(5500, 2));
         assert_eq!(abroad.health, Some(BudgetHealth::Healthy));
+        // January's fires on 01-01, before any EUR price: it stays in euros,
+        // so it can't be compared with the dollars spent abroad.
+        let january = summary_of(VALUED, "2026-01-31", 1, &show_in("$"));
+        let abroad = bar_for(&january, "expenses:abroad");
+        assert_eq!(abroad.goal, eur(100, 0));
+        assert_eq!(abroad.actual, usd(5500, 2));
+        assert_eq!(abroad.health, None);
     }
 
     #[test]
