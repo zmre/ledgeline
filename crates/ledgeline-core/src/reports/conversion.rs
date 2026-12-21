@@ -43,19 +43,21 @@
 //! 1. the commodity of its own latest `P` price on or before the date
 //!    (hledger's rule);
 //! 2. else of the latest price its own cost implies (`10 VTI @ $250.00`);
-//! 3. else of a cost written on the other leg, read backwards, when that is
-//!    money (the gift above values the GLD at $200).
+//! 3. else of a cost written on the other leg, read backwards: when that is
+//!    money (the gift above values the GLD at $200), or else when it is a
+//!    share whose own value is money.
 //!
-//! A latest price (1 or 2) in something that is not money, as a swap's
-//! `-10 AAPL @@ 5 GOOG` prices AAPL in GOOG, leads on to the money GOOG is
-//! worth, and AAPL is valued in that money by `-X`'s route, which takes
-//! AAPL's own price in it (its purchase) when there is one. When GOOG
-//! reaches no money, AAPL's own latest price in money stands instead, and
-//! GOOG, whose one cost is in AAPL, is unpriced: `-X $` would read it back
-//! through the AAPL it cost. A book whose prices never touch money has none
-//! to value in, and reads each commodity's own latest price whatever it is
-//! in, as `-V` does (and as Show in offers whatever such a book's prices
-//! reach).
+//! A price in something that is not money (1, 2 or 3) leads on to the money
+//! that commodity is worth, and the holding is valued in that money by
+//! `-X`'s route. A swap's `-10 AAPL @@ 5 GOOG` prices AAPL in GOOG: when GOOG
+//! is worth dollars the AAPL is valued in them, through its own purchase
+//! price when it has one; when GOOG reaches no money, AAPL's own latest price
+//! in money stands instead. The GOOG, whose one cost is 10 AAPL, is valued
+//! back through the AAPL it cost, as `-X $` reads it. A commodity whose price
+//! led to another is not followed again, so shares priced in each other end.
+//! A book whose prices never touch money has none to value in, and reads
+//! each commodity's own latest price whatever it is in, as `-V` does (and as
+//! Show in offers whatever such a book's prices reach).
 //!
 //! Each conversion's rate is the newest price for its pair, from a `P`
 //! directive or a cost, as `-V --infer-market-prices` reads it. Step 2 is
@@ -897,12 +899,15 @@ fn market_rate(
 
 /// What `commodity`, which is not money, is worth in money at `as_of`, by the
 /// module doc's steps: its own latest price (declared before cost-implied),
-/// else a cost written on the other leg read backwards into money. A latest
-/// price in another share (a swap's `-10 AAPL @@ 5 GOOG`) leads to the money
-/// that share is worth, reached by `-X`'s route; when that share reaches no
-/// money, `commodity`'s own latest price in money stands instead. `None` when
-/// nothing reaches money. `path` holds the commodities whose own price led
-/// here, so shares priced in each other end.
+/// else a cost written on the other leg read backwards. A latest price in
+/// another share (a swap's `-10 AAPL @@ 5 GOOG` prices AAPL in GOOG) leads to
+/// the money that share is worth, reached by `-X`'s route; when that share
+/// reaches no money, `commodity`'s own latest price in money stands instead.
+/// A cost read backwards values `commodity` in the money it is written in,
+/// or else in the money the share it is written in is worth, by the same
+/// route (the swap's GOOG through the AAPL it cost). `None` when nothing
+/// reaches money. `path` holds the commodities whose price led here, so
+/// shares priced in each other end.
 fn in_money(
     prices: &ReportPrices,
     commodity: &Commodity,
@@ -937,6 +942,13 @@ fn in_money(
         from_costs.insert(from_cost(used));
         return Ok(Some(Rate { target, rate }));
     }
+    if let Some(used) = prices
+        .db
+        .latest_into(commodity, as_of, INFERRED_LAYER, |c| !money(c))
+        && let Some(target) = money_of(prices, commodity, &used.commodity, as_of, path)?
+    {
+        return route_to(prices, commodity, &target, as_of, from_costs);
+    }
     Ok(None)
 }
 
@@ -959,8 +971,9 @@ fn latest_own(
 }
 
 /// The money `share` is worth at `as_of` ([`in_money`]), where `share` is
-/// what `commodity`'s latest price is in. `None` when it reaches no money, or
-/// when its own price led here (`commodity` itself, or one on `path`).
+/// what `commodity`'s latest price, or a cost read backwards, is written in.
+/// `None` when it reaches no money, or when it is `commodity` itself or one
+/// on `path`, whose price led here.
 fn money_of(
     prices: &ReportPrices,
     commodity: &Commodity,

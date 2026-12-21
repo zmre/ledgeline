@@ -460,35 +460,66 @@ fn shown_commodities(report: &PeriodReport) -> Vec<String> {
         .collect()
 }
 
+/// The two prices the swap book's market value takes from costs: the AAPL's
+/// purchase, and the swap read the GOOG's way round (10 AAPL for 5 GOOG).
+fn swap_costs() -> [FromCost; 2] {
+    [
+        FromCost {
+            commodity: c("AAPL"),
+            target: c("$"),
+            date: "2026-01-10".to_string(),
+            price: Dec::parse("185.00", '.').expect("decimal"),
+        },
+        FromCost {
+            commodity: c("GOOG"),
+            target: c("AAPL"),
+            date: "2026-02-15".to_string(),
+            price: Dec::parse("2", '.').expect("decimal"),
+        },
+    ]
+}
+
 /// Net worth never values a share in another share. hledger's `-V` reads the
 /// swap's price and shows the AAPL in GOOG; market value takes the AAPL's own
-/// latest price in money, its purchase. The GOOG has no price or cost in money
-/// (its one cost is in AAPL), so net worth leaves it out and names it.
+/// latest price in money, its purchase. The GOOG has a cost, the 10 AAPL it
+/// was swapped for, and the AAPL is worth dollars, so the GOOG is valued back
+/// through it, as `-X $` values it: nothing is left out.
 #[test]
 fn a_share_swapped_for_another_is_valued_in_money_never_in_shares() {
     // hledger -f fixtures/conversions/share-swap.journal bal type:AL -V --infer-market-prices -e 2026-07-01
     //   $6,300.00 bank, 10 GOOG broker
     // hledger -f fixtures/conversions/share-swap.journal bal type:AL -X $ --infer-market-prices -e 2026-07-01
     //   $6,300.00 bank, $3,700.00 broker (the AAPL at its $185.00 purchase,
-    //   the GOOG read back through the AAPL it cost)
+    //   the GOOG read back through the AAPL it cost), $10,000.00 in all
     let book = load(SWAP);
     let Converted { report, .. } =
         worth_of(&book, &market(), Interval::Yearly, 1).expect("net worth");
     assert_eq!(row(&report, "assets:bank"), ma(&[("$", "6300")]));
-    assert_eq!(row(&report, "assets:broker"), ma(&[("$", "1850")]));
-    assert_eq!(report.totals, [ma(&[("$", "8150")])]);
+    assert_eq!(row(&report, "assets:broker"), ma(&[("$", "3700")]));
+    assert_eq!(report.totals, [ma(&[("$", "10000")])]);
     assert_eq!(shown_commodities(&report), ["$"]);
     let meta = report.meta.expect("meta");
-    assert_eq!(meta.unpriced, [c("GOOG")]);
-    assert_eq!(
-        meta.from_costs,
-        [FromCost {
-            commodity: c("AAPL"),
-            target: c("$"),
-            date: "2026-01-10".to_string(),
-            price: Dec::parse("185.00", '.').expect("decimal"),
-        }]
-    );
+    assert!(meta.unpriced.is_empty(), "{:?}", meta.unpriced);
+    assert_eq!(meta.from_costs, swap_costs());
+}
+
+/// Swapped and partly swapped back, each share is priced in the other. The
+/// rule follows each price at most once, so the chain ends, and both shares
+/// are valued in dollars as `-X $` values them.
+#[test]
+fn shares_swapped_back_and_forth_are_still_valued_in_money() {
+    // hledger -f <share-swap.journal + 2026-03-10 -2 GOOG @@ 4 AAPL / 4 AAPL> bal type:AL -X $ --infer-market-prices -e 2026-07-01
+    //   $6,300.00 bank, $3,700.00 broker, $10,000.00 in all
+    let path = common::fixtures_dir().join(SWAP);
+    let text = std::fs::read_to_string(path).expect("fixture readable")
+        + "\n2026-03-10 swap back\n    assets:broker     -2 GOOG @@ 4 AAPL\n    assets:broker     4 AAPL\n";
+    let book = parse_journal(&text, "swap.journal").expect("parses");
+    let Converted { report, .. } =
+        worth_of(&book, &market(), Interval::Yearly, 1).expect("net worth");
+    assert_eq!(row(&report, "assets:broker"), ma(&[("$", "3700")]));
+    assert_eq!(report.totals, [ma(&[("$", "10000")])]);
+    assert_eq!(shown_commodities(&report), ["$"]);
+    assert!(report.meta.expect("meta").unpriced.is_empty());
 }
 
 /// Once the GOOG has a dollar price, the AAPL's latest price (the swap's, in
@@ -1019,7 +1050,8 @@ const HLEDGER_COSTS_ONLY_FIGURES: &[(&[&str], &[&str])] = &[(
 )];
 
 /// The figures quoted from hledger on `fixtures/conversions/share-swap.journal`:
-/// `-V` values the AAPL in GOOG, which market value never does.
+/// `-V` values the AAPL in GOOG, which market value never does; `-X $` is
+/// the figure market value matches.
 const HLEDGER_SWAP_FIGURES: &[(&[&str], &[&str])] = &[
     (
         &[
@@ -1042,7 +1074,11 @@ const HLEDGER_SWAP_FIGURES: &[(&[&str], &[&str])] = &[
             "-e",
             "2026-07-01",
         ],
-        &["$6,300.00  assets:bank", "$3,700.00  assets:broker"],
+        &[
+            "$6,300.00  assets:bank",
+            "$3,700.00  assets:broker",
+            "$10,000.00",
+        ],
     ),
 ];
 

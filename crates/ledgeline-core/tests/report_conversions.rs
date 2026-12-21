@@ -237,14 +237,14 @@ fn market_values_each_commodity_in_its_own_price_as_hledger_bal_v() {
 
 /// Market value never values a share in another share. The swap's cost
 /// prices AAPL in GOOG, and `-V` shows the AAPL in GOOG; market value takes
-/// the AAPL's own latest price in money (its purchase), and the GOOG, with no
-/// price or cost in money, stays as itself and is named.
+/// the AAPL's own latest price in money (its purchase), and values the GOOG
+/// back through the AAPL it cost, as `-X $` does.
 #[test]
 fn market_never_values_a_share_in_another_share() {
     // hledger -f fixtures/conversions/share-swap.journal bal type:AL -V --infer-market-prices -e 2026-07-01
     //   10 GOOG assets:broker
-    // hledger -f fixtures/conversions/share-swap.journal bal assets:broker cur:AAPL -X $ --infer-market-prices -e 2026-07-01
-    //   $1,850.00
+    // hledger -f fixtures/conversions/share-swap.journal bal assets:broker -X $ --infer-market-prices -e 2026-07-01
+    //   $3,700.00
     let path = common::fixtures_dir().join("conversions/share-swap.journal");
     let text = std::fs::read_to_string(&path).expect("fixture readable");
     let book = parse_journal(&text, &path.to_string_lossy()).expect("fixture parses");
@@ -256,20 +256,20 @@ fn market_never_values_a_share_in_another_share() {
         },
     )
     .expect("sheet");
-    assert_eq!(
-        member(&report, "assets:broker"),
-        ma(&[("$", "1850"), ("GOOG", "5")])
-    );
-    assert_eq!(report.meta.unpriced, [c("GOOG")]);
+    assert_eq!(member(&report, "assets:broker"), ma(&[("$", "3700")]));
     assert!(
-        report
-            .meta
-            .from_costs
-            .iter()
-            .all(|cost| cost.target == c("$")),
-        "no share is priced in GOOG: {:?}",
-        report.meta.from_costs
+        report.meta.unpriced.is_empty(),
+        "{:?}",
+        report.meta.unpriced
     );
+    // The swap is named the way the GOOG's value read it: GOOG in AAPL.
+    let priced: Vec<(&str, &str)> = report
+        .meta
+        .from_costs
+        .iter()
+        .map(|cost| (cost.commodity.0.as_str(), cost.target.0.as_str()))
+        .collect();
+    assert_eq!(priced, [("AAPL", "$"), ("GOOG", "AAPL")]);
 }
 
 /// A book whose prices never reach money has nothing else to value in:
