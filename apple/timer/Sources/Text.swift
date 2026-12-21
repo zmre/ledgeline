@@ -41,8 +41,8 @@ struct BooksTrouble: Equatable {
     let isUnusable: Bool
 
     init?(_ state: TimerState) {
-        if state.books == nil {
-            title = state.problem ?? "No books chosen"
+        if let problem = state.problem, state.books == nil {
+            title = problem // the core's "No books chosen"
             detail = "Choose the books' main journal, or open the menu bar timer from the Invoicer (Settings → Appearance → Time tracker) to time the books it has open."
             isUnusable = false
         } else if let problem = state.problem {
