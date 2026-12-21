@@ -24,10 +24,11 @@
 
 use super::Classes;
 use super::filter::JournalFilter;
+use super::shown::ShownAmounts;
 use super::wire::{DeclaredStyles, WireDec, WireStyle, default_style, to_number};
 use crate::decimal::Dec;
 use crate::display::{MAX_DISPLAY_DECIMALS, MAX_QUANTITY_DECIMALS, display_places, format_amount};
-use crate::model::{Amount, AmountStyle, Commodity, CostKind, Journal, Transaction};
+use crate::model::{Amount, AmountStyle, Commodity, CostKind, Journal, Posting, Transaction};
 use crate::reports::accounts::clamp_account;
 use crate::reports::{AccountType, Interval, RootCategory, bucket_key, categorize, next_bucket};
 use serde::Serialize;
@@ -79,13 +80,13 @@ fn type_category(kind: AccountType) -> RootCategory {
 
 /// Per-call memo of account → category: a few hundred distinct accounts behind
 /// hundreds of thousands of postings.
-struct Categories<'a> {
+pub(super) struct Categories<'a> {
     classes: &'a Classes,
     memo: HashMap<&'a str, RootCategory>,
 }
 
 impl<'a> Categories<'a> {
-    fn new(classes: &'a Classes) -> Self {
+    pub(super) fn new(classes: &'a Classes) -> Self {
         Self {
             classes,
             memo: HashMap::new(),
@@ -93,7 +94,7 @@ impl<'a> Categories<'a> {
     }
 
     /// `categoryOf`: the engine type's category, else the name's.
-    fn of(&mut self, account: &'a str) -> RootCategory {
+    pub(super) fn of(&mut self, account: &'a str) -> RootCategory {
         let classes = self.classes;
         *self.memo.entry(account).or_insert_with(|| {
             classes
@@ -204,7 +205,7 @@ pub fn sign_table(journal: &Journal, classes: &Classes) -> SignTable {
 }
 
 /// A posting amount with the detected display sign applied (`displayQty`).
-fn display_qty(qty: Dec, category: RootCategory, signs: SignConventions) -> Dec {
+pub(super) fn display_qty(qty: Dec, category: RootCategory, signs: SignConventions) -> Dec {
     let flip = match category {
         RootCategory::Revenue => signs.revenue == -1,
         RootCategory::Expense => signs.expense == -1,
@@ -226,6 +227,51 @@ pub struct JournalView<'a> {
     pub signs: &'a SignTable,
     /// The declared commodity styles.
     pub declared: &'a DeclaredStyles,
+    /// What each posting's amounts read as under a commodity choice
+    /// ([`super::shown`]), or `None` to read them as recorded.
+    pub shown: Option<&'a ShownAmounts>,
+}
+
+impl<'a> JournalView<'a> {
+    /// Every posting of the transactions at `positions`, in that order, with
+    /// the amounts the insights read for it: its own, or the ones
+    /// [`JournalView::shown`] has for it.
+    fn postings(
+        self,
+        positions: &'a [u32],
+    ) -> impl Iterator<Item = (&'a Transaction, &'a Posting, &'a [Amount])> + 'a {
+        let Self { journal, shown, .. } = self;
+        positions.iter().flat_map(move |&position| {
+            let txn = &journal.transactions[position as usize];
+            txn.postings.iter().enumerate().map(move |(at, posting)| {
+                let amounts = shown
+                    .and_then(|shown| shown.get(position, at))
+                    .unwrap_or(posting.amounts.as_slice());
+                (txn, posting, amounts)
+            })
+        })
+    }
+
+    /// The sign conventions `commodity`'s amounts display with. Shown amounts
+    /// carry their display sign already, applied by the commodity they were
+    /// recorded in, so they are read as they are.
+    fn conventions(self, commodity: &str) -> SignConventions {
+        if self.shown.is_some() {
+            SignConventions::default()
+        } else {
+            self.signs.get(commodity)
+        }
+    }
+
+    /// The style `amount` displays with. A shown amount takes its commodity's
+    /// style as recorded: a converted quantity's many decimals are not a
+    /// precision anyone wrote.
+    fn display_style(self, amount: &Amount) -> AmountStyle {
+        match self.shown.and_then(|shown| shown.style(&amount.commodity)) {
+            Some(style) => style.clone(),
+            None => self.declared.display_style(amount),
+        }
+    }
 }
 
 fn txns<'a>(journal: &'a Journal, positions: &'a [u32]) -> impl Iterator<Item = &'a Transaction> {
@@ -349,6 +395,44 @@ impl Summary {
             ..self
         }
     }
+
+    /// This summary with `commodity` first, when it holds it: a view shown in
+    /// one commodity leads with it however many amounts nothing converted,
+    /// so the big numbers and the visible net are in it.
+    #[must_use]
+    pub fn led_by(mut self, commodity: &str) -> Self {
+        let Some(at) = self
+            .per_commodity
+            .iter()
+            .position(|entry| entry.commodity == commodity)
+        else {
+            return self;
+        };
+        if at == 0 {
+            return self;
+        }
+        let lead = self.per_commodity.remove(at);
+        // A zero mantissa is written `0`, so this is "the net is not zero".
+        self.visible_net = (lead.net.m != "0")
+            .then(|| SummaryAmount {
+                commodity: lead.commodity.clone(),
+                qty: lead.net.clone(),
+                style: lead.style.clone(),
+            })
+            .into_iter()
+            .collect();
+        self.commodities.retain(|symbol| symbol != commodity);
+        self.commodities.insert(0, commodity.to_string());
+        self.primary = Some(commodity.to_string());
+        self.per_commodity.insert(0, lead);
+        self
+    }
+
+    /// The commodities posted to, most-used first ([`Summary::led_by`] aside).
+    #[must_use]
+    pub fn commodities(&self) -> &[String] {
+        &self.commodities
+    }
 }
 
 /// What a posting amount counts for in the debit and credit columns: its
@@ -434,41 +518,34 @@ pub fn debit_credit_totals(
 /// Compute the [`Summary`] for `positions` (display order) under `filter`.
 #[must_use]
 pub fn summary(view: JournalView<'_>, positions: &[u32], filter: &JournalFilter) -> Summary {
-    let JournalView {
-        journal,
-        classes,
-        signs,
-        declared,
-    } = view;
+    let JournalView { classes, .. } = view;
     let mut categories = Categories::new(classes);
     let mut styles: HashMap<&str, AmountStyle> = HashMap::new();
     let mut tallies: HashMap<&str, Tally> = HashMap::new();
     let mut max_depth = 1;
-    for txn in txns(journal, positions) {
-        for posting in &txn.postings {
-            let account = posting.account.0.as_str();
-            let included = filter.includes_account(account);
-            let category = included.then(|| categories.of(account));
-            if included {
-                max_depth = max_depth.max(account.split(':').count());
-            }
-            for amount in &posting.amounts {
-                let symbol = amount.commodity.0.as_str();
-                styles
-                    .entry(symbol)
-                    .or_insert_with(|| declared.display_style(amount));
-                let Some(category) = category else {
-                    continue;
-                };
-                let tally = tallies.entry(symbol).or_default();
-                tally.count += 1;
-                tally.categories |= category_bit(category);
-                let shown = display_qty(amount.quantity, category, signs.get(symbol));
-                match category {
-                    RootCategory::Revenue => tally.income = add(tally.income, shown),
-                    RootCategory::Expense => tally.expenses = add(tally.expenses, shown),
-                    _ => {}
-                }
+    for (_, posting, amounts) in view.postings(positions) {
+        let account = posting.account.0.as_str();
+        let included = filter.includes_account(account);
+        let category = included.then(|| categories.of(account));
+        if included {
+            max_depth = max_depth.max(account.split(':').count());
+        }
+        for amount in amounts {
+            let symbol = amount.commodity.0.as_str();
+            styles
+                .entry(symbol)
+                .or_insert_with(|| view.display_style(amount));
+            let Some(category) = category else {
+                continue;
+            };
+            let tally = tallies.entry(symbol).or_default();
+            tally.count += 1;
+            tally.categories |= category_bit(category);
+            let shown = display_qty(amount.quantity, category, view.conventions(symbol));
+            match category {
+                RootCategory::Revenue => tally.income = add(tally.income, shown),
+                RootCategory::Expense => tally.expenses = add(tally.expenses, shown),
+                _ => {}
             }
         }
     }
@@ -563,21 +640,16 @@ pub fn ranked_accounts(
     filter: &JournalFilter,
     spec: &ChartSpec,
 ) -> Vec<String> {
-    let journal = view.journal;
     let mut categories = Categories::new(view.classes);
     // Per ACCOUNT first (no allocation per posting), then folded into the
     // clamped groups: exact decimals make the two orders give the same sums.
     let mut per_account: HashMap<&str, Dec> = HashMap::new();
-    for posting in txns(journal, positions).flat_map(|txn| &txn.postings) {
+    for (_, posting, amounts) in view.postings(positions) {
         let account = posting.account.0.as_str();
         if !chart_includes(account, filter, spec, &mut categories) {
             continue;
         }
-        for amount in posting
-            .amounts
-            .iter()
-            .filter(|a| a.commodity.0 == spec.commodity)
-        {
+        for amount in amounts.iter().filter(|a| a.commodity.0 == spec.commodity) {
             let magnitude_of = amount.quantity.abs().unwrap_or(amount.quantity);
             let total = per_account.entry(account).or_insert_with(Dec::zero);
             *total = add(*total, magnitude_of);
@@ -630,17 +702,11 @@ pub fn group_order(ranked: &[String], max: usize) -> Vec<String> {
 }
 
 /// The first display style of `commodity` among `positions` (`styleFor`).
-fn style_for(
-    journal: &Journal,
-    positions: &[u32],
-    commodity: &str,
-    declared: &DeclaredStyles,
-) -> AmountStyle {
-    txns(journal, positions)
-        .flat_map(|txn| &txn.postings)
-        .flat_map(|posting| &posting.amounts)
+fn style_for(view: JournalView<'_>, positions: &[u32], commodity: &str) -> AmountStyle {
+    view.postings(positions)
+        .flat_map(|(_, _, amounts)| amounts)
         .find(|amount| amount.commodity.0 == commodity)
-        .map_or_else(default_style, |amount| declared.display_style(amount))
+        .map_or_else(default_style, |amount| view.display_style(amount))
 }
 
 /// One pie slice.
@@ -663,23 +729,18 @@ pub fn pie_data(
     spec: &ChartSpec,
     ranked: &[String],
 ) -> Vec<PieDatum> {
-    let journal = view.journal;
     let groups = fold_tail(ranked, spec.max.max(1));
-    let conventions = view.signs.get(&spec.commodity);
+    let conventions = view.conventions(&spec.commodity);
     let mut categories = Categories::new(view.classes);
     // Per ACCOUNT first, then folded into groups (see `ranked_accounts`).
     let mut per_account: HashMap<&str, Dec> = HashMap::new();
-    for posting in txns(journal, positions).flat_map(|txn| &txn.postings) {
+    for (_, posting, amounts) in view.postings(positions) {
         let account = posting.account.0.as_str();
         if !chart_includes(account, filter, spec, &mut categories) {
             continue;
         }
         let category = categories.of(account);
-        for amount in posting
-            .amounts
-            .iter()
-            .filter(|a| a.commodity.0 == spec.commodity)
-        {
+        for amount in amounts.iter().filter(|a| a.commodity.0 == spec.commodity) {
             let total = per_account.entry(account).or_insert_with(Dec::zero);
             *total = add(*total, display_qty(amount.quantity, category, conventions));
         }
@@ -693,7 +754,7 @@ pub fn pie_data(
         let total = totals.entry(group).or_insert_with(Dec::zero);
         *total = add(*total, sum);
     }
-    let style = style_for(journal, positions, &spec.commodity, view.declared);
+    let style = style_for(view, positions, &spec.commodity);
     group_order(ranked, spec.max)
         .into_iter()
         .filter_map(|group| {
@@ -736,38 +797,31 @@ pub fn line_data(
     interval: Interval,
     ranked: &[String],
 ) -> Vec<LineSeries> {
-    let journal = view.journal;
     let groups = fold_tail(ranked, spec.max.max(1));
-    let conventions = view.signs.get(&spec.commodity);
+    let conventions = view.conventions(&spec.commodity);
     let mut categories = Categories::new(view.classes);
     // Per (ACCOUNT, bucket) first, then folded into groups (see
     // `ranked_accounts`).
     let mut per_account: HashMap<&str, HashMap<String, Dec>> = HashMap::new();
     let mut span: Option<(String, String)> = None;
-    for txn in txns(journal, positions) {
-        for posting in &txn.postings {
-            let account = posting.account.0.as_str();
-            if !chart_includes(account, filter, spec, &mut categories) {
-                continue;
-            }
-            let category = categories.of(account);
-            for amount in posting
-                .amounts
-                .iter()
-                .filter(|a| a.commodity.0 == spec.commodity)
-            {
-                let bucket = bucket_key(posting.date.as_deref().unwrap_or(&txn.date), interval);
-                span = Some(match span.take() {
-                    None => (bucket.clone(), bucket.clone()),
-                    Some((lo, hi)) => (lo.min(bucket.clone()), hi.max(bucket.clone())),
-                });
-                let total = per_account
-                    .entry(account)
-                    .or_default()
-                    .entry(bucket)
-                    .or_insert_with(Dec::zero);
-                *total = add(*total, display_qty(amount.quantity, category, conventions));
-            }
+    for (txn, posting, amounts) in view.postings(positions) {
+        let account = posting.account.0.as_str();
+        if !chart_includes(account, filter, spec, &mut categories) {
+            continue;
+        }
+        let category = categories.of(account);
+        for amount in amounts.iter().filter(|a| a.commodity.0 == spec.commodity) {
+            let bucket = bucket_key(posting.date.as_deref().unwrap_or(&txn.date), interval);
+            span = Some(match span.take() {
+                None => (bucket.clone(), bucket.clone()),
+                Some((lo, hi)) => (lo.min(bucket.clone()), hi.max(bucket.clone())),
+            });
+            let total = per_account
+                .entry(account)
+                .or_default()
+                .entry(bucket)
+                .or_insert_with(Dec::zero);
+            *total = add(*total, display_qty(amount.quantity, category, conventions));
         }
     }
     let mut sums: HashMap<&str, HashMap<String, Dec>> = HashMap::new();

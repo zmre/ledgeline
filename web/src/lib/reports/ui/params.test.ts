@@ -26,6 +26,7 @@ import {
     TAB_LABELS,
     TAB_ORDER,
     tabEnd,
+    unconvertedLabel,
     type CommodityTab,
     type ReportParams,
     type ReportTab,
@@ -478,9 +479,18 @@ describe("UNIT reports/ui/params — the Commodities choice in the URL", () => {
     const dflt = defaultReportParams("2026-07-08");
     const with_ = (tab: CommodityTab, choice: CommodityChoice): ReportParams => ({...dflt, tab, commodities: {...dflt.commodities, [tab]: choice}});
 
-    it("is offered on the balance sheet, the P&L and Accounts only", () => {
-        expect(COMMODITY_TABS).toEqual(["bs", "is", "accounts"]);
-        expect(TAB_ORDER.filter(hasCommodityChoice)).toEqual(["bs", "is", "accounts"]);
+    it("is offered on the balance sheet, the P&L, cash flow, net worth and Accounts", () => {
+        expect(COMMODITY_TABS).toEqual(["bs", "is", "cf", "nw", "accounts"]);
+        expect(TAB_ORDER.filter(hasCommodityChoice)).toEqual(["bs", "is", "cf", "nw", "accounts"]);
+    });
+
+    it("calls net worth's unconverted choice Market value", () => {
+        expect(unconvertedLabel("nw")).toBe("Market value");
+        for (const tab of COMMODITY_TABS.filter((t) => t !== "nw")) expect(unconvertedLabel(tab)).toBe("As recorded");
+        const atCost = {...dflt, tab: "nw" as const, commodities: {...dflt.commodities, nw: {showIn: null, atCost: true, except: []}}};
+        expect(controlsSummary(atCost, {present: ["$", "€"], showIn: ["$"], hasCosts: true})).toContain("At cost");
+        const narrowed = {...dflt, tab: "nw" as const, commodities: {...dflt.commodities, nw: {showIn: null, atCost: false, except: ["€"]}}};
+        expect(controlsSummary(narrowed, {present: ["$", "€"], showIn: ["$"], hasCosts: false})).toContain("Market value · 1 hidden");
     });
 
     it.each<[string, CommodityChoice, string]>([
@@ -526,9 +536,9 @@ describe("UNIT reports/ui/params — the Commodities choice in the URL", () => {
     });
 
     it("never writes or reads a choice on a tab without the control", () => {
-        const params = {...dflt, tab: "cf" as const, commodities: {...dflt.commodities, bs: {showIn: "₹", atCost: true, except: []} as CommodityChoice}};
+        const params = {...dflt, tab: "insights" as const, commodities: {...dflt.commodities, bs: {showIn: "₹", atCost: true, except: []} as CommodityChoice}};
         expect(paramsToSearch(params)).not.toContain("in=");
-        expect(searchToParams("tab=cf&in=%E2%82%B9&cost=1", dflt).commodities).toEqual(dflt.commodities);
+        expect(searchToParams("tab=insights&in=%E2%82%B9&cost=1", dflt).commodities).toEqual(dflt.commodities);
     });
 
     it("reads only over except when a link has both, and an empty only as no narrowing", () => {

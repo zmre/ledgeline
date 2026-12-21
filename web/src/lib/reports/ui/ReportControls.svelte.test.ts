@@ -99,12 +99,20 @@ describe("COMPONENT ReportControls — the Commodities control", () => {
         keymap.reset();
     });
 
-    it("shows on the balance sheet, the P&L and Accounts, and nowhere else", () => {
+    it("shows on the balance sheet, the P&L, cash flow, net worth and Accounts", () => {
         for (const tab of ["bs", "is", "accounts", "cf", "nw"] as const) {
             render(ReportControls, {params: {...defaultReportParams("2026-07-08"), tab}, maxDepth: 4, commodities: OFFER});
-            expect(screen.queryByTestId("commodities") !== null, tab).toBe(tab === "bs" || tab === "is" || tab === "accounts");
+            expect(screen.queryByTestId("commodities") !== null, tab).toBe(true);
             document.body.innerHTML = "";
         }
+    });
+
+    it("calls net worth's first Show in choice Market value", () => {
+        render(ReportControls, {params: {...defaultReportParams("2026-07-08"), tab: "nw"}, maxDepth: 4, commodities: OFFER});
+        expect(screen.getByTestId("commodities-label").textContent).toBe("Market value");
+        document.body.innerHTML = "";
+        render(ReportControls, {params: {...defaultReportParams("2026-07-08"), tab: "cf"}, maxDepth: 4, commodities: OFFER});
+        expect(screen.getByTestId("commodities-label").textContent).toBe("As recorded");
     });
 
     it("is not offered without the report's block", () => {

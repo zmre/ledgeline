@@ -94,12 +94,13 @@ pub use budget_summary::{
 pub use cash_flow::{cash_flow, cash_flow_range, is_cash_like};
 pub use cash_flow_statement::{
     CF_GROUP_TAG, CF_SECTION_TAG, CashFlowStatement, CfCashLine, CfCashRow, CfLine, CfLineSource,
-    CfOpts, CfRole, CfRow, CfSection, CfSectionKind, CfTags, cash_flow_statement, cf_role_resolver,
-    declared_cf_sections, is_closing_entry, parse_cf_section_tag,
+    CfOpts, CfRole, CfRow, CfSection, CfSectionKind, CfTags, cash_flow_statement,
+    cash_flow_statement_converted, cf_role_resolver, declared_cf_sections, is_closing_entry,
+    parse_cf_section_tag,
 };
 pub use conversion::{
-    CommodityFilter, CommodityTally, Conversion, Converted, Converter, ReportCommodities,
-    ReportPrices, ShowIn,
+    CommodityFilter, CommodityTally, Conversion, Converted, Converter, NetWorthFigure,
+    ReportCommodities, ReportPrices, ShowIn,
 };
 pub use flows::{
     FlowGraph, FlowLink, FlowNode, FlowOpts, FlowReport, FlowSide, income_statement_flows,
@@ -123,7 +124,7 @@ pub use kpi::{
     role_is_declared,
 };
 pub use mixed_amount::MixedAmount;
-pub use net_worth::{NetWorthOpts, net_worth};
+pub use net_worth::{NetWorthOpts, net_worth, net_worth_converted};
 pub use periods::{
     BucketSpan, Interval, PeriodInfo, add_days, add_months, bucket_as_of, bucket_end, bucket_key,
     bucket_label, bucket_span, bucket_start, compare_iso, days_between, iso_from_days,

@@ -314,8 +314,8 @@ pub struct InsightsReport {
     ///
     /// `Some` only when there is something to say. Without this the dashboard
     /// silently under-reported net worth by however much the unpriced positions
-    /// were worth, while `/api/reports/networth` — the same engine, the same
-    /// number — reported the omission.
+    /// were worth, while `/api/reports/networth` shown in the same base
+    /// reported the omission.
     ///
     /// Scoped to the CURRENT period end, matching
     /// [`super::net_worth::net_worth`]'s own deliberate rule that `meta.unpriced`
@@ -402,8 +402,8 @@ fn metric_delta(
 /// The `meta` is returned rather than dropped because it carries the
 /// unpriced-commodity warning. Discarding it meant a portfolio holding one
 /// unpriced security showed an understated net worth on the dashboard with no
-/// indication at all, while `/api/reports/networth` — the same engine, the same
-/// number — said so plainly (DRY-5).
+/// indication at all, while `/api/reports/networth` shown in the same base
+/// said so plainly (DRY-5).
 ///
 /// `db` is built from the combined set from [`all_prices`] — the same one the
 /// public entry point would derive for itself, handed in so the two calls here

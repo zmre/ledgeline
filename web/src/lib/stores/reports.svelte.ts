@@ -6,7 +6,7 @@
 // the very first load shows a spinner).
 
 import {LedgelineApi, type CommodityParams} from "#lib/api/native.js";
-import {commodityQuery, parseList, type CommodityQuery} from "#lib/components/commodityChoice.js";
+import {commodityQuery, parseList, type CommodityChoice, type CommodityQuery} from "#lib/components/commodityChoice.js";
 import {
     decodeAccountReport,
     decodeBalanceSheetColumns,
@@ -60,8 +60,9 @@ export type ReportQuery =
     // `budget`: the Budget column, so toggling it refetches.
     | ({tab: "is"; from: string; to: string; interval: ReportInterval; depth: number | null; budget: boolean} & CommodityQuery)
     // From/To, not End + Periods: only the range and its grain.
-    | {tab: "cf"; from: string; to: string; interval: ReportInterval; depth: number}
-    | {tab: "nw"; end: string; interval: ReportInterval; count: number; depth: number}
+    | ({tab: "cf"; from: string; to: string; interval: ReportInterval; depth: number} & CommodityQuery)
+    // Net worth always values: its `value` is never "none" (see `netWorthQuery`).
+    | ({tab: "nw"; end: string; interval: ReportInterval; count: number; depth: number} & CommodityQuery)
     // Cash flow's window, plus whether empty accounts are rows.
     | ({tab: "accounts"; from: string; to: string; interval: ReportInterval; depth: number; empty: boolean} & CommodityQuery);
 
@@ -89,9 +90,16 @@ export function buildReportQuery(params: ReportParams): ReportQuery {
                 ...commodityQuery(params.commodities.is),
             };
         case "cf":
-            return {tab: "cf", from: params.cfFrom, to: params.cfTo, interval: params.interval, depth: params.depth};
+            return {
+                tab: "cf",
+                from: params.cfFrom,
+                to: params.cfTo,
+                interval: params.interval,
+                depth: params.depth,
+                ...commodityQuery(params.commodities.cf),
+            };
         case "nw":
-            return {tab: "nw", end: params.end, interval: params.interval, count: params.count, depth: params.depth};
+            return {tab: "nw", end: params.end, interval: params.interval, count: params.count, depth: params.depth, ...netWorthQuery(params.commodities.nw)};
         case "accounts":
             return {
                 tab: "accounts",
@@ -103,6 +111,14 @@ export function buildReportQuery(params: ReportParams): ReportQuery {
                 ...commodityQuery(params.commodities.accounts),
             };
     }
+}
+
+/**
+ * Net worth's query for `choice`. Its `showIn: null` is market value, the
+ * endpoint's default, so nothing says "as recorded": `value` stays unset.
+ */
+export function netWorthQuery(choice: CommodityChoice): CommodityQuery {
+    return {...commodityQuery(choice), value: null};
 }
 
 /** A `CommodityQuery`'s fields as the API client takes them: `value=none` or `valueIn`, `atCost`, and the two lists. */
@@ -180,9 +196,16 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
         case "cf":
             // The statement of cash flows: net income, adjusted by every
             // non-cash balance-sheet change, reconciled to cash.
-            return decodeCashFlowStatement(await api.cashFlow({from: query.from, to: query.to, interval: query.interval, depth: query.depth}));
-        case "nw":
-            return decodePeriodReport(await api.netWorth({end: query.end, interval: query.interval, count: query.count, depth: query.depth}));
+            return decodeCashFlowStatement(
+                await api.cashFlow({from: query.from, to: query.to, interval: query.interval, depth: query.depth, ...commodityApiParams(query)})
+            );
+        case "nw": {
+            // No `value`: net worth's default is market value, and it refuses "none".
+            const {valueIn, atCost, only, except} = commodityApiParams(query);
+            return decodePeriodReport(
+                await api.netWorth({end: query.end, interval: query.interval, count: query.count, depth: query.depth, valueIn, atCost, only, except})
+            );
+        }
         case "accounts":
             return decodeAccountReport(
                 await api.accounts({

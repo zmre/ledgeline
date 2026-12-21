@@ -33,7 +33,7 @@ The grey bar under the tabs shows only the controls the current tab uses. Settin
 - **Interval** on the P&L and Cash Flow is **Total**, **Monthly**, **Quarterly** or **Yearly**. Total gives one column for the whole range. The others give one column per period plus a Total column. On the P&L, Total also adds a Prior column and a % change.
 - **End**, **Interval** and **Periods** set the columns for Net Worth. End picks the date whose period is the last column, Interval picks monthly, quarterly or yearly periods, and Periods sets how many columns to show (up to 120). Net Worth has no Total option, because its columns are balances on a date.
 - **Account depth** limits how many levels of the account tree Cash Flow and Net Worth show.
-- **Commodities** on the Balance Sheet, P&L and Accounts picks the commodity amounts are shown in and which commodities the report includes. Each tab keeps its own. See [Commodities and valuation](#commodities-and-valuation).
+- **Commodities** on the Balance Sheet, P&L, Accounts, Cash Flow and Net Worth picks the commodity amounts are shown in and which commodities the report includes. Each tab keeps its own. See [Commodities and valuation](#commodities-and-valuation).
 
 The defaults come from today's date. The Balance Sheet starts at today. The P&L covers the current calendar year at Interval Total. Cash Flow runs monthly from the 1st of the month 11 months back to today, which is 12 columns. Net Worth shows the last 5 years.
 
@@ -57,7 +57,7 @@ A link that names the tab's end date opens on that date, and that date becomes t
 
 ## Commodities and valuation
 
-The Balance Sheet, P&L and Accounts open **as recorded**: every amount stays in the commodity it was written in, one line per commodity, as `hledger bs` and `hledger is` print it without `-V`. A journal in one currency shows one figure per line, as before.
+The Balance Sheet, P&L, Accounts and Cash Flow open **as recorded**: every amount stays in the commodity it was written in, one line per commodity, as `hledger bs` and `hledger is` print it without `-V`. A journal in one currency shows one figure per line, as before.
 
 When the report holds two or more commodities, the controls bar has a **Commodities** button. Its label is the current choice, such as "As recorded", "In ₹", "In $ · 2 hidden" or "AAPL only", and it opens a panel with three parts:
 
@@ -67,7 +67,11 @@ When the report holds two or more commodities, the controls bar has a **Commodit
 
 Press <kbd>c</kbd> to open the panel. <kbd>↓</kbd> and <kbd>↑</kbd> move through its choices and <kbd>Space</kbd> picks one. On an Include box, <kbd>o</kbd> keeps that commodity only. <kbd>Esc</kbd> closes the panel. In a narrow window, <kbd>c</kbd> unfolds the controls bar first.
 
-Each of the three tabs remembers its choice for each ledger, in `ui-prefs.toml` (see [Settings files](../settings/settings-files.md#the-keys)), so picking ₹ once keeps that ledger's Balance Sheet in ₹. A link wins over the remembered choice. It carries the choice as `in`, `cost=1`, `only` or `except`, such as `?tab=bs&asof=2026-07-08&in=%24`, and as recorded adds nothing. An Accounts link saved with the older `commodity` and `as` still opens on the same figures.
+Each tab remembers its choice for each ledger, in `ui-prefs.toml` (see [Settings files](../settings/settings-files.md#the-keys)), so picking ₹ once keeps that ledger's Balance Sheet in ₹. A link wins over the remembered choice. It carries the choice as `in`, `cost=1`, `only` or `except`, such as `?tab=bs&asof=2026-07-08&in=%24`, and as recorded adds nothing. An Accounts link saved with the older `commodity` and `as` still opens on the same figures.
+
+Net Worth always values, because a total of a house, a mortgage and a share count only means something in money. Its button reads **Market value** where the others read As recorded. A holding with no market price is valued at what it cost, and anything with neither a price nor a cost is left out of its figures and named. See [Valuation](net-worth.md#valuation). On Cash Flow, Show in values the flows at their dates and the cash balances at theirs, and the statement still reconciles. See [Commodities](cash-flow.md#commodities).
+
+The journal's insights panel has a Commodities button of its own. See [The insights panel](../journal/index.md#the-insights-panel).
 
 The other tabs don't have the button yet and work as before.
 

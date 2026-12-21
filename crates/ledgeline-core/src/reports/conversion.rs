@@ -10,8 +10,9 @@
 //!    they cost.
 //! 2. **At cost** (`at_cost`): an amount with a cost becomes that cost (its lot
 //!    basis when it has one), as [`crate::model::Amount::at_cost_basis`] says.
-//! 3. **Show in** ([`ShowIn`]): as recorded, each commodity in its own latest
-//!    `P` price's commodity (`-V`), or one commodity (`-X`).
+//! 3. **Show in** ([`ShowIn`]): as recorded, at [market value](#market-value)
+//!    (`-V`, each commodity in its own latest price's commodity), or in one
+//!    commodity (`-X`).
 //!
 //! Balances are valued at their date (a balance sheet column's end); flows —
 //! an income statement line, an Accounts change — value each posting at its
@@ -27,18 +28,55 @@
 //! in [`ReportMeta::from_costs`]: such a price is only as current as the
 //! purchase it came from.
 //!
-//! `-V`'s "own latest price" reads declared `P` directives only, as hledger's
-//! does: a commodity known only from a cost stays as itself under `-V` and is
-//! converted only when a target is named.
+//! # Market value
+//!
+//! Market value ([`ShowIn::Market`]) reads every report the same way, through
+//! one rule ([`market_rate`]). Money (a currency by [`Currencies`], or one a
+//! `currency:` tag declares) is valued by its own `P` prices into other money,
+//! as hledger's `-V` values it, and before any `P` directive is in effect by
+//! the price its own cost implies, as `--infer-market-prices` adds. Money is
+//! never valued in something that is not money, so a cost written on the
+//! other leg (`$-1,000.00 @ 0.005 GLD`) leaves the dollars as dollars, where
+//! hledger's `-V` would show them in GLD. Anything else takes, in turn:
+//!
+//! 1. the commodity of its own latest `P` price on or before the date
+//!    (hledger's rule);
+//! 2. else of the latest price its own cost implies (`10 VTI @ $250.00`);
+//! 3. else of a cost written on the other leg, read backwards, when that is
+//!    money (the gift above values the GLD at $200).
+//!
+//! Each conversion's rate is the newest price for its pair, from a `P`
+//! directive or a cost, as `-V --infer-market-prices` reads it. Step 2 is
+//! where Ledgeline and hledger part: `-V --infer-market-prices` reads costs
+//! only before the journal's first `P` directive, so a share known only from
+//! what it cost stays a share count beside priced ones, where Ledgeline
+//! values it at its purchase price and names that price in
+//! [`ReportMeta::from_costs`]. On books with no costs, and wherever every
+//! commodity has a `P` price, the two agree.
+//!
+//! What no step reaches stays as itself on the balance sheet, the income
+//! statement and Accounts, named in [`ReportMeta::unpriced`].
+//!
+//! # Net worth
+//!
+//! Net worth always values ([`Converter::worth`]). Under market value it
+//! reads each commodity as above and leaves out, and names, whatever is not
+//! money and has no price or cost to value it with. At cost (`-B`) keeps
+//! money as it is and values anything else the same way. With a target
+//! (`-X`), whatever does not reach it is left out. A book with no prices at
+//! all has nothing to value against and reads as recorded.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::ReportError;
 use super::mixed_amount::MixedAmount;
-use super::prices::{PriceDb, PriceLayer, UsedPrice, infer_cost_prices, mul_raw, priced_count};
+use super::prices::{
+    PriceDb, PriceLayer, UsedPrice, infer_cost_prices, mul_raw, priced_count, reverse_rate,
+};
 use super::types::{FromCost, ReportMeta};
+use super::{ReportError, account_decls, declared_types};
 use crate::decimal::{Dec, DecError};
-use crate::model::{Commodity, CommodityAlias, Posting, Transaction};
+use crate::holdings::{Currencies, CurrencyCodes};
+use crate::model::{Commodity, CommodityAlias, Journal, Posting, Transaction};
 use crate::price_table::{PriceSet, PriceTable};
 
 /// Which commodities a report keeps, decided on each amount's own commodity
@@ -82,8 +120,10 @@ pub enum ShowIn {
     /// As recorded: no valuation.
     #[default]
     AsRecorded,
-    /// Each commodity in the commodity of its latest `P` price, hledger's
-    /// `-V`. A commodity with no `P` price stays as itself.
+    /// Market value: each commodity in the commodity of its own latest
+    /// price, as the module doc says (hledger's `-V`, with a purchase price
+    /// standing in for a missing `P` price). What no price reaches stays as
+    /// itself.
     Market,
     /// Everything in this commodity, hledger's `-X`.
     In(Commodity),
@@ -134,16 +174,39 @@ pub struct ReportPrices {
     /// Every commodity something is priced in by a market price (a `P`
     /// directive or a cost).
     targets: BTreeSet<Commodity>,
-    /// Every commodity a `P` directive prices something in: where market
-    /// value (`-V`) ends.
-    declared_targets: BTreeSet<Commodity>,
     /// Each unit alias symbol, with the commodity it is a unit of.
     aliases: BTreeMap<Commodity, Commodity>,
+    /// Which commodities the journal uses as money.
+    currencies: Currencies,
+    /// The `currency:` tags, which declare a commodity money outright.
+    codes: CurrencyCodes,
 }
 
 impl ReportPrices {
+    /// The prices `journal` reads: its `P` directives, the prices its costs
+    /// imply and its unit aliases' rates, with its declared account types and
+    /// `currency:` tags saying which commodities are money.
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow while inferring a price.
+    pub fn of(journal: &Journal) -> Result<Self, DecError> {
+        let prices = Self::new(
+            &journal.transactions,
+            &journal.prices,
+            &journal.commodity_aliases,
+        )?;
+        let declared = declared_types(&account_decls(journal));
+        Ok(Self {
+            currencies: Currencies::from_declared(&journal.transactions, &declared),
+            codes: CurrencyCodes::from_tags(&journal.commodity_tags),
+            ..prices
+        })
+    }
+
     /// The prices of a journal with these transactions, `P` directives and
-    /// commodity aliases.
+    /// commodity aliases. With no account declarations or commodity tags to
+    /// read, which commodities are money is told from account names alone
+    /// ([`Currencies`]); [`ReportPrices::of`] reads a whole journal.
     ///
     /// # Errors
     /// Returns [`DecError`] on decimal overflow while inferring a price.
@@ -168,9 +231,10 @@ impl ReportPrices {
             .collect();
         Ok(Self {
             targets: db.targets_from(INFERRED_LAYER),
-            declared_targets: db.targets_from(DECLARED_LAYER),
             db,
             aliases,
+            currencies: Currencies::from_declared(txns, &BTreeMap::new()),
+            codes: CurrencyCodes::default(),
         })
     }
 
@@ -220,6 +284,23 @@ impl ReportPrices {
     pub fn targets(&self) -> &BTreeSet<Commodity> {
         &self.targets
     }
+
+    /// Whether `commodity` is money in this journal: a currency by
+    /// [`Currencies`], or one a `currency:` tag declares.
+    fn is_currency(&self, commodity: &Commodity) -> bool {
+        self.currencies.is_currency(&commodity.0) || self.codes.is_tagged(&commodity.0)
+    }
+}
+
+/// A balance as net worth reads it ([`Converter::worth`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetWorthFigure {
+    /// The figure: what was kept or valued, zeros dropped.
+    pub amount: MixedAmount,
+    /// Whether some non-zero amount in the balance was kept or valued.
+    pub counted: bool,
+    /// Whether some non-zero amount in the balance was left out.
+    pub left_out: bool,
 }
 
 /// One commodity's conversion at one date, once resolved.
@@ -245,6 +326,20 @@ pub struct Converter<'a> {
     /// As recorded and at cost: every commodity a figure came out in, so a
     /// report in one commodity can still name it as its base.
     recorded_in: BTreeSet<Commodity>,
+    /// Net worth's reading of each commodity, by date then commodity
+    /// ([`Converter::worth`]).
+    worths: HashMap<String, HashMap<Commodity, Worth>>,
+}
+
+/// How net worth reads one commodity at one date ([`Converter::worth`]).
+#[derive(Debug, Clone)]
+enum Worth {
+    /// As itself: a currency, or the target.
+    Keep,
+    /// Converted.
+    Convert(Rate),
+    /// Left out: nothing prices it into a currency.
+    LeaveOut,
 }
 
 impl<'a> Converter<'a> {
@@ -259,6 +354,7 @@ impl<'a> Converter<'a> {
             from_costs: BTreeSet::new(),
             valued_into: BTreeMap::new(),
             recorded_in: BTreeSet::new(),
+            worths: HashMap::new(),
         }
     }
 
@@ -351,6 +447,58 @@ impl<'a> Converter<'a> {
         self.balance(&kept, as_of)
     }
 
+    /// `balance` as net worth reads it at `as_of`: always valued, each
+    /// commodity as the module doc says, and anything no price reaches left
+    /// out and named in [`ReportMeta::unpriced`]. Zeros dropped.
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow.
+    pub fn worth(
+        &mut self,
+        balance: &MixedAmount,
+        as_of: &str,
+    ) -> Result<NetWorthFigure, DecError> {
+        let mut out = MixedAmount::new();
+        let (mut counted, mut left_out) = (false, false);
+        for (commodity, quantity) in balance.iter() {
+            if quantity.is_zero() {
+                continue;
+            }
+            if !self.worths.contains_key(as_of) {
+                self.worths.insert(as_of.to_string(), HashMap::new());
+            }
+            let by_commodity = self.worths.get_mut(as_of).expect("inserted above");
+            if !by_commodity.contains_key(commodity) {
+                let worth = resolve_worth(
+                    self.prices,
+                    self.conversion,
+                    commodity,
+                    as_of,
+                    &mut self.unpriced,
+                    &mut self.from_costs,
+                )?;
+                by_commodity.insert(commodity.clone(), worth);
+            }
+            match &by_commodity[commodity] {
+                Worth::Keep => {
+                    counted = true;
+                    out.accumulate(commodity, *quantity)?;
+                }
+                Worth::Convert(rate) => {
+                    counted = true;
+                    out.accumulate(&rate.target, mul_raw(*quantity, rate.rate)?)?;
+                }
+                Worth::LeaveOut => left_out = true,
+            }
+        }
+        out.drop_zeros();
+        Ok(NetWorthFigure {
+            amount: out,
+            counted,
+            left_out,
+        })
+    }
+
     /// Name `commodity` in [`ReportMeta::unpriced`]: a report that draws one
     /// commodity (a flow diagram) leaves the others out.
     pub fn note_left_out(&mut self, commodity: &Commodity) {
@@ -441,9 +589,9 @@ impl<'a> Converter<'a> {
     }
 }
 
-/// `commodity`'s rate at `as_of` into `target`, or, with no target, into the
-/// commodity of its latest declared price (`-V`). Records what could not be
-/// reached, and every cost-implied price a route used.
+/// `commodity`'s rate at `as_of` into `target`, or, with no target, its
+/// market value ([`market_rate`]). Records what could not be reached, and
+/// every cost-implied price a route used.
 fn resolve(
     prices: &ReportPrices,
     target: Option<&Commodity>,
@@ -452,34 +600,18 @@ fn resolve(
     unpriced: &mut BTreeSet<Commodity>,
     from_costs: &mut BTreeSet<FromCost>,
 ) -> Result<Option<Rate>, DecError> {
-    let target = match target {
-        Some(target) => target.clone(),
-        None => match prices.db.latest_from(commodity, as_of, DECLARED_LAYER) {
-            Some(price) => price.target,
-            None => {
-                // A currency a `P` directive prices other things in is where
-                // `-V` ends, not something it failed to convert.
-                if !prices.declared_targets.contains(commodity) {
-                    unpriced.insert(commodity.clone());
-                }
-                return Ok(None);
+    let Some(target) = target else {
+        return Ok(match market_rate(prices, commodity, as_of, from_costs)? {
+            Market::Valued(rate) => Some(rate),
+            Market::Money => None,
+            Market::Unpriced => {
+                unpriced.insert(commodity.clone());
+                None
             }
-        },
+        });
     };
-    match prices.db.route(commodity, &target, as_of)? {
-        Some(route) => {
-            from_costs.extend(
-                route
-                    .used
-                    .into_iter()
-                    .filter(|used| used.layer == INFERRED_LAYER)
-                    .map(from_cost),
-            );
-            Ok(Some(Rate {
-                target,
-                rate: route.rate,
-            }))
-        }
+    match route_to(prices, commodity, target, as_of, from_costs)? {
+        Some(rate) => Ok(Some(rate)),
         None => {
             unpriced.insert(commodity.clone());
             Ok(None)
@@ -487,7 +619,138 @@ fn resolve(
     }
 }
 
+/// How net worth reads `commodity` at `as_of` under `conversion` (see the
+/// module doc). Records what it leaves out, and every cost-implied price a
+/// route used.
+fn resolve_worth(
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    commodity: &Commodity,
+    as_of: &str,
+    unpriced: &mut BTreeSet<Commodity>,
+    from_costs: &mut BTreeSet<FromCost>,
+) -> Result<Worth, DecError> {
+    let worth = match &conversion.show_in {
+        ShowIn::In(target) if target == commodity => return Ok(Worth::Keep),
+        ShowIn::In(target) => match route_to(prices, commodity, target, as_of, from_costs)? {
+            Some(rate) => Worth::Convert(rate),
+            None => Worth::LeaveOut,
+        },
+        // Nothing is priced at all: nothing to value against.
+        _ if prices.targets.is_empty() => Worth::Keep,
+        _ if conversion.at_cost && prices.is_currency(commodity) => Worth::Keep,
+        _ => match market_rate(prices, commodity, as_of, from_costs)? {
+            Market::Valued(rate) => Worth::Convert(rate),
+            Market::Money => Worth::Keep,
+            Market::Unpriced => Worth::LeaveOut,
+        },
+    };
+    if matches!(worth, Worth::LeaveOut) {
+        unpriced.insert(commodity.clone());
+    }
+    Ok(worth)
+}
+
+/// What market value makes of one commodity at one date ([`market_rate`]).
+#[derive(Debug)]
+enum Market {
+    /// Valued at this rate.
+    Valued(Rate),
+    /// Money with no price into other money: it stays as it is.
+    Money,
+    /// Not money, and nothing prices it.
+    Unpriced,
+}
+
+/// Market value: what `commodity` is worth at `as_of`, the one rule every
+/// report's market value reads (see the module doc). Money is valued by its
+/// own `P` prices into other money, as hledger's `-V` values it (before any
+/// `P` directive is in effect, by its own cost-implied price, as
+/// `--infer-market-prices` does), and never into something that is not
+/// money. Anything else takes, in turn, the commodity of its own latest `P`
+/// price, of the latest price its own cost implies, or of a cost written on
+/// the other leg (`$-1,000.00 @ 0.005 GLD`) read backwards, when that is
+/// money. Records every cost-implied price it reads.
+fn market_rate(
+    prices: &ReportPrices,
+    commodity: &Commodity,
+    as_of: &str,
+    from_costs: &mut BTreeSet<FromCost>,
+) -> Result<Market, DecError> {
+    let money = |c: &Commodity| prices.is_currency(c);
+    if money(commodity) {
+        let layer = if prices.db.any_by(as_of, DECLARED_LAYER) {
+            DECLARED_LAYER
+        } else {
+            INFERRED_LAYER
+        };
+        let Some(price) = prices.db.latest_from_where(commodity, as_of, layer, money) else {
+            return Ok(Market::Money);
+        };
+        return Ok(
+            route_to(prices, commodity, &price.target, as_of, from_costs)?
+                .map_or(Market::Money, Market::Valued),
+        );
+    }
+    let own = prices
+        .db
+        .latest_from(commodity, as_of, DECLARED_LAYER)
+        .or_else(|| prices.db.latest_from(commodity, as_of, INFERRED_LAYER));
+    if let Some(price) = own
+        && let Some(rate) = route_to(prices, commodity, &price.target, as_of, from_costs)?
+    {
+        return Ok(Market::Valued(rate));
+    }
+    if let Some(used) = prices
+        .db
+        .latest_into(commodity, as_of, INFERRED_LAYER, money)
+        && let Some(rate) = reverse_rate(used.price)
+    {
+        let target = used.commodity.clone();
+        from_costs.insert(from_cost(used));
+        return Ok(Market::Valued(Rate { target, rate }));
+    }
+    Ok(Market::Unpriced)
+}
+
+/// `commodity`'s rate at `as_of` into `target` by [`PriceDb::route`], naming
+/// every cost-implied price it took.
+fn route_to(
+    prices: &ReportPrices,
+    commodity: &Commodity,
+    target: &Commodity,
+    as_of: &str,
+    from_costs: &mut BTreeSet<FromCost>,
+) -> Result<Option<Rate>, DecError> {
+    Ok(prices.db.route(commodity, target, as_of)?.map(|route| {
+        from_costs.extend(
+            route
+                .used
+                .into_iter()
+                .filter(|used| used.layer == INFERRED_LAYER)
+                .map(from_cost),
+        );
+        Rate {
+            target: target.clone(),
+            rate: route.rate,
+        }
+    }))
+}
+
+/// `used` as the banner names it: the way the route read it, so a cost
+/// written on the other leg (`$-1,000.00 @ 0.005 GLD`) that valued GLD in
+/// dollars reads "GLD in $", at 200.
 fn from_cost(used: UsedPrice) -> FromCost {
+    if used.reversed
+        && let Some(price) = reverse_rate(used.price)
+    {
+        return FromCost {
+            commodity: used.target,
+            target: used.commodity,
+            date: used.date,
+            price,
+        };
+    }
     FromCost {
         commodity: used.commodity,
         target: used.target,
@@ -547,6 +810,29 @@ impl CommodityTally {
     /// # Errors
     /// Returns [`DecError`] on decimal overflow while costing an amount.
     pub fn note(&mut self, posting: &Posting, conversion: &Conversion) -> Result<(), DecError> {
+        self.note_costs(posting, conversion, true)
+    }
+
+    /// Count `posting`'s amounts in, for a posting the report takes at cost
+    /// whatever the choice (a cash flow statement's non-cash lines): its costs
+    /// can't make At cost change anything, so they don't offer it.
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow while costing an amount.
+    pub fn note_at_cost(
+        &mut self,
+        posting: &Posting,
+        conversion: &Conversion,
+    ) -> Result<(), DecError> {
+        self.note_costs(posting, conversion, false)
+    }
+
+    fn note_costs(
+        &mut self,
+        posting: &Posting,
+        conversion: &Conversion,
+        costs_count: bool,
+    ) -> Result<(), DecError> {
         for amount in &posting.amounts {
             match self.counts.get_mut(&amount.commodity) {
                 Some(count) => *count += 1,
@@ -554,7 +840,8 @@ impl CommodityTally {
                     self.counts.insert(amount.commodity.clone(), 1);
                 }
             }
-            if !self.has_costs
+            if costs_count
+                && !self.has_costs
                 && conversion.filter.keeps(&amount.commodity)
                 && amount.effective_cost().is_some()
             {
@@ -686,7 +973,7 @@ pub struct Converted<T> {
 /// # Errors
 /// [`ReportError::Unconvertible`] for a target nothing converts into;
 /// [`ReportError::Decimal`] on overflow.
-pub(super) fn admit(
+pub(crate) fn admit(
     tally: &CommodityTally,
     conversion: &Conversion,
     prices: &ReportPrices,
@@ -734,10 +1021,10 @@ mod tests {
                 "2026-02-10",
                 vec![
                     (
-                        "assets:eur",
+                        "assets:bank:eur",
                         vec![costed("EUR", 100_000, 2, amount("USD", 109_000, 2))],
                     ),
-                    ("assets:usd", vec![amount("USD", -109_000, 2)]),
+                    ("assets:bank:usd", vec![amount("USD", -109_000, 2)]),
                 ],
             ),
             txn(
@@ -837,16 +1124,36 @@ mod tests {
         assert_eq!(converter.meta().unpriced, vec![c("PTS")]);
     }
 
-    #[test]
-    fn market_values_each_commodity_in_its_own_declared_price() {
-        let prices = prices();
-        let conversion = Conversion {
+    /// [`prices`], with rupees kept in a bank (so they are money here) and
+    /// these transactions besides.
+    fn market_prices(more: Vec<Transaction>) -> ReportPrices {
+        let (mut txns, explicit) = journal();
+        txns.push(txn(
+            10,
+            "2026-01-05",
+            vec![
+                ("assets:bank:inr", vec![amount("INR", 5_000, 2)]),
+                ("income:salary", vec![amount("INR", -5_000, 2)]),
+            ],
+        ));
+        txns.extend(more);
+        ReportPrices::new(&txns, &explicit, &[]).expect("prices")
+    }
+
+    fn market() -> Conversion {
+        Conversion {
             show_in: ShowIn::Market,
             ..Conversion::default()
-        };
+        }
+    }
+
+    #[test]
+    fn market_values_money_in_its_own_price_and_no_further() {
+        let prices = market_prices(Vec::new());
+        let conversion = market();
         let mut converter = Converter::new(&conversion, &prices);
         // EUR → USD (its own P), not on to INR; USD → INR; INR has no price but
-        // is a currency things are priced in, so it is not "unpriced".
+        // is money, so it stays and is not "unpriced"; PTS is neither.
         let valued = converter
             .balance(
                 &ma(&[("EUR", 100, 0), ("USD", 1, 0), ("INR", 5, 0), ("PTS", 2, 0)]),
@@ -861,19 +1168,97 @@ mod tests {
     }
 
     #[test]
-    fn market_ignores_a_cost_implied_price_for_the_destination() {
-        // Before 2026-06-30 the euro has only its cost-implied price, so -V
-        // leaves it as it is (hledger's -V reads declared prices for that).
-        let prices = prices();
-        let conversion = Conversion {
-            show_in: ShowIn::Market,
-            ..Conversion::default()
-        };
+    fn market_leaves_money_with_no_p_price_of_its_own_as_it_is() {
+        // Before 2026-06-30 the euro has only its cost-implied price, and a
+        // `P` line (the dollar's) is in effect, so -V leaves it as it is.
+        let prices = market_prices(Vec::new());
+        let conversion = market();
         let mut converter = Converter::new(&conversion, &prices);
         let valued = converter
             .balance(&ma(&[("EUR", 100, 0)]), "2026-03-31")
             .expect("valued");
         assert_eq!(valued, ma(&[("EUR", 100, 0)]));
+        assert!(converter.meta().unpriced.is_empty());
+    }
+
+    #[test]
+    fn market_values_a_holding_with_no_p_price_at_its_purchase_price() {
+        let prices = market_prices(vec![txn(
+            11,
+            "2026-05-01",
+            vec![
+                (
+                    "assets:broker",
+                    vec![costed("VTI", 5, 0, amount("USD", 125_000, 2))],
+                ),
+                ("assets:bank:usd", vec![amount("USD", -125_000, 2)]),
+            ],
+        )]);
+        let conversion = market();
+        let mut converter = Converter::new(&conversion, &prices);
+        let valued = converter
+            .balance(&ma(&[("VTI", 5, 0)]), "2026-07-01")
+            .expect("valued");
+        assert_eq!(valued, ma(&[("USD", 125_000, 2)]));
+        assert_eq!(
+            converter.meta().from_costs,
+            vec![FromCost {
+                commodity: c("VTI"),
+                target: c("USD"),
+                date: "2026-05-01".to_string(),
+                price: Dec::new(25_000, 2),
+            }]
+        );
+        // Before the purchase, nothing prices it.
+        let mut before = Converter::new(&conversion, &prices);
+        before
+            .balance(&ma(&[("VTI", 5, 0)]), "2026-04-30")
+            .expect("valued");
+        assert_eq!(before.meta().unpriced, vec![c("VTI")]);
+    }
+
+    #[test]
+    fn market_reads_a_cost_on_the_other_leg_backwards_and_keeps_the_money() {
+        // `USD -1,000.00 @ 0.005 GLD` prices the dollars in GLD. Market value
+        // never values money in GLD; it reads the price backwards for the GLD:
+        // $200 a share, named as GLD in USD.
+        let gift = |commodity: &str, mantissa: i128, places: u32| {
+            let mut leg = amount(commodity, mantissa, places);
+            leg.cost = Some(Box::new(Cost {
+                kind: CostKind::Unit,
+                amount: amount("GLD", 5, 3),
+                inferred: false,
+            }));
+            leg
+        };
+        let prices = market_prices(vec![txn(
+            11,
+            "2025-08-20",
+            vec![
+                ("assets:gld", vec![amount("GLD", 5, 0)]),
+                ("equity:gift", vec![gift("USD", -100_000, 2)]),
+            ],
+        )]);
+        let conversion = market();
+        let mut converter = Converter::new(&conversion, &prices);
+        let gld = converter
+            .balance(&ma(&[("GLD", 5, 0)]), "2025-12-31")
+            .expect("valued");
+        assert_eq!(gld, ma(&[("USD", 1_000, 0)]));
+        let dollars = converter
+            .balance(&ma(&[("USD", -100_000, 2)]), "2025-12-31")
+            .expect("valued");
+        assert_eq!(dollars, ma(&[("USD", -100_000, 2)]));
+        assert_eq!(
+            converter.meta().from_costs,
+            vec![FromCost {
+                commodity: c("GLD"),
+                target: c("USD"),
+                date: "2025-08-20".to_string(),
+                price: Dec::new(200, 0),
+            }]
+        );
+        assert!(converter.meta().unpriced.is_empty());
     }
 
     #[test]

@@ -711,26 +711,27 @@ describe("UNIT nativeDecode — PeriodReport over the networth golden", () => {
     it("decodes market-valued net worth at full computed precision", () => {
         const report = decodePeriodReport(golden("networth"));
         expect(report.rows[0]).toMatchObject({account: "assets", depth: 1});
-        // 6 decimal places: a computed value, not a parsed one.
+        // 4 decimal places: a computed value, not a parsed one.
         // 2026-05-31: the stock portfolio plus the home at its then-current
         // $445,000 price and the car at $24,000 — the Other tab's first trend point.
-        // 795,50 EUR at `P 2026-05-31 EUR $1.15`; `hledger bal assets
-        // --value=end,'$' --infer-market-prices -e 2026-06-01` prints $528,111.46.
+        // 795,50 EUR at `P 2026-05-31 EUR $1.15`. The gifted GLD has no `P`
+        // line, so market value reads it from the dollars its gift was written
+        // against ($200 a share), and the TSLA short from its sale, which puts
+        // everything in dollars:
+        // `hledger -f fixtures/sample.journal bal assets -X $ --infer-market-prices
+        // -e 2026-06-01 -c '$1,000.0000'` prints $528,111.4650.
         expect(report.rows[0].values[0].get("$")).toEqual({m: 5281114650n, p: 4});
+        // `hledger -f fixtures/sample.journal bal type:AL -X $ --infer-market-prices
+        // -e 2026-07-09 -c '$1,000.0000'` prints $210,311.6950.
         expect(report.totals[2].get("$")).toEqual({m: 2103116950n, p: 4});
     });
 
-    // Literal: sample.journal leaves nothing unpriced, so `meta` never appears in
-    // the goldens — but the field exists and the SPA renders it.
-    it("decodes the net-worth meta.unpriced list", () => {
-        const report = decodePeriodReport({
-            buckets: ["2026-07"],
-            periods: periodsOf(["2026-07"]),
-            rows: [],
-            totals: [{$: dec(1, 0)}],
-            meta: {unpriced: ["GLD", "TSLA"]},
-        });
-        expect(report.meta?.unpriced).toEqual(["GLD", "TSLA"]);
+    // Market value reads a purchase price for what has no `P` line, so on
+    // sample.journal nothing is left out, and each purchase price is named.
+    it("decodes the net-worth meta lists", () => {
+        const report = decodePeriodReport(golden("networth"));
+        expect(report.meta?.unpriced).toEqual([]);
+        expect(report.meta?.fromCosts.map((entry) => `${entry.commodity}→${entry.target}`)).toEqual(expect.arrayContaining(["GLD→$", "TSLA→$"]));
     });
 
     it("throws ApiShapeError when totals is missing", () => {
@@ -3506,13 +3507,20 @@ describe("UNIT nativeDecode — renaming any wire key is detected, not absorbed"
         // second heading in the e2e picker (see that fixture's own comment).
         "projections-asset $.isDefault",
         // An ABSENT `meta.fromCosts` must decode as none: the reports that
-        // can't be converted (cash flow, net worth, budget) send no key, and
-        // `decodeReportMeta` is shared by all of them. sample.journal's
-        // statements and as-recorded sheet value nothing through a cost, so
+        // can't be converted (budget) send no key, and `decodeReportMeta` is
+        // shared by all of them. sample.journal's statements, as-recorded
+        // sheet and as-recorded cash flow value nothing through a cost, so
         // the list is `[]` on both sides of a rename. The balance-sheet
-        // columns golden, shown in $, does use cost-implied prices, so a
-        // rename IS caught there, by the same decoder.
+        // columns golden, shown in $, and the net-worth golden, always
+        // valued, do use cost-implied prices, so a rename IS caught there,
+        // by the same decoder. The projection run reuses the cash-flow
+        // golden, so it inherits that golden's gap.
         "balancesheet-grouped $.meta.fromCosts",
+        "cashflow $.meta.fromCosts",
+        "cashflow-range $.meta.fromCosts",
+        "cashflow-total $.meta.fromCosts",
+        "projections-run $.cashFlow.meta.fromCosts",
+        "projections-run $.compare.cashFlow.meta.fromCosts",
         "incomestatement-flows $.meta.fromCosts",
         "incomestatement-grouped $.meta.fromCosts",
         "incomestatement-grouped-monthly $.meta.fromCosts",

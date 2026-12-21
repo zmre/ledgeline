@@ -39,6 +39,7 @@ import type {
 } from "#lib/journalView/types.js";
 import type {ReviewCounts} from "#lib/review/types.js";
 import {ApiShapeError} from "./client";
+import {decodeCommodityBlocks} from "./nativeDecode";
 
 // The shape primitives are shared (`#ui/api/decode`); re-exported under the
 // names this module always had.
@@ -101,6 +102,7 @@ export function decodeCashBalances(raw: unknown): CashBalancesView {
         commodities,
         summaries: Object.freeze(summaries) as BalanceSummary[],
         guessedLongTerm: strings(view.guessedLongTerm, "cash balances guessedLongTerm"),
+        ...decodeCommodityBlocks(view.meta, view.commodityOptions, "cash balances"),
     });
 }
 
@@ -665,6 +667,7 @@ export function decodeJournalSummary(raw: unknown): JournalSummary {
         review,
         recognitionHidden: hiddenCount(body.recognitionHidden, "journal summary recognitionHidden"),
         recognitionGrouped: hiddenCount(body.recognitionGrouped, "journal summary recognitionGrouped"),
+        ...decodeCommodityBlocks(body.meta, body.commodityOptions, "journal summary"),
     });
 }
 
@@ -722,6 +725,7 @@ export function decodeChart(raw: unknown): ChartData {
         groups: strings(body.groups, "journal chart groups"),
         pie,
         line,
+        ...(body.meta === undefined ? {} : {meta: decodeCommodityBlocks(body.meta, undefined, "journal chart").meta}),
     });
 }
 

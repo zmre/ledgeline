@@ -40,18 +40,37 @@
 //! puts one leg of a transaction in a different period from another. Each
 //! period is then off by that leg, though the whole range still agrees.
 //! [`CashFlowStatement::reconciles`] reports it rather than hiding it.
+//!
+//! # Shown in one commodity
+//!
+//! [`cash_flow_statement_converted`] shows the statement as a [`Conversion`]
+//! says. The activities are flows, so each posting is valued at its own date
+//! (hledger's `--value=then`); the cash balances are balances, so each is
+//! valued at its own date, the day before a column starts or its last day.
+//! The effect of exchange rates is then what keeps the identity: the change
+//! in the valued cash balances, less the cash postings at cost valued at
+//! their dates. That is the exchange difference written into costs, plus
+//! the revaluation of cash held while rates moved, as on a GAAP statement.
+//! A transaction whose legs are dated apart can still split it, as above.
+//! A commodity filter can too, by leaving out one side of a transaction, and
+//! the statement then reports that it does not reconcile.
 
 use super::ReportError;
 use super::account_groups::{BsTerm, declared_bs_terms, declared_groups_from, nearest_declared};
 use super::account_types::{AccountType, AccountTypes};
 use super::aggregate::slot_mut;
+use super::conversion::{
+    CommodityTally, Conversion, Converted, Converter, ReportPrices, ShowIn, admit,
+};
 use super::income_statement::Columns;
 use super::mixed_amount::MixedAmount;
 use super::outline::{OutlineKind, OutlineNode, label_for, outline};
+use super::periods::add_days;
 use super::periods::{BucketSpan, Interval, range_buckets};
 use super::prices::PriceDb;
+use super::types::ReportMeta;
 use crate::holdings::{ValuationRole, declared_valuation_roles};
-use crate::model::{AccountDeclaration, Commodity, Journal, PostingType, Transaction};
+use crate::model::{AccountDeclaration, Commodity, Journal, Posting, PostingType, Transaction};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The `account` tag that picks a cash-flow section.
@@ -405,6 +424,12 @@ pub struct CashFlowStatement {
     /// Segments in the deepest account behind any line, cash included (at
     /// least 1): the depth past which the statement reads the same.
     pub max_depth: usize,
+    /// The commodity everything is shown in, when a conversion names one
+    /// ([`cash_flow_statement_converted`]); `None` as recorded.
+    pub base: Option<Commodity>,
+    /// What a conversion left as it was, and the cost-implied prices it used.
+    /// Empty as recorded.
+    pub meta: ReportMeta,
 }
 
 /// The statement of cash flows.
@@ -423,6 +448,88 @@ pub fn cash_flow_statement(
         sums.add(txn, classify.is_closing(txn), &classify)?;
     }
     sums.finish(tags, opts)
+}
+
+/// [`cash_flow_statement`] with its amounts filtered and shown as
+/// `conversion` says, through `prices`: the Cash flow tab, with the
+/// commodities it can be filtered by and shown in.
+///
+/// Non-cash amounts are still taken at cost, whatever the choice; at cost
+/// also takes the cash at cost, so its balances read as what they cost and
+/// the exchange line is empty. See the module docs for how the statement
+/// still reconciles once valued.
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing
+/// on the statement converts into; [`ReportError`] on decimal overflow or
+/// bad bucket math.
+pub fn cash_flow_statement_converted(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &CfOpts,
+    tags: &CfTags,
+) -> Result<Converted<CashFlowStatement>, ReportError> {
+    let buckets = range_buckets(opts.from, opts.to, opts.interval)?;
+    let dates = valuation_dates(&buckets);
+    let classify = CfClassifier::new(tags);
+    let flows_conversion = Conversion {
+        at_cost: true,
+        ..conversion.clone()
+    };
+    let mut converters = CfConverters {
+        cash: Converter::new(conversion, prices),
+        flows: Converter::new(&flows_conversion, prices),
+        tally: CommodityTally::default(),
+    };
+    let mut sums = CfAccumulator::new(buckets, opts.to, tags.base.clone());
+    for txn in txns {
+        sums.add_converted(txn, classify.is_closing(txn), &classify, &mut converters)?;
+    }
+    let date_refs: Vec<&str> = dates.iter().map(String::as_str).collect();
+    admit(&converters.tally, conversion, prices, &date_refs)?;
+    let mut report = sums.finish_with(tags, opts, Some(&mut converters))?;
+    report.base = conversion.target().cloned();
+    report.meta = merged_meta(&converters.cash.meta(), &converters.flows.meta());
+    Ok(Converted {
+        report,
+        commodities: converters.tally.commodities(prices, &date_refs)?,
+    })
+}
+
+/// Every date a converted statement values a balance at: the day before
+/// each column starts and each column's last day, ascending, distinct.
+fn valuation_dates(buckets: &[BucketSpan]) -> Vec<String> {
+    let mut dates: Vec<String> = buckets
+        .iter()
+        .flat_map(|bucket| [add_days(&bucket.from, -1), bucket.to.clone()])
+        .collect();
+    dates.sort_unstable();
+    dates.dedup();
+    dates
+}
+
+/// Two converters' meta as one: every commodity either left as it was, and
+/// every cost-implied price either used.
+fn merged_meta(a: &ReportMeta, b: &ReportMeta) -> ReportMeta {
+    let unpriced: BTreeSet<Commodity> = a.unpriced.iter().chain(&b.unpriced).cloned().collect();
+    let from_costs: BTreeSet<_> = a.from_costs.iter().chain(&b.from_costs).cloned().collect();
+    ReportMeta {
+        unpriced: unpriced.into_iter().collect(),
+        from_costs: from_costs.into_iter().collect(),
+    }
+}
+
+/// What a converted statement reads its postings through.
+pub(crate) struct CfConverters<'a> {
+    /// Cash, as held (or at cost when asked): accumulated unvalued, its
+    /// balances valued at their dates.
+    cash: Converter<'a>,
+    /// The activities and the cash postings' costs: always at cost, each
+    /// valued at its posting's date.
+    flows: Converter<'a>,
+    /// The commodities block, over every posting the statement reads.
+    tally: CommodityTally,
 }
 
 /// What an account is while postings are summed: its [`CfRole`] without the
@@ -487,6 +594,9 @@ pub(crate) struct CfAccumulator {
     cash_delta: BTreeMap<String, Vec<MixedAmount>>,
     /// As-held minus at-cost, for cash postings that carry a cost.
     exchange: Vec<MixedAmount>,
+    /// Converted and valued only: the cash postings at cost, each valued at
+    /// its date, per column — what the exchange line is reckoned against.
+    cash_cost: Vec<MixedAmount>,
     /// Every account that has held a commodity other than `base` on or before
     /// `to`: the balance sheet's Investments signal, read off postings rather
     /// than one closing balance so a position sold during the range still
@@ -511,6 +621,7 @@ impl CfAccumulator {
             opening: BTreeMap::new(),
             cash_delta: BTreeMap::new(),
             exchange: vec![MixedAmount::new(); columns],
+            cash_cost: vec![MixedAmount::new(); columns],
             investments: BTreeSet::new(),
             classes: HashMap::new(),
             restart: None,
@@ -558,6 +669,7 @@ impl CfAccumulator {
             opening: self.opening,
             cash_delta: join(self.cash_delta, other.cash_delta),
             exchange: concat(self.exchange, other.exchange),
+            cash_cost: concat(self.cash_cost, other.cash_cost),
             investments: self
                 .investments
                 .union(&other.investments)
@@ -578,6 +690,7 @@ impl CfAccumulator {
         self.to = to.to_string();
         self.net_income.resize(columns, MixedAmount::new());
         self.exchange.resize(columns, MixedAmount::new());
+        self.cash_cost.resize(columns, MixedAmount::new());
         for values in self.lines.values_mut().chain(self.cash_delta.values_mut()) {
             values.resize(columns, MixedAmount::new());
         }
@@ -602,26 +715,11 @@ impl CfAccumulator {
                 continue;
             }
             let account = posting.account.0.as_str();
-            if let Some(base) = &self.base
-                && !self.investments.contains(account)
-                && posting
-                    .amounts
-                    .iter()
-                    .any(|amount| &amount.commodity != base)
-            {
-                self.investments.insert(account.to_string());
-            }
+            self.note_investment(account, posting);
             if closing || posting.ptype == PostingType::Virtual {
                 continue;
             }
-            let class = match self.classes.get(account) {
-                Some(class) => *class,
-                None => {
-                    let class = classify.class(account);
-                    self.classes.insert(account.to_string(), class);
-                    class
-                }
-            };
+            let class = self.class_of(account, classify);
             let column = bucket_of(&self.buckets, date);
             for amount in posting.amounts_at_cost() {
                 let (commodity, quantity) = amount.at_cost_basis()?;
@@ -656,6 +754,124 @@ impl CfAccumulator {
         Ok(())
     }
 
+    /// Whether `account` has held a commodity other than the base, as of
+    /// `posting`: the balance sheet's Investments signal.
+    fn note_investment(&mut self, account: &str, posting: &Posting) {
+        if let Some(base) = &self.base
+            && !self.investments.contains(account)
+            && posting
+                .amounts
+                .iter()
+                .any(|amount| &amount.commodity != base)
+        {
+            self.investments.insert(account.to_string());
+        }
+    }
+
+    /// `account`'s class, memoized.
+    fn class_of(&mut self, account: &str, classify: &CfClassifier<'_>) -> CfClass {
+        if let Some(class) = self.classes.get(account) {
+            return *class;
+        }
+        let class = classify.class(account);
+        self.classes.insert(account.to_string(), class);
+        class
+    }
+
+    /// [`CfAccumulator::add`] through `converters`: each kept amount as the
+    /// conversion says. Cash accumulates unvalued (its balances are valued at
+    /// their dates in [`CfAccumulator::finish_with`]); the activities are
+    /// valued at each posting's date. Valued, a cash posting's cost is summed
+    /// too, valued at its date: what the exchange line is reckoned against.
+    ///
+    /// # Errors
+    /// Returns [`ReportError`] on decimal overflow.
+    fn add_converted(
+        &mut self,
+        txn: &Transaction,
+        closing: bool,
+        classify: &CfClassifier<'_>,
+        converters: &mut CfConverters<'_>,
+    ) -> Result<(), ReportError> {
+        let columns = self.buckets.len();
+        let conversion = converters.cash.conversion();
+        let valued = conversion.show_in != ShowIn::AsRecorded;
+        for posting in &txn.postings {
+            let date = posting.date.as_deref().unwrap_or(&txn.date);
+            if date > self.to.as_str() {
+                continue;
+            }
+            let account = posting.account.0.as_str();
+            self.note_investment(account, posting);
+            if closing || posting.ptype == PostingType::Virtual {
+                continue;
+            }
+            let class = self.class_of(account, classify);
+            let column = bucket_of(&self.buckets, date);
+            match (class, column) {
+                (CfClass::Cash, _) => converters.tally.note(posting, conversion)?,
+                // Taken at cost whatever the choice: only cash's costs make
+                // At cost change anything.
+                (CfClass::NetIncome | CfClass::Line, Some(_)) => {
+                    converters
+                        .tally
+                        .note_at_cost(posting, converters.flows.conversion())?;
+                }
+                (CfClass::NetIncome | CfClass::Line, None) => {}
+            }
+            if !converters.cash.keeps(posting) {
+                continue;
+            }
+            match (class, column) {
+                (CfClass::Cash, None) => {
+                    converters.cash.recorded(
+                        posting,
+                        slot_mut(&mut self.opening, account, MixedAmount::default),
+                    )?;
+                }
+                (CfClass::Cash, Some(column)) => {
+                    converters.cash.recorded(
+                        posting,
+                        &mut slot_mut(&mut self.cash_delta, account, || {
+                            vec![MixedAmount::new(); columns]
+                        })[column],
+                    )?;
+                    if valued {
+                        converters
+                            .flows
+                            .flow(posting, date, &mut self.cash_cost[column])?;
+                    } else if !conversion.at_cost {
+                        for amount in posting.amounts_at_cost() {
+                            if amount.effective_cost().is_none()
+                                || !conversion.filter.keeps(&amount.commodity)
+                            {
+                                continue;
+                            }
+                            let (commodity, quantity) = amount.at_cost_basis()?;
+                            self.exchange[column].accumulate(&amount.commodity, amount.quantity)?;
+                            self.exchange[column].accumulate(commodity, quantity.neg()?)?;
+                        }
+                    }
+                }
+                (CfClass::NetIncome, Some(column)) => {
+                    let mut figure = MixedAmount::new();
+                    converters.flows.flow(posting, date, &mut figure)?;
+                    self.net_income[column].ma_add_assign(&figure.ma_neg()?)?;
+                }
+                (CfClass::Line, Some(column)) => {
+                    let mut figure = MixedAmount::new();
+                    converters.flows.flow(posting, date, &mut figure)?;
+                    slot_mut(&mut self.lines, account, || {
+                        vec![MixedAmount::new(); columns]
+                    })[column]
+                        .ma_add_assign(&figure.ma_neg()?)?;
+                }
+                (CfClass::NetIncome | CfClass::Line, None) => {}
+            }
+        }
+        Ok(())
+    }
+
     /// The statement over everything summed: sections resolved now, with the
     /// complete `investments` set, then the same presentation every caller
     /// gets.
@@ -667,6 +883,25 @@ impl CfAccumulator {
         tags: &CfTags,
         opts: &CfOpts,
     ) -> Result<CashFlowStatement, ReportError> {
+        self.finish_with(tags, opts, None)
+    }
+
+    /// [`CfAccumulator::finish`], with the cash balances valued through
+    /// `converters` when the conversion values (each beginning at the day
+    /// before its column, each ending at its column's last day), and the
+    /// exchange line then reckoned from them (see the module docs).
+    ///
+    /// # Errors
+    /// Returns [`ReportError`] on decimal overflow.
+    fn finish_with(
+        &self,
+        tags: &CfTags,
+        opts: &CfOpts,
+        mut converters: Option<&mut CfConverters<'_>>,
+    ) -> Result<CashFlowStatement, ReportError> {
+        let valued = converters
+            .as_ref()
+            .is_some_and(|c| c.cash.conversion().show_in != ShowIn::AsRecorded);
         let columns = self.buckets.len();
         let types = AccountTypes::from_declared(tags.types.clone());
         let resolve = cf_role_resolver(tags, &types, &self.investments);
@@ -753,12 +988,6 @@ impl CfAccumulator {
                 total,
             });
         }
-        let exchange = flow(self.exchange.clone())?;
-        let net_change = add_columns(
-            &sum_columns(sections.iter().map(|section| &section.total), columns)?,
-            &exchange,
-        )?;
-
         // Every cash account with a balance or a movement anywhere in the range.
         let cash_accounts: Vec<&String> = {
             let restarted = self.restart.iter().flat_map(|(_, opening)| opening.keys());
@@ -794,6 +1023,14 @@ impl CfAccumulator {
             }
             if beginning.iter().chain(&ending).all(MixedAmount::is_zero) {
                 continue;
+            }
+            if valued && let Some(converters) = converters.as_deref_mut() {
+                for (column, bucket) in self.buckets.iter().enumerate() {
+                    beginning[column] = converters
+                        .cash
+                        .balance(&beginning[column], &add_days(&bucket.from, -1))?;
+                    ending[column] = converters.cash.balance(&ending[column], &bucket.to)?;
+                }
             }
             by_cash_line.entry(line_key(account)).or_default().insert(
                 account.clone(),
@@ -843,6 +1080,26 @@ impl CfAccumulator {
         )?;
         let ending_cash = sum_points(cash.iter().map(|line| &line.ending), columns, Edge::Last)?;
 
+        // Valued, the exchange line is what the valued cash moved by beyond
+        // its postings' costs, each valued at its date (see the module docs).
+        let exchange = if valued {
+            let mut moved = Vec::with_capacity(columns);
+            for column in 0..columns {
+                moved.push(
+                    ending_cash.values[column]
+                        .ma_add(&beginning_cash.values[column].ma_neg()?)?
+                        .ma_add(&self.cash_cost[column].ma_neg()?)?,
+                );
+            }
+            flow(moved)?
+        } else {
+            flow(self.exchange.clone())?
+        };
+        let net_change = add_columns(
+            &sum_columns(sections.iter().map(|section| &section.total), columns)?,
+            &exchange,
+        )?;
+
         let max_depth = sections
             .iter()
             .flat_map(|section| &section.lines)
@@ -876,6 +1133,8 @@ impl CfAccumulator {
             ending_cash,
             reconciles,
             max_depth,
+            base: None,
+            meta: ReportMeta::default(),
         })
     }
 }

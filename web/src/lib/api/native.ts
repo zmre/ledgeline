@@ -1070,12 +1070,16 @@ export interface CashFlowQuery {
     count?: number;
     depth?: number;
 }
-export interface NetWorthQuery {
+/**
+ * Net worth's query. It always values: with no commodity params it is market
+ * value (hledger `-V`), and `value: "none"` is refused.
+ */
+export interface NetWorthQuery extends Omit<CommodityParams, "value"> {
     end?: string;
     interval?: string;
     count?: number;
     depth?: number;
-    valueIn?: string;
+    value?: "market" | "cost";
 }
 export interface BudgetQuery {
     end?: string;
@@ -1526,8 +1530,8 @@ export class LedgelineApi {
      * date), every commodity at once (decode with `decodeCashBalances`). The
      * whole journal, ignoring the filter bar — a balance is cumulative.
      */
-    cashBalances(asOf: string): Promise<unknown> {
-        return this.getJson(`/api/balances/cash${queryString({asOf})}`);
+    cashBalances(asOf: string, commodity: CommodityParams = {}): Promise<unknown> {
+        return this.getJson(`/api/balances/cash${queryString({asOf, ...commodityParams(commodity)}, COMMODITY_LIST_KEYS)}`);
     }
 
     /**
@@ -1639,19 +1643,30 @@ export class LedgelineApi {
      * The filtered view's footer total, big numbers and chart selectors (decode
      * with `decodeJournalSummary`), plus the review queues' sizes for the
      * toolbar badges — as of `review.today` when given, which the counts
-     * depend on (they ignore the filter).
+     * depend on (they ignore the filter). `commodity` is Home's choice, which
+     * the figures are read through; the debit and credit totals ignore it.
      */
-    journalSummary(filter: JournalQueryFilter, review?: ReviewWindowQuery, recognition: RecognitionRowsQuery | null = null): Promise<unknown> {
+    journalSummary(
+        filter: JournalQueryFilter,
+        review?: ReviewWindowQuery,
+        recognition: RecognitionRowsQuery | null = null,
+        commodity: CommodityParams = {}
+    ): Promise<unknown> {
         const window = review === undefined ? {} : {today: review.today, reviewLimit: review.limit, reviewMaxDays: review.maxDays};
-        return this.getJson(`/api/journal/summary${queryString({...filterParams(filter), ...window, ...recognitionParams(recognition)})}`);
+        return this.getJson(
+            `/api/journal/summary${queryString({...filterParams(filter), ...window, ...recognitionParams(recognition), ...commodityParams(commodity)}, COMMODITY_LIST_KEYS)}`
+        );
     }
 
-    /** The insights pie or line for the filtered view (decode with `decodeChart`). */
+    /** The insights pie or line for the filtered view (decode with `decodeChart`), under Home's choice `commodity`. */
     journalChart(
         filter: JournalQueryFilter,
-        chart: {mode: "pie" | "line"; commodity: string; depth: number; category?: string; interval?: string; max?: number}
+        chart: {mode: "pie" | "line"; commodity: string; depth: number; category?: string; interval?: string; max?: number},
+        commodity: CommodityParams = {}
     ): Promise<unknown> {
-        return this.getJson(`/api/journal/chart${queryString({...filterParams(filter), ...chart}, ["commodity"])}`);
+        return this.getJson(
+            `/api/journal/chart${queryString({...filterParams(filter), ...chart, ...commodityParams(commodity)}, ["commodity", ...COMMODITY_LIST_KEYS])}`
+        );
     }
 
     /** Where the transaction with tindex `index` sits in the filtered view (decode with `decodeRowPosition`). */
@@ -1754,15 +1769,31 @@ export class LedgelineApi {
         );
     }
 
-    cashFlow(query: CashFlowQuery = {}): Promise<unknown> {
+    /** The statement of cash flows (decode with `decodeCashFlowStatement`), with the Commodities control's params. */
+    cashFlow(query: CashFlowQuery & CommodityParams = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/cashflow${queryString({from: query.from, to: query.to, end: query.end, interval: query.interval, count: query.count, depth: query.depth})}`
+            `/api/reports/cashflow${queryString(
+                {
+                    from: query.from,
+                    to: query.to,
+                    end: query.end,
+                    interval: query.interval,
+                    count: query.count,
+                    depth: query.depth,
+                    ...commodityParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
+    /** Net worth per period (decode with `decodePeriodReport`), always valued; see `NetWorthQuery`. */
     netWorth(query: NetWorthQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/networth${queryString({end: query.end, interval: query.interval, count: query.count, depth: query.depth, valueIn: query.valueIn})}`
+            `/api/reports/networth${queryString(
+                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query)},
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 

@@ -538,6 +538,7 @@ interface RawPeriodReport {
     totals?: RawMixed[];
     grandTotal?: RawMixed | null;
     meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 interface RawBudgetCell {
@@ -1810,6 +1811,22 @@ function decodeReportCommodities(raw: RawReportCommodities | null | undefined, c
     });
 }
 
+/**
+ * `meta` and the Commodities control's block from a body that is not a
+ * report's: Home's journal summary, chart and cash balances, which send the
+ * block as `commodityOptions` because their `commodities` is a selector list.
+ * Each is undefined when absent (an engine from before them), and checked in
+ * full when present, as on the reports.
+ */
+export function decodeCommodityBlocks(meta: unknown, block: unknown, context: string): {meta?: ReportMeta; commodityOptions?: ReportCommodities} {
+    if (meta !== undefined && (typeof meta !== "object" || meta === null)) throw new ApiShapeError(`${context} meta: expected an object`);
+    const commodityOptions = decodeReportCommodities(block as RawReportCommodities | null | undefined, `${context} commodityOptions`);
+    return {
+        ...(meta === undefined ? {} : {meta: decodeReportMeta(meta as RawReportMeta, `${context} meta`)}),
+        ...(commodityOptions === undefined ? {} : {commodityOptions}),
+    };
+}
+
 // ---------------------------------------------------------------------------
 // SectionedReport (balance sheet / income statement)
 // ---------------------------------------------------------------------------
@@ -2397,6 +2414,9 @@ interface RawCashFlowStatement {
     endingCash?: RawCfColumns;
     reconciles?: boolean;
     maxDepth?: number;
+    base?: string | null;
+    meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 // Outline fields, shared by the P&L, Cash Flow and Balance Sheet rows.
@@ -2509,6 +2529,10 @@ export function decodeCashFlowStatement(raw: unknown): CashFlowStatement {
         endingCash: columns(report.endingCash, "cash flow endingCash"),
         reconciles: decodeBoolean(report.reconciles, "cash flow reconciles"),
         maxDepth: num(report.maxDepth, "cash flow maxDepth"),
+        // Reports only; a projection's statement sends none of the three.
+        ...(report.base === undefined ? {} : {base: decodeNullableStr(report.base, "cash flow base")}),
+        ...(report.meta === undefined || report.meta === null ? {} : {meta: decodeReportMeta(report.meta, "cash flow meta")}),
+        ...withCommodities(decodeReportCommodities(report.commodities, "cash flow commodities")),
     });
 }
 
@@ -2671,6 +2695,8 @@ export function decodePeriodReport(raw: unknown): PeriodReport {
     if (report.meta !== undefined && report.meta !== null) {
         out.meta = decodeReportMeta(report.meta, "report meta");
     }
+    const commodities = decodeReportCommodities(report.commodities, "report commodities");
+    if (commodities !== undefined) out.commodities = commodities;
     return Object.freeze(out);
 }
 

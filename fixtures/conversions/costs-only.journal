@@ -1,0 +1,37 @@
+; A book priced only by its purchases: costs, and no P directive at all.
+;
+; With no P directive in effect, hledger 2.0.99's -V --infer-market-prices
+; values each commodity in the commodity of the latest price its own cost
+; implies: AAPL and the euros in dollars. The reward points have neither a
+; price nor a cost, so they stay as they are (and net worth leaves them out).
+
+commodity $1,000.00
+commodity €1,000.00
+commodity 1.0 AAPL
+commodity 1. POINTS
+
+account assets:bank          ; type: C
+account assets:cash:eur      ; type: C
+account assets:broker        ; type: A
+account assets:rewards       ; type: A
+account equity:opening       ; type: E
+
+2026-01-02 Opening balance
+    assets:bank          $10,000.00
+    equity:opening
+
+2026-01-10 Buy Apple
+    assets:broker        10 AAPL @ $185.00
+    assets:bank
+
+2026-02-10 Dollars to euros
+    assets:cash:eur      €1,000.00 @@ $1,090.00
+    assets:bank
+
+2026-03-01 Card rewards
+    assets:rewards       500 POINTS
+    equity:opening
+
+2026-04-15 Buy more Apple
+    assets:broker        5 AAPL @ $200.00
+    assets:bank

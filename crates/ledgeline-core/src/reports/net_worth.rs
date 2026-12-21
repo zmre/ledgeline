@@ -22,6 +22,7 @@
 use super::ReportError;
 use super::account_types::{AccountType, is_account_type};
 use super::aggregate::{at_depth, roll_up};
+use super::conversion::{CommodityTally, Conversion, Converted, Converter, ReportPrices, admit};
 use super::mixed_amount::MixedAmount;
 use super::periods::{Interval, bucket_as_of, last_n_buckets};
 use super::prices::{PriceDb, ValuationMeta, infer_market_prices, value_at};
@@ -343,6 +344,158 @@ pub(crate) fn net_worth_with_db(
         totals,
         grand_total: None,
         meta: meta_out,
+    })
+}
+
+/// [`net_worth`] with its amounts filtered and valued as `conversion` says,
+/// through `prices` (the `P` directives, the prices costs imply, and unit
+/// aliases): the Net worth tab, with the commodities it can be filtered by
+/// and shown in.
+///
+/// Net worth always values ([`Converter::worth`]): as recorded reads as market
+/// value, each commodity in the commodity of its own latest price (hledger's
+/// `-V`, a purchase price standing in for a missing `P` price); a target is
+/// hledger's `-X`; at cost is `-B`. What isn't money and has no price or cost
+/// is left out of the figures, so a row never shows a stock symbol.
+///
+/// Balances accumulate as written (filtered, at cost when asked) and are
+/// valued at each bucket's end. `meta` covers every bucket: what any of them
+/// left out, and the cost-implied prices they used. `opts.value_in` is not
+/// read; the conversion says what to show.
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing in
+/// net worth converts into at any bucket's end; [`ReportError`] on decimal
+/// overflow or bad bucket math.
+pub fn net_worth_converted(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &NetWorthOpts,
+) -> Result<Converted<PeriodReport>, ReportError> {
+    let &NetWorthOpts {
+        end,
+        interval,
+        count,
+        depth,
+        value_in: _,
+        declared,
+    } = opts;
+    let buckets = last_n_buckets(end, interval, count)?;
+    let as_ofs: Vec<String> = buckets
+        .iter()
+        .map(|key| bucket_as_of(key, end))
+        .collect::<Result<_, ReportError>>()?;
+
+    // One pass, as in `net_worth_with_db`: each kept posting into the first
+    // column it counts in, as written (or at cost), unvalued.
+    let mut tally = CommodityTally::default();
+    let accumulate = Converter::new(conversion, prices);
+    let mut deltas: Vec<BTreeMap<&str, MixedAmount>> = vec![BTreeMap::new(); as_ofs.len()];
+    let mut membership: HashMap<&str, Option<RowKind>> = HashMap::new();
+    for txn in txns {
+        for posting in &txn.postings {
+            let date = posting.date.as_deref().unwrap_or(&txn.date);
+            let Some(bucket) = first_bucket(&as_ofs, date) else {
+                continue;
+            };
+            let account = posting.account.0.as_str();
+            let side = *membership
+                .entry(account)
+                .or_insert_with(|| balance_side(account, declared));
+            if side.is_none() {
+                continue;
+            }
+            tally.note(posting, conversion)?;
+            if accumulate.keeps(posting) {
+                accumulate.recorded(posting, deltas[bucket].entry(account).or_default())?;
+            }
+        }
+    }
+    let dates: Vec<&str> = as_ofs.iter().map(String::as_str).collect();
+    admit(&tally, conversion, prices, &dates)?;
+
+    let mut running: BTreeMap<&str, MixedAmount> = BTreeMap::new();
+    let mut per_bucket: Vec<BucketData> = Vec::with_capacity(as_ofs.len());
+    for (index, as_of) in as_ofs.iter().enumerate() {
+        for (account, delta) in &deltas[index] {
+            let entry = running.entry(account).or_default();
+            for (commodity, qty) in delta.iter() {
+                entry.accumulate(commodity, *qty)?;
+            }
+        }
+        let members: BTreeMap<String, MixedAmount> = running
+            .iter()
+            .map(|(account, ma)| {
+                let mut snapshot = ma.clone();
+                snapshot.drop_zeros();
+                ((*account).to_string(), snapshot)
+            })
+            .collect();
+        let total = members
+            .values()
+            .try_fold(MixedAmount::new(), |acc, ma| acc.ma_add(ma))?;
+        per_bucket.push(BucketData {
+            as_of: as_of.clone(),
+            rows: at_depth(&roll_up(&members)?, depth),
+            total,
+        });
+    }
+
+    let accounts: BTreeSet<String> = per_bucket
+        .iter()
+        .flat_map(|bucket| bucket.rows.keys().cloned())
+        .collect();
+    let kinds = row_kinds(
+        membership
+            .iter()
+            .filter_map(|(account, side)| side.map(|side| (*account, side))),
+    );
+
+    // One converter for every bucket, so `meta` names everything any figure
+    // on the screen left out, and every cost it priced from, in any period.
+    let mut converter = Converter::new(conversion, prices);
+    let empty = MixedAmount::new();
+    let mut rows: Vec<PeriodRow> = Vec::with_capacity(accounts.len());
+    for account in &accounts {
+        let mut values: Vec<MixedAmount> = Vec::with_capacity(per_bucket.len());
+        let (mut counted, mut left_out) = (false, false);
+        for bucket in &per_bucket {
+            let figure =
+                converter.worth(bucket.rows.get(account).unwrap_or(&empty), &bucket.as_of)?;
+            counted |= figure.counted;
+            left_out |= figure.left_out;
+            values.push(figure.amount);
+        }
+        // Everything this account holds is left out, in every period: a row of
+        // zeros would read as "worth nothing". The banner names what was left
+        // out instead. An account partly valued keeps its row.
+        if left_out && !counted {
+            continue;
+        }
+        rows.push(PeriodRow {
+            account: account.clone(),
+            depth: account.split(':').count(),
+            values,
+            kind: kinds.get(account).copied(),
+            total: None,
+        });
+    }
+    let totals = per_bucket
+        .iter()
+        .map(|bucket| Ok(converter.worth(&bucket.total, &bucket.as_of)?.amount))
+        .collect::<Result<Vec<_>, ReportError>>()?;
+    let meta = converter.meta();
+
+    Ok(Converted {
+        report: PeriodReport {
+            buckets,
+            rows,
+            totals,
+            grand_total: None,
+            meta: Some(meta),
+        },
+        commodities: tally.commodities(prices, &dates)?,
     })
 }
 

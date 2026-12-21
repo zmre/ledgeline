@@ -427,8 +427,10 @@ take the same parameters, each with its hledger equivalent:
   (income, expenses, retained earnings, the diagrams and the Accounts change
   sections) is valued at each posting's date, as `--value=then,C` does. A `C`
   that nothing on the report converts into is a `400`.
-- `value=market` without `valueIn` shows each commodity in the commodity of its
-  own latest `P` directive, as `-V` does.
+- `value=market` without `valueIn` shows each commodity at market value, as Net
+  Worth reads it: in the commodity of its own latest `P` directive, as `-V`
+  does, or else of its purchase price. Money is valued only into other money.
+  What nothing prices stays as itself. See [Valuation](net-worth.md#valuation).
 
 Each response says what it did:
 

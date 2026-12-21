@@ -688,8 +688,13 @@ export interface PeriodReport {
      * snapshot columns mean nothing summed, so it never carries one.
      */
     grandTotal?: MixedAmount;
-    /** Present only when something noteworthy happened (e.g. unpriced commodities in netWorth). */
+    /**
+     * What a valuation left out or took from a cost. Net worth always sends
+     * it: the commodities no price reaches, which its figures leave out.
+     */
     meta?: ReportMeta;
+    /** Net worth: the Commodities control's choices. Absent on a projection's report. */
+    commodities?: ReportCommodities;
 }
 
 // Budget report (actuals vs. `~` periodic-rule goals). Structurally a period
@@ -904,4 +909,10 @@ export interface CashFlowStatement {
     reconciles: boolean;
     /** Segments in the deepest account behind any line: the Depth control's max. */
     maxDepth: number;
+    /** Reports only: the commodity a Show in choice shows everything in; null as recorded. Absent on a projection's statement. */
+    base?: string | null;
+    /** Reports only: what a conversion left as it was, and the prices it took from costs. */
+    meta?: ReportMeta;
+    /** Reports only: the Commodities control's choices. */
+    commodities?: ReportCommodities;
 }

@@ -54,10 +54,13 @@
         compareFrom = null,
         compareLabel = null,
         compareBase = null,
+        filtered = false,
     }: {
         report: CashFlowStatement;
         styles: ReadonlyMap<string, AmountStyle>;
         base: string | null;
+        /** The Commodities choice leaves some out, so one side of a transaction may be missing (Reports only). */
+        filtered?: boolean;
         projectedFrom?: number | null;
         compareFrom?: number | null;
         compareLabel?: string | null;
@@ -340,7 +343,12 @@
     <!-- A footnote, not a warning: it is almost always a posting date putting
          one side of a transaction in the next period, the Total column still
          agrees, and nothing needs fixing. -->
-    {#if !report.reconciles}
+    {#if !report.reconciles && filtered}
+        <p class="text-xs text-muted" role="note" data-testid="cf-unreconciled">
+            The net change in cash differs from the change in cash balances because some commodities are left out: a transaction can lose one of its sides.
+            Include every commodity to see the statement reconcile.
+        </p>
+    {:else if !report.reconciles}
         <p class="text-xs text-muted" role="note" data-testid="cf-unreconciled">
             In some periods the net change in cash differs from the change in cash balances. A posting date can do this by placing one side of a transaction in
             a different period from the other. The Total column still agrees.
