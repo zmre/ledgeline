@@ -14,7 +14,8 @@
      them; Time tracker, whether the round timer button shows and what a
      running timer's figure counts (this computer's alone, so never kept for
      the books; saved at once too), and, in the macOS desktop app, "Open the
-     menu bar timer"; and
+     menu bar timer" and whether the Invoicer opens it as it starts (saved
+     at once); and
      Updates, the opt-in check for a newer release, also
      shared with Ledgeline, hidden where the engine can't check; and Editor,
      the external editor shared with Ledgeline and Reporter, hidden where the
@@ -269,8 +270,9 @@
                         <div class="flex flex-col gap-2" data-testid="settings-menu-bar-timer">
                             <h3 class="text-sm font-medium">Menu bar timer</h3>
                             <p class="text-sm text-base-content/70">
-                                Keeps the timer in the menu bar, running when the Invoicer is closed; {menuBarTimer.hotkey} opens it from any app. Its own settings,
-                                such as its keys and starting at login, are in the menu bar timer.
+                                Keeps the timer in the menu bar, running when the Invoicer is closed; while it runs, {menuBarTimer.hotkey} opens it from any app.
+                                If you quit it, Open the menu bar timer brings it back. Its own settings, such as its keys and starting at login, are in the menu
+                                bar timer.
                             </p>
                             {#if menuBarTimer.available}
                                 <div class="flex flex-wrap items-center gap-2">
@@ -284,6 +286,16 @@
                                         Open the menu bar timer
                                     </button>
                                 </div>
+                                <label class="flex cursor-pointer items-center gap-2 text-sm">
+                                    <input
+                                        type="checkbox"
+                                        class="checkbox checkbox-sm"
+                                        checked={uiPrefs.menuBarTimer === "on"}
+                                        onchange={(e) => (uiPrefs.menuBarTimer = e.currentTarget.checked ? "on" : "off")}
+                                        data-testid="settings-menu-bar-timer-start"
+                                    />
+                                    <span>Open it when the Invoicer starts</span>
+                                </label>
                             {/if}
                             {#if menuBarError !== null}
                                 <p class="text-sm text-error" role="alert" data-testid="settings-menu-bar-timer-error">{menuBarError}</p>

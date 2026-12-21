@@ -3,7 +3,8 @@
 // each effect; the conflict notice after an outside edit; the read-only
 // states; the accrual fold; the disabled "coming later" choices; the tabs,
 // the shared Appearance panel and the time tracker's settings beside it (the
-// timer button, what the running time counts, the menu bar timer).
+// timer button, what the running time counts, the menu bar timer: opening it,
+// and whether the Invoicer opens it as it starts).
 import {fireEvent, render, screen, waitFor, within} from "@testing-library/svelte";
 import {tick} from "svelte";
 import {beforeEach, describe, expect, it, vi} from "vitest";
@@ -384,12 +385,63 @@ describe("COMPONENT the Settings page", () => {
         render(SettingsPage);
         const row = await screen.findByTestId("settings-menu-bar-timer");
         expect(within(row).getByRole("heading", {level: 3}).textContent).toBe("Menu bar timer");
+        expect(words(row)).toContain("while it runs, ⌃⌥⌘T opens it from any app. If you quit it, Open the menu bar timer brings it back.");
         expect(words(row)).toContain("Its own settings, such as its keys and starting at login, are in the menu bar timer.");
         await fireEvent.click(within(row).getByRole("button", {name: "Open the menu bar timer"}));
         await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({menuBarTimer: "on"}));
         expect(timerApi.open).toHaveBeenCalledOnce();
         expect(uiPrefs.menuBarTimer).toBe("on");
+        expect((within(row).getByRole("checkbox", {name: "Open it when the Invoicer starts"}) as HTMLInputElement).checked).toBe(true);
         expect(within(row).queryByRole("alert")).toBeNull();
+    });
+
+    it("opening it by hand keeps an off", async () => {
+        timerApi.available = true;
+        uiPrefs.menuBarTimer = "off";
+        nav.url = new URL("http://localhost/app/settings?tab=appearance");
+        render(SettingsPage);
+        const row = await screen.findByTestId("settings-menu-bar-timer");
+        await fireEvent.click(within(row).getByTestId("settings-menu-bar-timer-open"));
+        await waitFor(() => expect(timerApi.open).toHaveBeenCalledOnce());
+        await waitFor(() => expect(menuBarTimer.busy).toBe(false));
+        expect(uiPrefs.menuBarTimer).toBe("off");
+        expect(prefsApi.patch).not.toHaveBeenCalledWith({menuBarTimer: "on"});
+    });
+
+    it("opens the menu bar timer as the Invoicer starts while ticked, saved at once to this computer's prefs", async () => {
+        timerApi.available = true;
+        nav.url = new URL("http://localhost/app/settings?tab=appearance");
+        render(SettingsPage);
+        const row = await screen.findByTestId("settings-menu-bar-timer");
+        const box = within(row).getByRole("checkbox", {name: "Open it when the Invoicer starts"}) as HTMLInputElement;
+        expect(box.classList.contains("checkbox-sm")).toBe(true);
+        // Unanswered, it isn't ticked.
+        expect(box.checked).toBe(false);
+        await fireEvent.click(box);
+        await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({menuBarTimer: "on"}));
+        expect(uiPrefs.menuBarTimer).toBe("on");
+        expect(box.checked).toBe(true);
+        await fireEvent.click(box);
+        await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({menuBarTimer: "off"}));
+        expect(uiPrefs.menuBarTimer).toBe("off");
+        expect(box.checked).toBe(false);
+        expect(timerApi.open).not.toHaveBeenCalled();
+        expect(prefsApi.pin).not.toHaveBeenCalled();
+        expect(screen.queryByTestId("settings-save")).toBeNull();
+    });
+
+    it("drops the open and the start box once the engine says the Timer can't work here, saying why", async () => {
+        timerApi.available = true;
+        timerApi.open.mockRejectedValueOnce(
+            new EditorApiError(409, "timer-unavailable", "The menu bar timer comes with the Invoicer's macOS app, and isn't available here")
+        );
+        nav.url = new URL("http://localhost/app/settings?tab=appearance");
+        render(SettingsPage);
+        const row = await screen.findByTestId("settings-menu-bar-timer");
+        await fireEvent.click(within(row).getByTestId("settings-menu-bar-timer-open"));
+        expect((await within(row).findByRole("alert")).textContent).toContain("isn't available here");
+        expect(within(row).queryByTestId("settings-menu-bar-timer-open")).toBeNull();
+        expect(within(row).queryByRole("checkbox")).toBeNull();
     });
 
     it("says why the menu bar timer didn't open, and leaves its question open", async () => {
