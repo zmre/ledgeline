@@ -834,7 +834,7 @@ mod tests {
             .flow(eur_posting, "2026-02-10", &mut flow)
             .expect("flow");
         // €1,000 at its $1,090 cost, then $ → ₹83.
-        assert_eq!(flow, ma(&[("INR", 9_047_000_00, 4)]));
+        assert_eq!(flow, ma(&[("INR", 904_700_000, 4)]));
         let mut dollars = MixedAmount::new();
         converter
             .flow(&txns[0].postings[1], "2026-02-10", &mut dollars)
