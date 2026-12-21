@@ -299,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         } catch {
             Log.app.error("action failed: \(error.timerMessage, privacy: .public)")
             refresh()
-            toast.show(error.timerMessage, on: statusScreen)
+            showError(error.timerMessage)
         }
     }
 
@@ -314,6 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         }
     }
 
+    /// Every error's toast: it stays long enough to read.
     func showError(_ message: String) {
         toast.show(message, on: statusScreen, for: Toast.long)
     }
@@ -345,7 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
             try LoginItem.set(on)
         } catch {
             Log.app.error("start at login: \(error.localizedDescription, privacy: .public)")
-            toast.show("Couldn't change Start at login: \(error.localizedDescription)", on: statusScreen)
+            showError("Couldn't change Start at login: \(error.localizedDescription)")
         }
     }
 
@@ -399,7 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
             do {
                 try core.saveSettings(settings: settings)
             } catch {
-                self.toast.show(error.timerMessage, on: self.statusScreen)
+                self.showError(error.timerMessage)
             }
             self.settingsDidChange()
             if self.settingsWindow?.isVisible == true { self.settingsWindow?.refresh() }
