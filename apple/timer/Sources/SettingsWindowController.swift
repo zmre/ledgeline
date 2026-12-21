@@ -29,9 +29,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let directKeys = NSButton(checkboxWithTitle: "⌃⌥⌘1–9 start or stop a slot, ⌃⌥⌘0 searches, ⌃⌥⌘. stops", target: nil, action: nil)
     private let toast = NSButton(checkboxWithTitle: "Show a confirmation", target: nil, action: nil)
     private let runningShows = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let login = NSButton(checkboxWithTitle: "Start at login", target: nil, action: nil)
-    private let loginStatus = UI.wrapping("", size: 11)
-    private let loginSettings = UI.button("Open Login Items…", target: nil, action: #selector(openLoginItems))
+    private let login = LoginItemControls()
     private var popover: NSPopover?
     private var pinRows: [(picker: PinButton, clear: PinButton)] = []
 
@@ -108,12 +106,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             runningShows.selectItem(at: index)
         }
 
-        let loginState = LoginItem.state
-        login.isEnabled = loginState != .unavailable
-        login.state = loginState == .on || loginState == .needsApproval ? .on : .off
-        loginStatus.stringValue = LoginItem.explanation
-        loginStatus.isHidden = loginStatus.stringValue.isEmpty
-        loginSettings.isHidden = loginState != .needsApproval
+        login.update()
     }
 
     // MARK: Layout
@@ -150,10 +143,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         runningShows.addItems(withTitles: Self.runningShowsChoices.map(\.1))
         runningShows.target = self
         runningShows.action = #selector(runningShowsChosen)
-        login.target = self
-        login.action = #selector(loginToggled)
-        loginSettings.target = self
-        loginSettings.controlSize = .regular
+        login.onToggle = { [weak self] on in self?.loginToggled(on) }
+        login.approve.controlSize = .regular
 
         let grid = NSGridView(views: [
             [Self.heading("Books:"), Self.column([booksRow, booksStatus])],
@@ -162,7 +153,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             [Self.heading("Direct keys:"), Self.column([directKeys, UI.label("From any app, without the panel.", size: 11, color: .secondaryLabelColor)])],
             [Self.heading("Confirmation:"), Self.column([toast, UI.label("After each start, switch or stop, under the menu bar.", size: 11, color: .secondaryLabelColor)])],
             [Self.heading("Running time:"), Self.column([runningShows, UI.label("Shared with the Invoicer's light, timer button and window title.", size: 11, color: .secondaryLabelColor)])],
-            [Self.heading("Login:"), Self.column([login, loginStatus, loginSettings])],
+            [Self.heading("Login:"), Self.column([login.checkbox, login.explanation, login.approve])],
         ])
         grid.rowSpacing = 14
         grid.columnSpacing = 10
@@ -275,17 +266,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         save { $0.runningShows = Self.runningShowsChoices[index].0 }
     }
 
-    @objc private func loginToggled() {
+    private func loginToggled(_ on: Bool) {
         do {
-            try LoginItem.set(login.state == .on)
+            try LoginItem.set(on)
         } catch {
-            present(error, doing: login.state == .on ? "turn on Start at login" : "turn off Start at login")
+            present(error, doing: on ? "turn on Start at login" : "turn off Start at login")
         }
         refresh()
-    }
-
-    @objc private func openLoginItems() {
-        LoginItem.openSystemSettings()
     }
 
     @objc private func pickPin(_ sender: PinButton) {

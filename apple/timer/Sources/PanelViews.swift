@@ -171,6 +171,46 @@ final class ClickableRow: NSView {
     }
 }
 
+/// Start at login's controls, for the welcome and for Settings: the
+/// checkbox, the line under it, and the button to System Settings while
+/// macOS waits for approval. Each container lays them out and handles the
+/// toggle; `update()` reads macOS's record (`LoginItem`) afresh.
+@MainActor
+final class LoginItemControls: NSObject {
+    let checkbox = NSButton(checkboxWithTitle: "Start at login", target: nil, action: nil)
+    let explanation = UI.wrapping("", size: 11)
+    let approve = UI.button("Open Login Items…", target: nil, action: #selector(openLoginItems))
+    /// The checkbox was clicked, to this.
+    var onToggle: ((Bool) -> Void)?
+
+    override init() {
+        super.init()
+        checkbox.target = self
+        checkbox.action = #selector(toggled)
+        approve.target = self
+        update()
+    }
+
+    /// Shows macOS's record as it is now. The line and the button are hidden
+    /// when they have nothing to say.
+    func update() {
+        let state = LoginItem.state
+        checkbox.isEnabled = state != .unavailable
+        checkbox.state = state == .on || state == .needsApproval ? .on : .off
+        explanation.stringValue = LoginItem.explanation
+        explanation.isHidden = explanation.stringValue.isEmpty
+        approve.isHidden = state != .needsApproval
+    }
+
+    @objc private func toggled() {
+        onToggle?(checkbox.state == .on)
+    }
+
+    @objc private func openLoginItems() {
+        LoginItem.openSystemSettings()
+    }
+}
+
 /// Small builders shared by the panel and Settings.
 @MainActor
 enum UI {

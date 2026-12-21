@@ -65,6 +65,14 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     private var selectable: [(row: ClickableRow, action: () -> Void)] = []
     private var selectedIndex: Int?
     private var outsideClickMonitor: Any?
+    private lazy var login: LoginItemControls = {
+        let controls = LoginItemControls()
+        controls.onToggle = { [weak self] on in
+            self?.actions?.setStartAtLogin(on)
+            self?.render() // the line and the approval button follow the new status
+        }
+        return controls
+    }()
     /// Inside `close()`: ordering the panel out resigns its key status too.
     private var isClosing = false
 
@@ -465,18 +473,11 @@ final class PanelController: NSObject, NSTextFieldDelegate {
             size: 12, color: .labelColor
         ), fullWidth: true, spacingAfter: 10)
 
-        let login = NSButton(checkboxWithTitle: "Start at login", target: self, action: #selector(welcomeLoginToggled(_:)))
-        let loginState = LoginItem.state
-        login.state = loginState == .on || loginState == .needsApproval ? .on : .off
-        login.isEnabled = loginState != .unavailable
-        add(login, fullWidth: false)
-        let explanation = LoginItem.explanation
-        if !explanation.isEmpty {
-            add(UI.wrapping(explanation, size: 11), fullWidth: true)
-        }
-        if loginState == .needsApproval {
-            add(UI.button("Open Login Items…", target: self, action: #selector(openLoginItemsClicked)), fullWidth: false)
-        }
+        login.update()
+        add(login.checkbox, fullWidth: false)
+        // Only what shows: a hidden view in the stack would still take its spacing.
+        if !login.explanation.isHidden { add(login.explanation, fullWidth: true) }
+        if !login.approve.isHidden { add(login.approve, fullWidth: false) }
 
         let done = UI.button("Done", target: self, action: #selector(doneClicked), small: false)
         done.keyEquivalent = "\r"
@@ -520,13 +521,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     @objc private func openInvoicerClicked() { actions?.openInvoicer() }
     @objc private func settingsClicked() { actions?.openSettings() }
     @objc private func chooseBooksClicked() { actions?.chooseBooks() }
-    @objc private func openLoginItemsClicked() { LoginItem.openSystemSettings() }
     @objc private func doneClicked() { close() }
-
-    @objc private func welcomeLoginToggled(_ sender: NSButton) {
-        actions?.setStartAtLogin(sender.state == .on)
-        render() // the explanation and approval button follow the new status
-    }
 
     // MARK: The note field
 
