@@ -53,7 +53,7 @@
     import {formatUnitsWith, fromCostsNote, otherCurrenciesNote, partitionShortPositions, shortPositionNote, unconvertedNote} from "#lib/holdings/ui/view.js";
     import {formatChartValue, formatCompactChartValue} from "#lib/insights/series.js";
     import ExportButton from "#ui/components/ExportButton.svelte";
-    import {holdingsData, holdingsScope, holdingsTab, liveFor, otherHoldingsData} from "#lib/stores/holdings.svelte.js";
+    import {choiceParams, holdingsData, holdingsScope, holdingsTab, liveFor, otherHoldingsData} from "#lib/stores/holdings.svelte.js";
     import {intraday} from "#lib/stores/intraday.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {pricesStore} from "#lib/stores/prices.svelte.js";
@@ -275,13 +275,13 @@
 
     // The per-lot view (`L`, as in hledger-ui), in memory only
     // like the holdings filter. It reads `/api/holdings/lots` for the Stocks
-    // scope, fetched while it is on.
+    // scope and its Commodities choice, fetched while it is on.
     let lotsView = $state(false);
     const lotsKey = $derived({url: settings.serverUrl, changes: journal.changes, scope: stockScope});
     function loadLots(): void {
         const {url, scope, changes} = lotsKey;
         if (url === null) return;
-        void holdingsLots.load(url, {asOf: scope.asOf, accounts: [...scope.accounts].join(","), mode: scope.mode, changes});
+        void holdingsLots.load(url, {asOf: scope.asOf, accounts: [...scope.accounts].join(","), mode: scope.mode, ...choiceParams(scope.commodities), changes});
     }
     $effect(() => {
         void lotsKey;

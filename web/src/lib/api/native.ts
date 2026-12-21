@@ -1901,10 +1901,13 @@ export class LedgelineApi {
     /**
      * `GET /api/holdings/lots`: each lot held on `asOf` in the
      * scope, with its cost, value and gains, and the gains realised per
-     * account. Decode with `decodeHoldingsLots` (`./lotsDecode.ts`).
+     * account, in the currencies the Commodities choice shows the Stocks tab
+     * in. Decode with `decodeHoldingsLots` (`./lotsDecode.ts`).
      */
-    holdingsLots(query: {asOf?: string; accounts?: string; mode?: string} = {}): Promise<unknown> {
-        return this.getJson(`/api/holdings/lots${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode})}`);
+    holdingsLots(query: Pick<HoldingsQuery, "asOf" | "accounts" | "mode" | "valueIn" | "only" | "except"> = {}): Promise<unknown> {
+        return this.getJson(
+            `/api/holdings/lots${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode, ...holdingsViewParams(query)}, COMMODITY_LIST_KEYS)}`
+        );
     }
 
     /** `GET /api/lots/status`: does the book use lots, what is tracked, and how the configured hledger reads them. */

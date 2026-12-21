@@ -12,8 +12,10 @@ const lot = (account: string, date: string, unitCost: bigint, extra: Partial<Hel
     costCommodity: "$",
     cost: {m: 10n * unitCost, p: 0},
     realised: null,
+    currency: "$",
     price: null,
     value: null,
+    basis: null,
     unrealised: null,
     ...extra,
 });
