@@ -8,6 +8,8 @@
 //
 //   anchored   -> a <button>, showing the transaction's date and description
 //   unanchored -> plain text, showing the ACCOUNT NAME, with no click target
+//                 (or, for a finding about a FILE LINE, just its message,
+//                 which starts `file:line:`)
 //
 // The second half is the part worth a test. "Not clickable" is easy to get
 // wrong in a way nothing else notices: a button that calls a handler which
@@ -79,6 +81,15 @@ const unanchored: Problem = {
         "the tag is ignored and the account is classified mechanically (does it hold a non-currency commodity?)",
 };
 
+// A finding about a FILE LINE: neither a transaction nor an account, its
+// location leading the message, as `journal_to_parse_diagnostics` words it.
+const fileLine: Problem = {
+    txnIndex: null,
+    rule: "strict-syntax",
+    severity: "error",
+    message: "books.journal:12: hledger 2 refuses `end apply account` with no block open",
+};
+
 const anchored: Problem = {
     txnIndex: 7,
     date: "2026-03-04",
@@ -138,14 +149,45 @@ describe("COMPONENT ProblemsDrawer — unanchored findings", () => {
     });
 
     it("labels an unreadable currency tag on a commodity directive", () => {
-        show([{...unanchored, rule: "commodity-tag", message: "main.journal:3: `currency: cad` is not a currency code; the tag is ignored"}]);
-        expect(screen.getByText("Unreadable currency tag")).toBeTruthy();
+        show([
+            {...fileLine, rule: "commodity-tag", severity: "warning", message: "main.journal:3: `currency: cad` is not a currency code; the tag is ignored"},
+        ]);
+        expect(screen.getByText("Unknown commodity tag value")).toBeTruthy();
         expect(screen.queryByText("commodity-tag")).toBeNull();
     });
 
     it("counts an unanchored finding in the badge, so it cannot be silently ignored", () => {
         show([unanchored]);
         expect(screen.getByText("1 finding")).toBeTruthy();
+    });
+
+    it("renders a finding about a file line with its label and message, and nothing to click", () => {
+        show([anchored, fileLine]);
+
+        expect(screen.getByText("Syntax hledger 2 refuses")).toBeTruthy();
+        expect(screen.getByText(fileLine.message)).toBeTruthy();
+        // The only button is the anchored finding's jump; the file finding has no
+        // account slot either, so no "—" placeholder standing in for one.
+        expect(screen.getAllByRole("button")).toHaveLength(1);
+        expect(screen.getByRole("button").textContent).not.toContain(fileLine.message);
+        expect(screen.queryByText("—")).toBeNull();
+        expect(screen.getByText("2 findings")).toBeTruthy();
+    });
+
+    it("badges a group with its worst severity, not its first", () => {
+        const unchecked: Problem = {txnIndex: null, rule: "assert-rule", severity: "warning", message: "books.journal:30: can't check `any:` terms"};
+        const failed: Problem = {txnIndex: null, rule: "assert-rule", severity: "error", message: "books.journal:31: This assert directive failed"};
+        show([unchecked, failed]);
+        expect(screen.getByText("Assert directive")).toBeTruthy();
+        expect(screen.getByTestId("problem-group-count").className).toContain("badge-error");
+    });
+
+    it("keeps a file finding and an account named `null` with the same message apart", () => {
+        // Same rule and message, so the same `{#each}` block: one key between
+        // them would throw, and take the whole drawer down.
+        show([fileLine, {...fileLine, account: "null"}]);
+        expect(screen.getAllByText(fileLine.message)).toHaveLength(2);
+        expect(screen.getByText("null")).toBeTruthy();
     });
 });
 

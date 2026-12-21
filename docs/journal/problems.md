@@ -21,7 +21,7 @@ Click the triangle to open the Problems drawer. Findings are grouped by check, w
 
 Most findings point at a transaction. Click one and Ledgeline closes the drawer, opens the Journal, scrolls to that transaction and pulses it. If the transaction falls outside the current date filter, the range widens just enough to include it. Account and search filters stay as they are, so clear them if the row doesn't appear.
 
-A few findings are about an account instead of a transaction. Those show the account name and aren't clickable. A few others are about a line that isn't part of a transaction, such as an `assert` rule or an `include`. Their message starts with the file name and line number, and they aren't clickable either.
+A few findings are about an account instead of a transaction. Those show the account name and aren't clickable. A few others are about a line that isn't part of a transaction: [syntax hledger 2 refuses](#syntax-hledger-2-refuses), an [included CSV](#included-csv-not-read), an [`assert` directive](#assert-directive) or a [currency tag](#unknown-commodity-tag-value) on a `commodity` directive. Those are listed with their file and line at the start of the message, and they aren't clickable either.
 
 Two findings also carry a fix button under them, when the journal can be edited: **Find match** on [In transit](#in-transit) and **Unlink** on [Broken match](#broken-match). Every warning and info on a transaction also has **Ignore…**, which hides it (see [Ignoring problems](#ignoring-problems)).
 

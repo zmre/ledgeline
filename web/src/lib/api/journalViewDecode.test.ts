@@ -120,6 +120,7 @@ describe("UNIT decodeDiagnostics", () => {
                 {...pending, rule: ""},
                 {...pending, tindex: 0},
                 {...pending, tindex: 1.5},
+                // No anchor is not junk: a finding about a file line, kept.
                 {rule: "x", severity: "info", message: "no anchor"},
                 {...negative, account: "  "},
                 null,
@@ -127,11 +128,44 @@ describe("UNIT decodeDiagnostics", () => {
                 negative,
             ])
         );
-        expect(problems.map((p) => p.rule)).toEqual(["pending", "negative-cash"]);
+        expect(problems.map((p) => p.rule)).toEqual(["pending", "x", "negative-cash"]);
     });
 
     it("refuses a junk tindex rather than demoting it to an account anchor", () => {
         expect(decodeDiagnostics(envelope([{...negative, tindex: -4}])).problems).toEqual([]);
+    });
+
+    // hledger 2's refusals, an included CSV, an `assert` directive, a currency
+    // tag: located by `file:line:` in the message, with no transaction or account.
+    const strict = {rule: "strict-syntax", severity: "error", message: "books.journal:12: hledger 2 refuses `end apply account` with no block open"};
+
+    it("keeps a finding about a file line, with no anchor at all", () => {
+        const {problems} = decodeDiagnostics(envelope([strict]));
+        expect(problems).toEqual([{txnIndex: null, ...strict}]);
+        expect("account" in problems[0]).toBe(false);
+    });
+
+    it("refuses a junk account or a bare legacy txnIndex rather than demoting it to a file finding", () => {
+        const junk = [
+            {...strict, account: "  "},
+            {...strict, account: 5},
+            {...strict, account: null},
+            {...strict, txnIndex: 2},
+        ];
+        expect(decodeDiagnostics(envelope(junk)).problems).toEqual([]);
+    });
+
+    it("never collapses a file finding into an account or transaction one with the same rule and message", () => {
+        const {problems} = decodeDiagnostics(
+            envelope([strict, {...strict}, {...strict, account: "null"}, {...strict, account: "f"}, {...strict, tindex: 7}, {...strict, account: "7"}])
+        );
+        expect(problems.map((p) => [p.txnIndex, p.account])).toEqual([
+            [null, undefined],
+            [null, "null"],
+            [null, "f"],
+            [7, undefined],
+            [null, "7"],
+        ]);
     });
 
     it("reads the hidden block, and defaults it for an engine without one", () => {

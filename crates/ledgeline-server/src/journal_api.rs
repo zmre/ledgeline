@@ -38,8 +38,8 @@ use ledgeline_core::review::ReviewIndex;
 use ledgeline_core::view::Classes;
 use ledgeline_core::view::cash::{CashBalancesView, cash_balances_view, cash_balances_view_shown};
 use ledgeline_core::view::checks::{
-    BodyDates, Diagnostics, EngineChecks, WireFlag, diagnostics_body, engine_checks_with,
-    local_findings,
+    BodyDates, Diagnostics, EngineChecks, WireFlag, assert_findings, diagnostics_body,
+    engine_checks_with, local_findings,
 };
 use ledgeline_core::view::filter::{JournalFilter, display_order, filter_positions, kept_mask};
 use ledgeline_core::view::legs::{self, LegRow, Run, Shape};
@@ -287,7 +287,7 @@ impl ViewCache {
     }
 
     /// Every finding for `today`: the date-free engine half memoized for the
-    /// snapshot, the local rules memoized per date.
+    /// snapshot, the `assert` rules and the local rules memoized per date.
     pub(crate) fn diagnostics(&self, journal: &Journal, today: &str) -> Arc<DiagnosticsEntry> {
         let cached = |entries: &Vec<Arc<DiagnosticsEntry>>| {
             entries.iter().find(|entry| entry.today == today).cloned()
@@ -299,7 +299,10 @@ impl ViewCache {
         // local ones need the account classes first): run them side by side.
         let (engine, local) = std::thread::scope(|scope| {
             let engine = scope.spawn(|| self.engine(journal));
-            let mut local = local_findings(journal, &self.classes(journal), today);
+            // The `assert` rules lead the dated findings: they are engine
+            // diagnostics, dated only by a rule's relative period.
+            let mut local = assert_findings(journal, today);
+            local.extend(local_findings(journal, &self.classes(journal), today));
             // The six recognition findings, when the helpers are on.
             local.extend(crate::accrual_api::findings(
                 &self.accrual(journal),
