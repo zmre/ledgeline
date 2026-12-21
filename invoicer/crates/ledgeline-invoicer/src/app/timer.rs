@@ -41,6 +41,7 @@
     allow(dead_code)
 )]
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -49,6 +50,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use ledgeline_core::ui_prefs::Patch;
+use ledgeline_shell::app_dirs::{CONFIG_DIR_ENV, DATA_DIR_ENV};
 use serde_json::json;
 
 use super::api::{ApiError, ApiResult, blocking};
@@ -183,6 +185,7 @@ struct OpenCommand;
 impl Launcher for OpenCommand {
     fn open(&self, app: &Path) -> Result<(), String> {
         let output = std::process::Command::new("/usr/bin/open")
+            .args(env_args(|name| std::env::var_os(name)))
             .arg(app)
             .output()
             .map_err(|e| format!("couldn't open Ledgeline Timer: {e}"))?;
@@ -196,6 +199,25 @@ impl Launcher for OpenCommand {
             format!("Ledgeline Timer didn't open: {why}")
         })
     }
+}
+
+/// `open`'s `--env NAME=value` for each of the config and data folder
+/// overrides set here (`lookup`, the environment): Launch Services starts
+/// the Timer with its own environment, and without them it would read other
+/// settings and last stops than the Invoicer that opened it. A Timer already
+/// running keeps its own.
+fn env_args(lookup: impl Fn(&str) -> Option<OsString>) -> Vec<OsString> {
+    [CONFIG_DIR_ENV, DATA_DIR_ENV]
+        .into_iter()
+        .filter_map(|name| {
+            let value = lookup(name).filter(|value| !value.is_empty())?;
+            let mut pair = OsString::from(name);
+            pair.push("=");
+            pair.push(value);
+            Some([OsString::from("--env"), pair])
+        })
+        .flatten()
+        .collect()
 }
 
 /// `GET /api/timer`.
@@ -248,9 +270,10 @@ fn hand_over_books(state: &AppState) -> Result<Option<String>, ApiError> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
     use std::path::Path;
 
-    use super::{nested_app, override_app};
+    use super::{env_args, nested_app, override_app};
 
     #[test]
     fn the_timer_sits_in_the_bundles_login_items() {
@@ -290,6 +313,38 @@ mod tests {
         ] {
             assert_eq!(nested_app(Path::new(exe)), None, "{exe}");
         }
+    }
+
+    #[test]
+    fn the_timer_opens_with_the_config_and_data_overrides_set_here() {
+        let set = |name: &str| match name {
+            "LEDGELINE_CONFIG_DIR" => Some(OsString::from("/tmp/e2e/config")),
+            "LEDGELINE_DATA_DIR" => Some(OsString::from("/tmp/e2e/data dir")),
+            _ => None,
+        };
+        assert_eq!(
+            env_args(set),
+            [
+                "--env",
+                "LEDGELINE_CONFIG_DIR=/tmp/e2e/config",
+                "--env",
+                "LEDGELINE_DATA_DIR=/tmp/e2e/data dir"
+            ]
+            .map(OsString::from)
+            .to_vec()
+        );
+        // Unset or empty: the Timer's own folders.
+        let config_only = |name: &str| match name {
+            "LEDGELINE_CONFIG_DIR" => Some(OsString::from("/c")),
+            _ => Some(OsString::new()),
+        };
+        assert_eq!(
+            env_args(config_only),
+            ["--env", "LEDGELINE_CONFIG_DIR=/c"]
+                .map(OsString::from)
+                .to_vec()
+        );
+        assert!(env_args(|_| None).is_empty());
     }
 
     #[test]
