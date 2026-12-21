@@ -60,7 +60,7 @@ In the New menu, <kbd>j</kbd> and <kbd>k</kbd> (or <kbd>↓</kbd> and <kbd>↑</
 
 The sidebar's **Library** is a button: <kbd>Tab</kbd> to it and press <kbd>Enter</kbd> or <kbd>Space</kbd> to open or close it.
 
-Time tracking also has keys that work on every screen: <kbd>T</kbd> opens the [tracker beside the sidebar's light](../time/tracking.md#the-tracker-beside-the-light), and <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>1</kbd> starts slot 1. Its pages have keys of their own. See [Tracking time](../time/tracking.md#keys-on-every-screen) and [Entries and accounts](../time/entries-and-accounts.md). On a Mac, [Ledgeline Timer](../time/menu-bar-timer.md) adds <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd>, which opens the tracker from any app.
+Time tracking also has keys that work on every screen: <kbd>T</kbd> opens the [tracker beside the sidebar's light](../time/tracking.md#the-tracker-beside-the-light), and <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>1</kbd> starts slot 1. Its pages have keys of their own. See [Tracking time](../time/tracking.md#keys-on-every-screen) and [Entries and accounts](../time/entries-and-accounts.md). On a Mac, [Ledgeline Timer](../time/menu-bar-timer.md) adds <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd>, which opens the tracker from any app while the Timer runs. <kbd>m</kbd> on Track, or in the tracker beside the light, opens the Timer.
 
 ## Home
 

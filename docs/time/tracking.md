@@ -88,6 +88,10 @@ Above the slots, a strip shows each day of this week, Monday to Sunday, with its
 
 <kbd>c</kbd> (**Today's card**) shows today's totals per account, with their notes, as a compact card. **Copy** puts it on the clipboard as text, and **Print** prints the card on its own.
 
+## The menu bar timer
+
+On a Mac, <kbd>m</kbd> (**Menu bar timer**, beside **Today's card**) opens [Ledgeline Timer](menu-bar-timer.md). It keeps these slots in the menu bar, where they open from any app. If the Timer isn't running, this starts it. The button shows only in the Invoicer's macOS app.
+
 ## The light in the sidebar
 
 At the top of the sidebar, on every screen:
@@ -121,7 +125,7 @@ Click the light, or press <kbd>T</kbd> (<kbd>Shift</kbd>+<kbd>T</kbd>) on any sc
 
 - At the top is the running line: the account, when it started, the running time, and **− 5m**, **+ 5m**, **Note** and **Stop**.
 - Below that are the ten slots, as on Track: each one's digit, its name and today's total. Slot 0 reads **Other…**, with the account it holds beside it.
-- At the foot, **Open Track** goes to the full page.
+- At the foot, **Open Track** goes to the full page. On a Mac, **Menu bar timer** beside it opens [Ledgeline Timer](menu-bar-timer.md), and the tracker closes as the Timer's panel opens.
 
 While it's open, these keys work in it, on top of whatever the page uses them for:
 
@@ -134,6 +138,7 @@ While it's open, these keys work in it, on top of whatever the page uses them fo
 | <kbd>-</kbd>                   | Start it a step later                                                                     |
 | <kbd>n</kbd>                   | Write a note on the running line                                                          |
 | <kbd>.</kbd>                   | Stop the clock                                                                            |
+| <kbd>m</kbd>                   | Open the [menu bar timer](menu-bar-timer.md), on a Mac. The tracker closes                |
 | <kbd>T</kbd> or <kbd>Esc</kbd> | Close the tracker. The focus goes back to the light (or the timer button)                 |
 
 A click on a slot does what its digit does. An empty slot opens Track with the account search, so you can fill it there. A click anywhere outside the tracker closes it too.

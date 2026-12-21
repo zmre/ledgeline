@@ -20,7 +20,7 @@ View settings are the choices Ledgeline remembers as you work: the theme and int
 
 Ledgeline Invoicer reads and writes the same `ui-prefs.toml` for the settings it shares with Ledgeline: the theme, the interface scale and the three invoice matching settings. It also keeps a few of its own there, which Ledgeline leaves alone, such as `sidebarLibraryOpen`, whether its sidebar's Library is open, and `timerButton`, whether its round timer button shows (on unless set to `false`).
 
-On a Mac, `menuBarTimer` holds the answer to the Invoicer's **Keep the timer in the menu bar?**: `ask` until you answer, then `on` or `off`. [Ledgeline Timer](../time/menu-bar-timer.md) keeps its own settings under `[timer]`, and shares `running-shows` under `[time]` with the Invoicer:
+On a Mac, `menuBarTimer` says whether the Invoicer starts [Ledgeline Timer](../time/menu-bar-timer.md) when it opens. With `on`, it starts the Timer unless the Timer is already running. With `off`, it doesn't. It's `ask` until you answer the tracker's **Keep the timer in the menu bar?** or set **Open it when the Invoicer starts** in the Invoicer's settings. `ask` doesn't start the Timer either. Opening the Timer by hand leaves an `on` or `off` as it is. The Timer keeps its own settings under `[timer]`, and shares `running-shows` under `[time]` with the Invoicer:
 
 | Key                    | Default            | Means                                                                                       |
 |------------------------|--------------------|---------------------------------------------------------------------------------------------|
