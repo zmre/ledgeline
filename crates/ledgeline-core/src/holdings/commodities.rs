@@ -146,10 +146,8 @@ impl Currencies {
     /// in.
     ///
     /// A price implied by a cost adds nothing: the commodity of a cost is
-    /// money already ([`Self::from_journal`]).
-    //
-    // MERGE SEAM: `reports/conversion.rs` applies this rule inline twice
-    // (`Money::among`, `ReportPrices::is_currency`); both could call this.
+    /// money already ([`Self::from_journal`]). The one home of this rule:
+    /// [`crate::reports::Money::with_rates`] and the report prices call it.
     #[must_use]
     pub fn with_priced_codes<'c>(
         mut self,

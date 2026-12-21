@@ -89,7 +89,6 @@ use super::prices::{
 use super::types::{FromCost, ReportMeta};
 use super::{ReportError, account_decls, declared_types};
 use crate::decimal::{Dec, DecError};
-use crate::holdings::commodities::is_iso_code;
 use crate::holdings::{Currencies, CurrencyCodes};
 use crate::model::{Commodity, CommodityAlias, Journal, Posting, PriceDirective, Transaction};
 use crate::price_table::{PriceSet, PriceTable};
@@ -209,9 +208,6 @@ pub struct ReportPrices {
 pub struct Money {
     currencies: Currencies,
     codes: CurrencyCodes,
-    /// The currency codes a `P` directive prices something in
-    /// ([`Money::with_rates`]).
-    rates_in: BTreeSet<Commodity>,
 }
 
 impl Money {
@@ -223,7 +219,6 @@ impl Money {
         Self {
             currencies: Currencies::from_declared(&journal.transactions, &declared),
             codes: CurrencyCodes::from_tags(&journal.commodity_tags),
-            rates_in: BTreeSet::new(),
         }
     }
 
@@ -235,15 +230,18 @@ impl Money {
     /// per journal.
     #[must_use]
     pub fn with_rates(journal: &Journal) -> Self {
+        Self::of(journal)
+            .with_priced_codes(journal.prices.target_styles().map(|(target, _)| target))
+    }
+
+    /// This money, and every currency code among `priced_in`, the
+    /// commodities some prices are written in
+    /// ([`Currencies::with_priced_codes`], the rule's one home).
+    #[must_use]
+    fn with_priced_codes<'c>(self, priced_in: impl IntoIterator<Item = &'c Commodity>) -> Self {
         Self {
-            rates_in: journal
-                .prices
-                .target_styles()
-                .map(|(target, _)| target)
-                .filter(|target| is_iso_code(&target.0))
-                .cloned()
-                .collect(),
-            ..Self::of(journal)
+            currencies: self.currencies.with_priced_codes(priced_in),
+            ..self
         }
     }
 
@@ -252,16 +250,13 @@ impl Money {
         Self {
             currencies: Currencies::from_declared(txns, &BTreeMap::new()),
             codes: CurrencyCodes::default(),
-            rates_in: BTreeSet::new(),
         }
     }
 
     /// Whether `commodity` is money.
     #[must_use]
     pub fn is_money(&self, commodity: &Commodity) -> bool {
-        self.currencies.is_currency(&commodity.0)
-            || self.codes.is_tagged(&commodity.0)
-            || self.rates_in.contains(commodity)
+        self.currencies.is_currency(&commodity.0) || self.codes.is_tagged(&commodity.0)
     }
 
     /// Which of `commodities` are money in `journal` ([`Money::with_rates`]),
@@ -332,6 +327,7 @@ impl ReportPrices {
     /// [`ReportPrices::of`]).
     #[must_use]
     pub fn with_money(self, money: Money) -> Self {
+        let money = money.with_priced_codes(&self.declared_targets);
         Self { money, ..self }.noting_money()
     }
 
@@ -413,7 +409,7 @@ impl ReportPrices {
             money: Money::default(),
             reaches_money: false,
         }
-        .noting_money()
+        .with_money(Money::default())
     }
 
     /// No prices at all: what a report read as recorded needs, since it never
@@ -481,7 +477,6 @@ impl ReportPrices {
     /// code a `P` directive prices something in.
     pub(crate) fn is_currency(&self, commodity: &Commodity) -> bool {
         self.money.is_money(commodity)
-            || (is_iso_code(&commodity.0) && self.declared_targets.contains(commodity))
     }
 }
 
