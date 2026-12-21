@@ -249,6 +249,7 @@ In the entry editor, <kbd>⌘</kbd> <kbd>Enter</kbd> is Done and <kbd>Esc</kbd> 
 | <kbd>G</kbd>                 | Last row                                                          |
 | <kbd>Esc</kbd>               | Clear the cursor                                                  |
 | <kbd>Enter</kbd>             | Expand a group, or show the account in the journal                |
+| <kbd>c</kbd>                 | Choose commodities, on the Balance Sheet, P&L and Accounts        |
 
 On the Balance Sheet and P&L, <kbd>Enter</kbd> on a group row expands it and on an account row opens the journal. On the other tables, it opens the journal filtered to that account.
 

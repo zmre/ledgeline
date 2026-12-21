@@ -8,8 +8,9 @@ tags: [reports, account-tags]
 # The income statement, and the `issection:` / `isgroup:` tags
 
 The P&L is a stack of boxes, such as **Revenue** and **Expenses**. Each line in a
-box is a *group* of accounts rather than a raw account, and Ledgeline values it
-into a single currency so every line is one number. Net income is below the boxes.
+box is a *group* of accounts rather than a raw account. As recorded, a line lists
+each commodity it holds; pick one under **Commodities** and every line is one
+number in it (see [Valuation](#valuation)). Net income is below the boxes.
 
 By default the statement covers one date range and sets it beside the range of
 the same length just before it, with a % change for every line. Pick Monthly,
@@ -273,9 +274,9 @@ With Interval set to **Total**, every box has three figure columns:
 - **Prior** is the same line over the window of equal length that ends the day
   before From. For a full calendar year that is the year before. For any other
   range it is the same number of days, and the line above the boxes names both
-  sets of dates. Each window is valued at its own end, matching `hledger is -V`
-  run over that range, so the Prior column agrees with the report you ran last
-  year. A currency move between the two ends shows up as part of the change.
+  sets of dates. With Show in, each transaction is converted at its own date,
+  matching `hledger is --value=then,'$' --infer-market-prices` run over that
+  range, so the Prior column agrees with the report you ran last year.
 - **% change** is `(Amount − Prior) / |Prior|`, to one decimal place. Ledgeline
   computes it from the exact decimal amounts, not from the rounded figures on
   screen. Dividing by the absolute value of Prior makes the sign give the
@@ -300,12 +301,11 @@ Interval mode has no Prior column and no % change. Net income becomes a row
 under the boxes with a figure for every period and for the Total.
 
 **The Total is the sum of the period columns**, which is what QuickBooks does.
-Under market valuation each period is valued at its own end date, so the Total
-can differ from what Total mode prints for the same range, where everything is
-valued once at To. That difference is expected. On `fixtures/sample.journal`,
-Yearly from 2025-01-01 to 2026-12-31 puts Travel at a Total of `$1,405.50`,
-while Total mode for the same two years shows `$1,446.36`. Cost is the same on
-every date, so `?value=cost` on the API makes the two agree.
+With Show in, every transaction is converted at its own date, whichever period
+it falls in, so the Total is also what Total mode prints for the same range. On
+`fixtures/sample.journal` in $, Yearly from 2025-01-01 to 2026-12-31 puts Travel
+at `$755.91` and `$654.30`, a Total of `$1,410.21`, and Total mode for the same
+two years shows `$1,410.21` too.
 
 Ledgeline decides which lines and groups exist from all the periods together.
 A line that only had activity in March still appears in every column, with
@@ -316,13 +316,19 @@ cover the whole From to To range.
 
 ## Valuation
 
-By default, Ledgeline **values lines at market in your base currency**, so
-foreign spending and dividends show as one amount instead of a column of
-currencies. Prices come only from the journal's `P` directives, matching
-`hledger is -V`.
+The P&L opens **as recorded**, as `hledger is` prints it without `-V`: foreign
+spending shows in its own currency beside the rest. Pick a commodity under
+**Show in** on the [Commodities button](index.md#commodities-and-valuation) and
+every line is one amount in it. Each transaction is converted at its own date,
+with the journal's `P` directives and the prices implied by `@` and `@@` costs,
+matching `hledger is --value=then,'$' --infer-market-prices`. January's euros
+use January's rate, so a past month's figures don't change when rates do.
+**At cost** converts what each amount cost instead, and **Include** leaves
+commodities out. The Money in and Money out diagrams follow the same choice,
+and the P&L remembers it for each ledger.
 
-Ledgeline does **not** drop a commodity that has no usable `P` directive. It stays
-on its line as a secondary figure, and a warning banner above the report names it.
+Ledgeline does **not** drop a commodity it can't convert. It stays on its line
+as a secondary figure, and a warning banner above the report names it.
 
 `?value=cost` and `?value=none` are available on the API for the cost basis and
 for raw, unvalued commodities.
@@ -330,7 +336,7 @@ for raw, unvalued commodities.
 ### Why net income here isn't Retained earnings there
 
 The balance sheet computes its **Retained earnings** line at *cost*, and this
-statement values net income at *market*. On `fixtures/sample.journal` that is
+statement, with Show in, values net income at *market*. On `fixtures/sample.journal` that is
 `$42,998.91` against `$41,916.34`. Both are right. The balance sheet's **Valuation
 adjustment** line holds the difference, so `assets = liabilities + equity` still
 balances. Ask for
@@ -382,8 +388,9 @@ A **collapsed** panel prints its graph total beside the title. An **open** panel
 
 The **Export .xlsx** button writes what the screen shows: filled section
 headers, bold group rows, indented accounts, ruled subtotals, then net income.
-Every line is valued into one commodity, so the amount cells hold real numbers
-with a number format rather than text, so you can calculate with them. The
+The amount cells hold the report's main commodity (the one chosen under Show
+in) as real numbers with a number format rather than text, so you can calculate
+with them, and any other commodity goes in a column of its own. The
 export writes groups expanded, whatever is collapsed on screen, laid
 out [as on screen](#how-accounts-inside-a-line-are-laid-out) at the screen's
 **Depth**, with each label's full account path as a cell note. With **Budget**

@@ -1,6 +1,6 @@
 ---
 title: Reports
-description: "The Reports page: its seven tabs, the shared controls, links you can share, and XLSX export."
+description: "The Reports page: its seven tabs, the shared controls, commodities and valuation, links you can share, and XLSX export."
 order: 30
 tags: [reports, export]
 ---
@@ -33,6 +33,7 @@ The grey bar under the tabs shows only the controls the current tab uses. Settin
 - **Interval** on the P&L and Cash Flow is **Total**, **Monthly**, **Quarterly** or **Yearly**. Total gives one column for the whole range. The others give one column per period plus a Total column. On the P&L, Total also adds a Prior column and a % change.
 - **End**, **Interval** and **Periods** set the columns for Net Worth. End picks the date whose period is the last column, Interval picks monthly, quarterly or yearly periods, and Periods sets how many columns to show (up to 120). Net Worth has no Total option, because its columns are balances on a date.
 - **Account depth** limits how many levels of the account tree Cash Flow and Net Worth show.
+- **Commodities** on the Balance Sheet, P&L and Accounts picks the commodity amounts are shown in and which commodities the report includes. Each tab keeps its own. See [Commodities and valuation](#commodities-and-valuation).
 
 The defaults come from today's date. The Balance Sheet starts at today. The P&L covers the current calendar year at Interval Total. Cash Flow runs monthly from the 1st of the month 11 months back to today, which is 12 columns. Net Worth shows the last 5 years.
 
@@ -54,15 +55,31 @@ Start dates aren't shared. When a tab's end moves, its start is set like this:
 
 A link that names the tab's end date opens on that date, and that date becomes the shared one. The shared date lasts while the app is open, including when you leave Reports and come back. It isn't saved, so after a restart or a reload each tab starts from its defaults again, apart from the dates in the address bar of the tab you reload.
 
-## Valuation and missing prices
+## Commodities and valuation
 
-The Balance Sheet, P&L and Net Worth value holdings in your base currency using the journal's `P` price directives and the prices implied by `@` and `@@` costs. If a commodity has no price, a yellow banner above the report names it ("Some holdings are not valued"), and that commodity is left out of the valued totals.
+The Balance Sheet, P&L and Accounts open **as recorded**: every amount stays in the commodity it was written in, one line per commodity, as `hledger bs` and `hledger is` print it without `-V`. A journal in one currency shows one figure per line, as before.
 
-To fix it, add a `P` directive for the commodity, or fetch prices from the Holdings page. See [Holdings](../holdings/index.md).
+When the report holds two or more commodities, the controls bar has a **Commodities** button. Its label is the current choice, such as "As recorded", "In ₹", "In $ · 2 hidden" or "AAPL only", and it opens a panel with three parts:
+
+- **Show in** converts every amount into one commodity, using the journal's `P` directives and the prices implied by `@` and `@@` costs, as hledger's `-X ₹ --infer-market-prices` does. Balances are converted at the report date, or at each column's end. Money that moved (the P&L, its Money in and Money out diagrams, and the Accounts change columns) is converted at each transaction's date, so a past month's figures don't change when rates do. **As recorded** turns conversion off.
+- **At cost** shows amounts at what they cost, as hledger's `-B` does, before any conversion, so At cost with Show in ₹ reads "what it cost me, in ₹". It's offered only when the report has costs.
+- **Include** has a box for every commodity in the report. Untick reward points to leave them out, or press **only** beside one to keep it alone. **All** brings the rest back, and the last ticked box can't be unticked. A commodity left out is removed before any conversion, so the totals add up what's left.
+
+Press <kbd>c</kbd> to open the panel. <kbd>↓</kbd> and <kbd>↑</kbd> move through its choices and <kbd>Space</kbd> picks one. On an Include box, <kbd>o</kbd> keeps that commodity only. <kbd>Esc</kbd> closes the panel. In a narrow window, <kbd>c</kbd> unfolds the controls bar first.
+
+Each of the three tabs remembers its choice for each ledger, in `ui-prefs.toml` (see [Settings files](../settings/settings-files.md#the-keys)), so picking ₹ once keeps that ledger's Balance Sheet in ₹. A link wins over the remembered choice. It carries the choice as `in`, `cost=1`, `only` or `except`, such as `?tab=bs&asof=2026-07-08&in=%24`, and as recorded adds nothing. An Accounts link saved with the older `commodity` and `as` still opens on the same figures.
+
+The other tabs don't have the button yet and work as before.
+
+### Missing prices
+
+If Show in can't convert a commodity, because it has no price on or before the date it's needed, its amounts stay as they are on their line and a yellow banner above the report names it ("Some holdings are not valued"). To fix it, add a `P` directive for the commodity, or fetch prices from the Holdings page. See [Holdings](../holdings/index.md).
+
+A conversion that had no market price and used a purchase price instead is listed in a blue banner, such as "Some holdings are valued from a purchase price — no market price for: AAPL in $, paid 2023-04-02". A purchase from years ago can make an old price look current, so add `P` directives or turn on price updates to replace it.
 
 ## Sharing a report
 
-The URL records the tab and every control the tab uses. Copy the address and anyone with the same journal sees the same report, even after the defaults based on today's date have changed.
+The URL records the tab and every control the tab uses, including a Commodities choice. Copy the address and anyone with the same journal sees the same report, even after the defaults based on today's date have changed.
 
 Links saved before Cash Flow switched to From and To, and before the P&L had an Interval, still work. A P&L link with no `interval` opens at Total. A Cash Flow link with `end` and `count` but no `from` opens on the same columns it used to show, and the address bar switches to the From/To form. See [Cash flow](cash-flow.md).
 
@@ -80,6 +97,8 @@ On those four tabs, the workbook holds the report you are looking at, with a tit
 | P&L | `2026-01-01 to 2026-12-31, total` | `income-statement-2026-01-01-to-2026-12-31-total.xlsx` |
 | Cash Flow | `2025-08-01 to 2026-07-08, monthly, depth 3` | `cash-flow-2025-08-01-to-2026-07-08-monthly.xlsx` |
 | Net Worth | the period span and depth | `net-worth-<end>.xlsx` |
+
+A Commodities choice other than as recorded is added to the parameters line, such as `as of 2026-07-08, in $` or `2026-01-01 to 2026-12-31, total, in ₹, without POINTS`.
 
 The button appears only once the report on screen matches the current controls. This stops a file named for one report from holding another report's figures while a refetch is still running.
 
