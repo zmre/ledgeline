@@ -19,7 +19,8 @@
 //!   are checked, by resolved TYPE ([`AccountTypes`]); cash, equity and
 //!   untyped accounts are not.
 //! - **A rule reads at its nominal rate**: its base amount times the number of
-//!   times it fires in a year, over twelve ([`fires_per_year`]). A step change
+//!   times it fires in a year, over twelve ([`fires_per_year`]), whatever day
+//!   it is phased on (`every 2 weeks` is always 26). A step change
 //!   counts one segment, and a rule that ends soon still reads as its rate:
 //!   the check is for a wrong amount, not for a plan that changes.
 //! - **An account reads its whole subtree**, on both sides: the rules on it
@@ -610,29 +611,38 @@ fn counted_lines<'a>(
         .collect()
 }
 
-/// How many times `period` fires in the year after it starts.
+/// How many times `period` fires in a year, whatever day it is phased on.
 ///
 /// The forecast's own expansion ([`forecast_occurrences`], phased as the
 /// forecast phases it) of the period with its `to` dropped, from the later of
 /// `cutoff` and its `from`: so a loan ending in three months still reads at
-/// its monthly rate. The year is the twelve months AFTER that start, its first
-/// day left out and its anniversary kept, because a rule phased on its first
-/// day fires on both: counting the first would read `every 2 weeks` as 27 and
-/// `weekly` as 53, where this reads 26 and 52 (and `monthly` 12, `yearly` 1).
+/// its monthly rate.
+///
+/// The year is counted from the FIRST FIRING on or after that start: the
+/// firings after it, up to and including its anniversary. A year from any
+/// other day holds the firings of a fortnightly rule phased a day after it
+/// twice over, its first and its anniversary, and would read `every 2 weeks`
+/// as 27 and `weekly` as 53; counted from a firing, every phase reads 26 and
+/// 52 (and `monthly` 12, `yearly` 1), a leap year included. A period with no
+/// firing in the year after its start reads 0.
 fn fires_per_year(period: &PeriodSpec, cutoff: &str) -> Result<usize, ReportError> {
-    let start = effective_start(period, cutoff);
     let unbounded = PeriodSpec {
         end: None,
         ..period.clone()
     };
-    Ok(forecast_occurrences(
-        start,
-        &add_months(start, i64::from(RATE_MONTHS)),
-        &unbounded,
-    )?
-    .into_iter()
-    .filter(|date| date.as_str() > start)
-    .count())
+    let year_from = |from: &str| {
+        forecast_occurrences(from, &add_months(from, i64::from(RATE_MONTHS)), &unbounded)
+    };
+    let Some(first) = year_from(effective_start(period, cutoff))?
+        .into_iter()
+        .min()
+    else {
+        return Ok(0);
+    };
+    Ok(year_from(&first)?
+        .into_iter()
+        .filter(|date| *date > first)
+        .count())
 }
 
 /// What one counted line moves through one account in a year: its base
@@ -1687,6 +1697,38 @@ account expenses:travel        ; type: X
         assert_eq!(fires("monthly to 2026-12-01"), 12);
         assert_eq!(fires("monthly from 2026-01-31"), 12);
         assert_eq!(fires("every 2 weeks from 2027-02-01 to 2027-03-01"), 26);
+    }
+
+    #[test]
+    fn a_rules_count_does_not_depend_on_its_phase() {
+        let fires = |raw: &str, cutoff: &str| {
+            fires_per_year(&parse_period_spec(raw), cutoff).expect("fires")
+        };
+        // Phased by their own `from` to fire the day after the cutoff (a
+        // Thursday): that firing and its anniversary both fall in the year
+        // after the cutoff, and are one year's firings, not two.
+        assert_eq!(fires("every 2 weeks from 2026-09-18", CUTOFF), 26);
+        assert_eq!(fires("weekly from 2026-09-25", CUTOFF), 52);
+        // Every other phase reads the same.
+        for from in ["2026-09-19", "2026-09-24", "2026-09-30", "2026-10-01"] {
+            assert_eq!(
+                fires(&format!("every 2 weeks from {from}"), CUTOFF),
+                26,
+                "{from}"
+            );
+            assert_eq!(fires(&format!("weekly from {from}"), CUTOFF), 52, "{from}");
+        }
+        // A year with a February 29th in it, phased a day and two days after
+        // its cutoff, is still 26 and 52.
+        for from in ["2027-09-18", "2027-09-19"] {
+            assert_eq!(
+                fires(&format!("every 2 weeks from {from}"), "2027-10-01"),
+                26,
+                "{from}"
+            );
+        }
+        assert_eq!(fires("weekly from 2027-09-25", "2027-10-01"), 52);
+        assert_eq!(fires("monthly from 2026-09-02", CUTOFF), 12);
     }
 
     #[test]
