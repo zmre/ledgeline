@@ -56,8 +56,8 @@ use ledgeline_core::reports::{
     budget_report_converted, budget_summary, cash_flow_statement, declared_groups, declared_types,
     detect_subscriptions_converted, gap_totals, income_statement,
     income_statement_columns_converted, income_statement_converted,
-    income_statement_flows_converted, insights, net_worth, pivot_balance_sheets, range_buckets,
-    range_goals,
+    income_statement_flows_converted, insights_converted, net_worth, pivot_balance_sheets,
+    range_buckets, range_goals,
 };
 use ledgeline_core::reports::{
     BillingCustomers, Bridge, BridgeCustomers, COVERAGE_MIN_DEFAULT, CustomerMove, CustomerRow,
@@ -1755,6 +1755,8 @@ impl From<&PayeeRow> for WirePayeeRow {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireInsightsReport {
     period: WireInsightsPeriod,
+    /// The one commodity every single figure, list row and percent is drawn
+    /// in: the Show in target, else the most used.
     base: String,
     /// Earliest transaction date in the journal — lets the SPA warn when the
     /// previous period is only partly covered by the data.
@@ -1773,13 +1775,14 @@ pub(crate) struct WireInsightsReport {
     /// Anything held at the end of either half — the SPA hides Investment
     /// Performance when false.
     has_holdings: bool,
-    /// Commodities the valuation had to skip, exactly as `/api/reports/networth`
-    /// reports them. Without it the dashboard showed an UNDERSTATED net worth
-    /// with no indication at all, while the net-worth endpoint warned about the
-    /// same journal (DRY-5). Omitted when nothing is unpriced, so a clean
-    /// journal's payload is unchanged.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    meta: Option<WireReportMeta>,
+    /// The commodities besides `base` that a single figure or list leaves out,
+    /// less those `meta.unpriced` already names.
+    not_shown: Vec<String>,
+    /// What the conversion could not convert (net worth's part as of the
+    /// current end), and the cost-implied prices it used.
+    meta: WireReportMeta,
+    /// What the dashboard can be filtered by and shown in.
+    commodities: WireCommodities,
 }
 
 /// Investment performance for both periods.
@@ -1799,8 +1802,9 @@ impl From<&InvestmentPerf> for WireInvestmentPerf {
     }
 }
 
-impl From<&InsightsReport> for WireInsightsReport {
-    fn from(report: &InsightsReport) -> Self {
+impl From<&Converted<InsightsReport>> for WireInsightsReport {
+    fn from(converted: &Converted<InsightsReport>) -> Self {
+        let report = &converted.report;
         Self {
             period: (&report.period).into(),
             base: report.base.clone(),
@@ -1825,7 +1829,9 @@ impl From<&InsightsReport> for WireInsightsReport {
             top_txns: report.top_txns.iter().map(WireTopTxn::from).collect(),
             top_payees: report.top_payees.iter().map(WirePayeeRow::from).collect(),
             has_holdings: report.has_holdings,
-            meta: report.meta.as_ref().map(WireReportMeta::from),
+            not_shown: report.not_shown.iter().map(|c| c.0.clone()).collect(),
+            meta: WireReportMeta::converted(&report.meta),
+            commodities: WireCommodities::from(&converted.commodities),
         }
     }
 }
@@ -3841,7 +3847,20 @@ pub(crate) struct InsightsQuery {
     exclude: Option<String>,
     /// Minimum base-commodity magnitude for a "biggest change" row (e.g. `10`).
     change_min: Option<String>,
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    value: Option<String>,
+    /// Show the dashboard in this commodity: flows at their dates, balances at
+    /// each period's end. A commodity nothing converts into is a `400`.
+    value_in: Option<String>,
+    /// `1`: amounts with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only these commodities, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop these commodities, before any conversion.
+    except: Option<String>,
 }
+
+conversion_query!(InsightsQuery);
 
 /// `?start=&end=&dims=&detail=` — startup metrics.
 #[derive(Deserialize)]
@@ -4943,11 +4962,17 @@ pub(crate) async fn budget_gaps_report(
 /// the whole comparison span (default: a trailing 24 months ending today); the
 /// engine splits it at its midpoint into a previous and current period.
 /// `exclude` overrides the cost-of-living exclusion list.
+///
+/// As recorded by default; the conversion params filter and convert as on the
+/// statements. Each single figure and list is drawn in `base` and the
+/// commodities it leaves out are named in `notShown`; net worth is always
+/// valued, in `base` when nothing else is chosen.
 pub(crate) async fn insights_report(
     State(state): State<AppState>,
     Query(query): Query<InsightsQuery>,
 ) -> Result<Json<WireInsightsReport>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, _) = parse_conversion(query.conversion())?;
     let end = parse_date("end", query.end, today_utc)?;
     let start = parse_date("start", query.start, || default_insights_start(&end))?;
     // Both are normalised `YYYY-MM-DD`, so text order is date order.
@@ -4965,8 +4990,13 @@ pub(crate) async fn insights_report(
             cost_exclude: &cost_exclude,
             change_min,
         };
-        let report = insights(&snapshot.journal, &opts)?;
-        Ok(WireInsightsReport::from(&report))
+        let converted = insights_converted(
+            &snapshot.journal,
+            &report_prices(&snapshot.journal)?,
+            &conversion,
+            &opts,
+        )?;
+        Ok(WireInsightsReport::from(&converted))
     })
     .await
 }

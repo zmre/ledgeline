@@ -12,10 +12,25 @@
 //! publish their day count ([`InsightsPeriod::prev_days`]) so the imbalance is
 //! visible rather than silent.
 //!
-//! Every priced box is valued from ONE price set — explicit `P` directives plus
-//! the prices inferred from `@`/`@@` cost annotations — so the net-worth box and
-//! the holdings boxes can never put two different values for the same position
-//! on the same screen.
+//! # Commodities
+//!
+//! [`insights_converted`] reads every posting through a [`Conversion`]: as
+//! recorded by default, or filtered, at cost, or shown in one commodity, as on
+//! the statements. Flows (revenue, expenses, the change lists, top
+//! transactions and payees) value each posting at its own date; balances (cash
+//! and net worth) at each period's end. Net worth is always valued: as
+//! recorded it is shown in the drawn commodity, at market.
+//!
+//! A single figure and a list row is one number, so each is drawn in ONE
+//! commodity ([`InsightsReport::base`]): the Show in target, else the
+//! commodity most of the span's kept amounts come out in. A box holding a sum
+//! keeps its other commodities as extra lines; whatever a single figure or a
+//! list leaves out is named in [`InsightsReport::not_shown`], and what could
+//! not be converted in [`ReportMeta::unpriced`]. Nothing is dropped silently.
+//!
+//! The holdings boxes are valued from ONE price set — explicit `P` directives
+//! plus the prices inferred from `@`/`@@` cost annotations — in the drawn
+//! commodity.
 //!
 //! No new money-math primitive is introduced: every metric reuses exact-decimal
 //! [`MixedAmount`]/[`Dec`] building blocks. Percent changes are the only `f64`s,
@@ -27,22 +42,22 @@ use super::account_types::{
     AccountType, AccountTypes, account_decls, cash_predicate, declared_types, is_account_type,
 };
 use super::accounts::account_matches;
-use super::aggregate::effective_date;
-use super::aggregate::{PostingFilter, account_totals};
+use super::aggregate::{effective_date, slot_mut};
 use super::cash_flow_statement::is_closing_entry;
-use super::income_statement::income_statement;
+use super::conversion::{
+    CommodityFilter, CommodityTally, Conversion, Converted, Converter, ReportPrices, ShowIn, admit,
+};
 use super::kpi::{KpiRole, declared_kpi_roles, kpi_resolver};
 use super::mixed_amount::MixedAmount;
-use super::net_worth::{NetWorthOpts, net_worth_with_db};
 use super::periods::{Interval, add_days, add_months, bucket_end, bucket_key, days_between, parts};
-use super::prices::{PriceDb, infer_market_prices, value_at};
-use super::types::{PeriodReport, ReportMeta};
+use super::prices::{PriceDb, infer_market_prices};
+use super::types::ReportMeta;
 use crate::decimal::Dec;
 use crate::holdings::engine::{
     HoldingsInputs, SoleFacts, holdings_report_with, holdings_window_pair,
 };
 use crate::holdings::{Holding, HoldingsReport, HoldingsScope, PriceSource, ScopeMode};
-use crate::model::{Commodity, Journal, Transaction};
+use crate::model::{Commodity, Journal, Posting, Transaction};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -272,7 +287,9 @@ pub struct RecognitionMonth {
 pub struct InsightsReport {
     /// The resolved comparison window.
     pub period: InsightsPeriod,
-    /// Base commodity symbol used for percent changes and the headline figure.
+    /// The commodity every single figure, list row and percent change is drawn
+    /// in: the Show in target, else the commodity most of the span's kept
+    /// amounts come out in, else the journal's most-posted currency.
     pub base: String,
     /// Date of the journal's earliest transaction, if any.
     ///
@@ -308,21 +325,17 @@ pub struct InsightsReport {
     /// True when the portfolio holds anything at the end of either half — the
     /// SPA hides Investment Performance (Box 5) when it is false.
     pub has_holdings: bool,
-    /// Valuation caveats for the headline [`InsightsReport::net_worth`] figure —
-    /// in practice the commodities held at the current period end with no price
-    /// to `base`, which are therefore MISSING from it.
-    ///
-    /// `Some` only when there is something to say. Without this the dashboard
-    /// silently under-reported net worth by however much the unpriced positions
-    /// were worth, while `/api/reports/networth` — the same engine, the same
-    /// number — reported the omission.
-    ///
-    /// Scoped to the CURRENT period end, matching
-    /// [`super::net_worth::net_worth`]'s own deliberate rule that `meta.unpriced`
-    /// is the as-of set and not the union across periods: a security first held
-    /// or first priced late is legitimately unpriced at earlier period ends, and
-    /// warning about that once it is fully valued at the date on screen is noise.
-    pub meta: Option<ReportMeta>,
+    /// The commodities besides [`InsightsReport::base`] that a single figure or
+    /// a list leaves out (cost of living, the change lists, top transactions
+    /// and payees), sorted — less the ones [`ReportMeta::unpriced`] already
+    /// names. As recorded that is every other commodity the span's income and
+    /// expenses hold; shown in one commodity, nothing but the unconvertible.
+    pub not_shown: Vec<Commodity>,
+    /// What the conversion could not convert, and the cost-implied prices it
+    /// used. Net worth's part is scoped to the CURRENT period end, as
+    /// [`super::net_worth::net_worth`] scopes its own: a security first priced
+    /// late is legitimately unpriced at earlier period ends.
+    pub meta: ReportMeta,
 }
 
 /// Explicit `P` directives PLUS the prices implied by `@`/`@@` cost annotations
@@ -330,9 +343,11 @@ pub struct InsightsReport {
 /// wins a same-date tie — the precedence [`super::net_worth::net_worth`] already
 /// uses, and exactly the set [`super::net_worth::net_worth_with_db`] expects.
 ///
-/// EVERY priced box on the dashboard must be handed this same set. Valuing the
-/// net-worth box from the inferred set while the holdings boxes saw only the
-/// explicit one put two different values for the same position on one screen:
+/// The holdings boxes are handed this set so they value a position from the
+/// same prices the net-worth box's [`ReportPrices`] holds (explicit and
+/// cost-implied). Valuing net worth from the inferred set while the holdings
+/// boxes saw only the explicit one put two different values for the same
+/// position on one screen:
 /// `fixtures/sample.journal`'s gifted GLD lot is priced solely by the `@ 0.005
 /// GLD` annotation on its balancing equity leg, so net worth counted it at
 /// 5 × $200 = $1,000 while holdings reported it unpriced and dropped it.
@@ -341,25 +356,6 @@ pub(super) fn all_prices(journal: &Journal) -> Result<PriceDb, ReportError> {
         &infer_market_prices(&journal.transactions)?,
         &journal.prices,
     ))
-}
-
-/// The valuation commodity for this dashboard's holdings boxes: the price
-/// database's most-frequent target; when it has none, the journal's
-/// most-posted currency (bare numbers' `""` included), as the holdings engine
-/// falls back to. That fallback was a hard `$`, so a book in `EUR` or in bare
-/// numbers with no prices showed no net worth, top transactions or payees.
-///
-/// Pinned EXPLICITLY, per price set, because the holdings engine now chooses a
-/// base that actually prices the portfolio (HOLD-3) while this dashboard still
-/// labels every box with the frequency-ranked base above. Letting the two
-/// diverge would render an investment gain computed in one commodity under a
-/// heading naming another. Fixing the dashboard's own choice is HOLD-3's
-/// remaining reach, tracked separately; this keeps insights bit-for-bit as it
-/// was.
-fn holdings_base(db: &PriceDb, inputs: &HoldingsInputs<'_>) -> Commodity {
-    db.base_commodity()
-        .cloned()
-        .unwrap_or_else(|| inputs.fallback_base().clone())
 }
 
 /// Base-commodity percent change, `None` when the previous base value is absent
@@ -394,42 +390,96 @@ fn metric_delta(
     })
 }
 
-/// Net worth (market-valued in `base`) as of exactly `as_of`, WITH the
-/// valuation's `meta`. A single daily bucket ending on `as_of` reuses the
-/// [`super::net_worth::net_worth`] engine so valuation and price inference match
-/// the Net Worth report.
-///
-/// The `meta` is returned rather than dropped because it carries the
-/// unpriced-commodity warning. Discarding it meant a portfolio holding one
-/// unpriced security showed an understated net worth on the dashboard with no
-/// indication at all, while `/api/reports/networth` — the same engine, the same
-/// number — said so plainly (DRY-5).
-///
-/// `db` is built from the combined set from [`all_prices`] — the same one the
-/// public entry point would derive for itself, handed in so the two calls here
-/// neither re-run `infer_market_prices` over every posting (PERF-5c) nor
-/// rebuild the price database.
-fn net_worth_at(
-    journal: &Journal,
-    db: &PriceDb,
-    as_of: &str,
-    base: &Commodity,
+/// Sum of `direct`'s accounts of `category` (subtypes folded in), negated when
+/// `flip`: an income-statement section's total, summed over its members exactly
+/// as [`super::sections::build_section`] sums it.
+fn section_total(
+    direct: &BTreeMap<String, MixedAmount>,
+    category: AccountType,
     declared: &BTreeMap<String, AccountType>,
-) -> Result<(MixedAmount, Option<ReportMeta>), ReportError> {
-    let report = net_worth_with_db(
-        &journal.transactions,
-        db,
-        &NetWorthOpts {
-            end: as_of,
-            interval: Interval::Daily,
-            count: 1,
-            depth: 1,
-            value_in: Some(base.clone()),
-            declared,
+    flip: bool,
+) -> Result<MixedAmount, ReportError> {
+    let mut sum = MixedAmount::new();
+    for (account, ma) in direct {
+        if is_account_type(account, declared, category) {
+            sum = sum.ma_add(ma)?;
+        }
+    }
+    Ok(if flip { sum.ma_neg()? } else { sum })
+}
+
+/// Net worth in `balances` (cumulative per-account totals): its asset and
+/// liability accounts, by effective type, as [`super::net_worth::net_worth`]
+/// chooses them.
+fn net_worth_total(
+    balances: &BTreeMap<String, MixedAmount>,
+    declared: &BTreeMap<String, AccountType>,
+) -> Result<MixedAmount, ReportError> {
+    let mut sum = MixedAmount::new();
+    for (account, ma) in balances {
+        if is_account_type(account, declared, AccountType::Asset)
+            || is_account_type(account, declared, AccountType::Liability)
+        {
+            sum = sum.ma_add(ma)?;
+        }
+    }
+    Ok(sum)
+}
+
+/// The conversion net worth is valued under. A net worth summed across
+/// commodities says nothing until it is valued, so as recorded it is shown in
+/// the drawn commodity at market (`-X`); a chosen Show in is kept.
+fn net_worth_conversion(conversion: &Conversion, drawn: &Commodity) -> Conversion {
+    Conversion {
+        show_in: match &conversion.show_in {
+            ShowIn::AsRecorded => ShowIn::In(drawn.clone()),
+            chosen => chosen.clone(),
         },
-    )?;
-    let PeriodReport { totals, meta, .. } = report;
-    Ok((totals.into_iter().next().unwrap_or_default(), meta))
+        ..conversion.clone()
+    }
+}
+
+/// How every single figure and list row reads its amounts: through the
+/// conversion, in the one drawn commodity, naming whatever else they hold.
+struct Drawn<'c> {
+    converter: Converter<'c>,
+    /// The commodity drawn ([`InsightsReport::base`]).
+    commodity: Commodity,
+    /// Every other commodity a figure held and left out.
+    left_out: BTreeSet<Commodity>,
+}
+
+impl Drawn<'_> {
+    /// `ma`'s drawn-commodity part (zero when absent), naming the rest.
+    fn part(&mut self, ma: &MixedAmount) -> Dec {
+        for (commodity, quantity) in ma.iter() {
+            if commodity != &self.commodity
+                && !quantity.is_zero()
+                && !self.left_out.contains(commodity)
+            {
+                self.left_out.insert(commodity.clone());
+            }
+        }
+        ma.get(&self.commodity).unwrap_or_else(Dec::zero)
+    }
+
+    /// `posting`'s kept amounts valued at `date` as the conversion says, in the
+    /// drawn commodity: what [`pnl_impact`] and [`top_payees`] rank.
+    fn posting(&mut self, posting: &Posting, date: &str) -> Result<Dec, ReportError> {
+        let mut figure = MixedAmount::new();
+        self.converter.flow(posting, date, &mut figure)?;
+        Ok(self.part(&figure))
+    }
+}
+
+/// `a` and `b` together, each list sorted and deduped.
+fn merged_meta(a: ReportMeta, b: ReportMeta) -> ReportMeta {
+    let unpriced: BTreeSet<Commodity> = a.unpriced.into_iter().chain(b.unpriced).collect();
+    let from_costs: BTreeSet<_> = a.from_costs.into_iter().chain(b.from_costs).collect();
+    ReportMeta {
+        unpriced: unpriced.into_iter().collect(),
+        from_costs: from_costs.into_iter().collect(),
+    }
 }
 
 /// Summed balance of all cash-like accounts in `direct` (per-account totals for
@@ -583,7 +633,8 @@ fn months_between(from: &str, to: &str) -> u32 {
 /// the current one `(mid, end]`, valued in `base`.
 ///
 /// `inputs` carry the database built from the combined set from
-/// [`all_prices`], so this values a position exactly as the net-worth box does.
+/// [`all_prices`]: the explicit and the cost-implied prices, as the net-worth
+/// box reads them.
 ///
 /// This is the single most expensive call on the dashboard. A windowed
 /// holdings report re-runs itself at the window start to get each position's
@@ -630,11 +681,11 @@ fn total_return(holding: &Holding) -> Option<(Dec, Dec)> {
 /// priced row's two are added back together here, over the capital the
 /// return was earned on (`reference − realised`: the value at the start plus
 /// the net contributions).
-fn perf_of(report: &HoldingsReport) -> PerfPoint {
-    let rows: Vec<(Dec, Dec)> = report.holdings.iter().filter_map(total_return).collect();
+fn perf_of(holdings: &[&Holding]) -> PerfPoint {
+    let rows: Vec<(Dec, Dec)> = holdings.iter().copied().filter_map(total_return).collect();
     if rows.is_empty() {
         return PerfPoint {
-            gain: report.holdings.is_empty().then(Dec::zero),
+            gain: holdings.is_empty().then(Dec::zero),
             gain_pct: None,
         };
     }
@@ -651,6 +702,16 @@ fn perf_of(report: &HoldingsReport) -> PerfPoint {
             .zip(capital)
             .and_then(|(gain, capital)| crate::holdings::engine::gain_pct(gain, capital)),
     }
+}
+
+/// `report`'s rows the commodity filter keeps: a holding is one commodity, so
+/// `cur:` keeps or drops it whole.
+fn kept_holdings<'r>(report: &'r HoldingsReport, filter: &CommodityFilter) -> Vec<&'r Holding> {
+    report
+        .holdings
+        .iter()
+        .filter(|holding| filter.is_all() || filter.keeps(&Commodity(holding.symbol.clone())))
+        .collect()
 }
 
 /// The base-commodity quantity of an optional account total (zero when absent).
@@ -804,7 +865,7 @@ fn account_changes(
 }
 
 /// Snapshot the whole portfolio as of `as_of` (no gain window), valued with
-/// `inputs`' database in `base` (which must be [`holdings_base`] of it).
+/// `inputs`' database in `base`.
 fn portfolio_at(
     inputs: &HoldingsInputs<'_>,
     facts: &SoleFacts,
@@ -821,13 +882,15 @@ fn portfolio_at(
 /// price directive or fell back to the purchase-cost annotation — see
 /// [`MoverRow::start_estimated`], which the UI surfaces so a lifetime gain is
 /// never mistaken for a period return.
-/// `report` is the window's [`window_holdings`] output, shared with Box 5, and
-/// `inputs` the holdings inputs it was computed from.
+/// `holdings` are the window's [`window_holdings`] rows the filter keeps,
+/// shared with Box 5, `inputs` the holdings inputs they were computed from and
+/// `base` the commodity they are valued in.
 fn movers(
     journal: &Journal,
     inputs: &HoldingsInputs<'_>,
     facts: &SoleFacts,
-    report: &HoldingsReport,
+    holdings: &[&Holding],
+    base: &Commodity,
     since: &str,
 ) -> Result<Vec<MoverRow>, ReportError> {
     // Re-run the snapshot at the window start to inspect HOW each position was
@@ -845,25 +908,20 @@ fn movers(
     // sole-symbol facts (price-independent, capped at the later window end)
     // are shared.
     let explicit = PriceDb::from_table(&journal.prices);
-    let estimated: BTreeSet<String> = portfolio_at(
-        &inputs.repriced(&explicit),
-        facts,
-        &holdings_base(&explicit, inputs),
-        since,
-    )?
-    .holdings
-    .iter()
-    .filter(|holding| {
-        holding
-            .price
-            .as_ref()
-            .is_none_or(|price| price.source == PriceSource::Cost)
-    })
-    .map(|holding| holding.symbol.clone())
-    .collect();
+    let estimated: BTreeSet<String> =
+        portfolio_at(&inputs.repriced(&explicit), facts, base, since)?
+            .holdings
+            .iter()
+            .filter(|holding| {
+                holding
+                    .price
+                    .as_ref()
+                    .is_none_or(|price| price.source == PriceSource::Cost)
+            })
+            .map(|holding| holding.symbol.clone())
+            .collect();
 
-    let mut rows: Vec<MoverRow> = report
-        .holdings
+    let mut rows: Vec<MoverRow> = holdings
         .iter()
         .filter_map(|holding| {
             let (gain, capital) = total_return(holding)?;
@@ -946,7 +1004,8 @@ fn is_bookkeeping_only(txn: &Transaction, types: &AccountTypes) -> bool {
 
 /// A transaction's income-and-expense impact: the larger of
 /// the debit-side and credit-side sums of its revenue- and expense-typed
-/// postings, valued in `base` at the posting's date.
+/// postings, each read through the conversion at its own date, in the drawn
+/// commodity ([`Drawn::posting`]; anything else it holds is named there).
 ///
 /// Revenue DEBITS in a transaction that credits deferred revenue are moves to
 /// deferred and are left out, so a combined recognise-and-move entry scores
@@ -958,10 +1017,9 @@ fn is_bookkeeping_only(txn: &Transaction, types: &AccountTypes) -> bool {
 /// Returns [`ReportError`] on decimal overflow.
 fn pnl_impact(
     txn: &Transaction,
-    base: &Commodity,
     types: &AccountTypes,
     kpi: &dyn Fn(&str) -> Option<KpiRole>,
-    db: &PriceDb,
+    drawn: &mut Drawn,
 ) -> Result<Dec, ReportError> {
     let deferred_credit = txn.postings.iter().any(|posting| {
         kpi(&posting.account.0) == Some(KpiRole::DeferredRevenue)
@@ -975,23 +1033,16 @@ fn pnl_impact(
         if !revenue && !types.is_type(account, AccountType::Expense) {
             continue;
         }
-        let date = effective_date(txn, posting);
-        for amount in &posting.amounts {
-            let valued = value_at(
-                &MixedAmount::single(amount.commodity.clone(), amount.quantity),
-                base,
-                db,
-                date,
-                None,
-            )?;
-            if valued > Dec::zero() {
-                if revenue && deferred_credit {
-                    continue;
-                }
-                debits = debits.add(valued)?;
-            } else {
-                credits = credits.sub(valued)?;
+        // One figure per posting: its amounts, converted, net into the drawn
+        // commodity, so a debit and a credit are told apart by its sign.
+        let valued = drawn.posting(posting, effective_date(txn, posting))?;
+        if valued > Dec::zero() {
+            if revenue && deferred_credit {
+                continue;
             }
+            debits = debits.add(valued)?;
+        } else {
+            credits = credits.sub(valued)?;
         }
     }
     Ok(debits.max(credits))
@@ -1014,10 +1065,9 @@ fn top_transactions(
     txns: &[Transaction],
     from: &str,
     to: &str,
-    base: &Commodity,
     types: &AccountTypes,
     kpi: &dyn Fn(&str) -> Option<KpiRole>,
-    db: &PriceDb,
+    drawn: &mut Drawn,
 ) -> Result<Vec<TopTxn>, ReportError> {
     let mut scored: Vec<TopTxn> = Vec::new();
     // Month → (total, entries, the latest entry's (date, index)).
@@ -1032,7 +1082,7 @@ fn top_transactions(
         if is_closing_entry(txn, types) {
             continue;
         }
-        let amount = pnl_impact(txn, base, types, kpi, db)?;
+        let amount = pnl_impact(txn, types, kpi, drawn)?;
         if amount.is_zero() {
             continue;
         }
@@ -1078,12 +1128,10 @@ fn top_transactions(
 /// What [`top_payees`] reads besides the transactions.
 struct PayeeOpts<'a> {
     period: &'a InsightsPeriod,
-    base: &'a Commodity,
     /// The cost-of-living exclusion list (account subtrees), so taxes don't top
     /// the list.
     cost_exclude: &'a [String],
     types: &'a AccountTypes,
-    db: &'a PriceDb,
 }
 
 /// Which half of the comparison an effective posting date falls in.
@@ -1137,35 +1185,16 @@ fn is_cash_or_card(account: &str, types: &AccountTypes) -> bool {
     types.is_cash(account) || types.is_type(account, AccountType::Liability)
 }
 
-/// The base-commodity value of one posting, at `date`. Commodities with no
-/// price to `base` drop out, exactly as in [`pnl_impact`] (Box 10).
-fn posting_value(
-    posting: &crate::model::Posting,
-    base: &Commodity,
-    db: &PriceDb,
-    date: &str,
-) -> Result<Dec, ReportError> {
-    posting.amounts.iter().try_fold(Dec::zero(), |sum, amount| {
-        let valued = value_at(
-            &MixedAmount::single(amount.commodity.clone(), amount.quantity),
-            base,
-            db,
-            date,
-            None,
-        )?;
-        Ok(sum.add(valued)?)
-    })
-}
-
 /// True when `txn` brings money IN: it has a revenue leg, and its revenue and
 /// expense legs net to income. A paycheck is the case that matters — its
 /// withholding lines are expense postings, and without this the employer would
 /// rank as a top payee. A purchase with a cashback leg still nets to spending,
 /// so it keeps its payee.
-fn is_income(txn: &Transaction, opts: &PayeeOpts) -> Result<bool, ReportError> {
-    let PayeeOpts {
-        base, types, db, ..
-    } = opts;
+fn is_income(
+    txn: &Transaction,
+    types: &AccountTypes,
+    drawn: &mut Drawn,
+) -> Result<bool, ReportError> {
     if !txn
         .postings
         .iter()
@@ -1178,7 +1207,7 @@ fn is_income(txn: &Transaction, opts: &PayeeOpts) -> Result<bool, ReportError> {
         .iter()
         .filter(|posting| is_operating_leg(&posting.account.0, types))
         .try_fold(Dec::zero(), |sum, posting| {
-            let value = posting_value(posting, base, db, effective_date(txn, posting))?;
+            let value = drawn.posting(posting, effective_date(txn, posting))?;
             Ok::<Dec, ReportError>(sum.add(value)?)
         })?;
     Ok(net < Dec::zero())
@@ -1197,8 +1226,9 @@ fn is_income(txn: &Transaction, opts: &PayeeOpts) -> Result<bool, ReportError> {
 /// does. Accounts under `cost_exclude` (taxes by default) are left out, and so
 /// is income ([`is_income`]).
 ///
-/// Sums are signed: a refund reduces its payee's total. Each posting is valued
-/// in `base` at its own date and counted in the half its date falls in.
+/// Sums are signed: a refund reduces its payee's total. Each posting is read
+/// through the conversion at its own date, in the drawn commodity
+/// ([`Drawn::posting`]), and counted in the half its date falls in.
 ///
 /// The payee is [`super::subscriptions::payee_of`], the description before
 /// `|`, grouped case-insensitively with whitespace collapsed ([`payee_key`]);
@@ -1207,13 +1237,15 @@ fn is_income(txn: &Transaction, opts: &PayeeOpts) -> Result<bool, ReportError> {
 ///
 /// Ranked by current spending (exact `Dec`, descending), then payee, and only
 /// payees with positive current spending are listed.
-fn top_payees(txns: &[Transaction], opts: &PayeeOpts) -> Result<Vec<PayeeRow>, ReportError> {
+fn top_payees(
+    txns: &[Transaction],
+    opts: &PayeeOpts,
+    drawn: &mut Drawn,
+) -> Result<Vec<PayeeRow>, ReportError> {
     let PayeeOpts {
         period,
-        base,
         cost_exclude,
         types,
-        db,
     } = opts;
     let half_of = |date: &str| {
         if date < period.prev_start.as_str() || date > period.curr_end.as_str() {
@@ -1251,14 +1283,14 @@ fn top_payees(txns: &[Transaction], opts: &PayeeOpts) -> Result<Vec<PayeeRow>, R
                 .postings
                 .iter()
                 .any(|posting| is_cash_or_card(&posting.account.0, types))
-            || is_income(txn, opts)?
+            || is_income(txn, types, drawn)?
         {
             continue;
         }
         let entry = spend.entry(payee_key(payee)).or_default();
         let mut in_current = false;
         for (posting, date, half) in postings {
-            let value = posting_value(posting, base, db, date)?;
+            let value = drawn.posting(posting, date)?;
             let slot = match half {
                 Half::Previous => &mut entry.previous,
                 Half::Current => {
@@ -1326,21 +1358,151 @@ pub fn split_period(start: &str, end: &str) -> Result<InsightsPeriod, ReportErro
 }
 
 /// Compute the Insights dashboard's core metrics over `opts`'s span, split at
-/// its midpoint into a previous and current period.
+/// its midpoint into a previous and current period, as recorded:
+/// [`insights_converted`] with no conversion.
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow or bad bucket math (both
 /// unreachable for realistic journals, but never unwrapped).
 pub fn insights(journal: &Journal, opts: &InsightsOpts) -> Result<InsightsReport, ReportError> {
+    let prices = ReportPrices::new(
+        &journal.transactions,
+        &journal.prices,
+        &journal.commodity_aliases,
+    )?;
+    Ok(insights_converted(journal, &prices, &Conversion::default(), opts)?.report)
+}
+
+/// Per-account totals swept once for the whole dashboard.
+#[derive(Default)]
+struct Sweep {
+    /// Each account's flows over the previous half, converted at their dates.
+    previous: BTreeMap<String, MixedAmount>,
+    /// The same over the current half.
+    current: BTreeMap<String, MixedAmount>,
+    /// Each account's kept balance at `mid`, unvalued (at cost when asked).
+    at_mid: BTreeMap<String, MixedAmount>,
+    /// The same at `end`.
+    at_end: BTreeMap<String, MixedAmount>,
+    /// How many of the span's converted amounts came out in each commodity.
+    /// Every posting counts, not only income and expenses: a vest paid in
+    /// shares must not make a book in dollars draw its dashboard in shares.
+    shown_in: BTreeMap<Commodity, usize>,
+}
+
+impl Sweep {
+    /// The commodity most of the span's converted amounts came out in, ties
+    /// to the lexically first.
+    fn most_shown_in(&self) -> Option<Commodity> {
+        self.shown_in
+            .iter()
+            .max_by_key(|&(commodity, count)| (*count, std::cmp::Reverse(commodity)))
+            .map(|(commodity, _)| commodity.clone())
+    }
+}
+
+/// Count each commodity `figure` holds something of into `counts`.
+fn count_shown_in(figure: &MixedAmount, counts: &mut BTreeMap<Commodity, usize>) {
+    for (commodity, quantity) in figure.iter() {
+        if quantity.is_zero() {
+            continue;
+        }
+        match counts.get_mut(commodity) {
+            Some(count) => *count += 1,
+            None => {
+                counts.insert(commodity.clone(), 1);
+            }
+        }
+    }
+}
+
+/// Every posting dated on or before `period.end` through `converter`, into a
+/// [`Sweep`], counted into `tally`. One pass feeds every box but the holdings
+/// ones, which replay the journal themselves.
+fn sweep(
+    txns: &[Transaction],
+    period: &InsightsPeriod,
+    converter: &mut Converter,
+    tally: &mut CommodityTally,
+) -> Result<Sweep, ReportError> {
+    let conversion = converter.conversion();
+    let mut swept = Sweep::default();
+    for txn in txns {
+        for posting in &txn.postings {
+            let date = effective_date(txn, posting);
+            if date > period.end.as_str() {
+                continue;
+            }
+            tally.note(posting, conversion)?;
+            if !converter.keeps(posting) {
+                continue;
+            }
+            let account = posting.account.0.as_str();
+            converter.recorded(
+                posting,
+                slot_mut(&mut swept.at_end, account, MixedAmount::new),
+            )?;
+            if date <= period.mid.as_str() {
+                converter.recorded(
+                    posting,
+                    slot_mut(&mut swept.at_mid, account, MixedAmount::new),
+                )?;
+            }
+            if date < period.start.as_str() {
+                continue;
+            }
+            let mut figure = MixedAmount::new();
+            converter.flow(posting, date, &mut figure)?;
+            count_shown_in(&figure, &mut swept.shown_in);
+            let half = if date <= period.mid.as_str() {
+                &mut swept.previous
+            } else {
+                &mut swept.current
+            };
+            slot_mut(half, account, MixedAmount::new).ma_add_assign(&figure)?;
+        }
+    }
+    for totals in [
+        &mut swept.previous,
+        &mut swept.current,
+        &mut swept.at_mid,
+        &mut swept.at_end,
+    ] {
+        for ma in totals.values_mut() {
+            ma.drop_zeros();
+        }
+    }
+    Ok(swept)
+}
+
+/// [`insights`] with its amounts filtered and shown as `conversion` says,
+/// through `prices`, and the commodities block over every posting up to the
+/// span's end (net worth and cash read balances from the start of the books).
+///
+/// Flows are valued at each posting's date, balances at each period's end;
+/// net worth is always valued ([`net_worth_conversion`]). Each single figure
+/// and list row is drawn in [`InsightsReport::base`] and names what it leaves
+/// out (see the module doc). The holdings boxes keep only the commodities the
+/// filter keeps and are valued in the drawn commodity.
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
+/// the dashboard converts into at either period end; [`ReportError`] on
+/// decimal overflow or bad bucket math.
+pub fn insights_converted(
+    journal: &Journal,
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &InsightsOpts,
+) -> Result<Converted<InsightsReport>, ReportError> {
     let txns = &journal.transactions;
     let (start, end) = (opts.start, opts.end);
     let period = split_period(start, end)?;
     let mid = period.mid.clone();
     let curr_start = period.curr_start.clone();
 
-    // Built ONCE and shared by every priced box, so the holdings boxes and the
-    // net-worth box can never disagree about what a position is worth.
-    // The database, too, is built once: each build deep-clones every directive.
+    // The holdings boxes' price set, built once and shared by both windows and
+    // the movers probe.
     let db = all_prices(journal)?;
     let holdings_inputs = HoldingsInputs::with_db(
         txns,
@@ -1348,87 +1510,83 @@ pub fn insights(journal: &Journal, opts: &InsightsOpts) -> Result<InsightsReport
         &journal.accounts,
         &journal.commodity_tags,
     )?;
-    let base = holdings_base(&db, &holdings_inputs);
     // Declared account types drive EVERY box's classification, so a cost booked
     // outside an `expenses:` root (or in another language) is still a cost.
     let decls = account_decls(journal);
     let declared = declared_types(&decls);
     let is_cash = cash_predicate(&decls);
-    // The same declarations, memoized, for the one box that classifies per
-    // POSTING rather than per aggregated account (Box 10). The free
-    // `resolve_account_type` would re-walk the ancestry of every posting in the
-    // window; this answers each distinct account name once (PERF-5e).
+    // The same declarations, memoized, for the boxes that classify per POSTING
+    // rather than per aggregated account (Boxes 10 and 11): each distinct
+    // account name is resolved once (PERF-5e).
     let types = AccountTypes::from_declared(declared.clone());
 
-    // The four posting sweeps every unpriced box is assembled from. Each
-    // `account_totals` call is a full pass over every posting, and these four
-    // windows were previously rebuilt EIGHT times — twice for `cash_balance`,
-    // twice for `cost_of_living_total`, and twice per `account_changes` call,
-    // both of which use the very same two period windows (PERF-5c).
-    let curr_totals = account_totals(
-        txns,
-        &PostingFilter {
-            from: Some(&curr_start),
-            to: Some(end),
-            ..PostingFilter::default()
-        },
-    )?;
-    let prev_totals = account_totals(
-        txns,
-        &PostingFilter {
-            from: Some(start),
-            to: Some(&mid),
-            ..PostingFilter::default()
-        },
-    )?;
-    let totals_at_end = account_totals(
-        txns,
-        &PostingFilter {
-            to: Some(end),
-            ..PostingFilter::default()
-        },
-    )?;
-    let totals_at_mid = account_totals(
-        txns,
-        &PostingFilter {
-            to: Some(&mid),
-            ..PostingFilter::default()
-        },
-    )?;
+    // One sweep for every box but the holdings ones, through the conversion.
+    let mut converter = Converter::new(conversion, prices);
+    let mut tally = CommodityTally::default();
+    let swept = sweep(txns, &period, &mut converter, &mut tally)?;
+    let dates = [mid.as_str(), end];
+    admit(&tally, conversion, prices, &dates)?;
+    let commodities = tally.commodities(prices, &dates)?;
 
-    // Boxes 1 & 2 — revenue and expenses per period (one income statement each).
-    let is_curr = income_statement(txns, &curr_start, end, 1, &declared)?;
-    let is_prev = income_statement(txns, start, &mid, 1, &declared)?;
+    let base = conversion
+        .target()
+        .cloned()
+        .or_else(|| swept.most_shown_in())
+        .unwrap_or_else(|| holdings_inputs.fallback_base().clone());
+    let mut drawn = Drawn {
+        converter,
+        commodity: base.clone(),
+        left_out: BTreeSet::new(),
+    };
+    // Whatever else the span's income and expenses hold is left out of the
+    // single figures and lists drawn from them (Boxes 4, 7 and 9).
+    for totals in [&swept.previous, &swept.current] {
+        for (account, ma) in totals {
+            if is_operating_leg(account, &types) {
+                drawn.part(ma);
+            }
+        }
+    }
+
+    // Boxes 1 & 2 — revenue and expenses per period.
     let revenue = metric_delta(
-        is_curr.sections[0].total.clone(),
-        is_prev.sections[0].total.clone(),
+        section_total(&swept.current, AccountType::Revenue, &declared, true)?,
+        section_total(&swept.previous, AccountType::Revenue, &declared, true)?,
         &base,
     )?;
     let expenses = metric_delta(
-        is_curr.sections[1].total.clone(),
-        is_prev.sections[1].total.clone(),
+        section_total(&swept.current, AccountType::Expense, &declared, false)?,
+        section_total(&swept.previous, AccountType::Expense, &declared, false)?,
         &base,
     )?;
 
-    // Box 3 — net worth at each period end (current end vs previous end = mid).
-    // The CURRENT end's valuation meta is kept and published: it names the
-    // commodities missing from the headline figure.
-    let (net_worth_curr, net_worth_meta) = net_worth_at(journal, &db, end, &base, &declared)?;
-    let (net_worth_prev, _) = net_worth_at(journal, &db, &mid, &base, &declared)?;
-    let net_worth_delta = metric_delta(net_worth_curr, net_worth_prev, &base)?;
+    // Box 3 — net worth at each period end (current end vs previous end = mid),
+    // always valued. Only the CURRENT end's valuation names what is unpriced.
+    let worth = net_worth_conversion(conversion, &base);
+    let mut worth_now = Converter::new(&worth, prices);
+    let net_worth_delta = metric_delta(
+        worth_now.balance(&net_worth_total(&swept.at_end, &declared)?, end)?,
+        Converter::new(&worth, prices)
+            .balance(&net_worth_total(&swept.at_mid, &declared)?, &mid)?,
+        &base,
+    )?;
 
     // Box 6 — cash balance at each period end.
     let cash_balance_delta = metric_delta(
-        cash_balance(&totals_at_end, &is_cash)?,
-        cash_balance(&totals_at_mid, &is_cash)?,
+        drawn
+            .converter
+            .balance(&cash_balance(&swept.at_end, &is_cash)?, end)?,
+        drawn
+            .converter
+            .balance(&cash_balance(&swept.at_mid, &is_cash)?, &mid)?,
         &base,
     )?;
 
     // Box 4 — average monthly cost of living (totals + month counts; averaged
     // at the display boundary).
     let cost_of_living = CostOfLiving {
-        current_total: cost_of_living_total(&curr_totals, opts.cost_exclude, &declared)?,
-        previous_total: cost_of_living_total(&prev_totals, opts.cost_exclude, &declared)?,
+        current_total: cost_of_living_total(&swept.current, opts.cost_exclude, &declared)?,
+        previous_total: cost_of_living_total(&swept.previous, opts.cost_exclude, &declared)?,
         months_current: months_between(&curr_start, end),
         months_previous: months_between(start, &mid),
     };
@@ -1441,9 +1599,19 @@ pub fn insights(journal: &Journal, opts: &InsightsOpts) -> Result<InsightsReport
     let holdings_facts = SoleFacts::new(&holdings_inputs, &whole_portfolio(end, &base), end);
     let (previous_window, current_window) =
         window_holdings(&holdings_inputs, &holdings_facts, &base, [start, &mid, end])?;
+    let previous_held = kept_holdings(&previous_window, &conversion.filter);
+    let current_held = kept_holdings(&current_window, &conversion.filter);
+    // A position the drawn commodity cannot value is in no gain: name it.
+    for holding in &current_held {
+        if holding.market_value.is_none() {
+            drawn
+                .converter
+                .note_left_out(&Commodity(holding.symbol.clone()));
+        }
+    }
     let investment = InvestmentPerf {
-        current: perf_of(&current_window),
-        previous: perf_of(&previous_window),
+        current: perf_of(&current_held),
+        previous: perf_of(&previous_held),
     };
 
     // Boxes 7 & 9 — biggest leaf-account expense / revenue changes (current period
@@ -1455,10 +1623,10 @@ pub fn insights(journal: &Journal, opts: &InsightsOpts) -> Result<InsightsReport
         flip: false,
         declared: &declared,
     };
-    let expense_changes = account_changes(&curr_totals, &prev_totals, &change_opts)?;
+    let expense_changes = account_changes(&swept.current, &swept.previous, &change_opts)?;
     let revenue_changes = account_changes(
-        &curr_totals,
-        &prev_totals,
+        &swept.current,
+        &swept.previous,
         &ChangeOpts {
             category: AccountType::Revenue,
             flip: true,
@@ -1471,46 +1639,56 @@ pub fn insights(journal: &Journal, opts: &InsightsOpts) -> Result<InsightsReport
         journal,
         &holdings_inputs,
         &holdings_facts,
-        &current_window,
+        &current_held,
+        &base,
         &mid,
     )?;
 
     // Box 10 — largest transactions in the current period.
     let kpi_declared = declared_kpi_roles(&journal.accounts);
     let kpi = kpi_resolver(&kpi_declared, &types);
-    let top_txns = top_transactions(txns, &curr_start, end, &base, &types, &kpi, &db)?;
+    let top_txns = top_transactions(txns, &curr_start, end, &types, &kpi, &mut drawn)?;
 
     // Box 11 — the payees that took the most spending in the current period.
     let top_payees = top_payees(
         txns,
         &PayeeOpts {
             period: &period,
-            base: &base,
             cost_exclude: opts.cost_exclude,
             types: &types,
-            db: &db,
         },
+        &mut drawn,
     )?;
 
-    let has_holdings = !current_window.holdings.is_empty() || !previous_window.holdings.is_empty();
+    let has_holdings = !current_held.is_empty() || !previous_held.is_empty();
+    let meta = merged_meta(drawn.converter.meta(), worth_now.meta());
+    let not_shown = drawn
+        .left_out
+        .into_iter()
+        .filter(|commodity| !meta.unpriced.contains(commodity))
+        .collect();
 
-    Ok(InsightsReport {
-        period,
-        base: base.0,
-        journal_start: txns.iter().map(|txn| txn.date.clone()).min(),
-        revenue,
-        expenses,
-        net_worth: net_worth_delta,
-        cost_of_living,
-        investment,
-        cash_balance: cash_balance_delta,
-        expense_changes,
-        revenue_changes,
-        movers: movers_list,
-        top_txns,
-        top_payees,
-        has_holdings,
-        meta: net_worth_meta,
+    Ok(Converted {
+        report: InsightsReport {
+            period,
+            base: base.0,
+            journal_start: txns.iter().map(|txn| txn.date.clone()).min(),
+            revenue,
+            expenses,
+            net_worth: net_worth_delta,
+            cost_of_living,
+            investment,
+            cash_balance: cash_balance_delta,
+            expense_changes,
+            revenue_changes,
+            movers: movers_list,
+            top_txns,
+            top_payees,
+            has_holdings,
+            not_shown,
+            meta,
+        },
+        commodities,
     })
 }
 
@@ -2290,33 +2468,38 @@ account assets:bank  ; type: C
     }
 
     #[test]
-    fn unpriced_commodities_are_reported_alongside_the_net_worth_they_are_missing_from() {
+    fn unpriced_commodities_stay_in_net_worth_and_are_named() {
         let report = run(&unpriced_journal());
 
-        // The headline net worth counts the $500 still in checking and NOT the
-        // shares, because they cannot be valued. That understatement is the
-        // whole point: the figure is unavoidably partial...
-        assert_eq!(report.net_worth.current, usd_ma(50_000));
+        // Net worth is valued in dollars; the shares cannot be, so they stay
+        // on the figure as themselves, an extra line beside the $500 still in
+        // checking, rather than being dropped from it...
+        assert_eq!(
+            report.net_worth.current,
+            usd_ma(50_000)
+                .ma_add(&MixedAmount::single(
+                    Commodity("NOPRICE".into()),
+                    Dec::new(10, 0)
+                ))
+                .unwrap()
+        );
 
-        // ...so the report must say which commodity is missing from it. This
-        // used to be dropped on the floor: `net_worth`'s `meta` was discarded,
-        // `/api/reports/networth` surfaced the warning and `/api/insights` did
-        // not, and the dashboard showed an understated net worth with no
-        // indication at all (DRY-5).
+        // ...and the report names the commodity it could not value.
         assert_eq!(
             report.meta,
-            Some(ReportMeta {
+            ReportMeta {
                 unpriced: vec![Commodity("NOPRICE".to_string())],
                 from_costs: Vec::new(),
-            })
+            }
         );
     }
 
     #[test]
     fn a_fully_priced_journal_reports_no_caveat() {
-        // `meta` is `Some` only when there is something to warn about, so a
-        // journal the engine can value completely stays silent.
-        assert_eq!(run(&sample()).meta, None);
+        // A journal the engine can value completely names nothing.
+        let report = run(&sample());
+        assert_eq!(report.meta, ReportMeta::default());
+        assert!(report.not_shown.is_empty());
     }
 
     #[test]
@@ -2649,11 +2832,8 @@ account expenses:prepaid          ; type: A
         assert!(rows.iter().all(|row| row.previous.is_none()));
     }
 
-    #[test]
-    fn top_payees_value_other_commodities_at_the_posting_date() {
-        // EUR is priced; WIDGET never is, so it drops out (as in Top Transactions).
-        let rows = payees(
-            "
+    /// A bakery charge in three commodities: EUR is priced, WIDGET never is.
+    const BAKERY: &str = "
 P 2025-01-01 EUR $1.00
 P 2025-08-01 EUR $1.10
 
@@ -2662,11 +2842,53 @@ P 2025-08-01 EUR $1.10
     expenses:food             $5.00
     expenses:food            3 WIDGET
     liabilities:card
-",
-        );
-        assert_eq!(names(&rows), ["Bäckerei"]);
-        // 20 EUR × $1.10 + $5.00.
-        assert_eq!(rows[0].current, dollars(2_700));
+";
+
+    /// [`BAKERY`]'s dashboard over 2025 under `conversion`.
+    fn bakery(conversion: &Conversion) -> InsightsReport {
+        let text = format!("{PAYEE_DECLS}\n{BAKERY}");
+        let journal = crate::parse_journal(&text, "payees.journal").expect("parses");
+        let prices =
+            ReportPrices::new(&journal.transactions, &journal.prices, &[]).expect("prices");
+        insights_converted(
+            &journal,
+            &prices,
+            conversion,
+            &InsightsOpts {
+                start: "2025-01-01",
+                end: "2025-12-31",
+                cost_exclude: &[],
+                change_min: Dec::zero(),
+            },
+        )
+        .expect("insights succeeds")
+        .report
+    }
+
+    #[test]
+    fn as_recorded_a_payee_counts_its_drawn_commodity_and_names_the_rest() {
+        let report = bakery(&Conversion::default());
+        assert_eq!(report.base, "$");
+        assert_eq!(names(&report.top_payees), ["Bäckerei"]);
+        // Only the $5.00; the euros are named, not dropped...
+        assert_eq!(report.top_payees[0].current, dollars(500));
+        assert_eq!(report.not_shown, [Commodity("EUR".into())]);
+        // ...and so are the widgets, once: net worth (always valued) cannot
+        // value the card's widget balance, and that names them already.
+        assert_eq!(report.meta.unpriced, [Commodity("WIDGET".into())]);
+    }
+
+    #[test]
+    fn shown_in_dollars_a_payee_values_other_commodities_at_the_posting_date() {
+        let report = bakery(&Conversion {
+            show_in: ShowIn::In(Commodity("$".into())),
+            ..Conversion::default()
+        });
+        // 20 EUR × $1.10 (the price on 2025-08-15) + $5.00.
+        assert_eq!(report.top_payees[0].current, dollars(2_700));
+        // WIDGET has no price: named as unconverted, and only there.
+        assert_eq!(report.meta.unpriced, [Commodity("WIDGET".into())]);
+        assert!(report.not_shown.is_empty());
     }
 
     #[test]

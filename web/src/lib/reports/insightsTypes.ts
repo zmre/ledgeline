@@ -171,7 +171,7 @@ export interface PayeeRow {
 /** The Insights dashboard: period-over-period core metrics (Boxes 1–6) + list boxes (7–11). */
 export interface InsightsReport {
     period: InsightsPeriod;
-    /** Base commodity symbol used for percent changes and headline figures. */
+    /** The commodity every single figure, list row and percent change is drawn in. */
     base: string;
     /**
      * Date of the journal's earliest transaction. When it falls inside the
@@ -197,4 +197,13 @@ export interface InsightsReport {
      * Performance box rather than showing a $0.00 gain.
      */
     hasHoldings: boolean;
+    /**
+     * The commodities besides `base` that a single figure or list leaves out
+     * (less those `meta.unpriced` names). Empty from an engine that predates it.
+     */
+    notShown: string[];
+    /** What the Commodities choice could not convert. Absent from an engine that predates it. */
+    meta?: ReportMeta;
+    /** The Commodities control's choices. Absent from an engine that predates it. */
+    commodities?: ReportCommodities;
 }

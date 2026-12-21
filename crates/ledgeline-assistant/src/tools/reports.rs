@@ -371,7 +371,8 @@ pub(crate) const REPORTS: &[Report] = &[
         path: "/api/insights",
         doc: "The Insights dashboard: revenue, expenses, net worth, cost of living, savings, cash, \
               the categories and payees that changed most, top transactions and top payees for a \
-              span (default the last 24 months).",
+              span (default the last 24 months), at market value unless asked otherwise. Single \
+              figures and lists are in `base`; `notShown` names commodities they leave out.",
         params: &[
             opt(
                 "start",
@@ -389,6 +390,8 @@ pub(crate) const REPORTS: &[Report] = &[
                 Kind::Decimal,
                 "smallest change (percent) listed as a mover; default 10",
             ),
+            P_VALUE,
+            P_SHOW_IN,
         ],
     },
     Report {

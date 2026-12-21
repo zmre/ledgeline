@@ -577,16 +577,6 @@ InsightsReport {
             ),
         },
         PayeeRow {
-            payee: "Hotel Adlon",
-            current: Dec {
-                mantissa: 7159500,
-                places: 4,
-            },
-            previous: None,
-            delta: None,
-            pct: None,
-        },
-        PayeeRow {
             payee: "Delta Airlines",
             current: Dec {
                 mantissa: 41280,
@@ -641,16 +631,85 @@ InsightsReport {
             ),
         },
         PayeeRow {
-            payee: "Hotel Laimer Hof",
+            payee: "Shell",
             current: Dec {
-                mantissa: 2415000,
-                places: 4,
+                mantissa: 23680,
+                places: 2,
             },
-            previous: None,
-            delta: None,
-            pct: None,
+            previous: Some(
+                Dec {
+                    mantissa: 11358,
+                    places: 2,
+                },
+            ),
+            delta: Some(
+                Dec {
+                    mantissa: 12322,
+                    places: 2,
+                },
+            ),
+            pct: Some(
+                108.4874097552386,
+            ),
+        },
+        PayeeRow {
+            payee: "Ironworks Gym",
+            current: Dec {
+                mantissa: 23400,
+                places: 2,
+            },
+            previous: Some(
+                Dec {
+                    mantissa: 39000,
+                    places: 2,
+                },
+            ),
+            delta: Some(
+                Dec {
+                    mantissa: -15600,
+                    places: 2,
+                },
+            ),
+            pct: Some(
+                -40.0,
+            ),
         },
     ],
     has_holdings: true,
-    meta: None,
+    not_shown: [
+        Commodity(
+            "EUR",
+        ),
+    ],
+    meta: ReportMeta {
+        unpriced: [],
+        from_costs: [
+            FromCost {
+                commodity: Commodity(
+                    "$",
+                ),
+                target: Commodity(
+                    "GLD",
+                ),
+                date: "2025-08-20",
+                price: Dec {
+                    mantissa: 5,
+                    places: 3,
+                },
+            },
+            FromCost {
+                commodity: Commodity(
+                    "TSLA",
+                ),
+                target: Commodity(
+                    "$",
+                ),
+                date: "2026-06-22",
+                price: Dec {
+                    mantissa: 31500,
+                    places: 2,
+                },
+            },
+        ],
+    },
 }

@@ -1304,7 +1304,7 @@ export interface BudgetReferenceQuery {
     count?: number;
     asOf?: string;
 }
-export interface InsightsQuery {
+export interface InsightsQuery extends CommodityParams {
     /** Inclusive comparison-span start (YYYY-MM-DD). */
     start?: string;
     /** Inclusive comparison-span end (YYYY-MM-DD). */
@@ -1870,7 +1870,9 @@ export class LedgelineApi {
 
     /** Insights dashboard (period-over-period core metrics). */
     insights(query: InsightsQuery = {}): Promise<unknown> {
-        return this.getJson(`/api/insights${queryString({start: query.start, end: query.end, exclude: query.exclude})}`);
+        return this.getJson(
+            `/api/insights${queryString({start: query.start, end: query.end, exclude: query.exclude, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
+        );
     }
 
     /** Startup metrics for an Insights span (decode with `decodeSaasReport`). */

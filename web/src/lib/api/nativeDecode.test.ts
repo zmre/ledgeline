@@ -1265,6 +1265,17 @@ describe("UNIT nativeDecode — InsightsReport over the insights golden", () => 
         expect(report.cashBalance.delta.get("$")).toEqual({m: 1523496n, p: 2});
     });
 
+    it("decodes what the lists leave out, the meta and the Commodities offer", () => {
+        const report = decodeInsightsReport(raw);
+        // As recorded, the lists count dollars; the euro hotel bills are named.
+        expect(report.notShown).toEqual(["EUR"]);
+        expect(report.meta?.unpriced).toEqual([]);
+        expect(report.meta?.fromCosts.map((entry) => entry.commodity)).toEqual(["$", "TSLA"]);
+        expect(report.commodities?.present[0]).toBe("$");
+        // An engine from before the field sends none: nothing is named.
+        expect(decodeInsightsReport({...(raw as object), notShown: undefined}).notShown).toEqual([]);
+    });
+
     it("decodes cost of living and investment performance", () => {
         const report = decodeInsightsReport(raw);
         // +$3,500 on the current side alone: the 2026-06-30 vehicle depreciation

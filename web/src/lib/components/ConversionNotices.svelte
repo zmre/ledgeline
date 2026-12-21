@@ -2,7 +2,8 @@
      purchase price: the two notices the reports page shows under its
      controls, for the views that carry their own Commodities control (Budget,
      Insights, Subscriptions, Projections). Nothing renders when the view's
-     `meta` names neither, which is every view read as recorded. -->
+     `meta` names neither, which is every view read as recorded but Insights,
+     whose net worth is always valued. -->
 <script lang="ts">
     import {commodityName} from "#lib/format/amounts.js";
     import type {ReportMeta} from "#lib/reports/types.js";

@@ -494,7 +494,7 @@
          so a failed refetch just kept serving the previous answer under the new
          controls' label (FE-5). -->
     {#if params.tab === "insights"}
-        <InsightsDashboard bind:params serverUrl={settings.serverUrl} {styles} />
+        <InsightsDashboard bind:params serverUrl={settings.serverUrl} {styles} onCommodities={(choice) => chooseInPanel("insights", choice)} />
     {:else if params.tab === "subs"}
         <SubscriptionsPanel
             serverUrl={settings.serverUrl}

@@ -1023,6 +1023,9 @@ interface RawInsightsReport {
     topTxns?: RawTopTxn[];
     topPayees?: RawPayeeRow[];
     hasHoldings?: boolean;
+    notShown?: string[];
+    meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 // --- Startup metrics (/api/saas) --------------------------------------------
@@ -3939,6 +3942,7 @@ export function decodeInsightsReport(raw: unknown): InsightsReport {
     if (typeof report !== "object" || report === null || typeof report.base !== "string") {
         throw new ApiShapeError("insights report: expected a base commodity");
     }
+    const commodities = decodeReportCommodities(report.commodities, "insights commodities");
     return Object.freeze({
         period: decodeInsightsPeriod(report.period, "insights period"),
         base: report.base,
@@ -3955,6 +3959,9 @@ export function decodeInsightsReport(raw: unknown): InsightsReport {
         topTxns: frozen((report.topTxns ?? []).map((row, i) => decodeTopTxn(row, `insights topTxns[${i}]`))),
         topPayees: frozen((report.topPayees ?? []).map((row, i) => decodePayeeRow(row, `insights topPayees[${i}]`))),
         hasHoldings: decodeBoolean(report.hasHoldings, "insights hasHoldings"),
+        notShown: frozen((report.notShown ?? []).map((commodity, i) => str(commodity, `insights notShown[${i}]`))),
+        ...(report.meta === undefined || report.meta === null ? {} : {meta: decodeReportMeta(report.meta, "insights meta")}),
+        ...(commodities === undefined ? {} : {commodities}),
     });
 }
 

@@ -95,6 +95,7 @@ function insightsReport(over: Partial<InsightsReport> = {}): InsightsReport {
         topTxns: [],
         topPayees: [],
         hasHoldings: true,
+        notShown: [],
         ...over,
     };
 }
@@ -102,7 +103,7 @@ function insightsReport(over: Partial<InsightsReport> = {}): InsightsReport {
 function mount(insights: InsightsReport, saas: SaasReport | null): void {
     held.insights = insights;
     held.saas = saas;
-    render(InsightsDashboard, {params: defaultReportParams(), serverUrl: "http://engine", styles});
+    render(InsightsDashboard, {params: defaultReportParams(), serverUrl: "http://engine", styles, onCommodities: vi.fn()});
 }
 
 beforeEach(() => {
@@ -261,5 +262,29 @@ describe("COMPONENT InsightsDashboard — refreshing", () => {
         expect(spinner?.getAttribute("aria-hidden")).toBe("true");
         // Sits beside the period control, not inside the dimmed region.
         expect(content.contains(status)).toBe(false);
+    });
+});
+
+describe("COMPONENT InsightsDashboard — commodities", () => {
+    const offer = {present: ["$", "EUR"], showIn: ["$"], hasCosts: false};
+
+    it("names what the single figures and lists leave out, and points at the control", () => {
+        mount(insightsReport({notShown: ["EUR"], commodities: offer}), householdReport());
+        const note = screen.getByTestId("insights-not-shown");
+        expect(note.textContent).toContain("count $ only");
+        expect(note.textContent).toContain("Not shown: EUR");
+        expect(note.textContent).toContain("Show in");
+        expect(screen.getByTestId("insights-commodities")).toBeTruthy();
+    });
+
+    it("a book in one commodity shows neither the note nor the control", () => {
+        mount(insightsReport({commodities: {present: ["$"], showIn: [], hasCosts: false}}), householdReport());
+        expect(screen.queryByTestId("insights-not-shown")).toBeNull();
+        expect(screen.queryByTestId("insights-commodities")).toBeNull();
+    });
+
+    it("says what it could not convert", () => {
+        mount(insightsReport({meta: {unpriced: ["POINTS"], fromCosts: []}, commodities: offer}), householdReport());
+        expect(screen.getByTestId("unpriced-warning").textContent).toContain("POINTS");
     });
 });

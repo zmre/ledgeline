@@ -115,7 +115,7 @@ pub use income_statement::{
 pub use insights::{
     ChangeKind, ChangeRow, CostOfLiving, InsightsOpts, InsightsPeriod, InsightsReport,
     InvestmentPerf, MetricDelta, MoverRow, PayeeRow, PerfPoint, RecognitionMonth, TopTxn, insights,
-    split_period,
+    insights_converted, split_period,
 };
 pub use kpi::{
     DIMENSION_KEYS_DEFAULT, KPI_TAG, KpiRole, any_kpi_declared, declared_dimension_tags,

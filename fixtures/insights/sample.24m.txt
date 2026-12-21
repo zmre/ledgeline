@@ -561,16 +561,6 @@ InsightsReport {
             ),
         },
         PayeeRow {
-            payee: "Hotel Adlon",
-            current: Dec {
-                mantissa: 7159500,
-                places: 4,
-            },
-            previous: None,
-            delta: None,
-            pct: None,
-        },
-        PayeeRow {
             payee: "Trader Joe's",
             current: Dec {
                 mantissa: 62055,
@@ -597,16 +587,6 @@ InsightsReport {
             current: Dec {
                 mantissa: 41280,
                 places: 2,
-            },
-            previous: None,
-            delta: None,
-            pct: None,
-        },
-        PayeeRow {
-            payee: "Hotel Laimer Hof",
-            current: Dec {
-                mantissa: 2415000,
-                places: 4,
             },
             previous: None,
             delta: None,
@@ -656,7 +636,86 @@ InsightsReport {
                 0.2456617185866605,
             ),
         },
+        PayeeRow {
+            payee: "Netflix",
+            current: Dec {
+                mantissa: 18588,
+                places: 2,
+            },
+            previous: Some(
+                Dec {
+                    mantissa: 20137,
+                    places: 2,
+                },
+            ),
+            delta: Some(
+                Dec {
+                    mantissa: -1549,
+                    places: 2,
+                },
+            ),
+            pct: Some(
+                -7.692307692307697,
+            ),
+        },
+        PayeeRow {
+            payee: "Thai Basil",
+            current: Dec {
+                mantissa: 18445,
+                places: 2,
+            },
+            previous: Some(
+                Dec {
+                    mantissa: 16270,
+                    places: 2,
+                },
+            ),
+            delta: Some(
+                Dec {
+                    mantissa: 2175,
+                    places: 2,
+                },
+            ),
+            pct: Some(
+                13.368162261831593,
+            ),
+        },
     ],
     has_holdings: true,
-    meta: None,
+    not_shown: [
+        Commodity(
+            "EUR",
+        ),
+    ],
+    meta: ReportMeta {
+        unpriced: [],
+        from_costs: [
+            FromCost {
+                commodity: Commodity(
+                    "$",
+                ),
+                target: Commodity(
+                    "GLD",
+                ),
+                date: "2025-08-20",
+                price: Dec {
+                    mantissa: 5,
+                    places: 3,
+                },
+            },
+            FromCost {
+                commodity: Commodity(
+                    "TSLA",
+                ),
+                target: Commodity(
+                    "$",
+                ),
+                date: "2026-06-22",
+                price: Dec {
+                    mantissa: 31500,
+                    places: 2,
+                },
+            },
+        ],
+    },
 }

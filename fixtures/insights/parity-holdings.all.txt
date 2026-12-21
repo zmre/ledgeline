@@ -73,6 +73,18 @@ InsightsReport {
                     mantissa: 310000,
                     places: 2,
                 },
+                Commodity(
+                    "GRANT",
+                ): Dec {
+                    mantissa: 5,
+                    places: 0,
+                },
+                Commodity(
+                    "VEST",
+                ): Dec {
+                    mantissa: 10,
+                    places: 0,
+                },
             },
         ),
         previous: MixedAmount(
@@ -85,6 +97,18 @@ InsightsReport {
                 ): Dec {
                     mantissa: 310000,
                     places: 2,
+                },
+                Commodity(
+                    "GRANT",
+                ): Dec {
+                    mantissa: 5,
+                    places: 0,
+                },
+                Commodity(
+                    "VEST",
+                ): Dec {
+                    mantissa: 10,
+                    places: 0,
                 },
             },
         ),
@@ -197,17 +221,82 @@ InsightsReport {
     top_txns: [],
     top_payees: [],
     has_holdings: true,
-    meta: Some(
-        ReportMeta {
-            unpriced: [
-                Commodity(
-                    "GRANT",
+    not_shown: [],
+    meta: ReportMeta {
+        unpriced: [
+            Commodity(
+                "GRANT",
+            ),
+            Commodity(
+                "VEST",
+            ),
+        ],
+        from_costs: [
+            FromCost {
+                commodity: Commodity(
+                    "BUY",
                 ),
-                Commodity(
-                    "VEST",
+                target: Commodity(
+                    "$",
                 ),
-            ],
-            from_costs: [],
-        },
-    ),
+                date: "2024-04-01",
+                price: Dec {
+                    mantissa: 6000,
+                    places: 2,
+                },
+            },
+            FromCost {
+                commodity: Commodity(
+                    "OPEN",
+                ),
+                target: Commodity(
+                    "$",
+                ),
+                date: "2024-01-02",
+                price: Dec {
+                    mantissa: 1000,
+                    places: 2,
+                },
+            },
+            FromCost {
+                commodity: Commodity(
+                    "ROUND",
+                ),
+                target: Commodity(
+                    "$",
+                ),
+                date: "2024-06-15",
+                price: Dec {
+                    mantissa: 20000,
+                    places: 2,
+                },
+            },
+            FromCost {
+                commodity: Commodity(
+                    "SPLIT",
+                ),
+                target: Commodity(
+                    "$",
+                ),
+                date: "2024-03-25",
+                price: Dec {
+                    mantissa: 10000,
+                    places: 2,
+                },
+            },
+            FromCost {
+                commodity: Commodity(
+                    "XFER",
+                ),
+                target: Commodity(
+                    "$",
+                ),
+                date: "2024-03-15",
+                price: Dec {
+                    mantissa: 2500,
+                    places: 2,
+                },
+            },
+        ],
+    },
 }

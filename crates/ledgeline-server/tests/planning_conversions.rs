@@ -222,6 +222,83 @@ async fn a_one_commodity_budget_offers_nothing_to_choose() {
 }
 
 // ---------------------------------------------------------------------------
+// Insights
+// ---------------------------------------------------------------------------
+
+fn books() -> Journal {
+    journal_of(&["conversions/multi-currency.journal"])
+}
+
+/// 2026Q1 against 2026Q2.
+const INSIGHTS: &str = "/api/insights?start=2026-01-01&end=2026-06-30";
+
+/// As recorded: each box keeps its commodities, the lists are drawn in the
+/// most used one, and what they leave out is named.
+#[tokio::test]
+async fn insights_default_to_as_recorded_and_name_what_they_leave_out() {
+    let body = body_ok(&books(), INSIGHTS).await;
+    assert_eq!(body["base"], "$");
+    // hledger is -b 2026-01-01 -e 2026-04-01: 120,000 TOK, €80.00, ₹6,500.00
+    let expenses = &body["expenses"]["previous"];
+    assert_eq!(dec(&expenses["₹"]), (6500, 0));
+    assert_eq!(dec(&expenses["€"]), (80, 0));
+    assert_eq!(dec(&expenses["TOK"]), (120000, 0));
+    assert_eq!(body["notShown"], json!(["TOK", "€", "₹"]));
+    assert_eq!(body["meta"]["unpriced"], json!(["POINTS"]));
+    assert!(body["meta"]["fromCosts"].is_array());
+    assert!(
+        body["commodities"]["showIn"]
+            .as_array()
+            .expect("showIn")
+            .contains(&json!("₹"))
+    );
+}
+
+/// `valueIn=₹` values every flow at its date and draws in rupees.
+#[tokio::test]
+async fn insights_shown_in_rupees_draw_every_flow_in_rupees() {
+    let body = body_ok(&books(), &format!("{INSIGHTS}&valueIn={RUPEE}")).await;
+    assert_eq!(body["base"], "₹");
+    // hledger is -b 2026-01-01 -e 2026-04-01 --value=then,₹ --infer-market-prices:
+    //   Expenses ₹13,833.88
+    assert_eq!(dec(&body["expenses"]["previous"]["₹"]), (1383388, 2));
+    assert_eq!(body["notShown"], json!([]));
+    assert_eq!(body["topPayees"][0]["payee"], "AI usage");
+    assert_eq!(dec(&body["topPayees"][0]["current"]), (42, 0));
+}
+
+#[tokio::test]
+async fn insights_refuse_what_they_cannot_answer() {
+    let (status, _) = get(&books(), &format!("{INSIGHTS}&valueIn=USDD")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = get(&books(), &format!("{INSIGHTS}&value=bogus")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// `only=₹` keeps the rupees alone, before anything else.
+#[tokio::test]
+async fn insights_take_a_commodity_filter() {
+    let body = body_ok(&books(), &format!("{INSIGHTS}&only={RUPEE}")).await;
+    assert_eq!(body["base"], "₹");
+    // hledger bal type:AL cur:₹ -e 2026-07-01: ₹943,500.00
+    assert_eq!(
+        body["netWorth"]["current"],
+        json!({"₹": {"mantissa": "94350000", "places": 2}})
+    );
+    assert_eq!(body["hasHoldings"], false);
+}
+
+/// A book in one commodity gets a one-entry `present`: no control.
+#[tokio::test]
+async fn a_one_commodity_dashboard_offers_nothing_to_choose() {
+    let journal = journal_of(&["insights/top-payees.journal"]);
+    let body = body_ok(&journal, "/api/insights?start=2025-01-01&end=2025-12-31").await;
+    assert_eq!(body["commodities"]["present"], json!(["$"]));
+    assert_eq!(body["notShown"], json!([]));
+    assert_eq!(body["meta"], json!({"unpriced": [], "fromCosts": []}));
+}
+
+// ---------------------------------------------------------------------------
 // Subscriptions
 // ---------------------------------------------------------------------------
 
