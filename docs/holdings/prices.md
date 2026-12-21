@@ -99,7 +99,7 @@ commodity 1.0000 VTSAX  ; yahoo: VTSAX
 | Tags on the commodity                      | Looked up as                                     |
 |--------------------------------------------|--------------------------------------------------|
 | `yahoo: X`                                 | `X`, whatever else is tagged                     |
-| `type: crypto` or `assetclass: crypto`     | the coin's pair in your base currency: `BTC-USD`, `BTC-EUR`, or `BTC-CAD` when `$` is [tagged `currency: CAD`](#the-currency-tag) |
+| `type: crypto` or `assetclass: crypto`     | the coin's pair in your [default price currency](#the-default-price-currency): `BTC-USD`, `BTC-EUR`, or `BTC-CAD` when `$` is [tagged `currency: CAD`](#the-currency-tag) |
 | neither                                    | the commodity symbol                             |
 
 The tag goes on the `commodity` directive line itself, not on an indented line
@@ -115,8 +115,9 @@ Holdings page say so. See [Crypto](crypto.md).
 ### The currency a price is written in
 
 Yahoo Finance says which currency it quotes each ticker in. Ledgeline writes
-each price in your journal's own commodity for that currency, whatever your
-Holdings base is. A US stock's price goes in `$` and a German listing's in `€`:
+each price in your journal's own commodity for that currency, whatever other
+currencies your books use. A US stock's price goes in `$` and a German
+listing's in `€`:
 
 ```journal
 P 2026-06-30 AAPL $210.00
@@ -125,8 +126,8 @@ P 2026-06-30 SAP €180.00
 
 When your books have two commodities for one currency, such as `$` and `USD`,
 the price goes in the one the symbol is already priced in. A symbol with no
-price yet takes your Holdings base if it is that currency, else the one your
-entries use most.
+price yet takes your [default price currency](#the-default-price-currency) if it
+is that currency, else the one of the two your entries use most.
 
 `¥`, `kr` and `₨` each stand for several currencies. Untagged, each takes a
 price in any of them: `¥` takes yen and yuan, `kr` Swedish, Norwegian, Danish
@@ -149,7 +150,16 @@ London, Johannesburg and Tel Aviv quote some listings in hundredths of their
 currency: pence (`GBp`), cents (`ZAc`) and agorot (`ILA`). Ledgeline divides
 those by 100, so a close of 7,100.50p is written as `£71.005`.
 
-A reply that doesn't name its currency is written in your Holdings base.
+A reply that doesn't name its currency is written in your default price
+currency.
+
+#### The default price currency
+
+When Yahoo doesn't say a currency, and when a coin needs a pair, Ledgeline uses
+the currency your `P` lines price the most of your current stocks in. On a
+tie, or with no stocks held, it takes the currency your `P` lines use most.
+Books with no `P` lines yet use the currency their entries use most. Exchange rates don't use this: each is priced as
+[Which pair each currency gets](#which-pair-each-currency-gets) describes.
 
 ### The currency tag
 
