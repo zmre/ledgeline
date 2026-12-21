@@ -68,8 +68,8 @@ use ledgeline_core::projections::serialize::{
 use ledgeline_core::projections::{
     AccountsOpts, AssetRow, BalanceSeries, CommentStyle, CounterDefaults, CreateRefusal,
     DEFAULT_LOOKBACK, DiscoveredProjection, Discovery, FixedPiece, ForecastDefaults,
-    ForecastOrigin, Growth, GrowthUnit, History, ItemKind, LayoutItem, LineRole, LineSection,
-    LineSource, ProjectedStatements, Projection, ProjectionPath, Runway, Scenario,
+    ForecastOrigin, Growth, GrowthUnit, History, ItemKind, LayoutItem, LineRate, LineRole,
+    LineSection, LineSource, ProjectedStatements, Projection, ProjectionPath, Runway, Scenario,
     ScenarioAutoRule, ScenarioComment, ScenarioEvent, ScenarioLine, SeedOpts, StatementOpts,
     Unusual, auto_rule_account_warnings, default_conflict, discover_in, forecast_cutoff,
     is_journal_name, label_for, latest_real_date, line_section, project_cached, projected_accounts,
@@ -777,6 +777,34 @@ impl From<&Unusual> for WireUnusual {
     }
 }
 
+/// One recurring line's nominal rate: how many times its period fires in a
+/// year and what that comes to a month, which the list shows beside a rule
+/// that is not monthly. Only the engine expands `every 2 weeks`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireLineRate {
+    /// The line's rule (`ScenarioLine.group`).
+    group: String,
+    /// The line (`ScenarioLine.id`).
+    line: String,
+    /// `weekly` 52, `every 2 weeks` 26, `monthly` 12, `yearly` 1.
+    fires_per_year: u32,
+    /// The base amount × `firesPerYear` / 12, growth ignored, in the line's
+    /// own commodity and sign, at the commodity's display precision.
+    per_month: WireDec,
+}
+
+impl From<&LineRate> for WireLineRate {
+    fn from(rate: &LineRate) -> Self {
+        Self {
+            group: rate.group.clone(),
+            line: rate.line.clone(),
+            fires_per_year: rate.fires_per_year,
+            per_month: WireDec::from(rate.per_month),
+        }
+    }
+}
+
 /// Which part of the scenario produced a generated transaction.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -876,6 +904,10 @@ pub(crate) struct WireProjection {
     /// history, sorted by account, commodity and kind. `[]` when nothing looks
     /// out of line, and always present.
     unusual: Vec<WireUnusual>,
+    /// Every recurring flow line's rate, in scenario order: never a one-off,
+    /// an asset row, an `=` rule or a disabled entry. `[]` when there are
+    /// none, and always present.
+    rates: Vec<WireLineRate>,
     /// Every account per column (`hledger balance`), when the request asked
     /// for it with `accounts`; `null` otherwise.
     accounts: Option<WireAccountReport>,
@@ -1022,6 +1054,7 @@ impl WireProjection {
             cash_flow,
             defaults: WireForecastDefaults::from(&projection.forecast.defaults),
             unusual: projection.unusual.iter().map(WireUnusual::from).collect(),
+            rates: projection.rates.iter().map(WireLineRate::from).collect(),
             accounts: None,
             journal: None,
             compare: None,

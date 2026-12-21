@@ -36,6 +36,13 @@
 //! - **Every comparison is exact.** Figures are fractions over their month
 //!   counts ([`PerMonth`]) and the thresholds are cross-multiplied, so nothing
 //!   is divided, and nothing rounded, until a figure is shown.
+//!
+//! # Each line's rate
+//!
+//! The same nominal rate, line by line, is what the list shows beside a rule
+//! that is not monthly ([`LineRate`], [`line_rates`]): only the engine can
+//! expand `every 2 weeks` or `every 15th day of month`, and a figure a person
+//! reads should be the one the check judged.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
@@ -108,9 +115,9 @@ pub enum UnusualKind {
     /// The opposite way to everything the account did over those months:
     /// income written with an expense's sign, or the reverse.
     Reversed,
-    /// Under three times the usual figure, but made of [`DOUBLED_RULES`] or
-    /// more rules that each move at least [`DOUBLED_SHARE`] of it on their
-    /// own: a rule copied, or a seeded rule beside a hand-written one.
+    /// Under three times the usual figure, but made of two or more rules
+    /// that each move at least three quarters of it on their own: a rule
+    /// copied, or a seeded rule beside a hand-written one.
     Doubled,
 }
 
@@ -150,7 +157,7 @@ pub struct Unusual {
     pub months: u32,
     /// The rules ([`ScenarioLine::group`]) whose lines make up `projected`,
     /// sorted: every one of them, for [`UnusualKind::Doubled`] too, not only
-    /// the rules that each reach [`DOUBLED_SHARE`].
+    /// the rules that each reach three quarters of `usual`.
     pub groups: Vec<String>,
 }
 
@@ -368,6 +375,12 @@ impl RecentFlows {
                 .collect(),
             places,
         })
+    }
+
+    /// The places `commodity` is shown with ([`display_places`]), else
+    /// `fallback` for one the journal neither declares nor writes.
+    fn places_or(&self, commodity: &Commodity, fallback: u32) -> u32 {
+        self.places.get(commodity).copied().unwrap_or(fallback)
     }
 
     /// `root`'s flows with every subaccount's, per commodity.
@@ -632,18 +645,23 @@ struct Contribution<'a> {
     group: &'a str,
 }
 
+/// `line`'s nominal year: the times its period fires ([`fires_per_year`]) and
+/// its base amount times that. Growth is ignored: the base amount is what was
+/// typed. The one figure both the check and [`line_rates`] read.
+fn nominal_year(line: &ScenarioLine, cutoff: &str) -> Result<(u32, Dec), ReportError> {
+    // A year holds at most 366 days, so a count past `u32` cannot happen.
+    let fires = u32::try_from(fires_per_year(&line.period, cutoff)?).unwrap_or(u32::MAX);
+    Ok((fires, line.amount.quantity.mul(count(fires))?))
+}
+
 /// `line`'s contributions: to its own account, and the opposite to its
-/// counter-account when it states one. Growth is ignored (the base amount is
-/// what was typed), and a line that never fires contributes nothing.
+/// counter-account when it states one, at its [`nominal_year`]. A line that
+/// never fires contributes nothing.
 fn contributions_of<'a>(
     line: &'a ScenarioLine,
     cutoff: &str,
 ) -> Result<Vec<Contribution<'a>>, ReportError> {
-    let fires = fires_per_year(&line.period, cutoff)?;
-    let per_year = line
-        .amount
-        .quantity
-        .mul(Dec::new(i128::try_from(fires).unwrap_or(i128::MAX), 0))?;
+    let (_, per_year) = nominal_year(line, cutoff)?;
     if per_year.is_zero() {
         return Ok(Vec::new());
     }
@@ -839,11 +857,7 @@ pub(crate) fn unusual_amounts(
             else {
                 continue;
             };
-            let places = recent
-                .places
-                .get(commodity)
-                .copied()
-                .unwrap_or(planned.per_year.places);
+            let places = recent.places_or(commodity, planned.per_year.places);
             found.push(Unusual {
                 account: account.to_string(),
                 commodity: commodity.clone(),
@@ -864,6 +878,105 @@ pub(crate) fn unusual_amounts(
             .then(a.kind.cmp(&b.kind))
     });
     Ok(found)
+}
+
+// ===========================================================================
+// Each line's rate
+// ===========================================================================
+
+/// One recurring line's nominal rate: how many times its period fires in a
+/// year, and what that comes to a month.
+///
+/// What the list shows beside a rule that is not monthly (`every 2 weeks`
+/// `$4,000.00` reads `≈ $8,666.67/mo`), because the client cannot expand
+/// `every 2 weeks` or `every 15th day of month` itself; and the rate the
+/// unusual-amount check compares, so the figure shown is the one judged.
+///
+/// # Which line
+///
+/// `(group, line)` names one line for every scenario Ledgeline reads or
+/// writes itself: a file's untagged posting gets the positional id
+/// `<group>:<posting>` (an explicit posting holds exactly one amount, so one
+/// line), a save writes a `; line:` tag only to tie a step change's segments
+/// together, and those sit in different rules, and the table gives a copied
+/// rule's lines fresh ids. Nothing ENFORCES it: a hand-written `~` block that
+/// states one `; line:` tag on two of its postings, or a client that sends two
+/// lines of one rule under one id, gets one entry per line, in scenario
+/// order, sharing the pair.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineRate {
+    /// The line's rule ([`ScenarioLine::group`]).
+    pub group: String,
+    /// The line ([`ScenarioLine::id`]).
+    pub line: String,
+    /// The times its period fires in the twelve months after it starts
+    /// mattering (the cutoff, or its own `from` if later), its `to` ignored
+    /// and its first day not counted: `weekly` 52, `every 2 weeks` 26,
+    /// `monthly` 12, `quarterly` 4, `yearly` 1. Never zero.
+    pub fires_per_year: u32,
+    /// The base amount (growth ignored) times `fires_per_year`, over twelve,
+    /// in the line's own commodity and sign, rounded half to even to the
+    /// commodity's display places.
+    pub per_month: Dec,
+}
+
+/// Every recurring flow line's [`LineRate`], in scenario order.
+///
+/// - **Which lines**: each [`is_recurring_flow`] line of the scenario as the
+///   engine reads it ([`Scenario::active`]), so never a disabled entry, a
+///   one-off, an asset row or an `=` rule (which is not a line at all). Not
+///   only the lines the check counts ([`counted_lines`]): a rule that ended
+///   before `cutoff`, or starts years after it, still has its rate, and each
+///   segment of a step change has its own.
+/// - **The rate** is the [`nominal_year`] from `cutoff`, exact until the one
+///   rounding ([`PerMonth::shown`]) to the places `recent` shows the commodity
+///   with, else the amount's own precision for a commodity the journal never
+///   writes.
+/// - **A period that never fires** gives no entry: there is no month of it to
+///   show. A recurring kind always fires, so this is a guard.
+///
+/// No history is read, only `recent`'s display places, which it has whatever
+/// its months: so a backtest and a journal with under [`MIN_HISTORY_MONTHS`]
+/// have every rate.
+///
+/// # Errors
+/// [`ReportError`] on decimal overflow or period math.
+pub(crate) fn line_rates(
+    scenario: &Scenario,
+    recent: &RecentFlows,
+    cutoff: &str,
+) -> Result<Vec<LineRate>, ReportError> {
+    super::forecast::active(scenario)
+        .lines
+        .iter()
+        .filter(|line| is_recurring_flow(line))
+        .map(|line| line_rate(line, recent, cutoff))
+        .filter_map(Result::transpose)
+        .collect()
+}
+
+/// One line's [`LineRate`], `None` when its period never fires.
+fn line_rate(
+    line: &ScenarioLine,
+    recent: &RecentFlows,
+    cutoff: &str,
+) -> Result<Option<LineRate>, ReportError> {
+    let (fires, per_year) = nominal_year(line, cutoff)?;
+    if fires == 0 {
+        return Ok(None);
+    }
+    let places = recent.places_or(&line.amount.commodity, line.amount.style.precision);
+    let per_month = PerMonth {
+        total: per_year,
+        months: RATE_MONTHS,
+    }
+    .shown(places)?;
+    Ok(Some(LineRate {
+        group: line.group.clone(),
+        line: line.id.clone(),
+        fires_per_year: fires,
+        per_month,
+    }))
 }
 
 #[cfg(test)]
@@ -972,7 +1085,13 @@ account expenses:travel        ; type: X
         household_from("2025-10-01", 12)
     }
 
-    fn check_at(journal: &str, scenario: &str, cutoff: &str) -> Vec<Unusual> {
+    /// The scenario, the history before `cutoff` and the declared types, as a
+    /// run reads them.
+    fn read_at(
+        journal: &str,
+        scenario: &str,
+        cutoff: &str,
+    ) -> (Scenario, RecentFlows, AccountTypes) {
         let journal = crate::parse_journal(journal, "main.journal").expect("journal parses");
         let declared = declared_types(&account_decls(&journal));
         let types = AccountTypes::from_declared(declared.clone());
@@ -985,6 +1104,11 @@ account expenses:travel        ; type: X
             &journal.commodity_styles,
         )
         .expect("scan");
+        (scenario, recent, types)
+    }
+
+    fn check_at(journal: &str, scenario: &str, cutoff: &str) -> Vec<Unusual> {
+        let (scenario, recent, types) = read_at(journal, scenario, cutoff);
         unusual_amounts(&scenario, &recent, &types, cutoff).expect("check")
     }
 
@@ -1784,6 +1908,206 @@ commodity $1,000.00
                 "$2,000.00"
             ))),
             ["expenses:housing:rent $ doubled 4000.00 vs 2000.00 over 12 [rule:0, rule:1]"]
+        );
+    }
+
+    /// Each rate as one line: `group line fires× per_month`.
+    fn rates_at(journal: &str, scenario: &str, cutoff: &str) -> Vec<String> {
+        let (scenario, recent, _) = read_at(journal, scenario, cutoff);
+        line_rates(&scenario, &recent, cutoff)
+            .expect("rates")
+            .iter()
+            .map(|rate| {
+                format!(
+                    "{} {} {}x {}",
+                    rate.group,
+                    rate.line,
+                    rate.fires_per_year,
+                    plain(rate.per_month)
+                )
+            })
+            .collect()
+    }
+
+    fn rates(scenario: &str) -> Vec<String> {
+        rates_at(&household(), scenario, CUTOFF)
+    }
+
+    #[test]
+    fn every_recurring_line_has_its_rate_in_scenario_order() {
+        let scenario = [
+            rule("every 2 weeks", "income:salary", "$-4000"),
+            rule("monthly", "expenses:housing:rent", "$2,000.00"),
+            rule("yearly", "expenses:insurance", "$1,200.00"),
+            rule("quarterly", "expenses:travel", "$900.00"),
+            rule("weekly", "expenses:food", "$150.00"),
+            rule(
+                "every 15th day of month",
+                "liabilities:mortgage",
+                "$1,850.00",
+            ),
+        ]
+        .concat();
+        assert_eq!(
+            rates(&scenario),
+            [
+                // In its own sign, at the journal's two places though written
+                // with none: 26 × $4,000 / 12.
+                "rule:0 rule:0:0 26x -8666.67",
+                "rule:1 rule:1:0 12x 2000.00",
+                "rule:2 rule:2:0 1x 100.00",
+                "rule:3 rule:3:0 4x 300.00",
+                "rule:4 rule:4:0 52x 650.00",
+                "rule:5 rule:5:0 12x 1850.00",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_line_of_a_rule_has_its_own_rate() {
+        let scenario = "
+~ every 2 weeks  mortgage
+    liabilities:mortgage   $600.00  ; line: principal
+    expenses:housing       $250.00
+    assets:checking
+";
+        assert_eq!(
+            rates(scenario),
+            ["rule:0 principal 26x 1300.00", "rule:0 rule:0:1 26x 541.67"]
+        );
+    }
+
+    #[test]
+    fn a_rate_ignores_growth_and_the_rules_bounds() {
+        let scenario = [
+            // Ended before the cutoff, and starting years after it: each still
+            // has its nominal rate, which the check would not count.
+            rule("monthly to 2026-06-01", "expenses:food", "$600.00"),
+            rule("every 2 weeks from 2030-01-01", "expenses:food", "$300.00"),
+            "
+~ monthly  rent
+    expenses:housing:rent   $2,000.00  ; growth: 5%/yr
+    assets:checking
+"
+            .to_string(),
+        ]
+        .concat();
+        assert_eq!(
+            rates(&scenario),
+            [
+                "rule:0 rule:0:0 12x 600.00",
+                "rule:1 rule:1:0 26x 650.00",
+                "rule:2 rule:2:0 12x 2000.00",
+            ]
+        );
+    }
+
+    #[test]
+    fn each_segment_of_a_step_change_has_its_own_rate() {
+        let scenario = "
+~ monthly to 2027-01-01  salary
+    income:salary     $-5,000.00  ; line: salary
+    assets:checking
+
+~ every 2 weeks from 2027-01-01  salary
+    income:salary     $-3,000.00  ; line: salary
+    assets:checking
+";
+        assert_eq!(
+            rates(scenario),
+            ["rule:0 salary 12x -5000.00", "rule:1 salary 26x -6500.00"]
+        );
+    }
+
+    #[test]
+    fn one_offs_asset_rows_auto_rules_and_disabled_entries_have_no_rate() {
+        let scenario = "
+~ 2026-11-15  a dated one-off
+    expenses:travel   $900.00
+    assets:checking
+
+~ 2026-11  a one-off month
+    expenses:travel   $900.00
+    assets:checking
+
+~ monthly  invest
+    assets:broker   $500.00  ; growth: 7%/yr
+    assets:checking
+
+= expenses:food
+    (expenses:food:tip)   *0.1
+
+; ~ monthly  paused
+;     expenses:food   $600.00
+;     assets:checking
+
+~ monthly  groceries
+    expenses:food   $600.00
+    assets:checking
+";
+        // Only the groceries: the fourth active `~` block, a dated one-off
+        // being one too.
+        assert_eq!(rates(scenario), ["rule:3 rule:3:0 12x 600.00"]);
+        assert!(rates("").is_empty());
+    }
+
+    #[test]
+    fn a_rate_is_rounded_half_to_even() {
+        // $0.30 a year is $0.025 a month: half to even is $0.02, where half
+        // away from zero would be $0.03. $0.42 is $0.035, and $0.04 either way.
+        let scenario = format!(
+            "{}{}",
+            rule("yearly", "expenses:stamps", "$0.30"),
+            rule("yearly", "expenses:stamps", "$-0.30")
+        );
+        assert_eq!(
+            rates(&scenario),
+            ["rule:0 rule:0:0 1x 0.02", "rule:1 rule:1:0 1x -0.02"]
+        );
+        assert_eq!(
+            rates(&rule("yearly", "expenses:stamps", "$0.42")),
+            ["rule:0 rule:0:0 1x 0.04"]
+        );
+    }
+
+    #[test]
+    fn a_commodity_the_journal_never_writes_keeps_the_amounts_precision() {
+        // 26 × 10 / 12 is 21.666…: shown at the places the rule wrote.
+        assert_eq!(
+            rates(&rule("every 2 weeks", "expenses:travel", "10 XYZ")),
+            ["rule:0 rule:0:0 26x 22"]
+        );
+        assert_eq!(
+            rates(&rule("every 2 weeks", "expenses:travel", "10.000 XYZ")),
+            ["rule:0 rule:0:0 26x 21.667"]
+        );
+    }
+
+    #[test]
+    fn rates_need_no_history() {
+        // Declarations alone: nothing to judge by, every rate still there, at
+        // the declared places.
+        let fortnightly = rule("every 2 weeks", "expenses:food", "$4000");
+        assert_eq!(
+            rates_at(DECLARATIONS, &fortnightly, CUTOFF),
+            ["rule:0 rule:0:0 26x 8666.67"]
+        );
+    }
+
+    #[test]
+    fn a_line_tag_stated_twice_in_one_rule_gives_two_rates_with_one_key() {
+        // Nothing refuses a hand-written block whose two postings state one
+        // `line:` tag: each is still its own line with its own rate, and the
+        // two share `(group, line)`.
+        let scenario = "
+~ monthly  insurance
+    expenses:insurance   $100.00  ; line: cover
+    expenses:insurance    $40.00  ; line: cover
+    assets:checking
+";
+        assert_eq!(
+            rates(scenario),
+            ["rule:0 cover 12x 100.00", "rule:0 cover 12x 40.00"]
         );
     }
 }

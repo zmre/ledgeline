@@ -323,7 +323,8 @@ fn the_sample_journal_is_identical_cached() {
 /// the full scan does: at every interval (a daily or weekly cutoff falls
 /// mid-month) and with and without a lookback, over a scenario that does flag
 /// something. The parity runs above compare `unusual` too, but their
-/// scenarios are mostly in line with their journals.
+/// scenarios are mostly in line with their journals. Every line's rate is
+/// read on both paths too, whatever the interval.
 #[test]
 fn unusual_amounts_are_identical_cached() {
     let sample = journal_from(&read("sample.journal"), "sample.journal");
@@ -390,6 +391,22 @@ fn unusual_amounts_are_identical_cached() {
                     ("expenses:housing:rent", "high"),
                     ("expenses:taxes:federal", "doubled"),
                     ("income:salary", "reversed")
+                ],
+                "{label}"
+            );
+            let rates: Vec<(&str, u32)> = cached
+                .rates
+                .iter()
+                .map(|rate| (rate.group.as_str(), rate.fires_per_year))
+                .collect();
+            assert_eq!(
+                rates,
+                [
+                    ("rule:0", 12),
+                    ("rule:1", 12),
+                    ("rule:2", 12),
+                    ("rule:3", 12),
+                    ("rule:4", 12)
                 ],
                 "{label}"
             );

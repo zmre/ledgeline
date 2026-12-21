@@ -120,7 +120,7 @@ pub use real_side::{
     project_cached, projected_accounts, projected_statements, reference_accounts,
     reference_statements,
 };
-pub use unusual::{Unusual, UnusualKind};
+pub use unusual::{LineRate, Unusual, UnusualKind};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -898,10 +898,15 @@ pub struct Projection {
     pub warnings: Vec<String>,
     /// Accounts whose projected monthly flow is far from their recent history
     /// (an extra zero, a dropped digit, a yearly amount on a monthly rule,
-    /// income with an expense's sign), sorted by account, commodity and kind.
-    /// Empty when nothing looks out of line, and always empty on a backtest,
-    /// whose history is the very periods it projects.
+    /// income with an expense's sign, a rule written twice), sorted by account,
+    /// commodity and kind. Empty when nothing looks out of line, and always
+    /// empty on a backtest, whose history is the very periods it projects.
     pub unusual: Vec<Unusual>,
+    /// Every recurring flow line's nominal rate, in scenario order: what the
+    /// list shows beside a rule that is not monthly. It reads no history, so
+    /// unlike `unusual` a backtest has it, and so does a journal with too
+    /// little history to judge by.
+    pub rates: Vec<LineRate>,
     /// The expansion every series above was read from: the generated
     /// transactions and in-memory prices the projected statements are built
     /// over ([`merged_transactions`], [`merged_prices`]), and the defaults it
@@ -979,6 +984,7 @@ pub fn project(
     let recent = unusual::RecentFlows::scan(txns, &cutoff, &types, opts.styles)?;
     Ok(Projection {
         unusual: unusual::unusual_amounts(scenario, &recent, &types, &cutoff)?,
+        rates: unusual::line_rates(scenario, &recent, &cutoff)?,
         ..roll_forward(
             forecast,
             &RealRead {
@@ -1248,9 +1254,10 @@ pub(crate) fn roll_forward(
         runway,
         assets: forecast.assets.clone(),
         warnings: forecast.warnings.clone(),
-        // The caller's: it needs the scenario and the history, neither of
+        // The caller's: they need the scenario and the history, neither of
         // which a roll-forward reads.
         unusual: Vec::new(),
+        rates: Vec::new(),
         buckets: window.buckets.clone(),
         lookback: window.lookback.clone(),
         start: window.cutoff.clone(),
