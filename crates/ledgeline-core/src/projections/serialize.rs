@@ -1123,13 +1123,14 @@ impl ProjectionDoc {
     /// writes it, on the rule line or one-off posting it was read from. `None`
     /// when there is nothing to put back.
     ///
-    /// A client edits a row's account, number and period, and has no field for
-    /// a cost or a lot, so the scenario it sends back has neither. Without
-    /// this, saving any change rewrote every priced rule without its `@` and
-    /// every lot without its `{…}`, and the file's numbers moved under the
-    /// user. An amount takes these back only while it is in the same commodity
-    /// as the file's; its quantity and precision stay the client's, and an
-    /// amount that already carries a cost or a lot keeps its own. A rule line
+    /// A client that sends an amount without its annotation (one from before
+    /// the wire carried [`amount_annotation`], or one that rebuilt the amount)
+    /// sends neither, and without this a save rewrote every priced rule
+    /// without its `@` and every lot without its `{…}`, moving the file's
+    /// numbers under the user. An amount takes these back only while it is in
+    /// the same commodity as the file's; its quantity and precision stay the
+    /// client's, and an amount that already carries a cost or a lot keeps its
+    /// own. So leaving a cost out never removes it. A rule line
     /// is matched by its rule and row (`group`, `id`), then by its row alone
     /// (the second segment of a step change is a new rule of the same row); a
     /// one-off's posting by its account, then by its place.
@@ -3070,6 +3071,103 @@ fn render_dec_plain(value: Dec) -> String {
     })
 }
 
+/// The most bytes [`annotated`] reads: far past any lot and cost a person
+/// writes (`{2026-01-15, "L1", $1,234.5678} @ $1,234.5678` is 44).
+pub const MAX_ANNOTATION_BYTES: usize = 256;
+
+/// What follows `amount`'s number on a posting line: its `{…}` lot, then its
+/// `@`/`@@` cost, as the file writes them (`{$250.00}`, `@ $1.15`,
+/// `{$250.00} @ $1.15`). `None` when it has neither; a cost hledger inferred
+/// from a two-commodity entry is not the file's, so it has none either.
+///
+/// The projection wire carries this text as it is, and [`annotated`] reads it
+/// back, so a client keeps an amount's cost and lot without modelling them.
+#[must_use]
+pub fn amount_annotation(amount: &Amount) -> Option<String> {
+    if !amount.is_annotated() {
+        return None;
+    }
+    let full = render_amount(amount);
+    let bare = render_amount(&Amount {
+        cost: None,
+        lot: None,
+        ..amount.clone()
+    });
+    full.strip_prefix(&bare)
+        .map(str::trim)
+        .filter(|annotation| !annotation.is_empty())
+        .map(str::to_string)
+}
+
+/// `amount` with the lot and cost `annotation` states ([`amount_annotation`]'s
+/// text), read by the journal parser under `styles` as it would read that text
+/// after `amount` on a posting line. A `{{…}}` total lot's per-unit basis is
+/// therefore `amount`'s own quantity's.
+///
+/// # Errors
+/// [`SerializeError::Invalid`] for an annotation longer than
+/// [`MAX_ANNOTATION_BYTES`], one holding a line break, a control character or
+/// a comment, one that does not read, states no cost or lot, or changes the
+/// amount it is written on.
+pub fn annotated(
+    amount: &Amount,
+    annotation: &str,
+    styles: &parse::JournalStyles<'_>,
+) -> Result<Amount, SerializeError> {
+    if annotation.len() > MAX_ANNOTATION_BYTES {
+        return Err(invalid(&format!(
+            "an amount's cost or lot is {} bytes; the limit is {MAX_ANNOTATION_BYTES}",
+            annotation.len()
+        )));
+    }
+    check_inline(annotation, "an amount's cost or lot")?;
+    // Written in the journal's own style for the commodity, so its number
+    // reads back as this quantity whatever decimal mark the journal uses.
+    let precision = amount.style.precision.max(amount.quantity.places);
+    let style = styles.declared_style(&amount.commodity).map_or_else(
+        || amount.style.clone(),
+        |declared| crate::model::AmountStyle {
+            digit_groups: None,
+            ..declared.clone()
+        },
+    );
+    let bare = Amount {
+        cost: None,
+        lot: None,
+        style: crate::model::AmountStyle { precision, ..style },
+        ..amount.clone()
+    };
+    let text = format!(
+        "~ monthly\n{INDENT}(a)  {} {}\n",
+        render_amount(&bare),
+        annotation.trim()
+    );
+    let refused = |why: &str| invalid(&format!("the cost or lot `{annotation}` {why}"));
+    let journal = parse::parse_journal_under(&text, "amount.journal", styles)
+        .map_err(|error| refused(&format!("does not read: {error}")))?;
+    let read = match journal.periodic_transactions.as_slice() {
+        [rule] => match rule.postings.as_slice() {
+            [posting] => match posting.amounts.as_slice() {
+                [read] => read,
+                _ => return Err(refused("is not one amount's")),
+            },
+            _ => return Err(refused("is not one amount's")),
+        },
+        _ => return Err(refused("is not one amount's")),
+    };
+    if read.commodity != amount.commodity || read.quantity.cmp(&amount.quantity).is_ne() {
+        return Err(refused("changes the amount it is written on"));
+    }
+    if !read.is_annotated() {
+        return Err(refused("states no cost or lot"));
+    }
+    Ok(Amount {
+        cost: read.cost.clone(),
+        lot: read.lot.clone(),
+        ..amount.clone()
+    })
+}
+
 /// The amounts of one-off `sent` that take back what `read`, the same one-off
 /// in the file, writes ([`as_written`]), by (posting, amount) place. A sent
 /// amount pairs with the file's in the same account and commodity, in order,
@@ -3123,17 +3221,18 @@ fn event_as_written(read: &ScenarioEvent, sent: &ScenarioEvent) -> Vec<((usize, 
     out
 }
 
-/// `sent` with `written`'s cost, lot annotation and style, keeping `sent`'s
-/// quantity and precision: what [`ProjectionDoc::with_written_amounts`] puts
-/// back. `None` when the two are in different commodities, when `sent`
-/// carries a cost or lot of its own, or when nothing would change.
+/// `sent` with `written`'s style, keeping `sent`'s quantity and precision,
+/// and with `written`'s cost and lot annotation unless `sent` states its own:
+/// what [`ProjectionDoc::with_written_amounts`] puts back. `None` when the two
+/// are in different commodities or nothing would change.
 fn as_written(written: &Amount, sent: &Amount) -> Option<Amount> {
-    if written.commodity != sent.commodity || sent.is_annotated() {
+    if written.commodity != sent.commodity {
         return None;
     }
+    let annotation = if sent.is_annotated() { sent } else { written };
     let restored = Amount {
-        cost: written.cost.clone(),
-        lot: written.lot.clone(),
+        cost: annotation.cost.clone(),
+        lot: annotation.lot.clone(),
         style: crate::model::AmountStyle {
             precision: sent.style.precision,
             ..written.style.clone()
@@ -3900,6 +3999,90 @@ mod tests {
             .flat_map(|posting| &mut posting.amounts)
             .for_each(strip);
         out
+    }
+
+    /// The wire's annotation text round-trips each cost and lot exactly as
+    /// the file wrote it, and a `{{…}}` total's basis follows the quantity it
+    /// is read onto.
+    #[test]
+    fn an_annotation_round_trips_each_cost_and_lot() {
+        const ANNOTATED: &str = "\
+~ monthly  priced
+    expenses:travel      €40.00 @ $1.15
+    expenses:travel      €20.00 @@ $23.50
+    assets:brokerage      2 VTI {$250.00}
+    assets:brokerage      2 VTI {{$500.00}}
+    assets:brokerage      2 VTI {2026-01-15, \"L1\", $250.00} @ $260.00
+    assets:brokerage      2 VTI {$250.00} [2026-01-15] (L1)
+    assets:cash
+";
+        let read = read(ANNOTATED);
+        let styles = parse::JournalStyles::default();
+        let annotations: Vec<String> = read
+            .lines
+            .iter()
+            .map(|line| amount_annotation(&line.amount).expect("annotated"))
+            .collect();
+        assert_eq!(
+            annotations,
+            [
+                "@ $1.15",
+                "@@ $23.50",
+                "{$250.00}",
+                "{{$500.00}}",
+                "{2026-01-15, \"L1\", $250.00} @ $260.00",
+                "{$250.00} [2026-01-15] (L1)",
+            ]
+        );
+        for (line, annotation) in read.lines.iter().zip(&annotations) {
+            let bare = Amount {
+                cost: None,
+                lot: None,
+                ..line.amount.clone()
+            };
+            assert_eq!(
+                annotated(&bare, annotation, &styles).expect("reads"),
+                line.amount,
+                "{annotation}"
+            );
+        }
+        // A total lot on three units: a third of the total each.
+        let three = Amount {
+            quantity: Dec::new(3, 0),
+            cost: None,
+            lot: None,
+            ..read.lines[3].amount.clone()
+        };
+        let lot = annotated(&three, "{{$500.00}}", &styles).expect("reads");
+        let basis = &lot
+            .lot
+            .as_deref()
+            .and_then(|lot| lot.cost.as_ref())
+            .expect("a cost")
+            .basis;
+        assert_eq!(
+            basis.quantity.rounded(2).expect("rounds"),
+            Dec::new(16667, 2)
+        );
+        // A plain amount has none to carry.
+        assert_eq!(amount_annotation(&usd(Dec::new(150_000, 2), 2)), None);
+
+        let bare = Amount {
+            cost: None,
+            lot: None,
+            ..read.lines[0].amount.clone()
+        };
+        for (annotation, why) in [
+            ("@ $1.15\n    assets:cash  $1", "line break"),
+            ("@ $1.15 ; note", "`;`"),
+            ("", "states no cost or lot"),
+            ("@", "does not read"),
+            ("@ $1.15 @ $1.20", "does not read"),
+            (&"{$1}".repeat(100), "bytes"),
+        ] {
+            let error = annotated(&bare, annotation, &styles).expect_err(annotation);
+            assert!(error.to_string().contains(why), "{annotation}: {error}");
+        }
     }
 
     /// What the wire drops comes back from the file: a line by its rule and

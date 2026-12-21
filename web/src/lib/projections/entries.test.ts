@@ -390,6 +390,24 @@ describe("UNIT entries — duplicate, and duplicate as alternative", () => {
         expect(done?.scenario.autoRules.find((rule) => rule.key === done.key)?.block).toBeNull();
     });
 
+    it("a copy keeps every amount's cost and lot", () => {
+        const scenario = file();
+        scenario.lines[0] = {...scenario.lines[0], amount: {...scenario.lines[0].amount, annotation: "@@ $23.50"}};
+        scenario.events[0] = {
+            ...scenario.events[0],
+            postings: [
+                {...scenario.events[0].postings[0], amount: {commodity: "VTI", quantity: dec(3, 0), precision: 0, annotation: "{$250.00} [2026-01-15]"}},
+            ],
+        };
+        const rule = copyEntry(scenario, "rule:0");
+        expect(rule?.payload.kind === "rule" && rule.payload.lines.map((l) => l.amount.annotation)).toEqual(["@@ $23.50", undefined]);
+        const event = duplicateEntry(scenario, "rule:3");
+        expect(event?.scenario.events.map((e) => e.postings[0].amount.annotation)).toEqual(["{$250.00} [2026-01-15]", "{$250.00} [2026-01-15]"]);
+        // And on the wire, where the run and the preview read it.
+        const wire = event === null || event === undefined ? null : scenarioToWire(event.scenario);
+        expect(wire?.events.map((e) => e.postings[0].amount.annotation)).toEqual(["{$250.00} [2026-01-15]", "{$250.00} [2026-01-15]"]);
+    });
+
     it("comments duplicate too; file text does not", () => {
         expect(duplicateEntry(file(), "comment:1")?.scenario.comments).toHaveLength(3);
         expect(duplicateEntry(file(), "fixed:0")).toBeNull();
@@ -423,6 +441,14 @@ describe("UNIT entries — step changes", () => {
         ]);
         expect(new Set(split?.after.map((l) => l.group)).size).toBe(1);
         expect(split?.after[0].group).not.toBe("rule:0");
+    });
+
+    it("both halves of a split keep each posting's cost and lot", () => {
+        const scenario = file();
+        scenario.lines[1] = {...scenario.lines[1], amount: {...scenario.lines[1].amount, annotation: "@ $1.15"}};
+        const split = splitBlock(scenario, "rule:0", "2027-06-01");
+        expect(split?.before.map((l) => l.amount.annotation)).toEqual([undefined, "@ $1.15"]);
+        expect(split?.after.map((l) => l.amount.annotation)).toEqual([undefined, "@ $1.15"]);
     });
 
     it("adds the step directly below, and the pair reads as a step", () => {

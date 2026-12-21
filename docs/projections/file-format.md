@@ -146,6 +146,20 @@ change a posting's account.
 The `=` rule form is the one exception. Its percentages follow [their own
 rule](#editing-rules-on-the-projections-page).
 
+## Costs and lots stay as written
+
+A rule or one-off can give an amount a cost or a lot, as any hledger posting
+can: `expenses:travel  €40.00 @ $1.15`, `@@ $23.50` for a total cost, or
+`assets:brokerage  3 VTI {$250.00}`. The posting that pays balances at the
+cost, as in hledger, so the card in the first example is charged $-46.00.
+
+The editor doesn't show or change costs and lots. It keeps each one on its
+amount, also when you type a new figure or duplicate the entry. The page's
+figures, **Show in** and the **Writes:** preview all use the cost, and a save
+writes it back as it was. An `@@` total stays the same total when you change
+the amount, so use `@` for a price per unit. To change or remove a cost or lot,
+edit the file. An opening balance on an asset row can't have either.
+
 ## A rule that balances needs no counter-account
 
 If a rule's postings already sum to zero, there is nothing left over for a

@@ -1377,7 +1377,7 @@ describe("UNIT nativeDecode — InsightsReport over the insights golden", () => 
         // As recorded, the lists count dollars; the euro hotel bills are named.
         expect(report.notShown).toEqual(["EUR"]);
         expect(report.meta?.unpriced).toEqual([]);
-        expect(report.meta?.fromCosts.map((entry) => entry.commodity)).toEqual(["$", "TSLA"]);
+        expect(report.meta?.fromCosts.map((entry) => entry.commodity)).toEqual(["GLD", "TSLA"]);
         expect(report.commodities?.present[0]).toBe("$");
         // An engine from before the field sends none: nothing is named.
         expect(decodeInsightsReport({...(raw as object), notShown: undefined}).notShown).toEqual([]);
@@ -2875,6 +2875,26 @@ describe("UNIT nativeDecode — a scenario's auto rules", () => {
         expect(() => decodeScenario(without(base, "accountTypes"))).toThrow(ApiShapeError);
         expect(() => decodeScenario({...base, accountTypes: {"hmrc:paye": "debt"}})).toThrow(ApiShapeError);
         expect(() => decodeScenario({...base, accountTypes: ["hmrc:paye"]})).toThrow(ApiShapeError);
+    });
+});
+
+describe("UNIT nativeDecode — a scenario amount's cost and lot", () => {
+    const raw = golden("projections-seed") as {lines: Record<string, unknown>[]};
+    const withAnnotation = (annotation: unknown) => ({
+        ...raw,
+        lines: raw.lines.map((line, i) => (i === 0 ? {...line, amount: {...(line.amount as Record<string, unknown>), annotation}} : line)),
+    });
+
+    it("keeps the annotation exactly as served, and leaves it out when the server sent none", () => {
+        const scenario = decodeScenario(withAnnotation("{$250.00} @ $260.00"));
+        expect(scenario.lines[0].amount.annotation).toBe("{$250.00} @ $260.00");
+        expect(Object.isFrozen(scenario.lines[0].amount)).toBe(true);
+        expect("annotation" in scenario.lines[1].amount).toBe(false);
+    });
+
+    it("an annotation that is not a string throws rather than being dropped", () => {
+        expect(() => decodeScenario(withAnnotation(1.15))).toThrow(ApiShapeError);
+        expect(() => decodeScenario(withAnnotation(null))).toThrow(ApiShapeError);
     });
 });
 
