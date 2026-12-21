@@ -185,10 +185,17 @@ Ledgeline follows these hledger rules exactly. They are easy to get wrong:
   falls on May 1st.
 - **A list of weekdays starts on its earliest day.** `~ every weekday from
   2027-01-09` (a Saturday) starts on Monday 2027-01-04, not on the 9th.
-
-One known difference: `~ every 5th sunday of month` (or any other *fifth*
-weekday) skips the months that have no fifth one. hledger moves those into
-the following month instead, in a pattern Ledgeline does not reproduce.
+- **A missing fifth weekday falls in the next month.** `~ every 5th friday`
+  from January 2026 falls on January 30th, March 6th (February has no fifth
+  Friday), April 3rd, May 1st and May 29th.
+- **A rule without `from` follows the budget's start.** The goals start at
+  the beginning of the longest rule's period, on or before your first entry:
+  a Monday when `~ weekly` is the only rule, the 1st of the month beside a
+  `~ monthly` one. (In hledger's order, `every 15th day`, `every 12/25` and
+  the weekday forms are longer than `yearly`.) Every rule without a `from`
+  counts from that day, so beside `~ monthly`, `~ weekly` falls on the 1st's
+  weekday: from January 2026, on Thursdays, five of them in January. Write
+  `~ weekly from 2026-01-05` to keep it on Mondays.
 
 The tab shows these rules under **Other periods**, labelled with their own
 words, and they are read-only. The tab writes headers using one of the five

@@ -24,7 +24,9 @@
 //!   (case-insensitive substring of the rule description; all rules when absent).
 //!   Each selected rule contributes its posting amounts once per occurrence of
 //!   *its own* interval within the report span, bucketed by the *report*
-//!   interval; parent goals are the aggregate of their children's.
+//!   interval; parent goals are the aggregate of their children's. A rule
+//!   with no `from` is phased from hledger's goal start ([`goal_start`]), so
+//!   beside a `~ monthly` rule a `~ weekly` goal falls on the 1st's weekday.
 //! - **Rows shown** — every account with a non-zero OWN amount (remapped actual
 //!   or goal) in some bucket. Boring pass-through parents (no own amount) are
 //!   elided; a shown row still displays its inclusive total. A cell's goal is
@@ -266,6 +268,105 @@ pub(crate) fn forecast_occurrences(
         ),
         _ => occurrences(start, end, spec),
     }
+}
+
+/// A rule's interval, ordered as hledger orders them (its `Interval`'s
+/// derived order: by kind, then by its fields), to pick the longest goal
+/// rule.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum RuleInterval {
+    /// A rule that fires once.
+    Once,
+    Days(u32),
+    Weeks(u32),
+    Months(u32),
+    Quarters(u32),
+    Years(u32),
+    /// `every 2nd monday`: the nth, then the ISO weekday.
+    NthWeekdayOfMonth(u32, u32),
+    /// `every 15th day of month`.
+    MonthDay(u32),
+    /// `every 12/25`.
+    MonthAndDay(u32, u32),
+    /// `every tuesday`, `every mon,thu`: the ISO weekdays, ascending.
+    DaysOfWeek(Vec<u32>),
+}
+
+impl RuleInterval {
+    /// `rule`'s. A period this engine doesn't read, which fires never,
+    /// counts as firing once.
+    fn of(rule: &PeriodicTransaction) -> Self {
+        match rule.period.kind {
+            PeriodKind::Every { unit, multiplier } => match unit {
+                PeriodExpr::Daily => Self::Days(multiplier),
+                PeriodExpr::Weekly => Self::Weeks(multiplier),
+                PeriodExpr::Monthly => Self::Months(multiplier),
+                PeriodExpr::Quarterly => Self::Quarters(multiplier),
+                PeriodExpr::Yearly => Self::Years(multiplier),
+            },
+            PeriodKind::Anchored {
+                anchor: Anchor::DayOfMonth(day),
+                ..
+            } => Self::MonthDay(day),
+            PeriodKind::Anchored {
+                anchor: Anchor::NthWeekday { nth, weekday },
+                ..
+            } => Self::NthWeekdayOfMonth(nth, weekday),
+            PeriodKind::Anchored {
+                anchor: Anchor::Weekday(weekday),
+                ..
+            } => Self::DaysOfWeek(vec![weekday]),
+            PeriodKind::Anchored {
+                anchor: Anchor::Weekdays(mask),
+                ..
+            } => Self::DaysOfWeek((1..=7).filter(|day| mask & (1 << (day - 1)) != 0).collect()),
+            PeriodKind::Annual { month, day } => Self::MonthAndDay(month, day),
+            PeriodKind::Once | PeriodKind::Unsupported => Self::Once,
+        }
+    }
+}
+
+/// The start of the period of `rule`'s interval holding `date` (hledger's
+/// `intervalBoundaryBefore`: the first column's start of a one-day report
+/// on `date`, as [`ReportInterval::first_boundary`] finds it): the Monday,
+/// the 1st of the month, quarter or year, the latest such weekday or nth
+/// weekday; `date` itself when that start falls after it (a day of the
+/// month or of the year), for a day count, or for a rule that fires once.
+fn boundary_before(rule: &PeriodicTransaction, date: &str) -> String {
+    ReportInterval::of_kind(rule.period.kind)
+        .map(|interval| interval.first_boundary(date, true))
+        .filter(|start| start.as_str() <= date)
+        .unwrap_or_else(|| date.to_string())
+}
+
+/// Where `hledger balance --budget` starts generating goals (its
+/// `journalAddBudgetGoalTransactions`): `first`, the earlier of the
+/// journal's first date and the report's start, moved back to the start of
+/// the longest rule's period holding it (in hledger's order on intervals,
+/// [`RuleInterval`], where a later rule wins a tie), but not before that
+/// rule's own `from`, and never after `first`. So a `~ monthly` goal counts
+/// in full for a month whose first transaction is on the 5th. Each rule with
+/// no `from` is then phased from here ([`forecast_occurrences`]): beside a
+/// `~ monthly` from 2026-01-01, a `~ weekly` goal falls on Thursdays.
+/// Checked on hledger 2.0.99, 2026-12-21.
+pub(crate) fn goal_start<'r>(
+    first: &str,
+    rules: impl IntoIterator<Item = &'r PeriodicTransaction>,
+) -> String {
+    let Some(longest) = rules
+        .into_iter()
+        .map(|rule| (RuleInterval::of(rule), rule))
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .map(|(_, rule)| rule)
+    else {
+        return first.to_string();
+    };
+    let boundary = boundary_before(longest, first);
+    let floor = match &longest.period.start {
+        Some(from) => boundary.max(from.clone()),
+        None => boundary,
+    };
+    floor.min(first.to_string())
 }
 
 /// The transactions `hledger print --forecast=FROM..` generates from the
@@ -515,9 +616,10 @@ fn accumulate_into(dst: &mut MixedAmount, src: &MixedAmount) -> Result<(), Repor
 }
 
 /// Every firing of the `selected` goal rules inside the inclusive span
-/// `[start, end]`: `(date, rule)`, rule by rule, each rule's dates ascending.
-/// The one occurrence walk behind both [`budget_report`]'s goal buckets and
-/// [`range_goals`].
+/// `[start, end]`, each rule with no `from` phased from `start` (the goal
+/// start, [`goal_start`]): `(date, rule)`, rule by rule, each rule's dates
+/// ascending. The one occurrence walk behind both [`budget_report`]'s goal
+/// buckets and [`range_goals`].
 fn goal_firings<'r>(
     selected: &[&'r PeriodicTransaction],
     start: &str,
@@ -526,7 +628,7 @@ fn goal_firings<'r>(
     selected
         .iter()
         .map(|rule| {
-            Ok(occurrences(start, end, &rule.period)?
+            Ok(forecast_occurrences(start, end, &rule.period)?
                 .into_iter()
                 .map(|date| (date, *rule))
                 .collect::<Vec<_>>())
@@ -542,42 +644,57 @@ type GoalEntry<'r> = (String, Cow<'r, [Posting]>);
 /// rule's own, or — for a rule holding a balance assignment — the ones that
 /// occurrence resolves to.
 ///
-/// hledger computes those from the goal transactions ALONE (no actuals), and
-/// generates them from the journal's first transaction date when that is
-/// before `start` (its "budget span"), so an assignment also sees the goals
-/// that fall before the report. `history_start` is that first date. Verified
-/// against hledger 2.0 and 1.52 `bal --budget`, 2026-12-04.
+/// hledger generates the goals from its goal start ([`goal_start`], from
+/// the journal's first date when that is before `start`), so a rule with no
+/// `from` takes its phase from there, and an assignment, which hledger
+/// computes from the goal transactions ALONE (no actuals), also sees the
+/// goals that fall before the report. `history_start` is that first date.
+/// Verified against hledger 2.0 and 1.52 `bal --budget`, 2026-12-04, and the
+/// phase on hledger 2.0.99, 2026-12-21.
 fn goal_entries<'r>(
     selected: &[&'r PeriodicTransaction],
     start: &str,
     end: &str,
     history_start: Option<&str>,
 ) -> Result<Vec<GoalEntry<'r>>, ReportError> {
-    if !selected.iter().any(|rule| rule.has_balance_assignments()) {
-        return Ok(goal_firings(selected, start, end)?
-            .into_iter()
-            .map(|(date, rule)| (date, Cow::Borrowed(&rule.postings[..])))
-            .collect());
-    }
-    let from = match history_start {
+    let first = match history_start {
         Some(first) if compare_iso(first, start) == Ordering::Less => first,
         _ => start,
     };
-    let firings = goal_firings(selected, from, end)?;
-    // hledger refuses an assignment to an auto-posted account when it reads
-    // the journal; a budget sees the rules alone and cannot tell.
-    let resolved = crate::assignments::resolve_occurrences(&[], &BTreeSet::new(), &firings)?;
-    Ok(resolved
+    let firings = goal_firings(selected, &goal_start(first, selected.iter().copied()), end)?;
+    let entries: Vec<GoalEntry<'r>> = if selected.iter().any(|rule| rule.has_balance_assignments())
+    {
+        // hledger refuses an assignment to an auto-posted account when it
+        // reads the journal; a budget sees the rules alone and cannot tell.
+        crate::assignments::resolve_occurrences(&[], &BTreeSet::new(), &firings)?
+            .into_iter()
+            .map(|transaction| (transaction.date, Cow::Owned(transaction.postings)))
+            .collect()
+    } else {
+        firings
+            .into_iter()
+            .map(|(date, rule)| (date, Cow::Borrowed(&rule.postings[..])))
+            .collect()
+    };
+    Ok(entries
         .into_iter()
-        .filter(|transaction| compare_iso(&transaction.date, start) != Ordering::Less)
-        .map(|transaction| (transaction.date, Cow::Owned(transaction.postings)))
+        .filter(|(date, _)| compare_iso(date, start) != Ordering::Less)
         .collect())
 }
 
-/// The earliest transaction date in `txns`: where hledger's budget span
-/// starts when the report starts later ([`goal_entries`]).
+/// The earliest transaction or posting date in `txns` (hledger's
+/// `journalStartDate`): where hledger's budget span starts when the report
+/// starts later ([`goal_entries`]).
 fn first_date(txns: &[Transaction]) -> Option<&str> {
-    txns.iter().map(|txn| txn.date.as_str()).min()
+    txns.iter()
+        .flat_map(|txn| {
+            std::iter::once(txn.date.as_str()).chain(
+                txn.postings
+                    .iter()
+                    .filter_map(|posting| posting.date.as_deref()),
+            )
+        })
+        .min()
 }
 
 /// Add one firing's `postings` into `goals`: each posting's amounts on its
@@ -1639,6 +1756,8 @@ mod tests {
     /// `range_goals` over a span is the sum of `budget_report`'s monthly goal
     /// cells over the same span: one occurrence walk, two shapes.
     /// It keeps each account's OWN goal; parents aggregate only in the report.
+    /// The weekly goal falls on Thursdays from 2026-01-01, beside the monthly
+    /// rule: nine of them, as `hledger bal --budget` (2.0.99) counts.
     #[test]
     fn range_goals_sum_the_budget_reports_own_goals() {
         let rules = vec![
@@ -1662,7 +1781,7 @@ mod tests {
         assert_eq!(
             goals,
             BTreeMap::from([
-                ("expenses:food".to_string(), usd_ma(80_000)),
+                ("expenses:food".to_string(), usd_ma(90_000)),
                 ("expenses:food:groceries".to_string(), usd_ma(10_000)),
                 ("income:salary".to_string(), usd_ma(-600_000)),
             ])
@@ -1678,7 +1797,51 @@ mod tests {
         };
         assert_eq!(summed("expenses:food:groceries"), usd_ma(10_000));
         // The report's parent row is inclusive: its own goal plus the child's.
-        assert_eq!(summed("expenses:food"), usd_ma(90_000));
+        assert_eq!(summed("expenses:food"), usd_ma(100_000));
+    }
+
+    /// The longest rule moves the goal start, and a rule with no `from` is
+    /// phased from there: `every mon,thu` starts the goals on Monday 01-05
+    /// (before the journal's first date), so the monthly goal falls on the
+    /// 5th, in the week of February 2nd rather than the week before. As
+    /// `hledger bal --budget -W -b 2026-01-26 -e 2026-02-09` (2.0.99) has it.
+    #[test]
+    fn the_longest_rule_phases_the_others_from_the_goal_start() {
+        let journal = crate::parse::parse_journal(
+            "~ monthly\n    (expenses:food)   $300\n\n\
+             ~ every mon,thu\n    (expenses:lunch)   $12\n\n\
+             2026-01-07 lunch\n    expenses:lunch   $11\n    assets:cash\n\n\
+             2026-02-03 groceries\n    expenses:food   $280\n    assets:cash\n",
+            "t.journal",
+        )
+        .unwrap();
+        let report = budget_report(
+            &journal.transactions,
+            &journal.periodic_transactions,
+            &BudgetOpts {
+                end: "2026-02-08",
+                interval: Interval::Weekly,
+                count: 2,
+                depth: usize::MAX,
+                budget_desc: None,
+            },
+        )
+        .unwrap();
+        let goals = |account: &str| -> Vec<Option<MixedAmount>> {
+            row(&report, account)
+                .cells
+                .iter()
+                .map(|cell| cell.goal.clone())
+                .collect()
+        };
+        assert_eq!(
+            goals("expenses:food"),
+            [Some(MixedAmount::new()), Some(usd_ma(30_000))]
+        );
+        assert_eq!(
+            goals("expenses:lunch"),
+            [Some(usd_ma(2_400)), Some(usd_ma(2_400))]
+        );
     }
 
     // -----------------------------------------------------------------------

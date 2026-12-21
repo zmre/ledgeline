@@ -31,6 +31,26 @@ fn golden() -> Value {
         .expect("golden is JSON")
 }
 
+/// The journal text the golden was captured over. The capture put
+/// `summary.journal`'s bare `~ weekly` goal on Mondays; hledger, and the
+/// engine with it, phase that rule from the budget's start instead, January
+/// 1st (a Thursday), since the journal's yearly rule is the longest. A `from`
+/// on the first Monday gives back the captured dates, so the summary is still
+/// compared on the report the TypeScript summarised. (The fixture itself
+/// keeps the bare rule: the listing golden reads its header.)
+fn as_captured(rel: &str, text: String) -> String {
+    if rel != "budget-summary/summary.journal" {
+        return text;
+    }
+    let pinned = text.replacen(
+        "~ weekly  coffee\n",
+        "~ weekly from 2026-01-05  coffee\n",
+        1,
+    );
+    assert_ne!(pinned, text, "summary.journal's weekly rule is still there");
+    pinned
+}
+
 fn dec_of(value: &Value) -> Dec {
     let mantissa: i128 = value["m"].as_str().expect("m").parse().expect("mantissa");
     let places = u32::try_from(value["p"].as_u64().expect("p")).expect("places");
@@ -150,7 +170,10 @@ fn budget_summary_matches_the_captured_typescript() {
     for entry in golden["journals"].as_array().expect("journals") {
         let rel = entry["journal"].as_str().expect("journal");
         let path = fixtures_dir().join(rel);
-        let text = std::fs::read_to_string(&path).expect("fixture readable");
+        let text = as_captured(
+            rel,
+            std::fs::read_to_string(&path).expect("fixture readable"),
+        );
         let journal = parse_journal(&text, &path.to_string_lossy()).expect("fixture parses");
         let declared = declared_types(&account_decls(&journal));
         for window in entry["windows"].as_array().expect("windows") {

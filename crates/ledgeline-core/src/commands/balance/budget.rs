@@ -73,13 +73,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::hledger::json;
 use crate::lots::config::{Config, self_and_ancestors};
 use crate::model::{
-    Anchor, Journal, PeriodExpr, PeriodKind, PeriodicTransaction, Posting, PostingType, Status,
-    Transaction,
+    Journal, PeriodKind, PeriodicTransaction, Posting, PostingType, Status, Transaction,
 };
 use crate::report_options::{
-    Accumulation, DataRange, DateSpan, JournalDates, Layout, ReportInterval, ReportOptions,
+    Accumulation, DataRange, DateSpan, JournalDates, Layout, ReportOptions,
 };
-use crate::reports::budget::{UNBUDGETED, forecast_occurrences};
+use crate::reports::budget::{UNBUDGETED, forecast_occurrences, goal_start};
 use crate::reports::mixed_amount::MixedAmount;
 use crate::reports::periods::add_days;
 
@@ -382,74 +381,6 @@ fn rename(account: &str, budgeted: &BTreeSet<String>, keep: bool) -> String {
     }
 }
 
-/// A rule's interval, ordered as hledger orders them (its `Interval`'s
-/// derived order: by kind, then by its fields), to pick the longest goal
-/// rule.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum RuleInterval {
-    /// A rule that fires once.
-    Once,
-    Days(u32),
-    Weeks(u32),
-    Months(u32),
-    Quarters(u32),
-    Years(u32),
-    /// `every 2nd monday`: the nth, then the ISO weekday.
-    NthWeekdayOfMonth(u32, u32),
-    /// `every 15th day of month`.
-    MonthDay(u32),
-    /// `every 12/25`.
-    MonthAndDay(u32, u32),
-    /// `every tuesday`, `every mon,thu`: the ISO weekdays, ascending.
-    DaysOfWeek(Vec<u32>),
-}
-
-impl RuleInterval {
-    /// `rule`'s, for the kinds [`refuse_rules`] lets through.
-    fn of(rule: &PeriodicTransaction) -> Self {
-        match rule.period.kind {
-            PeriodKind::Every { unit, multiplier } => match unit {
-                PeriodExpr::Daily => Self::Days(multiplier),
-                PeriodExpr::Weekly => Self::Weeks(multiplier),
-                PeriodExpr::Monthly => Self::Months(multiplier),
-                PeriodExpr::Quarterly => Self::Quarters(multiplier),
-                PeriodExpr::Yearly => Self::Years(multiplier),
-            },
-            PeriodKind::Anchored {
-                anchor: Anchor::DayOfMonth(day),
-                ..
-            } => Self::MonthDay(day),
-            PeriodKind::Anchored {
-                anchor: Anchor::NthWeekday { nth, weekday },
-                ..
-            } => Self::NthWeekdayOfMonth(nth, weekday),
-            PeriodKind::Anchored {
-                anchor: Anchor::Weekday(weekday),
-                ..
-            } => Self::DaysOfWeek(vec![weekday]),
-            PeriodKind::Anchored {
-                anchor: Anchor::Weekdays(mask),
-                ..
-            } => Self::DaysOfWeek((1..=7).filter(|day| mask & (1 << (day - 1)) != 0).collect()),
-            PeriodKind::Annual { month, day } => Self::MonthAndDay(month, day),
-            PeriodKind::Once | PeriodKind::Unsupported => Self::Once,
-        }
-    }
-}
-
-/// The start of the period of `rule`'s interval holding `date` (hledger's
-/// `intervalBoundaryBefore`: the first column's start of a one-day report
-/// on `date`, as [`ReportInterval::first_boundary`] finds it): the Monday,
-/// the 1st of the month, quarter or year, the latest such weekday or nth
-/// weekday; `date` itself when that start falls after it (a day of the
-/// month or of the year), for a day count, or for a rule that fires once.
-fn boundary_before(rule: &PeriodicTransaction, date: &str) -> String {
-    ReportInterval::of_kind(rule.period.kind)
-        .map(|interval| interval.first_boundary(date, true))
-        .filter(|start| start.as_str() <= date)
-        .unwrap_or_else(|| date.to_string())
-}
-
 /// The goal transactions `rules` generate, from the goal start (see the
 /// module docs) to the report's end, each balanced as hledger balances them
 /// (a balance assignment from the goal transactions alone). None when the
@@ -466,21 +397,7 @@ fn goal_transactions(
         || window.first.clone(),
         |range| range.first.min(window.first.clone()),
     );
-    let longest = rules
-        .iter()
-        .map(|rule| (RuleInterval::of(rule), *rule))
-        .max_by(|(a, _), (b, _)| a.cmp(b));
-    let start = match longest {
-        None => first,
-        Some((_, rule)) => {
-            let boundary = boundary_before(rule, &first);
-            let floor = match &rule.period.start {
-                Some(from) => boundary.max(from.clone()),
-                None => boundary,
-            };
-            first.min(floor)
-        }
-    };
+    let start = goal_start(&first, rules.iter().copied());
     let last = add_days(&window.end, -1);
     let mut firings = Vec::new();
     for rule in rules {
