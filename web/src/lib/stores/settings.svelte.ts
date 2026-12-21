@@ -24,7 +24,7 @@ import {LedgelineApi} from "#lib/api/native.js";
 import {decodeUiPrefsState} from "#lib/api/nativeDecode.js";
 import type {LookupPref, PieDimension} from "#lib/holdings/profileTypes.js";
 import {cleanCommodityChoice, sameChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
-import type {CommodityChoices, CommodityTab} from "#lib/reports/ui/params.js";
+import type {CommodityChoices, CommodityView} from "#lib/reports/ui/params.js";
 import type {CheckPref} from "#ui/update/update.js";
 import {
     applyPatch,
@@ -900,7 +900,7 @@ export const settings = {
         return state.reportCommodities;
     },
     /** Remember one tab's Commodities choice. The whole set is saved, so a ledger file holds all three tabs. */
-    setReportCommodities(tab: CommodityTab, choice: CommodityChoice): void {
+    setReportCommodities(tab: CommodityView, choice: CommodityChoice): void {
         const clean = cleanCommodityChoice(choice);
         if (sameChoice(state.reportCommodities[tab], clean)) return;
         state.reportCommodities = Object.freeze({...state.reportCommodities, [tab]: clean});

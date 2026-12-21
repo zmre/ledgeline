@@ -147,7 +147,7 @@ describe("COMPONENT settings — view state on the engine", () => {
         expect(persisted()).toEqual({serverUrl: ENGINE});
     });
 
-    it("remembers a Reports tab's Commodities choice by saving all three tabs, and reads it back", async () => {
+    it("remembers a view's Commodities choice by saving every view's, and reads it back", async () => {
         const fake = engine();
         const settings = await loadWith({serverUrl: ENGINE});
         await settings.loadUiPrefs(ENGINE);
@@ -158,7 +158,11 @@ describe("COMPONENT settings — view state on the engine", () => {
         settings.setReportCommodities("is", dollarsOnly);
         await vi.advanceTimersByTimeAsync(500);
         const patches = () => fake.calls.filter((c) => c.method === "PATCH");
-        expect(patches().map((c) => c.body)).toEqual([{reportCommodities: {bs: rupees, is: dollarsOnly, accounts: {showIn: null, atCost: false, except: []}}}]);
+        const asRecorded = {showIn: null, atCost: false, except: []};
+        const untouched = Object.fromEntries(
+            ["accounts", "nw", "cf", "insights", "subs", "budget", "projections", "holdings", "home"].map((view) => [view, asRecorded])
+        );
+        expect(patches().map((c) => c.body)).toEqual([{reportCommodities: {bs: rupees, is: dollarsOnly, ...untouched}}]);
         // The same choice again is no change.
         settings.setReportCommodities("is", {showIn: null, atCost: false, only: ["$"]});
         await vi.advanceTimersByTimeAsync(500);

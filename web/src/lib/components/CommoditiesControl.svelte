@@ -30,6 +30,7 @@
     import type {ReportCommodities} from "#lib/reports/types.js";
     import {
         canUntick,
+        AS_RECORDED_LABEL,
         choiceLabel,
         hiddenCount,
         includeAll,
@@ -51,6 +52,7 @@
         keyGroup = "Reports",
         onReveal,
         testid = "commodities",
+        unconverted = AS_RECORDED_LABEL,
     }: {
         /** The report's `commodities` block; null while there is none (loading, or a report without one). */
         offer: ReportCommodities | null;
@@ -63,6 +65,8 @@
         /** Called before the panel opens from the key, so a folded bar can unfold first. */
         onReveal?: () => void;
         testid?: string;
+        /** The first Show in choice (`showIn: null`): "As recorded", or "Market value" in Net worth. */
+        unconverted?: string;
     } = $props();
 
     const radioName = $props.id();
@@ -82,7 +86,7 @@
         return choice.showIn === null || listed.includes(choice.showIn) ? listed : [...listed, choice.showIn];
     });
     const included = $derived(new Set(includedOf(choice, present)));
-    const label = $derived(choiceLabel(choice, present));
+    const label = $derived(choiceLabel(choice, present, unconverted));
 
     // Read once: `registerKeys` takes a plain object (see HoldingsSelect).
     const key = untrack(() => openKey);
@@ -187,7 +191,7 @@
                         onkeydown={onInputKey}
                         data-testid="{testid}-show-in-recorded"
                     />
-                    As recorded
+                    {unconverted}
                 </label>
                 {#each targets as target (target)}
                     <label class="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-base-300">

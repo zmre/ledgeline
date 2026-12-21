@@ -80,7 +80,7 @@ import {
 } from "#lib/settings/uiPrefs.js";
 import type {ColumnConfig, UiPrefs, UiPrefsIssue, UiPrefsState} from "#lib/settings/uiPrefs.js";
 import type {CommodityChoice} from "#lib/components/commodityChoice.js";
-import {asRecordedChoices, COMMODITY_TABS, type CommodityChoices, type CommodityTab} from "#lib/reports/ui/params.js";
+import {asRecordedChoices, COMMODITY_VIEWS, type CommodityChoices, type CommodityView} from "#lib/reports/ui/params.js";
 import {CHECK_PREF_DEFAULT, CHECK_PREFS} from "#ui/update/update.js";
 import type {BenchmarkCatalog, BenchmarkLine, BenchmarksResponse} from "#lib/holdings/benchmarks.js";
 import type {Breakdown, CategoryWeight, HoldingsProfiles, SymbolProfile, YahooStatus} from "#lib/holdings/profileTypes.js";
@@ -5607,7 +5607,7 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
 function decodeCommodityChoices(raw: unknown): CommodityChoices {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ApiShapeError("ui-prefs reportCommodities: expected an object");
     const record = raw as Record<string, unknown>;
-    const choices = COMMODITY_TABS.map((tab): [CommodityTab, CommodityChoice] => {
+    const choices = COMMODITY_VIEWS.map((tab): [CommodityView, CommodityChoice] => {
         const at = `ui-prefs reportCommodities.${tab}`;
         const entry = record[tab] as {showIn?: unknown; atCost?: unknown; only?: unknown; except?: unknown} | null | undefined;
         if (typeof entry !== "object" || entry === null) throw new ApiShapeError(`${at}: expected an object`);

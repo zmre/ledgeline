@@ -300,9 +300,9 @@ const SPECS: &[Spec] = &[
         key: SYNC_APPROVED,
         kind: Kind::Names { max: 500 },
     },
-    // Each Reports tab's Commodities choice: the commodity amounts are
-    // shown in, at cost or not, and the commodities included. Per ledger:
-    // commodity names only mean something beside one journal.
+    // Each view's Commodities choice: the commodity amounts are shown in,
+    // at cost or not, and the commodities included. Per ledger: commodity
+    // names only mean something beside one journal.
     Spec {
         key: REPORT_COMMODITIES[0],
         kind: Kind::CommodityView,
@@ -315,14 +315,55 @@ const SPECS: &[Spec] = &[
         key: REPORT_COMMODITIES[2],
         kind: Kind::CommodityView,
     },
+    Spec {
+        key: REPORT_COMMODITIES[3],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[4],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[5],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[6],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[7],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[8],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[9],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[10],
+        kind: Kind::CommodityView,
+    },
 ];
 
-/// The Reports tabs' Commodities choices: the Balance sheet's, the P&L's
-/// and Accounts'.
-pub const REPORT_COMMODITIES: [&str; 3] = [
+/// Each view's Commodities choice: the Reports tabs (Balance sheet, P&L,
+/// Accounts, Net worth, Cash flow, Insights, Subscriptions), then Budget,
+/// Projections, Holdings and the Home charts.
+pub const REPORT_COMMODITIES: [&str; 11] = [
     "reportCommodities.bs",
     "reportCommodities.is",
     "reportCommodities.accounts",
+    "reportCommodities.nw",
+    "reportCommodities.cf",
+    "reportCommodities.insights",
+    "reportCommodities.subs",
+    "reportCommodities.budget",
+    "reportCommodities.projections",
+    "reportCommodities.holdings",
+    "reportCommodities.home",
 ];
 
 /// The key of the sync rows this computer has dismissed.
@@ -348,6 +389,14 @@ pub const PER_LEDGER: &[&str] = &[
     REPORT_COMMODITIES[0],
     REPORT_COMMODITIES[1],
     REPORT_COMMODITIES[2],
+    REPORT_COMMODITIES[3],
+    REPORT_COMMODITIES[4],
+    REPORT_COMMODITIES[5],
+    REPORT_COMMODITIES[6],
+    REPORT_COMMODITIES[7],
+    REPORT_COMMODITIES[8],
+    REPORT_COMMODITIES[9],
+    REPORT_COMMODITIES[10],
 ];
 
 /// Ledgeline's preferences.

@@ -6,6 +6,7 @@
 import {describe, expect, it} from "vitest";
 import {
     AS_RECORDED,
+    MARKET_VALUE_LABEL,
     canUntick,
     choiceLabel,
     choiceNote,
@@ -61,6 +62,12 @@ describe("UNIT commodityChoice — the label is the state", () => {
     it("reads As recorded by default", () => {
         expect(choiceLabel(AS_RECORDED, PRESENT)).toBe("As recorded");
         expect(isAsRecorded(AS_RECORDED)).toBe(true);
+    });
+
+    it("names the unconverted choice as the view calls it", () => {
+        // Net worth never lists stock symbols: its first choice is market value.
+        expect(choiceLabel(AS_RECORDED, PRESENT, MARKET_VALUE_LABEL)).toBe("Market value");
+        expect(choiceLabel({showIn: null, atCost: false, except: ["POINTS"]}, PRESENT, MARKET_VALUE_LABEL)).toBe("Market value · 1 hidden");
     });
 
     it("names the conversion, at cost and what is hidden, in that order", () => {

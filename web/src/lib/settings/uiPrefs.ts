@@ -15,7 +15,7 @@
 
 import {cleanCommodityChoice} from "#lib/components/commodityChoice.js";
 import {LOOKUP_PREFS, PIE_DIMENSIONS, type LookupPref, type PieDimension} from "#lib/holdings/profileTypes.js";
-import {asRecordedChoices, COMMODITY_TABS, type CommodityChoices} from "#lib/reports/ui/params.js";
+import {asRecordedChoices, COMMODITY_VIEWS, type CommodityChoices} from "#lib/reports/ui/params.js";
 import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 
 /** Journal table column toggles (defaults: Date, Status, Description, Accounts, Amount). */
@@ -545,7 +545,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
 /** Every tab's choice from whatever `raw` holds; a tab missing or unusable reads as recorded. */
 export function cleanReportCommodities(raw: unknown): CommodityChoices {
     const record = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-    return Object.fromEntries(COMMODITY_TABS.map((tab) => [tab, cleanCommodityChoice(record[tab])])) as unknown as CommodityChoices;
+    return Object.fromEntries(COMMODITY_VIEWS.map((view) => [view, cleanCommodityChoice(record[view])])) as unknown as CommodityChoices;
 }
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);

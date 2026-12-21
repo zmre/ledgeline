@@ -63,7 +63,7 @@ describe("UNIT reports/ui/params", () => {
                 empty: false,
                 // The balance sheet, P&L and Accounts each read as recorded
                 // until a choice is made (or remembered).
-                commodities: {bs: AS_RECORDED, is: AS_RECORDED, accounts: AS_RECORDED},
+                commodities: asRecordedChoices(),
                 insStart: "2024-07-01",
                 insEnd: "2026-06-30",
             });

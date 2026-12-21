@@ -101,12 +101,20 @@ export function hasCommodityChoice(tab: ReportTab): tab is CommodityTab {
     return (COMMODITY_TABS as readonly string[]).includes(tab);
 }
 
-/** Every Commodities tab's choice. */
-export type CommodityChoices = Readonly<Record<CommodityTab, CommodityChoice>>;
+/**
+ * Every view with a remembered Commodities choice: the Reports tabs, then
+ * Budget, Projections, Holdings and the Home charts. A Reports tab offers the
+ * control once it is in `COMMODITY_TABS`.
+ */
+export type CommodityView = CommodityTab | "nw" | "cf" | "insights" | "subs" | "budget" | "projections" | "holdings" | "home";
+export const COMMODITY_VIEWS: readonly CommodityView[] = ["bs", "is", "accounts", "nw", "cf", "insights", "subs", "budget", "projections", "holdings", "home"];
 
-/** "As recorded" on every tab: the default before anything is remembered. */
+/** Every view's Commodities choice. */
+export type CommodityChoices = Readonly<Record<CommodityView, CommodityChoice>>;
+
+/** "As recorded" on every view: the default before anything is remembered. */
 export function asRecordedChoices(): CommodityChoices {
-    return {bs: AS_RECORDED, is: AS_RECORDED, accounts: AS_RECORDED};
+    return Object.fromEntries(COMMODITY_VIEWS.map((view) => [view, AS_RECORDED])) as unknown as CommodityChoices;
 }
 
 export const TAB_LABELS: Record<ReportTab, string> = {

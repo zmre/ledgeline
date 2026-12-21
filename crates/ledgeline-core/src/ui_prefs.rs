@@ -2902,8 +2902,12 @@ mod tests {
         expected["externalEditor"] = json!(false);
         expected["externalEditorCommand"] = Json::Null;
         let as_recorded = json!({"showIn": null, "atCost": false, "except": []});
-        expected["reportCommodities"] =
-            json!({"bs": as_recorded, "is": as_recorded, "accounts": as_recorded});
+        expected["reportCommodities"] = json!({
+            "bs": as_recorded, "is": as_recorded, "accounts": as_recorded,
+            "nw": as_recorded, "cf": as_recorded, "insights": as_recorded,
+            "subs": as_recorded, "budget": as_recorded, "projections": as_recorded,
+            "holdings": as_recorded, "home": as_recorded,
+        });
         assert_eq!(prefs, expected);
     }
 
@@ -3595,10 +3599,10 @@ unknownKey = { deep = [1, 2] }
         assert!(
             Patch::from_json(
                 S,
-                &json!({"reportCommodities": {"cf": {"atCost": false, "except": []}}})
+                &json!({"reportCommodities": {"journal": {"atCost": false, "except": []}}})
             )
             .is_err(),
-            "only the three tabs"
+            "only the views that have the control"
         );
     }
 

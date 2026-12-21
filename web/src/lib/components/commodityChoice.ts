@@ -57,19 +57,29 @@ export function isAsRecorded(choice: CommodityChoice): boolean {
     return choice.showIn === null && !choice.atCost && !isOnly(choice) && choice.except.length === 0;
 }
 
+/** What `showIn: null` means in most views: every amount as written. */
+export const AS_RECORDED_LABEL = "As recorded";
+
+/**
+ * What `showIn: null` means in Net worth, which never lists stock symbols:
+ * each commodity in the commodity of its own latest price (hledger `-V`).
+ */
+export const MARKET_VALUE_LABEL = "Market value";
+
 /**
  * The button's label, which is the state: "As recorded", "In ₹",
  * "In ₹ · at cost · 1 hidden", "At cost", "As recorded · AAPL only".
+ * `unconverted` names the `showIn: null` choice ("Market value" in Net worth).
  *
  * A view narrowed to one commodity by "only" names it, since "7 hidden" says
  * less than "AAPL only"; any other narrowing counts what it hides.
  */
-export function choiceLabel(choice: CommodityChoice, present: readonly string[]): string {
+export function choiceLabel(choice: CommodityChoice, present: readonly string[], unconverted: string = AS_RECORDED_LABEL): string {
     const parts: string[] = [];
     if (choice.showIn !== null) {
         parts.push(`In ${commodityName(choice.showIn)}`);
         if (choice.atCost) parts.push("at cost");
-    } else parts.push(choice.atCost ? "At cost" : "As recorded");
+    } else parts.push(choice.atCost ? "At cost" : unconverted);
     const kept = includedOf(choice, present);
     const hidden = present.length - kept.length;
     if (isOnly(choice) && kept.length === 1 && hidden > 0) parts.push(`${commodityName(kept[0]!)} only`);

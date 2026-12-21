@@ -99,9 +99,10 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
         const body = golden("ui-prefs");
         const prefs = body.prefs as Record<string, unknown>;
         const reportCommodities = {
+            ...defaultUiPrefs().reportCommodities,
             bs: {showIn: "₹", atCost: true, except: ["POINTS"]},
             is: {showIn: null, atCost: false, only: ["$", "€"]},
-            accounts: {showIn: null, atCost: false, except: []},
+            holdings: {showIn: "€", atCost: false, except: []},
         };
         const decoded = decodeUiPrefsState({...body, prefs: {...prefs, reportCommodities}}).prefs.reportCommodities;
         expect(decoded).toEqual(reportCommodities);
