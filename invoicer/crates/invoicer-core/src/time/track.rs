@@ -578,7 +578,8 @@ pub struct TrackOutcome {
     pub stopped: Option<Stopped>,
     /// The account started, if one was.
     pub started: Option<String>,
-    /// Minutes really added by an adjust (less than asked at zero).
+    /// Minutes really added by an adjust: less than asked at zero, or when a
+    /// running timer's start can't move past now (whole minutes, toward zero).
     pub applied: Option<i64>,
     /// A running timer's new start, after an adjust or snap.
     pub since: Option<String>,
@@ -808,7 +809,7 @@ fn nothing_runs() -> TimeOpError {
 }
 
 /// Move `running`'s start back by `minutes` (on, when negative), never
-/// past `now`.
+/// past `now`: `applied` is what it really moved, in whole minutes.
 fn move_start(
     files: &mut TimeFiles,
     tracker: &Tracker<'_>,
@@ -817,10 +818,11 @@ fn move_start(
     now: &Moment,
 ) -> Result<TrackOutcome, TimeOpError> {
     let since = (running.since.epoch_seconds() - minutes * 60).min(now.epoch_seconds());
+    let applied = (running.since.epoch_seconds() - since) / 60;
     let since = moment_from_epoch(since);
     restart_at(files, tracker, running, &since)?;
     Ok(TrackOutcome {
-        applied: Some(minutes),
+        applied: Some(applied),
         since: Some(timestamp(&since)),
         ..TrackOutcome::default()
     })
