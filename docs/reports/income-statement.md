@@ -333,14 +333,15 @@ as a secondary figure, and a warning banner above the report names it.
 `?value=cost` and `?value=none` are available on the API for the cost basis and
 for raw, unvalued commodities.
 
-### Why net income here isn't Retained earnings there
+### Net income here and Retained earnings there
 
-The balance sheet computes its **Retained earnings** line at *cost*, and this
-statement, with Show in, values net income at *market*. On `fixtures/sample.journal` that is
-`$42,998.91` against `$41,916.34`. Both are right. The balance sheet's **Valuation
-adjustment** line holds the difference, so `assets = liabilities + equity` still
-balances. Ask for
-`?value=cost` and the two figures agree.
+The balance sheet's **Retained earnings** line is net income on this
+statement's basis: as recorded, at cost, or each posting valued at its own
+date in the Show in commodity. It covers everything up to the sheet's date,
+where this statement covers its own date range, so the two agree when the
+range starts at the beginning of your books. What a valuation adds on top,
+such as a stock's rise since you bought it, is the sheet's **Valuation
+adjustment** line. See [The equity box](balance-sheet.md#the-equity-box).
 
 ## The money-flow diagrams
 
@@ -371,6 +372,8 @@ Ledgeline allocates the *statement* side rather than the account side, for two r
 Ledgeline doesn't draw links whose net over the window is zero or negative. A category refunded more than it was charged has no width, and a Sankey can't draw a negative one. The same applies to a statement posting with no counterparty to attribute it to.
 
 When anything is left out, a line under the diagram reads **`Showing $X of $Y`**. `$X` is what the ribbons carry, and `$Y` is the statement figure they break down. On an ordinary journal the two agree and the line doesn't appear. Ledgeline never hides the line when they differ, because it is the only place the missing amount shows.
+
+A ribbon's width is one number, so the diagrams draw one commodity. With **Show in** that is the commodity you picked. As recorded, it is the commodity most of the range's income and expenses are in, and a line under each diagram names the others, for example **Drawn in $. Not drawn: €.** Pick a commodity under **Show in** to draw everything, or use **Include** to draw another one alone.
 
 ### Reading the diagrams
 
@@ -478,4 +481,4 @@ GET /api/reports/incomestatement/flows
 
 This endpoint takes no `compare=`, since neither diagram has a comparison column. The response carries both graphs, each with its `nodes`, its `links`, the `total` they carry and the `sectionTotal` they decompose, plus `meta` and `commodities` as on `/grouped`.
 
-A link's width is one number, so the diagrams draw one commodity, named in `base`: the `valueIn` commodity, else the one most of the window's income and expense postings come out in (ties to the first in sort order). Amounts in any other commodity are left out of the widths. Under a valuation they are named in `meta.unpriced`. As recorded nothing was converted, so `meta.unpriced` is empty, and `commodities.present` lists what else there is; `only=EUR` draws the euros. `base` is `null` only when the window has no income or expenses, and both graphs are then empty.
+A link's width is one number, so the diagrams draw one commodity, named in `base`: the `valueIn` commodity, else the one most of the window's income and expense postings come out in (ties to the first in sort order). Amounts in any other commodity are left out of the widths. Under a valuation they are named in `meta.unpriced`. As recorded nothing was converted, so `meta.unpriced` is empty, and `notDrawn` names the commodities the drawn transactions hold besides `base` (sorted; empty when there are none and whenever the report is valued); `only=EUR` draws the euros. `base` is `null` only when the window has no income or expenses, and both graphs are then empty.
