@@ -12,7 +12,13 @@ protocol PanelActions: AnyObject {
     /// Moves the running account's start by `minutes` (one step, ±).
     func adjust(minutes: Int64)
     func snap()
-    func saveNote(_ note: String)
+    /// Saves the running entry's note. Throws the core's refusal (a `tag:`
+    /// hledger would read, with a suggestion; nothing running), for the
+    /// panel to show.
+    func saveNote(_ note: String) throws
+    /// A message that has to be read where the panel can't show it: a long
+    /// toast.
+    func showError(_ message: String)
     func searchAccounts(_ query: String) -> [TimerAccount]
     func openInvoicer()
     func openSettings()
@@ -48,6 +54,15 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         var welcome: Bool
         var mode: Mode
         var activationDisplay: String
+        var noteRefusal: NoteRefusal?
+    }
+
+    /// A note the core refused, and the account it was for. The typed text
+    /// stays in the field and the message under it until the note is saved,
+    /// put back (Esc), or that account no longer runs.
+    private struct NoteRefusal: Equatable {
+        var message: String
+        var account: String?
     }
 
     private static let width: CGFloat = 330
@@ -74,7 +89,13 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     private var drawnLayout: Layout?
     /// The figures drawn, each with how it reads from a state.
     private var figures: [(label: NSTextField, text: (TimerState) -> String)] = []
+    /// The saved note: what Esc puts back, and what a changed note is told
+    /// from. A refused note leaves it as it was.
     private var noteBeforeEditing = ""
+    private var noteRefusal: NoteRefusal?
+    /// While a note is saved: the refresh the save makes leaves the field's
+    /// text alone.
+    private var isSavingNote = false
     private var selectable: [(row: ClickableRow, action: () -> Void)] = []
     private var selectedIndex: Int?
     private var outsideClickMonitor: Any?
@@ -335,6 +356,9 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     private func render(anew: Bool = false) {
         pendingRender = false
         guard let state else { return }
+        if let refusal = noteRefusal, refusal.account != state.running?.account {
+            noteRefusal = nil // its timer has stopped or switched
+        }
         let layout = layout(of: state)
         if !anew, layout == drawnLayout {
             for figure in figures {
@@ -359,7 +383,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         for index in bare.slots.indices {
             bare.slots[index].todayMinutes = 0
         }
-        return Layout(state: bare, welcome: welcome, mode: mode, activationDisplay: activationDisplay)
+        return Layout(state: bare, welcome: welcome, mode: mode, activationDisplay: activationDisplay, noteRefusal: noteRefusal)
     }
 
     /// A figure that follows the state in place (see `render`).
@@ -446,11 +470,11 @@ final class PanelController: NSObject, NSTextFieldDelegate {
             let stop = UI.button("Stop", target: self, action: #selector(stopClicked))
             stop.toolTip = "."
             add(UI.row([minus, plus, stop]), fullWidth: false)
-            if noteField.currentEditor() == nil {
-                noteField.stringValue = running.note ?? ""
-                noteBeforeEditing = noteField.stringValue
-            }
+            showNote(of: running)
             add(noteField, fullWidth: true)
+            if let noteRefusal {
+                add(UI.wrapping(noteRefusal.message, size: 11, color: .systemRed), fullWidth: true)
+            }
         }
         add(UI.separator(), fullWidth: true)
 
@@ -574,11 +598,56 @@ final class PanelController: NSObject, NSTextFieldDelegate {
 
     func controlTextDidEndEditing(_ obj: Notification) {
         let note = noteField.stringValue
-        if note != noteBeforeEditing {
-            noteBeforeEditing = note
-            actions?.saveNote(note)
+        if note != noteBeforeEditing { save(note: note) }
+        render() // what waited for the field; a refusal's message, or its end
+    }
+
+    /// The running entry's note in the field, as saved; not while the field
+    /// is edited, saved, or holds a refused note to fix.
+    private func showNote(of running: TimerRunning) {
+        guard noteField.currentEditor() == nil, !isSavingNote, noteRefusal == nil else { return }
+        noteField.stringValue = running.note ?? ""
+        noteBeforeEditing = noteField.stringValue
+    }
+
+    /// Saves a changed note. Refused, it stays to be fixed: the typed text in
+    /// the field, the core's message under it, the field edited again.
+    /// With the panel closing, or the timer it was for gone, the message goes
+    /// to a long toast as well; the typed note waits for the panel's next
+    /// opening while its timer runs.
+    private func save(note: String) {
+        guard let actions else { return }
+        let account = state?.running?.account
+        isSavingNote = true
+        let refusal: String?
+        do {
+            try actions.saveNote(note)
+            refusal = nil
+        } catch {
+            refusal = error.timerMessage
         }
-        if pendingRender { render() }
+        isSavingNote = false
+        guard let refusal else {
+            noteRefusal = nil
+            noteBeforeEditing = note
+            if let running = state?.running { showNote(of: running) } // as the core wrote it
+            return
+        }
+        noteRefusal = NoteRefusal(message: refusal, account: account)
+        if isClosing || state?.running?.account != account {
+            actions.showError("Note not saved: \(refusal)")
+        } else {
+            Task { @MainActor [weak self] in self?.editNoteAgain() }
+        }
+    }
+
+    /// Back into the note field after a refusal, the cursor after the text.
+    private func editNoteAgain() {
+        guard panel.isVisible, !isClosing, mode == .list, !welcome, noteRefusal != nil,
+              noteField.window === panel, noteField.currentEditor() == nil
+        else { return }
+        panel.makeFirstResponder(noteField)
+        noteField.currentEditor()?.selectedRange = NSRange(location: noteField.stringValue.utf16.count, length: 0)
     }
 
     /// Return saves and goes back to the slot keys; Esc puts the note back.
@@ -589,6 +658,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
             return true
         case #selector(NSResponder.cancelOperation(_:)):
             noteField.stringValue = noteBeforeEditing
+            noteRefusal = nil
             panel.makeFirstResponder(keyView)
             return true
         default:

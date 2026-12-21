@@ -303,14 +303,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         }
     }
 
-    func saveNote(_ note: String) {
+    func saveNote(_ note: String) throws {
         guard let core else { return }
+        defer { refresh() }
         do {
             try core.setNote(note: note)
         } catch {
-            toast.show(error.timerMessage, on: statusScreen)
+            Log.app.error("note not saved: \(error.timerMessage, privacy: .public)")
+            throw error
         }
-        refresh()
+    }
+
+    func showError(_ message: String) {
+        toast.show(message, on: statusScreen, for: Toast.long)
     }
 
     func searchAccounts(_ query: String) -> [TimerAccount] {

@@ -9,6 +9,10 @@ final class Toast {
     private let label = NSTextField(labelWithString: "")
     private var generation = 0
 
+    /// How long a message that has to be read stays (a refused note); a
+    /// confirmation stays 1.5 s.
+    static let long: Duration = .seconds(5)
+
     init() {
         panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 200, height: 44),
@@ -41,8 +45,8 @@ final class Toast {
     }
 
     /// Shows `text` centred under the menu bar of `screen` (the status item's),
-    /// else of the screen under the pointer.
-    func show(_ text: String, on screen: NSScreen?) {
+    /// else of the screen under the pointer, for `duration` before it fades.
+    func show(_ text: String, on screen: NSScreen?, for duration: Duration = .milliseconds(1500)) {
         guard !text.isEmpty else { return }
         let mouse = NSEvent.mouseLocation
         guard let target = screen
@@ -64,7 +68,7 @@ final class Toast {
         panel.alphaValue = 1
         panel.orderFrontRegardless()
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(1500))
+            try? await Task.sleep(for: duration)
             self?.fadeOut(thisToast)
         }
     }
