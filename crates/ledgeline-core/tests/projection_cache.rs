@@ -319,6 +319,75 @@ fn the_sample_journal_is_identical_cached() {
     );
 }
 
+/// The unusual-amount check reads the same history from a cached real side as
+/// the full scan does: at every interval (a daily or weekly cutoff falls
+/// mid-month) and with and without a lookback, over a scenario that does flag
+/// something. The parity runs above compare `unusual` too, but their
+/// scenarios are mostly in line with their journals.
+#[test]
+fn unusual_amounts_are_identical_cached() {
+    let sample = journal_from(&read("sample.journal"), "sample.journal");
+    let facts = JournalFacts::new(&sample).expect("facts");
+    let scenario = scenario_from(
+        "\
+~ monthly  rent, an extra zero
+    expenses:housing:rent     $18,750.00
+    assets:bank:checking
+
+~ monthly  salary, with an expense's sign
+    income:salary              $6,500.00
+    assets:bank:checking
+
+~ monthly  groceries, in line
+    (expenses:food:groceries)    $210.00
+",
+        "unusual.journal",
+        &facts,
+    );
+    for interval in INTERVALS {
+        for lookback in [0, 2] {
+            let label = format!("{interval:?} lookback {lookback}");
+            let key = facts
+                .key("2026-07-08", interval, lookback, None)
+                .expect("key");
+            let real = RealSide::build(&sample, &facts, &key).expect("real side");
+            let count = count_for(interval);
+            let reference = project(
+                &scenario,
+                &sample.transactions,
+                &sample.prices,
+                &ProjectionOpts {
+                    today: "2026-07-08",
+                    interval,
+                    count,
+                    lookback,
+                    depth: 2,
+                    declared: &facts.shape().declared,
+                    styles: &sample.commodity_styles,
+                    value_in: None,
+                },
+            )
+            .unwrap_or_else(|e| panic!("{label}: reference project: {e}"));
+            let cached = project_cached(&scenario, &real, count, 2)
+                .unwrap_or_else(|e| panic!("{label}: cached project: {e}"));
+            assert_eq!(exact(&cached), exact(&reference), "{label}");
+            let flagged: Vec<(&str, &str)> = cached
+                .unusual
+                .iter()
+                .map(|unusual| (unusual.account.as_str(), unusual.kind.as_str()))
+                .collect();
+            assert_eq!(
+                flagged,
+                [
+                    ("expenses:housing:rent", "high"),
+                    ("income:salary", "reversed")
+                ],
+                "{label}"
+            );
+        }
+    }
+}
+
 /// The expense-typed-as-asset repro and its fix, each with a seeded-style
 /// scenario that posts to the umbrella account.
 #[test]
