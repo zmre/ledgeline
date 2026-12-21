@@ -7,7 +7,7 @@ tags: [invoicer]
 
 # Keyboard shortcuts
 
-You can write, send and export an invoice without using the mouse. The invoicer uses the same keys as [Ledgeline](../journal/keyboard.md): <kbd>j</kbd> and <kbd>k</kbd> move, <kbd>/</kbd> searches, and <kbd>g</kbd> followed by a letter goes to a page.
+You can write, send and export an invoice without using the mouse. The invoicer uses the same keys as [Ledgeline](../journal/keyboard.md): <kbd>j</kbd> and <kbd>k</kbd> (or <kbd>↓</kbd> and <kbd>↑</kbd>) move, <kbd>/</kbd> searches, and <kbd>g</kbd> followed by a letter goes to a page.
 
 ## Press `?` for help
 
@@ -64,26 +64,26 @@ Time tracking also has keys that work on every screen: <kbd>T</kbd> opens the [t
 
 ## Home
 
-| Keys                                   | Does                                                                |
-|----------------------------------------|---------------------------------------------------------------------|
-| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Open Drafts, Outstanding or Paid                                    |
-| <kbd>w</kbd> / <kbd>W</kbd>            | A longer / shorter paid period                                      |
-| <kbd>j</kbd> / <kbd>k</kbd>            | Next / previous recently updated invoice; <kbd>Enter</kbd> opens it |
-| <kbd>Shift</kbd>+<kbd>E</kbd>          | Open the focused recently updated invoice in your editor            |
+| Keys                                                     | Does                                                                |
+|----------------------------------------------------------|---------------------------------------------------------------------|
+| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>                   | Open Drafts, Outstanding or Paid                                    |
+| <kbd>w</kbd> / <kbd>W</kbd>                              | A longer / shorter paid period                                      |
+| <kbd>j</kbd> / <kbd>k</kbd>, <kbd>↓</kbd> / <kbd>↑</kbd> | Next / previous recently updated invoice; <kbd>Enter</kbd> opens it |
+| <kbd>Shift</kbd>+<kbd>E</kbd>                            | Open the focused recently updated invoice in your editor            |
 
 ## Lists
 
 These work on the Invoices, Customers, Snippets and Templates lists.
 
-| Keys                                     | Does                                                                |
-|------------------------------------------|---------------------------------------------------------------------|
-| <kbd>j</kbd> / <kbd>k</kbd>              | Next / previous row                                                 |
-| <kbd>g</kbd> <kbd>g</kbd> / <kbd>G</kbd> | First / last row                                                    |
-| <kbd>o</kbd>                             | Open the row                                                        |
-| <kbd>Enter</kbd>                         | Open the row (with focus in the list)                               |
-| <kbd>Esc</kbd>                           | Clear the row cursor                                                |
-| <kbd>s</kbd> / <kbd>S</kbd>              | Sort by the next column / reverse the sort (Invoices and Customers) |
-| <kbd>Shift</kbd>+<kbd>E</kbd>            | Open the row's file in your editor                                  |
+| Keys                                                     | Does                                                                |
+|----------------------------------------------------------|---------------------------------------------------------------------|
+| <kbd>j</kbd> / <kbd>k</kbd>, <kbd>↓</kbd> / <kbd>↑</kbd> | Next / previous row                                                 |
+| <kbd>g</kbd> <kbd>g</kbd> / <kbd>G</kbd>                 | First / last row                                                    |
+| <kbd>o</kbd>                                             | Open the row                                                        |
+| <kbd>Enter</kbd>                                         | Open the row (with focus in the list)                               |
+| <kbd>Esc</kbd>                                           | Clear the row cursor                                                |
+| <kbd>s</kbd> / <kbd>S</kbd>                              | Sort by the next column / reverse the sort (Invoices and Customers) |
+| <kbd>Shift</kbd>+<kbd>E</kbd>                            | Open the row's file in your editor                                  |
 
 <kbd>Shift</kbd>+<kbd>E</kbd> needs [Edit files in my own editor](../settings/external-editor.md) turned on. A template that ships with the invoicer and isn't in your books yet has no file to open.
 

@@ -1,4 +1,4 @@
-// A list's row cursor: `j`/`k` move it, `g g`/`G` jump to the
+// A list's row cursor: `j`/`k` (or ↓/↑) move it, `g g`/`G` jump to the
 // ends, Enter or `o` opens the row, Escape drops the cursor. The cursored row
 // carries `data-cursor` (the list draws its ring from `cursor.index`), is
 // scrolled into view, and its link (or button) takes focus, so Tab goes on
@@ -16,6 +16,7 @@ import {registerKeys} from "#ui/keys/keymap.svelte.js";
 import {PRIORITY, type Binding} from "#ui/keys/types.js";
 import {listCursor, type ListCursor} from "#ui/ui/listCursor.svelte.js";
 import type {InvoicerKeyGroup} from "./groups.js";
+import {upDownBindings} from "./upDown.js";
 
 export interface RowKeysOptions<T> {
     /** The layer's id. */
@@ -89,8 +90,7 @@ export function rowKeys<T>(options: RowKeysOptions<T>): ListCursor<T> {
         id,
         priority: PRIORITY.widget,
         bindings: [
-            {keys: "j", label: `Next ${noun}`, group, enabled: some, run: go(() => cursor.move(1))},
-            {keys: "k", label: `Previous ${noun}`, group, enabled: some, run: go(() => cursor.move(-1))},
+            ...upDownBindings({group, next: `Next ${noun}`, previous: `Previous ${noun}`, enabled: some, move: (by) => go(() => cursor.move(by))()}),
             {keys: "g g", label: `First ${noun}`, group, enabled: some, run: go(() => cursor.first())},
             {keys: "G", label: `Last ${noun}`, group, enabled: some, run: go(() => cursor.last())},
             {keys: "Enter", label: `Open the ${noun}`, group, enabled: cursored, within: root, run: enter},

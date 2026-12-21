@@ -74,16 +74,16 @@ Above the list, Entries warns about:
 
 ### Keys
 
-| Keys                        | Does                                       |
-|-----------------------------|--------------------------------------------|
-| <kbd>a</kbd>                | Add time                                   |
-| <kbd>j</kbd> / <kbd>k</kbd> | Move the cursor down / up                  |
-| <kbd>Enter</kbd>            | Edit the line under the cursor             |
-| <kbd>x</kbd>                | Tick the line under the cursor             |
-| <kbd>b</kbd>                | Bill the ticked lines                      |
-| <kbd>Esc</kbd>              | Untick every line                          |
-| <kbd>[</kbd> / <kbd>]</kbd> | Previous / next period (week, in Week)     |
-| <kbd>/</kbd>                | Search                                     |
+| Keys                                                     | Does                                   |
+|----------------------------------------------------------|----------------------------------------|
+| <kbd>a</kbd>                                             | Add time                               |
+| <kbd>j</kbd> / <kbd>k</kbd>, <kbd>↓</kbd> / <kbd>↑</kbd> | Move the cursor down / up              |
+| <kbd>Enter</kbd>                                         | Edit the line under the cursor         |
+| <kbd>x</kbd>                                             | Tick the line under the cursor         |
+| <kbd>b</kbd>                                             | Bill the ticked lines                  |
+| <kbd>Esc</kbd>                                           | Untick every line                      |
+| <kbd>[</kbd> / <kbd>]</kbd>                              | Previous / next period (week, in Week) |
+| <kbd>/</kbd>                                             | Search                                 |
 
 ## Accounts
 
@@ -120,16 +120,16 @@ An account that has time but isn't declared in `time-accounts.journal` appears u
 
 ### Keys
 
-| Keys                        | Does                                          |
-|-----------------------------|-----------------------------------------------|
-| <kbd>j</kbd> / <kbd>k</kbd> | Move the cursor down / up                     |
-| <kbd>→</kbd>                | Unfold the account, or step into it            |
-| <kbd>←</kbd>                | Fold it, or step out to its parent             |
-| <kbd>Enter</kbd>            | Edit the account                              |
-| <kbd>a</kbd>                | Add an account under this one                 |
-| <kbd>A</kbd>                | Add a top-level account                       |
-| <kbd>r</kbd>                | Rename the account                            |
-| <kbd>[</kbd> / <kbd>]</kbd> | Previous / next month                         |
+| Keys                                                     | Does                                |
+|----------------------------------------------------------|-------------------------------------|
+| <kbd>j</kbd> / <kbd>k</kbd>, <kbd>↓</kbd> / <kbd>↑</kbd> | Move the cursor down / up           |
+| <kbd>→</kbd>                                             | Unfold the account, or step into it |
+| <kbd>←</kbd>                                             | Fold it, or step out to its parent  |
+| <kbd>Enter</kbd>                                         | Edit the account                    |
+| <kbd>a</kbd>                                             | Add an account under this one       |
+| <kbd>A</kbd>                                             | Add a top-level account             |
+| <kbd>r</kbd>                                             | Rename the account                  |
+| <kbd>[</kbd> / <kbd>]</kbd>                              | Previous / next month               |
 
 ## The accounts file
 

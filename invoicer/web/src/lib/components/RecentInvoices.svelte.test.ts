@@ -61,4 +61,14 @@ describe("COMPONENT RecentInvoices keys", () => {
         await press("k");
         expect(document.activeElement).toBe(links[0]);
     });
+
+    it("steps with ↓ and ↑ as with j and k", async () => {
+        render(RecentInvoices, {recent: golden("accrual").recent, invoiceHref});
+        const links = screen.getAllByRole("link");
+        await press("ArrowDown");
+        await press("ArrowDown");
+        expect(document.activeElement).toBe(links[1]);
+        await press("ArrowUp", document.activeElement as HTMLElement);
+        expect(document.activeElement).toBe(links[0]);
+    });
 });

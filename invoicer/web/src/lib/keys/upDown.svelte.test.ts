@@ -19,7 +19,27 @@ describe("UNIT upDownBindings", () => {
         ]);
         for (const binding of bindings) binding.run();
         expect(move.mock.calls).toEqual([[1], [1], [-1], [-1]]);
-        expect(bindings.every((b) => b.enabled === undefined)).toBe(true);
+        expect(bindings.filter((b) => b.keys === "j" || b.keys === "k").every((b) => b.enabled === undefined)).toBe(true);
+    });
+
+    it("leaves the arrows to a focused radio button or slider, which they already drive, and keeps j/k", () => {
+        const bindings = upDownBindings({group: "Track", next: "Next", previous: "Previous", enabled: () => true, move: () => {}});
+        const enabledFor = (): string[] => bindings.filter((b) => b.enabled?.() ?? true).map((b) => b.keys);
+        const control = document.createElement("input");
+        document.body.append(control);
+        try {
+            expect(enabledFor()).toEqual(["j", "ArrowDown", "k", "ArrowUp"]);
+            for (const type of ["radio", "range"]) {
+                control.type = type;
+                control.focus();
+                expect(enabledFor()).toEqual(["j", "k"]);
+            }
+            control.type = "checkbox";
+            control.focus();
+            expect(enabledFor()).toEqual(["j", "ArrowDown", "k", "ArrowUp"]);
+        } finally {
+            control.remove();
+        }
     });
 });
 

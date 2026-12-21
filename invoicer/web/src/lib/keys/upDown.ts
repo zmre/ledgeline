@@ -1,7 +1,9 @@
 // j/k beside ↓/↑, for a list whose keys are keymap bindings: the same pair
 // Ledgeline's lists bind (packages/ui's accounts list, the holdings tables).
 // The `?` sheet lists j and k; the arrows are their alternate spellings. Bare
-// keys, so in a field j and k type and the arrows move the caret, as ever.
+// keys, so in a field j and k type and the arrows move the caret, as ever;
+// and the arrows stay with a radio button or a slider that has the focus,
+// which they already drive.
 //
 // Two more kinds of list take j/k without the keymap: a menu, in its own
 // keydown (NewMenu), and a native radio group (`radioStep`). A list with a
@@ -20,16 +22,23 @@ export interface UpDown {
     move: (by: 1 | -1) => void;
 }
 
+/** Whether the focus is on a control the arrows already drive natively: a radio button (its group) or a slider. */
+function arrowsOwned(): boolean {
+    const focused = document.activeElement;
+    return focused instanceof HTMLInputElement && (focused.type === "radio" || focused.type === "range");
+}
+
 /** j and ↓ move down a row, k and ↑ up one. */
 export function upDownBindings({group, next, previous, enabled, move}: UpDown): Binding[] {
     const when = enabled === undefined ? {} : {enabled};
+    const arrows = {enabled: (): boolean => !arrowsOwned() && (enabled?.() ?? true)};
     const down = (): void => move(1);
     const up = (): void => move(-1);
     return [
         {keys: "j", label: next, group, ...when, run: down},
-        {keys: "ArrowDown", label: next, group, help: false, ...when, run: down},
+        {keys: "ArrowDown", label: next, group, help: false, ...arrows, run: down},
         {keys: "k", label: previous, group, ...when, run: up},
-        {keys: "ArrowUp", label: previous, group, help: false, ...when, run: up},
+        {keys: "ArrowUp", label: previous, group, help: false, ...arrows, run: up},
     ];
 }
 
