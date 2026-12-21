@@ -1788,6 +1788,22 @@ function decodeReportCommodities(raw: RawReportCommodities | null | undefined, c
     });
 }
 
+/**
+ * `meta` and the Commodities control's block from a body that is not a
+ * report's: Home's journal summary, chart and cash balances, which send the
+ * block as `commodityOptions` because their `commodities` is a selector list.
+ * Each is undefined when absent (an engine from before them), and checked in
+ * full when present, as on the reports.
+ */
+export function decodeCommodityBlocks(meta: unknown, block: unknown, context: string): {meta?: ReportMeta; commodityOptions?: ReportCommodities} {
+    if (meta !== undefined && (typeof meta !== "object" || meta === null)) throw new ApiShapeError(`${context} meta: expected an object`);
+    const commodityOptions = decodeReportCommodities(block as RawReportCommodities | null | undefined, `${context} commodityOptions`);
+    return {
+        ...(meta === undefined ? {} : {meta: decodeReportMeta(meta as RawReportMeta, `${context} meta`)}),
+        ...(commodityOptions === undefined ? {} : {commodityOptions}),
+    };
+}
+
 // ---------------------------------------------------------------------------
 // SectionedReport (balance sheet / income statement)
 // ---------------------------------------------------------------------------

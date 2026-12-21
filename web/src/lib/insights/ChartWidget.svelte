@@ -8,23 +8,41 @@
      - one shared magnitude ranking (the engine's, crates/ledgeline-core/src/view/
        series.rs) drives the colours AND whichever dataset is on screen, so an
        account keeps its hue across modes and only the active mode is computed;
-       capped at 6 groups incl. "(other)". -->
+       capped at 6 groups incl. "(other)".
+     - the commodities it does not draw, among those with activity in the
+       category on screen, are named under it: never dropped silently.
+     - `conversion` is Home's Commodities choice (null as recorded), read the
+       same way as the summary the selectors come from. -->
 <script lang="ts">
     import {LineChart, PieChart, Tooltip} from "layerchart";
     import {decodeChart} from "#lib/api/journalViewDecode.js";
     import {LedgelineApi} from "#lib/api/native.js";
+    import type {CommodityQuery} from "#lib/components/commodityChoice.js";
     import ChartLegend from "#ui/components/ChartLegend.svelte";
     import {axisTickLabelProps, fittedTicks, labelFormatter, remPadding} from "#lib/components/periodAxis.js";
     import {rootPx} from "#ui/theme/scale.js";
     import type {RootCategory} from "#lib/domain/accounts.js";
-    import {DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
+    import {commodityName, DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
     import {chartColors} from "#lib/format/chartColors.svelte.js";
     import type {ChartData, JournalSummary, PieDatum} from "#lib/journalView/types.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {journalView} from "#lib/stores/journalView.svelte.js";
+    import {commodityApiParams} from "#lib/stores/reports.svelte.js";
     import {formatChartValue, formatCompactChartValue, OTHER, type Interval} from "./series";
 
-    let {summary, depth}: {summary: JournalSummary | null; depth: number} = $props();
+    let {
+        summary,
+        depth,
+        conversion = null,
+        drawHint = false,
+    }: {
+        summary: JournalSummary | null;
+        depth: number;
+        /** Home's Commodities choice, or null as recorded. */
+        conversion?: CommodityQuery | null;
+        /** Whether Show in can draw everything in one commodity, so the not-drawn line says how. */
+        drawHint?: boolean;
+    } = $props();
 
     const MAX_GROUPS = 6;
 
@@ -60,6 +78,14 @@
         return groups.includes("expense") ? "expense" : "all";
     });
 
+    // The other commodities with activity in the category on screen: what
+    // this chart of one commodity leaves out, named under it.
+    const notDrawn = $derived(
+        (summary?.perCommodity ?? [])
+            .filter((other) => other.commodity !== commodity && (group === "all" ? other.categories.length > 0 : other.categories.includes(group)))
+            .map((other) => commodityName(other.commodity))
+    );
+
     // The chart itself comes from the engine (`/api/journal/chart`): one
     // ranking pass plus ONLY the mode on screen, for the filtered view the
     // summary describes. Re-asked whenever any input moves; a response for
@@ -77,13 +103,14 @@
             interval: mode === "line" ? interval : undefined,
             max: MAX_GROUPS,
         };
+        const choice = conversion === null ? {} : commodityApiParams(conversion);
         const token = ++chartToken;
         if (target === null || summary === null || commodities.length === 0) {
             chart = null;
             return;
         }
         new LedgelineApi(target.serverUrl)
-            .journalChart(target.filter, request)
+            .journalChart(target.filter, request, choice)
             .then(decodeChart)
             .then((next) => {
                 if (token !== chartToken) return;
@@ -285,5 +312,13 @@
                 }}
             />
         </div>
+    {/if}
+    {#if !loading && chartError === null && notDrawn.length > 0}
+        <p class="mt-1 px-1 text-xs text-muted" data-testid="insights-not-drawn">
+            Drawn in {commodityName(commodity)}. Not drawn: {notDrawn.join(", ")}.
+            {#if drawHint}
+                To draw everything, pick a commodity under <strong>Show in</strong> on the Commodities button (<kbd class="kbd kbd-xs">C</kbd>).
+            {/if}
+        </p>
     {/if}
 </div>

@@ -8,6 +8,7 @@ import {balanceSeriesWire} from "#lib/testing/balanceSeriesFixture.js";
 import {
     decodeBalanceSeries,
     decodeCashBalances,
+    decodeChart,
     decodeDiagnostics,
     decodeJournalLayout,
     decodeJournalSummary,
@@ -440,5 +441,39 @@ describe("UNIT journal detail layout", () => {
         expect(() => decodeJournalLayout({...ok, runs: [[2, 1, 2]]})).toThrow(ApiShapeError);
         expect(() => decodeJournalLayout({...ok, total: -2, runs: []})).toThrow(ApiShapeError);
         expect(() => decodeJournalLayout({total: 2, runs: [[2, true, 2]]})).toThrow(ApiShapeError);
+    });
+});
+
+describe("UNIT Home's commodity blocks", () => {
+    const OPTIONS = {present: ["₹", "$", "POINTS"], showIn: ["₹", "$"], hasCosts: true};
+    const META = {unpriced: ["POINTS"], fromCosts: [{commodity: "VTI", target: "$", date: "2026-05-01", price: {mantissa: "25000", places: 2}}]};
+    const SUMMARY = {generation: "g", total: 1, visibleNet: [], commodities: [], perCommodity: [], maxDepth: 1, primary: null};
+    const CASH = {asOf: "2026-06-30", commodities: [], summaries: [], guessedLongTerm: []};
+    const CHART = {generation: "g", commodity: "₹", groups: [], pie: []};
+
+    it("reads the Commodities control's block and meta on the summary and the cash view", () => {
+        for (const view of [
+            decodeJournalSummary({...SUMMARY, commodityOptions: OPTIONS, meta: META}),
+            decodeCashBalances({...CASH, commodityOptions: OPTIONS, meta: META}),
+        ]) {
+            expect(view.commodityOptions).toEqual(OPTIONS);
+            expect(view.meta?.unpriced).toEqual(["POINTS"]);
+            expect(view.meta?.fromCosts[0]).toMatchObject({commodity: "VTI", target: "$", date: "2026-05-01"});
+        }
+        expect(decodeChart({...CHART, meta: META}).meta?.unpriced).toEqual(["POINTS"]);
+    });
+
+    it("reads an engine from before them as offering no choice", () => {
+        expect("commodityOptions" in decodeJournalSummary(SUMMARY)).toBe(false);
+        expect("meta" in decodeJournalSummary(SUMMARY)).toBe(false);
+        expect("commodityOptions" in decodeCashBalances(CASH)).toBe(false);
+        expect("meta" in decodeChart(CHART)).toBe(false);
+    });
+
+    it("refuses a block or meta that is there but malformed, rather than offering nothing", () => {
+        expect(() => decodeJournalSummary({...SUMMARY, commodityOptions: {...OPTIONS, showIn: "₹"}})).toThrow(ApiShapeError);
+        expect(() => decodeJournalSummary({...SUMMARY, meta: {fromCosts: []}})).toThrow(ApiShapeError);
+        expect(() => decodeCashBalances({...CASH, commodityOptions: {present: ["$"], showIn: []}})).toThrow(ApiShapeError);
+        expect(() => decodeChart({...CHART, meta: "none"})).toThrow(ApiShapeError);
     });
 });
