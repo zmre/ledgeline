@@ -21,7 +21,9 @@
 //! and back, for everything that talks to the outside world in codes: coin
 //! pairs (`BTC-CAD`), fetched prices, live quotes. A `currency:` tag on the
 //! commodity directive decides (`commodity $1,000.00 ; currency: CAD`), else
-//! the built-in table ([`currency_iso_code`]).
+//! the built-in table ([`currency_iso_code`]). An untagged glyph that names
+//! several currencies has no code, but money in any of them still fits it
+//! ([`CurrencyCodes::fits`]): a yen close goes in a book's `¥`.
 //!
 //! # Counting units
 //!
@@ -227,57 +229,69 @@ pub fn counting_units(txns: &[Transaction]) -> BTreeSet<Commodity> {
 #[must_use]
 pub fn currency_iso_code(commodity: &str) -> Option<&str> {
     match glyph(commodity) {
-        Some(iso) => iso,
+        Some(Glyph::One(iso)) => Some(iso),
+        Some(Glyph::Several(_)) => None,
         None => is_iso_code(commodity).then_some(commodity),
     }
 }
 
-/// The currency glyphs Ledgeline knows. `Some(Some(code))` for a glyph that
-/// stands for one currency, `Some(None)` for one that is money but names
-/// several (`¥` is the yen and the yuan, `kr` four crowns, `₨` five rupees),
-/// and `None` for anything that is not a currency glyph at all.
+/// What a currency glyph stands for ([`glyph`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Glyph {
+    /// One currency: `€` is EUR.
+    One(&'static str),
+    /// Any of several, as ISO codes: `¥` is the yen or the yuan.
+    Several(&'static [&'static str]),
+}
+
+/// The currency glyphs Ledgeline knows, and what each stands for: one
+/// currency, or several (`¥` is the yen and the yuan, `kr` four crowns, `₨`
+/// four rupees). `None` for anything that is not a currency glyph at all.
 ///
 /// A glyph is always money, however the journal uses it: none of these is a
 /// ticker. Bare `R` (the rand, and also Ryder System's ticker) and `RM` (the
 /// ringgit, and Regional Management's) are left out for that reason.
-fn glyph(commodity: &str) -> Option<Option<&'static str>> {
+fn glyph(commodity: &str) -> Option<Glyph> {
+    use Glyph::{One, Several};
     Some(match commodity {
-        "$" | "US$" => Some("USD"),
-        "€" => Some("EUR"),
-        "£" => Some("GBP"),
-        "C$" | "CA$" => Some("CAD"),
-        "A$" | "AU$" => Some("AUD"),
-        "HK$" => Some("HKD"),
-        "NZ$" => Some("NZD"),
-        "S$" => Some("SGD"),
-        "NT$" => Some("TWD"),
-        "MX$" => Some("MXN"),
-        "R$" => Some("BRL"),
-        "₹" => Some("INR"),
-        "₩" => Some("KRW"),
-        "₽" => Some("RUB"),
-        "₺" => Some("TRY"),
-        "₪" => Some("ILS"),
-        "฿" => Some("THB"),
-        "₱" => Some("PHP"),
-        "₫" => Some("VND"),
-        "₴" => Some("UAH"),
-        "₦" => Some("NGN"),
-        "₸" => Some("KZT"),
-        "₼" => Some("AZN"),
-        "₾" => Some("GEL"),
-        "₮" => Some("MNT"),
-        "₭" => Some("LAK"),
-        "₲" => Some("PYG"),
-        "₵" => Some("GHS"),
-        "৳" => Some("BDT"),
-        "៛" => Some("KHR"),
-        "円" => Some("JPY"),
-        "zł" => Some("PLN"),
-        "Kč" => Some("CZK"),
-        "Ft" => Some("HUF"),
-        "Rp" => Some("IDR"),
-        "¥" | "￥" | "kr" | "₨" => None,
+        "$" | "US$" => One("USD"),
+        "€" => One("EUR"),
+        "£" => One("GBP"),
+        "C$" | "CA$" => One("CAD"),
+        "A$" | "AU$" => One("AUD"),
+        "HK$" => One("HKD"),
+        "NZ$" => One("NZD"),
+        "S$" => One("SGD"),
+        "NT$" => One("TWD"),
+        "MX$" => One("MXN"),
+        "R$" => One("BRL"),
+        "₹" => One("INR"),
+        "₩" => One("KRW"),
+        "₽" => One("RUB"),
+        "₺" => One("TRY"),
+        "₪" => One("ILS"),
+        "฿" => One("THB"),
+        "₱" => One("PHP"),
+        "₫" => One("VND"),
+        "₴" => One("UAH"),
+        "₦" => One("NGN"),
+        "₸" => One("KZT"),
+        "₼" => One("AZN"),
+        "₾" => One("GEL"),
+        "₮" => One("MNT"),
+        "₭" => One("LAK"),
+        "₲" => One("PYG"),
+        "₵" => One("GHS"),
+        "৳" => One("BDT"),
+        "៛" => One("KHR"),
+        "円" => One("JPY"),
+        "zł" => One("PLN"),
+        "Kč" => One("CZK"),
+        "Ft" => One("HUF"),
+        "Rp" => One("IDR"),
+        "¥" | "￥" => Several(&["JPY", "CNY"]),
+        "kr" => Several(&["SEK", "NOK", "DKK", "ISK"]),
+        "₨" => Several(&["PKR", "LKR", "NPR", "INR"]),
         _ => return None,
     })
 }
@@ -425,24 +439,41 @@ impl CurrencyCodes {
             .or_else(|| currency_iso_code(commodity))
     }
 
+    /// Money in `iso` can be written in `commodity`: `commodity` stands for
+    /// that code ([`Self::iso_code`]), or it is an untagged glyph naming
+    /// several currencies, `iso` among them. An untagged `¥` (or `￥`) takes
+    /// JPY and CNY, `kr` SEK, NOK, DKK and ISK, `₨` PKR, LKR, NPR and INR, so
+    /// books kept in `¥` go on writing `¥` whichever one they mean. A tag
+    /// decides outright: a `¥` tagged CNY takes no JPY.
+    #[must_use]
+    pub fn fits(&self, commodity: &str, iso: &str) -> bool {
+        match self.iso_code(commodity) {
+            Some(code) => code == iso,
+            None => matches!(glyph(commodity), Some(Glyph::Several(codes)) if codes.contains(&iso)),
+        }
+    }
+
     /// A quote reported in `currency` (a market data source's spelling, see
     /// [`quote_currency`]) is money in `commodity`: the quote's currency,
-    /// with its minor-unit scale, when `commodity` stands for the same code;
+    /// with its minor-unit scale, when it [`fits`](Self::fits) `commodity`;
     /// `None` when it does not, or when either is unknown.
     #[must_use]
     pub fn quote_in<'q>(&self, currency: &'q str, commodity: &str) -> Option<QuoteCurrency<'q>> {
-        quote_currency(currency).filter(|quote| self.iso_code(commodity) == Some(quote.iso))
+        quote_currency(currency).filter(|quote| self.fits(commodity, quote.iso))
     }
 
     /// The journal's own commodity for each ISO code it has one for: the
-    /// reverse of [`Self::iso_code`], for writing a value known only by its
-    /// code (a fetched price, an exchange rate) in the journal's spelling.
+    /// reverse of [`Self::fits`], for writing a value known only by its code
+    /// (a fetched price, an exchange rate) in the journal's spelling.
     ///
     /// Several commodities can stand for one code (`$` and `USD`). The one
     /// written most wins, counting posting amounts and their costs (a posting
     /// an `=` rule generated is skipped), ties to the first seen; then a
     /// commodity only prices are in; then one only a `commodity` directive
-    /// names. A code the journal has no commodity for is absent.
+    /// names. A commodity that stands for the code ([`Self::iso_code`]) comes
+    /// before an untagged glyph that only might: books writing both `JPY` and
+    /// `¥` get yen in `JPY`, and `¥` for the yuan. A code the journal has no
+    /// commodity for is absent.
     #[must_use]
     pub fn commodities_by_iso(&self, journal: &Journal) -> BTreeMap<String, Commodity> {
         let mut counts: Vec<(&Commodity, usize)> = Vec::new();
@@ -477,10 +508,25 @@ impl CurrencyCodes {
                     .map(|(commodity, _)| commodity),
             );
         let mut by_iso: BTreeMap<String, Commodity> = BTreeMap::new();
+        let mut several: Vec<(&Commodity, &[&str])> = Vec::new();
         for commodity in candidates {
-            if let Some(iso) = self.iso_code(&commodity.0) {
+            match self.iso_code(&commodity.0) {
+                Some(iso) => {
+                    by_iso
+                        .entry(iso.to_string())
+                        .or_insert_with(|| commodity.clone());
+                }
+                None => {
+                    if let Some(Glyph::Several(codes)) = glyph(&commodity.0) {
+                        several.push((commodity, codes));
+                    }
+                }
+            }
+        }
+        for (commodity, codes) in several {
+            for iso in codes {
                 by_iso
-                    .entry(iso.to_string())
+                    .entry((*iso).to_string())
                     .or_insert_with(|| commodity.clone());
             }
         }
@@ -903,11 +949,37 @@ mod tests {
         assert!(none.quote_in("USD", "$").is_some());
         assert!(none.quote_in("EUR", "€").is_some());
         assert_eq!(none.quote_in("GBp", "£").map(|q| q.minor_places), Some(2));
-        assert!(
-            none.quote_in("JPY", "¥").is_none(),
-            "¥ names two currencies"
-        );
         assert!(none.quote_in("USD", "AAPL").is_none());
+        assert!(
+            none.quote_in("USD", "").is_none(),
+            "bare numbers say nothing"
+        );
+    }
+
+    /// An untagged glyph naming several currencies takes money in any of
+    /// them, and nothing else; a tag narrows it to one.
+    #[test]
+    fn an_untagged_glyph_fits_each_currency_it_names() {
+        let none = CurrencyCodes::default();
+        for (glyph, codes) in [
+            ("¥", &["JPY", "CNY"][..]),
+            ("￥", &["JPY", "CNY"][..]),
+            ("kr", &["SEK", "NOK", "DKK", "ISK"][..]),
+            ("₨", &["PKR", "LKR", "NPR", "INR"][..]),
+        ] {
+            for iso in codes {
+                assert!(none.fits(glyph, iso), "{glyph} {iso}");
+                assert!(none.quote_in(iso, glyph).is_some(), "{glyph} {iso}");
+            }
+            assert!(!none.fits(glyph, "USD"), "{glyph}");
+            assert_eq!(none.iso_code(glyph), None, "{glyph} has no one code");
+        }
+        assert!(!none.fits("kr", "EUR"));
+        let yuan = CurrencyCodes::from_tags(&[tags("¥", &[("currency", "CNY")])]);
+        assert!(yuan.fits("¥", "CNY"));
+        assert!(!yuan.fits("¥", "JPY"), "the tag decides");
+        assert!(none.fits("$", "USD"));
+        assert!(!none.fits("$", "CAD"));
     }
 
     #[test]

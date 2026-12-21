@@ -1796,6 +1796,80 @@ P 2026-01-05 VOD £0.70
     assert_eq!(result_for(&body, "VOD")["commodity"], json!("£"));
 }
 
+/// Books kept in `¥` keep their yen prices in `¥`, with no note: an untagged
+/// `¥` takes a close in yen or yuan.
+#[tokio::test]
+async fn a_yen_book_keeps_its_prices_in_yen() {
+    let journal = "\
+commodity ¥1,000.
+commodity 1. TOYOTA  ; yahoo: 7203.T
+
+P 2026-01-05 TOYOTA ¥2,500
+
+2026-01-05 buy toyota
+    assets:broker    100 TOYOTA @ ¥2,500
+    assets:cash
+";
+    let feed = FakeFeed::new([("7203.T", FakeQuote::Price("2026-06-30", dec(261_200, 2)))])
+        .currency("7203.T", "JPY");
+    let tree = Tree::with(journal, feed);
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let result = result_for(&body, "TOYOTA");
+    assert_eq!(result["commodity"], json!("¥"), "{result}");
+    assert!(result.get("warning").is_none(), "{result}");
+    assert!(
+        tree.read("main.journal")
+            .contains("P 2026-06-30 TOYOTA ¥2612\n"),
+        "{}",
+        tree.read("main.journal")
+    );
+}
+
+/// Books in bare numbers get bare prices, as they always did, with a note
+/// suggesting a `currency:` tag until one says what their bare numbers are.
+#[tokio::test]
+async fn a_bare_number_book_keeps_bare_prices() {
+    const BOOK: &str = "\
+commodity 1.0000 VTI
+
+P 2026-01-05 VTI 250.00
+
+2026-01-05 buy vti
+    assets:broker    10 VTI @ 250.00
+    assets:cash
+";
+    for (directive, warned) in [
+        ("commodity 1,000.00\n", true),
+        ("commodity 1,000.00  ; currency: USD\n", false),
+    ] {
+        let journal = format!("{directive}{BOOK}");
+        let feed = FakeFeed::new([("VTI", FakeQuote::Price("2026-06-30", dec(30000, 2)))])
+            .currency("VTI", "USD");
+        let tree = Tree::with(&journal, feed);
+        let (_, status) = get(&tree, "/api/prices/status").await;
+        assert_eq!(status["quoteCommodity"], json!(""), "{status}");
+        let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let main = tree.read("main.journal");
+        assert!(main.contains("P 2026-06-30 VTI 300.00\n"), "{main}");
+        assert!(!main.contains("300.00 USD"), "no USD commodity: {main}");
+        let result = result_for(&body, "VTI");
+        assert_eq!(result["commodity"], json!(""), "{result}");
+        match result["warning"].as_str() {
+            Some(warning) if warned => {
+                assert!(
+                    warning.contains("Say which currency your bare numbers are"),
+                    "{warning}"
+                );
+                assert!(warning.contains("currency: USD"), "{warning}");
+            }
+            None if !warned => {}
+            other => panic!("{directive:?}: {other:?}"),
+        }
+    }
+}
+
 /// Books whose `$` is tagged `currency: CAD`: a Canadian close is written in
 /// `$`, and a coin is fetched as its Canadian-dollar pair.
 #[tokio::test]

@@ -1092,9 +1092,13 @@ impl FetchOutcome {
 /// ([`CurrencyCodes`]: `€` for EUR, `$` for USD, or for CAD where `$` is
 /// tagged `currency: CAD`), in this order: the commodity the symbol is
 /// already priced in, the Holdings base, the commodity the books write most.
-/// Books with no commodity for it get the ISO code itself
-/// (`P SAP.DE 180.00 EUR`) and a warning. A quote in hundredths (`GBp`) is
-/// divided down to its currency first.
+/// An untagged glyph that names several currencies takes a close in any of
+/// them ([`CurrencyCodes::fits`]), so books in `¥` keep their yen prices in
+/// `¥`. Books with no commodity for the currency get the ISO code itself
+/// (`P SAP.DE 180.00 EUR`) and a warning, except books in bare numbers: they
+/// get a bare number, as they always did, and a warning unless a `currency:`
+/// tag says their bare numbers are that currency. A quote in hundredths
+/// (`GBp`) is divided down to its currency first.
 ///
 /// A reply that names no currency, or one Ledgeline can't read, is written in
 /// the base, as every price was before Yahoo's currency was read.
@@ -1134,44 +1138,76 @@ impl<'j> PriceCurrencies<'j> {
 
     /// Where `symbol`'s closes, quoted in `currency`, are written.
     pub(crate) fn written_in<'q>(&self, symbol: &str, currency: Option<&'q str>) -> WrittenIn<'q> {
-        let Some(quote) = currency.and_then(quote_currency) else {
-            return WrittenIn {
-                commodity: self.base.clone(),
-                quote: None,
-                warning: None,
-            };
+        let in_base = |quote, warning| WrittenIn {
+            commodity: self.base.clone(),
+            quote,
+            warning,
         };
-        let stands_for =
-            |commodity: &Commodity| self.codes.iso_code(&commodity.0) == Some(quote.iso);
+        let Some(quote) = currency.and_then(quote_currency) else {
+            return in_base(None, None);
+        };
+        let fits = |commodity: &Commodity| self.codes.fits(&commodity.0, quote.iso);
         let commodity = self
             .prices
             .lookup(&Commodity(symbol.to_string()), self.as_of)
             .map(|priced| priced.commodity.clone())
-            .filter(stands_for)
-            .or_else(|| stands_for(self.base).then(|| self.base.clone()))
+            .filter(fits)
+            .or_else(|| fits(self.base).then(|| self.base.clone()))
             .or_else(|| {
                 self.by_iso
                     .get_or_init(|| self.codes.commodities_by_iso(self.journal))
                     .get(quote.iso)
                     .cloned()
             });
+        let iso = quote.iso;
         match commodity {
             Some(commodity) => WrittenIn {
                 commodity,
                 quote: Some(quote),
                 warning: None,
             },
+            // Books in bare numbers never get a commodity they don't write.
+            None if self.base.0.is_empty() => {
+                in_base(Some(quote), Some(self.bare_number_warning(symbol, iso)))
+            }
             None => WrittenIn {
-                commodity: Commodity(quote.iso.to_string()),
+                commodity: Commodity(iso.to_string()),
                 quote: Some(quote),
                 warning: Some(format!(
                     "{symbol}'s price is in {iso}, a currency these books have no commodity \
                      for, so it was written as {iso}. If one of your commodities is {iso}, add \
-                     currency: {iso} to its commodity directive.",
-                    iso = quote.iso
+                     currency: {iso} to its commodity directive."
                 )),
             },
         }
+    }
+
+    /// Why a close in `iso` went into these bare-number books as a bare
+    /// number: they don't say their bare numbers are `iso`. With no
+    /// `currency:` tag on the empty commodity it suggests one; with a tag
+    /// naming another currency it says the price may be wrong.
+    fn bare_number_warning(&self, symbol: &str, iso: &str) -> String {
+        if let Some(declared) = self.codes.iso_code("") {
+            return format!(
+                "{symbol}'s price is in {iso}, but these books' bare numbers are {declared} \
+                 (their currency: tag), and it was written as a bare number all the same. \
+                 Check it."
+            );
+        }
+        let declares_bare_numbers = self
+            .journal
+            .commodity_styles
+            .iter()
+            .any(|(commodity, _)| commodity.0.is_empty());
+        let how = if declares_bare_numbers {
+            format!("a currency: tag on their commodity directive, such as currency: {iso}")
+        } else {
+            format!("a commodity directive, such as commodity 1,000.00 ; currency: {iso}")
+        };
+        format!(
+            "{symbol}'s price is in {iso} and was written as a bare number, like these books' \
+             other amounts. Say which currency your bare numbers are with {how}."
+        )
     }
 }
 
@@ -2025,6 +2061,97 @@ mod tests {
             written_in(&journal, "$", "ADS", Some("EUR")),
             ("€".to_string(), false),
             "a symbol with no price of its own takes the most written"
+        );
+    }
+
+    /// Books in `¥`, `kr` or `₨` keep writing it for the currencies it may
+    /// mean, with no warning; another currency still gets its code.
+    #[test]
+    fn a_glyph_naming_several_currencies_keeps_their_prices() {
+        for (glyph, isos) in [
+            ("¥", &["JPY", "CNY"][..]),
+            ("kr", &["SEK", "NOK", "DKK", "ISK"][..]),
+            ("₨", &["PKR", "LKR", "NPR", "INR"][..]),
+        ] {
+            let journal = parsed(&format!(
+                "2026-01-05 lunch\n    expenses:food    {glyph}1200\n    assets:cash\n"
+            ));
+            for iso in isos {
+                assert_eq!(
+                    written_in(&journal, glyph, "LOCAL", Some(iso)),
+                    (glyph.to_string(), false),
+                    "{glyph} {iso}"
+                );
+            }
+            assert_eq!(
+                written_in(&journal, glyph, "AAPL", Some("USD")),
+                ("USD".to_string(), true),
+                "{glyph}"
+            );
+            assert_eq!(
+                written_in(&journal, "$", "LOCAL", Some(isos[0])),
+                (glyph.to_string(), false),
+                "the most written, when the base isn't it"
+            );
+        }
+        // Tagged, the glyph is one currency only.
+        let yuan = parsed(
+            "commodity ¥1,000.00  ; currency: CNY\n\n2026-01-05 lunch\n    expenses:food    \
+             ¥80\n    assets:cash\n",
+        );
+        assert_eq!(
+            written_in(&yuan, "¥", "7203.T", Some("JPY")),
+            ("JPY".to_string(), true)
+        );
+    }
+
+    /// Books in bare numbers get bare prices, never a commodity they don't
+    /// write, and a note unless a tag says the bare numbers are the price's
+    /// currency.
+    #[test]
+    fn a_bare_number_book_keeps_bare_prices() {
+        const ENTRY: &str = "2026-01-05 lunch\n    expenses:food    12.00\n    assets:cash\n";
+        let warning = |journal: &Journal, currency: &str| {
+            let base = Commodity(String::new());
+            let written = PriceCurrencies::new(journal, &base, "2026-07-01")
+                .written_in("AAPL", Some(currency));
+            assert_eq!(written.commodity.0, "", "a bare number");
+            written.warning
+        };
+
+        let untagged = parsed(ENTRY);
+        let hint = warning(&untagged, "USD").expect("a note");
+        assert!(hint.contains("AAPL's price is in USD"), "{hint}");
+        assert!(
+            hint.contains("commodity 1,000.00 ; currency: USD"),
+            "{hint}"
+        );
+
+        let styled = parsed(&format!("commodity 1.000,00\n\n{ENTRY}"));
+        let hint = warning(&styled, "USD").expect("a note");
+        assert!(
+            hint.contains("a currency: tag on their commodity directive"),
+            "{hint}"
+        );
+        assert!(!hint.contains("1,000.00"), "{hint}");
+
+        let usd = parsed(&format!("commodity 1,000.00  ; currency: USD\n\n{ENTRY}"));
+        assert_eq!(warning(&usd, "USD"), None, "the tag says so");
+        let other = warning(&usd, "EUR").expect("a note");
+        assert!(other.contains("bare numbers are USD"), "{other}");
+
+        // A commodity the books do write still takes its own currency.
+        let euros = parsed(&format!(
+            "{ENTRY}\n2026-01-06 coffee\n    expenses:food    €3.00\n    assets:cash\n"
+        ));
+        assert_eq!(
+            written_in(&euros, "", "SAP", Some("EUR")),
+            ("€".to_string(), false)
+        );
+        // And a reply with no currency is the base's, as ever.
+        assert_eq!(
+            written_in(&untagged, "", "AAPL", None),
+            (String::new(), false)
         );
     }
 

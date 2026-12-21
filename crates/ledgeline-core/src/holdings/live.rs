@@ -47,9 +47,12 @@ const LIVE_SOURCE: &str = "<live quote>";
 /// A quote whose currency visibly disagrees with that commodity is skipped
 /// too, rather than written down as the wrong money. It fits when the
 /// commodity stands for the quote's ISO code in this journal (`codes`: `$` is
-/// `USD`, or `CAD` where a `currency:` tag says so); a quote in hundredths
-/// (`GBp`) fits its currency (`£`) and is divided down. A quote with no
-/// currency is trusted, as the button trusts it.
+/// `USD`, or `CAD` where a `currency:` tag says so), or is an untagged glyph
+/// naming it among others (`¥` takes JPY and CNY, see
+/// [`CurrencyCodes::fits`]); a quote in hundredths (`GBp`) fits its currency
+/// (`£`) and is divided down. Bare numbers fit only the currency their
+/// `currency:` tag names. A quote with no currency is trusted, as the button
+/// trusts it.
 #[must_use]
 pub fn live_price_directives(
     prices: &(impl PriceSet + ?Sized),
@@ -234,6 +237,42 @@ mod tests {
         );
         let symbols: Vec<&str> = live.iter().map(|p| p.commodity.0.as_str()).collect();
         assert_eq!(symbols, ["SHOP"]);
+    }
+
+    /// An untagged `¥` takes yen and yuan quotes, and no others.
+    #[test]
+    fn an_untagged_yen_takes_yen_and_yuan_quotes() {
+        let prices = vec![
+            pd("2026-11-20", "7203.T", 250_000, "¥"),
+            pd("2026-11-20", "BABA", 8_000, "¥"),
+            pd("2026-11-20", "AAPL", 3_000_000, "¥"),
+        ];
+        let live = live_price_directives(
+            &prices,
+            &[
+                quote("7203.T", 251_000, "2026-11-26", Some("JPY")),
+                quote("BABA", 8_100, "2026-11-26", Some("CNY")),
+                quote("AAPL", 20_000, "2026-11-26", Some("USD")),
+            ],
+            "2026-11-26",
+            &untagged(),
+        );
+        let priced: Vec<(&str, &str)> = live
+            .iter()
+            .map(|p| (p.commodity.0.as_str(), p.price.commodity.0.as_str()))
+            .collect();
+        assert_eq!(priced, [("7203.T", "¥"), ("BABA", "¥")]);
+    }
+
+    /// Bare numbers say no currency until a tag names one.
+    #[test]
+    fn bare_numbers_take_the_quotes_their_tag_names() {
+        let prices = vec![pd("2026-11-20", "VTI", 30000, "")];
+        let today = [quote("VTI", 29500, "2026-11-26", Some("USD"))];
+        assert!(live_price_directives(&prices, &today, "2026-11-26", &untagged()).is_empty());
+        let live = live_price_directives(&prices, &today, "2026-11-26", &tagged("", "usd"));
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].price.commodity.0, "");
     }
 
     #[test]

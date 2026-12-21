@@ -220,6 +220,45 @@ commodity $1,000.00  ; currency: USD
     );
 }
 
+/// An untagged `¥` stands for the yen and the yuan, after any commodity that
+/// is one of them outright.
+#[test]
+fn an_untagged_yen_maps_back_for_yen_and_yuan() {
+    let yen_only = parse_journal(
+        "2026-01-01 lunch\n    expenses:food    ¥1200\n    assets:cash\n",
+        "yen.journal",
+    )
+    .expect("parses");
+    let by_iso = CurrencyCodes::default().commodities_by_iso(&yen_only);
+    assert_eq!(by_iso.get("JPY").map(|c| c.0.as_str()), Some("¥"));
+    assert_eq!(by_iso.get("CNY").map(|c| c.0.as_str()), Some("¥"));
+
+    let both = parse_journal(
+        "\
+2026-01-01 lunch
+    expenses:food    ¥80
+    assets:cash
+
+2026-01-02 lunch
+    expenses:food    ¥80
+    assets:cash
+
+2026-01-03 trip
+    expenses:travel  JPY 5000
+    assets:cash
+",
+        "both.journal",
+    )
+    .expect("parses");
+    let by_iso = CurrencyCodes::default().commodities_by_iso(&both);
+    assert_eq!(
+        by_iso.get("JPY").map(|c| c.0.as_str()),
+        Some("JPY"),
+        "the exact code first, though ¥ is written more"
+    );
+    assert_eq!(by_iso.get("CNY").map(|c| c.0.as_str()), Some("¥"));
+}
+
 /// Books in bare numbers can say which currency theirs is, and a tag on the
 /// comment line under the directive counts, as hledger reads its tags.
 #[test]
