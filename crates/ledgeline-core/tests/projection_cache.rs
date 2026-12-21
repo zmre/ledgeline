@@ -340,6 +340,14 @@ fn unusual_amounts_are_identical_cached() {
 
 ~ monthly  groceries, in line
     (expenses:food:groceries)    $210.00
+
+~ monthly  federal tax
+    expenses:taxes:federal    $1,150.00
+    assets:bank:checking
+
+~ monthly  federal tax, copied
+    expenses:taxes:federal    $1,150.00
+    assets:bank:checking
 ",
         "unusual.journal",
         &facts,
@@ -380,6 +388,7 @@ fn unusual_amounts_are_identical_cached() {
                 flagged,
                 [
                     ("expenses:housing:rent", "high"),
+                    ("expenses:taxes:federal", "doubled"),
                     ("income:salary", "reversed")
                 ],
                 "{label}"

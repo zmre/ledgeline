@@ -421,6 +421,55 @@ async fn a_rule_ten_times_its_accounts_history_is_flagged() {
     );
 }
 
+/// **A rule written twice is named on the run.** Two copies of the rent are
+/// about twice its history, too little for `high`: they come back as one
+/// `doubled` entry naming both rules, the total against the history. One copy
+/// beside the groceries is clean.
+#[tokio::test]
+async fn a_rule_written_twice_is_flagged_doubled() {
+    let line = |group: &str, account: &str, mantissa: &str| {
+        json!({
+            "id": group,
+            "group": group,
+            "account": account,
+            "amount": {"commodity": "$", "quantity": {"mantissa": mantissa, "places": 2}, "precision": 2},
+            "period": {"raw": "monthly"},
+            "growth": null,
+            "counter": "assets:bank:checking",
+            "note": "",
+            "source": "journal"
+        })
+    };
+    let body = |lines: Vec<Value>| {
+        json!({
+            "scenario": scenario_with(lines, vec![]),
+            "asOf": "2026-07-08",
+            "interval": "monthly",
+            "count": 3
+        })
+    };
+    let rent = |group: &str| line(group, "expenses:housing:rent", "187500");
+    let groceries = line("rule:2", "expenses:food:groceries", "21000");
+
+    let once = run(body(vec![rent("rule:0"), groceries.clone()])).await;
+    assert_eq!(once["unusual"], json!([]));
+
+    let twice = run(body(vec![rent("rule:0"), rent("rule:1"), groceries])).await;
+    // July 2025 through June 2026: one month at $1,800, eleven at $1,875.
+    assert_eq!(
+        twice["unusual"],
+        json!([{
+            "account": "expenses:housing:rent",
+            "commodity": "$",
+            "kind": "doubled",
+            "projected": {"mantissa": "375000", "places": 2},
+            "usual": {"mantissa": "186875", "places": 2},
+            "months": 12,
+            "groups": ["rule:0", "rule:1"]
+        }])
+    );
+}
+
 /// **The asset wire, end to end.** A `role: "asset"` row with a rate and no
 /// contribution moves NET WORTH and leaves cash and net income exactly where an
 /// identical scenario without the row leaves them.

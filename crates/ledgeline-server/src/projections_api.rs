@@ -738,7 +738,7 @@ impl From<&ForecastDefaults> for WireForecastDefaults {
 
 /// One account whose projected monthly flow is far from its recent history:
 /// the engine's catch for an extra zero, a dropped digit, a yearly amount on a
-/// monthly rule, or income with an expense's sign.
+/// monthly rule, income with an expense's sign, or a rule written twice.
 ///
 /// Both figures are monthly, in the journal's own sign and in one direction of
 /// the account's flows (never their net), rounded to the commodity's display
@@ -749,7 +749,7 @@ struct WireUnusual {
     /// The account checked, read with its subaccounts.
     account: String,
     commodity: String,
-    /// `high` | `low` | `reversed`.
+    /// `high` | `low` | `reversed` | `doubled`.
     kind: &'static str,
     /// What the scenario's recurring lines move through `account` a month.
     projected: WireDec,
@@ -758,7 +758,8 @@ struct WireUnusual {
     usual: WireDec,
     /// The whole months of history averaged.
     months: u32,
-    /// The rules (`ScenarioLine.group`) whose lines make up `projected`.
+    /// The rules (`ScenarioLine.group`) whose lines make up `projected`, all
+    /// of them, sorted.
     groups: Vec<String>,
 }
 

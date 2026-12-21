@@ -28,6 +28,11 @@
 //!   flows are each compared with the same direction of its history, so a
 //!   card's payments are measured against its past payments, not against a
 //!   net change its charges cancel.
+//! - **A rule twice over is doubled.** A copied rule, or a seeded rule left in
+//!   beside a hand-written one, reads about twice the history: too little for
+//!   [`UnusualKind::High`], so it is caught by its shape instead, two or more
+//!   rules that EACH move most of the account's usual figure on their own
+//!   ([`UnusualKind::Doubled`]).
 //! - **Every comparison is exact.** Figures are fractions over their month
 //!   counts ([`PerMonth`]) and the thresholds are cross-multiplied, so nothing
 //!   is divided, and nothing rounded, until a figure is shown.
@@ -67,6 +72,21 @@ const HIGH_RATIO: Dec = Dec::new(3, 0);
 /// (a tenth) or a yearly rule carrying a monthly amount (a twelfth) crosses.
 const LOW_RATIO_DIVISOR: Dec = Dec::new(3, 0);
 
+/// The least part of an account's usual figure one rule must move on its own,
+/// beside another doing the same, for the account to be
+/// [`UnusualKind::Doubled`]: three quarters.
+///
+/// A copy moves all of the usual figure twice, and a seeded rule left beside
+/// the hand-written one it estimates moves about all of it each. Rules that
+/// split an account between them (groceries and dining on `expenses:food`)
+/// cannot both reach three quarters while together they are about the whole,
+/// and a rule beside a small top-up is one rule, not two.
+const DOUBLED_SHARE: Dec = Dec::new(75, 2);
+
+/// The fewest rules that must each move [`DOUBLED_SHARE`] of an account's
+/// usual figure for it to be [`UnusualKind::Doubled`]: a rule and its copy.
+const DOUBLED_RULES: usize = 2;
+
 /// The smallest gap worth reporting, as a fraction of the journal's monthly
 /// expense outflow in the commodity: 1%. Below it a figure can be ten times off
 /// and still not matter to the plan (a $2 account projected at $20).
@@ -88,6 +108,10 @@ pub enum UnusualKind {
     /// The opposite way to everything the account did over those months:
     /// income written with an expense's sign, or the reverse.
     Reversed,
+    /// Under three times the usual figure, but made of [`DOUBLED_RULES`] or
+    /// more rules that each move at least [`DOUBLED_SHARE`] of it on their
+    /// own: a rule copied, or a seeded rule beside a hand-written one.
+    Doubled,
 }
 
 impl UnusualKind {
@@ -98,6 +122,7 @@ impl UnusualKind {
             Self::High => "high",
             Self::Low => "low",
             Self::Reversed => "reversed",
+            Self::Doubled => "doubled",
         }
     }
 }
@@ -124,7 +149,8 @@ pub struct Unusual {
     /// The whole months of history averaged.
     pub months: u32,
     /// The rules ([`ScenarioLine::group`]) whose lines make up `projected`,
-    /// sorted.
+    /// sorted: every one of them, for [`UnusualKind::Doubled`] too, not only
+    /// the rules that each reach [`DOUBLED_SHARE`].
     pub groups: Vec<String>,
 }
 
@@ -450,10 +476,14 @@ impl PerMonth {
 ///   ([`UnusualKind::Reversed`]), measured against the other way.
 /// - No history either way: a new account, which has nothing to be unusual
 ///   against.
-/// - Otherwise the ratio decides, and only a gap of at least `materiality`
-///   is reported.
+/// - Otherwise the ratio decides; failing both ratios, `shares` (each rule's
+///   own part of `projected`) can still make it [`UnusualKind::Doubled`]. A
+///   figure that is three times its history AND made of two copies is
+///   [`UnusualKind::High`]: the bigger fault is the one named. Only a gap of
+///   at least `materiality` is reported, whichever kind it is.
 fn verdict(
     projected: PerMonth,
+    shares: &[PerMonth],
     usual: PerMonth,
     opposite: PerMonth,
     materiality: PerMonth,
@@ -467,11 +497,22 @@ fn verdict(
         UnusualKind::High
     } else if usual.at_least(LOW_RATIO_DIVISOR, projected)? {
         UnusualKind::Low
+    } else if is_doubled(shares, usual)? {
+        UnusualKind::Doubled
     } else {
         return Ok(None);
     };
     let material = projected.minus(usual)?.at_least(one, materiality)?;
     Ok(material.then_some((kind, usual)))
+}
+
+/// Whether at least [`DOUBLED_RULES`] of `shares`, one per rule, each move
+/// [`DOUBLED_SHARE`] of `usual` or more, exactly ([`PerMonth::at_least`]).
+fn is_doubled(shares: &[PerMonth], usual: PerMonth) -> Result<bool, DecError> {
+    let whole = shares.iter().try_fold(0_usize, |whole, share| {
+        Ok::<_, DecError>(whole + usize::from(share.at_least(DOUBLED_SHARE, usual)?))
+    })?;
+    Ok(whole >= DOUBLED_RULES)
 }
 
 // ===========================================================================
@@ -644,11 +685,16 @@ fn is_checked_account(types: &AccountTypes, account: &str) -> bool {
     }
 }
 
-/// One direction of what the scenario moves through an account.
+/// One direction of what the scenario moves through an account, rule by rule.
 #[derive(Debug, Clone)]
 struct Planned<'a> {
+    /// Every counted line's contribution summed: the account's figure.
     per_year: Dec,
-    groups: BTreeSet<&'a str>,
+    /// Each rule's ([`ScenarioLine::group`]) own part of `per_year`, which
+    /// [`UnusualKind::Doubled`] reads. Every part has `per_year`'s sign: a
+    /// contribution is filed under its own direction, so a rule's lines in the
+    /// other direction are in the other [`Planned`].
+    by_group: BTreeMap<&'a str, Dec>,
 }
 
 /// Per commodity and direction, the contributions to `root` and under it.
@@ -668,10 +714,14 @@ fn planned_in<'a>(
             .entry((contribution.commodity, direction))
             .or_insert_with(|| Planned {
                 per_year: Dec::zero(),
-                groups: BTreeSet::new(),
+                by_group: BTreeMap::new(),
             });
         entry.per_year = entry.per_year.add(contribution.per_year)?;
-        entry.groups.insert(contribution.group);
+        let share = entry
+            .by_group
+            .entry(contribution.group)
+            .or_insert(Dec::zero());
+        *share = share.add(contribution.per_year)?;
     }
     Ok(planned)
 }
@@ -771,8 +821,17 @@ pub(crate) fn unusual_amounts(
                 total: sides.get(direction),
                 months: recent.months,
             };
+            let shares: Vec<PerMonth> = planned
+                .by_group
+                .values()
+                .map(|&total| PerMonth {
+                    total,
+                    months: RATE_MONTHS,
+                })
+                .collect();
             let Some((kind, usual)) = verdict(
                 projected,
+                &shares,
                 past(direction),
                 past(direction.opposite()),
                 materiality.of(commodity)?,
@@ -792,7 +851,7 @@ pub(crate) fn unusual_amounts(
                 projected: projected.shown(places)?,
                 usual: usual.shown(places)?,
                 months: recent.months,
-                groups: planned.groups.into_iter().map(str::to_string).collect(),
+                groups: planned.by_group.into_keys().map(str::to_string).collect(),
             });
         }
     }
@@ -1562,5 +1621,169 @@ commodity $1,000.00
     fn an_empty_journal_judges_nothing() {
         let tenfold = rule("monthly", "liabilities:mortgage", "$18,500.00");
         assert!(check_at(DECLARATIONS, &tenfold, CUTOFF).is_empty());
+    }
+
+    /// `rule` `times` times over: rules `rule:0` to `rule:<times − 1>`.
+    fn copies(times: usize, period: &str, account: &str, amount: &str) -> String {
+        rule(period, account, amount).repeat(times)
+    }
+
+    #[test]
+    fn a_copied_rule_is_doubled() {
+        // Twice the $600 of groceries: too little for high, two whole rules.
+        assert_eq!(
+            lines(&check(&copies(2, "monthly", "expenses:food", "$600.00"))),
+            ["expenses:food $ doubled 1200.00 vs 600.00 over 12 [rule:0, rule:1]"]
+        );
+        // A seeded yearly bill left in beside the monthly one written by hand:
+        // different periods, each the whole $100 a month.
+        let seeded = format!(
+            "{}{}",
+            rule("yearly", "expenses:insurance", "$1,200.00"),
+            rule("monthly", "expenses:insurance", "$100.00")
+        );
+        assert_eq!(
+            lines(&check(&seeded)),
+            ["expenses:insurance $ doubled 200.00 vs 100.00 over 12 [rule:0, rule:1]"]
+        );
+    }
+
+    #[test]
+    fn a_copied_rule_is_doubled_on_its_counter_too() {
+        // The card is checked through each copy's explicit counter: its
+        // charges, the negative side, are doubled with the groceries.
+        let groceries = "
+~ monthly  groceries
+    expenses:food      $600.00
+    liabilities:card
+";
+        assert_eq!(
+            lines(&check(&groceries.repeat(2))),
+            [
+                "expenses:food $ doubled 1200.00 vs 600.00 over 12 [rule:0, rule:1]",
+                "liabilities:card $ doubled -1200.00 vs -600.00 over 12 [rule:0, rule:1]",
+            ]
+        );
+    }
+
+    #[test]
+    fn three_copies_are_high_not_doubled() {
+        assert_eq!(
+            lines(&check(&copies(3, "monthly", "expenses:food", "$600.00"))),
+            ["expenses:food $ high 1800.00 vs 600.00 over 12 [rule:0, rule:1, rule:2]"]
+        );
+    }
+
+    #[test]
+    fn a_rule_beside_a_smaller_one_is_not_doubled() {
+        // $600 and $300: one and a half times, and only one rule is whole.
+        let scenario = format!(
+            "{}{}",
+            rule("monthly", "expenses:food", "$600.00"),
+            rule("monthly", "expenses:food", "$300.00")
+        );
+        assert!(check(&scenario).is_empty());
+    }
+
+    #[test]
+    fn rules_that_split_an_account_are_not_doubled() {
+        // Groceries and dining, $400 and $200: together the $600 history.
+        let scenario = format!(
+            "{}{}",
+            rule("monthly", "expenses:food", "$400.00"),
+            rule("monthly", "expenses:food", "$200.00")
+        );
+        assert!(check(&scenario).is_empty());
+    }
+
+    #[test]
+    fn the_doubled_share_is_inclusive_and_exact() {
+        // Each exactly three quarters of $600 is doubled; a cent under is not.
+        assert_eq!(
+            lines(&check(&copies(2, "monthly", "expenses:food", "$450.00"))),
+            ["expenses:food $ doubled 900.00 vs 600.00 over 12 [rule:0, rule:1]"]
+        );
+        let short = format!(
+            "{}{}",
+            rule("monthly", "expenses:food", "$450.00"),
+            rule("monthly", "expenses:food", "$449.99")
+        );
+        assert!(check(&short).is_empty());
+        // Three quarters of a yearly bill, fortnightly: 26 × $34.62 is
+        // $900.12 a year, $75.01 a month, over the $75 three quarters of $100.
+        let fortnightly = format!(
+            "{}{}",
+            rule("every 2 weeks", "expenses:insurance", "$34.62"),
+            rule("yearly", "expenses:insurance", "$1,200.00")
+        );
+        assert_eq!(
+            lines(&check(&fortnightly)),
+            ["expenses:insurance $ doubled 175.01 vs 100.00 over 12 [rule:0, rule:1]"]
+        );
+        // 26 × $34.61 is $899.86: $74.99 a month, under it.
+        assert!(check(&fortnightly.replace("$34.62", "$34.61")).is_empty());
+    }
+
+    #[test]
+    fn a_step_change_is_not_doubled() {
+        // Two segments of one row in two rules: one counts, so there is one
+        // rule, not two at the whole $600.
+        let scenario = "
+~ monthly to 2027-01-01  groceries
+    expenses:food   $600.00  ; line: food
+    assets:checking
+
+~ monthly from 2027-01-01  groceries
+    expenses:food   $600.00  ; line: food
+    assets:checking
+";
+        assert!(check(scenario).is_empty());
+    }
+
+    #[test]
+    fn two_lines_of_one_rule_are_not_doubled() {
+        // Twice the history, but in one rule: one group, not two.
+        let scenario = "
+~ monthly  groceries
+    expenses:food   $600.00
+    expenses:food   $600.00
+    assets:checking
+";
+        assert!(check(scenario).is_empty());
+    }
+
+    #[test]
+    fn a_doubled_pair_below_materiality_is_not_flagged() {
+        // $2 of stamps twice is $2 over the history, under the $30.02 floor.
+        assert!(check(&copies(2, "monthly", "expenses:stamps", "$2.00")).is_empty());
+    }
+
+    #[test]
+    fn a_seeded_parent_beside_its_written_children_is_doubled() {
+        // A parent estimate left in beside the rent and utilities written for
+        // it: the parent reads its whole subtree, $4,600 against $2,300, and
+        // two of its three rules each move most of that. Every contributing
+        // rule is named; the children are each in line.
+        let scenario = format!(
+            "{}{}{}",
+            rule("monthly", "expenses:housing", "$2,300.00"),
+            rule("monthly", "expenses:housing:rent", "$2,000.00"),
+            rule("monthly", "expenses:housing:utilities", "$300.00")
+        );
+        assert_eq!(
+            lines(&check(&scenario)),
+            ["expenses:housing $ doubled 4600.00 vs 2300.00 over 12 [rule:0, rule:1, rule:2]"]
+        );
+        // Rules on two children are two checked accounts, and an unnamed
+        // parent is not checked: copies on one child flag that child alone.
+        assert_eq!(
+            lines(&check(&copies(
+                2,
+                "monthly",
+                "expenses:housing:rent",
+                "$2,000.00"
+            ))),
+            ["expenses:housing:rent $ doubled 4000.00 vs 2000.00 over 12 [rule:0, rule:1]"]
+        );
     }
 }
