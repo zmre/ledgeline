@@ -20,9 +20,15 @@
 //!   untyped accounts are not.
 //! - **A rule reads at its nominal rate**: its base amount times the number of
 //!   times it fires in a year, over twelve ([`fires_per_year`]), whatever day
-//!   it is phased on (`every 2 weeks` is always 26). A step change
-//!   counts one segment, and a rule that ends soon still reads as its rate:
-//!   the check is for a wrong amount, not for a plan that changes.
+//!   it is phased on (`every 2 weeks` is always 26). A rule that ends soon
+//!   still reads as its rate: the check is for a wrong amount, not for a plan
+//!   that changes.
+//! - **Only lines that run together add up.** Of the lines on one account in
+//!   one commodity, those running on one day count: the cutoff, or the
+//!   earliest day one of them starts when none runs at the cutoff. A step
+//!   change counts one segment, whether its segments share a `; line:` tag or
+//!   are plain hledger blocks one after the other, and two copies running at
+//!   once still add up.
 //! - **An account reads its whole subtree**, on both sides: the rules on it
 //!   and under it, against the postings to it and under it.
 //! - **Directions are compared apart.** An account's positive and negative
@@ -571,13 +577,26 @@ fn runs_at(period: &PeriodSpec, cutoff: &str) -> bool {
 }
 
 /// The lines whose rates count: recurring flows active in `[cutoff, horizon)`,
-/// one segment per [`ScenarioLine::id`].
+/// one segment per [`ScenarioLine::id`], and of the lines on one account in
+/// one commodity only those that run together.
 ///
-/// The segments of a step change share an id across groups and follow one
-/// another in time; adding them up would read a raise as a doubling. The
-/// segment that counts is the one running at the cutoff, else the earliest to
-/// start (file order breaks a tie). Lines with different ids, such as the
-/// principal and interest legs of one rule, all count.
+/// The segments of a step change follow one another in time; adding them up
+/// would read a raise as a doubling. Two passes keep one:
+///
+/// 1. **By id.** Segments a save tied together share an id across groups. The
+///    segment that counts is the one running at the cutoff, else the earliest
+///    to start (file order breaks a tie).
+/// 2. **By account and commodity.** A raise written as plain hledger, one
+///    block `to` a date and another `from` it, has no shared id. Each line's
+///    account and commodity is read on ONE day: the cutoff when any of its
+///    lines runs then, else the earliest day one of them starts. Only the
+///    lines running that day count. Lines that never run at once cannot add
+///    up to a doubling, and one added later in the year is not in the
+///    history it is compared with either.
+///
+/// Lines running at once all count: the principal and interest legs of one
+/// rule, two rules splitting an account, and a rule beside its copy, which is
+/// what [`UnusualKind::Doubled`] is for.
 fn counted_lines<'a>(
     lines: &'a [ScenarioLine],
     cutoff: &str,
@@ -605,9 +624,28 @@ fn counted_lines<'a>(
     for (id, _, _, _, group) in ranked {
         segment.entry(id).or_insert(group);
     }
-    eligible
+    let one_per_id: Vec<&ScenarioLine> = eligible
         .into_iter()
         .filter(|line| segment.get(line.id.as_str()) == Some(&line.group.as_str()))
+        .collect();
+    // Every eligible line runs from its effective start (its `to` is past
+    // it), and one running at the cutoff starts there: so the earliest start
+    // is the cutoff exactly when a line runs then.
+    let mut reference: BTreeMap<(&str, &Commodity), &str> = BTreeMap::new();
+    for line in &one_per_id {
+        let start = effective_start(&line.period, cutoff);
+        reference
+            .entry((line.account.0.as_str(), &line.amount.commodity))
+            .and_modify(|day| *day = (*day).min(start))
+            .or_insert(start);
+    }
+    one_per_id
+        .into_iter()
+        .filter(|line| {
+            reference
+                .get(&(line.account.0.as_str(), &line.amount.commodity))
+                .is_some_and(|day| runs_at(&line.period, day))
+        })
         .collect()
 }
 
@@ -2150,6 +2188,113 @@ commodity $1,000.00
         assert_eq!(
             rates(scenario),
             ["rule:0 cover 12x 100.00", "rule:0 cover 12x 40.00"]
+        );
+    }
+
+    #[test]
+    fn an_untagged_raise_counts_the_segment_running_at_the_cutoff() {
+        // A raise written as plain hledger: two blocks, no `line:` tags. They
+        // never run at once, so they are not summed.
+        let rent = format!(
+            "{}{}",
+            rule(
+                "monthly to 2027-01-01",
+                "expenses:housing:rent",
+                "$2,000.00"
+            ),
+            rule(
+                "monthly from 2027-01-01",
+                "expenses:housing:rent",
+                "$2,100.00"
+            )
+        );
+        assert!(check(&rent).is_empty());
+        // The fourfold salary raise with its tags taken out.
+        let salary = "
+~ monthly to 2027-01-01  salary
+    income:salary     $-5,000.00
+    assets:checking
+
+~ monthly from 2027-01-01  salary
+    income:salary    $-20,000.00
+    assets:checking
+";
+        assert!(check(salary).is_empty());
+    }
+
+    #[test]
+    fn an_untagged_raise_after_the_cutoff_counts_the_earliest_segment() {
+        let scenario = format!(
+            "{}{}",
+            rule(
+                "monthly from 2026-12-01 to 2027-03-01",
+                "expenses:housing:rent",
+                "$2,000.00"
+            ),
+            rule(
+                "monthly from 2027-03-01",
+                "expenses:housing:rent",
+                "$2,100.00"
+            )
+        );
+        assert!(check(&scenario).is_empty());
+        // The earliest is the one judged: an extra zero on it is high, alone.
+        assert_eq!(
+            lines(&check(&scenario.replace("$2,000.00", "$20,000.00"))),
+            ["expenses:housing:rent $ high 20000.00 vs 2000.00 over 12 [rule:0]"]
+        );
+    }
+
+    #[test]
+    fn concurrent_copies_beside_a_later_segment_are_still_doubled() {
+        // Two copies running now: still doubled.
+        let copies = format!(
+            "{}{}",
+            rule("monthly", "expenses:housing:rent", "$2,000.00"),
+            rule(
+                "monthly to 2027-01-01",
+                "expenses:housing:rent",
+                "$2,000.00"
+            ),
+        );
+        let doubled =
+            ["expenses:housing:rent $ doubled 4000.00 vs 2000.00 over 12 [rule:0, rule:1]"];
+        assert_eq!(lines(&check(&copies)), doubled);
+        // The second raised in January: the raise does not run beside them,
+        // so it is not summed with them.
+        let raised = format!(
+            "{copies}{}",
+            rule(
+                "monthly from 2027-01-01",
+                "expenses:housing:rent",
+                "$2,100.00"
+            )
+        );
+        assert_eq!(lines(&check(&raised)), doubled);
+    }
+
+    #[test]
+    fn a_line_in_another_commodity_is_read_on_its_own_day() {
+        // A EUR rule starting in January beside a $ rule running now on the
+        // same account: the $ rule's day is not the one the EUR rule is read
+        // on, so it counts.
+        let scenario = format!(
+            "{}{}",
+            rule("monthly", "expenses:food", "$600.00"),
+            rule("monthly from 2027-01-01", "expenses:food", "600.00 EUR")
+        );
+        assert!(check(&scenario).is_empty());
+        let journal = (0..12).fold(household(), |text, month| {
+            text + &txn(
+                &add_months("2025-10-04", month),
+                "eur groceries",
+                &[("expenses:food", "60.00 EUR"), ("assets:checking", "")],
+            )
+        });
+        // Ten times the EUR groceries, starting later, is still checked.
+        assert_eq!(
+            lines(&check_at(&journal, &scenario, CUTOFF)),
+            ["expenses:food EUR high 600.00 vs 60.00 over 12 [rule:1]"]
         );
     }
 }
