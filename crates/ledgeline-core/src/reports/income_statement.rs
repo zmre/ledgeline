@@ -8,6 +8,7 @@ use super::aggregate::{
     PostingFilter, account_totals, at_depth, effective_date, roll_up, slot_mut,
 };
 use super::balance_sheet::{Valuation, signed, valued_keeping_unpriced};
+use super::budget::RangeGoals;
 use super::conversion::{CommodityTally, Conversion, Converted, Converter, ReportPrices, admit};
 use super::mixed_amount::MixedAmount;
 use super::outline::{OutlineKind, OutlineNode, label_for, outline};
@@ -142,13 +143,13 @@ pub struct IsOpts<'a> {
     /// Each account's OWN declared `name:` tag (not inherited), the row labels
     /// of the outline. Empty: every label is a humanized segment.
     pub names: &'a BTreeMap<String, String>,
-    /// The Budget column: each goal account's OWN goal over
+    /// The Budget column: each goal account's OWN goal firings over
     /// `[from, to]`, as written in its `~` rules ([`super::budget::range_goals`]).
     /// `None` leaves every `budget` figure `None` and
     /// [`IncomeStatementReport::budgeted`] false; `Some` places each goal on
     /// the outline. Goals on accounts this statement
     /// doesn't show (an asset savings goal) are ignored.
-    pub budget: Option<&'a BTreeMap<String, MixedAmount>>,
+    pub budget: Option<&'a RangeGoals>,
 }
 
 /// An inclusive date range — the window a set of `prior` figures covers.
@@ -1561,14 +1562,11 @@ fn converted_statement<'t, A>(
     let dates: Vec<&str> = windows.iter().map(|window| window.to.as_str()).collect();
     admit(&tally, conversion, prices, &dates)?;
 
+    // Each goal valued on the day its rule fires, as `bal --budget
+    // --value=then,X` values the goal transactions it generates.
     let goals = opts
         .budget
-        .map(|budget| {
-            budget
-                .iter()
-                .map(|(account, goal)| Ok((account.clone(), converter.goal(goal, opts.to)?)))
-                .collect::<Result<BTreeMap<_, _>, ReportError>>()
-        })
+        .map(|budget| budget.valued(opts.to, |goal, fired| Ok(converter.goal(goal, fired)?)))
         .transpose()?;
     let unvalued = IsOpts {
         value: Valuation::None,
@@ -1698,14 +1696,17 @@ fn statement_from<A>(
     // Goals are valued like the Total column's span: at `to`, through the
     // current window's price table.
     let mut goals = match opts.budget {
-        Some(budget) => statement_goals(budget, &mut members, &resolve_section, |goal| {
-            match (opts.value, target.as_ref(), prices.first()) {
+        Some(budget) => statement_goals(
+            &budget.written()?,
+            &mut members,
+            &resolve_section,
+            |goal| match (opts.value, target.as_ref(), prices.first()) {
                 (Valuation::Market, Some(base), Some(db)) => {
                     valued_keeping_unpriced(goal, base, db, opts.to, &mut meta)
                 }
                 _ => Ok(goal.clone()),
-            }
-        })?,
+            },
+        )?,
         None => BTreeMap::new(),
     };
     let max_depth = members
@@ -2003,6 +2004,7 @@ mod tests {
                 .collect()
         };
         let names = to_map(names);
+        let budget = budget.map(|goals| RangeGoals::summed(goals.clone(), "2026-01-01"));
         income_statement_grouped(
             &txns,
             &[],
@@ -2014,7 +2016,7 @@ mod tests {
                 compare: false,
                 depth,
                 names: &names,
-                budget,
+                budget: budget.as_ref(),
             },
             &BTreeMap::new(),
             &BTreeMap::new(),

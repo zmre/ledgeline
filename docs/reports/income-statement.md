@@ -131,6 +131,11 @@ Goals follow the same rules as the [Budget](../budget.md) page, including a
 parent goal collecting its children's spending. Goals on accounts that aren't
 on the P&L are ignored.
 
+With **Show in**, each goal is converted on the day its rule fires, as
+`hledger balance --budget --value=then,$ --infer-market-prices` does over the
+same From–To range. Two months of a ₹7,000.00 `~ monthly` goal shown in $ add
+the 1 March and the 1 April conversions, not ₹14,000.00 at the end of April.
+
 ## The two tags
 
 **`issection:` picks the box.** It takes one of seven codes and nothing else:

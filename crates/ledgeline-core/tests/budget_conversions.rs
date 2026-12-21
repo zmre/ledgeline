@@ -27,8 +27,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use ledgeline_core::model::Commodity;
 use ledgeline_core::reports::{
     AccountType, BudgetGaps, BudgetOpts, BudgetReport, CommodityFilter, Conversion, Converted,
-    Interval, MixedAmount, ReportError, ReportPrices, ShowIn, account_decls, budget_gaps_converted,
-    budget_report_converted, declared_types,
+    Interval, IsOpts, MixedAmount, ReportError, ReportPrices, ShowIn, Valuation, account_decls,
+    budget_gaps_converted, budget_report_converted, declared_types, income_statement_converted,
+    range_goals,
 };
 use ledgeline_core::{Dec, Journal, parse_journal};
 
@@ -352,6 +353,70 @@ fn a_target_nothing_converts_into_is_refused() {
     assert_eq!(refused.map(|_| ()), Err(ReportError::Unconvertible(c("₹"))));
 }
 
+/// The P&L's Budget column over the same two months, shown in a commodity:
+/// each goal valued on the day its rule fires, as hledger's one-column
+/// `bal --budget --value=then,X --infer-market-prices` reads the span.
+#[test]
+fn the_pnl_budget_column_values_each_goal_on_the_day_it_fires() {
+    // `bal --budget --value=then,₹ --infer-market-prices`:
+    //   expenses:travel || ₹7,304.00 [80% of ₹9,143.50]
+    //   expenses:ai     || ₹71.88 [86% of ₹83.50]
+    // `bal --budget --value=then,$ --infer-market-prices`:
+    //   expenses:food   || $78.31 [47% of $167.67]
+    //   expenses:travel || $88.00 [80% of $109.50]
+    // The food goal is ₹7,000.00 on 03-01 at ₹83.00 plus ₹7,000.00 on 04-01
+    // at ₹84.00, where valuing ₹14,000.00 at the span's end read $166.67.
+    let journal = journal();
+    let first = journal
+        .transactions
+        .iter()
+        .map(|txn| txn.date.as_str())
+        .min();
+    let goals = range_goals(
+        &journal.periodic_transactions,
+        first,
+        "2026-03-01",
+        "2026-04-30",
+    )
+    .expect("goals");
+    let names = BTreeMap::new();
+    let budget_column = |conversion: &Conversion| -> BTreeMap<String, MixedAmount> {
+        let report = income_statement_converted(
+            &journal.transactions,
+            &prices(&journal),
+            conversion,
+            &IsOpts {
+                from: "2026-03-01",
+                to: "2026-04-30",
+                value: Valuation::None,
+                value_in: None,
+                compare: false,
+                depth: None,
+                names: &names,
+                budget: Some(&goals),
+            },
+            &declared(&journal),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        )
+        .expect("the P&L")
+        .report;
+        report
+            .sections
+            .iter()
+            .flat_map(|section| &section.groups)
+            .flat_map(|group| &group.rows)
+            .filter_map(|row| Some((row.account.clone(), cents(row.budget.as_ref()?))))
+            .collect()
+    };
+    let rupees = budget_column(&in_("₹"));
+    assert_eq!(rupees["expenses:travel"], ma(&[("₹", "9143.50")]));
+    assert_eq!(rupees["expenses:ai"], ma(&[("₹", "83.50")]));
+    let dollars = budget_column(&in_("$"));
+    assert_eq!(dollars["expenses:food"], ma(&[("$", "167.67")]));
+    assert_eq!(dollars["expenses:travel"], ma(&[("$", "109.50")]));
+}
+
 #[test]
 fn the_gap_list_converts_as_the_bars_do() {
     // Reward points are the one unbudgeted category; nothing prices them.
@@ -413,6 +478,20 @@ const HLEDGER_FIGURES: &[(&[&str], &[&str])] = &[
             "--infer-market-prices",
         ],
         &["expenses:travel || ₹7,304.00 [ 161% of ₹4,523.50] 0 [0% of ₹4,620.00]"],
+    ),
+    (
+        &["bal", "--budget", "--value=then,₹", "--infer-market-prices"],
+        &[
+            "expenses:travel || ₹7,304.00 [80% of ₹9,143.50]",
+            "expenses:ai || ₹71.88 [86% of ₹83.50]",
+        ],
+    ),
+    (
+        &["bal", "--budget", "--value=then,$", "--infer-market-prices"],
+        &[
+            "expenses:food || $78.31 [47% of $167.67]",
+            "expenses:travel || $88.00 [80% of $109.50]",
+        ],
     ),
     (
         &["bal", "--budget", "-M", "-B"],

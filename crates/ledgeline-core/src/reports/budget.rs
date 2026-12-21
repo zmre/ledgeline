@@ -599,11 +599,76 @@ fn accumulate_goal(
     Ok(())
 }
 
-/// Each goal account's OWN goal over the inclusive span `[from, to]`, summed
-/// over every firing of every rule (recognition rules excluded, as in
+/// Each goal account's OWN goal firings over a span, each with the date its
+/// rule fired ([`range_goals`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RangeGoals {
+    firings: BTreeMap<String, Vec<(String, MixedAmount)>>,
+}
+
+impl RangeGoals {
+    /// Goals already summed, each as one firing on `date`.
+    #[must_use]
+    pub fn summed(goals: BTreeMap<String, MixedAmount>, date: &str) -> Self {
+        Self {
+            firings: goals
+                .into_iter()
+                .map(|(account, goal)| (account, vec![(date.to_string(), goal)]))
+                .collect(),
+        }
+    }
+
+    /// Each account's goal as its rules sum it, as written. Accounts whose
+    /// goal nets to zero are kept, so a budgeted account still reads as
+    /// budgeted.
+    ///
+    /// # Errors
+    /// Returns [`ReportError`] on decimal overflow.
+    pub fn written(&self) -> Result<BTreeMap<String, MixedAmount>, ReportError> {
+        self.firings
+            .iter()
+            .map(|(account, firings)| {
+                let mut goal = MixedAmount::new();
+                for (_, amount) in firings {
+                    accumulate_into(&mut goal, amount)?;
+                }
+                Ok((account.clone(), goal))
+            })
+            .collect()
+    }
+
+    /// Each account's goal with every firing passed through `value` at the
+    /// date it fired, as hledger's `--value=then` values the goal transactions
+    /// it generates, summed into one firing on `date`. What nets to zero is
+    /// dropped, as valuing the sum would drop it.
+    ///
+    /// # Errors
+    /// Whatever `value` returns; [`ReportError`] on decimal overflow.
+    pub fn valued(
+        &self,
+        date: &str,
+        mut value: impl FnMut(&MixedAmount, &str) -> Result<MixedAmount, ReportError>,
+    ) -> Result<Self, ReportError> {
+        let goals = self
+            .firings
+            .iter()
+            .map(|(account, firings)| {
+                let mut goal = MixedAmount::new();
+                for (fired, amount) in firings {
+                    accumulate_into(&mut goal, &value(amount, fired)?)?;
+                }
+                goal.drop_zeros();
+                Ok((account.clone(), goal))
+            })
+            .collect::<Result<_, ReportError>>()?;
+        Ok(Self::summed(goals, date))
+    }
+}
+
+/// Each goal account's OWN goal over the inclusive span `[from, to]`, every
+/// firing of every rule with its date (recognition rules excluded, as in
 /// [`budget_report`]): what one `hledger bal --budget -b FROM -e TO+1` column
-/// would budget, before parents aggregate their children. Accounts whose goal
-/// nets to zero are kept, so a budgeted account still reads as budgeted.
+/// would budget, before parents aggregate their children.
 ///
 /// The P&L's Budget column is built from this, so the goals and
 /// the periodic-rule semantics are exactly the Budget page's. `history_start`
@@ -617,15 +682,23 @@ pub fn range_goals(
     history_start: Option<&str>,
     from: &str,
     to: &str,
-) -> Result<BTreeMap<String, MixedAmount>, ReportError> {
+) -> Result<RangeGoals, ReportError> {
     let rules = crate::accrual::without_recognition_rules(rules);
     let selected: Vec<&PeriodicTransaction> = rules.iter().collect();
-    goal_entries(&selected, from, to, history_start)?
-        .into_iter()
-        .try_fold(BTreeMap::new(), |mut goals, (_, postings)| {
-            accumulate_goal(&mut goals, &postings, usize::MAX, None)?;
-            Ok(goals)
-        })
+    let mut firings: BTreeMap<String, Vec<(String, MixedAmount)>> = BTreeMap::new();
+    for (date, postings) in goal_entries(&selected, from, to, history_start)? {
+        for posting in postings.iter() {
+            let mut amount = MixedAmount::new();
+            for written in &posting.amounts {
+                amount.accumulate(&written.commodity, written.quantity)?;
+            }
+            firings
+                .entry(posting.account.0.clone())
+                .or_default()
+                .push((date.clone(), amount));
+        }
+    }
+    Ok(RangeGoals { firings })
 }
 
 /// Compute the budget report for `txns`/`rules` under `opts`, every amount as
@@ -1570,7 +1643,9 @@ mod tests {
                 ],
             ),
         ];
-        let goals = range_goals(&rules, None, "2026-01-01", "2026-02-28").unwrap();
+        let goals = range_goals(&rules, None, "2026-01-01", "2026-02-28")
+            .and_then(|goals| goals.written())
+            .unwrap();
         assert_eq!(
             goals,
             BTreeMap::from([
