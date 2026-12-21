@@ -114,16 +114,25 @@ echo "TimerFFI: the UniFFI bindings in $FFI"
     "$SCRIPT_DIR"/Sources/*.swift
 
 BIN="$WORK/ledgeline-timer"
-build_version="$(otool -l "$BIN" | awk '/LC_BUILD_VERSION/{found=1} found && /sdk/{print $2; exit}')"
-minos="$(otool -l "$BIN" | awk '/LC_BUILD_VERSION/{found=1} found && /minos/{print $2; exit}')"
+# otool's output is read once into a variable and parsed from there. Piped
+# into a reader that stops early (`awk … exit`, `grep -q`), otool dies of
+# SIGPIPE: under pipefail that failed the build now and then, and in an `if`
+# it turned a match into a pass. Here an otool failure stops the build.
+load_commands="$(otool -l "$BIN")"
+linked="$(otool -L "$BIN")"
+build_version="$(awk '/LC_BUILD_VERSION/{found=1} found && /sdk/{print $2; exit}' <<<"$load_commands")"
+minos="$(awk '/LC_BUILD_VERSION/{found=1} found && /minos/{print $2; exit}' <<<"$load_commands")"
+# Each LC_RPATH's `path` line (two lines after its `cmd`).
+rpaths="$(awk '/cmd LC_RPATH/{rpath=NR} rpath && NR == rpath + 2 {print $2}' <<<"$load_commands")"
 echo "ledgeline-timer: minos $minos, sdk $build_version"
 [[ "$build_version" == "$SDK_VERSION" ]] \
     || die "the binary records sdk $build_version, not $SDK_VERSION (the cc-wrapper fell back to its own SDK)"
 [[ "$minos" == "14.0" ]] || die "the binary records minos $minos, not 14.0"
 # Only system libraries: the Swift runtime from /usr/lib/swift, frameworks.
-if otool -L "$BIN" | tail -n +2 | grep -q /nix/store \
-    || otool -l "$BIN" | grep -A2 LC_RPATH | grep -q /nix/store; then
-    otool -L "$BIN" >&2
+# The first line of `otool -L` is the binary's own path.
+libraries="${linked#*$'\n'}"
+if [[ "$libraries" == */nix/store* || "$rpaths" == */nix/store* ]]; then
+    printf '%s\n' "$linked" "rpaths:" "$rpaths" >&2
     die "ledgeline-timer references /nix/store; it would not run on another Mac"
 fi
 
