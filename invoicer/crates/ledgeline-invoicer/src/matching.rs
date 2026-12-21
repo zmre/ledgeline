@@ -19,22 +19,15 @@ use ledgeline_core::accrual::settle::SettleSettings;
 use ledgeline_core::ui_prefs::{self as core, UiPrefsSession};
 use ledgeline_shell::AppDirs;
 
-/// The invoicer's preferences schema and how the books key their own values,
-/// shared with Ledgeline Timer: [`invoicer_core::prefs`].
-pub(crate) use invoicer_core::prefs::{SCHEMA, ledger_of};
+/// The invoicer's preferences schema, shared with Ledgeline Timer:
+/// [`invoicer_core::prefs`].
+pub(crate) use invoicer_core::prefs::SCHEMA;
 
 /// The matcher's effective settings for the books `session` has open, read
 /// from the files (never browser mode: the CLI has no browser).
 pub(crate) fn settle_settings(app_dirs: &AppDirs, session: &Session) -> SettleSettings {
-    let (ledger, ledger_id) = ledger_of(&session.shared_vault(), session.main());
     let prefs = UiPrefsSession::default();
-    let ctx = core::Context {
-        schema: &SCHEMA,
-        session: &prefs,
-        global_file: app_dirs.config_file(core::GLOBAL_FILE),
-        ledger,
-        ledger_id: Some(ledger_id),
-    };
+    let ctx = books_context(app_dirs, session, &prefs);
     core::settle_settings(core::current(&ctx).prefs())
 }
 
@@ -52,13 +45,20 @@ pub(crate) fn receivable_matching_in(
     session: &Session,
     prefs: &UiPrefsSession,
 ) -> Matching {
-    let (ledger, ledger_id) = ledger_of(&session.shared_vault(), session.main());
-    let ctx = core::Context {
-        schema: &SCHEMA,
-        session: prefs,
-        global_file: app_dirs.config_file(core::GLOBAL_FILE),
-        ledger,
-        ledger_id: Some(ledger_id),
-    };
+    let ctx = books_context(app_dirs, session, prefs);
     core::receivable_matching(core::current(&ctx).prefs())
+}
+
+/// The preferences of the books `session` has open, through `prefs`.
+fn books_context<'a>(
+    app_dirs: &AppDirs,
+    session: &Session,
+    prefs: &'a UiPrefsSession,
+) -> core::Context<'a> {
+    invoicer_core::prefs::books_context(
+        prefs,
+        app_dirs.config_file(core::GLOBAL_FILE),
+        &session.shared_vault(),
+        session.main(),
+    )
 }
