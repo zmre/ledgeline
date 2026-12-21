@@ -7,8 +7,9 @@
 //   move the running timer by the step. None of them fire while typing in a
 //   field, where Ctrl+Shift+arrows extend the selection.
 // - `trackLayer`, Track's own bare keys: the digits, `+`/`-`, `_` (Shift+-),
-//   `n`, `.`, `e`, `c` and j/k or ↓/↑ (which focus the slot, so Enter and
-//   Space press it). They act through the page's handlers.
+//   `n`, `.`, `e`, `c`, `m` (the menu bar timer, where it can open) and j/k
+//   or ↓/↑ (which focus the slot, so Enter and Space press it). They act
+//   through the page's handlers.
 //
 // The help sheet lists slot 1 for each set of ten, saying the rest follow,
 // rather than ten rows that differ by a digit.
@@ -83,6 +84,10 @@ export interface TrackActions {
     stop: () => void;
     editPin: () => void;
     card: () => void;
+    /** `m`: open the menu bar timer. */
+    menuBar: () => void;
+    /** Whether `m` can open it (the macOS desktop app, no open under way). */
+    canOpenMenuBar: () => boolean;
     /** j/k (↓/↑): select the slot below or above. */
     move: (by: 1 | -1) => void;
     /** Whether `e` has a pin to edit (slots 1–5 only). */
@@ -114,6 +119,7 @@ export function trackLayer(actions: TrackActions): Layer {
             {keys: ".", label: "Stop the timer", group: "Track", enabled: actions.running, run: actions.stop},
             {keys: "e", label: "Change the selected pin", group: "Track", enabled: actions.canEditPin, run: actions.editPin},
             {keys: "c", label: "Show or hide today's card", group: "Track", run: actions.card},
+            {keys: "m", label: "Open the menu bar timer", group: "Track", enabled: actions.canOpenMenuBar, run: actions.menuBar},
         ],
     };
 }

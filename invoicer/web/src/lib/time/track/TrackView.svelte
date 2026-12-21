@@ -10,13 +10,15 @@
      Under the slots: −step / +step (the selected slot's total; on the
      running one its start), Note, Stop. The header has today's total, the
      week strip below it; `c` shows today's card. `e` changes a pin in
-     place; Shift+E opens today's time file in your editor. The keys are
-     `trackLayer`'s; the help sheet lists them.
+     place; Shift+E opens today's time file in your editor. Where the menu
+     bar timer can open (`menuBar`, the macOS desktop app), Menu bar timer
+     and `m` open it; a failure says why here, Track's own (`track`). The
+     keys are `trackLayer`'s; the help sheet lists them.
 
      Wide: one row per slot. Narrow (below `md`, a container query): a
      two-column grid of large buttons, the digit kept on each. -->
 <script lang="ts">
-    import {untrack} from "svelte";
+    import {onMount, untrack} from "svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {editorBinding} from "#lib/externalEditor.svelte.js";
@@ -29,10 +31,20 @@
     import {daysBetween, weekdayName} from "../dates.js";
     import {durationText} from "../duration.js";
     import {clockOf, dayCardRows, dayHeading, elapsedText, rememberedOf, slotAria, slotName, slotSeconds, slotTitle, type CardRow} from "./format.js";
+    import type {MenuBarTimer} from "./menuBar.svelte.js";
     import {failureText, PIN_COUNT, type Tracker} from "./tracker.svelte.js";
 
-    let {tracker, pick = null}: {tracker: Tracker; /** Open the picker for this slot at once (`?pick=0` from the app-wide keys). */ pick?: number | null} =
-        $props();
+    let {
+        tracker,
+        pick = null,
+        menuBar = null,
+    }: {
+        tracker: Tracker;
+        /** Open the picker for this slot at once (`?pick=0` from the app-wide keys). */
+        pick?: number | null;
+        /** The menu bar timer (the app's), for Menu bar timer and `m`; neither without it. */
+        menuBar?: MenuBarTimer | null;
+    } = $props();
 
     const shown = $derived(tracker.state);
     const slots = $derived(shown?.slots ?? []);
@@ -161,6 +173,16 @@
         if (card) void loadCard();
     }
 
+    const menuBarError = $derived(menuBar?.errorAt("track") ?? null);
+    const canOpenMenuBar = (): boolean => menuBar !== null && menuBar.available && !menuBar.busy;
+
+    // A failure from an earlier visit is old news.
+    onMount(() => menuBar?.clearError("track"));
+
+    function openMenuBar(): void {
+        void menuBar?.open("track");
+    }
+
     function move(by: 1 | -1): void {
         const keys = slots.map((s) => s.key);
         const at = keys.indexOf(selected);
@@ -179,6 +201,8 @@
             stop: () => void tracker.stop(),
             editPin: () => openPicker({mode: "pin", key: selected}),
             card: toggleCard,
+            menuBar: openMenuBar,
+            canOpenMenuBar,
             move,
             canEditPin: () => selected >= 1 && selected <= PIN_COUNT,
             running: () => tracker.state?.running != null,
@@ -313,8 +337,16 @@
                 <button type="button" class="btn btn-ghost btn-sm" onclick={toggleCard} aria-pressed={card} data-testid="time-card-toggle">
                     Today's card <kbd class="kbd kbd-xs">c</kbd>
                 </button>
+                {#if menuBar?.available}
+                    <button type="button" class="btn btn-ghost btn-sm" onclick={openMenuBar} disabled={menuBar.busy} data-testid="time-menubar-track">
+                        Menu bar timer <kbd class="kbd kbd-xs">m</kbd>
+                    </button>
+                {/if}
             </span>
         </div>
+        {#if menuBarError !== null}
+            <p class="text-sm text-error print:hidden" role="alert" data-testid="time-track-menubar-error">{menuBarError}</p>
+        {/if}
 
         {#if noting !== null}
             <div class="print:hidden">
