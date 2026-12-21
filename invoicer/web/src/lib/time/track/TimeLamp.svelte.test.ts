@@ -1,9 +1,11 @@
-// The sidebar lamp: green ▶ running with the live elapsed
-// time and its key, grey ■ stopped with the resume key; the accessible name
+// The sidebar lamp: green ▶ running with its live figure (the account's time
+// today, unless Settings counts all of today or this stretch) and its key,
+// grey ■ stopped with the resume key; the accessible name
 // says which; a click opens the tracker (LampPanel.svelte.test.ts has the
 // panel itself); a quiet setup button before time tracking exists; nothing
 // before the state is known.
 import {fireEvent, render, screen} from "@testing-library/svelte";
+import {tick} from "svelte";
 import {describe, expect, it} from "vitest";
 import {fakeApi, running, trackState} from "./fixtures.js";
 import TimeLamp from "./TimeLamp.svelte";
@@ -24,21 +26,33 @@ describe("COMPONENT the time lamp", () => {
         expect(screen.queryByTestId("time-lamp")).toBeNull();
     });
 
-    it("running: green ▶, the account, the elapsed time and its key; click opens the tracker", async () => {
+    it("running: green ▶, the account, its time today and its key; click opens the tracker", async () => {
+        // Slot 2 banked 1h today before this 1h 22m.
         const {api} = await lamp(running(trackState(), 2, 3600 + 22 * 60));
         const button = screen.getByTestId("time-lamp-running");
-        expect(button.getAttribute("aria-label")).toBe("Time tracking running: Acme Corp · advisory, 1h 22m");
+        expect(button.getAttribute("aria-label")).toBe("Time tracking running: Acme Corp · advisory, 2h 22m");
         expect(button.getAttribute("aria-haspopup")).toBe("dialog");
         expect(button.getAttribute("aria-expanded")).toBe("false");
         expect(button.textContent).toContain("▶");
         expect(button.textContent).toContain("⌥⌘2");
         expect(button.className).toContain("success");
         expect(button.className).not.toMatch(/error|red/);
-        expect(screen.getByTestId("time-lamp-elapsed").textContent).toBe("1h 22m");
+        expect(screen.getByTestId("time-lamp-elapsed").textContent).toBe("2h 22m");
         await fireEvent.click(button);
         expect(button.getAttribute("aria-expanded")).toBe("true");
         expect(screen.getByTestId("time-lamp-panel").id).toBe(button.getAttribute("aria-controls"));
         expect(api.stop).not.toHaveBeenCalled();
+    });
+
+    it("running: counts all of today, or this stretch only, when Settings says so", async () => {
+        const {tracker} = await lamp(running(trackState(), 2, 3600 + 22 * 60));
+        tracker.runningShows = "day";
+        await tick();
+        expect(screen.getByTestId("time-lamp-elapsed").textContent).toBe("2h 37m");
+        tracker.runningShows = "session";
+        await tick();
+        expect(screen.getByTestId("time-lamp-elapsed").textContent).toBe("1h 22m");
+        expect(screen.getByTestId("time-lamp-running").getAttribute("aria-label")).toBe("Time tracking running: Acme Corp · advisory, 1h 22m");
     });
 
     it("stopped: grey ■, the last account and the key that resumes it", async () => {

@@ -8,13 +8,16 @@ import {
     dayCardText,
     dayHeading,
     elapsedText,
+    isRunningShows,
     optimisticStop,
     optimisticToggle,
+    runningSeconds,
     slotAria,
     slotHint,
     slotName,
     slotSeconds,
     stopHint,
+    type RunningShows,
 } from "./format.js";
 import {durationText} from "../duration.js";
 import {running, trackState} from "./fixtures.js";
@@ -31,6 +34,11 @@ describe("UNIT time durations", () => {
         for (const seconds of [1, 42.7, 125, 3599, 7322]) expect(elapsedText(seconds)).not.toMatch(/s$/);
     });
 
+    it("knows the three running-figure choices and nothing else", () => {
+        for (const shows of ["account", "day", "session"]) expect(isRunningShows(shows)).toBe(true);
+        for (const other of ["Account", "week", "", null, undefined, 1]) expect(isRunningShows(other)).toBe(false);
+    });
+
     it("names an account without a label by its parts", () => {
         expect(accountLabel("clients:acme:tax")).toBe("clients · acme · tax");
     });
@@ -38,6 +46,50 @@ describe("UNIT time durations", () => {
     it("does date and time arithmetic by calendar, never by parsing text", () => {
         expect(dayHeading("2026-11-26")).toBe("Thu 26 Nov");
         expect(addMinutes("2026-11-25T22:30:00", 240)).toBe("2026-11-26T02:30");
+    });
+});
+
+describe("UNIT the running figure (time.running-shows)", () => {
+    // Ledgeline Timer's menu bar counts by the same rule, and its Rust tests
+    // carry this same table: keep the two in step.
+    //
+    // Columns: what the figure counts; the running account's banked seconds
+    // today (null: no slot holds it); all banked seconds today; the running
+    // stretch's seconds; what the figure reads.
+    const CASES: [RunningShows, number | null, number, number, string][] = [
+        // Only this stretch: its minutes reached, never rounded up.
+        ["session", 0, 0, 0, "0m"],
+        ["session", 0, 0, 59, "0m"],
+        ["session", 0, 0, 60, "1m"],
+        ["session", 1500, 4500, 725, "12m"],
+        ["session", 0, 0, 3600 + 22 * 60 + 9, "1h 22m"],
+        ["session", 0, 0, 25 * 3600, "25h 00m"],
+        ["session", 0, 0, -5, "0m"],
+        // The running account's time today: its banked minutes as its slot shows them, plus the stretch's.
+        ["account", 0, 0, 0, "0m"],
+        ["account", 1500, 4500, 0, "25m"],
+        ["account", 1500, 4500, 59, "25m"],
+        ["account", 1500, 4500, 60, "26m"],
+        ["account", 89, 89, 0, "1m"],
+        ["account", 90, 90, 0, "2m"],
+        ["account", 29, 29, 30, "0m"],
+        ["account", 3300, 3300, 300, "1h 00m"],
+        ["account", 3600, 4500, 300, "1h 05m"],
+        ["account", 3600, 4500, 3600 + 22 * 60 + 9, "2h 22m"],
+        ["account", null, 4500, 125, "2m"],
+        // All of today's time: all the banked minutes, rounded once, plus the stretch's.
+        ["day", 0, 0, 0, "0m"],
+        ["day", 1500, 4500, 0, "1h 15m"],
+        ["day", 1500, 4500, 125, "1h 17m"],
+        ["day", 1500, 4919, 0, "1h 22m"],
+        ["day", 0, 29, 59, "0m"],
+        ["day", null, 36_000, 0, "10h 00m"],
+        ["day", 0, 0, 3600 + 22 * 60 + 9, "1h 22m"],
+    ];
+
+    it.each(CASES)("%s, %s s on the account and %s s today banked, running %s s: %s", (shows, account, day, stretch, shown) => {
+        expect(elapsedText(runningSeconds(shows, stretch, {account, day}))).toBe(shown);
+        expect(runningSeconds(shows, stretch, {account, day}) % 60).toBe(0);
     });
 });
 

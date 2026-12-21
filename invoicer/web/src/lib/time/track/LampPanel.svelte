@@ -5,9 +5,13 @@
      the lamp. The round timer button (TimerButton) opens the same panel,
      above itself (`placement`), and owns it the same way.
 
-     At the top, the running line: its account, since when, the live time,
-     −step / +step (its start, as Track's `+`/`-` on the running slot), Note
-     and Stop. Below, the ten slots as Track has them, each with its digit,
+     At the top, the running line: its account, since when, its live figure
+     (what Settings has it count: the account's time today, all of today's,
+     or this stretch), −step / +step (its start, as Track's `+`/`-` on the
+     running slot), Note and Stop. Above it, on the macOS desktop app's first
+     use of the tracker, a card offers the menu bar timer (`menuBar`: Open
+     menu bar timer, Not now, No thanks; Tab reaches its buttons). Below,
+     the ten slots as Track has them, each with its digit,
      name and today's total; a press does what it does on Track (stop the
      running one, switch to another). Slot 0 picks another account here;
      an empty slot 1–9 opens Track with its picker (`onPick`), as the
@@ -28,6 +32,7 @@
     import NoteField from "./NoteField.svelte";
     import {durationText} from "../duration.js";
     import {clockOf, elapsedText, slotAria, slotName, slotSeconds} from "./format.js";
+    import type {MenuBarTimer} from "./menuBar.svelte.js";
     import {failureText, type Tracker} from "./tracker.svelte.js";
 
     let {
@@ -39,6 +44,7 @@
         onSearched = () => {},
         onPick,
         onClose,
+        menuBar = null,
     }: {
         tracker: Tracker;
         trackHref: string;
@@ -54,6 +60,8 @@
         onPick: (key: number) => void;
         /** Close the panel (focus goes back to the lamp). */
         onClose: () => void;
+        /** The menu bar timer's first-use card (the layout's); none without it. */
+        menuBar?: MenuBarTimer | null;
     } = $props();
 
     // The lamp's panel hangs from the lamp's wrapper. The button's is fixed
@@ -82,11 +90,32 @@
     let setupLink = $state<HTMLAnchorElement | null>(null);
     const buttons: Record<number, HTMLButtonElement | undefined> = {};
 
-    // Into the panel on open: the running slot, else slot 1 (setup's link before setup).
+    /** The running slot, else slot 1. */
+    function focusSlots(): void {
+        (buttons[running?.slot ?? 1] ?? buttons[1])?.focus();
+    }
+
+    // Into the panel on open: the running slot, else slot 1 (setup's link
+    // before setup). The menu bar timer's card, if this is its first use,
+    // shows above without taking the focus, and goes when the panel closes.
     onMount(() => {
         if (!configured) setupLink?.focus();
-        else (buttons[running?.slot ?? 1] ?? buttons[1])?.focus();
+        else focusSlots();
+        untrack(() => menuBar?.panelOpened(configured));
+        return () => menuBar?.panelClosed();
     });
+
+    const offerMenuBar = $derived(menuBar?.offered(configured) ?? false);
+
+    /** A card's answer: it goes, and the focus goes back to the slots rather than the page. */
+    function answered(answer: () => void): void {
+        answer();
+        queueMicrotask(focusSlots);
+    }
+
+    async function openMenuBar(): Promise<void> {
+        if (menuBar !== null && (await menuBar.open())) queueMicrotask(focusSlots);
+    }
 
     // New → Start timer…: the account search, as `0` opens it, from slot 0
     // (where its Escape puts focus back). Asked for again while open, again.
@@ -229,6 +258,50 @@
         <a bind:this={setupLink} href={trackHref} class="btn btn-primary btn-sm" onclick={onClose} data-testid="time-lamp-panel-setup">Set up time tracking</a>
         <!-- eslint-enable svelte/no-navigation-without-resolve -->
     {:else}
+        {#if offerMenuBar && menuBar !== null}
+            <section
+                class="flex flex-col gap-2 rounded-field border border-base-300 bg-base-200 px-2 py-2 text-sm"
+                aria-labelledby="{uid}-menubar-title"
+                data-testid="time-menubar-offer"
+            >
+                <p>
+                    <strong id="{uid}-menubar-title">Keep the timer in the menu bar?</strong>
+                    It keeps running when the Invoicer is closed, and ⌃⌥⌘T opens it from any app.
+                </p>
+                {#if menuBar.error !== null}
+                    <p class="text-xs text-base-content/70" role="alert" data-testid="time-menubar-error">{menuBar.error}</p>
+                {/if}
+                <div class="flex flex-wrap gap-1">
+                    <button
+                        type="button"
+                        class="btn btn-primary btn-xs"
+                        disabled={menuBar.busy}
+                        onclick={() => void openMenuBar()}
+                        data-testid="time-menubar-open"
+                    >
+                        Open menu bar timer
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-xs"
+                        disabled={menuBar.busy}
+                        onclick={() => answered(() => menuBar?.later())}
+                        data-testid="time-menubar-later"
+                    >
+                        Not now
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-xs"
+                        disabled={menuBar.busy}
+                        onclick={() => answered(() => menuBar?.decline())}
+                        data-testid="time-menubar-decline"
+                    >
+                        No thanks
+                    </button>
+                </div>
+            </section>
+        {/if}
         {#if tracker.message !== null}
             <p class="text-xs text-base-content/70" role="status" data-testid="time-lamp-panel-message">{tracker.message}</p>
         {/if}
@@ -243,7 +316,7 @@
                     <span class="text-success" aria-hidden="true">▶</span>
                     <span class="min-w-0 flex-1 truncate font-medium">{running.label}</span>
                     <span class="text-xs text-base-content/60">since {clockOf(running.since)}</span>
-                    <span class="font-semibold tabular-nums">{elapsedText(tracker.elapsed)}</span>
+                    <span class="font-semibold tabular-nums" data-testid="time-lamp-panel-figure">{tracker.runningText}</span>
                 </div>
                 <div class="flex flex-wrap gap-1">
                     <button type="button" class="btn btn-xs" aria-label="Start {step} minutes later" onclick={() => adjust(-1)} data-testid="time-lamp-minus">

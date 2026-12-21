@@ -3,7 +3,8 @@
 // moves the running start back a step; `.` stops and banks the minutes; `n`
 // writes a note, warning about a word hledger reads as a tag; the lamp on
 // another page resumes with ⌥⌘digit (Ctrl+Shift+digit off a Mac) and stops
-// with ⌥⌘. (Ctrl+Shift+.), the window title showing the timer meanwhile;
+// with ⌥⌘. (Ctrl+Shift+.), the window title showing the timer meanwhile
+// (that account's time today, so a resumed account picks up its minutes);
 // the lamp's tracker panel (`T`, or a click) starts, moves and notes a slot
 // from another page, wide and in the narrow top bar.
 //
@@ -162,7 +163,10 @@ test("the lamp on another page: the app-wide chord resumes and stops, the title 
 
     await page.keyboard.press(await chord(page, "Digit3"));
     await expect(page.getByTestId("time-lamp-running")).toHaveAttribute("aria-label", /^Time tracking running: Globex · audit/);
-    await expect(page).toHaveTitle(/^▶ \d+m · /);
+    // The running figure counts that account's time today (the default), so
+    // it picks up the minutes banked two tests back rather than starting at 0m.
+    await expect(page.getByTestId("time-lamp-elapsed")).toHaveText(/^[5-7]m$/);
+    await expect(page).toHaveTitle(/^▶ [5-7]m · /);
     await expect(page).toHaveURL(/\/app\/invoices$/);
 
     // Switch from here: slot 4.

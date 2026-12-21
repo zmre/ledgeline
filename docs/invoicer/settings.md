@@ -7,7 +7,7 @@ tags: [invoicer]
 
 # Invoicer settings
 
-The **Settings** page holds everything you can change about how the invoicer works with your books. It has two tabs. **These books** holds the settings of the books you have open, and **Appearance** holds the theme and text size, which are shared with Ledgeline, and whether the timer button shows.
+The **Settings** page holds everything you can change about how the invoicer works with your books. It has two tabs. **These books** holds the settings of the books you have open, and **Appearance** holds the theme and text size, which are shared with Ledgeline, and the time tracker's choices for this computer.
 
 These books' settings are kept in `ledgeline.toml`, the file beside your main journal that Ledgeline also reads. You never have to open that file, but you can. [In the settings file](#in-the-settings-file) lists every setting as the file writes it.
 
@@ -246,7 +246,11 @@ The Appearance tab sets the [theme](../settings/themes.md) and the text size. Th
 
 Tick **Use for these books only** beside either one to keep it for the books you have open, as with the payment-matching settings. "These books have their own theme." then shows under Theme.
 
-**Time tracker** has one switch, **Show the timer button**: the round button at the bottom right of every screen that opens the [time tracker](../time/tracking.md#the-timer-button). It's on until you turn it off. It applies at once, and only on this computer, so it can't be kept for one set of books.
+**Time tracker** holds the time tracker's choices. Each applies at once, and only on this computer, so none can be kept for one set of books:
+
+- **Show the timer button**: the round button at the bottom right of every screen that opens the [time tracker](../time/tracking.md#the-timer-button). It's on until you turn it off.
+- **The running time counts**: what the running time counts in the light, on the timer button, in the window title and in the menu bar timer. **That account's time today** (the default) carries on from where it was when you come back to an account. **All of today's time** counts every account, and **This stretch only** counts from the last start. See [Tracking time](../time/tracking.md#the-light-in-the-sidebar).
+- **Menu bar timer**, in the macOS app only: **Open the menu bar timer** opens [Ledgeline Timer](../time/menu-bar-timer.md), which keeps the tracker in the menu bar. Its own settings, such as its keys and starting at login, are in the Timer.
 
 **Updates**, at the foot of the tab, turns the check for a newer version on or off and has **Check now**. The answer is shared with Ledgeline. See [Checking for updates](../settings/updates.md).
 
