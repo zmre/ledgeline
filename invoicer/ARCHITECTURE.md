@@ -137,7 +137,9 @@ shared too, so "open the books Ledgeline last had open" just works.
 **Licensing.** Ledgeline and the invoicer both move to
 **AGPL-3.0-or-later** (decided 2026-11-19). MBR is GPL-3.0-or-later, which
 is compatible with AGPL-3.0 when combined under GPLv3 §13. `mbr-apple-contact-sync` is already
-AGPL.
+AGPL. Ledgeline and MBR both carry an additional permission for app stores
+(`APP_STORE_PERMISSION.md` in each repository root), so neither blocks an
+App Store build of the other.
 
 ## 3. Files and formats
 
