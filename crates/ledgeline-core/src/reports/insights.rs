@@ -472,16 +472,6 @@ impl Drawn<'_> {
     }
 }
 
-/// `a` and `b` together, each list sorted and deduped.
-fn merged_meta(a: ReportMeta, b: ReportMeta) -> ReportMeta {
-    let unpriced: BTreeSet<Commodity> = a.unpriced.into_iter().chain(b.unpriced).collect();
-    let from_costs: BTreeSet<_> = a.from_costs.into_iter().chain(b.from_costs).collect();
-    ReportMeta {
-        unpriced: unpriced.into_iter().collect(),
-        from_costs: from_costs.into_iter().collect(),
-    }
-}
-
 /// Summed balance of all cash-like accounts in `direct` (per-account totals for
 /// postings dated ≤ the as-of date). Direct per-account totals never overlap, so
 /// summing them cannot double-count. Natural signs; multi-commodity cash stays
@@ -1661,7 +1651,7 @@ pub fn insights_converted(
     )?;
 
     let has_holdings = !current_held.is_empty() || !previous_held.is_empty();
-    let meta = merged_meta(drawn.converter.meta(), worth_now.meta());
+    let meta = drawn.converter.meta().merged(worth_now.meta());
     let not_shown = drawn
         .left_out
         .into_iter()

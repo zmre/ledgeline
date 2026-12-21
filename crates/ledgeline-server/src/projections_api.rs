@@ -73,17 +73,21 @@ use ledgeline_core::projections::{
     ScenarioAutoRule, ScenarioComment, ScenarioEvent, ScenarioLine, SeedOpts, StatementOpts,
     auto_rule_account_warnings, default_conflict, discover_in, forecast_cutoff, is_journal_name,
     label_for, latest_real_date, line_section, project_cached, projected_accounts,
-    projected_statements, seed_scenario, upgrade_legacy_counters, virtual_posting,
+    projected_income_statement, projected_statements, seed_scenario, upgrade_legacy_counters,
+    virtual_posting,
 };
 // MERGE SEAM: Compare vs actuals imports, kept in their own block.
 use ledgeline_core::projections::{
-    ComparedStatements, backtest_warnings, compared_accounts, compared_statements, project_backtest,
+    ComparedStatements, backtest_warnings, compared_accounts, compared_income_statement,
+    compared_statements, project_backtest,
 };
 use ledgeline_core::reports::account_types::{AccountType, AccountTypes, parse_account_type_tag};
+use ledgeline_core::reports::income_statement::{Columns, IncomeStatementReport};
 use ledgeline_core::reports::periods::MAX_BUCKETS;
 use ledgeline_core::reports::{
-    BudgetOpts, Interval, ReportError, Valuation, account_decls, declared_types,
-    outline::account_names, periods::bucket_label, pivot_balance_sheets, signed_entry,
+    BudgetOpts, Conversion, Converted, Interval, ReportError, Valuation, account_decls,
+    declared_types, outline::account_names, periods::bucket_label, pivot_balance_sheets,
+    signed_entry,
 };
 use ledgeline_core::vault::{Revision, VaultError};
 use ledgeline_core::view::rows::{Row, RowContext, haystack};
@@ -95,8 +99,9 @@ use crate::auto_wire::{AutoRuleFormIn, WireAutoRuleForm, form_from_wire, rule_fr
 use crate::edit_api::{WireDecIn, dec_from_wire, json_body};
 use crate::error::{AppError, editing_disabled};
 use crate::reports_api::{
-    Window, WireAccountReport, WireBalanceSheetColumns, WireCashFlow, WireDec,
-    WireIncomeStatementReport, WireMixed, checked_date, compute, today_utc, wire_mixed,
+    ConversionQuery, Window, WireAccountReport, WireBalanceSheetColumns, WireCashFlow, WireDec,
+    WireIncomeStatementReport, WireMixed, checked_date, compute, parse_conversion, today_utc,
+    wire_mixed,
 };
 use crate::security::no_store_json as no_store;
 use crate::{AppState, JournalLocation, Snapshot};
@@ -905,6 +910,8 @@ struct WireCompareCash {
 /// labels.
 fn wire_statements(
     statements: &ProjectedStatements,
+    income_statement: &Converted<IncomeStatementReport<Columns>>,
+    value: &'static str,
     names: &BTreeMap<String, String>,
 ) -> Result<
     (
@@ -920,7 +927,7 @@ fn wire_statements(
             &statements.spans,
             "market",
         ),
-        WireIncomeStatementReport::columns(&statements.income_statement, "market"),
+        WireIncomeStatementReport::columns(income_statement, value),
         WireCashFlow::from(&statements.cash_flow),
     ))
 }
@@ -1284,8 +1291,21 @@ pub(crate) struct RunRequest {
     lookback: Option<usize>,
     #[serde(default)]
     depth: Option<usize>,
+    /// The Show in commodity: the balance sheet and cash are valued into it,
+    /// and the income statement converts into it.
     #[serde(default)]
     value_in: Option<String>,
+    /// The income statement's Commodities choice, as the Reports P&L reads it
+    /// (`value`, `atCost`, `only`, `except` beside `valueIn`). A client sends
+    /// only what differs from as recorded.
+    #[serde(default)]
+    value: Option<String>,
+    #[serde(default)]
+    at_cost: bool,
+    #[serde(default)]
+    only: Option<Vec<String>>,
+    #[serde(default)]
+    except: Option<Vec<String>>,
     /// Ask for the Accounts reading. Absent, `accounts` answers `null`: a
     /// reading only one tab shows is computed only while that tab is open.
     #[serde(default)]
@@ -1300,6 +1320,23 @@ pub(crate) struct RunRequest {
     /// first actual day and answer `compare`. Needs `lookback >= 1`.
     #[serde(default)]
     compare: bool,
+}
+
+impl RunRequest {
+    /// The income statement's [`Conversion`], with the `value` spelling its
+    /// statement echoes: the Reports P&L's own parse, so the two refuse the
+    /// same things.
+    fn conversion(&self) -> Result<(Conversion, &'static str), AppError> {
+        let only = self.only.as_ref().map(|symbols| symbols.join(","));
+        let except = self.except.as_ref().map(|symbols| symbols.join(","));
+        parse_conversion(ConversionQuery {
+            value: self.value.as_deref(),
+            value_in: self.value_in.as_deref(),
+            at_cost: self.at_cost.then_some("1"),
+            only: only.as_deref(),
+            except: except.as_deref(),
+        })
+    }
 }
 
 /// `accounts` in a run request: which reading of the columns, and whether
@@ -1947,7 +1984,12 @@ fn checked_layout(scenario: Scenario) -> Result<Scenario, AppError> {
 ///   the forecast; `lookback + count` is held to `MAX_BUCKETS`.
 /// - `valueIn=$` — the commodity balances are valued into. The cash series
 ///   adds generated flows unvalued, and warns about a scenario in another
-///   commodity; the statements value every column as the Reports tab does.
+///   commodity; the balance sheet values every column as the Reports tab does.
+/// - `value`, `atCost`, `only`, `except` (with `valueIn`) — the income
+///   statement's Commodities choice, read exactly as the Reports P&L reads
+///   it: as recorded by default, each posting valued at its own date when
+///   shown in a commodity, and the same `400`s. Its actual columns are the
+///   Reports P&L over the same periods.
 /// - `compare: true` — also answer `compare`: the `lookback` actual
 ///   periods beside the scenario as projected on their first day (its own
 ///   cached real side), `2 × lookback` columns per statement. `400` at
@@ -1958,6 +2000,8 @@ pub(crate) async fn run(
     payload: Result<Json<RunRequest>, JsonRejection>,
 ) -> Result<Json<WireProjection>, AppError> {
     let request = json_body(payload)?;
+    // Parsed first, so a choice the Reports P&L would refuse is a 400 here too.
+    let (conversion, value_label) = request.conversion()?;
     let snapshot = state.snapshot();
     let window = Window::resolve_named(
         "asOf",
@@ -2017,6 +2061,17 @@ pub(crate) async fn run(
                 cf_depth: window.depth,
             },
         )?;
+        // The income statement the page shows: the Reports P&L's converted
+        // path under the Commodities choice, in place of the valued one
+        // `projected_statements` builds beside the balance sheet.
+        let income_statement = projected_income_statement(
+            journal,
+            &real,
+            &facts,
+            &projection.forecast,
+            &conversion,
+            Some(window.depth),
+        )?;
         // MERGE SEAM: Compare vs actuals reads `scenario` again below for the backtest.
         // The Accounts reading: every account per column over `lookback ++
         // buckets` (`hledger balance -M --forecast`, `-H` for balances,
@@ -2071,14 +2126,27 @@ pub(crate) async fn run(
                     &as_projected.forecast,
                     &statement_opts,
                 )?;
+                let compared_income = compared_income_statement(
+                    journal,
+                    &real,
+                    &backtest,
+                    &facts,
+                    &as_projected.forecast,
+                    &conversion,
+                    Some(window.depth),
+                )?;
                 let accounts = accounts_opts
                     .map(|opts| {
                         compared_accounts(&real, &backtest, &facts, &as_projected.forecast, &opts)
                             .map(|report| WireAccountReport::from(&report))
                     })
                     .transpose()?;
-                let (balance_sheet, income_statement, cash_flow) =
-                    wire_statements(&compared_as_projected(compared), &names)?;
+                let (balance_sheet, income_statement, cash_flow) = wire_statements(
+                    &compared_as_projected(compared),
+                    &compared_income,
+                    value_label,
+                    &names,
+                )?;
                 Some(WireComparison {
                     from: backtest_key.cutoff.clone(),
                     actuals_end: projection.start.clone(),
@@ -2101,7 +2169,10 @@ pub(crate) async fn run(
             accounts,
             journal: generated,
             compare,
-            ..WireProjection::new(&projection, wire_statements(&statements, &names)?)
+            ..WireProjection::new(
+                &projection,
+                wire_statements(&statements, &income_statement, value_label, &names)?,
+            )
         })
     })
     .await

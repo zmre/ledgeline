@@ -38,7 +38,7 @@ use super::mixed_amount::MixedAmount;
 use super::prices::{PriceDb, PriceLayer, UsedPrice, infer_cost_prices, mul_raw, priced_count};
 use super::types::{FromCost, ReportMeta};
 use crate::decimal::{Dec, DecError};
-use crate::model::{Commodity, CommodityAlias, Posting, Transaction};
+use crate::model::{Commodity, CommodityAlias, Posting, PriceDirective, Transaction};
 use crate::price_table::{PriceSet, PriceTable};
 
 /// Which commodities a report keeps, decided on each amount's own commodity
@@ -152,12 +152,27 @@ impl ReportPrices {
         explicit: &(impl PriceSet + ?Sized),
         aliases: &[CommodityAlias],
     ) -> Result<Self, DecError> {
+        Ok(Self::with_inferred(
+            &infer_cost_prices(txns)?,
+            explicit,
+            aliases,
+        ))
+    }
+
+    /// [`Self::new`] from the cost-implied prices already gathered, as
+    /// [`infer_cost_prices`] gives them: a projection keeps the real
+    /// journal's and adds its forecast's.
+    #[must_use]
+    pub fn with_inferred(
+        inferred: &[PriceDirective],
+        explicit: &(impl PriceSet + ?Sized),
+        aliases: &[CommodityAlias],
+    ) -> Self {
         let alias_rates = super::prices::unit_alias_directives(aliases);
-        let inferred = infer_cost_prices(txns)?;
         let db = PriceDb::layered(
             [
                 PriceLayer::all(PriceTable::from(alias_rates.as_slice())),
-                PriceLayer::all(PriceTable::from(inferred.as_slice())),
+                PriceLayer::all(PriceTable::from(inferred)),
             ]
             .into_iter()
             .chain(explicit.price_layers()),
@@ -166,12 +181,12 @@ impl ReportPrices {
             .into_iter()
             .map(|rate| (rate.price.commodity, rate.commodity))
             .collect();
-        Ok(Self {
+        Self {
             targets: db.targets_from(INFERRED_LAYER),
             declared_targets: db.targets_from(DECLARED_LAYER),
             db,
             aliases,
-        })
+        }
     }
 
     /// No prices at all: what a report read as recorded needs, since it never

@@ -37,9 +37,10 @@ use crate::reports::account_types::AccountTypes;
 use crate::reports::balance_sheet::{BalanceSheetReport, BsOpts, Valuation};
 use crate::reports::cash_flow::bucket_totals;
 use crate::reports::cash_flow_statement::{CashFlowStatement, CfAccumulator, CfClassifier, CfOpts};
+use crate::reports::conversion::{Conversion, Converted, ReportPrices};
 use crate::reports::income_statement::{
-    Columns, DateRange, IncomeStatementReport, IsOpts, Totals, income_statement_windows,
-    window_direct,
+    Columns, ConvertedBlock, DateRange, IncomeStatementReport, IsOpts, Totals,
+    income_statement_blocks_converted, income_statement_windows, window_direct,
 };
 use crate::reports::periods::{BucketSpan, add_days, range_buckets};
 use crate::reports::prices::{PriceDb, PriceLayer, PriceStack};
@@ -266,6 +267,81 @@ pub fn compared_statements(
     })
 }
 
+/// The comparison's income statement under `conversion`: the actual block
+/// as the forward run's [`super::projected_income_statement`] reads those
+/// periods, beside the as-projected block as the backtest's would (its real
+/// transactions before `F` and `forecast`, through the prices known on `F`
+/// and the forecast's grown ones). One build, so the ladder sees both
+/// blocks; nothing is refused (see [`income_statement_blocks_converted`]).
+///
+/// # Errors
+/// As [`compared_statements`].
+pub fn compared_income_statement(
+    journal: &Journal,
+    main: &RealSide,
+    backtest: &RealSide,
+    facts: &JournalFacts,
+    forecast: &Forecast,
+    conversion: &Conversion,
+    is_depth: Option<usize>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    check_pair(main, backtest)?;
+    let (from, to) = range(main)?;
+    let projected = prefixed(&backtest.columns(forecast)?);
+    let aliases = &journal.commodity_aliases;
+    let actual_prices = main.report_prices(facts, aliases, None)?;
+    let projected_prices = backtest.report_prices(facts, aliases, Some(forecast))?;
+    blocks_statement(
+        [
+            ConvertedBlock {
+                txns: main.real_transactions(journal).collect(),
+                prices: &actual_prices,
+                buckets: main.lookback.clone(),
+            },
+            ConvertedBlock {
+                txns: backtest
+                    .real_transactions(journal)
+                    .chain(&forecast.txns)
+                    .collect(),
+                prices: &projected_prices,
+                buckets: projected,
+            },
+        ],
+        facts,
+        conversion,
+        (&from, &to),
+        is_depth,
+    )
+}
+
+/// The two blocks' converted statement over `[from, to]`.
+fn blocks_statement(
+    blocks: [ConvertedBlock<'_>; 2],
+    facts: &JournalFacts,
+    conversion: &Conversion,
+    (from, to): (&str, &str),
+    is_depth: Option<usize>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    let shape = facts.shape();
+    income_statement_blocks_converted(
+        &blocks,
+        conversion,
+        &IsOpts {
+            from,
+            to,
+            value: Valuation::None,
+            value_in: None,
+            compare: false,
+            depth: is_depth,
+            names: &shape.names,
+            budget: None,
+        },
+        &shape.declared,
+        &shape.is_sections,
+        &shape.is_groups,
+    )
+}
+
 /// The Accounts reading over the actual block and the as-projected block,
 /// unvalued: each block's balances open from its own side's balances
 /// before `F`.
@@ -347,6 +423,45 @@ pub fn backtest_warnings(forward: &Projection, backtest: &Projection) -> Vec<Str
 // ===========================================================================
 // The reference: the full scan over the merged lists
 // ===========================================================================
+
+/// [`compared_income_statement`] by the full scan, the definition it must
+/// equal: each block's [`ReportPrices`] built over its own transactions and
+/// `P` directives, as the Reports tab builds them over a journal. For tests.
+///
+/// # Errors
+/// As [`compared_statements`].
+pub fn reference_compared_income_statement(
+    journal: &Journal,
+    facts: &JournalFacts,
+    main_key: &RealKey,
+    forecast: &Forecast,
+    conversion: &Conversion,
+    is_depth: Option<usize>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    let full = FullScan::new(journal, main_key, forecast)?;
+    let aliases = &journal.commodity_aliases;
+    let actual_prices = ReportPrices::new(&full.actual_txns, &full.actual_prices, aliases)?;
+    let projected_prices =
+        ReportPrices::new(&full.projected_txns, &full.projected_prices, aliases)?;
+    blocks_statement(
+        [
+            ConvertedBlock {
+                txns: full.actual_txns.iter().collect(),
+                prices: &actual_prices,
+                buckets: full.actual.clone(),
+            },
+            ConvertedBlock {
+                txns: full.projected_txns.iter().collect(),
+                prices: &projected_prices,
+                buckets: full.projected.clone(),
+            },
+        ],
+        facts,
+        conversion,
+        (&full.from, &full.to),
+        is_depth,
+    )
+}
 
 /// [`compared_statements`] by the full scan, the definition it must equal:
 /// the actual block from every real transaction dated before `C` and every

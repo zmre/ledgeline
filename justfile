@@ -301,6 +301,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_CONVERSION_CHECK=1 cargo test -p ledgeline-core --test report_conversions
     LEDGELINE_HLEDGER_CONVERSION_CHECK=1 cargo test -p ledgeline-core --test budget_conversions
     LEDGELINE_HLEDGER_CONVERSION_CHECK=1 cargo test -p ledgeline-core --test insights_conversions
+    LEDGELINE_HLEDGER_CONVERSION_CHECK=1 cargo test -p ledgeline-core --test projection_conversions
     LEDGELINE_HLEDGER_BARE_CHECK=1 cargo test -p ledgeline-core --test bare_number_parsing
     LEDGELINE_HLEDGER_ACCOUNT_TAGS_CHECK=1 cargo test -p ledgeline-core --test account_directive_tags
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test oracle_import

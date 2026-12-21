@@ -64,6 +64,25 @@ pub struct ReportMeta {
     pub from_costs: Vec<FromCost>,
 }
 
+impl ReportMeta {
+    /// This and `other` together, each list sorted and deduped: the caveats
+    /// of a report built from two passes.
+    #[must_use]
+    pub fn merged(self, other: ReportMeta) -> ReportMeta {
+        let unpriced: std::collections::BTreeSet<Commodity> =
+            self.unpriced.into_iter().chain(other.unpriced).collect();
+        let from_costs: std::collections::BTreeSet<FromCost> = self
+            .from_costs
+            .into_iter()
+            .chain(other.from_costs)
+            .collect();
+        ReportMeta {
+            unpriced: unpriced.into_iter().collect(),
+            from_costs: from_costs.into_iter().collect(),
+        }
+    }
+}
+
 /// A price taken from a cost annotation: `10 AAPL @ $185.00` on `date` prices
 /// one AAPL (`commodity`) at `$185.00` (`price` units of `target`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

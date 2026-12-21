@@ -940,10 +940,13 @@ impl WireIncomeStatementReport {
         }
     }
 
-    /// An interval-mode statement, for a caller outside this module (the
-    /// projected statements).
-    pub(crate) fn columns(report: &IncomeStatementReport<Columns>, value: &'static str) -> Self {
-        Self::new(report, value)
+    /// An interval-mode converted statement, for a caller outside this
+    /// module (the projected statements).
+    pub(crate) fn columns(
+        converted: &Converted<IncomeStatementReport<Columns>>,
+        value: &'static str,
+    ) -> Self {
+        Self::converted(converted, value)
     }
 }
 
@@ -3050,17 +3053,17 @@ fn parse_depth(raw: Option<usize>) -> Result<Option<usize>, AppError> {
 /// sheet and its columns, the grouped income statement and its flows, and
 /// Reports › Accounts), as sent.
 #[derive(Debug, Clone, Copy, Default)]
-struct ConversionQuery<'a> {
+pub(crate) struct ConversionQuery<'a> {
     /// `none` (default) | `market` | `cost`.
-    value: Option<&'a str>,
+    pub(crate) value: Option<&'a str>,
     /// A commodity to show everything in (hledger's `-X`); implies `market`.
-    value_in: Option<&'a str>,
+    pub(crate) value_in: Option<&'a str>,
     /// `1` | `0`: amounts with a cost become that cost first (hledger's `-B`).
-    at_cost: Option<&'a str>,
+    pub(crate) at_cost: Option<&'a str>,
     /// Comma list: keep only amounts in these (hledger's `cur:`).
-    only: Option<&'a str>,
+    pub(crate) only: Option<&'a str>,
     /// Comma list: drop amounts in these.
-    except: Option<&'a str>,
+    pub(crate) except: Option<&'a str>,
 }
 
 /// Parse a convertible report's [`ConversionQuery`] into a [`Conversion`],
@@ -3081,7 +3084,9 @@ struct ConversionQuery<'a> {
 /// The echo is `market` whenever something is valued, else `cost` for
 /// at-cost amounts, else `none`, so the response says which basis produced
 /// the numbers it carries.
-fn parse_conversion(query: ConversionQuery<'_>) -> Result<(Conversion, &'static str), AppError> {
+pub(crate) fn parse_conversion(
+    query: ConversionQuery<'_>,
+) -> Result<(Conversion, &'static str), AppError> {
     let (market, cost) = match query.value {
         None | Some("none") => (false, false),
         Some("market") => (true, false),

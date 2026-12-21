@@ -876,8 +876,9 @@ async fn lookback_sets_the_actual_columns_and_where_projection_starts() {
 }
 
 /// The ACTUAL columns are the Reports tab's own statements for those periods
-/// — the same groups and the same market-valued boxes — and a real
-/// transaction dated on or after the cutoff is in no column at all.
+/// — the balance sheet market-valued (Reports' `value=market`), the income
+/// statement as recorded, the projection's default — and a real transaction
+/// dated on or after the cutoff is in no column at all.
 #[tokio::test]
 async fn the_actual_columns_are_the_reports_tabs_statements() {
     let projection = run(json!({
@@ -924,19 +925,114 @@ async fn the_actual_columns_are_the_reports_tabs_statements() {
     }
     assert_eq!(sheet["netWorth"][1], june["netWorth"]);
 
-    // The income statement's two actual months, valued at each month's end
-    // as Projections values them: `hledger -f fixtures/sample.journal is -V
-    // -M -b 2026-05-01 -e 2026-07-01 -c '$1000.0000'` says `$1899.9300` and
-    // `$-1950.3700`. (The Reports tab values each posting at its own date,
-    // `--value=then`, so its June differs by what the euro did in June.)
+    // The income statement's two actual months, as recorded by default:
+    // `hledger -f fixtures/sample.journal is -M -b 2026-05-01 -e 2026-07-01`
+    // says `$1,899.93` and `$-1,685.02, -228,75 EUR`.
     let actual = &projection["incomeStatement"]["netIncome"]["values"];
     let cents = 10_i128.pow(10);
     assert_eq!(exact(&actual[0]), 189_993 * cents);
-    assert_eq!(exact(&actual[1]), -195_037 * cents);
+    assert_eq!(exact(&actual[1]), -168_502 * cents);
+    assert_eq!(actual[1]["EUR"], json!({"mantissa": "-22875", "places": 2}));
+    assert_eq!(projection["incomeStatement"]["value"], "none");
+    // Column for column, the Reports P&L over the same months.
+    let (status, text) = get(
+        "/api/reports/incomestatement/grouped?from=2026-05-01&to=2026-06-30\
+         &interval=monthly&compare=none",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let reports: Value = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(
+        actual.as_array().expect("values")[..2],
+        reports["netIncome"]["values"].as_array().expect("values")[..]
+    );
 
     // July is projected: sample.journal's real July 1–3 postings are left
     // out, so July's net income is the scenario's rent alone.
     assert_eq!(net_income(&projection), [-4200]);
+}
+
+/// Show in $: the income statement values each posting at its own date, as
+/// the Reports P&L does under the same choice, and says so.
+#[tokio::test]
+async fn shown_in_a_commodity_the_income_statement_is_the_reports_pnl() {
+    let projection = run(json!({
+        "scenario": scenario_with(vec![rent_line()], vec![]),
+        "asOf": "2026-07-08",
+        "count": 1,
+        "valueIn": "$"
+    }))
+    .await;
+    let statement = &projection["incomeStatement"];
+    // `hledger -f fixtures/sample.journal is -M -b 2026-05-01 -e 2026-07-01
+    // --value=then,$ --infer-market-prices` says `$1,899.93` and `$-1,948.08`.
+    let actual = &statement["netIncome"]["values"];
+    let cents = 10_i128.pow(10);
+    assert_eq!(exact(&actual[0]), 189_993 * cents);
+    assert_eq!(exact(&actual[1]) / cents, -194_808);
+    assert!(actual[1].get("EUR").is_none(), "{actual}");
+    assert_eq!(statement["value"], "market");
+    assert_eq!(statement["base"], "$");
+    let (status, text) = get(
+        "/api/reports/incomestatement/grouped?from=2026-05-01&to=2026-06-30\
+         &interval=monthly&compare=none&valueIn=%24",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let reports: Value = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(
+        actual.as_array().expect("values")[..2],
+        reports["netIncome"]["values"].as_array().expect("values")[..]
+    );
+    assert_eq!(statement["meta"], reports["meta"]);
+    // The Commodities control's offer rides on the statement.
+    assert_eq!(statement["commodities"]["present"], json!(["$", "EUR"]));
+}
+
+/// The income statement's choice is parsed as the Reports P&L parses it:
+/// the same refusals, before any work.
+#[tokio::test]
+async fn a_choice_the_reports_pnl_refuses_is_refused() {
+    for (extra, why) in [
+        (json!({"value": "bogus"}), "unknown value"),
+        (json!({"only": ["EUR"], "except": ["$"]}), "only and except"),
+        (json!({"valueIn": "USDD"}), "USDD"),
+    ] {
+        let mut body = json!({
+            "scenario": scenario_with(vec![rent_line()], vec![]),
+            "asOf": "2026-07-08",
+            "count": 1
+        });
+        body.as_object_mut()
+            .expect("object")
+            .extend(extra.as_object().expect("object").clone());
+        let (status, text) = post(body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{extra}: {text}");
+        assert!(text.contains(why), "{extra}: {text}");
+    }
+}
+
+/// Only EUR: the income statement keeps the euro amounts alone, and the
+/// cash series and balance sheet are untouched by the choice.
+#[tokio::test]
+async fn only_one_commodity_narrows_the_income_statement_alone() {
+    let body = |extra: Value| {
+        let mut body = json!({
+            "scenario": scenario_with(vec![rent_line()], vec![]),
+            "asOf": "2026-07-08",
+            "count": 1
+        });
+        body.as_object_mut()
+            .expect("object")
+            .extend(extra.as_object().expect("object").clone());
+        body
+    };
+    let all = run(body(json!({}))).await;
+    let euros = run(body(json!({"only": ["EUR"]}))).await;
+    let june = &euros["incomeStatement"]["netIncome"]["values"][1];
+    assert_eq!(june, &json!({"EUR": {"mantissa": "-22875", "places": 2}}));
+    assert_eq!(euros["balanceSheet"], all["balanceSheet"]);
+    assert_eq!(euros["cash"], all["cash"]);
 }
 
 // ---------------------------------------------------------------------------
