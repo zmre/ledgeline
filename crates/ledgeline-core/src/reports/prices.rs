@@ -287,6 +287,7 @@ impl<'a> Hit<'a> {
             target: self.target().clone(),
             date: self.date().to_string(),
             price: self.quote().quantity,
+            reversed: false,
         }
     }
 }
@@ -627,6 +628,16 @@ impl PriceDb {
             .map(|hit| hit.used())
     }
 
+    /// Whether some price in a layer at index `min_layer` or above is dated on
+    /// or before `as_of`.
+    #[must_use]
+    pub fn any_by(&self, as_of: &str, min_layer: usize) -> bool {
+        self.layers
+            .iter()
+            .skip(min_layer)
+            .any(|layer| layer.bound(as_of) > 0)
+    }
+
     /// Every commodity something is priced IN, at any date, by a price in a
     /// layer at index `min_layer` or above.
     #[must_use]
@@ -836,6 +847,8 @@ pub struct UsedPrice {
     pub date: String,
     /// Units of `target` per unit of `commodity`.
     pub price: Dec,
+    /// Whether the route read it backwards, from `target` to `commodity`.
+    pub reversed: bool,
 }
 
 /// What one unit of a commodity is worth in another, and the prices that
@@ -940,15 +953,18 @@ impl PriceGraph {
         let used = chain
             .iter()
             .filter_map(|step| {
-                let (priced, target) = match step.kind {
+                let (priced, target, reversed) = match step.kind {
                     EdgeKind::Alias => return None,
-                    EdgeKind::Forward => (step.from, step.to),
-                    EdgeKind::Reverse => (step.to, step.from),
+                    EdgeKind::Forward => (step.from, step.to, false),
+                    EdgeKind::Reverse => (step.to, step.from, true),
                 };
                 let (priced, target) = (state.names[priced].clone(), state.names[target].clone());
                 self.forward_hits(&priced)
                     .get(&target)
-                    .map(|hit| hit.used())
+                    .map(|hit| UsedPrice {
+                        reversed,
+                        ..hit.used()
+                    })
             })
             .collect();
         Ok(Some(Route { rate, used }))
@@ -1206,7 +1222,7 @@ fn padded(value: Dec, min_places: u32) -> Result<Dec, DecError> {
 /// prime factor of 11 and never terminates, so `10 AAPL @ $220.00` used to
 /// leave the `-$2,200.00` cash leg unvalued. hledger reverses a zero rate to
 /// zero rather than dropping the edge; we match that.
-fn reverse_rate(unit: Dec) -> Option<Dec> {
+pub(crate) fn reverse_rate(unit: Dec) -> Option<Dec> {
     if unit.mantissa == 0 {
         return Some(Dec::zero());
     }
@@ -2497,6 +2513,8 @@ mod tests {
         assert_eq!(back.used.len(), 1);
         assert_eq!(back.used[0].commodity, c("$"));
         assert_eq!(back.used[0].target, c("INR"));
+        assert!(back.used[0].reversed);
+        assert!(route.used.iter().all(|used| !used.reversed));
         assert_eq!(db.route(&c("SAP"), &c("SAP"), "2026-06-30").unwrap(), None);
         assert_eq!(db.route(&c("SAP"), &c("INR"), "2026-02-01").unwrap(), None);
     }

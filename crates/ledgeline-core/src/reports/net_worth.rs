@@ -452,24 +452,26 @@ pub fn net_worth_converted(
             .filter_map(|(account, side)| side.map(|side| (*account, side))),
     );
 
-    // The latest bucket has a converter of its own, so `meta` names what it
-    // left out and the costs it priced from, not every period's.
-    let last_bucket = per_bucket.len().saturating_sub(1);
-    let mut earlier = Converter::new(conversion, prices);
-    let mut latest = Converter::new(conversion, prices);
-    let mut worth = |index: usize, ma: &MixedAmount, as_of: &str| {
-        if index == last_bucket {
-            latest.worth(ma, as_of)
-        } else {
-            earlier.worth(ma, as_of)
-        }
-    };
+    // One converter for every bucket, so `meta` names everything any figure
+    // on the screen left out, and every cost it priced from, in any period.
+    let mut converter = Converter::new(conversion, prices);
+    let empty = MixedAmount::new();
     let mut rows: Vec<PeriodRow> = Vec::with_capacity(accounts.len());
     for account in &accounts {
         let mut values: Vec<MixedAmount> = Vec::with_capacity(per_bucket.len());
-        for (i, bucket) in per_bucket.iter().enumerate() {
-            let ma = bucket.rows.get(account).cloned().unwrap_or_default();
-            values.push(worth(i, &ma, &bucket.as_of)?);
+        let (mut counted, mut left_out) = (false, false);
+        for bucket in &per_bucket {
+            let figure =
+                converter.worth(bucket.rows.get(account).unwrap_or(&empty), &bucket.as_of)?;
+            counted |= figure.counted;
+            left_out |= figure.left_out;
+            values.push(figure.amount);
+        }
+        // Everything this account holds is left out, in every period: a row of
+        // zeros would read as "worth nothing". The banner names what was left
+        // out instead. An account partly valued keeps its row.
+        if left_out && !counted {
+            continue;
         }
         rows.push(PeriodRow {
             account: account.clone(),
@@ -481,10 +483,9 @@ pub fn net_worth_converted(
     }
     let totals = per_bucket
         .iter()
-        .enumerate()
-        .map(|(i, bucket)| worth(i, &bucket.total, &bucket.as_of))
-        .collect::<Result<Vec<_>, _>>()?;
-    let meta = latest.meta();
+        .map(|bucket| Ok(converter.worth(&bucket.total, &bucket.as_of)?.amount))
+        .collect::<Result<Vec<_>, ReportError>>()?;
+    let meta = converter.meta();
 
     Ok(Converted {
         report: PeriodReport {

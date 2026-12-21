@@ -2094,12 +2094,15 @@ fn bucket_keys(body: &Value) -> Vec<String> {
 // Net worth — vs fixtures/golden/networth-spot.json (--infer-market-prices)
 // ===========================================================================
 
+/// The spot golden is `hledger bal --value=end,$ --infer-market-prices`, so
+/// it is net worth shown in $ (`valueIn=$`), which values the gifted GLD and
+/// the TSLA short from their costs, as `-X $` does.
 #[tokio::test]
 async fn networth_matches_networth_spot_golden() {
     let journal = sample_journal();
     let body = body_ok(
         &journal,
-        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1",
+        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1&valueIn=%24",
     )
     .await;
 
@@ -2111,9 +2114,9 @@ async fn networth_matches_networth_spot_golden() {
         .collect();
     assert_eq!(buckets, ["2026-06"]);
 
-    // Net worth always values, so it always says how: inference values every
-    // held commodity, so nothing is left unpriced, and TSLA's sale price is
-    // the cost the figures lean on.
+    // Net worth always values, so it always says how: in $, inference values
+    // every held commodity, so nothing is left unpriced, and TSLA's sale price
+    // is the cost the figures lean on.
     assert_eq!(
         body["meta"]["unpriced"],
         serde_json::json!([]),
@@ -2168,6 +2171,25 @@ async fn networth_matches_networth_spot_golden() {
         sum_golden(&Value::Array(golden_total)),
         "net worth total"
     );
+}
+
+/// Market value, the default, is `hledger -f fixtures/sample.journal bal
+/// type:AL -V --infer-market-prices -e 2026-07-01`: `$212,301.22`, with
+/// `5.0 GLD` and `-2.0 TSLA` left as share counts, because neither has a `P`
+/// line. Net worth leaves them out and names them.
+#[tokio::test]
+async fn networth_market_value_leaves_out_what_has_no_market_price() {
+    let journal = sample_journal();
+    let body = body_ok(
+        &journal,
+        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1",
+    )
+    .await;
+    assert_eq!(
+        wire_ma(&body["totals"][0]),
+        Canon::from([("$".to_string(), canon(212_301_225, 3))])
+    );
+    assert_eq!(body["meta"]["unpriced"], serde_json::json!(["GLD", "TSLA"]));
 }
 
 /// The `depth` query param surfaces valued sub-account rows (e.g. cost-priced
@@ -2555,10 +2577,10 @@ async fn insights_reconciles_with_income_statement_and_networth() {
     );
 
     // Net worth at the current period end must equal the net-worth report's
-    // single-bucket total as of the same date.
+    // single-bucket total as of the same date, shown in the dashboard's base.
     let nw = body_ok(
         &journal,
-        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1",
+        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1&valueIn=%24",
     )
     .await;
     assert_eq!(
@@ -3913,10 +3935,11 @@ async fn incomestatement_in_dollars_values_each_posting_at_its_date() {
 }
 
 /// Net worth always values. With no choice it is market value, `hledger -f
-/// fixtures/conversions/multi-currency.journal bal type:AL -V -e 2026-07-01`
-/// with VTI's purchase price standing in for the `P` line it lacks: `₹1,004,796.90`,
-/// `$4,076.00` and `€360.00`. POINTS has no price and no cost, so it is left out
-/// and named. As recorded is refused rather than quietly valued.
+/// fixtures/conversions/multi-currency.journal bal type:AL -V
+/// --infer-market-prices -e 2026-07-01`: `₹1,004,796.90`, `$2,826.00` and
+/// `€360.00`, with `5 VTI` (a cost but no `P` line) and `500 POINTS` left as
+/// they are. Net worth leaves those two out and names them. As recorded is
+/// refused rather than quietly valued.
 #[tokio::test]
 async fn networth_is_always_valued_and_names_what_it_leaves_out() {
     let journal = multi_currency_journal();
@@ -3930,15 +3953,23 @@ async fn networth_is_always_valued_and_names_what_it_leaves_out() {
         wire_ma(&market["totals"][0]),
         Canon::from([
             ("₹".to_string(), canon(100_479_690, 2)),
-            ("$".to_string(), canon(4_076, 0)),
+            ("$".to_string(), canon(2_826, 0)),
             ("€".to_string(), canon(360, 0)),
         ])
     );
-    assert_eq!(market["meta"]["unpriced"], serde_json::json!(["POINTS"]));
-    let from_costs = market["meta"]["fromCosts"].as_array().expect("fromCosts");
+    assert_eq!(
+        market["meta"]["unpriced"],
+        serde_json::json!(["POINTS", "VTI"])
+    );
+    // POINTS is all the rewards account holds, so it has no row.
     assert!(
-        from_costs.iter().any(|price| price["commodity"] == "VTI"),
-        "VTI's cost is its price: {from_costs:?}"
+        market["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .all(|row| row["account"] != "assets:rewards"),
+        "{}",
+        market["rows"]
     );
     for target in ["₹", "$", "€"] {
         assert!(

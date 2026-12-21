@@ -68,9 +68,11 @@ pub struct ReportMeta {
 /// one AAPL (`commodity`) at `$185.00` (`price` units of `target`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FromCost {
-    /// The commodity priced.
+    /// The commodity valued. A cost written on the other leg is turned round:
+    /// `$-1,000.00 @ 0.005 GLD`, read to value GLD in dollars, is GLD at
+    /// $200.
     pub commodity: Commodity,
-    /// The commodity it is priced in.
+    /// The commodity it is valued in.
     pub target: Commodity,
     /// The date of the transaction the cost is written on.
     pub date: String,

@@ -4809,14 +4809,16 @@ impl From<&CashFlowStatement> for WireCashFlow {
 /// rows.
 ///
 /// - `value`: `market` (the default) is market value, each commodity in the
-///   commodity of its own latest price (hledger `-V`, a cost counting as a
-///   price for what has no `P` line); `cost` is the older spelling of
-///   `atCost=1`. `none` is a `400`: net worth always values.
+///   commodity of its own latest `P` price, or before the first `P` line of
+///   the price its cost implies (hledger `-V --infer-market-prices`); `cost`
+///   is the older spelling of `atCost=1`. `none` is a `400`: net worth always
+///   values.
 /// - `valueIn`, `atCost`, `only`, `except`: as on the balance sheet
 ///   ([`parse_conversion`]): `-X`, `-B`, and the commodity filter.
 ///
-/// What no price reaches a currency from is left out of the figures and
-/// named in `meta.unpriced`, so a row never shows a stock symbol. A
+/// What isn't valued and isn't a currency is left out of the figures and
+/// named in `meta.unpriced`, over every bucket, so a row never shows a stock
+/// symbol; an account left out entirely, in every bucket, has no row. A
 /// `valueIn` nothing in net worth converts into is a `400`.
 pub(crate) async fn networth(
     State(state): State<AppState>,

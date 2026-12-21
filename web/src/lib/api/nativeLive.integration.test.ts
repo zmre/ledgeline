@@ -148,17 +148,22 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         ).toBe(true);
     });
 
-    // Net worth always values, so it always says how: `meta` is always there. The
-    // sample journal's @/@@ purchase costs price everything, so nothing is left out,
-    // and GLD and TSLA (no `P` line) are named as valued from a purchase price.
-    // `report_endpoints.rs` asserts the same on the Rust side
-    // (`networth_matches_networth_spot_golden`); keep the two in step.
-    it("net worth leaves nothing unpriced, and names what it valued from costs", async () => {
-        const report = decodePeriodReport(await new LedgelineApi(url).netWorth({end: AS_OF, interval: "monthly", count: 3}));
-        expect(report.buckets[report.buckets.length - 1]).toBe("2026-07");
-        expect(report.meta?.unpriced).toEqual([]);
-        const fromCosts = (report.meta?.fromCosts ?? []).map((entry) => [entry.commodity, entry.target].join("→"));
-        expect(fromCosts).toEqual(expect.arrayContaining(["$→GLD", "TSLA→$"]));
+    // Net worth always values, so it always says how: `meta` is always there.
+    // Market value is hledger's -V: the gifted GLD and the TSLA short have no `P`
+    // line, so they are left out and named (`hledger -f fixtures/sample.journal bal
+    // type:AL -V --infer-market-prices` leaves them share counts). In $, as `-X $`,
+    // their costs value them, and each cost is named the way it was read: GLD in $,
+    // though the gift's cost is written on the dollar leg. `report_endpoints.rs`
+    // asserts the same on the Rust side; keep the two in step.
+    it("net worth leaves out what has no market price, and in $ names the costs it valued from", async () => {
+        const market = decodePeriodReport(await new LedgelineApi(url).netWorth({end: AS_OF, interval: "monthly", count: 3}));
+        expect(market.buckets[market.buckets.length - 1]).toBe("2026-07");
+        expect(market.meta?.unpriced).toEqual(["GLD", "TSLA"]);
+        const dollars = decodePeriodReport(await new LedgelineApi(url).netWorth({end: AS_OF, interval: "monthly", count: 3, valueIn: "$"}));
+        expect(dollars.meta?.unpriced).toEqual([]);
+        const fromCosts = (dollars.meta?.fromCosts ?? []).map((entry) => [entry.commodity, entry.target].join("→"));
+        expect(fromCosts).toEqual(expect.arrayContaining(["GLD→$", "TSLA→$"]));
+        expect(fromCosts).not.toContain("$→GLD");
     });
 
     it("cash flow buckets end at the as-of month, and the statement reconciles", async () => {

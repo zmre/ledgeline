@@ -34,27 +34,32 @@
 //! # Net worth
 //!
 //! Net worth always values, and never leaves an amount in a commodity no
-//! price reaches ([`Converter::worth`]). Its "currencies" are the commodities
-//! a `P` directive prices something in, plus the commodity most things are
-//! priced in (counting costs), so a book priced only by its purchases still
-//! has one. Under market value each commodity is read, in this order:
+//! price reaches ([`Converter::worth`]). Under market value each commodity is
+//! valued in hledger's default valuation commodity for
+//! `-V --infer-market-prices` ([`valuation_commodity`]): while any `P`
+//! directive is in effect, the commodity of its own latest `P` price; before
+//! the first one, of the latest price its own cost implies. (hledger's manual
+//! also lists a `P` price on any date; 2.0.99 doesn't use one, and neither do
+//! we.) What hledger leaves as itself is kept when it
+//! is a currency (a commodity a `P` directive prices something in, or the one
+//! most things are priced in, counting costs), and otherwise left out and
+//! named in [`ReportMeta::unpriced`]. So a share known only from what it cost,
+//! in a journal that has `P` directives, is left out under market value, as
+//! `hledger bal -V --infer-market-prices` leaves it a share count; Show in
+//! values it from its cost, as `-X` does.
 //!
-//! 1. with a `P` price on or before the date: in that price's commodity, one
-//!    hop, as `-V` does;
-//! 2. a currency with no `P` price of its own: as itself;
-//! 3. with a price its own cost implies, in a currency: in that currency;
-//! 4. reaching the most-priced-in commodity by any route: in that;
-//! 5. otherwise left out, and named in [`ReportMeta::unpriced`].
-//!
-//! At cost (`-B`) keeps every currency as it is and reads anything else from
-//! step 1. With a target (`-X`), whatever does not reach it is left out. A book
-//! with no prices at all has nothing to value against and reads as recorded.
+//! At cost (`-B`) keeps every currency as it is and values anything else the
+//! same way. With a target (`-X`), whatever does not reach it is left out. A
+//! book with no prices at all has nothing to value against and reads as
+//! recorded.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::ReportError;
 use super::mixed_amount::MixedAmount;
-use super::prices::{PriceDb, PriceLayer, UsedPrice, infer_cost_prices, mul_raw, priced_count};
+use super::prices::{
+    PriceDb, PriceLayer, UsedPrice, infer_cost_prices, mul_raw, priced_count, reverse_rate,
+};
 use super::types::{FromCost, ReportMeta};
 use crate::decimal::{Dec, DecError};
 use crate::model::{Commodity, CommodityAlias, Posting, Transaction};
@@ -217,6 +222,17 @@ impl ReportPrices {
     }
 }
 
+/// A balance as net worth reads it ([`Converter::worth`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetWorthFigure {
+    /// The figure: what was kept or valued, zeros dropped.
+    pub amount: MixedAmount,
+    /// Whether some non-zero amount in the balance was kept or valued.
+    pub counted: bool,
+    /// Whether some non-zero amount in the balance was left out.
+    pub left_out: bool,
+}
+
 /// One commodity's conversion at one date, once resolved.
 #[derive(Debug, Clone)]
 struct Rate {
@@ -362,13 +378,18 @@ impl<'a> Converter<'a> {
     }
 
     /// `balance` as net worth reads it at `as_of`: always valued, each
-    /// commodity by the steps in the module doc, and anything no price reaches
-    /// left out and named in [`ReportMeta::unpriced`]. Zeros dropped.
+    /// commodity as the module doc says, and anything no price reaches left
+    /// out and named in [`ReportMeta::unpriced`]. Zeros dropped.
     ///
     /// # Errors
     /// Returns [`DecError`] on decimal overflow.
-    pub fn worth(&mut self, balance: &MixedAmount, as_of: &str) -> Result<MixedAmount, DecError> {
+    pub fn worth(
+        &mut self,
+        balance: &MixedAmount,
+        as_of: &str,
+    ) -> Result<NetWorthFigure, DecError> {
         let mut out = MixedAmount::new();
+        let (mut counted, mut left_out) = (false, false);
         for (commodity, quantity) in balance.iter() {
             if quantity.is_zero() {
                 continue;
@@ -389,15 +410,23 @@ impl<'a> Converter<'a> {
                 by_commodity.insert(commodity.clone(), worth);
             }
             match &by_commodity[commodity] {
-                Worth::Keep => out.accumulate(commodity, *quantity)?,
+                Worth::Keep => {
+                    counted = true;
+                    out.accumulate(commodity, *quantity)?;
+                }
                 Worth::Convert(rate) => {
+                    counted = true;
                     out.accumulate(&rate.target, mul_raw(*quantity, rate.rate)?)?;
                 }
-                Worth::LeaveOut => {}
+                Worth::LeaveOut => left_out = true,
             }
         }
         out.drop_zeros();
-        Ok(out)
+        Ok(NetWorthFigure {
+            amount: out,
+            counted,
+            left_out,
+        })
     }
 
     /// Name `commodity` in [`ReportMeta::unpriced`]: a report that draws one
@@ -583,30 +612,55 @@ fn resolve_worth(
     if conversion.at_cost && is_currency(commodity) {
         return Ok(Worth::Keep);
     }
-    if let Some(price) = prices.db.latest_from(commodity, as_of, DECLARED_LAYER)
-        && let Some(worth) = convert(&price.target)?
+    if let Some(target) = valuation_commodity(prices, commodity, as_of)
+        && let Some(worth) = convert(&target)?
     {
         return Ok(worth);
     }
     if is_currency(commodity) {
         return Ok(Worth::Keep);
     }
-    if let Some(price) = prices.db.latest_from(commodity, as_of, INFERRED_LAYER)
-        && is_currency(&price.target)
-        && let Some(worth) = convert(&price.target)?
-    {
-        return Ok(worth);
-    }
-    if let Some(base) = base
-        && let Some(worth) = convert(base)?
-    {
-        return Ok(worth);
-    }
     unpriced.insert(commodity.clone());
     Ok(Worth::LeaveOut)
 }
 
+/// hledger's default valuation commodity for `commodity` at `as_of` under
+/// `-V --infer-market-prices`, as hledger 2.0.99 picks it: while any `P`
+/// directive is in effect (dated on or before `as_of`), the commodity of
+/// `commodity`'s own latest `P` price, or none; before the first one, the
+/// commodity of its latest cost-implied price. Either way it is a price OF
+/// `commodity`: a cost written on the other leg (`$-1,000.00 @ 0.005 GLD`)
+/// prices the dollars, never the GLD.
+fn valuation_commodity(
+    prices: &ReportPrices,
+    commodity: &Commodity,
+    as_of: &str,
+) -> Option<Commodity> {
+    let layer = if prices.db.any_by(as_of, DECLARED_LAYER) {
+        DECLARED_LAYER
+    } else {
+        INFERRED_LAYER
+    };
+    prices
+        .db
+        .latest_from(commodity, as_of, layer)
+        .map(|price| price.target)
+}
+
+/// `used` as the banner names it: the way the route read it, so a cost
+/// written on the other leg (`$-1,000.00 @ 0.005 GLD`) that valued GLD in
+/// dollars reads "GLD in $", at 200.
 fn from_cost(used: UsedPrice) -> FromCost {
+    if used.reversed
+        && let Some(price) = reverse_rate(used.price)
+    {
+        return FromCost {
+            commodity: used.target,
+            target: used.commodity,
+            date: used.date,
+            price,
+        };
+    }
     FromCost {
         commodity: used.commodity,
         target: used.target,
