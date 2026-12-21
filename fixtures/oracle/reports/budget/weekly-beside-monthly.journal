@@ -1,0 +1,15 @@
+; Invented: a weekly rule beside longer ones. The goals start on the 1st,
+; a Thursday, and the weekly goals fall on Thursdays from there.
+
+~ weekly
+    (expenses:coffee)       $10
+
+~ monthly
+    (expenses:rent)        $900
+
+~ every 15th day of month
+    (expenses:gym)           $5
+
+2026-01-07 coffee
+    expenses:coffee          $8
+    assets:cash

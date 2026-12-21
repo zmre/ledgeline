@@ -263,9 +263,6 @@ pub(super) fn report<'a>(
 
 /// What `balance` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    if matches!(options.calculation, Calculation::Budget(_)) {
-        budget::refuse_options(options)?;
-    }
     let refused = [
         (options.related, "balance --related (-r)"),
         (

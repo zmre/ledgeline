@@ -1,0 +1,23 @@
+; Invented: rules of several intervals. The longest in hledger's order
+; (here the weekday set) decides where the goals start.
+
+~ monthly
+    (expenses:food)        $300
+
+~ every 2nd monday
+    (expenses:cleaning)     $50
+
+~ every mon,thu
+    (expenses:lunch)        $12
+
+2026-01-07 lunch
+    expenses:lunch      $11
+    assets:cash
+
+2026-01-12 cleaning
+    expenses:cleaning   $45
+    assets:cash
+
+2026-02-03 groceries
+    expenses:food      $280
+    assets:cash

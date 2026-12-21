@@ -1,0 +1,9 @@
+; Invented: a yearly rule, reported from February. Its account is budgeted
+; in February, but its one goal falls on January 1st.
+
+~ yearly
+    (expenses:insurance)  $1200
+
+2026-02-10 insurance
+    expenses:insurance:car  $100
+    assets:cash

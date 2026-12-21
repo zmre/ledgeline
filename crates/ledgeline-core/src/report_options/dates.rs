@@ -119,7 +119,7 @@ impl ReportInterval {
     }
 
     /// The interval a period expression's words give.
-    fn of_kind(kind: PeriodKind) -> Option<Self> {
+    pub(crate) fn of_kind(kind: PeriodKind) -> Option<Self> {
         Some(match kind {
             PeriodKind::Every { unit, multiplier } => Self::Every {
                 unit: interval_of(unit),

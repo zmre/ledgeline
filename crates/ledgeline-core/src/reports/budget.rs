@@ -51,6 +51,7 @@ use super::types::ReportMeta;
 use crate::model::{
     Anchor, Journal, PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Posting, Transaction,
 };
+use crate::report_options::ReportInterval;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -138,14 +139,6 @@ const fn period_interval(unit: PeriodExpr) -> Interval {
 /// [`MAX_BUCKETS`]: super::periods::MAX_BUCKETS
 const MAX_OCCURRENCES: usize = 100_000;
 
-/// The last day number of `year`-`month`.
-///
-/// Read back out of [`clamped_date`] rather than from a second month-length
-/// table: 31 is at least as long as any month, so the clamp *is* the answer.
-fn last_day_of(year: i64, month: i64) -> i64 {
-    parts(&clamped_date(year, month, 31)).2
-}
-
 /// `steps` units after `anchor`, counted from the anchor rather than walked.
 ///
 /// Counting matters for the month family. `~ monthly from 2026-01-31` fires
@@ -168,22 +161,10 @@ pub(crate) fn step_from(anchor: &str, unit: PeriodExpr, steps: i64) -> String {
     }
 }
 
-/// The date an anchored rule fires on in `year`-`month`, or `None` when that
-/// month has no such day (a 5th Tuesday in a four-Tuesday month).
-fn anchored_in_month(year: i64, month: i64, anchor: Anchor) -> Option<String> {
-    match anchor {
-        Anchor::DayOfMonth(day) => Some(clamped_date(year, month, i64::from(day))),
-        Anchor::NthWeekday { nth, weekday } => {
-            let first = clamped_date(year, month, 1);
-            // Days from the 1st to the first `weekday` of the month.
-            let offset = (i64::from(weekday) - weekday_of(&first)).rem_euclid(7);
-            let day = 1 + offset + 7 * (i64::from(nth) - 1);
-            let (year, month, _) = parts(&first);
-            (day <= last_day_of(year, month)).then(|| clamped_date(year, month, day))
-        }
-        // A weekday anchor belongs to the weekly family, which never asks.
-        Anchor::Weekday(_) | Anchor::Weekdays(_) => None,
-    }
+/// The date a day-of-month rule fires on in `year`-`month`, clamped to the
+/// month's last day.
+fn day_in_month(year: i64, month: i64, day: u32) -> String {
+    clamped_date(year, month, i64::from(day))
 }
 
 /// The dates `spec` fires on within the inclusive report span `[start, end]`.
@@ -249,16 +230,19 @@ pub(crate) fn occurrences(
         .collect())
 }
 
-/// The dates `spec` fires on under `hledger --forecast=<start>..`, within the
-/// inclusive span `[start, end]`.
+/// The dates `spec` fires on under `hledger --forecast=<start>..`, or as
+/// `hledger balance --budget`'s goals from `start`, within the inclusive span
+/// `[start, end]`.
 ///
 /// One difference from [`occurrences`], and it is hledger's: a fixed-interval
 /// rule with NO `from` (`~ weekly`, `~ every 2 weeks`, `~ yearly`) is phased
-/// from the FORECAST START itself, not from the start of the unit period that
+/// from the span START itself, not from the start of the unit period that
 /// contains it. With `--forecast=2026-10-01..` hledger 1.52 fires `~ weekly`
-/// on Thursday 10-01, 10-08, … (where `balance --budget` reports Mondays),
-/// `~ yearly` on 2026-10-01 and 2027-10-01 (not January 1st), and, from
-/// 2026-10-05, `~ monthly` on the 5th of every month. Everything else
+/// on Thursday 10-01, 10-08, … , `~ yearly` on 2026-10-01 and 2027-10-01 (not
+/// January 1st), and, from 2026-10-05, `~ monthly` on the 5th of every month.
+/// A budget's goals start where its longest rule's period does, so a lone
+/// `~ weekly` there fires on Mondays, but next to a `~ monthly` from
+/// 2026-01-01 on Thursdays (checked on hledger 2.0.99, 2026-12-21). Everything else
 /// reads the same both ways and goes to [`occurrences`] unchanged: a rule with
 /// `from` keeps its own phase, the anchored forms (`every 15th day of month`,
 /// `every tuesday`) are a lower bound, and a dated one-off and the exclusive
@@ -368,6 +352,7 @@ fn every_dates(
 /// - **Monthly-anchored** periods are calendar months whose occurrence sits on
 ///   the anchored day, so `from` is an ordinary lower bound.
 ///   `every 15th day of month from 2026-03-16` first fires 04-15, not 03-15.
+///   An nth weekday follows hledger's own split ([`nth_weekday_dates`]).
 /// - **Weekly-anchored** periods run from the anchored weekday to the next one,
 ///   so `from` snaps DOWN onto one and the first occurrence may precede it.
 ///   `every tuesday from 2026-03-02` (a Monday) first fires 2026-02-24.
@@ -375,27 +360,55 @@ fn every_dates(
 /// Both verified. They are two code paths in hledger and so are two here.
 fn anchored_dates(start: &str, end: &str, spec: &PeriodSpec, anchor: Anchor) -> Vec<String> {
     let base = spec.start.as_deref().unwrap_or(start);
-    let weekdays = match anchor {
-        Anchor::Weekday(weekday) => Some(1u8 << (weekday.clamp(1, 7) - 1)),
-        Anchor::Weekdays(mask) => Some(mask),
-        Anchor::DayOfMonth(_) | Anchor::NthWeekday { .. } => None,
+    let day = match anchor {
+        Anchor::Weekday(weekday) => {
+            return weekday_dates(start, end, base, 1 << (weekday.clamp(1, 7) - 1));
+        }
+        Anchor::Weekdays(mask) => return weekday_dates(start, end, base, mask),
+        Anchor::NthWeekday { nth, weekday } => {
+            return nth_weekday_dates(start, end, spec, nth, weekday);
+        }
+        Anchor::DayOfMonth(day) => day,
     };
-    if let Some(mask) = weekdays {
-        return weekday_dates(start, end, base, mask);
-    }
-    // Monthly-anchored: one candidate month per month of the span. Bounded by
-    // the span itself, so a month with no such day can simply be skipped without
-    // risking a loop that never reaches its stop condition.
+    // One candidate month per month of the span.
     let (year, month, _) = parts(base);
     let first = months_between(base, start).max(0);
     (first..=months_between(base, end).max(-1))
-        .filter_map(|n| anchored_in_month(year, month + n, anchor))
+        .map(|n| day_in_month(year, month + n, day))
         // `from` is a plain lower bound for this family.
         .filter(|date| {
             spec.start
                 .as_deref()
                 .is_none_or(|from| compare_iso(date, from) != Ordering::Less)
         })
+        .collect()
+}
+
+/// `every 2nd monday`, as hledger splits a span by it (the report
+/// intervals' [`ReportInterval::NthWeekdayOfMonth`]): from the nth weekday
+/// on or after `from`, or with none, the span's `start`, then each later
+/// month's. A fifth weekday a month lacks falls in the next month, so
+/// `every 5th monday from 2026-01` fires 2026-03-02, 05-04 and 06-01, and
+/// `every 5th friday` forecast from 2026-01-01 first fires 01-30. Checked on
+/// hledger 2.0.99, 2026-12-21. Returned up to `end`.
+fn nth_weekday_dates(
+    start: &str,
+    end: &str,
+    spec: &PeriodSpec,
+    nth: u32,
+    weekday: u32,
+) -> Vec<String> {
+    let interval = ReportInterval::NthWeekdayOfMonth { nth, weekday };
+    // Never snapped back: hledger snaps a rule's start only when neither the
+    // rule nor the span has one, and every span here has one.
+    let first = interval.first_boundary(spec.start.as_deref().unwrap_or(start), false);
+    // Skip the months before the span rather than walking them; one month
+    // short, since a date can fall in the month after its own.
+    let skip = (months_between(&first, start) - 1).max(0);
+    (skip..)
+        .map(|k| interval.boundary(&first, k))
+        .take_while(|date| compare_iso(date, end) != Ordering::Greater)
+        .take(MAX_OCCURRENCES)
         .collect()
 }
 
@@ -1830,6 +1843,35 @@ mod tests {
         );
     }
 
+    /// A fifth weekday a month lacks falls in the next month, from the first
+    /// one on or after the span's start (or the rule's `from`): hledger
+    /// 2.0.99's dates, checked 2026-12-21.
+    #[test]
+    fn a_missing_fifth_weekday_falls_in_the_next_month() {
+        let dates = |expr: &str| {
+            occurrences(
+                "2026-01-01",
+                "2026-06-30",
+                &crate::parse::parse_period_spec(expr),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            dates("every 5th friday"),
+            [
+                "2026-01-30",
+                "2026-03-06",
+                "2026-04-03",
+                "2026-05-01",
+                "2026-05-29"
+            ]
+        );
+        assert_eq!(
+            dates("every 5th monday from 2026-01"),
+            ["2026-03-02", "2026-05-04", "2026-06-01", "2026-06-29"]
+        );
+    }
+
     /// A rule whose period this engine cannot state contributes no goals. It is
     /// deliberate under-reporting rather than a guess — and the editor locks the
     /// rule, so the user is told rather than left to wonder.
@@ -2566,6 +2608,8 @@ mod tests {
             "every 3rd mon",
             "every 2nd Monday",
             "every 3rd tue from 2027-02",
+            "every 5th friday",
+            "every 5th mon from 2027-01",
             "every weekday from 2028-11-01",
             "every weekendday",
             "every mon,wed,fri from 2027-01-07",

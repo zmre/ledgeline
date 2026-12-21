@@ -541,16 +541,8 @@ account assets:bank:checking  ; type: C
 
 #[test]
 fn what_balance_does_not_compute_yet_is_refused_by_name() {
-    for (words, why) in [
-        (
-            &["--budget", "--pivot=desc"][..],
-            "balance --budget with --pivot",
-        ),
-        (&["--related"][..], "balance --related (-r)"),
-    ] {
-        let error = run(TAGGED, words).expect_err("refused");
-        assert_eq!(error.unsupported(), Some(why), "{words:?}");
-    }
+    let error = run(TAGGED, &["--related"]).expect_err("refused");
+    assert_eq!(error.unsupported(), Some("balance --related (-r)"));
 }
 
 /// Without `--date2` a `date2:` term is dropped; with it, it narrows the

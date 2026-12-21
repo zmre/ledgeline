@@ -14,13 +14,20 @@
 //!   of the longest goal rule's interval (in hledger's order on intervals,
 //!   where a later rule wins a tie, and `every 12/25` counts as longer than
 //!   `yearly`) but not before that rule's own `from`. So a `~ monthly` goal
-//!   counts in full for a month whose first transaction is on the 5th.
+//!   counts in full for a month whose first transaction is on the 5th. A rule
+//!   with no `from` is phased from the goal start itself: next to a
+//!   `~ monthly` from 2026-01-01, a `~ weekly` goal falls on Thursdays, and
+//!   next to an `every mon,thu` from Monday 01-05, a `~ monthly` one on the
+//!   5th. A fifth weekday a month lacks falls in the next month. A rule
+//!   posting's `date:` dates every goal it makes, and a rule's balance
+//!   assertions are checked over the goal transactions alone.
 //! - **Account names.** An account some rule (any rule, whatever DESCPAT
 //!   says) posts to in the report's span, or an ancestor of one, is
 //!   *budgeted*. An actual posting to an account that isn't moves to its
 //!   nearest budgeted ancestor, or to `<unbudgeted>` when it has none. With
 //!   `-E` an account under a budgeted one keeps its name, and one with no
-//!   budgeted ancestor is shown as `<unbudgeted>:ACCOUNT`.
+//!   budgeted ancestor is shown as `<unbudgeted>:ACCOUNT`. With `--pivot`
+//!   the actual postings are pivoted first; the goal postings never are.
 //! - **Postings.** Each side reads the postings dated in the report's span
 //!   (from the start of time with `-H`). Actual postings answer the whole
 //!   query, `-C`/`-P`/`-U` and `-R`; an account or `type:` term matches an
@@ -59,9 +66,7 @@
 //!   commodity, written once with no decimal mark, with no decimal mark in
 //!   its JSON, where this engine says `.`; its amounts have no decimals.
 //!
-//! Refused: `--pivot`, and rules this engine can't place exactly (a period it
-//! doesn't read, `every 2nd monday`-style and several-weekday periods, a
-//! posting date or a balance assertion in a rule).
+//! Refused: a rule whose period this engine doesn't read.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -72,11 +77,11 @@ use crate::model::{
     Transaction,
 };
 use crate::report_options::{
-    Accumulation, DataRange, DateSpan, JournalDates, Layout, ReportOptions,
+    Accumulation, DataRange, DateSpan, JournalDates, Layout, ReportInterval, ReportOptions,
 };
-use crate::reports::budget::{UNBUDGETED, occurrences};
+use crate::reports::budget::{UNBUDGETED, forecast_occurrences};
 use crate::reports::mixed_amount::MixedAmount;
-use crate::reports::periods::{Interval, add_days, weekday_of};
+use crate::reports::periods::add_days;
 
 use super::super::value::Valuer;
 use super::super::{Answer, CommandError};
@@ -87,16 +92,6 @@ use super::{clip, declared_accounts, posting_date};
 /// The one period of a side with no columns (hledger's `nulldate`): an empty
 /// report still has a cell, dated before any other.
 const NO_PERIOD: &str = "0000-01-01";
-
-/// What `balance --budget` refuses before reading the journal.
-pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    if options.pivot.is_some() {
-        return Err(CommandError::Unsupported(
-            "balance --budget with --pivot".to_string(),
-        ));
-    }
-    Ok(())
-}
 
 /// `hledger balance --budget[=pattern]` over `files` (one per `-f`, in
 /// order): an [`Answer::Budget`], whatever the interval.
@@ -160,6 +155,7 @@ pub(super) fn budget(
     // From here on the journal is hledger's budget journal: the same one
     // with the goal transactions in place of its own.
     journal.transactions = goals;
+    check_goal_assertions(&journal)?;
     let styles = Looks {
         journal: journal_styles,
         goals: Styles::of(&journal),
@@ -170,10 +166,12 @@ pub(super) fn budget(
         &options.today,
     ))?;
     let goal_columns = goal_span.columns();
+    // hledger pivots the journal's transactions, never its rules.
     let goal_options = ReportOptions {
         query: options.query.goal_terms(),
         statuses: Vec::new(),
         real: false,
+        pivot: None,
         ..options.clone()
     };
     let same_name = |account: &str| account.to_string();
@@ -234,39 +232,41 @@ pub(super) fn budget(
     }))
 }
 
-/// The rules this engine can't turn into goals exactly.
+/// The rules this engine can't turn into goals exactly: those whose period
+/// it doesn't read.
 fn refuse_rules(rules: &[PeriodicTransaction]) -> Result<(), CommandError> {
-    for rule in rules {
-        let refused = |why: &str| {
-            Err(CommandError::Unsupported(format!(
-                "balance --budget with the periodic rule `~ {}`: {why}",
-                rule.period.raw
-            )))
-        };
-        match rule.period.kind {
-            PeriodKind::Unsupported => return refused("its period isn't read natively yet"),
-            PeriodKind::Anchored {
-                anchor: Anchor::NthWeekday { .. },
-                ..
-            } => return refused("an nth weekday of the month isn't computed natively yet"),
-            PeriodKind::Anchored {
-                anchor: Anchor::Weekdays(mask),
-                ..
-            } if mask.count_ones() > 1 => {
-                return refused("several weekdays aren't computed natively yet");
-            }
-            _ => {}
-        }
-        for posting in &rule.postings {
-            if posting.date.is_some() || posting.date2.is_some() {
-                return refused("a posting date in a rule isn't computed natively yet");
-            }
-            if posting.balance_assertion.is_some() && !posting.is_balance_assignment() {
-                return refused("a balance assertion in a rule isn't computed natively yet");
-            }
-        }
+    match rules
+        .iter()
+        .find(|rule| rule.period.kind == PeriodKind::Unsupported)
+    {
+        Some(rule) => Err(CommandError::Unsupported(format!(
+            "balance --budget with the periodic rule `~ {}`: its period isn't read natively \
+             yet",
+            rule.period.raw
+        ))),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// The first balance assertion a rule's posting fails, checked over the
+/// goal transactions alone (`budget`'s journal holds only those) in date
+/// order, as hledger checks its budget journal: so `= $100` on a monthly
+/// goal of $100 fails in the second month.
+fn check_goal_assertions(budget: &Journal) -> Result<(), CommandError> {
+    let failures = crate::assertions::check_balance_assertions(budget)
+        .map_err(|_| CommandError::Unsupported("a goal balance too large to check".to_string()))?;
+    match failures.first() {
+        None => Ok(()),
+        Some(failure) => Err(CommandError::Invalid(
+            crate::hledger_check::Problem {
+                stage: crate::hledger_check::Stage::Assertions,
+                file: failure.source_file.clone(),
+                line: Some(failure.position.line),
+                message: failure.message(),
+            }
+            .to_string(),
+        )),
+    }
 }
 
 /// The days the report reads postings from: `[start, end)`, from the start
@@ -352,7 +352,7 @@ fn budgeted_accounts(
     let last = add_days(&window.end, -1);
     let mut budgeted = BTreeSet::new();
     for rule in rules {
-        if occurrences(&window.first, &last, &rule.period)
+        if forecast_occurrences(&window.first, &last, &rule.period)
             .map_err(invalid)?
             .is_empty()
         {
@@ -383,7 +383,8 @@ fn rename(account: &str, budgeted: &BTreeSet<String>, keep: bool) -> String {
 }
 
 /// A rule's interval, ordered as hledger orders them (its `Interval`'s
-/// derived order: by kind, then by count), to pick the longest goal rule.
+/// derived order: by kind, then by its fields), to pick the longest goal
+/// rule.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum RuleInterval {
     /// A rule that fires once.
@@ -393,12 +394,14 @@ enum RuleInterval {
     Months(u32),
     Quarters(u32),
     Years(u32),
+    /// `every 2nd monday`: the nth, then the ISO weekday.
+    NthWeekdayOfMonth(u32, u32),
     /// `every 15th day of month`.
     MonthDay(u32),
     /// `every 12/25`.
     MonthAndDay(u32, u32),
-    /// `every tuesday`.
-    Weekday(u32),
+    /// `every tuesday`, `every mon,thu`: the ISO weekdays, ascending.
+    DaysOfWeek(Vec<u32>),
 }
 
 impl RuleInterval {
@@ -417,43 +420,34 @@ impl RuleInterval {
                 ..
             } => Self::MonthDay(day),
             PeriodKind::Anchored {
+                anchor: Anchor::NthWeekday { nth, weekday },
+                ..
+            } => Self::NthWeekdayOfMonth(nth, weekday),
+            PeriodKind::Anchored {
                 anchor: Anchor::Weekday(weekday),
                 ..
-            } => Self::Weekday(weekday),
+            } => Self::DaysOfWeek(vec![weekday]),
             PeriodKind::Anchored {
                 anchor: Anchor::Weekdays(mask),
                 ..
-            } => Self::Weekday(mask.trailing_zeros() + 1),
+            } => Self::DaysOfWeek((1..=7).filter(|day| mask & (1 << (day - 1)) != 0).collect()),
             PeriodKind::Annual { month, day } => Self::MonthAndDay(month, day),
-            PeriodKind::Once
-            | PeriodKind::Unsupported
-            | PeriodKind::Anchored {
-                anchor: Anchor::NthWeekday { .. },
-                ..
-            } => Self::Once,
+            PeriodKind::Once | PeriodKind::Unsupported => Self::Once,
         }
     }
+}
 
-    /// The start of this interval's period holding `date` (hledger's
-    /// `intervalBoundaryBefore`): the Monday, the 1st of the month, quarter
-    /// or year, the latest such weekday; `date` itself for a day count, a
-    /// day of the month or of the year, or a rule that fires once.
-    fn boundary_before(&self, date: &str) -> String {
-        let aligned = |unit| crate::report_options::dates::align(date, unit);
-        match self {
-            Self::Weeks(_) => aligned(Interval::Weekly),
-            Self::Months(_) => aligned(Interval::Monthly),
-            Self::Quarters(_) => aligned(Interval::Quarterly),
-            Self::Years(_) => aligned(Interval::Yearly),
-            Self::Weekday(weekday) => add_days(
-                date,
-                -(weekday_of(date) - i64::from(*weekday)).rem_euclid(7),
-            ),
-            Self::Once | Self::Days(_) | Self::MonthDay(_) | Self::MonthAndDay(..) => {
-                date.to_string()
-            }
-        }
-    }
+/// The start of the period of `rule`'s interval holding `date` (hledger's
+/// `intervalBoundaryBefore`: the first column's start of a one-day report
+/// on `date`, as [`ReportInterval::first_boundary`] finds it): the Monday,
+/// the 1st of the month, quarter or year, the latest such weekday or nth
+/// weekday; `date` itself when that start falls after it (a day of the
+/// month or of the year), for a day count, or for a rule that fires once.
+fn boundary_before(rule: &PeriodicTransaction, date: &str) -> String {
+    ReportInterval::of_kind(rule.period.kind)
+        .map(|interval| interval.first_boundary(date, true))
+        .filter(|start| start.as_str() <= date)
+        .unwrap_or_else(|| date.to_string())
 }
 
 /// The goal transactions `rules` generate, from the goal start (see the
@@ -478,8 +472,8 @@ fn goal_transactions(
         .max_by(|(a, _), (b, _)| a.cmp(b));
     let start = match longest {
         None => first,
-        Some((interval, rule)) => {
-            let boundary = interval.boundary_before(&first);
+        Some((_, rule)) => {
+            let boundary = boundary_before(rule, &first);
             let floor = match &rule.period.start {
                 Some(from) => boundary.max(from.clone()),
                 None => boundary,
@@ -490,7 +484,7 @@ fn goal_transactions(
     let last = add_days(&window.end, -1);
     let mut firings = Vec::new();
     for rule in rules {
-        for date in occurrences(&start, &last, &rule.period).map_err(invalid)? {
+        for date in forecast_occurrences(&start, &last, &rule.period).map_err(invalid)? {
             firings.push((date, *rule));
         }
     }
@@ -513,9 +507,9 @@ struct Counted {
 
 /// The postings of `journal` a side adds up, in journal order: those dated
 /// in `window` that `options`' query, statuses and `-R` select, each under
-/// the name `rename` gives its account, in its column of `columns` (the last
-/// for one after them), with the amounts the query keeps. None when the side
-/// has no columns.
+/// the name `rename` gives its account (its `--pivot` name, when `options`
+/// pivot), in its column of `columns` (the last for one after them), with
+/// the amounts the query keeps. None when the side has no columns.
 fn count(
     journal: &Journal,
     options: &ReportOptions,
@@ -531,6 +525,10 @@ fn count(
     let account_tags = crate::wire::account_tag_map(&journal.accounts);
     let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
     let type_of = |name: &str| types.account_type(name);
+    let tags_of = |posting: &Posting| {
+        crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
+    };
+    let pivot = super::Pivot::of(journal, options);
     let mut names: HashMap<&str, String> = HashMap::new();
     let mut counted = Vec::new();
     for txn in &journal.transactions {
@@ -542,10 +540,14 @@ fn count(
             if !window.holds(date) || !picks(options, txn, posting) {
                 continue;
             }
-            let name = names
-                .entry(posting.account.0.as_str())
-                .or_insert_with(|| rename(&posting.account.0));
-            let tags = crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags);
+            let name = match &pivot {
+                None => names
+                    .entry(posting.account.0.as_str())
+                    .or_insert_with(|| rename(&posting.account.0))
+                    .clone(),
+                Some(pivot) => rename(&pivot.name(txn, posting, &tags_of)),
+            };
+            let tags = tags_of(posting);
             if !options.query.matches_as(
                 txn,
                 posting,
@@ -561,7 +563,7 @@ fn count(
             let (amount, precisions) =
                 super::value_posting(valuer, options, txn, posting, date, kept)?;
             counted.push(Counted {
-                account: name.clone(),
+                account: name,
                 column: columns
                     .partition_point(|column| column.start.as_str() <= date)
                     .checked_sub(1),

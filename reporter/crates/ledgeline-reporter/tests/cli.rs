@@ -158,22 +158,38 @@ fn usage_and_io_errors_exit_2() {
 
 #[test]
 fn a_block_core_refuses_on_reading_the_books_names_the_hledger_setting() {
-    // Every block's flags are ones core computes, so the report runs; the
-    // budget block's `~ every weekday` rule is refused only once the books
-    // are read, so that block fails and names the setting, and the rest
-    // still show.
-    let money = fixtures().join("books/reports/money.md");
+    // Every block's flags and query are ones core computes, so the report
+    // runs; the `bse tag:` block is refused only once the books are read
+    // (`equity` declares a tag), so that block fails and names the setting,
+    // and the other still shows.
+    let books = tempfile::tempdir().expect("tempdir");
+    std::fs::write(books.path().join("ledgeline.toml"), "[reporter]\n").expect("write");
+    std::fs::write(
+        books.path().join("all.journal"),
+        "account equity  ; entity: home\n\n\
+         2026-01-02 opening\n    assets:checking  $500.00\n    equity:opening\n\n\
+         2026-01-07 Corner Market\n    expenses:food  $80.00\n    assets:checking\n",
+    )
+    .expect("write");
+    let report = books.path().join("r.md");
+    std::fs::write(
+        &report,
+        "---\ntype: report\njournal: all.journal\n---\n\n\
+         ```ledgeline-report\nbal expenses\n```\n\n\
+         ```ledgeline-report\nbse tag:entity=home\n```\n",
+    )
+    .expect("write");
     let (code, stdout, stderr) = run(reporter()
         .arg("query")
-        .arg(&money)
+        .arg(&report)
         .env("LEDGELINE_HLEDGER", "/no/such/hledger")
         .env("PATH", ""));
     assert_eq!(code, 1, "{stderr}");
     assert!(
-        stderr.contains("--budget") && stderr.contains("LEDGELINE_HLEDGER"),
+        stderr.contains("balancesheetequity") && stderr.contains("LEDGELINE_HLEDGER"),
         "{stderr}"
     );
-    assert!(stdout.contains("| expenses:food | $793.65 |"), "{stdout}");
+    assert!(stdout.contains("| expenses:food | $80.00 |"), "{stdout}");
 }
 
 #[test]

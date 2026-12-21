@@ -702,18 +702,188 @@ fn a_journal_of_rules_alone_reports_goals_only_for_a_given_period() {
 }
 
 #[test]
-fn what_it_cannot_place_exactly_is_refused() {
+fn a_rule_with_no_from_is_phased_from_the_goal_start() {
+    // The goals start where the monthly rule's period does, on Thursday
+    // 2026-01-01, so the weekly goal falls on Thursdays: five in January.
+    let text = "\
+~ weekly
+    (expenses:coffee)   $10
+
+~ monthly
+    (expenses:rent)   $900
+
+2026-01-07 coffee
+    expenses:coffee   $8
+    assets:cash
+";
     assert_eq!(
-        refusal(SPENDING, &["--monthly", "--pivot=payee"]),
-        "balance --budget with --pivot"
+        report(text, &["--monthly", "--begin=2026-01", "--end=2026-03"]),
+        [
+            "dates: 2026-01-01 2026-02-01",
+            "<unbudgeted>: $-8p0 / null | [] / null  T=$-8p0 / []  A=$-4p0 / []",
+            "expenses:coffee: $8p0 / $50p0 | [] / $40p0  T=$8p0 / $90p0  A=$4p0 / $45p0",
+            "expenses:rent: [] / $900p0 | [] / $900p0  T=[] / $1800p0  A=[] / $900p0",
+            "TOTAL: $0p0 / $950p0 | [] / $940p0  T=$0p0 / $1890p0  A=$0p0 / $945p0",
+        ]
     );
-    let nth = "~ every 2nd monday\n    (expenses:a)  $1\n\n2026-01-05\n    (expenses:a)  $1\n";
-    assert!(
-        refusal(nth, &["--monthly"]).contains("an nth weekday of the month"),
-        "{}",
-        refusal(nth, &["--monthly"])
+}
+
+#[test]
+fn the_longest_rule_can_phase_a_monthly_goal_off_the_first() {
+    // `every mon,thu` outranks `monthly`, so the goals start on Monday 01-05
+    // and the monthly goal falls on the 5th: with -H, February holds both.
+    let text = "\
+~ monthly
+    (expenses:food)   $300
+
+~ every mon,thu
+    (expenses:lunch)   $12
+
+2026-01-07 lunch
+    expenses:lunch   $11
+    assets:cash
+
+2026-02-03 groceries
+    expenses:food   $280
+    assets:cash
+";
+    assert_eq!(
+        report(
+            text,
+            &[
+                "--monthly",
+                "--historical",
+                "--begin=2026-02",
+                "--end=2026-03"
+            ]
+        ),
+        [
+            "dates: 2026-02-01",
+            "<unbudgeted>: $-291p0 / null  T=$-291p0 / null  A=$-291p0 / []",
+            "expenses:food: $280p0 / $600p0  T=$280p0 / $600p0  A=$280p0 / $600p0",
+            "expenses:lunch: $11p0 / $192p0  T=$11p0 / $192p0  A=$11p0 / $192p0",
+            "TOTAL: $0p0 / $792p0  T=$0p0 / $792p0  A=$0p0 / $792p0",
+        ]
     );
-    let dated =
-        "~ monthly\n    (expenses:a)  $1  ; date: 2026-01-09\n\n2026-01-05\n    (expenses:a)  $1\n";
-    assert!(refusal(dated, &["--monthly"]).contains("a posting date in a rule"));
+}
+
+#[test]
+fn a_fifth_weekday_a_month_lacks_falls_in_the_next_month() {
+    // Fridays the 30th of January, then March 6th, April 3rd, May 1st and
+    // 29th: none in February or June, two in May.
+    let text = "\
+~ every 5th friday
+    (expenses:windows)   $30
+
+2026-01-05 windows
+    (expenses:windows)   $30
+";
+    assert_eq!(
+        report(text, &["--monthly", "--begin=2026-01", "--end=2026-07"]),
+        [
+            "dates: 2026-01-01 2026-02-01 2026-03-01 2026-04-01 2026-05-01 2026-06-01",
+            "expenses:windows: $30p0 / $30p0 | [] / [] | [] / $30p0 | [] / $30p0 | [] / $60p0 | [] / []  T=$30p0 / $150p0  A=$5p0 / $25p0",
+            "TOTAL: $30p0 / $30p0 | [] / [] | [] / $30p0 | [] / $30p0 | [] / $60p0 | [] / []  T=$30p0 / $150p0  A=$5p0 / $25p0",
+        ]
+    );
+}
+
+#[test]
+fn a_rule_postings_date_dates_every_goal_it_makes() {
+    let text = "\
+~ monthly from 2026-01
+    (expenses:rent)   $900  ; date: 2026-01-15
+
+2026-01-03 rent
+    (expenses:rent)   $900
+
+2026-02-03 rent
+    (expenses:rent)   $950
+";
+    assert_eq!(
+        report(text, &["--monthly", "--begin=2026-01", "--end=2026-03"]),
+        [
+            "dates: 2026-01-01 2026-02-01",
+            "expenses:rent: $900p0 / $1800p0 | $950p0 / []  T=$1850p0 / $1800p0  A=$925p0 / $900p0",
+            "TOTAL: $900p0 / $1800p0 | $950p0 / []  T=$1850p0 / $1800p0  A=$925p0 / $900p0",
+        ]
+    );
+}
+
+#[test]
+fn a_rule_assertion_is_checked_over_the_goals_alone() {
+    let text = "\
+~ monthly from 2026-01
+    expenses:savings   $100 = $100
+    assets:bank
+
+2026-01-03 save
+    expenses:savings   $100
+    assets:bank
+";
+    assert_eq!(
+        report(text, &["--monthly", "--begin=2026-01", "--end=2026-02"]),
+        [
+            "dates: 2026-01-01",
+            "assets:bank: $-100p0 / $-100p0  T=$-100p0 / $-100p0  A=$-100p0 / $-100p0",
+            "expenses:savings: $100p0 / $100p0  T=$100p0 / $100p0  A=$100p0 / $100p0",
+            "TOTAL: $0p0 / $0p0  T=$0p0 / $0p0  A=$0p0 / $0p0",
+        ]
+    );
+    // The second month's goal makes $200, whatever the actual postings say.
+    match run(text, &["--monthly", "--begin=2026-01", "--end=2026-03"]) {
+        Err(CommandError::Invalid(why)) => assert_eq!(
+            why,
+            "0.journal:2: balance assertion failed in expenses:savings\n\
+             In commodity $ at this point, excluding subaccounts, ignoring costs,\n\
+             the asserted balance is:       $100\n\
+             but the calculated balance is: $200\n\
+             (difference: $-100)"
+        ),
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+#[test]
+fn pivot_renames_the_actual_postings_and_never_the_goals() {
+    let text = "\
+~ monthly from 2026-01
+    (shop)   $100
+
+2026-01-05 shop
+    expenses:food   $80
+    assets:bank
+
+2026-01-10 fun
+    expenses:fun   $30
+    assets:bank
+";
+    assert_eq!(
+        report(text, &["--monthly", "--pivot=payee"]),
+        [
+            "dates: 2026-01-01",
+            "shop: $0p0 / $100p0  T=$0p0 / $100p0  A=$0p0 / $100p0",
+            "TOTAL: $0p0 / $100p0  T=$0p0 / $100p0  A=$0p0 / $100p0",
+        ]
+    );
+    assert_eq!(
+        report(text, &["--monthly", "--pivot=payee", "--empty"]),
+        [
+            "dates: 2026-01-01",
+            "<unbudgeted>:fun: $0p0 / null  T=$0p0 / []  A=$0p0 / []",
+            "shop: $0p0 / $100p0  T=$0p0 / $100p0  A=$0p0 / $100p0",
+            "TOTAL: $0p0 / $100p0  T=$0p0 / $100p0  A=$0p0 / $100p0",
+        ]
+    );
+}
+
+#[test]
+fn a_period_it_does_not_read_is_refused() {
+    let text =
+        "~ every last day of month\n    (expenses:a)  $1\n\n2026-01-05\n    (expenses:a)  $1\n";
+    assert_eq!(
+        refusal(text, &["--monthly"]),
+        "balance --budget with the periodic rule `~ every last day of month`: its period isn't \
+         read natively yet"
+    );
 }
