@@ -72,8 +72,14 @@ If there is no rate on the purchase date, Ledgeline can't know the basis. It
 shows a dash and a warning naming the commodity. A [`P` directive](prices.md)
 on or before that date fixes it.
 
-The page also values everything in one currency. hledger's `holdings` values
-each lot in its own cost currency, so it can show `$720, €600` where Ledgeline
+The difference is the currency part of the gain. Under Show in, Ledgeline
+splits a converted gain into what the price did and what the exchange rate did
+([Price gain and currency gain](index.md#price-gain-and-currency-gain)), and
+the price part is the figure hledger reports.
+
+Each row is in one currency: as recorded, the one the holding is quoted in;
+under Show in, the one you chose. hledger's `holdings` values each lot in its
+own cost currency, so it can show `$720, €600` for one holding where Ledgeline
 shows `$1,440`.
 
 ## Prices from your own trades
