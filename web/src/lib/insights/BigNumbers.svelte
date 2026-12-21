@@ -1,5 +1,6 @@
 <!-- Big numbers: Income / Expenses / Net for the filtered period.
-     Primary (most-used) commodity prominent; other commodities listed small.
+     The lead commodity (most income and expenses, then most used) prominent;
+     other commodities listed small.
      Every figure is the engine's exact Dec (`/api/journal/summary`, sign-adjusted
      per the journal's detected conventions), formatted with formatAmount — no
      float accumulation anywhere. -->
@@ -9,6 +10,7 @@
     import {signClass} from "#lib/format/sign.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import type {CommoditySummary, JournalSummary} from "#lib/journalView/types.js";
+    import {leadOf} from "./series";
 
     let {summary}: {summary: JournalSummary | null} = $props();
 
@@ -26,8 +28,9 @@
         categories: [],
     });
 
-    const primary = $derived(summary?.perCommodity[0] ?? empty);
-    const others = $derived(summary?.perCommodity.slice(1) ?? []);
+    const lead = $derived(leadOf(summary));
+    const primary = $derived(lead ?? empty);
+    const others = $derived(summary?.perCommodity.filter((entry) => entry !== lead) ?? []);
 
     const fmt = (entry: CommoditySummary, qty: Dec): string => formatAmount({commodity: entry.commodity, qty, style: entry.style});
 

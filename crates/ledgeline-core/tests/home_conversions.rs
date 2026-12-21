@@ -505,3 +505,16 @@ fn the_quoted_figures_are_still_what_hledger_prints() {
         }
     }
 }
+
+/// The panel leads with the commodity most income and expenses are in, not
+/// the one most postings use: this rupee book moves dollars between its own
+/// accounts more often than it earns or spends anything else, and its
+/// Activity figures (₹450,000.00 earned, `hledger -f
+/// fixtures/conversions/multi-currency.journal bal type:R -N`) are rupees.
+#[test]
+fn the_panel_leads_with_what_income_and_expenses_are_in() {
+    let books = Books::load(FIXTURE);
+    let figures =
+        serde_json::to_value(summary(books.view(), &books.order, &everything())).expect("json");
+    assert_eq!(figures["primary"], json!("₹"));
+}

@@ -348,6 +348,9 @@ pub struct DebitCreditTotal {
 
 struct Tally {
     count: usize,
+    /// How many of `count` are income or expense amounts: what the panel's
+    /// Activity figures are made of, so the commodity it leads with.
+    flows: usize,
     income: Dec,
     expenses: Dec,
     /// Bit `i` set when `CATEGORY_ORDER[i]` has a posting in this commodity.
@@ -358,6 +361,7 @@ impl Default for Tally {
     fn default() -> Self {
         Self {
             count: 0,
+            flows: 0,
             income: Dec::zero(),
             expenses: Dec::zero(),
             categories: 0,
@@ -543,8 +547,14 @@ pub fn summary(view: JournalView<'_>, positions: &[u32], filter: &JournalFilter)
             tally.categories |= category_bit(category);
             let shown = display_qty(amount.quantity, category, view.conventions(symbol));
             match category {
-                RootCategory::Revenue => tally.income = add(tally.income, shown),
-                RootCategory::Expense => tally.expenses = add(tally.expenses, shown),
+                RootCategory::Revenue => {
+                    tally.flows += 1;
+                    tally.income = add(tally.income, shown);
+                }
+                RootCategory::Expense => {
+                    tally.flows += 1;
+                    tally.expenses = add(tally.expenses, shown);
+                }
                 _ => {}
             }
         }
@@ -552,6 +562,16 @@ pub fn summary(view: JournalView<'_>, positions: &[u32], filter: &JournalFilter)
     let mut ranked: Vec<(&str, Tally)> = tallies.into_iter().collect();
     ranked
         .sort_by(|(a_name, a), (b_name, b)| b.count.cmp(&a.count).then_with(|| a_name.cmp(b_name)));
+    // The panel leads with the commodity most income and expenses are in,
+    // then the most used: a rupee book that moves dollars between its own
+    // accounts more often than it earns or spends them leads with rupees.
+    let lead = ranked
+        .iter()
+        .enumerate()
+        .max_by(|(a_rank, (_, a)), (b_rank, (_, b))| {
+            a.flows.cmp(&b.flows).then_with(|| b_rank.cmp(a_rank))
+        })
+        .map(|(_, entry)| entry);
     let style_of = |symbol: &str| WireStyle::from(styles.get(symbol).unwrap_or(&default_style()));
     let per_commodity: Vec<CommoditySummary> = ranked
         .iter()
@@ -596,7 +616,7 @@ pub fn summary(view: JournalView<'_>, positions: &[u32], filter: &JournalFilter)
             .collect(),
         per_commodity,
         max_depth,
-        primary: ranked.first().map(|(symbol, _)| (*symbol).to_string()),
+        primary: lead.map(|(symbol, _)| (*symbol).to_string()),
         debit_credit: Vec::new(),
     }
 }

@@ -312,6 +312,7 @@ export interface JournalSummary {
     perCommodity: CommoditySummary[];
     /** Deepest account under the account selection; at least 1. */
     maxDepth: number;
+    /** The commodity the insights panel leads with: most income and expenses, then most used. Null for an empty view. */
     primary: string | null;
     /** The footer's debit and credit totals, most-used commodity first. Empty for an empty view, or from an older engine. */
     debitCredit: DebitCreditTotal[];

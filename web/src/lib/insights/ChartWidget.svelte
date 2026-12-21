@@ -28,7 +28,7 @@
     import {journal} from "#lib/stores/journal.svelte.js";
     import {journalView} from "#lib/stores/journalView.svelte.js";
     import {commodityApiParams} from "#lib/stores/reports.svelte.js";
-    import {formatChartValue, formatCompactChartValue, OTHER, type Interval} from "./series";
+    import {formatChartValue, formatCompactChartValue, leadOf, OTHER, type Interval} from "./series";
 
     let {
         summary,
@@ -65,7 +65,7 @@
 
     const commodities = $derived(summary?.commodities ?? []);
     const commodity = $derived(
-        chosenCommodity !== null && commodities.includes(chosenCommodity) ? chosenCommodity : (commodities[0] ?? journal.dominantCommodity)
+        chosenCommodity !== null && commodities.includes(chosenCommodity) ? chosenCommodity : (leadOf(summary)?.commodity ?? journal.dominantCommodity)
     );
     const entry = $derived(summary?.perCommodity.find((candidate) => candidate.commodity === commodity) ?? null);
     const style = $derived(entry?.style ?? DEFAULT_AMOUNT_STYLE);

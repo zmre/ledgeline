@@ -41,6 +41,7 @@
     import BigNumbers from "./BigNumbers.svelte";
     import ChartWidget from "./ChartWidget.svelte";
     import DepthSlider from "./DepthSlider.svelte";
+    import {leadOf} from "./series";
 
     const TABS: {id: InsightsTab; label: string}[] = [
         {id: "activity", label: "Activity"},
@@ -77,7 +78,7 @@
     // filter is in flight. Sign conventions are the engine's, detected over the
     // whole journal so they hold still as the filter moves.
     const summary = $derived(converting ? homeAnswer : journalView.summary);
-    const primary = $derived(summary?.perCommodity[0] ?? null);
+    const primary = $derived(leadOf(summary));
 
     // The Balances view's data: the engine's answer for the whole journal as of
     // today, refetched whenever the journal generation moves (an edit, a file
