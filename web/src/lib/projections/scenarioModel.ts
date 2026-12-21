@@ -26,7 +26,7 @@
 // list does too: [`scenarioClasses`].
 
 import {encodeDec, parseAmountInput} from "#lib/api/editMapping.js";
-import type {RenderProjectionBody, RunProjectionBody, WireCommentIn, WireLayoutItemIn, WireScenarioIn} from "#lib/api/native.js";
+import type {RenderProjectionBody, RunProjectionBody, WireAmountIn, WireCommentIn, WireLayoutItemIn, WireScenarioIn} from "#lib/api/native.js";
 import {add, cmp, isZero, type Dec} from "#lib/domain/money.js";
 import {blankRuleForm, cloneRuleForm, ruleFormComplete, ruleFormToWire, type AutoRuleForm, type RuleAmount} from "#lib/autoRules/ruleForm.js";
 import {isAccountType, type AccountClasses, type AccountType} from "#lib/domain/accountClass.js";
@@ -632,7 +632,22 @@ function layoutId(kind: ItemKind, key: string): string {
 }
 
 function cloneAmount(amount: ScenarioAmount): ScenarioAmount {
-    return {commodity: amount.commodity, quantity: {m: amount.quantity.m, p: amount.quantity.p}, precision: amount.precision};
+    const bare = {commodity: amount.commodity, quantity: {m: amount.quantity.m, p: amount.quantity.p}, precision: amount.precision};
+    return amount.annotation === undefined ? bare : {...bare, annotation: amount.annotation};
+}
+
+/** An opening balance on the way out: a balance, so never a cost or lot (the engine refuses one). */
+function balanceToWire(amount: ScenarioAmount): WireAmountIn {
+    return {commodity: amount.commodity, quantity: encodeDec(amount.quantity), precision: amount.precision};
+}
+
+/**
+ * An amount on the way out, its cost and lot (`annotation`) sent back exactly
+ * as served: the run and the preview then price it as the file does.
+ */
+function amountToWire(amount: ScenarioAmount): WireAmountIn {
+    const bare = balanceToWire(amount);
+    return amount.annotation === undefined ? bare : {...bare, annotation: amount.annotation};
 }
 
 /**
@@ -658,16 +673,13 @@ export function scenarioToWire(full: Scenario): WireScenarioIn {
             // contribution.
             role: line.role,
             account: line.account,
-            amount: {commodity: line.amount.commodity, quantity: encodeDec(line.amount.quantity), precision: line.amount.precision},
+            amount: amountToWire(line.amount),
             // Signed as the file writes it, edited or not: the engine takes
             // it as is. (The wire's optional `entry`, a magnitude the engine
             // signs by account type, is never sent.)
             period: {raw: line.period.raw},
             growth: line.growth === null ? null : {rate: encodeDec(line.growth.rate), unit: line.growth.unit},
-            opening:
-                line.opening === null
-                    ? null
-                    : {commodity: line.opening.commodity, quantity: encodeDec(line.opening.quantity), precision: line.opening.precision},
+            opening: line.opening === null ? null : balanceToWire(line.opening),
             note: line.note,
             // Blank is "none" on the wire too, but trimmed here so a
             // half-cleared box is never sent as an account named " ".
@@ -685,7 +697,7 @@ export function scenarioToWire(full: Scenario): WireScenarioIn {
             description: event.description,
             postings: event.postings.map((posting) => ({
                 account: posting.account,
-                amount: {commodity: posting.amount.commodity, quantity: encodeDec(posting.amount.quantity), precision: posting.amount.precision},
+                amount: amountToWire(posting.amount),
                 comment: posting.comment,
             })),
             counter: accountOrNull(event.counter),

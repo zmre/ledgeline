@@ -602,6 +602,8 @@ interface RawScenarioAmount {
     quantity?: RawDec;
     /** DISPLAY precision, which is NOT `quantity.places`; the growth curve is wrong without it. */
     precision?: number;
+    /** The cost and lot as written, omitted when there are none. Opaque to the client. */
+    annotation?: string;
 }
 
 interface RawScenarioPeriod {
@@ -2939,6 +2941,9 @@ function decodeScenarioAmount(raw: RawScenarioAmount | undefined, context: strin
         // guessed it would send back a different growth curve than the one it
         // was shown.
         precision: decodeCount(raw.precision, `${context} precision`),
+        // Kept as sent and sent back the same, so the run and the save price
+        // the amount as the file does. Absent is "no cost or lot".
+        ...(raw.annotation === undefined ? {} : {annotation: str(raw.annotation, `${context} annotation`)}),
     });
 }
 

@@ -66,6 +66,14 @@ export interface ScenarioAmount {
     commodity: string;
     quantity: Dec;
     precision: number;
+    /**
+     * The amount's cost and lot as the file writes them (`@ $1.15`,
+     * `{$250.00}`), absent when it has neither. Opaque: the editor never shows,
+     * reads or edits it, only keeps it on the amount it came with and sends it
+     * back, so a run, a preview and a save all price the amount as the file
+     * does. A new quantity keeps it; a new amount starts without one.
+     */
+    annotation?: string;
 }
 
 /** A recurrence, in the three readings the table needs. Only `raw` is read back by the engine. */

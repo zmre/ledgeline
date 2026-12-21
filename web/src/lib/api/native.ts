@@ -1130,6 +1130,12 @@ export interface WireAmountIn {
     commodity: string;
     quantity: WireDec;
     precision: number;
+    /**
+     * The cost and lot exactly as served, never on an opening balance. Left
+     * out, a save still keeps the file's own, but a run and a preview then
+     * price the amount without them.
+     */
+    annotation?: string;
 }
 
 /**
