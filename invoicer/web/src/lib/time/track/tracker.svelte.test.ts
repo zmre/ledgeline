@@ -5,7 +5,7 @@
 // ui-prefs.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {EditorApiError} from "#lib/editorApi.js";
-import {answer, fakeApi, running, trackState} from "./fixtures.js";
+import {answer, fakeApi, qty, running, trackState} from "./fixtures.js";
 import {Tracker} from "./tracker.svelte.js";
 
 /** A promise and its resolvers, to hold a request open. */
@@ -99,9 +99,70 @@ describe("COMPONENT the tracker store", () => {
         expect(tracker.todaySeconds).toBe(4500 + 660);
     });
 
+    it("counts the running figure as Settings chooses: the account's time today unless told otherwise", async () => {
+        // Slot 2 banked 1h today, all of today 1h 15m; the timer has run 10m 30s.
+        const tracker = await loaded(fakeApi(() => running(trackState(), 2, 630)));
+        expect(tracker.runningShows).toBe("account");
+        expect(tracker.runningFigure).toBe(70 * 60);
+        expect(tracker.runningText).toBe("1h 10m");
+        tracker.runningShows = "day";
+        expect(tracker.runningText).toBe("1h 25m");
+        tracker.runningShows = "session";
+        expect(tracker.runningText).toBe("10m");
+    });
+
+    it("counts a slotless running account from the server's banked time, and nothing while nothing runs", async () => {
+        const state = running(trackState(), 2, 630);
+        const slotless = {
+            ...state,
+            running: state.running && {...state.running, account: "internal:training", slot: null, banked_today: qty(25 * 60)},
+            slots: trackState().slots,
+        };
+        const tracker = await loaded(fakeApi(() => slotless));
+        // 25m banked today on an account no slot holds, plus a 10m 30s stretch.
+        expect(tracker.runningText).toBe("35m");
+        const idle = await loaded(fakeApi(() => trackState()));
+        expect(idle.runningFigure).toBe(0);
+    });
+
+    it("picks up a stopped account's banked minutes when it starts again", async () => {
+        let now = 1_000_000;
+        const api = fakeApi(() => running(trackState(), 3, 0));
+        api.stop.mockReturnValueOnce(held<ReturnType<typeof answer>>().promise);
+        api.toggle.mockReturnValueOnce(held<ReturnType<typeof answer>>().promise);
+        const tracker = await loaded(api, () => now);
+        now += 12 * 60_000 + 40_000;
+        tracker.tick();
+        expect(tracker.runningText).toBe("12m");
+        void tracker.stop();
+        // 12m 40s banks as 13m; starting slot 3 again shows them at once.
+        void tracker.toggle(3);
+        expect(tracker.state?.running?.account).toBe("clients:globex:audit");
+        expect(tracker.runningText).toBe("13m");
+    });
+
     describe("the clock", () => {
         beforeEach(() => vi.useFakeTimers({now: 1_000_000}));
         afterEach(() => vi.useRealTimers());
+
+        it("turns the running figure over as the stretch reaches each minute, in every choice", async () => {
+            const tracker = await loaded(
+                fakeApi(() => running(trackState(), 2, 600 + 45)),
+                () => Date.now()
+            );
+            const stopClock = tracker.startClock();
+            const figures = (): string[] =>
+                (["account", "day", "session"] as const).map((shows) => {
+                    tracker.runningShows = shows;
+                    return tracker.runningText;
+                });
+            expect(figures()).toEqual(["1h 10m", "1h 25m", "10m"]);
+            await vi.advanceTimersByTimeAsync(14_999);
+            expect(figures()).toEqual(["1h 10m", "1h 25m", "10m"]);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(figures()).toEqual(["1h 11m", "1h 26m", "11m"]);
+            stopClock();
+        });
 
         it("ticks as the running timer reaches each minute, not each second", async () => {
             const tracker = await loaded(

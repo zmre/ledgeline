@@ -108,6 +108,10 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
     ));
     let state = AppState::with_native(books.clone(), app_dirs, Some(native))
         .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
+    // Ledgeline Timer, nested in this app's bundle: only the macOS window
+    // opens it.
+    #[cfg(all(target_os = "macos", not(feature = "mobile")))]
+    let state = state.with_timer(super::timer::TimerHelper::for_this_install());
     if let Some(unopened) = unopened {
         state.set_unopened(unopened);
     }

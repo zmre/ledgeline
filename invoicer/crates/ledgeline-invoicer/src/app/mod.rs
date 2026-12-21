@@ -45,6 +45,7 @@ pub(crate) mod settings;
 pub(crate) mod settings_wire;
 pub(crate) mod templates;
 pub(crate) mod time;
+pub(crate) mod timer;
 #[cfg(feature = "server")]
 pub(crate) mod watch;
 
@@ -56,6 +57,7 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
+use invoicer_core::time::last_stop::LastStops;
 use ledgeline_core::ui_prefs::UiPrefsSession;
 use ledgeline_shell::security::{self, AccessToken, Security};
 use ledgeline_shell::update_check::UpdateChecker;
@@ -155,6 +157,9 @@ pub(crate) struct AppState {
     /// checks unless the desktop boot or `--server` installed a real one
     /// ([`AppState::with_update_checker`]).
     update: Arc<UpdateChecker>,
+    /// Ledgeline Timer, the macOS menu bar timer: unavailable unless the
+    /// desktop window installed it ([`AppState::with_timer`]).
+    timer: Arc<timer::TimerHelper>,
 }
 
 struct Shared {
@@ -164,6 +169,10 @@ struct Shared {
     unopened: ArcSwapOption<Unopened>,
     app_dirs: AppDirs,
     prefs: UiPrefsSession,
+    /// Where each person's timer last stopped, per books: the file in the
+    /// app's data folder that the command line and Ledgeline Timer share;
+    /// this process's memory in browser mode (e2e) or with no data folder.
+    last_stops: LastStops,
     /// The desktop (PDF, Share…, Copy file, the browser), when this
     /// process has an event loop to serve it ([`native`]).
     native: Option<Arc<dyn Native>>,
@@ -194,15 +203,22 @@ impl AppState {
         native: Option<Arc<dyn Native>>,
         prefs: UiPrefsSession,
     ) -> Self {
+        let last_stops = if prefs.is_browser() {
+            LastStops::in_memory()
+        } else {
+            LastStops::in_dir(app_dirs.data_dir.as_deref())
+        };
         Self {
             inner: Arc::new(Shared {
                 books: ArcSwapOption::from(books),
                 unopened: ArcSwapOption::empty(),
                 app_dirs,
                 prefs,
+                last_stops,
                 native,
             }),
             update: Arc::new(UpdateChecker::unavailable(env!("CARGO_PKG_VERSION"))),
+            timer: Arc::new(timer::TimerHelper::unavailable()),
         }
     }
 
@@ -218,6 +234,23 @@ impl AppState {
     /// This launch's update check.
     pub(crate) fn update(&self) -> &UpdateChecker {
         &self.update
+    }
+
+    /// Open Ledgeline Timer with `timer`: the macOS window passes
+    /// [`timer::TimerHelper::for_this_install`]; tests a fake launcher.
+    #[cfg(any(
+        all(target_os = "macos", feature = "gui", not(feature = "mobile")),
+        test
+    ))]
+    #[must_use]
+    pub(crate) fn with_timer(mut self, timer: timer::TimerHelper) -> Self {
+        self.timer = Arc::new(timer);
+        self
+    }
+
+    /// Ledgeline Timer, as this process can open it.
+    pub(crate) fn timer(&self) -> &timer::TimerHelper {
+        &self.timer
     }
 
     /// The desktop's native side, if this process has one.
@@ -264,6 +297,11 @@ impl AppState {
 
     pub(crate) fn ui_prefs(&self) -> &UiPrefsSession {
         &self.inner.prefs
+    }
+
+    /// Where each person's timer last stopped ([`LastStops`]).
+    pub(crate) fn last_stops(&self) -> &LastStops {
+        &self.inner.last_stops
     }
 }
 
@@ -370,6 +408,8 @@ mod spa_shell_csp_tests;
 mod tests;
 #[cfg(test)]
 mod time_tests;
+#[cfg(test)]
+mod timer_tests;
 #[cfg(test)]
 mod update_tests;
 

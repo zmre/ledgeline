@@ -36,7 +36,9 @@
 //! - [`receivables`]: open invoices, aging, DSO (§4.6);
 //! - [`time`]: time tracking joined to customers, the catalog and the
 //!   books — the tracker, entries, accounts, unbilled time, and billing it
-//!   as an invoice draft or an accounts-payable bill.
+//!   as an invoice draft or an accounts-payable bill;
+//! - [`prefs`]: the invoicer's UI preferences schema, shared by the app, its
+//!   command line and Ledgeline Timer.
 //!
 //! These rules apply: no globals, no platform `cfg`, and all IO through a
 //! Ledgeline `Vault`.
@@ -59,6 +61,7 @@ pub mod index;
 pub mod notes;
 pub mod numbering;
 mod par;
+pub mod prefs;
 pub mod problem;
 pub mod receivables;
 pub mod reconcile;

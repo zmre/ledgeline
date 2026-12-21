@@ -181,12 +181,13 @@ When the invoicer writes a new time file the roll-up doesn't include yet, such a
 
 Your own choices are kept with your other view settings, under `[time]` in `ui-prefs.toml`:
 
-| Key             | Default | Means                                                                                  |
-|-----------------|---------|----------------------------------------------------------------------------------------|
-| `person`        | none    | Your name in the time files. Set at setup, or with **Change** on Track.                |
-| `step`          | `5`     | Minutes that <kbd>+</kbd> and <kbd>-</kbd> add or take off.                              |
-| `long-running`  | `240`   | Minutes before a running clock asks whether it was left on. `0` turns it off.          |
-| `weekly-target` | `0`     | Hours a week, drawn on Track's week strip and the overview's chart. `0` is no target. |
+| Key             | Default   | Means                                                                                 |
+|-----------------|-----------|---------------------------------------------------------------------------------------|
+| `person`        | none      | Your name in the time files. Set at setup, or with **Change** on Track.               |
+| `step`          | `5`       | Minutes that <kbd>+</kbd> and <kbd>-</kbd> add or take off.                           |
+| `long-running`  | `240`     | Minutes before a running clock asks whether it was left on. `0` turns it off.         |
+| `weekly-target` | `0`       | Hours a week, drawn on Track's week strip and the overview's chart. `0` is no target. |
+| `running-shows` | `account` | What a running time counts: `account` (that account's time today), `day` (all of today's) or `session` (since it last started). Set in **Settings → Appearance**, or in [Ledgeline Timer](menu-bar-timer.md#settings). |
 
 ```toml
 [time]

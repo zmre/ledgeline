@@ -618,6 +618,74 @@ async fn an_outside_edit_reaches_the_state_and_the_change_events() {
     assert_eq!(entries["total"]["text"], "1h 45m", "the cache was dropped");
 }
 
+/// Ledgeline Timer (another process) starts a timer: the real watcher
+/// sends the change event the SPA refreshes its tracker on, and the state
+/// shows it running, within the watcher's debounce.
+#[cfg(feature = "server")]
+#[tokio::test(flavor = "multi_thread")]
+async fn another_apps_tracker_write_reaches_the_watcher_and_the_state() {
+    use invoicer_core::time::last_stop::LastStops;
+    use invoicer_core::time::tracking::{Target, Tracking};
+    use invoicer_core::time::{TimeBooks, TimePrefs, parse_moment};
+    use ledgeline_core::vault::{LocalVault, Vault};
+    use std::sync::Arc;
+
+    let app = time_app();
+    let mut events = app.books.subscribe();
+    let _watcher = super::watch::spawn(Arc::clone(&app.books)).expect("watching");
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let (vault, main) = LocalVault::for_journal(&root(&app).join("books.journal")).expect("vault");
+    let vault: Arc<dyn Vault> = Arc::new(vault);
+    let time = TimeBooks::open(vault, main).expect("time");
+    let prefs = TimePrefs {
+        person: Some("pat".to_string()),
+        ..TimePrefs::default()
+    };
+    let stops = LastStops::in_memory();
+    let started = std::time::Instant::now();
+    Tracking {
+        books: &time,
+        book: None,
+        prefs: &prefs,
+        stops: &stops,
+    }
+    .start(
+        &Target::Account("clients:acme:tax-return".to_string()),
+        &parse_moment("2026-11-26T14:00:00").expect("moment"),
+    )
+    .expect("the Timer's start");
+    let changed = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv())
+        .await
+        .expect("an event in time")
+        .expect("an event");
+    eprintln!(
+        "the change event came {:?} after the write",
+        started.elapsed()
+    );
+    assert!(
+        changed
+            .paths
+            .iter()
+            .any(|path| path == "time/pat/2026-11.timedot"),
+        "{:?}",
+        changed.paths
+    );
+    // What the SPA reads next (pat being the person it tracks as).
+    let (status, _, body) = super::tests::send(
+        &app.router,
+        with_body(
+            "PATCH",
+            "/api/ui-prefs",
+            &json!({"time": {"person": "pat"}}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let state = ok(&app, authed(&format!("/api/time/state?now={NOW}"))).await;
+    assert_eq!(state["running"]["account"], "clients:acme:tax-return");
+    assert_eq!(state["running"]["banked_today"]["seconds"], 0);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn browser_storage_keeps_the_trackers_prefs_for_the_process() {
     // The e2e harness's mode: nothing is written, yet the time routes must

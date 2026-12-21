@@ -16,11 +16,17 @@
 //   minute, as each of the timer's own minutes is reached (re-aligned on
 //   every state change, so a timer just started turns over on time too).
 //   A write's prediction reads the clock itself, never a stale tick.
+// - What a running timer's figure counts (the lamp, the timer button, the
+//   panel's running line, the window title) is Settings' choice
+//   (`runningShows`, which the layout keeps in step with the saved prefs):
+//   the running account's time today, all of today's, or this stretch. Its
+//   banked part is whole minutes, so it turns over with `elapsed`, on the
+//   same ticks.
 import {EditorApiError} from "#lib/editorApi.js";
 import {errorText} from "#lib/labels.js";
 import {httpTrackApi, type DayLine, type SlotTarget, type TrackApi, type TrackWrite} from "#lib/time/api/track.js";
 import type {Guard, Slot, TrackState} from "#lib/time/types.js";
-import {optimisticStop, optimisticToggle} from "./format.js";
+import {DEFAULT_RUNNING_SHOWS, elapsedText, optimisticStop, optimisticToggle, runningSeconds, type RunningShows} from "./format.js";
 
 /** The slots' pins as five places (`""` empty). */
 export const PIN_COUNT = 5;
@@ -46,6 +52,8 @@ export class Tracker {
     message = $state<string | null>(null);
     /** The clock, in ms, ticking as each minute of a running timer is reached. */
     now = $state(0);
+    /** What a running timer's figure counts (Settings, `time.running-shows`). */
+    runningShows = $state<RunningShows>(DEFAULT_RUNNING_SHOWS);
 
     readonly #api: TrackApi;
     readonly #clock: () => number;
@@ -84,6 +92,24 @@ export class Tracker {
      */
     get elapsed(): number {
         return Math.floor(this.#elapsedAt(this.now) / 60) * 60;
+    }
+
+    /**
+     * A running timer's figure, live, in seconds (whole minutes), as
+     * `runningShows` counts it (`runningSeconds` in ./format.ts): with
+     * `account`, the running account's banked time today (the server's
+     * `banked_today`, slot or not), plus `elapsed`. 0 while nothing runs.
+     */
+    get runningFigure(): number {
+        const state = this.state;
+        const running = state?.running ?? null;
+        if (state === null || running === null) return 0;
+        return runningSeconds(this.runningShows, this.elapsed, {account: running.banked_today.seconds, day: state.banked_today.seconds});
+    }
+
+    /** `runningFigure` as people read it: `0m`, `12m`, `1h 22m`. */
+    get runningText(): string {
+        return elapsedText(this.runningFigure);
     }
 
     /** Today's total with the running timer, live. */

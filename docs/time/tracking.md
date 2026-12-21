@@ -1,6 +1,6 @@
 ---
 title: Tracking time
-description: "The Track page in Ledgeline Invoicer: ten slots with one key each, the running light in the sidebar, the timer button and the New menu's time choices, adjusting and noting time, today's card, the long-running check, keys on macOS, Linux and Windows, and the time command line for Raycast, Alfred and Stream Deck."
+description: "The Track page in Ledgeline Invoicer: ten slots with one key each, the running light in the sidebar and what its running time counts, the timer button and the New menu's time choices, adjusting and noting time, today's card, the long-running check, keys on macOS, Linux and Windows, and the time command line for Raycast, Alfred, Hammerspoon, Stream Deck and global keys on Windows and Linux."
 order: 10
 tags: [invoicer, time]
 ---
@@ -97,6 +97,16 @@ At the top of the sidebar, on every screen:
 
 The running time is in hours and minutes, never seconds: `0m` in the first minute, then `12m`, then `1h 05m`. It moves on as each minute is reached, and today's totals move with it. The same goes for the timer button, the tracker beside the light and Track.
 
+By default the running time is the account's time today, this stretch included. Stop or switch away, come back later, and it carries on from where it was rather than starting again at `0m`. **Settings → Appearance → Time tracker → The running time counts** changes that, for this computer:
+
+| Choice                                  | Counts                                                    |
+|-----------------------------------------|-----------------------------------------------------------|
+| **That account's time today** (default) | All of the running account's time today                   |
+| **All of today's time**                 | Everything tracked today, on every account                |
+| **This stretch only**                   | The time since the clock last started                     |
+
+Time already recorded counts in the whole minutes the slots show, so the running time and the slot's total agree. The choice applies wherever the running time shows: the light, the tracker's running line, the timer button, the window title (`▶ 23m · …`) and [Ledgeline Timer](menu-bar-timer.md) in the macOS menu bar.
+
 Colour is never the only sign. The shape (▶ or ■) and the time show it too, and a screen reader reads "running" or "stopped". Before setup, the light reads **Set up time tracking**, and with nothing tracked yet it reads **No active timer**.
 
 ### The tracker beside the light
@@ -164,7 +174,7 @@ A slot key on an empty slot opens Track with the account search, so you can fill
 The keys match the physical digit keys, so they work on any keyboard layout. They aren't the obvious <kbd>Cmd</kbd>+<kbd>Shift</kbd>+digit on macOS because macOS keeps <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> to <kbd>6</kbd> for screenshots. On Linux and Windows, <kbd>Ctrl</kbd>+<kbd>Alt</kbd> is AltGr on many European layouts and types characters such as `{` and `@`, so the invoicer leaves it alone.
 
 > [!NOTE]
-> These keys work while the invoicer's window has focus. To drive the tracker from anywhere, use the [command line](#the-command-line) from a launcher.
+> These keys work while the invoicer's window has focus. On a Mac, [Ledgeline Timer](menu-bar-timer.md) opens the tracker from any app with <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd>. On Windows and Linux, bind the [command line](#global-keys-on-windows-and-linux) to keys of your own.
 
 Press <kbd>?</kbd> for the full list. Track's own keys are under **Track**, and the ones that work everywhere under **Time**.
 
@@ -220,8 +230,28 @@ Each command runs once, quickly, with no window, so you can bind it to a key or 
 
 - **Raycast**: make a script command per slot that runs `ledgeline-invoicer time toggle 1`, and give it a hotkey.
 - **Alfred**: a workflow with a hotkey trigger and a **Run Script** action running the same command.
-- **Stream Deck**: a button per slot, each running the command through a shell-script action, plus one for `time stop`.
+- **Hammerspoon**: bind a key per slot in `~/.hammerspoon/init.lua` (below).
+- **Stream Deck**: a button per slot, each running the command through a shell-script action, plus one for `time stop`. On a Mac, [Ledgeline Timer's](menu-bar-timer.md#settings) **Direct keys** let a plain **Hotkey** action do it instead.
 - **macOS Shortcuts**: a **Run Shell Script** action.
+
+On a Mac, the command is inside the app: `/Applications/Ledgeline Invoicer.app/Contents/MacOS/ledgeline-invoicer`, unless you installed it with Nix or Cargo, which put `ledgeline-invoicer` on your PATH. For Hammerspoon:
+
+```lua
+local invoicer = "/Applications/Ledgeline Invoicer.app/Contents/MacOS/ledgeline-invoicer"
+local books = os.getenv("HOME") .. "/books/books.journal"
+
+-- Control+Option+Command+1 … 0 start or stop a slot; Control+Option+Command+. stops.
+for slot = 0, 9 do
+  hs.hotkey.bind({"ctrl", "alt", "cmd"}, tostring(slot), function()
+    hs.task.new(invoicer, nil, {"time", "toggle", tostring(slot), "-f", books}):start()
+  end)
+end
+hs.hotkey.bind({"ctrl", "alt", "cmd"}, ".", function()
+  hs.task.new(invoicer, nil, {"time", "stop", "-f", books}):start()
+end)
+```
+
+These are the same keys as Ledgeline Timer's **Direct keys**, so use one or the other: with both on, each key press toggles twice.
 
 Give the command your books' journal (`-f ~/books/books.journal`), since a launcher doesn't start in your books folder. For a status line or a menu-bar widget, `time status --json` has the running clock under `running`, or `null` when nothing runs:
 
@@ -229,3 +259,59 @@ Give the command your books' journal (`-f ~/books/books.journal`), since a launc
 ledgeline-invoicer time status --json -f ~/books/books.journal \
   | jq -r 'if .running then "▶ \(.running.label) \(.running.elapsed.text)" else "■" end'
 ```
+
+### Global keys on Windows and Linux
+
+The invoicer's own [keys](#keys-on-every-screen) work only while its window has focus, and Ledgeline Timer is for macOS only. On Windows and Linux, bind `time toggle N` and `time stop` to keys of your own, and they work in every app. Each key press runs the command once; the invoicer's window, if it's open, shows the change at once.
+
+The examples use <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> … <kbd>0</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd>, the keys the invoicer uses in its own window, so the same keys work everywhere. If another app you use needs them, pick others, but keep away from two families:
+
+- <kbd>Ctrl</kbd>+<kbd>Alt</kbd>: on Windows it's the same as AltGr, which types characters such as `{`, `@` and `€` on many European layouts. A global key on <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd> would stop you typing `{` on a German keyboard.
+- <kbd>Win</kbd>+digit (with or without <kbd>Shift</kbd>, <kbd>Ctrl</kbd> or <kbd>Alt</kbd>): Windows uses all of these to open the apps pinned to the taskbar, and GNOME uses <kbd>Super</kbd>+digit the same way for the dash.
+
+**Windows, with AutoHotkey.** Install [AutoHotkey](https://www.autohotkey.com/) v2, save this as `time-keys.ahk`, and double-click it. To have it start with Windows, put a shortcut to it in your Startup folder (<kbd>Win</kbd>+<kbd>R</kbd>, `shell:startup`).
+
+```autohotkey
+#Requires AutoHotkey v2.0
+; Ctrl+Shift+1 … 0 start or stop a slot; Ctrl+Shift+. stops.
+Invoicer := EnvGet("LOCALAPPDATA") "\Programs\Ledgeline Invoicer\ledgeline-invoicer.exe"
+Books := EnvGet("USERPROFILE") "\books\books.journal"
+
+Time(args) {
+    Run('"' Invoicer '" time ' args ' -f "' Books '"', , "Hide")
+}
+
+^+1::Time("toggle 1")
+^+2::Time("toggle 2")
+^+3::Time("toggle 3")
+^+4::Time("toggle 4")
+^+5::Time("toggle 5")
+^+6::Time("toggle 6")
+^+7::Time("toggle 7")
+^+8::Time("toggle 8")
+^+9::Time("toggle 9")
+^+0::Time("toggle 0")
+^+.::Time("stop")
+```
+
+`Invoicer` is where the installer puts the app, for your user only. Change `Books` to your books' main journal.
+
+**Windows, with a Stream Deck.** Give each button a **System → Hotkey** action that sends one of the keys above, with the AutoHotkey script running. Or point a **System → Open** action at a one-line `.cmd` file per slot, such as `slot-1.cmd`:
+
+```bat
+@"%LOCALAPPDATA%\Programs\Ledgeline Invoicer\ledgeline-invoicer.exe" time toggle 1 -f "%USERPROFILE%\books\books.journal"
+```
+
+A `.cmd` file flashes a console window as it runs; the Hotkey action doesn't.
+
+**Linux, GNOME.** Open **Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts**, and add one shortcut per slot, plus one for stop:
+
+| Name         | Command                                                                                     | Shortcut                                     |
+|--------------|---------------------------------------------------------------------------------------------|----------------------------------------------|
+| Time slot 1  | `sh -c 'ledgeline-invoicer time toggle 1 -f "$HOME/books/books.journal"'`                    | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> |
+| …            | …                                                                                           | …                                            |
+| Time stop    | `sh -c 'ledgeline-invoicer time stop -f "$HOME/books/books.journal"'`                        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd> |
+
+GNOME runs the command without a shell, so `~` and `$HOME` work only inside `sh -c '…'`. It also doesn't read your shell's PATH: if `ledgeline-invoicer` came from Nix or Cargo, give its full path, such as `$HOME/.nix-profile/bin/ledgeline-invoicer` or `$HOME/.cargo/bin/ledgeline-invoicer`.
+
+**Linux, KDE Plasma.** In Plasma 6, open **System Settings → Keyboard → Shortcuts**, choose **Add New → Command or Script…**, enter the same command, and set its shortcut. In Plasma 5 it's **System Settings → Shortcuts → Custom Shortcuts → Edit → New → Global Shortcut → Command/URL**. The same notes on `sh -c` and the full path apply.

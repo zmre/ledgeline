@@ -36,6 +36,14 @@ export interface RunningView {
     /** `YYYY-MM-DDTHH:MM:SS`, local. */
     since: string;
     elapsed: Qty;
+    /**
+     * Its person's banked time on this account today, `elapsed` not
+     * included, whether or not a slot holds the account: what
+     * `time.running-shows = account` counts from.
+     */
+    banked_today: Qty;
+    /** The latest note on this account's line today. */
+    note: string | null;
     person: string | null;
     file: string;
     format: "timedot" | "timeclock";

@@ -72,6 +72,13 @@ pub struct RunningView {
     pub since: String,
     /// How long it has run.
     pub elapsed: Qty,
+    /// Its person's time on this account today, banked (the running
+    /// stretch, [`Self::elapsed`], not included), whether or not a slot
+    /// holds the account: what `time.running-shows = account` counts from
+    /// ([`super::shows`]).
+    pub banked_today: Qty,
+    /// The latest note on this account's line today (what Note edits).
+    pub note: Option<String>,
     /// Whose it is.
     pub person: Option<String>,
     /// The file its marker (or `i` line) is in.
@@ -156,7 +163,8 @@ pub struct TrackState {
     pub track_file: Option<String>,
 }
 
-fn timestamp(at: &Moment) -> String {
+/// `YYYY-MM-DDTHH:MM:SS`.
+pub(crate) fn timestamp(at: &Moment) -> String {
     format!("{}T{}", at.date, format_clock(at.seconds))
 }
 
@@ -270,6 +278,32 @@ pub fn slot_of(slots: &[(u8, SlotKind, Option<String>)], account: &str) -> Optio
         .map(|(key, _, _)| *key)
 }
 
+/// One person's day: their banked time per account, and the latest note on
+/// each account's lines.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DayTotals<'b> {
+    /// Banked time per account (a running timer not included).
+    pub by_account: BTreeMap<&'b str, TimeQty>,
+    /// The latest non-empty note per account, in file order.
+    pub notes: BTreeMap<&'b str, &'b str>,
+}
+
+/// `person`'s day `date` in `book` (with no person, time with none).
+#[must_use]
+pub fn day_totals<'b>(book: &'b TimeBook, person: Option<&str>, date: &str) -> DayTotals<'b> {
+    book.entries
+        .iter()
+        .filter(|entry| entry.date == date && is_mine(entry.person.as_deref(), person))
+        .fold(DayTotals::default(), |mut day, entry| {
+            let total = day.by_account.entry(&entry.account).or_default();
+            *total = total.plus(entry.quantity);
+            if !entry.note.is_empty() {
+                day.notes.insert(&entry.account, &entry.note);
+            }
+            day
+        })
+}
+
 fn running_view(
     book: &TimeBook,
     running: &Running,
@@ -277,12 +311,21 @@ fn running_view(
     now: &Moment,
 ) -> RunningView {
     let elapsed = now.epoch_seconds() - running.since.epoch_seconds();
+    let day = day_totals(book, running.person.as_deref(), &now.date);
+    let account = running.account.as_str();
     RunningView {
         account: running.account.clone(),
         label: label(book, &running.account),
         slot: slot_of(slots, &running.account),
         since: timestamp(&running.since),
         elapsed: TimeQty::from_seconds(elapsed.max(0)).into(),
+        banked_today: day
+            .by_account
+            .get(account)
+            .copied()
+            .unwrap_or_default()
+            .into(),
+        note: day.notes.get(account).map(|note| (*note).to_string()),
         person: running.person.clone(),
         file: running.source.file.clone(),
         format: running.format.name(),
@@ -378,18 +421,13 @@ pub fn state(
             .iter()
             .filter(|entry| is_mine(entry.person.as_deref(), person))
     };
-    let mut today_by_account: BTreeMap<&str, TimeQty> = BTreeMap::new();
-    let mut notes: BTreeMap<&str, &str> = BTreeMap::new();
+    let DayTotals {
+        by_account: today_by_account,
+        notes,
+    } = day_totals(book, person, &today);
     let mut by_day: BTreeMap<&str, TimeQty> = BTreeMap::new();
     let mut last_used: BTreeMap<&str, &str> = BTreeMap::new();
     for entry in mine() {
-        if entry.date == today {
-            let slot = today_by_account.entry(&entry.account).or_default();
-            *slot = slot.plus(entry.quantity);
-            if !entry.note.is_empty() {
-                notes.insert(&entry.account, &entry.note);
-            }
-        }
         if week_dates.contains(&entry.date) {
             let day = by_day.entry(&entry.date).or_default();
             *day = day.plus(entry.quantity);

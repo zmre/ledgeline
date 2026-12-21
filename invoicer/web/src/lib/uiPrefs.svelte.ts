@@ -12,6 +12,9 @@
 //   invoicer's own view state), saves at once, as the theme does.
 // - Whether the round timer button shows (`timerButton`, the invoicer's own,
 //   on unless turned off), set on Settings → Appearance; saves at once too.
+//   So do what a running timer's figure counts (`time.running-shows`, shared
+//   with Ledgeline Timer) and the answer to "Keep the timer in the menu
+//   bar?" (`menuBarTimer`, `ask` until answered).
 // - The update check's two keys (`checkForUpdates`,
 //   `skippedUpdateVersion`), app-wide and shared with Ledgeline, so one answer
 //   covers both apps. They save at once, and their setters resolve once the
@@ -33,8 +36,16 @@ import type {UpdatePrefs} from "#ui/update/checker.svelte.js";
 import {EXTERNAL_EDITOR_COMMAND_KEY, EXTERNAL_EDITOR_KEY} from "#ui/externalEditor/externalEditor.js";
 import {send} from "./editorApi.js";
 import {cleanMatching, defaultMatching, MATCHING_KEYS, type Matching, type MatchingKey} from "./matching.js";
+import {DEFAULT_RUNNING_SHOWS, isRunningShows, type RunningShows} from "./time/track/format.js";
 
 export {MATCHING_KEYS, type Matching, type MatchingKey};
+
+/** The answer to "Keep the timer in the menu bar?": not yet, yes (opened), or no. */
+export type MenuBarChoice = "ask" | "on" | "off";
+
+const isMenuBarChoice = (value: unknown): value is MenuBarChoice => value === "ask" || value === "on" || value === "off";
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Every key this app may pin to the books. */
 export type PinnableKey = "theme" | "uiScale" | MatchingKey;
@@ -86,6 +97,8 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
     #uiScale = $state(DEFAULT_SCALE);
     #libraryOpen = $state(false);
     #timerButton = $state(true);
+    #runningShows = $state<RunningShows>(DEFAULT_RUNNING_SHOWS);
+    #menuBarTimer = $state<MenuBarChoice>("ask");
     #ready = $state(false);
     #storage = $state<"files" | "browser" | null>(null);
     #localKeys = $state<string[]>([]);
@@ -142,6 +155,26 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
         if (shown === this.#timerButton) return;
         this.#timerButton = shown;
         this.#queue({timerButton: shown}, 0);
+    }
+
+    /** What a running timer's figure counts (`time.running-shows`): the account's time today unless changed. */
+    get runningShows(): RunningShows {
+        return this.#runningShows;
+    }
+    set runningShows(shows: RunningShows) {
+        if (shows === this.#runningShows) return;
+        this.#runningShows = shows;
+        this.#queue({time: {"running-shows": shows}}, 0);
+    }
+
+    /** The answer to "Keep the timer in the menu bar?" (`menuBarTimer`): "ask" until answered. */
+    get menuBarTimer(): MenuBarChoice {
+        return this.#menuBarTimer;
+    }
+    set menuBarTimer(choice: MenuBarChoice) {
+        if (choice === this.#menuBarTimer) return;
+        this.#menuBarTimer = choice;
+        this.#queue({menuBarTimer: choice}, 0);
     }
 
     /** Check for a newer release on startup; "ask" until answered. */
@@ -265,6 +298,9 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
         if (typeof prefs.uiScale === "number" && !("uiScale" in this.#pending)) this.#uiScale = wholeScale(prefs.uiScale);
         if (typeof prefs.sidebarLibraryOpen === "boolean" && !("sidebarLibraryOpen" in this.#pending)) this.#libraryOpen = prefs.sidebarLibraryOpen;
         if (typeof prefs.timerButton === "boolean" && !("timerButton" in this.#pending)) this.#timerButton = prefs.timerButton;
+        const time = prefs.time;
+        if (isObject(time) && isRunningShows(time["running-shows"]) && !("time" in this.#pending)) this.#runningShows = time["running-shows"];
+        if (isMenuBarChoice(prefs.menuBarTimer) && !("menuBarTimer" in this.#pending)) this.#menuBarTimer = prefs.menuBarTimer;
         if (isCheckPref(prefs.checkForUpdates) && !("checkForUpdates" in this.#pending)) this.#checkForUpdates = prefs.checkForUpdates;
         if ("skippedUpdateVersion" in prefs && !("skippedUpdateVersion" in this.#pending)) {
             const skipped = prefs.skippedUpdateVersion;

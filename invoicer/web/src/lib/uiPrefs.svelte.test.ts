@@ -106,6 +106,39 @@ describe("COMPONENT UiPrefs", () => {
         expect(api.patch).toHaveBeenCalledTimes(1);
     });
 
+    it("counts the account's time today in a running figure until told otherwise, and saves a change at once under [time]", async () => {
+        const api = fakeApi();
+        const prefs = new UiPrefs(api, 400);
+        expect(prefs.runningShows).toBe("account");
+        api.load.mockResolvedValueOnce({prefs: {time: {"running-shows": "day", step: 5}}, storage: "files", localKeys: [], issues: []});
+        await prefs.load();
+        expect(prefs.runningShows).toBe("day");
+        api.load.mockResolvedValueOnce({prefs: {time: {"running-shows": "week"}}, storage: "files", localKeys: [], issues: []});
+        await prefs.load();
+        expect(prefs.runningShows).toBe("day");
+        prefs.runningShows = "session";
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch).toHaveBeenCalledWith({time: {"running-shows": "session"}});
+        prefs.runningShows = "session";
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks about the menu bar timer until answered, and saves the answer at once", async () => {
+        const api = fakeApi();
+        const prefs = new UiPrefs(api, 400);
+        expect(prefs.menuBarTimer).toBe("ask");
+        await prefs.load();
+        expect(prefs.menuBarTimer).toBe("ask");
+        api.load.mockResolvedValueOnce({prefs: {menuBarTimer: "off"}, storage: "files", localKeys: [], issues: []});
+        await prefs.load();
+        expect(prefs.menuBarTimer).toBe("off");
+        prefs.menuBarTimer = "on";
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch).toHaveBeenCalledWith({menuBarTimer: "on"});
+        expect(prefs.menuBarTimer).toBe("on");
+    });
+
     it("loads the update check's pref, shared with Ledgeline, and saves an answer at once", async () => {
         const api = fakeApi();
         api.load.mockResolvedValueOnce({prefs: {checkForUpdates: "off", skippedUpdateVersion: ""}, storage: "files", localKeys: [], issues: []});

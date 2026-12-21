@@ -32,8 +32,8 @@
     import {INVOICER_SECTION_IDS, NEW_ACTION_ORDER, RUNNING_TIMER_ORDER, nativeSections, nativeTitle, newMenuActions, trackerAction} from "#lib/native/menu.js";
     import {fetchUnbilled} from "#lib/time/api/billing.js";
     import {timeAppLayer} from "#lib/time/keys.js";
-    import {elapsedText} from "#lib/time/track/format.js";
     import GuardDialog from "#lib/time/track/GuardDialog.svelte";
+    import {menuBarTimer} from "#lib/time/track/menuBar.svelte.js";
     import TimeLamp from "#lib/time/track/TimeLamp.svelte";
     import TimerButton from "#lib/time/track/TimerButton.svelte";
     import {TrackerPanel} from "#lib/time/track/panel.svelte.js";
@@ -70,6 +70,10 @@
     // the saved prefs so a button turned off never flashes in.
     const trackerPanel = new TrackerPanel();
     const timerButton = $derived(uiPrefs.uiPrefsReady && uiPrefs.timerButton);
+    // What a running timer's figure counts follows Settings (`time.running-shows`).
+    $effect(() => {
+        tracker.runningShows = uiPrefs.runningShows;
+    });
 
     let books = $state<BooksInfo | null>(null);
     /** Customers with unbilled time: To bill's count; null before time is set up. */
@@ -192,6 +196,9 @@
 
     onMount(() => {
         void uiPrefs.load();
+        // Whether the menu bar timer can be opened here (the macOS desktop
+        // app only), for the tracker's first-use card.
+        void menuBarTimer.refresh();
         // The cookie MBR's pages need before any is shown in a frame.
         ensureSession().catch((error: unknown) => console.warn("session:", error));
         // The tracker's state (the lamp), its clock, and a re-read when the
@@ -217,11 +224,11 @@
         untrack(() => void tracker.refresh());
     });
 
-    // The window title shows the running timer.
+    // The window title shows the running timer's figure.
     const titlePrefix = new TitlePrefix();
     $effect(() => {
         const running = tracker.state?.running ?? null;
-        titlePrefix.set(running === null ? null : elapsedText(tracker.elapsed));
+        titlePrefix.set(running === null ? null : tracker.runningText);
     });
     $effect(() => () => titlePrefix.stop());
 
@@ -287,7 +294,13 @@
 <div class="app-shell flex h-screen flex-col bg-base-100 text-base-content md:flex-row">
     {#if !native}
         <Sidebar {links} {books} {newChoices} settings={settingsLink} groups={[library]}>
-            {#snippet lamp()}<TimeLamp {tracker} trackHref={resolve("/time/track")} onPick={pickOnTrack} panel={trackerPanel} />{/snippet}
+            {#snippet lamp()}<TimeLamp
+                    {tracker}
+                    trackHref={resolve("/time/track")}
+                    onPick={pickOnTrack}
+                    panel={trackerPanel}
+                    menuBar={menuBarTimer}
+                />{/snippet}
         </Sidebar>
     {/if}
     <main class="app-main min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4 md:p-6">
@@ -301,7 +314,7 @@
 
 <!-- The round timer button, on every screen, the iOS app's too. -->
 {#if timerButton}
-    <TimerButton {tracker} trackHref={resolve("/time/track")} onPick={pickOnTrack} panel={trackerPanel} />
+    <TimerButton {tracker} trackHref={resolve("/time/track")} onPick={pickOnTrack} panel={trackerPanel} menuBar={menuBarTimer} />
 {/if}
 
 {#if tracker.guard !== null && tracker.state?.running}

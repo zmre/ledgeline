@@ -54,6 +54,9 @@ export function slotName(slot: Slot): string {
     return slot.kind === "pinned" ? "Empty pin" : "Empty";
 }
 
+/** Banked seconds as a slot shows them: whole minutes, half up (`1m 29s` is `1m`, `1m 30s` is `2m`). */
+const bankedAsShown = (seconds: number): number => roundMinutes(Math.max(0, seconds)) * 60;
+
 /**
  * A slot's seconds today, with `elapsed` (the running timer's whole minutes,
  * live) on the one that runs. The running one counts what it already had in
@@ -61,7 +64,49 @@ export function slotName(slot: Slot): string {
  * it turns over with the timer.
  */
 export function slotSeconds(slot: Slot, elapsed: number): number {
-    return slot.running ? roundMinutes(slot.today.seconds) * 60 + elapsed : slot.today.seconds;
+    return slot.running ? bankedAsShown(slot.today.seconds) + elapsed : slot.today.seconds;
+}
+
+/**
+ * What a running timer's figure counts (`time.running-shows` in ui-prefs.toml,
+ * shared with Ledgeline Timer): the running account's time today, all of
+ * today's time, or only this stretch.
+ */
+export type RunningShows = "account" | "day" | "session";
+
+/** The choices, in Settings' order. */
+export const RUNNING_SHOWS: readonly RunningShows[] = ["account", "day", "session"];
+
+/** Until Settings chooses another. */
+export const DEFAULT_RUNNING_SHOWS: RunningShows = "account";
+
+/** Whether `value` is one of the choices. */
+export const isRunningShows = (value: unknown): value is RunningShows => typeof value === "string" && (RUNNING_SHOWS as readonly string[]).includes(value);
+
+/**
+ * A running timer's figure, in seconds (always whole minutes), as `shows`
+ * counts it. `stretch` is the running stretch's seconds, of which only the
+ * minutes reached count (never rounded up). Banked time counts in the minutes
+ * the slots show it in (rounded half up, as `slotSeconds` counts it):
+ *
+ * - `session`: the stretch's minutes;
+ * - `account`: the running account's banked time today plus those, so a timer
+ *   stopped or switched away from picks up where it left off. `banked.account`
+ *   is null when no slot holds the running account, and then counts nothing;
+ * - `day`: all of today's banked time plus those.
+ *
+ * Ledgeline Timer's menu bar counts by the same rule, so the two agree.
+ */
+export function runningSeconds(shows: RunningShows, stretch: number, banked: {account: number | null; day: number}): number {
+    const minutes = Math.floor(Math.max(0, stretch) / 60) * 60;
+    switch (shows) {
+        case "session":
+            return minutes;
+        case "account":
+            return bankedAsShown(banked.account ?? 0) + minutes;
+        case "day":
+            return bankedAsShown(banked.day) + minutes;
+    }
 }
 
 /** A slot button's accessible name: its key, name, state and today's total (`seconds`). */
@@ -190,6 +235,8 @@ export function optimisticToggle(
         slot: slot?.key ?? null,
         since: stamp(new Date(nowMs)),
         elapsed: zero(),
+        banked_today: (slot === undefined ? undefined : after.slots.find((s) => s.key === slot.key)?.today) ?? zero(),
+        note: slot?.last_note ?? null,
         person: state.person,
         file: state.running?.file ?? state.track_file ?? "",
         format: state.record,
