@@ -7,7 +7,7 @@ tags: [invoicer]
 
 # Keyboard shortcuts
 
-You can write, send and export an invoice without using the mouse. The invoicer uses the same keys as [Ledgeline](../journal/keyboard.md): <kbd>j</kbd> and <kbd>k</kbd> move, <kbd>/</kbd> searches, and <kbd>g</kbd> followed by a letter goes to a page.
+You can write, send and export an invoice without using the mouse. The invoicer uses the same keys as [Ledgeline](../journal/keyboard.md): <kbd>j</kbd> and <kbd>k</kbd> (or <kbd>↓</kbd> and <kbd>↑</kbd>) move, <kbd>/</kbd> searches, and <kbd>g</kbd> followed by a letter goes to a page.
 
 ## Press `?` for help
 
@@ -39,6 +39,8 @@ A capital letter means Shift: <kbd>N</kbd> is <kbd>Shift</kbd>+<kbd>N</kbd>. A s
 
 The text size keys work from inside a field too, and over a dialog. The desktop app's View menu has the same three. See [Appearance](settings.md#appearance).
 
+In the New menu, <kbd>j</kbd> and <kbd>k</kbd> (or <kbd>↓</kbd> and <kbd>↑</kbd>) move, and <kbd>Enter</kbd> makes the one you're on.
+
 ## Go to
 
 | Keys                      | Goes to                      |
@@ -62,26 +64,26 @@ Time tracking also has keys that work on every screen: <kbd>T</kbd> opens the [t
 
 ## Home
 
-| Keys                                   | Does                                                                |
-|----------------------------------------|---------------------------------------------------------------------|
-| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Open Drafts, Outstanding or Paid                                    |
-| <kbd>w</kbd> / <kbd>W</kbd>            | A longer / shorter paid period                                      |
-| <kbd>j</kbd> / <kbd>k</kbd>            | Next / previous recently updated invoice; <kbd>Enter</kbd> opens it |
-| <kbd>Shift</kbd>+<kbd>E</kbd>          | Open the focused recently updated invoice in your editor            |
+| Keys                                                     | Does                                                                |
+|----------------------------------------------------------|---------------------------------------------------------------------|
+| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>                   | Open Drafts, Outstanding or Paid                                    |
+| <kbd>w</kbd> / <kbd>W</kbd>                              | A longer / shorter paid period                                      |
+| <kbd>j</kbd> / <kbd>k</kbd>, <kbd>↓</kbd> / <kbd>↑</kbd> | Next / previous recently updated invoice; <kbd>Enter</kbd> opens it |
+| <kbd>Shift</kbd>+<kbd>E</kbd>                            | Open the focused recently updated invoice in your editor            |
 
 ## Lists
 
 These work on the Invoices, Customers, Snippets and Templates lists.
 
-| Keys                                     | Does                                                                |
-|------------------------------------------|---------------------------------------------------------------------|
-| <kbd>j</kbd> / <kbd>k</kbd>              | Next / previous row                                                 |
-| <kbd>g</kbd> <kbd>g</kbd> / <kbd>G</kbd> | First / last row                                                    |
-| <kbd>o</kbd>                             | Open the row                                                        |
-| <kbd>Enter</kbd>                         | Open the row (with focus in the list)                               |
-| <kbd>Esc</kbd>                           | Clear the row cursor                                                |
-| <kbd>s</kbd> / <kbd>S</kbd>              | Sort by the next column / reverse the sort (Invoices and Customers) |
-| <kbd>Shift</kbd>+<kbd>E</kbd>            | Open the row's file in your editor                                  |
+| Keys                                                     | Does                                                                |
+|----------------------------------------------------------|---------------------------------------------------------------------|
+| <kbd>j</kbd> / <kbd>k</kbd>, <kbd>↓</kbd> / <kbd>↑</kbd> | Next / previous row                                                 |
+| <kbd>g</kbd> <kbd>g</kbd> / <kbd>G</kbd>                 | First / last row                                                    |
+| <kbd>o</kbd>                                             | Open the row                                                        |
+| <kbd>Enter</kbd>                                         | Open the row (with focus in the list)                               |
+| <kbd>Esc</kbd>                                           | Clear the row cursor                                                |
+| <kbd>s</kbd> / <kbd>S</kbd>                              | Sort by the next column / reverse the sort (Invoices and Customers) |
+| <kbd>Shift</kbd>+<kbd>E</kbd>                            | Open the row's file in your editor                                  |
 
 <kbd>Shift</kbd>+<kbd>E</kbd> needs [Edit files in my own editor](../settings/external-editor.md) turned on. A template that ships with the invoicer and isn't in your books yet has no file to open.
 
@@ -109,7 +111,7 @@ In the search box, <kbd>Esc</kbd> clears what you typed, and a second <kbd>Esc</
 | <kbd>D</kbd>                | Discard the changes, after asking                          |
 | <kbd>P</kbd>                | Export the PDF                                             |
 
-Send, Re-book, Void and Discard each open a confirmation with the focus on Cancel, so a stray key does nothing until you choose. Apply payment opens with the best-matching deposit chosen. <kbd>↑</kbd> and <kbd>↓</kbd> choose another. Only the Apply payment button applies the payment, and it waits for the preview.
+Send, Re-book, Void and Discard each open a confirmation with the focus on Cancel, so a stray key does nothing until you choose. Apply payment opens with the best-matching deposit chosen. <kbd>j</kbd> and <kbd>k</kbd>, or <kbd>↓</kbd> and <kbd>↑</kbd>, choose another. Only the Apply payment button applies the payment, and it waits for the preview.
 
 In the customer field, <kbd>↓</kbd> opens the list of customers. Then <kbd>↑</kbd> and <kbd>↓</kbd> move through it, and <kbd>Enter</kbd> chooses one.
 
@@ -167,7 +169,7 @@ In a template's code, <kbd>Tab</kbd> indents. To move on to the next control, pr
 | <kbd>1</kbd> / <kbd>2</kbd> | These books / Appearance               |
 | <kbd>←</kbd> / <kbd>→</kbd> | The other tab, with the focus on a tab |
 
-<kbd>Tab</kbd> moves through every setting in screen order. In a list of choices, <kbd>↑</kbd> and <kbd>↓</kbd> pick one. In a word list, <kbd>Enter</kbd> or <kbd>,</kbd> adds the word you typed. See [Settings](settings.md).
+<kbd>Tab</kbd> moves through every setting in screen order. In a list of choices, <kbd>j</kbd> and <kbd>k</kbd>, or <kbd>↓</kbd> and <kbd>↑</kbd>, pick one. In a word list, <kbd>Enter</kbd> or <kbd>,</kbd> adds the word you typed. See [Settings](settings.md).
 
 ## Dialogs
 

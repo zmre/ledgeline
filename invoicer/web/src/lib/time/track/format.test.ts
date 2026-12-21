@@ -11,16 +11,18 @@ import {
     isRunningShows,
     optimisticStop,
     optimisticToggle,
+    rememberedOf,
     runningSeconds,
     slotAria,
     slotHint,
     slotName,
     slotSeconds,
+    slotTitle,
     stopHint,
     type RunningShows,
 } from "./format.js";
 import {durationText} from "../duration.js";
-import {running, trackState} from "./fixtures.js";
+import {running, trackState, withOther} from "./fixtures.js";
 
 describe("UNIT time durations", () => {
     it("counts a running timer in whole minutes, never seconds", () => {
@@ -54,9 +56,9 @@ describe("UNIT the running figure (time.running-shows)", () => {
     // carry this same table: keep the two in step.
     //
     // Columns: what the figure counts; the running account's banked seconds
-    // today (null: no slot holds it); all banked seconds today; the running
-    // stretch's seconds; what the figure reads.
-    const CASES: [RunningShows, number | null, number, number, string][] = [
+    // today; all banked seconds today; the running stretch's seconds; what
+    // the figure reads.
+    const CASES: [RunningShows, number, number, number, string][] = [
         // Only this stretch: its minutes reached, never rounded up.
         ["session", 0, 0, 0, "0m"],
         ["session", 0, 0, 59, "0m"],
@@ -76,14 +78,13 @@ describe("UNIT the running figure (time.running-shows)", () => {
         ["account", 3300, 3300, 300, "1h 00m"],
         ["account", 3600, 4500, 300, "1h 05m"],
         ["account", 3600, 4500, 3600 + 22 * 60 + 9, "2h 22m"],
-        ["account", null, 4500, 125, "2m"],
         // All of today's time: all the banked minutes, rounded once, plus the stretch's.
         ["day", 0, 0, 0, "0m"],
         ["day", 1500, 4500, 0, "1h 15m"],
         ["day", 1500, 4500, 125, "1h 17m"],
         ["day", 1500, 4919, 0, "1h 22m"],
         ["day", 0, 29, 59, "0m"],
-        ["day", null, 36_000, 0, "10h 00m"],
+        ["day", 0, 36_000, 0, "10h 00m"],
         ["day", 0, 0, 3600 + 22 * 60 + 9, "1h 22m"],
     ];
 
@@ -160,6 +161,10 @@ describe("UNIT the optimistic toggle", () => {
     it("an account by name starts with its label, slotless", () => {
         const next = optimisticToggle(trackState(), {account: "internal:sales", label: "Internal · sales"}, 0, at);
         expect(next?.running).toMatchObject({account: "internal:sales", label: "Internal · sales", slot: null});
+        // Its time already today isn't known here: unknown, never a made-up 0m, until the server answers.
+        expect(next?.running?.banked_today).toBeNull();
+        // A slot's is: what it shows.
+        expect(optimisticToggle(trackState(), {slot: 2}, 0, at)?.running?.banked_today?.seconds).toBe(3600);
     });
 
     it("predicts nothing for an empty slot", () => {
@@ -191,5 +196,19 @@ describe("UNIT time slot names", () => {
         expect(slotAria(one, 0)).toBe("Slot 1: Acme Corp · tax return, stopped, nothing today");
         expect(slotAria(five, 0)).toBe("Slot 5: empty, choose an account to pin");
         expect(slotAria(other, 0)).toBe("Slot 0: choose an account");
+    });
+
+    it("titles slot 0 Other… always, the account it remembers beside it", () => {
+        const plain = trackState().slots;
+        const remembering = withOther().slots;
+        expect([slotTitle(plain[1]), slotTitle(plain[4]), slotTitle(plain[9]), slotTitle(remembering[9])]).toEqual([
+            "Acme Corp · advisory",
+            "Empty pin",
+            "Other…",
+            "Other…",
+        ]);
+        expect([rememberedOf(plain[1]), rememberedOf(plain[9]), rememberedOf(remembering[9])]).toEqual([null, null, "Initech · discovery"]);
+        expect(slotName(remembering[9])).toBe("Initech · discovery");
+        expect(slotAria(remembering[9], 1200)).toBe("Slot 0: choose an account (Initech · discovery, stopped, 20m today)");
     });
 });

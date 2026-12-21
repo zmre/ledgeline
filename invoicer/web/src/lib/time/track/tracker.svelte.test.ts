@@ -217,6 +217,87 @@ describe("COMPONENT the tracker store", () => {
         });
     });
 
+    describe("past midnight", () => {
+        // 23:58:30 local on the fixture's day; slot 2 has run 10m, on 1h banked today.
+        beforeEach(() => vi.useFakeTimers({now: new Date(2026, 10, 26, 23, 58, 30).getTime()}));
+        afterEach(() => vi.useRealTimers());
+
+        /** The fixture's state on the next day: nothing banked yet, slot 2 still running since yesterday. */
+        const nextDay = (seconds: number) =>
+            running(trackState({today: "2026-11-27", banked_today: qty(0), slots: trackState().slots.map((s) => ({...s, today: qty(0)}))}), 2, seconds);
+
+        it("reads the state again once the local date moves on, so yesterday's time stops counting", async () => {
+            let current = running(trackState(), 2, 600);
+            const api = fakeApi(() => current);
+            const tracker = await loaded(api, () => Date.now());
+            const stopClock = tracker.startClock();
+            expect(tracker.runningText).toBe("1h 10m");
+            current = nextDay(12 * 60);
+            // 23:59:30: still the same day, no read.
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(api.state).toHaveBeenCalledTimes(1);
+            expect(tracker.runningText).toBe("1h 11m");
+            // 00:00:30: a new day, read once.
+            await vi.advanceTimersByTimeAsync(60_000);
+            await vi.waitFor(() => expect(api.state).toHaveBeenCalledTimes(2));
+            expect(tracker.state?.today).toBe("2026-11-27");
+            expect(tracker.runningText).toBe("12m");
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(api.state).toHaveBeenCalledTimes(2);
+            stopClock();
+        });
+
+        it("tries again on the next tick when that read fails", async () => {
+            const api = fakeApi(() => running(trackState(), 2, 600));
+            const tracker = await loaded(api, () => Date.now());
+            const stopClock = tracker.startClock();
+            api.state.mockRejectedValueOnce(new Error("offline")).mockImplementation(async () => nextDay(13 * 60));
+            await vi.advanceTimersByTimeAsync(2 * 60_000);
+            await vi.waitFor(() => expect(tracker.refreshError).not.toBeNull());
+            await vi.advanceTimersByTimeAsync(60_000);
+            await vi.waitFor(() => expect(tracker.state?.today).toBe("2026-11-27"));
+            expect(api.state).toHaveBeenCalledTimes(3);
+            stopClock();
+        });
+    });
+
+    describe("a figure not known yet", () => {
+        it("reads … until Settings' choice is known", async () => {
+            const tracker = await loaded(fakeApi(() => running(trackState(), 2, 630)));
+            tracker.runningShows = null;
+            expect(tracker.runningFigure).toBeNull();
+            expect(tracker.runningText).toBe("…");
+            tracker.runningShows = "session";
+            expect(tracker.runningText).toBe("10m");
+        });
+
+        it("reads … for an account no slot holds between the press and the answer, never 0m", async () => {
+            const api = fakeApi();
+            const write = held<ReturnType<typeof answer>>();
+            api.toggle.mockReturnValueOnce(write.promise);
+            const tracker = await loaded(api);
+            const done = tracker.toggleAccount("internal:training", "Internal · training");
+            expect(tracker.state?.running?.account).toBe("internal:training");
+            expect(tracker.runningText).toBe("…");
+            // What doesn't need the account's time is known at once.
+            tracker.runningShows = "session";
+            expect(tracker.runningText).toBe("0m");
+            tracker.runningShows = "day";
+            expect(tracker.runningText).toBe("1h 15m");
+            tracker.runningShows = "account";
+            const state = running(trackState(), 2, 0, "2026-11-26T15:00:00");
+            write.resolve(
+                answer({
+                    ...state,
+                    slots: trackState().slots,
+                    running: state.running && {...state.running, account: "internal:training", slot: null, banked_today: qty(40 * 60)},
+                })
+            );
+            await done;
+            expect(tracker.runningText).toBe("40m");
+        });
+    });
+
     it("stops (or discards, or stops at a time) through the stop route", async () => {
         const api = fakeApi(() => running(trackState(), 2, 600));
         const tracker = await loaded(api);

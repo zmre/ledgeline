@@ -7,12 +7,13 @@
 //   move the running timer by the step. None of them fire while typing in a
 //   field, where Ctrl+Shift+arrows extend the selection.
 // - `trackLayer`, Track's own bare keys: the digits, `+`/`-`, `_` (Shift+-),
-//   `n`, `.`, `e`, `c` and ↑/↓ (which focus the slot, so Enter and Space
-//   press it). They act through the page's handlers.
+//   `n`, `.`, `e`, `c` and j/k or ↓/↑ (which focus the slot, so Enter and
+//   Space press it). They act through the page's handlers.
 //
 // The help sheet lists slot 1 for each set of ten, saying the rest follow,
 // rather than ten rows that differ by a digit.
 import {PRIORITY, type Binding, type Layer} from "#ui/keys/types.js";
+import {upDownBindings} from "#lib/keys/upDown.js";
 import type {Tracker} from "./track/tracker.svelte.js";
 
 /** The slot keys in keyboard order: 1–9, then 0. */
@@ -82,7 +83,7 @@ export interface TrackActions {
     stop: () => void;
     editPin: () => void;
     card: () => void;
-    /** ↑/↓: select the slot above or below. */
+    /** j/k (↓/↑): select the slot below or above. */
     move: (by: 1 | -1) => void;
     /** Whether `e` has a pin to edit (slots 1–5 only). */
     canEditPin: () => boolean;
@@ -104,8 +105,7 @@ export function trackLayer(actions: TrackActions): Layer {
         priority: PRIORITY.page,
         bindings: [
             ...digits,
-            {keys: "ArrowDown", label: "Select the next slot", group: "Track", run: () => actions.move(1)},
-            {keys: "ArrowUp", label: "Select the previous slot", group: "Track", run: () => actions.move(-1)},
+            ...upDownBindings({group: "Track", next: "Select the next slot", previous: "Select the previous slot", move: actions.move}),
             {keys: "+", label: "Add a step to the selected slot (on the running one, start earlier)", group: "Track", run: () => actions.adjust(1)},
             {keys: "=", label: "Add a step", group: "Track", help: false, run: () => actions.adjust(1)},
             {keys: "-", label: "Take a step off the selected slot", group: "Track", run: () => actions.adjust(-1)},

@@ -634,14 +634,19 @@ async fn preview(
 /// change made outside it (an editor, a bank import) within about a second:
 /// `ready`, then `changed` (`{"paths": [...]}`) after each settled change was
 /// re-read and reconciled ([`ledgeline_shell::events`], shared with
-/// Reporter). It ends when the books are swapped (File → Open), and the SPA
-/// reconnects. `409` with no books.
+/// Reporter), and `prefs` when this computer's `ui-prefs.toml` changed (the
+/// desktop window watches it; Ledgeline Timer and Ledgeline save it too). It
+/// ends when the books are swapped (File → Open), and the SPA reconnects.
+/// `409` with no books.
 async fn events(State(state): State<AppState>) -> Result<Response, ApiError> {
     let books = state.open_books()?;
     let receiver = books.subscribe();
+    let prefs = books.subscribe_prefs();
     // The stream must not keep the books alive past File → Open.
     drop(books);
-    Ok(ledgeline_shell::events::response(receiver))
+    Ok(ledgeline_shell::events::response_with_prefs(
+        receiver, prefs,
+    ))
 }
 
 /// The update preferences effective now (`ui-prefs.toml` only: the books'

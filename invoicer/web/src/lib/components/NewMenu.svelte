@@ -6,7 +6,7 @@
 
      Keyboard (WAI-ARIA menu button): ArrowDown on either part, or Enter or
      Space on the arrow, opens the menu on its first item (ArrowUp on its
-     last); in the menu ArrowUp/ArrowDown move (wrapping), Home/End jump,
+     last); in the menu ArrowUp/ArrowDown (or k/j) move (wrapping), Home/End jump,
      Enter follows the item, Escape closes it and puts focus back on the
      arrow, Tab closes it and moves on. A click outside closes it too.
      Shift+N, anywhere, opens it on its first item. -->
@@ -85,12 +85,20 @@
             event.preventDefault();
             all[(index + all.length) % all.length]?.focus();
         };
+        // j and k as Ledgeline's lists have them, unless a modifier makes them a chord.
+        const bare = !(event.ctrlKey || event.metaKey || event.altKey);
         switch (event.key) {
             case "ArrowDown":
                 go(at + 1);
                 break;
             case "ArrowUp":
                 go(at < 0 ? all.length - 1 : at - 1);
+                break;
+            case "j":
+                if (bare) go(at + 1);
+                break;
+            case "k":
+                if (bare) go(at < 0 ? all.length - 1 : at - 1);
                 break;
             case "Home":
                 go(0);

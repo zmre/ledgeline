@@ -58,6 +58,14 @@ export function trackState(overrides: Partial<TrackState> = {}): TrackState {
     };
 }
 
+/** `state` with slot 0 remembering Initech's discovery, 20 minutes today. */
+export function withOther(state: TrackState = trackState()): TrackState {
+    return {
+        ...state,
+        slots: state.slots.map((s) => (s.key === 0 ? slot(0, "other", "clients:initech:discovery", "Initech · discovery", 1200) : s)),
+    };
+}
+
 /** A running timer on slot `key` of `state`, `seconds` old. */
 export function running(state: TrackState, key: number, seconds = 0, since = "2026-11-26T14:05:12"): TrackState {
     const held = state.slots.find((s) => s.key === key);
@@ -68,7 +76,8 @@ export function running(state: TrackState, key: number, seconds = 0, since = "20
         since,
         elapsed: qty(seconds),
         banked_today: held?.today ?? qty(0),
-        note: null,
+        // The latest note on its line today, as the slot has it.
+        note: held?.last_note ?? null,
         person: state.person,
         file: "time/pat/2026-11.timedot",
         format: "timedot",

@@ -19,7 +19,7 @@ Open it from the sidebar (**Time → Track**) or with <kbd>g</kbd> <kbd>r</kbd>.
 |---------------|--------------------------------------------------------------------------------------------------|
 | <kbd>1</kbd>–<kbd>5</kbd> | Your pins: the accounts you choose.                                                  |
 | <kbd>6</kbd>–<kbd>9</kbd> | The accounts you used most recently that aren't pinned, under a **recent** divider.  |
-| <kbd>0</kbd>  | **Other…**: a search over every time account, with **Create account…** at the bottom. The account you choose there stays in slot 0 until you choose another. |
+| <kbd>0</kbd>  | **Other…**: a search over every time account, with **Create account…** at the bottom. The account you choose there stays in slot 0 until you choose another. The slot always reads **Other…**, with that account beside it, its time today, and ▶ while it runs. |
 
 Each slot shows its account, its time today, and either when it started (if it's running), its latest note, or the day you last used it.
 
@@ -34,12 +34,12 @@ Recent accounts come from your own time files, so there's nothing extra to keep.
 
 ## Starting, switching and stopping
 
-| Key                       | Does                                                                                         |
-|---------------------------|----------------------------------------------------------------------------------------------|
-| <kbd>1</kbd>–<kbd>9</kbd> | Start that slot, stopping whatever runs. On the running slot, stop it.                       |
-| <kbd>0</kbd>              | The same for slot 0. With nothing in slot 0 yet, open the account search.                    |
-| <kbd>.</kbd>              | Stop the clock.                                                                              |
-| <kbd>↑</kbd> / <kbd>↓</kbd> | Select the slot above or below. <kbd>Enter</kbd> or <kbd>Space</kbd> presses it.            |
+| Key                         | Does                                                                                                                        |
+|-----------------------------|-----------------------------------------------------------------------------------------------------------------------------|
+| <kbd>1</kbd>–<kbd>9</kbd>   | Start that slot, stopping whatever runs. On the running slot, stop it.                                                      |
+| <kbd>0</kbd>                | Open the account search. The account slot 0 holds comes first, so <kbd>Enter</kbd> starts it, or stops it if it's running.  |
+| <kbd>.</kbd>                | Stop the clock.                                                                                                             |
+| <kbd>j</kbd> / <kbd>k</kbd> | Select the slot below or above. <kbd>↓</kbd> and <kbd>↑</kbd> do the same. <kbd>Enter</kbd> or <kbd>Space</kbd> presses it. |
 
 Clicking a slot does the same as its key.
 
@@ -95,7 +95,7 @@ At the top of the sidebar, on every screen:
 | Running | A green ▶, the account, the running time, and its key (<kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>2</kbd>) |
 | Stopped | A grey ■, the last account, and the key that resumes it                                         |
 
-The running time is in hours and minutes, never seconds: `0m` in the first minute, then `12m`, then `1h 05m`. It moves on as each minute is reached, and today's totals move with it. The same goes for the timer button, the tracker beside the light and Track.
+The running time is in hours and minutes, never seconds: `0m` in the first minute, then `12m`, then `1h 05m`. It moves on as each minute is reached, and today's totals move with it. The same goes for the tracker beside the light and Track. The timer button shows no time itself: its tooltip and the name a screen reader reads carry it.
 
 By default the running time is the account's time today, this stretch included. Stop or switch away, come back later, and it carries on from where it was rather than starting again at `0m`. **Settings → Appearance → Time tracker → The running time counts** changes that, for this computer:
 
@@ -105,7 +105,9 @@ By default the running time is the account's time today, this stretch included. 
 | **All of today's time**                 | Everything tracked today, on every account                |
 | **This stretch only**                   | The time since the clock last started                     |
 
-Time already recorded counts in the whole minutes the slots show, so the running time and the slot's total agree. The choice applies wherever the running time shows: the light, the tracker's running line, the timer button, the window title (`▶ 23m · …`) and [Ledgeline Timer](menu-bar-timer.md) in the macOS menu bar.
+Time already recorded counts in whole minutes, rounded as the slots round it. With **That account's time today**, the running time matches the running slot's total. With **All of today's time**, the day's total is rounded once, so it can be a minute or two off the slots added up: three accounts with 10m 40s each show 11m on their slots, but the day counts 32m, not 33m.
+
+The choice applies wherever the running time shows: the light, the tracker's running line, the timer button's tooltip, the window title (`▶ 23m · …`) and [Ledgeline Timer](menu-bar-timer.md) in the macOS menu bar. A change made in the Timer's settings shows in an open Invoicer at once.
 
 Colour is never the only sign. The shape (▶ or ■) and the time show it too, and a screen reader reads "running" or "stopped". Before setup, the light reads **Set up time tracking**, and with nothing tracked yet it reads **No active timer**.
 
@@ -114,20 +116,21 @@ Colour is never the only sign. The shape (▶ or ■) and the time show it too, 
 Click the light, or press <kbd>T</kbd> (<kbd>Shift</kbd>+<kbd>T</kbd>) on any screen, and a small tracker opens beside it. You can start, switch and correct the clock from there without leaving the invoice you're on. In a narrow window, where the sidebar is a bar across the top, it opens under the bar.
 
 - At the top is the running line: the account, when it started, the running time, and **− 5m**, **+ 5m**, **Note** and **Stop**.
-- Below that are the ten slots, as on Track: each one's digit, its name and today's total.
+- Below that are the ten slots, as on Track: each one's digit, its name and today's total. Slot 0 reads **Other…**, with the account it holds beside it.
 - At the foot, **Open Track** goes to the full page.
 
 While it's open, these keys work in it, on top of whatever the page uses them for:
 
-| Key                            | Does                                                                     |
-|--------------------------------|--------------------------------------------------------------------------|
-| <kbd>1</kbd> … <kbd>9</kbd>    | Start that slot, or stop it if it's running                              |
-| <kbd>0</kbd>                   | Choose another account (or create one) and start it                      |
-| <kbd>+</kbd> (or <kbd>=</kbd>) | Start the running clock a step earlier                                   |
-| <kbd>-</kbd>                   | Start it a step later                                                    |
-| <kbd>n</kbd>                   | Write a note on the running line                                         |
-| <kbd>.</kbd>                   | Stop the clock                                                           |
-| <kbd>T</kbd> or <kbd>Esc</kbd> | Close the tracker. The focus goes back to the light (or the timer button) |
+| Key                            | Does                                                                                      |
+|--------------------------------|-------------------------------------------------------------------------------------------|
+| <kbd>1</kbd> … <kbd>9</kbd>    | Start that slot, or stop it if it's running                                               |
+| <kbd>0</kbd>                   | Choose another account (or create one) and start it. The account slot 0 holds comes first |
+| <kbd>j</kbd> / <kbd>k</kbd>    | Move to the slot below or above. <kbd>↓</kbd> and <kbd>↑</kbd> do the same                |
+| <kbd>+</kbd> (or <kbd>=</kbd>) | Start the running clock a step earlier                                                    |
+| <kbd>-</kbd>                   | Start it a step later                                                                     |
+| <kbd>n</kbd>                   | Write a note on the running line                                                          |
+| <kbd>.</kbd>                   | Stop the clock                                                                            |
+| <kbd>T</kbd> or <kbd>Esc</kbd> | Close the tracker. The focus goes back to the light (or the timer button)                 |
 
 A click on a slot does what its digit does. An empty slot opens Track with the account search, so you can fill it there. A click anywhere outside the tracker closes it too.
 
@@ -137,7 +140,7 @@ Before time tracking is set up, the tracker has one button, **Set up time tracki
 
 A round button with a stopwatch sits at the bottom right of every screen, in the iOS app too. Click it to open the same tracker, just above the button. It works as the tracker beside the light does: the same keys, and <kbd>Esc</kbd> or a click outside closes it.
 
-Only one tracker is open at a time. Opening it from the button closes the one beside the light, and the other way round. <kbd>T</kbd> still opens the one beside the light, and closes either.
+Only one tracker is open at a time. Opening it from the button closes the one beside the light, and the other way round. <kbd>T</kbd> still opens the one beside the light, and closes either. The iOS app has no light, so there <kbd>T</kbd> only closes the tracker.
 
 While a clock runs, the button turns green and shows a dot, and a screen reader reads "running" with the account.
 
@@ -174,7 +177,7 @@ A slot key on an empty slot opens Track with the account search, so you can fill
 The keys match the physical digit keys, so they work on any keyboard layout. They aren't the obvious <kbd>Cmd</kbd>+<kbd>Shift</kbd>+digit on macOS because macOS keeps <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> to <kbd>6</kbd> for screenshots. On Linux and Windows, <kbd>Ctrl</kbd>+<kbd>Alt</kbd> is AltGr on many European layouts and types characters such as `{` and `@`, so the invoicer leaves it alone.
 
 > [!NOTE]
-> These keys work while the invoicer's window has focus. On a Mac, [Ledgeline Timer](menu-bar-timer.md) opens the tracker from any app with <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd>. On Windows and Linux, bind the [command line](#global-keys-on-windows-and-linux) to keys of your own.
+> These keys work while the invoicer's window has focus. On a Mac, [Ledgeline Timer](menu-bar-timer.md) opens the tracker from any app with <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd>, or the key you set in its settings. On Windows and Linux, bind the [command line](#global-keys-on-windows-and-linux) to keys of your own.
 
 Press <kbd>?</kbd> for the full list. Track's own keys are under **Track**, and the ones that work everywhere under **Time**.
 

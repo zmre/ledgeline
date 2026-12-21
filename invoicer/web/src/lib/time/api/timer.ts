@@ -5,9 +5,7 @@
 // server's `code` (`timer-unavailable`) and its sentence.
 //
 // `TimerApi` is the seam the menu bar store takes, so its tests pass their own.
-import {send} from "#lib/editorApi.js";
-
-const isObject = (body: unknown): body is Record<string, unknown> => typeof body === "object" && body !== null && !Array.isArray(body);
+import {isObject, send} from "#lib/editorApi.js";
 
 /** `GET /api/timer`. */
 export interface TimerStatus {

@@ -5,6 +5,7 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import InvoiceList from "./InvoiceList.svelte";
 import {entry} from "./fixtures.js";
 import {listenForKeys, press} from "#lib/testing/keys.js";
+import {keymap} from "#ui/keys/keymap.svelte.js";
 import {swipeOpen} from "#ui/components/swipe/swipeOpen.svelte.js";
 import {swipe, swipeLayer} from "#ui/testing/swipe.js";
 
@@ -135,6 +136,18 @@ describe("COMPONENT InvoiceList keys", () => {
         expect(cursored()).toBe(2);
         await press("Escape");
         expect(cursored()).toBe(-1);
+    });
+
+    it("moves the cursor with ↓ and ↑ too, the sheet listing only j and k", async () => {
+        render(InvoiceList, {href, invoices: three()});
+        await press("ArrowDown");
+        await press("ArrowDown");
+        expect(cursored()).toBe(1);
+        await press("ArrowUp", document.activeElement as HTMLElement);
+        expect(cursored()).toBe(0);
+        const rows = keymap.help.find((section) => section.group === "Invoices")?.rows.map((r) => r.keys) ?? [];
+        expect(rows.slice(0, 2)).toEqual(["j", "k"]);
+        expect(rows).not.toContain("ArrowDown");
     });
 
     it("opens the cursored invoice with o, and with Enter inside the list", async () => {

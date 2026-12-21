@@ -120,11 +120,11 @@ The aging ranges apply to Home only. `ledgeline-invoicer receivables` and Ledgel
 
 ## Keys
 
-| Keys                                   | Does                                                             |
-|----------------------------------------|------------------------------------------------------------------|
-| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Open Drafts, Outstanding, Paid                                   |
-| <kbd>w</kbd> / <kbd>W</kbd>            | A longer / shorter paid period                                   |
-| <kbd>j</kbd> / <kbd>k</kbd>            | Next / previous recently updated card; <kbd>Enter</kbd> opens it |
+| Keys                                                     | Does                                                             |
+|----------------------------------------------------------|------------------------------------------------------------------|
+| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>                   | Open Drafts, Outstanding, Paid                                   |
+| <kbd>w</kbd> / <kbd>W</kbd>                              | A longer / shorter paid period                                   |
+| <kbd>j</kbd> / <kbd>k</kbd>, <kbd>↓</kbd> / <kbd>↑</kbd> | Next / previous recently updated card; <kbd>Enter</kbd> opens it |
 
 All the shortcuts are on [Keyboard shortcuts](keyboard.md).
 

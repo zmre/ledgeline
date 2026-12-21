@@ -10,28 +10,34 @@
      or this stretch), −step / +step (its start, as Track's `+`/`-` on the
      running slot), Note and Stop. Above it, on the macOS desktop app's first
      use of the tracker, a card offers the menu bar timer (`menuBar`: Open
-     menu bar timer, Not now, No thanks; Tab reaches its buttons). Below,
-     the ten slots as Track has them, each with its digit,
+     menu bar timer, Not now, No thanks). It doesn't take the focus, so the
+     digits work as ever; its answers have keys of their own while it shows
+     (`m`, `l`, `x`), Shift+Tab from the slots reaches its buttons, and the
+     dialog's description is the card's question, so a screen reader reads
+     it on the way in. Below, the ten slots as Track has them, each with its digit,
      name and today's total; a press does what it does on Track (stop the
-     running one, switch to another). Slot 0 picks another account here;
-     an empty slot 1–9 opens Track with its picker (`onPick`), as the
-     app-wide keys do. `search` (New → Start timer…) opens that account
+     running one, switch to another), and j/k (or ↓/↑) move the focus
+     between them. Slot 0 is Other… here: its key and a click open the
+     account search, the account it remembers shown beside it and first in
+     the search; an empty slot 1–9 opens Track with its picker (`onPick`), as
+     the app-wide keys do. `search` (New → Start timer…) opens that account
      search at once, from slot 0, so Escape there leaves the panel open on
      it. Before time tracking is set up, it points to Track's setup instead.
 
-     Its keys, while it is open and over any page's: the digits, `+`/`-`,
-     `n` and `.`; they are a transient layer, so they beat Track's own. The
-     state and every write are the shared tracker's. -->
+     Its keys, while it is open and over any page's: the digits, j/k and
+     ↓/↑, `+`/`-`, `n` and `.` (and the card's three); they are a transient
+     layer, so they beat Track's own and a list's j/k. The state and every
+     write are the shared tracker's. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY, type Binding} from "#ui/keys/types.js";
+    import {upDownBindings} from "#lib/keys/upDown.js";
     import {SLOT_KEYS} from "#lib/time/keys.js";
-    import type {Slot} from "#lib/time/types.js";
     import AccountPicker from "./AccountPicker.svelte";
     import NoteField from "./NoteField.svelte";
     import {durationText} from "../duration.js";
-    import {clockOf, elapsedText, slotAria, slotName, slotSeconds} from "./format.js";
+    import {clockOf, elapsedText, rememberedOf, slotAria, slotSeconds, slotTitle} from "./format.js";
     import type {MenuBarTimer} from "./menuBar.svelte.js";
     import {failureText, type Tracker} from "./tracker.svelte.js";
 
@@ -78,7 +84,6 @@
     const slots = $derived(shown?.slots ?? []);
     const running = $derived(shown?.running ?? null);
     const step = $derived(shown?.step ?? 5);
-    const runningSlot = $derived(running?.slot != null ? slots.find((s) => s.key === running.slot) : undefined);
     const recents = $derived(slots.filter((s) => s.kind === "recent" && s.account !== null).map((s) => s.account as string));
 
     let noting = $state(false);
@@ -106,6 +111,7 @@
     });
 
     const offerMenuBar = $derived(menuBar?.offered(configured) ?? false);
+    const cardError = $derived(menuBar?.errorAt("card") ?? null);
 
     /** A card's answer: it goes, and the focus goes back to the slots rather than the page. */
     function answered(answer: () => void): void {
@@ -114,8 +120,11 @@
     }
 
     async function openMenuBar(): Promise<void> {
-        if (menuBar !== null && (await menuBar.open())) queueMicrotask(focusSlots);
+        if (menuBar !== null && (await menuBar.open("card"))) queueMicrotask(focusSlots);
     }
+
+    /** Whether the card's keys act now: it shows and no open is under way. */
+    const cardKeys = (): boolean => offerMenuBar && menuBar !== null && !menuBar.busy;
 
     // New → Start timer…: the account search, as `0` opens it, from slot 0
     // (where its Escape puts focus back). Asked for again while open, again.
@@ -158,10 +167,13 @@
         } else void tracker.toggle(key);
     }
 
-    /** A click on slot 0 toggles what it holds, as on Track; the `0` key always picks. */
-    function click(slot: Slot): void {
-        if (slot.key === 0 && slot.account !== null) void tracker.toggle(0);
-        else press(slot.key);
+    /** j/k (↓/↑): the focus to the slot below or above; from outside the slots, to the running one (else 1). */
+    function moveFocus(by: 1 | -1): void {
+        const keys = slots.map((s) => s.key);
+        const at = keys.findIndex((key) => buttons[key] !== undefined && buttons[key] === document.activeElement);
+        if (at === -1) return focusSlots();
+        const next = keys[Math.min(keys.length - 1, Math.max(0, at + by))];
+        if (next !== undefined) buttons[next]?.focus();
     }
 
     async function chosen(account: string, created: boolean): Promise<void> {
@@ -215,11 +227,28 @@
         priority: PRIORITY.transient,
         bindings: [
             ...digits,
+            ...upDownBindings({
+                group: "Time",
+                next: "Next slot in the tracker",
+                previous: "Previous slot in the tracker",
+                enabled: () => configured,
+                move: moveFocus,
+            }),
             {keys: "+", label: "Start the running timer a step earlier", group: "Time", enabled: isRunning, run: () => adjust(1)},
             {keys: "=", label: "Start the running timer a step earlier", group: "Time", help: false, enabled: isRunning, run: () => adjust(1)},
             {keys: "-", label: "Start the running timer a step later", group: "Time", enabled: isRunning, run: () => adjust(-1)},
             {keys: "n", label: "Write a note on the running timer", group: "Time", enabled: isRunning, run: note},
             {keys: ".", label: "Stop the timer", group: "Time", enabled: isRunning, run: () => void tracker.stop()},
+            // The menu bar timer's card, while it shows.
+            {
+                keys: "m",
+                label: "Open the menu bar timer",
+                group: "Time",
+                enabled: () => cardKeys() && menuBar?.available === true,
+                run: () => void openMenuBar(),
+            },
+            {keys: "l", label: "Menu bar timer: not now", group: "Time", enabled: cardKeys, run: () => answered(() => menuBar?.later())},
+            {keys: "x", label: "Menu bar timer: no thanks", group: "Time", enabled: cardKeys, run: () => answered(() => menuBar?.decline())},
         ],
     });
 </script>
@@ -229,6 +258,7 @@
     class="{PLACEMENT[placement]} z-40 flex flex-col gap-3 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-3 text-base-content shadow-lg"
     role="dialog"
     aria-labelledby="{uid}-title"
+    aria-describedby={offerMenuBar ? `${uid}-menubar-text` : undefined}
     data-placement={placement}
     data-testid="time-lamp-panel"
 >
@@ -264,23 +294,26 @@
                 aria-labelledby="{uid}-menubar-title"
                 data-testid="time-menubar-offer"
             >
-                <p>
+                <p id="{uid}-menubar-text">
                     <strong id="{uid}-menubar-title">Keep the timer in the menu bar?</strong>
-                    It keeps running when the Invoicer is closed, and ⌃⌥⌘T opens it from any app.
+                    It keeps running when the Invoicer is closed, and {menuBar.hotkey} opens it from any app.
+                    <span class="sr-only">{menuBar.available ? "Press m to open it, " : "Press "}l for not now, or x for no thanks.</span>
                 </p>
-                {#if menuBar.error !== null}
-                    <p class="text-xs text-base-content/70" role="alert" data-testid="time-menubar-error">{menuBar.error}</p>
+                {#if cardError !== null}
+                    <p class="text-xs text-base-content/70" role="alert" data-testid="time-menubar-error">{cardError}</p>
                 {/if}
                 <div class="flex flex-wrap gap-1">
-                    <button
-                        type="button"
-                        class="btn btn-primary btn-xs"
-                        disabled={menuBar.busy}
-                        onclick={() => void openMenuBar()}
-                        data-testid="time-menubar-open"
-                    >
-                        Open menu bar timer
-                    </button>
+                    {#if menuBar.available}
+                        <button
+                            type="button"
+                            class="btn btn-primary btn-xs"
+                            disabled={menuBar.busy}
+                            onclick={() => void openMenuBar()}
+                            data-testid="time-menubar-open"
+                        >
+                            Open menu bar timer <kbd class="kbd kbd-xs">m</kbd>
+                        </button>
+                    {/if}
                     <button
                         type="button"
                         class="btn btn-xs"
@@ -288,7 +321,7 @@
                         onclick={() => answered(() => menuBar?.later())}
                         data-testid="time-menubar-later"
                     >
-                        Not now
+                        Not now <kbd class="kbd kbd-xs">l</kbd>
                     </button>
                     <button
                         type="button"
@@ -297,7 +330,7 @@
                         onclick={() => answered(() => menuBar?.decline())}
                         data-testid="time-menubar-decline"
                     >
-                        No thanks
+                        No thanks <kbd class="kbd kbd-xs">x</kbd>
                     </button>
                 </div>
             </section>
@@ -333,7 +366,7 @@
                     </button>
                 </div>
                 {#if noting}
-                    <NoteField label={running.label} initial={runningSlot?.last_note ?? ""} onSave={saveNote} onCancel={closeNote} />
+                    <NoteField label={running.label} initial={running.note ?? ""} onSave={saveNote} onCancel={closeNote} />
                 {/if}
             {:else}
                 <p class="flex items-center gap-2 text-sm text-base-content/70">
@@ -353,14 +386,19 @@
                         class="flex w-full items-center gap-2 rounded-field px-2 py-1 text-left text-sm {slot.running ? 'bg-success/10' : 'hover:bg-base-200'}"
                         aria-pressed={slot.running}
                         aria-label={slotAria(slot, slotSeconds(slot, tracker.elapsed))}
-                        onclick={() => click(slot)}
+                        onclick={() => press(slot.key)}
                         data-testid="time-lamp-slot-{slot.key}"
                     >
                         <kbd class="kbd kbd-xs">{slot.key}</kbd>
                         <span class={slot.running ? "text-success" : "text-base-content/40"} aria-hidden="true">
                             {slot.running ? "▶" : slot.key === 0 ? "⋯" : "○"}
                         </span>
-                        <span class="min-w-0 flex-1 truncate {slot.account === null ? 'text-base-content/50' : ''}">{slotName(slot)}</span>
+                        <span class="min-w-0 flex-1 truncate {slot.account === null ? 'text-base-content/50' : ''}">
+                            {slotTitle(slot)}
+                            {#if rememberedOf(slot) !== null}
+                                <span class="ml-1 text-xs text-base-content/60" data-testid="time-lamp-slot-0-remembered">{rememberedOf(slot)}</span>
+                            {/if}
+                        </span>
                         <span
                             class="text-xs tabular-nums {slot.running ? 'font-semibold' : 'text-base-content/70'}"
                             data-testid="time-lamp-slot-{slot.key}-today"

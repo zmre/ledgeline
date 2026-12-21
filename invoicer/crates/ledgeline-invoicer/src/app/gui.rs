@@ -141,7 +141,7 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
             APP.log_prefix,
             books.journal().display()
         );
-        start_watcher(books)
+        start_watcher(books, &state)
     });
     let current = books.map(|b| b.journal().to_path_buf()).unwrap_or_default();
     run_event_loop(
@@ -173,8 +173,11 @@ fn open_books(
     Ok(Arc::new(books))
 }
 
-fn start_watcher(books: &Arc<OpenBooks>) -> Option<RecommendedWatcher> {
-    match watch::spawn(Arc::clone(books)) {
+/// Watch `books`, and this computer's `ui-prefs.toml` (Ledgeline Timer and
+/// Ledgeline save it while the window is open) unless `state` keeps its
+/// preferences in the browser.
+fn start_watcher(books: &Arc<OpenBooks>, state: &AppState) -> Option<RecommendedWatcher> {
+    match watch::spawn_with_prefs(Arc::clone(books), watch::prefs_file(state)) {
         Ok(watcher) => Some(watcher),
         Err(error) => {
             eprintln!("{}: live reconcile disabled: {error}", APP.log_prefix);
@@ -462,7 +465,7 @@ fn run_event_loop(
                 // The old watcher first: it holds the old books.
                 watcher.replace(None);
                 state.replace_books(Arc::clone(&books));
-                watcher.replace(start_watcher(&books));
+                watcher.replace(start_watcher(&books, &state));
                 current.replace(books.journal().to_path_buf());
                 recent.rebuild(&APP, state.app_dirs(), Some(books.journal()));
                 eprintln!("{}: opened {}", APP.log_prefix, books.journal().display());
@@ -538,7 +541,7 @@ fn run_event_loop(
                 Err(error) => {
                     eprintln!("{}: the sample books: {error}", APP.log_prefix);
                     if stopped && let Some(books) = state.books() {
-                        watcher.replace(start_watcher(&books));
+                        watcher.replace(start_watcher(&books, &state));
                     }
                     shell::show_error(
                         "Failed to open the sample books",

@@ -21,12 +21,20 @@
 //   (`runningShows`, which the layout keeps in step with the saved prefs):
 //   the running account's time today, all of today's, or this stretch. Its
 //   banked part is whole minutes, so it turns over with `elapsed`, on the
-//   same ticks.
+//   same ticks. Until it can be known it reads `…` (`UNKNOWN_FIGURE`), never
+//   a wrong figure: before the saved prefs say what to count, and for an
+//   account no slot holds between a press and the server's answer.
+// - A tick that finds the local date moved on since the state was read
+//   (a timer running past midnight) reads it again: yesterday's banked time
+//   no longer counts today.
 import {EditorApiError} from "#lib/editorApi.js";
 import {errorText} from "#lib/labels.js";
 import {httpTrackApi, type DayLine, type SlotTarget, type TrackApi, type TrackWrite} from "#lib/time/api/track.js";
 import type {Guard, Slot, TrackState} from "#lib/time/types.js";
-import {DEFAULT_RUNNING_SHOWS, elapsedText, optimisticStop, optimisticToggle, runningSeconds, type RunningShows} from "./format.js";
+import {dayOf, DEFAULT_RUNNING_SHOWS, elapsedText, optimisticStop, optimisticToggle, runningSeconds, type RunningShows} from "./format.js";
+
+/** A running figure not known yet (`Tracker.runningText`). */
+export const UNKNOWN_FIGURE = "…";
 
 /** The slots' pins as five places (`""` empty). */
 export const PIN_COUNT = 5;
@@ -52,13 +60,15 @@ export class Tracker {
     message = $state<string | null>(null);
     /** The clock, in ms, ticking as each minute of a running timer is reached. */
     now = $state(0);
-    /** What a running timer's figure counts (Settings, `time.running-shows`). */
-    runningShows = $state<RunningShows>(DEFAULT_RUNNING_SHOWS);
+    /** What a running timer's figure counts (Settings, `time.running-shows`); null while not known (the saved prefs not read yet). */
+    runningShows = $state<RunningShows | null>(DEFAULT_RUNNING_SHOWS);
 
     readonly #api: TrackApi;
     readonly #clock: () => number;
     /** When `state.running.elapsed` was true (ms on `#clock`). */
     #at = 0;
+    /** The local date when the state was read, on `#clock`. */
+    #day = "";
     #writes: Promise<void> = Promise.resolve();
     #pending = 0;
     /** Bumped on every local change, so a stale answer can tell. */
@@ -98,18 +108,25 @@ export class Tracker {
      * A running timer's figure, live, in seconds (whole minutes), as
      * `runningShows` counts it (`runningSeconds` in ./format.ts): with
      * `account`, the running account's banked time today (the server's
-     * `banked_today`, slot or not), plus `elapsed`. 0 while nothing runs.
+     * `banked_today`, slot or not), plus `elapsed`. 0 while nothing runs;
+     * null while it can't be known: `runningShows` not known yet, or (with
+     * `account`) a prediction for an account no slot holds.
      */
-    get runningFigure(): number {
+    get runningFigure(): number | null {
         const state = this.state;
         const running = state?.running ?? null;
         if (state === null || running === null) return 0;
-        return runningSeconds(this.runningShows, this.elapsed, {account: running.banked_today.seconds, day: state.banked_today.seconds});
+        const shows = this.runningShows;
+        const account = running.banked_today;
+        if (shows === null || (shows === "account" && account === null)) return null;
+        // `account` counts only with `account`, so a null there is never read.
+        return runningSeconds(shows, this.elapsed, {account: account?.seconds ?? 0, day: state.banked_today.seconds});
     }
 
-    /** `runningFigure` as people read it: `0m`, `12m`, `1h 22m`. */
+    /** `runningFigure` as people read it: `0m`, `12m`, `1h 22m`, or `…` while not known. */
     get runningText(): string {
-        return elapsedText(this.runningFigure);
+        const figure = this.runningFigure;
+        return figure === null ? UNKNOWN_FIGURE : elapsedText(figure);
     }
 
     /** Today's total with the running timer, live. */
@@ -131,9 +148,17 @@ export class Tracker {
         return this.state?.slots.find((s) => s.key === key);
     }
 
-    /** Advance the clock (the tick, and tests). */
+    /** Advance the clock (the tick, and tests). Past local midnight since the state was read, read it again. */
     tick(): void {
         this.now = this.#clock();
+        const day = dayOf(this.now);
+        if (this.state !== null && day !== this.#day) {
+            // Once per new day: a read that fails or waits for a write tries again on the next tick.
+            this.#day = day;
+            void this.refresh().then(() => {
+                if (this.refreshError !== null || this.loadError !== null) this.#day = "";
+            });
+        }
     }
 
     /** Tick as each minute of a running timer is reached, while mounted; returns the teardown. */
@@ -250,6 +275,7 @@ export class Tracker {
         this.state = state;
         this.#at = this.#clock();
         this.now = this.#at;
+        this.#day = dayOf(this.#at);
         this.#schedule();
     }
 
