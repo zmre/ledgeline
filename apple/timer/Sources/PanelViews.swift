@@ -273,13 +273,17 @@ enum UI {
         return button
     }
 
-    /// A text-only button for the panel's footer.
-    static func link(_ title: String, target: AnyObject?, action: Selector) -> NSButton {
-        let button = NSButton(title: title, target: target, action: action)
-        button.isBordered = false
-        button.font = .systemFont(ofSize: 12)
-        button.contentTintColor = .controlAccentColor
-        return button
+    /// A line that acts as a menu item does, as at the foot of the menu
+    /// bar's own panels (Control Center's "Wi-Fi Settings…"): the title at
+    /// the left in the standard label colour, its key equivalent at the
+    /// right where it has one, and the slot lines' rounded hover highlight.
+    static func menuItem(_ title: String, shortcut: String? = nil, action: @escaping () -> Void) -> ClickableRow {
+        var views: [NSView] = [label(title), spacer()]
+        if let shortcut { views.append(label(shortcut, color: .secondaryLabelColor)) }
+        let item = ClickableRow(content: row(views))
+        item.onClick = action
+        item.setAccessibilityLabel(title)
+        return item
     }
 
     /// The panel's rounded corners, as a mask for its visual-effect view.

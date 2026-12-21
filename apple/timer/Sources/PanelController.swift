@@ -485,9 +485,8 @@ final class PanelController: NSObject, NSTextFieldDelegate {
             add(otherRow(), fullWidth: true)
         }
 
-        add(UI.separator(), fullWidth: true)
-        add(footer(), fullWidth: true)
         add(UI.label("1–9 start/stop · 0 other · . stop · +/− step · n note · _ snap", size: 10.5, color: .tertiaryLabelColor), fullWidth: true)
+        addFooter()
     }
 
     private func slotRow(_ slot: TimerSlot) -> NSView {
@@ -534,11 +533,14 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         return row
     }
 
-    private func footer() -> NSView {
-        let invoicer = UI.link("Open Invoicer", target: self, action: #selector(openInvoicerClicked))
-        let settings = UI.link("Settings…", target: self, action: #selector(settingsClicked))
-        settings.toolTip = "⌘,"
-        return UI.row([invoicer, UI.spacer(), settings])
+    /// The panel's foot in the slot list and the "can't time these books"
+    /// message: menu-like lines, as the menu bar's own panels end. Out of the
+    /// arrow keys' reach (they move through the slots); ⌘, still opens
+    /// Settings.
+    private func addFooter() {
+        add(UI.separator(), fullWidth: true)
+        add(UI.menuItem("Open Invoicer") { [weak self] in self?.actions?.openInvoicer() }, fullWidth: true)
+        add(UI.menuItem("Settings…", shortcut: "⌘,") { [weak self] in self?.actions?.openSettings() }, fullWidth: true)
     }
 
     private func renderWelcome() {
@@ -562,11 +564,8 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     private func renderMessage(title: String, body: String) {
         add(UI.label(title, size: 13, weight: .semibold), fullWidth: true, spacingAfter: 4)
         add(UI.wrapping(body, size: 12), fullWidth: true, spacingAfter: 10)
-        let choose = UI.button("Choose books…", target: self, action: #selector(chooseBooksClicked), small: false)
-        let invoicer = UI.button("Open Invoicer", target: self, action: #selector(openInvoicerClicked), small: false)
-        add(UI.row([choose, invoicer]), fullWidth: false)
-        add(UI.separator(), fullWidth: true)
-        add(UI.row([UI.spacer(), UI.link("Settings…", target: self, action: #selector(settingsClicked))]), fullWidth: true)
+        add(UI.button("Choose books…", target: self, action: #selector(chooseBooksClicked), small: false), fullWidth: false)
+        addFooter()
     }
 
     // MARK: Buttons
@@ -589,8 +588,6 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         max(1, state.step)
     }
     @objc private func stopClicked() { actions?.stop() }
-    @objc private func openInvoicerClicked() { actions?.openInvoicer() }
-    @objc private func settingsClicked() { actions?.openSettings() }
     @objc private func chooseBooksClicked() { actions?.chooseBooks() }
     @objc private func doneClicked() { close() }
 
