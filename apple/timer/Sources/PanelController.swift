@@ -12,10 +12,10 @@ protocol PanelActions: AnyObject {
     /// Moves the running account's start by `minutes` (one step, ±).
     func adjust(minutes: Int64)
     func snap()
-    /// Saves the running entry's note. Throws the core's refusal (a `tag:`
-    /// hledger would read, with a suggestion; nothing running), for the
-    /// panel to show.
-    func saveNote(_ note: String) throws
+    /// Saves the note of `account`'s running entry. Throws the core's
+    /// refusal (a `tag:` hledger would read, with a suggestion; `account` no
+    /// longer running), for the panel to show.
+    func saveNote(_ note: String, for account: String) throws
     /// A message that has to be read where the panel can't show it: a long
     /// toast.
     func showError(_ message: String)
@@ -93,6 +93,12 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     /// from. A refused note leaves it as it was.
     private var noteBeforeEditing = ""
     private var noteRefusal: NoteRefusal?
+    /// The account the note being typed is for: the one running when the
+    /// field was entered, or when typing began after a click into it (a
+    /// refused note keeps its own). The core refuses a note for an account
+    /// no longer running, so a switch elsewhere mid-note can't land it on
+    /// the new timer.
+    private var noteAccount: String?
     /// While a note is saved: the refresh the save makes leaves the field's
     /// text alone.
     private var isSavingNote = false
@@ -320,7 +326,12 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         case .plus, .minus:
             step(key == .plus ? 1 : -1)
         case .note:
-            if running { panel.makeFirstResponder(noteField) } else { NSSound.beep() }
+            if running {
+                noteAccount = noteRefusal?.account ?? state?.running?.account
+                panel.makeFirstResponder(noteField)
+            } else {
+                NSSound.beep()
+            }
         case .snap: actions.snap()
         case .search: openSearch()
         case .up: moveSelection(by: -1)
@@ -375,11 +386,16 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     private func layout(of state: TimerState) -> Layout {
         var bare = state
         bare.todayMinutes = 0
+        bare.todayText = ""
+        bare.title = nil
+        bare.refreshInSeconds = nil
         bare.running?.since = ""
         bare.running?.shownMinutes = 0
+        bare.running?.shownText = ""
         bare.running?.sessionMinutes = 0
         for index in bare.slots.indices {
             bare.slots[index].todayMinutes = 0
+            bare.slots[index].todayText = ""
         }
         return Layout(state: bare, welcome: welcome, mode: mode, activationDisplay: activationDisplay, noteRefusal: noteRefusal)
     }
@@ -435,7 +451,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         books.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         var views: [NSView] = [books]
         if state.configured, state.problem == nil, !welcome {
-            views.append(figure(size: 12, weight: .semibold) { "Today \(Text.minutes($0.todayMinutes))" })
+            views.append(figure(size: 12, weight: .semibold) { "Today \($0.todayText)" })
         }
         return UI.row(views)
     }
@@ -449,7 +465,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         name.setContentHuggingPriority(.defaultLow, for: .horizontal)
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let since = figure(size: 11, color: .tertiaryLabelColor) { "since \($0.running?.since ?? "")" }
-        let shown = figure(size: 13, weight: .semibold, color: .labelColor) { Text.minutes($0.running?.shownMinutes ?? 0) }
+        let shown = figure(size: 13, weight: .semibold, color: .labelColor) { $0.running?.shownText ?? "" }
         let line = UI.row([marker, name, since, shown])
         guard clickable else { return line }
         let row = clickableRow(line) { [weak self] in self?.actions?.stop() }
@@ -492,7 +508,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     private func slotRow(_ slot: TimerSlot) -> NSView {
         let key = slot.key
         let today = slot.account == nil ? [] : [figure { state in
-            Text.minutes(state.slots.first { $0.key == key }?.todayMinutes ?? 0)
+            state.slots.first { $0.key == key }?.todayText ?? ""
         }]
         if key == 0 {
             let remembered = slot.account.map { UI.label(slot.label ?? $0, size: 12, color: .secondaryLabelColor) }
@@ -598,9 +614,15 @@ final class PanelController: NSObject, NSTextFieldDelegate {
 
     // MARK: The note field
 
+    func controlTextDidBeginEditing(_ obj: Notification) {
+        if noteAccount == nil { noteAccount = state?.running?.account } // entered by a click
+    }
+
     func controlTextDidEndEditing(_ obj: Notification) {
         let note = noteField.stringValue
-        if note != noteBeforeEditing { save(note: note) }
+        let account = noteAccount ?? noteRefusal?.account ?? state?.running?.account
+        noteAccount = nil
+        if note != noteBeforeEditing { save(note: note, for: account) }
         render() // what waited for the field; a refusal's message, or its end
     }
 
@@ -617,16 +639,18 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     /// With the panel closing, or the timer it was for gone, the message goes
     /// to a long toast as well; the typed note waits for the panel's next
     /// opening while its timer runs.
-    private func save(note: String) {
+    private func save(note: String, for account: String?) {
         guard let actions else { return }
-        let account = state?.running?.account
         isSavingNote = true
-        let refusal: String?
-        do {
-            try actions.saveNote(note)
-            refusal = nil
-        } catch {
-            refusal = error.timerMessage
+        var refusal: String?
+        if let account {
+            do {
+                try actions.saveNote(note, for: account)
+            } catch {
+                refusal = error.timerMessage
+            }
+        } else {
+            refusal = Text.noActiveTimer // nothing ran when typing began, nor runs now
         }
         isSavingNote = false
         guard let refusal else {
@@ -648,6 +672,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         guard panel.isVisible, !isClosing, mode == .list, !welcome, noteRefusal != nil,
               noteField.window === panel, noteField.currentEditor() == nil
         else { return }
+        noteAccount = noteRefusal?.account
         panel.makeFirstResponder(noteField)
         noteField.currentEditor()?.selectedRange = NSRange(location: noteField.stringValue.utf16.count, length: 0)
     }

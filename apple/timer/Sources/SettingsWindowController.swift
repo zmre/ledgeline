@@ -70,10 +70,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Re-reads everything: on open, after each change, and when the timer
-    /// changes from elsewhere while the window is open.
-    func refresh() {
+    /// changes from elsewhere while the window is open (with the `state` the
+    /// app already has, else read now).
+    func refresh(state known: TimerState? = nil) {
         let settings = core.settings()
-        let state = core.state()
+        let state = known ?? core.state()
 
         if let books = settings.books {
             booksPath.stringValue = Text.abbreviated(books)
