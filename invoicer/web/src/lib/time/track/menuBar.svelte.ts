@@ -5,37 +5,51 @@
 //
 // - `available` is the engine's answer (`GET /api/timer`): true only in the
 //   macOS desktop app with the Timer in its bundle, never in the iOS app
-//   (not even asked there), a browser on `--server`, Windows or Linux.
+//   (not even asked there), a browser on `--server`, Windows or Linux. An
+//   open the engine refuses as `timer-unavailable` makes it false too, so
+//   neither the card nor Settings goes on offering an open that can't work.
 // - The card shows in the open panel while the Timer is available, the
 //   question is unanswered (`menuBarTimer` is `ask`, once the saved prefs
-//   have loaded) and time tracking is set up, on its first use this
-//   session: the first time the panel opens with all of that true, so the
-//   next time it opens after setup finishes, or after the app starts. It
-//   stays while that panel is open, and goes with it.
+//   have been read: a failed read never asks) and time tracking is set up,
+//   on its first use this session: the first time the panel opens with all
+//   of that true, so the next time it opens after setup finishes, or after
+//   the app starts. It stays while that panel is open, and goes with it.
 // - Open menu bar timer opens it (`POST /api/timer/open`), then answers
 //   `on`; Not now hides it for this session; No thanks answers `off`.
+// - Each place that opens it (the card, Settings) has its own error, so a
+//   failure in one never shows in the other.
+// - `hotkey` names the Timer's activation key as saved (`timer.hotkey`), for
+//   the words both places show.
 import {isNative} from "#ui/native/detect.js";
+import {EditorApiError} from "#lib/editorApi.js";
 import {errorText} from "#lib/labels.js";
 import {httpTimerApi, type TimerApi} from "#lib/time/api/timer.js";
 import {uiPrefs, type MenuBarChoice} from "#lib/uiPrefs.svelte.js";
+import {hotkeyText} from "./hotkey.js";
 
 /** The saved prefs the card reads and answers. */
 export interface MenuBarPrefs {
-    readonly uiPrefsReady: boolean;
+    /** Whether the saved prefs have been read (not merely tried). */
+    readonly uiPrefsLoaded: boolean;
     menuBarTimer: MenuBarChoice;
+    /** The Timer's activation key as saved, or null for its default. */
+    readonly timerHotkey: string | null;
 }
+
+/** Where an open was asked for: the tracker panel's card, or Settings. */
+export type OpenedFrom = "card" | "settings";
 
 export class MenuBarTimer {
     /** Whether the Timer can be opened here: false until the engine says so. */
     available = $state(false);
-    /** An open under way: its buttons wait. */
+    /** An open under way: its buttons wait, in both places. */
     busy = $state(false);
-    /** Why the last open didn't go through, in words; cleared by the next. */
-    error = $state<string | null>(null);
 
     readonly #api: TimerApi;
     readonly #prefs: MenuBarPrefs;
     readonly #ask: () => boolean;
+    /** Why the last open from each place didn't go through, in words; cleared by the next. */
+    #errors = $state<Record<OpenedFrom, string | null>>({card: null, settings: null});
     /** The card is up in the open panel. */
     #showing = $state(false);
     /** The card had its first use this session (or Not now answered it). */
@@ -46,6 +60,21 @@ export class MenuBarTimer {
         this.#api = api;
         this.#prefs = prefs;
         this.#ask = ask;
+    }
+
+    /** The Timer's activation key as the Mac shows it: `⌃⌥⌘T` unless another was saved. */
+    get hotkey(): string {
+        return hotkeyText(this.#prefs.timerHotkey);
+    }
+
+    /** Why the last open from `from` didn't go through, or null. */
+    errorAt(from: OpenedFrom): string | null {
+        return this.#errors[from];
+    }
+
+    /** Forget `from`'s last failure (Settings opening again; the card's goes as the panel opens). */
+    clearError(from: OpenedFrom): void {
+        this.#errors[from] = null;
     }
 
     /** Ask the engine whether the Timer can be opened here. A failure means it can't. */
@@ -59,17 +88,17 @@ export class MenuBarTimer {
         }
     }
 
-    /** Whether the question stands, over books where time tracking is `configured` or not. */
-    #askable(configured: boolean): boolean {
-        return configured && this.available && this.#prefs.uiPrefsReady && this.#prefs.menuBarTimer === "ask";
+    /** Whether the question stands, over books where time tracking is `configured` or not, the Timer aside. */
+    #unanswered(configured: boolean): boolean {
+        return configured && this.#prefs.uiPrefsLoaded && this.#prefs.menuBarTimer === "ask";
     }
 
     /** The tracker's panel opened: the card's first use, if this is it. */
     panelOpened(configured: boolean): void {
-        if (this.#used || !this.#askable(configured)) return;
+        if (this.#used || !this.available || !this.#unanswered(configured)) return;
         this.#used = true;
         this.#showing = true;
-        this.error = null;
+        this.#errors.card = null;
     }
 
     /** The tracker's panel closed: the card goes with it. */
@@ -77,22 +106,23 @@ export class MenuBarTimer {
         this.#showing = false;
     }
 
-    /** Whether the card shows in the open panel now. */
+    /** Whether the card shows in the open panel now: while the Timer can open, or to say why it couldn't. */
     offered(configured: boolean): boolean {
-        return this.#showing && this.#askable(configured);
+        return this.#showing && this.#unanswered(configured) && (this.available || this.#errors.card !== null);
     }
 
-    /** Open menu bar timer (and Settings' button): open it, then the question is answered `on`. False, with `error`, when it didn't open. */
-    async open(): Promise<boolean> {
+    /** Open menu bar timer (the card's, or Settings' button): open it, then the question is answered `on`. False, with `errorAt(from)`, when it didn't open. */
+    async open(from: OpenedFrom): Promise<boolean> {
         this.busy = true;
-        this.error = null;
+        this.#errors[from] = null;
         try {
             await this.#api.open();
             this.#prefs.menuBarTimer = "on";
             this.#showing = false;
             return true;
         } catch (error) {
-            this.error = `The menu bar timer didn't open. ${errorText(error)}`;
+            if (error instanceof EditorApiError && error.code === "timer-unavailable") this.available = false;
+            this.#errors[from] = `The menu bar timer didn't open. ${errorText(error)}`;
             return false;
         } finally {
             this.busy = false;

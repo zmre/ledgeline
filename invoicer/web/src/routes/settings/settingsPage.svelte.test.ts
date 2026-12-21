@@ -111,7 +111,8 @@ describe("COMPONENT the Settings page", () => {
         timerApi.available = false;
         timerApi.open.mockReset().mockResolvedValue({books: "/books/main.journal"});
         menuBarTimer.available = false;
-        menuBarTimer.error = null;
+        menuBarTimer.clearError("settings");
+        menuBarTimer.clearError("card");
         // Back to the defaults a test may have changed, then let that save land.
         uiPrefs.runningShows = "account";
         uiPrefs.menuBarTimer = "ask";

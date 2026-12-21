@@ -45,15 +45,17 @@
     import UpdateSettings from "#ui/update/UpdateSettings.svelte";
     import ExternalEditorSettings from "#ui/externalEditor/ExternalEditorSettings.svelte";
     import {externalEditor} from "#lib/externalEditor.svelte.js";
-    import type {RunningShows} from "#lib/time/track/format.js";
+    import {RUNNING_SHOWS, type RunningShows} from "#lib/time/track/format.js";
     import {menuBarTimer} from "#lib/time/track/menuBar.svelte.js";
 
-    /** What a running timer's figure counts, as Settings words each choice. */
-    const RUNNING_CHOICES: readonly {id: RunningShows; label: string; hint: string | null}[] = [
-        {id: "account", label: "That account's time today", hint: "Stop or switch away, and it picks up where it left off when you come back."},
-        {id: "day", label: "All of today's time", hint: null},
-        {id: "session", label: "This stretch only", hint: "Since it last started."},
-    ];
+    /** What a running timer's figure counts, as Settings words each choice (shown in `RUNNING_SHOWS`' order). */
+    const RUNNING_CHOICES: Readonly<Record<RunningShows, {label: string; hint: string | null}>> = {
+        account: {label: "That account's time today", hint: "Stop or switch away, and it picks up where it left off when you come back."},
+        day: {label: "All of today's time", hint: null},
+        session: {label: "This stretch only", hint: "Since it last started."},
+    };
+    /** Why the last open from here didn't go through (the card's own failures stay in the card). */
+    const menuBarError = $derived(menuBarTimer.errorAt("settings"));
 
     type Tab = "books" | "appearance";
     const TABS: readonly {id: Tab; label: string}[] = [
@@ -135,14 +137,14 @@
     onMount(() => {
         void editor.load();
         void externalEditor.refresh();
+        // A failure from an earlier visit is old news.
+        menuBarTimer.clearError("settings");
         void menuBarTimer.refresh();
     });
 
-    // Live reload: the settings file, and the shared prefs (a pin, another app's save).
-    onFilesChanged(() => {
-        void editor.refresh();
-        void uiPrefs.load();
-    });
+    // Live reload: the settings file. The shared prefs (a pin, another app's
+    // save) the layout reads again itself, on every page.
+    onFilesChanged(() => void editor.refresh());
 
     const question = $derived(editor.question);
 
@@ -244,7 +246,7 @@
                     </label>
                     <div class="flex flex-col gap-1.5" role="radiogroup" aria-labelledby="settings-running-shows-title" data-testid="settings-running-shows">
                         <span id="settings-running-shows-title" class="text-sm font-medium">The running time counts</span>
-                        {#each RUNNING_CHOICES as choice (choice.id)}
+                        {#each RUNNING_SHOWS.map((id) => ({id, ...RUNNING_CHOICES[id]})) as choice (choice.id)}
                             <label class="flex cursor-pointer items-start gap-2 text-sm">
                                 <input
                                     type="radio"
@@ -263,26 +265,28 @@
                         {/each}
                         <p class="text-xs text-base-content/70">In the light, on the timer button, in the window title and in the menu bar timer.</p>
                     </div>
-                    {#if menuBarTimer.available}
+                    {#if menuBarTimer.available || menuBarError !== null}
                         <div class="flex flex-col gap-2" data-testid="settings-menu-bar-timer">
                             <h3 class="text-sm font-medium">Menu bar timer</h3>
                             <p class="text-sm text-base-content/70">
-                                Keeps the timer in the menu bar, running when the Invoicer is closed; ⌃⌥⌘T opens it from any app. Its own settings, such as its
-                                keys and starting at login, are in the menu bar timer.
+                                Keeps the timer in the menu bar, running when the Invoicer is closed; {menuBarTimer.hotkey} opens it from any app. Its own settings,
+                                such as its keys and starting at login, are in the menu bar timer.
                             </p>
-                            <div class="flex flex-wrap items-center gap-2">
-                                <button
-                                    type="button"
-                                    class="btn btn-sm"
-                                    disabled={menuBarTimer.busy}
-                                    onclick={() => void menuBarTimer.open()}
-                                    data-testid="settings-menu-bar-timer-open"
-                                >
-                                    Open the menu bar timer
-                                </button>
-                            </div>
-                            {#if menuBarTimer.error !== null}
-                                <p class="text-sm text-error" role="alert" data-testid="settings-menu-bar-timer-error">{menuBarTimer.error}</p>
+                            {#if menuBarTimer.available}
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        class="btn btn-sm"
+                                        disabled={menuBarTimer.busy}
+                                        onclick={() => void menuBarTimer.open("settings")}
+                                        data-testid="settings-menu-bar-timer-open"
+                                    >
+                                        Open the menu bar timer
+                                    </button>
+                                </div>
+                            {/if}
+                            {#if menuBarError !== null}
+                                <p class="text-sm text-error" role="alert" data-testid="settings-menu-bar-timer-error">{menuBarError}</p>
                             {/if}
                         </div>
                     {/if}

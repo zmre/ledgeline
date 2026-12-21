@@ -6,7 +6,7 @@
 // start; `n` writes the running line's note; New → Start timer…'s request
 // opens the account search; before setup it points to Track's setup. On the
 // macOS desktop app's first use, a card offers the menu bar timer.
-import {fireEvent, render, screen, within} from "@testing-library/svelte";
+import {cleanup, fireEvent, render, screen, within} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";
 import {EditorApiError} from "#lib/editorApi.js";
 import {listenForKeys, press} from "#lib/testing/keys.js";
@@ -153,6 +153,19 @@ describe("COMPONENT the lamp's tracker panel", () => {
         await vi.waitFor(() => expect(screen.queryByTestId("time-note")).toBeNull());
     });
 
+    it("n opens on the running account's note today even when no slot holds the account", async () => {
+        const state = running(trackState(), 2, 600);
+        const slotless: TrackState = {
+            ...state,
+            slots: trackState().slots,
+            running: state.running && {...state.running, account: "internal:training", label: "Internal · training", slot: null, note: "onboarding deck"},
+        };
+        await mount(slotless);
+        await press("T");
+        await press("n", document.activeElement as HTMLElement);
+        expect((screen.getByTestId("time-note-input") as HTMLInputElement).value).toBe("onboarding deck");
+    });
+
     it("0 picks another account and starts it; the picker's Escape leaves the panel open", async () => {
         const {api} = await mount();
         await press("T");
@@ -270,9 +283,14 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
         expect(offer?.textContent).toContain("It keeps running when the Invoicer is closed, and ⌃⌥⌘T opens it from any app.");
         expect(screen.getByRole("region", {name: "Keep the timer in the menu bar?"})).toBe(offer);
         const buttons = within(offer as HTMLElement).getAllByRole("button");
-        expect(buttons.map((b) => b.textContent?.trim())).toEqual(["Open menu bar timer", "Not now", "No thanks"]);
+        expect(buttons.map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Open menu bar timer m", "Not now l", "No thanks x"]);
         for (const button of buttons) expect(button.tabIndex).toBe(0);
         expect(document.activeElement).toBe(screen.getByTestId("time-lamp-slot-1"));
+        // The dialog's description is the card's question, keys and all, while it shows.
+        const description = document.getElementById(panel()?.getAttribute("aria-describedby") ?? "");
+        expect(offer?.contains(description)).toBe(true);
+        expect(description?.textContent).toContain("Keep the timer in the menu bar?");
+        expect(description?.textContent).toContain("Press m to open it, l for not now, or x for no thanks.");
 
         await fireEvent.click(screen.getByTestId("time-menubar-open"));
         await vi.waitFor(() => expect(timerApi.open).toHaveBeenCalledTimes(1));
@@ -280,6 +298,57 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
         expect(uiPrefs.menuBarTimer).toBe("on");
         expect(patch).toHaveBeenCalledWith({menuBarTimer: "on"});
         await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("time-lamp-slot-1")));
+        expect(panel()?.hasAttribute("aria-describedby")).toBe(false);
+    });
+
+    it("answers from the keyboard while it shows: m opens, l is not now, x is no thanks; the digits still work", async () => {
+        const opened = await mountWithCard();
+        await press("T");
+        await press("m", document.activeElement as HTMLElement);
+        await vi.waitFor(() => expect(opened.timerApi.open).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() => expect(card()).toBeNull());
+        expect(opened.uiPrefs.menuBarTimer).toBe("on");
+        // Gone, the keys are nothing again.
+        await press("m", document.activeElement as HTMLElement);
+        expect(opened.timerApi.open).toHaveBeenCalledTimes(1);
+        cleanup();
+
+        const declined = await mountWithCard();
+        await press("T");
+        await press("3", document.activeElement as HTMLElement);
+        expect(screen.getByTestId("time-lamp-slot-3").getAttribute("aria-pressed")).toBe("true");
+        expect(card()).not.toBeNull();
+        await press("x", document.activeElement as HTMLElement);
+        expect(card()).toBeNull();
+        expect(declined.patch).toHaveBeenCalledWith({menuBarTimer: "off"});
+        cleanup();
+
+        const later = await mountWithCard();
+        await press("T");
+        await press("l", document.activeElement as HTMLElement);
+        expect(card()).toBeNull();
+        expect(later.patch).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("time-lamp-slot-1")));
+    });
+
+    it("names the Timer's key as saved", async () => {
+        await mountWithCard({prefs: {timer: {hotkey: "ctrl+shift+cmd+space"}}});
+        await press("T");
+        expect(card()?.textContent).toContain("and ⌃⇧⌘Space opens it from any app.");
+    });
+
+    it("an open the engine says can't work here drops Open (and m), and says why", async () => {
+        const {timerApi} = await mountWithCard();
+        timerApi.open.mockRejectedValueOnce(
+            new EditorApiError(409, "timer-unavailable", "The menu bar timer comes with the Invoicer's macOS app, and isn't available here")
+        );
+        await press("T");
+        await press("m", document.activeElement as HTMLElement);
+        expect((await screen.findByTestId("time-menubar-error")).textContent).toContain("isn't available here");
+        expect(screen.queryByTestId("time-menubar-open")).toBeNull();
+        expect(screen.getByTestId("time-menubar-later")).toBeTruthy();
+        await press("m", document.activeElement as HTMLElement);
+        expect(timerApi.open).toHaveBeenCalledTimes(1);
     });
 
     it("Not now hides it for this session, saving nothing; the focus goes back to the slots", async () => {

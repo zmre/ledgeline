@@ -1,8 +1,9 @@
 // The menu bar timer's store over a fake engine and fake prefs: whether the
 // Timer can be opened here (never asked in the iOS app; a failure is "no"),
 // when the tracker panel's first-use card shows (the Timer available, the
-// question unanswered once the prefs have loaded, time tracking set up, and
-// the first open this session that meets all that), and its three answers.
+// question unanswered once the prefs have been read, time tracking set up,
+// and the first open this session that meets all that), its three answers,
+// each place's own error, and the Timer's key as saved.
 import {describe, expect, it, vi} from "vitest";
 import {EditorApiError} from "#lib/editorApi.js";
 import type {TimerApi} from "#lib/time/api/timer.js";
@@ -15,7 +16,7 @@ function fakeTimerApi(available = true) {
     } satisfies TimerApi;
 }
 
-const prefsOf = (overrides: Partial<MenuBarPrefs> = {}): MenuBarPrefs => ({uiPrefsReady: true, menuBarTimer: "ask", ...overrides});
+const prefsOf = (overrides: Partial<MenuBarPrefs> = {}): MenuBarPrefs => ({uiPrefsLoaded: true, menuBarTimer: "ask", timerHotkey: null, ...overrides});
 
 async function ready(api = fakeTimerApi(), prefs = prefsOf()): Promise<MenuBarTimer> {
     const store = new MenuBarTimer(api, prefs, () => true);
@@ -56,13 +57,13 @@ describe("COMPONENT the menu bar timer's store", () => {
 
     it("waits for the first open that can ask: after setup, once the Timer and the prefs are known", async () => {
         const api = fakeTimerApi();
-        const prefs = prefsOf({uiPrefsReady: false});
+        const prefs = prefsOf({uiPrefsLoaded: false});
         const store = new MenuBarTimer(api, prefs, () => true);
         // Not known yet, nor set up: these opens don't count.
         store.panelOpened(true);
         await store.refresh();
         store.panelOpened(true);
-        (prefs as {uiPrefsReady: boolean}).uiPrefsReady = true;
+        (prefs as {uiPrefsLoaded: boolean}).uiPrefsLoaded = true;
         store.panelOpened(false);
         expect(store.offered(false)).toBe(false);
         // Setup finished: the next open asks.
@@ -86,7 +87,7 @@ describe("COMPONENT the menu bar timer's store", () => {
         const prefs = prefsOf();
         const store = await ready(api, prefs);
         store.panelOpened(true);
-        expect(await store.open()).toBe(true);
+        expect(await store.open("card")).toBe(true);
         expect(api.open).toHaveBeenCalledTimes(1);
         expect(prefs.menuBarTimer).toBe("on");
         expect(store.offered(true)).toBe(false);
@@ -99,12 +100,12 @@ describe("COMPONENT the menu bar timer's store", () => {
         const prefs = prefsOf();
         const store = await ready(api, prefs);
         store.panelOpened(true);
-        expect(await store.open()).toBe(false);
-        expect(store.error).toBe("The menu bar timer didn't open. Ledgeline Timer didn't open: damaged");
+        expect(await store.open("card")).toBe(false);
+        expect(store.errorAt("card")).toBe("The menu bar timer didn't open. Ledgeline Timer didn't open: damaged");
         expect(prefs.menuBarTimer).toBe("ask");
         expect(store.offered(true)).toBe(true);
-        expect(await store.open()).toBe(true);
-        expect(store.error).toBeNull();
+        expect(await store.open("card")).toBe(true);
+        expect(store.errorAt("card")).toBeNull();
     });
 
     it("Not now hides it for this session only; No thanks answers off", async () => {
@@ -123,5 +124,51 @@ describe("COMPONENT the menu bar timer's store", () => {
         next.decline();
         expect(prefs.menuBarTimer).toBe("off");
         expect(next.offered(true)).toBe(false);
+    });
+
+    it("never asks when the saved prefs couldn't be read", async () => {
+        const store = await ready(fakeTimerApi(), prefsOf({uiPrefsLoaded: false}));
+        store.panelOpened(true);
+        expect(store.offered(true)).toBe(false);
+    });
+
+    it("keeps each place's failure to itself: the card's never shows in Settings", async () => {
+        const api = fakeTimerApi();
+        api.open.mockRejectedValueOnce(new EditorApiError(500, "internal", "Ledgeline Timer didn't open: damaged"));
+        const store = await ready(api);
+        store.panelOpened(true);
+        expect(await store.open("card")).toBe(false);
+        expect(store.errorAt("card")).toContain("damaged");
+        expect(store.errorAt("settings")).toBeNull();
+        api.open.mockRejectedValueOnce(new EditorApiError(500, "internal", "busy"));
+        expect(await store.open("settings")).toBe(false);
+        expect(store.errorAt("settings")).toBe("The menu bar timer didn't open. Busy");
+        expect(store.errorAt("card")).toContain("damaged");
+        store.clearError("settings");
+        expect(store.errorAt("settings")).toBeNull();
+    });
+
+    it("stops offering an open the engine says can't work here, keeping the card to say why", async () => {
+        const api = fakeTimerApi();
+        api.open.mockRejectedValueOnce(
+            new EditorApiError(409, "timer-unavailable", "The menu bar timer comes with the Invoicer's macOS app, and isn't available here")
+        );
+        const prefs = prefsOf();
+        const store = await ready(api, prefs);
+        store.panelOpened(true);
+        expect(await store.open("card")).toBe(false);
+        expect(store.available).toBe(false);
+        expect(store.errorAt("card")).toContain("isn't available here");
+        // Still up, to say why (its Open goes: LampPanel), until answered or closed.
+        expect(store.offered(true)).toBe(true);
+        store.panelClosed();
+        store.panelOpened(true);
+        expect(store.offered(true)).toBe(false);
+        expect(prefs.menuBarTimer).toBe("ask");
+    });
+
+    it("names the Timer's key as saved, its default when none is", async () => {
+        expect((await ready()).hotkey).toBe("⌃⌥⌘T");
+        expect((await ready(fakeTimerApi(), prefsOf({timerHotkey: "ctrl+shift+cmd+space"}))).hotkey).toBe("⌃⇧⌘Space");
     });
 });
