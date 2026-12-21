@@ -319,9 +319,7 @@ fn time_books(session: &Session) -> Result<TimeBooks, Failure> {
 /// A tracker write's outcome, its warnings (the last stop not kept)
 /// logged.
 fn logged(tracked: Tracked) -> Written<TrackOutcome> {
-    for warning in &tracked.warnings {
-        eprintln!("ledgeline-invoicer: {warning}");
-    }
+    tracked.log_warnings("ledgeline-invoicer");
     tracked.written
 }
 

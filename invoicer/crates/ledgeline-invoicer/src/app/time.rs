@@ -311,9 +311,7 @@ where
         if let Some(account) = &tracked.remember_other {
             save_prefs(&state, json!({ "other": account }));
         }
-        for warning in &tracked.warnings {
-            eprintln!("{}: {warning}", super::APP.log_prefix);
-        }
+        tracked.log_warnings(super::APP.log_prefix);
         let mut out = written(&books, &time, &tracked.written)?;
         out["state"] = state_value(&state, &books, &time_prefs(&state), &now)?;
         Ok(out)
