@@ -1106,7 +1106,7 @@ impl From<&PeriodRow> for WirePeriodRow {
 /// on the reports a reader can convert — the cost-implied prices it used.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WireReportMeta {
+pub(crate) struct WireReportMeta {
     unpriced: Vec<String>,
     /// The prices taken from costs (hledger's `--infer-market-prices`) some
     /// figure was valued with: each is only as current as its purchase, which
@@ -1128,7 +1128,7 @@ impl From<&ReportMeta> for WireReportMeta {
 
 impl WireReportMeta {
     /// A convertible report's meta: `fromCosts` always present.
-    fn converted(meta: &ReportMeta) -> Self {
+    pub(crate) fn converted(meta: &ReportMeta) -> Self {
         Self {
             from_costs: Some(meta.from_costs.iter().map(WireFromCost::from).collect()),
             ..Self::from(meta)
@@ -1162,7 +1162,7 @@ impl From<&FromCost> for WireFromCost {
 /// `meta`: the SPA's Commodities control reads it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WireCommodities {
+pub(crate) struct WireCommodities {
     /// Every commodity in the report before any filter or conversion, most
     /// used first.
     present: Vec<String>,
@@ -2993,17 +2993,17 @@ fn parse_depth(raw: Option<usize>) -> Result<Option<usize>, AppError> {
 /// sheet and its columns, the grouped income statement and its flows, and
 /// Reports › Accounts), as sent.
 #[derive(Debug, Clone, Copy, Default)]
-struct ConversionQuery<'a> {
+pub(crate) struct ConversionQuery<'a> {
     /// `none` (default) | `market` | `cost`.
-    value: Option<&'a str>,
+    pub(crate) value: Option<&'a str>,
     /// A commodity to show everything in (hledger's `-X`); implies `market`.
-    value_in: Option<&'a str>,
+    pub(crate) value_in: Option<&'a str>,
     /// `1` | `0`: amounts with a cost become that cost first (hledger's `-B`).
-    at_cost: Option<&'a str>,
+    pub(crate) at_cost: Option<&'a str>,
     /// Comma list: keep only amounts in these (hledger's `cur:`).
-    only: Option<&'a str>,
+    pub(crate) only: Option<&'a str>,
     /// Comma list: drop amounts in these.
-    except: Option<&'a str>,
+    pub(crate) except: Option<&'a str>,
 }
 
 /// Parse a convertible report's [`ConversionQuery`] into a [`Conversion`],
@@ -3024,7 +3024,9 @@ struct ConversionQuery<'a> {
 /// The echo is `market` whenever something is valued, else `cost` for
 /// at-cost amounts, else `none`, so the response says which basis produced
 /// the numbers it carries.
-fn parse_conversion(query: ConversionQuery<'_>) -> Result<(Conversion, &'static str), AppError> {
+pub(crate) fn parse_conversion(
+    query: ConversionQuery<'_>,
+) -> Result<(Conversion, &'static str), AppError> {
     let (market, cost) = match query.value {
         None | Some("none") => (false, false),
         Some("market") => (true, false),
@@ -3096,7 +3098,7 @@ fn parse_commodity_list(raw: Option<&str>) -> Option<BTreeSet<Commodity>> {
 
 /// The price source every convertible report reads: the journal's `P`
 /// directives, the prices its costs imply, and its unit aliases' rates.
-fn report_prices(journal: &Journal) -> Result<ReportPrices, ReportError> {
+pub(crate) fn report_prices(journal: &Journal) -> Result<ReportPrices, ReportError> {
     Ok(ReportPrices::new(
         &journal.transactions,
         &journal.prices,
