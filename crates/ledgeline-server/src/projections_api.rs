@@ -61,9 +61,10 @@ use ledgeline_core::model::{
 };
 use ledgeline_core::parse::{JournalStyles, parse_period_spec};
 use ledgeline_core::projections::serialize::{
-    ProjectionDoc, ScenarioRead, SerializeError, attached_raw, check_layout, comment_raw,
-    comment_style, comment_text, is_default_marked, legacy_layout, new_file_with_styles,
-    read_scenario_file, render_entry, scenario_account_types, set_default_marker, write_scenario,
+    ProjectionDoc, ScenarioRead, SerializeError, amount_annotation, annotated, attached_raw,
+    check_layout, comment_raw, comment_style, comment_text, is_default_marked, legacy_layout,
+    new_file_with_styles, read_scenario_file, render_entry, scenario_account_types,
+    set_default_marker, write_scenario,
 };
 use ledgeline_core::projections::{
     AccountsOpts, AssetRow, BalanceSeries, CommentStyle, CounterDefaults, CreateRefusal,
@@ -164,12 +165,19 @@ pub(crate) const MAX_JOURNAL_ENTRIES: usize = 5000;
 /// written without cents has precision 0 and places 0; one written `$1,000.00`
 /// has both at 2, and one computed as an average may have places 2 and
 /// precision 0).
+///
+/// `annotation` is the amount's `{…}` lot and `@`/`@@` cost as the file writes
+/// them (`{$250.00} @ $1.15`), absent when it has neither. A client keeps it
+/// as it was given, opaque, and sends it back on the same amount: the run
+/// projects the cost, the preview and a save write it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireAmount {
     commodity: String,
     quantity: WireDec,
     precision: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    annotation: Option<String>,
 }
 
 impl From<&Amount> for WireAmount {
@@ -178,6 +186,7 @@ impl From<&Amount> for WireAmount {
             commodity: amount.commodity.0.clone(),
             quantity: WireDec::from(amount.quantity),
             precision: amount.style.precision,
+            annotation: amount_annotation(amount),
         }
     }
 }
@@ -1024,6 +1033,10 @@ struct AmountIn {
     /// which is what an amount typed straight into the table means.
     #[serde(default)]
     precision: Option<u32>,
+    /// The amount's lot and cost, exactly as [`WireAmount::annotation`] served
+    /// them. Read by the journal parser under the main journal's styles.
+    #[serde(default)]
+    annotation: Option<String>,
 }
 
 /// A recurrence on the way in: `{"raw": "monthly from 2027-04-01"}`.
@@ -1441,6 +1454,26 @@ fn amount_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
     })
 }
 
+/// [`amount_from_wire`] plus the lot and cost its `annotation` states, read
+/// under `styles` as the file will read them.
+fn annotated_from_wire(amount: &AmountIn, styles: &JournalStyles<'_>) -> Result<Amount, AppError> {
+    let decoded = amount_from_wire(amount)?;
+    match amount.annotation.as_deref() {
+        None => Ok(decoded),
+        Some(annotation) => annotated(&decoded, annotation, styles).map_err(refused),
+    }
+}
+
+/// An opening balance: an amount, never a cost or a lot.
+fn opening_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
+    if amount.annotation.is_some() {
+        return Err(AppError::BadRequest(
+            "an opening balance is a balance, so it carries no cost or lot".to_string(),
+        ));
+    }
+    amount_from_wire(amount)
+}
+
 fn account_from_wire(account: &str) -> Result<AccountName, AppError> {
     let trimmed = account.trim();
     if trimmed.is_empty() {
@@ -1644,11 +1677,11 @@ fn scenario_from_wire(
                 group: line.group.clone(),
                 role,
                 account: account_from_wire(&line.account)?,
-                amount: amount_from_wire(&line.amount)?,
+                amount: annotated_from_wire(&line.amount, styles)?,
                 // `simple`/`base`/`from`/`to` are echoes; `raw` is the fact.
                 period: parse_period_spec(&line.period.raw),
                 growth: line.growth.as_ref().map(growth_from_wire).transpose()?,
-                opening: line.opening.as_ref().map(amount_from_wire).transpose()?,
+                opening: line.opening.as_ref().map(opening_from_wire).transpose()?,
                 note: line.note.clone(),
                 source: source_from_wire(line.source.as_deref())?,
             })
@@ -1673,7 +1706,7 @@ fn scenario_from_wire(
                 .map(|posting| {
                     Ok(virtual_posting(
                         account_from_wire(&posting.account)?,
-                        amount_from_wire(&posting.amount)?,
+                        annotated_from_wire(&posting.amount, styles)?,
                     ))
                 })
                 .collect::<Result<_, AppError>>()?;
@@ -3015,8 +3048,12 @@ fn update_scenario(
     let doc = ProjectionDoc::parse_with_styles(&text, &name, declared, inherited)
         .map_err(|error| serialize_failed(id, &error))?;
     let mut scenario = with_file_text(&doc, scenario);
-    // The wire has no field for a cost or a lot, so they come back from the
-    // file: a save never drops a rule's `@`, `@@` or `{…}`.
+    // An amount sent without its `annotation` (a client from before the wire
+    // carried one, or one that rebuilt the amount) takes its cost and lot back
+    // from the file, so a save never drops a rule's `@`, `@@` or `{…}`. One
+    // sent with an annotation keeps its own. A client therefore cannot REMOVE
+    // a cost by leaving it out, which is fine while the editor cannot edit
+    // costs; once it can, a removal has to be stated on the wire.
     if let Some(restored) = doc.with_written_amounts(&scenario) {
         scenario = std::borrow::Cow::Owned(restored);
     }
