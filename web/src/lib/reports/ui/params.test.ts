@@ -27,6 +27,7 @@ import {
     TAB_ORDER,
     tabEnd,
     unconvertedLabel,
+    unpricedBanner,
     type CommodityTab,
     type ReportParams,
     type ReportTab,
@@ -491,6 +492,13 @@ describe("UNIT reports/ui/params — the Commodities choice in the URL", () => {
         expect(controlsSummary(atCost, {present: ["$", "€"], showIn: ["$"], hasCosts: true})).toContain("At cost");
         const narrowed = {...dflt, tab: "nw" as const, commodities: {...dflt.commodities, nw: {showIn: null, atCost: false, except: ["€"]}}};
         expect(controlsSummary(narrowed, {present: ["$", "€"], showIn: ["$"], hasCosts: false})).toContain("Market value · 1 hidden");
+    });
+
+    it("says net worth left out what it couldn't price, and points to Show in under market value", () => {
+        expect(unpricedBanner("bs", "$", true)).toEqual({lead: "Some holdings are not valued — no market price for:", hint: null});
+        expect(unpricedBanner("nw", null, true)).toEqual({lead: "Left out of net worth — no market price for:", hint: "Show in reads purchase prices too."});
+        expect(unpricedBanner("nw", null, false).hint).toBeNull();
+        expect(unpricedBanner("nw", "$", true)).toEqual({lead: "Left out of net worth — no price or cost for:", hint: null});
     });
 
     it.each<[string, CommodityChoice, string]>([

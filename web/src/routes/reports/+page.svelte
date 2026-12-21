@@ -52,6 +52,7 @@
         searchToParams,
         TAB_DEFAULTS,
         TAB_LABELS,
+        unpricedBanner,
         type CommodityTab,
         type ReportParams,
         type ReportTab,
@@ -358,10 +359,8 @@
      * existing rather than by someone remembering to add a case here.
      */
     const unpriced = $derived.by(() => (shown !== null && "meta" in shown ? (shown.meta?.unpriced ?? []) : []));
-    /** Net worth leaves out what it cannot value, where the other reports keep it as itself, so its banner says so. */
-    const unpricedLabel = $derived(
-        params.tab === "nw" ? "Left out of net worth — no price or cost for:" : "Some holdings are not valued — no market price for:"
-    );
+    /** The banner over what the valuation couldn't price: net worth's says it left it out. */
+    const unpricedText = $derived(unpricedBanner(params.tab, params.commodities.nw.showIn, (offeredCommodities?.showIn.length ?? 0) > 0));
     /** Whether the Cash flow choice leaves commodities out, which can keep its statement from reconciling. */
     const cfFiltered = $derived.by(() => {
         const choice = params.commodities.cf;
@@ -479,7 +478,10 @@
 
     {#if unpriced.length > 0}
         <div class="alert rounded-box px-3 py-2 text-sm alert-warning" role="alert" data-testid="unpriced-warning">
-            <span>{unpricedLabel} {unpriced.map(commodityName).join(", ")}</span>
+            <span>
+                {unpricedText.lead}
+                {unpriced.map(commodityName).join(", ")}{#if unpricedText.hint !== null}. {unpricedText.hint}{/if}
+            </span>
         </div>
     {/if}
     {#if fromCosts.length > 0}
