@@ -28,4 +28,4 @@ installers on the releases page bundle hledger.
 
 ## License
 
-AGPL-3.0-or-later.
+AGPL-3.0-or-later, with an [additional permission for app stores](https://github.com/zmre/ledgeline/blob/main/APP_STORE_PERMISSION.md).
