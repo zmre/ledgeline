@@ -59,12 +59,14 @@ use super::ReportError;
 use super::account_groups::{BsTerm, declared_bs_terms, declared_groups_from, nearest_declared};
 use super::account_types::{AccountType, AccountTypes};
 use super::aggregate::slot_mut;
+use super::conversion::{
+    CommodityTally, Conversion, Converted, Converter, ReportPrices, ShowIn, admit,
+};
 use super::income_statement::Columns;
 use super::mixed_amount::MixedAmount;
 use super::outline::{OutlineKind, OutlineNode, label_for, outline};
-use super::periods::{BucketSpan, Interval, range_buckets};
-use super::conversion::{CommodityTally, Conversion, Converted, Converter, ReportPrices, ShowIn, admit};
 use super::periods::add_days;
+use super::periods::{BucketSpan, Interval, range_buckets};
 use super::prices::PriceDb;
 use super::types::ReportMeta;
 use crate::holdings::{ValuationRole, declared_valuation_roles};
@@ -809,7 +811,9 @@ impl CfAccumulator {
             match (class, column) {
                 (CfClass::Cash, _) => converters.tally.note(posting, conversion)?,
                 (CfClass::NetIncome | CfClass::Line, Some(_)) => {
-                    converters.tally.note(posting, converters.flows.conversion())?;
+                    converters
+                        .tally
+                        .note(posting, converters.flows.conversion())?;
                 }
                 (CfClass::NetIncome | CfClass::Line, None) => {}
             }
@@ -855,8 +859,9 @@ impl CfAccumulator {
                 (CfClass::Line, Some(column)) => {
                     let mut figure = MixedAmount::new();
                     converters.flows.flow(posting, date, &mut figure)?;
-                    slot_mut(&mut self.lines, account, || vec![MixedAmount::new(); columns])
-                        [column]
+                    slot_mut(&mut self.lines, account, || {
+                        vec![MixedAmount::new(); columns]
+                    })[column]
                         .ma_add_assign(&figure.ma_neg()?)?;
                 }
                 (CfClass::NetIncome | CfClass::Line, None) => {}

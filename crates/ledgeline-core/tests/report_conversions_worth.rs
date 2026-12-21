@@ -218,10 +218,7 @@ fn at_cost_matches_hledger_b_and_keeps_each_currency() {
         row(&report, "assets:cash:eur"),
         ma(&[("$", "1090"), ("€", "-340")])
     );
-    assert_eq!(
-        report.totals,
-        [ma(&[("$", "4911.14"), ("₹", "943500")])]
-    );
+    assert_eq!(report.totals, [ma(&[("$", "4911.14"), ("₹", "943500")])]);
     assert_eq!(report.meta.expect("meta").unpriced, [c("POINTS")]);
 }
 

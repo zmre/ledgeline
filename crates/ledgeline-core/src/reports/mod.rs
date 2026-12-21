@@ -95,8 +95,8 @@ pub use cash_flow::{cash_flow, cash_flow_range, is_cash_like};
 pub use cash_flow_statement::{
     CF_GROUP_TAG, CF_SECTION_TAG, CashFlowStatement, CfCashLine, CfCashRow, CfLine, CfLineSource,
     CfOpts, CfRole, CfRow, CfSection, CfSectionKind, CfTags, cash_flow_statement,
-    cash_flow_statement_converted, cf_role_resolver,
-    declared_cf_sections, is_closing_entry, parse_cf_section_tag,
+    cash_flow_statement_converted, cf_role_resolver, declared_cf_sections, is_closing_entry,
+    parse_cf_section_tag,
 };
 pub use conversion::{
     CommodityFilter, CommodityTally, Conversion, Converted, Converter, ReportCommodities,
