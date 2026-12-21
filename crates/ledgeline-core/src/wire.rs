@@ -408,8 +408,10 @@ fn amount_to_wire(amount: &Amount) -> WireAmount {
 /// alike), where the model keeps its magnitude.
 fn cost_to_wire(amount: &Amount, cost: &crate::model::Cost) -> WireAmount {
     let mut wire = amount_to_wire(&cost.amount);
+    // A total as hledger holds it: negated on a negative amount
+    // ([`crate::model::Amount::signed_total`]); a zero stays `0`.
     if cost.kind == CostKind::Total
-        && (amount.quantity.mantissa < 0) != (cost.amount.quantity.mantissa < 0)
+        && amount.quantity.mantissa < 0
         && cost.amount.quantity.mantissa != 0
     {
         wire.aquantity.decimal_mantissa = -wire.aquantity.decimal_mantissa;

@@ -50,14 +50,13 @@ use crate::Dec;
 use crate::hledger::json;
 use crate::model::{Journal, Posting, PostingType, Status, Transaction};
 use crate::report_options::{
-    Accumulation, Calculation, DataRange, DateSpan, JournalDates, PivotField, ReportOptions,
-    report_span,
+    Accumulation, Calculation, DataRange, DateSpan, JournalDates, ReportOptions, report_span,
 };
 use crate::reports::mixed_amount::MixedAmount;
 
 use super::CommandError;
 use super::balance::amounts::{self, Precisions, Styles};
-use super::balance::{clip, pivot_name, posting_date};
+use super::balance::{Pivot, clip, posting_date};
 use super::value::{Periods, Valuer};
 
 /// `hledger register` over `files` (one per `-f`, in order): one row per
@@ -112,14 +111,12 @@ pub fn register(
 
 /// What `register` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    let pivot = pivot_refusal(options.pivot.as_deref(), "register");
-    let refused: [(bool, &str); 3] = [
+    let refused: [(bool, &str); 2] = [
         (
             options.calculation != Calculation::Sum,
             "register with a calculation other than --sum",
         ),
         (options.query.has_date2(), "register with a date2: query"),
-        (pivot.is_some(), pivot.as_deref().unwrap_or_default()),
     ];
     if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
         return Err(CommandError::Unsupported((*what).to_string()));
@@ -128,20 +125,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
         Some(why) => Err(CommandError::Unsupported(why.to_string())),
         None => Ok(()),
     }
-}
-
-/// The `--pivot` field `command` can't compute yet, named: one on amounts,
-/// costs, or the `type` tag (whose values hledger normalises).
-pub(super) fn pivot_refusal(fields: Option<&[PivotField]>, command: &str) -> Option<String> {
-    fields.into_iter().flatten().find_map(|field| {
-        let on = match field {
-            PivotField::Amount => "amt",
-            PivotField::Cost => "cost",
-            PivotField::Tag(name) if name == "type" => "the type tag",
-            _ => return None,
-        };
-        Some(format!("{command} --pivot on {on}"))
-    })
 }
 
 /// How `register` with `options` values amounts, if it does: every posting
@@ -281,6 +264,8 @@ pub(super) struct Matcher<'a> {
     pub(super) options: &'a ReportOptions,
     pub(super) tags: Tags<'a>,
     types: crate::lots::config::Config,
+    /// `--pivot`, if the report has one.
+    pub(super) pivot: Option<Pivot<'a>>,
 }
 
 impl<'a> Matcher<'a> {
@@ -289,6 +274,7 @@ impl<'a> Matcher<'a> {
             options,
             tags: Tags::new(journal),
             types: super::load::account_types(journal),
+            pivot: Pivot::of(journal, options),
         }
     }
 
@@ -322,7 +308,7 @@ impl<'a> Matcher<'a> {
         let flags = self.flags_keep(txn, posting);
         let tags = self.tags.for_query(posting);
         let type_of = |name: &str| self.account_type(name);
-        Ok(match &options.pivot {
+        Ok(match &self.pivot {
             None => {
                 let matched = flags
                     && options.query.matches_as(
@@ -334,8 +320,8 @@ impl<'a> Matcher<'a> {
                     );
                 (posting.account.0.clone(), matched)
             }
-            Some(fields) => {
-                let pivoted = pivot_name(txn, posting, fields, &|p| self.tags.for_query(p))?;
+            Some(pivot) => {
+                let pivoted = pivot.name(txn, posting, &|p| self.tags.for_query(p));
                 let matched = flags
                     && options.query.matches_as(
                         txn,

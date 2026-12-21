@@ -1,0 +1,53 @@
+; Invented books for --pivot on amt, cost, comm, the type tag, status and code.
+account revenues          ; type: revenue
+account equity:opening    ; type: e
+account assets            ; type: Asset
+account assets:bank       ; type: cash
+account liabilities       ; type: L
+account expenses:food     ; type: X
+
+commodity $1,000.00
+commodity 1.000,00 EUR
+
+2026-01-05 Coffee
+    expenses:food        $4.50
+    ! assets:bank
+
+2026-01-06 * (C1) Lunch
+    expenses:food        $12
+    assets:bank
+
+2026-01-09 Buy ACME
+    assets:broker        10 ACME @ $1250.5
+    assets:bank
+
+2026-01-12 Sell ACME
+    assets:broker        -3 ACME @@ $165
+    assets:bank
+
+2026-01-13 Give back
+    assets:broker        -1 ACME @@ $-90
+    assets:bank
+
+2026-01-15 Change euros
+    assets:euro          1.234,5 EUR @ $1.1
+    assets:bank
+
+2026-01-20 Groceries
+    expenses:food        $62.10
+    expenses:food        $0.40
+    liabilities:card
+
+2026-01-25 Mixed
+    expenses:misc        $1
+    expenses:misc        2 EUR
+    assets:euro          -2 EUR
+    assets:bank          $-1
+
+2026-01-02 Opening
+    assets:bank          $5,000
+    equity:opening
+
+2026-01-31 Salary
+    assets:bank          $2,400.00
+    revenues:salary

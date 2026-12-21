@@ -50,6 +50,23 @@ impl AcctType {
         matches!(self, Self::Revenue | Self::Gain | Self::Expense)
     }
 
+    /// The type's one-letter code, as hledger shows it (`A`, `C`, `L`, `E`,
+    /// `V`, `U`, `M`, `R`, `G`, `X`).
+    pub(crate) const fn code(self) -> &'static str {
+        match self {
+            Self::Asset => "A",
+            Self::Cash => "C",
+            Self::Liability => "L",
+            Self::Equity => "E",
+            Self::Conversion => "V",
+            Self::UnrealisedGain => "U",
+            Self::Imbalance => "M",
+            Self::Revenue => "R",
+            Self::Gain => "G",
+            Self::Expense => "X",
+        }
+    }
+
     /// A `type:` value, by the one vocabulary every reader shares
     /// ([`crate::reports::account_types::parse_account_type_tag`]'s): hledger
     /// 2's spellings plus the plurals Ledgeline accepts.

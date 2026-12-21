@@ -249,11 +249,11 @@ The help tools search the hledger manual built into your own `hledger` program, 
 
 Ledgeline computes some of the `hledger` tool's reports itself, and every `totals` answer, with the answer hledger gives, so they work on iPhone and iPad and need no hledger on a computer. Ledgeline's own answer comes first on every device, so the assistant reads the same table on each. Ledgeline's answers are checked against hledger's for the same reports over hundreds of test journals.
 
-Today that is `balance`, `register`, `aregister`, `balancesheet`, `balancesheetequity`, `incomestatement` and `cashflow`, with or without an interval, and with any of the tool's other options: queries (including `type:`, `tag:`, `amt:` and `not:`), periods, depth, tree, historical balances, averages, sorting by amount, cost and market valuation, and pivoting on the payee or a tag.
+Today that is `balance`, `register`, `aregister`, `balancesheet`, `balancesheetequity`, `incomestatement` and `cashflow`, with or without an interval, and with any of the tool's other options: queries (including `type:`, `tag:`, `amt:` and `not:`), periods, depth, tree, historical balances, averages, sorting by amount, cost and market valuation, and pivoting on any field or tag.
 
 These still need hledger:
 
-- pivoting on `amt`, `cost` or the `type` tag, and pivoting `balancesheetequity`;
+- pivoting `balancesheetequity`;
 - the `expr:`, `any:`, `all:`, `find:` (`::`), `change:`, `balance:` and `date2:` queries, and `status:` or `real:` in an `aregister` query;
 - books that include a CSV file;
 - every other report: `print`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi`.

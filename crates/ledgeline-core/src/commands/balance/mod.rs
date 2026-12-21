@@ -43,9 +43,13 @@ pub(super) mod amounts;
 mod budget;
 mod tree;
 
+use std::collections::BTreeMap;
+
 use crate::hledger::json;
 use crate::lots::config::AcctType;
-use crate::model::{Journal, Posting, PostingType, Status, Transaction};
+use crate::model::{
+    Amount, AmountStyle, Commodity, CostKind, Journal, Posting, PostingType, Status, Transaction,
+};
 use crate::report_options::{
     Accumulation, Calculation, DateSpan, JournalDates, Layout, PivotField, ReportOptions,
 };
@@ -266,20 +270,9 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
         }
         Calculation::Count | Calculation::ValueChange | Calculation::Gain => None,
     };
-    let pivot = options
-        .pivot
-        .iter()
-        .flatten()
-        .find_map(|field| match field {
-            PivotField::Amount => Some("balance --pivot on amt"),
-            PivotField::Cost => Some("balance --pivot on cost"),
-            PivotField::Tag(name) if name == "type" => Some("balance --pivot on the type tag"),
-            _ => None,
-        });
     let refused = [
         (calculation.is_some(), calculation.unwrap_or_default()),
         (options.related, "balance --related (-r)"),
-        (pivot.is_some(), pivot.unwrap_or_default()),
         (
             options.depth.rules.iter().any(|rule| rule.depth == 0),
             "a per-account depth of 0",
@@ -330,6 +323,7 @@ pub(super) fn select(
     };
     let types = super::load::account_types(journal);
     let type_of = |name: &str| types.account_type(name);
+    let pivot = Pivot::of(journal, options);
     let mut selected = Vec::new();
     for txn in &journal.transactions {
         for posting in &txn.postings {
@@ -351,7 +345,7 @@ pub(super) fn select(
                 continue;
             }
             let tags = tags_of(posting);
-            let (account, own, matched) = match &options.pivot {
+            let (account, own, matched) = match &pivot {
                 None => (
                     posting.account.0.clone(),
                     None,
@@ -359,8 +353,8 @@ pub(super) fn select(
                         .query
                         .matches_as(txn, posting, &tags, &[&posting.account.0], &type_of),
                 ),
-                Some(fields) => {
-                    let pivoted = pivot_name(txn, posting, fields, &tags_of)?;
+                Some(pivot) => {
+                    let pivoted = pivot.name(txn, posting, &tags_of);
                     let matched = options.query.matches_as(
                         txn,
                         posting,
@@ -455,37 +449,118 @@ pub(super) fn declared_accounts(
         .collect()
 }
 
-/// A posting's `--pivot` name: each field's value, `-` when empty, joined
-/// with `:`.
-pub(super) fn pivot_name(
-    txn: &Transaction,
-    posting: &Posting,
-    fields: &[PivotField],
-    tags_of: &dyn Fn(&Posting) -> Vec<(String, String)>,
-) -> Result<String, CommandError> {
-    let values = fields
-        .iter()
-        .map(|field| {
-            let value = match field {
-                PivotField::Status => match txn.status {
-                    Status::Unmarked => String::new(),
-                    Status::Pending => "!".to_string(),
-                    Status::Cleared => "*".to_string(),
-                },
-                PivotField::Commodity => match posting.amounts.as_slice() {
-                    [only] => only.commodity.0.clone(),
-                    _ => String::new(),
-                },
-                other => super::print::pivot_value(txn, posting, other, tags_of)?,
-            };
-            Ok(if value.is_empty() {
-                "-".to_string()
-            } else {
-                value
+/// A report's `--pivot`: its fields, and the commodity styles a `cost` field
+/// shows costs in. Built once per report.
+pub(super) struct Pivot<'a> {
+    fields: &'a [PivotField],
+    /// Each commodity's display style; empty unless a field is `cost`.
+    styles: BTreeMap<Commodity, AmountStyle>,
+}
+
+impl<'a> Pivot<'a> {
+    /// `options`' pivot over `journal`, if it has one.
+    pub(super) fn of(journal: &Journal, options: &'a ReportOptions) -> Option<Self> {
+        let fields = options.pivot.as_deref()?;
+        let styles = if fields.contains(&PivotField::Cost) {
+            crate::lots::config::canonical_styles(journal)
+        } else {
+            BTreeMap::new()
+        };
+        Some(Self { fields, styles })
+    }
+
+    /// `posting`'s name (hledger's `pivotAccount`): each field's value, `-`
+    /// when empty, joined with `:`. `tags_of` gives a posting's tags beyond
+    /// its transaction's.
+    pub(super) fn name(
+        &self,
+        txn: &Transaction,
+        posting: &Posting,
+        tags_of: &dyn Fn(&Posting) -> Vec<(String, String)>,
+    ) -> String {
+        self.fields
+            .iter()
+            .map(|field| {
+                let value = self.value(txn, posting, field, tags_of);
+                if value.is_empty() {
+                    "-".to_string()
+                } else {
+                    value
+                }
             })
+            .collect::<Vec<_>>()
+            .join(":")
+    }
+
+    /// One field's value for `posting` (hledger's `pivotComponent`), empty
+    /// when it has none. `amt`, `comm` and `cost` need a posting with one
+    /// amount. A tag's first value is its own, then its account's, then its
+    /// transaction's; a `type` tag's value reads as its one-letter code.
+    fn value(
+        &self,
+        txn: &Transaction,
+        posting: &Posting,
+        field: &PivotField,
+        tags_of: &dyn Fn(&Posting) -> Vec<(String, String)>,
+    ) -> String {
+        let (payee, note) = txn.description.split_once('|').map_or(
+            (txn.description.as_str(), txn.description.as_str()),
+            |(payee, note)| (payee.trim(), note.trim()),
+        );
+        let only = match posting.amounts.as_slice() {
+            [only] => Some(only),
+            _ => None,
+        };
+        match field {
+            PivotField::Status => match txn.status {
+                Status::Unmarked => String::new(),
+                Status::Pending => "!".to_string(),
+                Status::Cleared => "*".to_string(),
+            },
+            PivotField::Code => txn.code.clone(),
+            PivotField::Description => txn.description.clone(),
+            PivotField::Payee => payee.to_string(),
+            PivotField::Note => note.to_string(),
+            PivotField::Account => posting.account.0.clone(),
+            PivotField::Commodity => only.map(|a| a.commodity.0.clone()).unwrap_or_default(),
+            PivotField::Amount => only.map(|a| a.quantity.plain()).unwrap_or_default(),
+            PivotField::Cost => only.and_then(|a| self.cost(a)).unwrap_or_default(),
+            PivotField::Tag(name) => tags_of(posting)
+                .into_iter()
+                .chain(txn.tags.iter().cloned())
+                .find(|(tag, _)| tag == name)
+                .map(|(_, value)| match AcctType::parse(&value) {
+                    Some(kind) if name == "type" => kind.code().to_string(),
+                    _ => value,
+                })
+                .unwrap_or_default(),
+        }
+    }
+
+    /// `amount`'s cost as hledger shows it (`@ $1,250.5`, `@@ $165`): in
+    /// the commodity's style, with the digits and sign it was written with.
+    fn cost(&self, amount: &Amount) -> Option<String> {
+        let cost = amount.cost.as_deref()?;
+        let price = &cost.amount;
+        let style = AmountStyle {
+            precision: price.quantity.places,
+            ..self
+                .styles
+                .get(&price.commodity)
+                .unwrap_or(&price.style)
+                .clone()
+        };
+        let shown = crate::display::format_amount(
+            &price.commodity.0,
+            price.quantity,
+            &style,
+            price.quantity.places,
+        );
+        Some(match cost.kind {
+            CostKind::Unit => format!("@ {shown}"),
+            CostKind::Total => format!("@@ {shown}"),
         })
-        .collect::<Result<Vec<_>, CommandError>>()?;
-    Ok(values.join(":"))
+    }
 }
 
 /// A report row with its total and average.

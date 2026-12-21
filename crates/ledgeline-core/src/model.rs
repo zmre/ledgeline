@@ -246,9 +246,10 @@ impl Amount {
     /// parser would call an imbalance. The two cannot drift into disagreeing
     /// about whether a journal balances.
     ///
-    /// A `@@` TOTAL cost is a magnitude and takes the sign of the amount it
-    /// annotates (as hledger reads it), so `-3 AAPL @@ $600.00` costs
-    /// `$-600.00`.
+    /// A `@@` TOTAL cost is the written total, negated on a negative amount
+    /// (hledger's `costp`): `-3 AAPL @@ $600.00` costs `$-600.00`, and
+    /// `-1 AAPL @@ $-90` costs `$90` (checked on hledger 2.0.99,
+    /// 2026-12-21).
     ///
     /// With no `@`/`@@`, a lot annotation's cost stands in for it, as hledger 2
     /// does: `10 AAPL {$50}` is worth `$500`. A written `@` always wins: this
@@ -261,7 +262,7 @@ impl Amount {
         if let Some(cost) = self.cost.as_deref() {
             let quantity = match cost.kind {
                 CostKind::Unit => self.quantity.mul(cost.amount.quantity)?,
-                CostKind::Total => self.signed_magnitude(cost.amount.quantity)?,
+                CostKind::Total => self.signed_total(cost.amount.quantity)?,
             };
             return Ok((&cost.amount.commodity, quantity));
         }
@@ -343,8 +344,18 @@ impl Amount {
         }
     }
 
-    /// `magnitude`'s absolute value with this amount's sign (a total cost is a
-    /// magnitude).
+    /// A written `@@` total as hledger holds it: negated when this amount is
+    /// negative.
+    pub(crate) fn signed_total(&self, written: Dec) -> Result<Dec, DecError> {
+        if self.quantity.mantissa < 0 {
+            written.neg()
+        } else {
+            Ok(written)
+        }
+    }
+
+    /// `magnitude`'s absolute value with this amount's sign (a lot's
+    /// `{{TOTAL}}` is a magnitude).
     fn signed_magnitude(&self, magnitude: Dec) -> Result<Dec, DecError> {
         let magnitude = magnitude.abs()?;
         if self.quantity.mantissa < 0 {

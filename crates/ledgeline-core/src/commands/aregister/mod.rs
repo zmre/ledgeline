@@ -51,9 +51,7 @@ use crate::reports::mixed_amount::MixedAmount;
 use super::CommandError;
 use super::balance::amounts::{self, Precisions, Styles};
 use super::balance::posting_date;
-use super::register::{
-    Matcher, Running, Tags, json_amount, json_posting, json_status, pivot_refusal,
-};
+use super::register::{Matcher, Running, Tags, json_amount, json_posting, json_status};
 use super::value::Valuer;
 
 /// `hledger aregister` over `files` (one per `-f`, in order): one row per
@@ -115,8 +113,7 @@ pub fn aregister(
 
 /// What `aregister` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    let pivot = pivot_refusal(options.pivot.as_deref(), "aregister");
-    let refused: [(bool, &str); 5] = [
+    let refused: [(bool, &str); 4] = [
         (
             options.calculation != Calculation::Sum,
             "aregister with a calculation other than --sum",
@@ -134,7 +131,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
             has_status_or_real_term(options),
             "aregister with a status: or real: query term",
         ),
-        (pivot.is_some(), pivot.as_deref().unwrap_or_default()),
     ];
     if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
         return Err(CommandError::Unsupported((*what).to_string()));
@@ -186,12 +182,10 @@ fn named_postings<'j>(
                 .iter()
                 .filter(|posting| !crate::lots::is_assertion_carrier(posting))
                 .map(|posting| {
-                    let names = match &matcher.options.pivot {
+                    let names = match &matcher.pivot {
                         None => vec![posting.account.0.clone()],
-                        Some(fields) => vec![
-                            super::balance::pivot_name(txn, posting, fields, &|p| {
-                                matcher.tags.for_query(p)
-                            })?,
+                        Some(pivot) => vec![
+                            pivot.name(txn, posting, &|p| matcher.tags.for_query(p)),
                             posting.account.0.clone(),
                         ],
                     };

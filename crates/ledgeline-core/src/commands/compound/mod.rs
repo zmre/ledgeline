@@ -53,8 +53,8 @@ use crate::hledger::json;
 use crate::lots::config::{AcctType, Config};
 use crate::model::{AccountName, Amount, Commodity, Journal, Posting};
 use crate::report_options::{
-    Accumulation, Calculation, Command, CostMode, DateSpan, JournalDates, PivotField,
-    ReportInterval, ReportOptions, ValuationDate,
+    Accumulation, Calculation, Command, CostMode, DateSpan, JournalDates, ReportInterval,
+    ReportOptions, ValuationDate,
 };
 use crate::reports::periods::{Interval, add_days, bucket_key, days_between, parts, weekday_of};
 
@@ -264,21 +264,7 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
     if let Some((_, flag)) = unknown.iter().find(|(set, _)| *set) {
         return Err(CommandError::Invalid(format!("Unknown flag: {flag}")));
     }
-    let pivot = options
-        .pivot
-        .iter()
-        .flatten()
-        .find_map(|field| match field {
-            PivotField::Amount => Some("--pivot on amt"),
-            PivotField::Cost => Some("--pivot on cost"),
-            PivotField::Tag(name) if name == "type" => Some("--pivot on the type tag"),
-            _ => None,
-        });
     let refused = [
-        (
-            pivot.is_some(),
-            format!("{command} {}", pivot.unwrap_or_default()),
-        ),
         // Retained earnings are copied after hledger pivots, so the copies
         // keep their own account while the postings they copy are renamed.
         (

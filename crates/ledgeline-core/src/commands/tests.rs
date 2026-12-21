@@ -345,14 +345,9 @@ fn invert_negates_amounts_and_assertions_but_not_unit_costs() {
 #[test]
 fn what_print_does_not_compute_yet_is_refused_by_name() {
     let a = journal("a.journal", A);
-    for (flag_words, query) in [(&["--date2"][..], &[][..]), (&["--pivot=amt"], &[])] {
-        let options = options(flag_words, query).expect("options");
-        let error = print(&[&a], &options).expect_err("refused");
-        assert!(
-            error.unsupported().is_some(),
-            "{flag_words:?} {query:?}: {error}"
-        );
-    }
+    let options = options(&["--date2"], &[]).expect("options");
+    let error = print(&[&a], &options).expect_err("refused");
+    assert!(error.unsupported().is_some(), "--date2: {error}");
 }
 
 #[test]
@@ -513,6 +508,98 @@ P 2026-03-31 ACME $75.000
     assets:broker   -15 ACME @ $70 = 5 ACME
     assets:cash
 ";
+
+/// Invented books for `--pivot` on amounts, costs, commodities, the `type`
+/// tag, status and code.
+const PIVOTS: &str = "\
+account assets            ; type: Asset
+account assets:bank       ; type: cash
+account liabilities       ; type: L
+account expenses:food     ; type: X
+
+commodity $1,000.00
+commodity 1.000,00 EUR
+
+2026-01-05 Coffee
+    expenses:food        $4.50
+    ! assets:bank
+
+2026-01-06 * (C1) Lunch
+    expenses:food        $12
+    assets:bank
+
+2026-01-09 Buy ACME
+    assets:broker        10 ACME @ $1250.5
+    assets:bank
+
+2026-01-12 Sell ACME
+    assets:broker        -3 ACME @@ $165
+    assets:bank
+
+2026-01-13 Give back
+    assets:broker        -1 ACME @@ $-90
+    assets:bank
+
+2026-01-15 Change euros
+    assets:euro          1.234,5 EUR @ $1.1
+    assets:bank
+
+2026-01-20 Groceries
+    expenses:food        $62.10
+    expenses:food        $0.40
+    liabilities:card
+
+2026-01-25 Mixed
+    expenses:misc        $1
+    expenses:misc        2 EUR
+    assets:euro          -2 EUR
+    assets:bank          $-1
+";
+
+#[test]
+fn pivot_names_postings_as_hledger_names_them() {
+    // `print --pivot F` with hledger 2.0.99 on these books.
+    let books = journal("pivots.journal", PIVOTS);
+    let names = |field: &str, description: &str| -> Vec<Vec<String>> {
+        let flag = format!("--pivot={field}");
+        let query = format!("desc:{description}");
+        printed(&[&books], &[flag.as_str()], &[query.as_str()])
+            .iter()
+            .map(|txn| accounts(txn).into_iter().map(str::to_string).collect())
+            .collect()
+    };
+    // A quantity's own digits; a product drops trailing zeros.
+    assert_eq!(names("amt", "euros"), [["1234.5", "-1357.95"]]);
+    assert_eq!(names("amt", "groceries"), [["62.10", "0.40", "-62.50"]]);
+    // A cost in the commodity's style, with the digits and sign written.
+    assert_eq!(names("cost", "buy"), [["@ $1,250.5", "-"]]);
+    assert_eq!(names("cost", "sell"), [["@@ $165", "-"]]);
+    assert_eq!(names("cost", "give"), [["@@ $-90", "-"]]);
+    assert_eq!(names("cost", "euros"), [["@ $1.1", "-"]]);
+    assert_eq!(names("comm", "mixed"), [["$", "EUR", "EUR", "$"]]);
+    // A type tag's value as its code; an untyped account has none.
+    assert_eq!(names("type", "groceries"), [["X", "X", "L"]]);
+    assert_eq!(names("type", "buy"), [["A", "C"]]);
+    assert_eq!(names("type", "mixed"), [["-", "-", "A", "C"]]);
+    // The transaction's status and code, `-` when it has none.
+    assert_eq!(names("status", "coffee|lunch"), [["-", "-"], ["*", "*"]]);
+    assert_eq!(names("code", "coffee|lunch"), [["-", "-"], ["C1", "C1"]]);
+    assert_eq!(names("type:amt", "coffee"), [["X:4.50", "C:-4.50"]]);
+}
+
+#[test]
+fn a_total_cost_written_negative_is_negated_on_a_negative_amount() {
+    // hledger 2.0.99 balances `-1 ACME @@ $-90` with `$-90` (it costs $90),
+    // and `-3 ACME @@ $165` with `$165`.
+    let books = journal("pivots.journal", PIVOTS);
+    let balancing = |description: &str| {
+        let query = format!("desc:{description}");
+        let txn = &printed(&[&books], &[], &[query.as_str()])[0];
+        txn.postings[1].amount[0].quantity.floating_point()
+    };
+    assert_eq!(balancing("give"), -90.0);
+    assert_eq!(balancing("sell"), 165.0);
+}
 
 #[test]
 fn lots_shows_each_lot_then_the_carrier_of_the_balance_assertion() {

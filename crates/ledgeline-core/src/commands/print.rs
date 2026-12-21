@@ -16,24 +16,23 @@
 //!   value each one on its posting's valuation day.
 //! - `--invert` negates every posting amount and balance assertion amount;
 //!   a unit cost stays as written.
-//! - `--pivot=F[:G…]` replaces each posting's account with the fields'
-//!   values joined by `:`; a tag missing from the posting (its own tags, its
-//!   transaction's and those its account inherits) reads `-`.
+//! - `--pivot=F[:G…]` replaces each posting's account with its name by the
+//!   fields, as `balance` names it ([`super::balance::Pivot`]).
 
 use crate::hledger::json;
-use crate::model::{Journal, Posting, Status, Transaction};
-use crate::report_options::{PivotField, ReportOptions};
+use crate::model::{Journal, Posting, Transaction};
+use crate::report_options::ReportOptions;
 
 use super::CommandError;
+use super::balance::Pivot;
 use super::value::Valuer;
 
 /// `hledger print` over `files` (one per `-f`, in order).
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for an option this engine doesn't compute
-/// for `print` yet (`--lots`, `--date2`, inferred costs or equity, an
-/// unsupported query, a pivot on amounts); otherwise what [`super::load`]
-/// refuses.
+/// for `print` yet (`--date2`, an unsupported query); otherwise what
+/// [`super::load`] refuses.
 pub fn print(
     files: &[&Journal],
     options: &ReportOptions,
@@ -54,9 +53,9 @@ pub fn print(
         .cloned()
         .collect();
     selected.sort_by(|a, b| a.date.cmp(&b.date));
-    if let Some(fields) = &options.pivot {
+    if let Some(pivot) = Pivot::of(&journal, options) {
         for txn in &mut selected {
-            pivot(txn, fields, &tags_of)?;
+            rename(txn, &pivot, &tags_of);
         }
     }
     if let Some(mode) = options.cost {
@@ -148,72 +147,20 @@ fn value(txn: &mut Transaction, valuer: &Valuer<'_>) -> Result<(), CommandError>
     Ok(())
 }
 
-/// Each posting's account replaced with the `--pivot` fields' values.
-fn pivot(
+/// Each posting's account replaced with its `--pivot` name.
+fn rename(
     txn: &mut Transaction,
-    fields: &[PivotField],
+    pivot: &Pivot<'_>,
     tags_of: &dyn Fn(&Posting) -> Vec<(String, String)>,
-) -> Result<(), CommandError> {
-    let names = txn
+) {
+    let names: Vec<String> = txn
         .postings
         .iter()
-        .map(|posting| {
-            fields
-                .iter()
-                .map(|field| pivot_value(txn, posting, field, tags_of))
-                .collect::<Result<Vec<_>, _>>()
-                .map(|values| values.join(":"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|posting| pivot.name(txn, posting, tags_of))
+        .collect();
     for (posting, name) in txn.postings.iter_mut().zip(names) {
         posting.account.0 = name;
     }
-    Ok(())
-}
-
-/// One `--pivot` field's value for `posting`.
-pub(super) fn pivot_value(
-    txn: &Transaction,
-    posting: &Posting,
-    field: &PivotField,
-    tags_of: &dyn Fn(&Posting) -> Vec<(String, String)>,
-) -> Result<String, CommandError> {
-    let status = |status: Status| match status {
-        Status::Unmarked => "",
-        Status::Pending => "!",
-        Status::Cleared => "*",
-    };
-    Ok(match field {
-        PivotField::Status => status(if posting.status == Status::Unmarked {
-            txn.status
-        } else {
-            posting.status
-        })
-        .to_string(),
-        PivotField::Code => txn.code.clone(),
-        PivotField::Description => txn.description.clone(),
-        PivotField::Payee => txn
-            .description
-            .split_once('|')
-            .map_or(txn.description.as_str(), |(payee, _)| payee.trim())
-            .to_string(),
-        PivotField::Note => txn
-            .description
-            .split_once('|')
-            .map_or(txn.description.as_str(), |(_, note)| note.trim())
-            .to_string(),
-        PivotField::Account => posting.account.0.clone(),
-        PivotField::Tag(name) => tags_of(posting)
-            .into_iter()
-            .chain(txn.tags.iter().cloned())
-            .find(|(tag, _)| tag == name)
-            .map_or_else(|| "-".to_string(), |(_, value)| value),
-        PivotField::Amount | PivotField::Commodity | PivotField::Cost => {
-            return Err(CommandError::Unsupported(
-                "print --pivot on amt, comm or cost".to_string(),
-            ));
-        }
-    })
 }
 
 /// `txn` with every posting amount and balance assertion amount negated.

@@ -473,15 +473,10 @@ fn the_secondary_date_column_stays_empty() {
 
 #[test]
 fn what_it_cannot_compute_yet_is_refused_by_name() {
-    for (words, refused) in [
-        (&["date2:2026"][..], "register with a date2: query"),
-        (&["--pivot=amt"][..], "register --pivot on amt"),
-    ] {
-        match run(BOOKS, words) {
-            Err(CommandError::Unsupported(what)) => {
-                assert!(what.contains(refused), "{words:?}: {what}");
-            }
-            other => panic!("{words:?} should be refused, got {other:?}"),
+    match run(BOOKS, &["date2:2026"]) {
+        Err(CommandError::Unsupported(what)) => {
+            assert!(what.contains("register with a date2: query"), "{what}");
         }
+        other => panic!("a date2: query should be refused, got {other:?}"),
     }
 }
