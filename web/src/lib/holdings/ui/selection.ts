@@ -2,6 +2,7 @@
 // selection, and when two scopes are the same request. No Svelte runtime —
 // node-testable, like the codec beside it.
 
+import {sameChoice} from "#lib/components/commodityChoice.js";
 import type {HoldingsScope} from "#lib/holdings/types.js";
 
 /** Whether two sets hold exactly the same members. */
@@ -25,7 +26,12 @@ export function toggledSelection(current: ReadonlySet<string>, keys: readonly st
 /** Whether two scopes ask the engine the same question — every field, sets by membership. */
 export function sameScope(a: HoldingsScope, b: HoldingsScope): boolean {
     return (
-        a.asOf === b.asOf && a.mode === b.mode && a.gainPeriod === b.gainPeriod && sameMembers(a.accounts, b.accounts) && sameMembers(a.holdings, b.holdings)
+        a.asOf === b.asOf &&
+        a.mode === b.mode &&
+        a.gainPeriod === b.gainPeriod &&
+        sameMembers(a.accounts, b.accounts) &&
+        sameMembers(a.holdings, b.holdings) &&
+        sameChoice(a.commodities, b.commodities)
     );
 }
 

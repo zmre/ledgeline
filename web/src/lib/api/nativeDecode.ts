@@ -33,6 +33,7 @@ import {toNumber, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {ISODate} from "#lib/domain/types.js";
 import type {
     ClosedPosition,
+    CurrencyTotals,
     Holding,
     HoldingsPoint,
     HoldingsReport,
@@ -42,6 +43,7 @@ import type {
     OtherHoldingsReport,
     OtherHoldingsTotals,
     OtherHoldingsWarning,
+    ShownParts,
 } from "#lib/holdings/types.js";
 import {
     AUTO_PRICES_OUTCOMES,
@@ -819,6 +821,9 @@ interface RawHolding {
     gain?: RawDec | null;
     gainPct?: number | null;
     realised?: RawDec | null;
+    currency?: string;
+    priceGain?: RawDec | null;
+    currencyGain?: RawDec | null;
 }
 
 interface RawHoldingsTotals {
@@ -827,12 +832,21 @@ interface RawHoldingsTotals {
     gain?: RawDec | null;
     gainPct?: number | null;
     realised?: RawDec | null;
+    priceGain?: RawDec | null;
+    currencyGain?: RawDec | null;
 }
 
 interface RawClosedPosition {
     symbol?: string;
     name?: string;
     realised?: RawDec | null;
+    currency?: string;
+}
+
+/** One currency's totals on a holdings report (`WireCurrencyTotals`). */
+interface RawCurrencyTotals<T> {
+    currency?: string;
+    totals?: T;
 }
 
 interface RawWarning {
@@ -852,6 +866,9 @@ interface RawHoldingsReport {
     topLosers?: RawHolding[];
     warnings?: RawWarning[];
     liveAt?: unknown;
+    totalsByCurrency?: unknown;
+    commodities?: RawReportCommodities | null;
+    meta?: RawReportMeta | null;
 }
 
 interface RawOtherHolding {
@@ -862,6 +879,7 @@ interface RawOtherHolding {
     cost?: RawDec | null;
     change?: RawDec | null;
     changePct?: number | null;
+    currency?: string;
 }
 
 interface RawOtherHoldingsTotals {
@@ -886,6 +904,9 @@ interface RawOtherHoldingsReport {
     totals?: RawOtherHoldingsTotals;
     warnings?: RawOtherWarning[];
     liveAt?: unknown;
+    totalsByCurrency?: unknown;
+    commodities?: RawReportCommodities | null;
+    meta?: RawReportMeta | null;
 }
 
 interface RawHoldingsPoint {
@@ -905,6 +926,7 @@ interface RawHoldingsSeries {
     anchor?: unknown;
     returnAnchor?: unknown;
     liveAt?: unknown;
+    notShown?: unknown;
 }
 
 interface RawMetricDelta {
@@ -3422,6 +3444,11 @@ function decodeHolding(raw: RawHolding | undefined, context: string): Holding {
         gainPct: typeof raw.gainPct === "number" ? raw.gainPct : null,
         // Absent on an engine from before basis parity: unknown.
         realised: decodeOptDec(raw.realised, `${context} realised`),
+        // Demanded: a row formatted in the wrong currency is a wrong figure.
+        currency: str(raw.currency, `${context} currency`),
+        // Absent where nothing was converted (`skip_serializing_if`).
+        priceGain: decodeOptDec(raw.priceGain, `${context} priceGain`),
+        currencyGain: decodeOptDec(raw.currencyGain, `${context} currencyGain`),
     });
 }
 
@@ -3429,7 +3456,12 @@ function decodeClosedPosition(raw: RawClosedPosition | undefined, context: strin
     if (raw === undefined || typeof raw.symbol !== "string" || typeof raw.name !== "string") {
         throw new ApiShapeError(`${context}: missing symbol/name`);
     }
-    return Object.freeze({symbol: raw.symbol, name: raw.name, realised: decodeOptDec(raw.realised, `${context} realised`)});
+    return Object.freeze({
+        symbol: raw.symbol,
+        name: raw.name,
+        realised: decodeOptDec(raw.realised, `${context} realised`),
+        currency: str(raw.currency, `${context} currency`),
+    });
 }
 
 function decodeWarning(raw: RawWarning | undefined, context: string): HoldingsWarning {
@@ -3451,7 +3483,52 @@ function decodeHoldingsTotals(raw: RawHoldingsTotals | undefined, context: strin
         gainPct: typeof raw.gainPct === "number" ? raw.gainPct : null,
         // Absent on an engine from before basis parity: unknown.
         realised: decodeOptDec(raw.realised, `${context} realised`),
+        // Absent unless some row's gain is split (`skip_serializing_if`).
+        priceGain: decodeOptDec(raw.priceGain, `${context} priceGain`),
+        currencyGain: decodeOptDec(raw.currencyGain, `${context} currencyGain`),
     });
+}
+
+/**
+ * `totalsByCurrency`, demanded: the page's per-currency totals and the
+ * chart's "not shown" line read it, and a renamed key would quietly show a
+ * multi-currency book as if it were in one.
+ */
+function decodeTotalsByCurrency<R, T>(raw: unknown, context: string, totals: (raw: R | undefined, context: string) => T): readonly CurrencyTotals<T>[] {
+    if (!Array.isArray(raw)) throw new ApiShapeError(`${context}: expected an array`);
+    return frozen(
+        raw.map((entry: RawCurrencyTotals<R> | undefined, i) => {
+            const at = `${context}[${i}]`;
+            if (typeof entry !== "object" || entry === null) throw new ApiShapeError(`${at}: expected an object`);
+            return Object.freeze({currency: str(entry.currency, `${at} currency`), totals: totals(entry.totals, `${at} totals`)});
+        })
+    );
+}
+
+/**
+ * A holdings report's `meta`, demanded in full: unlike the reports
+ * `decodeReportMeta` also serves, every holdings route converts, so
+ * `fromCosts` is always on its wire.
+ */
+function decodeHoldingsMeta(raw: RawReportMeta | null | undefined, context: string): ReportMeta {
+    if (raw === undefined || raw === null || typeof raw !== "object") throw new ApiShapeError(`${context}: missing`);
+    if (!Array.isArray(raw.fromCosts)) throw new ApiShapeError(`${context}: expected a fromCosts array`);
+    return decodeReportMeta(raw, context);
+}
+
+/** The view block every holdings route sends: totals per currency, the Commodities offer, and the meta. */
+function decodeShownParts<R, T>(
+    report: {totalsByCurrency?: unknown; commodities?: RawReportCommodities | null; meta?: RawReportMeta | null},
+    context: string,
+    totals: (raw: R | undefined, context: string) => T
+): ShownParts<T> {
+    const commodities = decodeReportCommodities(report.commodities, `${context} commodities`);
+    if (commodities === undefined) throw new ApiShapeError(`${context} commodities: missing`);
+    return {
+        totalsByCurrency: decodeTotalsByCurrency(report.totalsByCurrency, `${context} totalsByCurrency`, totals),
+        commodities,
+        meta: decodeHoldingsMeta(report.meta, `${context} meta`),
+    };
 }
 
 export function decodeHoldingsReport(raw: unknown): HoldingsReport {
@@ -3480,6 +3557,7 @@ export function decodeHoldingsReport(raw: unknown): HoldingsReport {
         topLosers: frozen((report.topLosers ?? []).map((holding, i) => decodeHolding(holding, `topLoser #${i}`))),
         warnings: frozen((report.warnings ?? []).map((warning, i) => decodeWarning(warning, `warning #${i}`))),
         liveAt: decodeLiveAt(report.liveAt, "holdings report liveAt"),
+        ...decodeShownParts(report, "holdings report", decodeHoldingsTotals),
     });
 }
 
@@ -3512,6 +3590,7 @@ function decodeOtherHolding(raw: RawOtherHolding | undefined, context: string): 
         cost: decodeOptDec(raw.cost, `${context} cost`),
         change: decodeOptDec(raw.change, `${context} change`),
         changePct: typeof raw.changePct === "number" ? raw.changePct : null,
+        currency: str(raw.currency, `${context} currency`),
     });
 }
 
@@ -3570,6 +3649,7 @@ export function decodeOtherHoldingsReport(raw: unknown): OtherHoldingsReport {
         totals: decodeOtherHoldingsTotals(report.totals, "other holdings totals"),
         warnings: frozen(report.warnings.map((warning, i) => decodeOtherWarning(warning, `other holdings warning #${i}`))),
         liveAt: decodeLiveAt(report.liveAt, "other holdings report liveAt"),
+        ...decodeShownParts(report, "other holdings report", decodeOtherHoldingsTotals),
     });
 }
 
@@ -3654,6 +3734,8 @@ export function decodeHoldingsSeries(raw: unknown): HoldingsSeries {
         anchor: decodeAnchor(series.anchor, "holdings series anchor"),
         returnAnchor: decodeReturnAnchor(series.returnAnchor, "holdings series returnAnchor"),
         liveAt: decodeLiveAt(series.liveAt, "holdings series liveAt"),
+        // Absent when the chart leaves nothing out (`skip_serializing_if`).
+        notShown: series.notShown === undefined ? frozen([]) : frozen(decodeStrings(series.notShown as unknown[], "holdings series notShown")),
     });
 }
 

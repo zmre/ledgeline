@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest";
+import {AS_RECORDED} from "#lib/components/commodityChoice.js";
 import {dec, formatDec, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import {DEFAULT_PALETTE} from "#lib/format/palette.js";
@@ -359,6 +360,7 @@ describe("UNIT holdings/ui/view — the folded scope bar's line", () => {
         asOf: "2026-11-13",
         gainPeriod: "all" as const,
         holdings: new Set<string>(),
+        commodities: AS_RECORDED,
     });
 
     it.each<[string[], "include" | "exclude", string]>([

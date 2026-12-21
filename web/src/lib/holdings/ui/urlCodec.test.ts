@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest";
+import {AS_RECORDED} from "#lib/components/commodityChoice.js";
 import {TAB_ORDER} from "#lib/holdings/params.js";
 import type {HoldingsScope} from "#lib/holdings/types.js";
 import {scopeToSearch, searchToScope, searchToState, stateToSearch} from "./urlCodec";
@@ -6,7 +7,7 @@ import {scopeToSearch, searchToScope, searchToState, stateToSearch} from "./urlC
 const TODAY = "2026-07-08";
 
 function scope(overrides: Partial<HoldingsScope> = {}): HoldingsScope {
-    return {accounts: new Set<string>(), mode: "include", asOf: TODAY, gainPeriod: "12mo", holdings: new Set<string>(), ...overrides};
+    return {accounts: new Set<string>(), mode: "include", asOf: TODAY, gainPeriod: "12mo", holdings: new Set<string>(), commodities: AS_RECORDED, ...overrides};
 }
 
 describe("UNIT holdings urlCodec — the holdings filter", () => {
@@ -36,6 +37,34 @@ describe("UNIT holdings urlCodec — the holdings filter", () => {
         const back = searchToState(stateToSearch(state, TODAY), TODAY);
         expect(back.tab).toBe("other");
         expect([...back.scope.holdings]).toEqual(["assets:van"]);
+    });
+});
+
+describe("UNIT holdings urlCodec — the Commodities choice", () => {
+    const IN_EURO = {showIn: "€", atCost: false, except: []} as const;
+
+    it("writes the choice as the reports do, and nothing for As recorded", () => {
+        expect(scopeToSearch(scope(), TODAY)).toBe("");
+        expect(scopeToSearch(scope({commodities: IN_EURO}), TODAY)).toBe("in=%E2%82%AC");
+        expect(scopeToSearch(scope({commodities: {showIn: null, atCost: false, only: ["€", "$"]}}), TODAY)).toBe("only=%24%2C%E2%82%AC");
+        expect(scopeToSearch(scope({commodities: {showIn: "$", atCost: false, except: ["AUD"]}}), TODAY)).toBe("in=%24&except=AUD");
+    });
+
+    it("round-trips a choice", () => {
+        const choice = {showIn: "$", atCost: false, only: ["$", "€"]} as const;
+        expect(searchToScope(scopeToSearch(scope({commodities: choice}), TODAY), TODAY).commodities).toEqual(choice);
+    });
+
+    it("falls back to the remembered choice when the link states none, and a stated one wins", () => {
+        expect(searchToScope("", TODAY).commodities).toEqual(AS_RECORDED);
+        expect(searchToScope("gain=ytd", TODAY, IN_EURO).commodities).toEqual(IN_EURO);
+        expect(searchToScope("in=%24", TODAY, IN_EURO).commodities).toEqual({showIn: "$", atCost: false, except: []});
+        expect(searchToState("?only=AUD", TODAY, IN_EURO).scope.commodities).toEqual({showIn: null, atCost: false, only: ["AUD"]});
+    });
+
+    it("drops at cost from a link or a remembered choice rather than refusing the page", () => {
+        expect(searchToScope("in=%E2%82%AC&cost=1", TODAY).commodities).toEqual(IN_EURO);
+        expect(searchToScope("", TODAY, {...IN_EURO, atCost: true}).commodities).toEqual(IN_EURO);
     });
 });
 

@@ -51,6 +51,7 @@ const REPORT = decodeOtherHoldingsReport({
             cost: dec(15000000, 2),
             change: dec(2500000, 2),
             changePct: 16.67,
+            currency: "$",
         },
         {
             // Dollar-booked: its Holding cell would only repeat the Value column.
@@ -61,6 +62,7 @@ const REPORT = decodeOtherHoldingsReport({
             cost: dec(1800000, 2),
             change: dec(0, 2),
             changePct: 0,
+            currency: "$",
         },
         {
             // Unpriced: contributes to no total, raises the warning on the page.
@@ -71,6 +73,7 @@ const REPORT = decodeOtherHoldingsReport({
             cost: null,
             change: null,
             changePct: null,
+            currency: "$",
         },
     ],
     // The scope chooser's options, not this table's rows — wider than `holdings`
@@ -81,6 +84,9 @@ const REPORT = decodeOtherHoldingsReport({
     totals: {value: dec(19300000, 2), cost: dec(16800000, 2), change: dec(2500000, 2), changePct: 14.88},
     warnings: [],
     liveAt: null,
+    totalsByCurrency: [],
+    commodities: {present: ["$"], showIn: [], hasCosts: false},
+    meta: {unpriced: [], fromCosts: []},
 });
 
 const mount = (gainPeriod: "all" | "ytd" | "12mo" = "all") =>
