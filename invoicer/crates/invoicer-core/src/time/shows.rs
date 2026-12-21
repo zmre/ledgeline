@@ -7,9 +7,13 @@
 //!   rounded up: the figure turns over as each minute is reached);
 //! - `account` (the default): the running account's banked time today in
 //!   the rounded minutes its slot shows, plus the stretch's whole minutes, so
-//!   stopping or switching away and coming back picks up where it left off;
+//!   stopping or switching away and coming back picks up where it left off
+//!   (whether or not a slot holds the account);
 //! - `day`: everything banked today in rounded minutes, plus the stretch's
-//!   whole minutes.
+//!   whole minutes (all of it, a stretch begun before midnight too).
+//!
+//! Banked time is rounded once, on its sum: half a minute and up rounds up,
+//! never below zero ([`banked_minutes`]).
 //!
 //! Written as a running timer reads ([`minutes_text`]): `0m` in its first
 //! minute, `12m`, `1h 22m`, never seconds.
@@ -62,12 +66,11 @@ impl RunningShows {
     }
 }
 
-/// Seconds in the whole minutes the slots show them in: half a minute and
-/// up rounds up (the web's `roundMinutes`).
+/// Banked seconds in the whole minutes the slots show them in: half a
+/// minute and up rounds up, never below zero. Rounded once, on the sum.
 #[must_use]
-pub fn round_minutes(seconds: i64) -> i64 {
-    let minutes = (seconds.abs() + 30) / 60;
-    if seconds < 0 { -minutes } else { minutes }
+pub fn banked_minutes(seconds: i64) -> i64 {
+    (seconds.max(0) + 30) / 60
 }
 
 /// A running stretch's whole minutes: the ones reached, never negative.
@@ -108,8 +111,8 @@ impl Figures {
         let session = whole_minutes(session_seconds);
         Self {
             session,
-            account: round_minutes(account_banked) + session,
-            day: round_minutes(day_banked) + session,
+            account: banked_minutes(account_banked) + session,
+            day: banked_minutes(day_banked) + session,
         }
     }
 
@@ -119,7 +122,7 @@ impl Figures {
     pub fn running(state: &TrackState, session_seconds: i64) -> Option<Self> {
         state.running.as_ref().map(|running| {
             Self::of(
-                running.today.seconds,
+                running.banked_today.seconds,
                 state.banked_today.seconds,
                 session_seconds,
             )
@@ -150,10 +153,10 @@ pub fn stopped_minutes(
 ) -> i64 {
     match shows {
         RunningShows::Session => {
-            (round_minutes(account_after) - round_minutes(account_before)).max(0)
+            (banked_minutes(account_after) - banked_minutes(account_before)).max(0)
         }
-        RunningShows::Account => round_minutes(account_after),
-        RunningShows::Day => round_minutes(day_after),
+        RunningShows::Account => banked_minutes(account_after),
+        RunningShows::Day => banked_minutes(day_after),
     }
 }
 
@@ -161,22 +164,31 @@ pub fn stopped_minutes(
 mod tests {
     use super::*;
 
-    /// The rule the web app implements too: the same cases, the same text.
+    /// The web app's table, the same cases and the same text (its `null`,
+    /// no slot holding the running account, is 0 banked here: the running
+    /// view's `banked_today` counts the account either way).
     /// (shows, account banked s, day banked s, stretch s) → (minutes, text).
     const CASES: &[(RunningShows, i64, i64, i64, i64, &str)] = &[
-        (RunningShows::Session, 0, 0, 0, 0, "0m"),
         (RunningShows::Session, 0, 0, 59, 0, "0m"),
-        (RunningShows::Session, 3600, 4500, 779, 12, "12m"),
-        (RunningShows::Session, 3600, 4500, 3600, 60, "1h 00m"),
-        (RunningShows::Account, 0, 0, 59, 0, "0m"),
-        (RunningShows::Account, 4200, 4500, 779, 82, "1h 22m"),
-        (RunningShows::Account, 29, 29, 60, 1, "1m"),
-        (RunningShows::Account, 30, 30, 60, 2, "2m"),
-        (RunningShows::Account, 3570, 3570, 299, 64, "1h 04m"),
-        (RunningShows::Day, 4200, 4500, 779, 87, "1h 27m"),
-        (RunningShows::Day, 89, 90, 3600, 62, "1h 02m"),
-        (RunningShows::Day, 0, 0, 7200, 120, "2h 00m"),
-        (RunningShows::Day, 0, 5400, -5, 90, "1h 30m"),
+        (RunningShows::Session, 0, 0, 60, 1, "1m"),
+        (RunningShows::Session, 1500, 4500, 725, 12, "12m"),
+        (RunningShows::Session, 0, 0, 90000, 1500, "25h 00m"),
+        (RunningShows::Session, 0, 0, -5, 0, "0m"),
+        (RunningShows::Account, 1500, 4500, 59, 25, "25m"),
+        (RunningShows::Account, 1500, 4500, 60, 26, "26m"),
+        (RunningShows::Account, 89, 89, 0, 1, "1m"),
+        (RunningShows::Account, 90, 90, 0, 2, "2m"),
+        (RunningShows::Account, 29, 29, 30, 0, "0m"),
+        (RunningShows::Account, 3300, 3300, 300, 60, "1h 00m"),
+        (RunningShows::Account, 3600, 4500, 300, 65, "1h 05m"),
+        (RunningShows::Account, 3600, 4500, 4929, 142, "2h 22m"),
+        (RunningShows::Account, 0, 4500, 125, 2, "2m"),
+        (RunningShows::Day, 1500, 4500, 0, 75, "1h 15m"),
+        (RunningShows::Day, 1500, 4500, 125, 77, "1h 17m"),
+        (RunningShows::Day, 1500, 4919, 0, 82, "1h 22m"),
+        (RunningShows::Day, 0, 29, 59, 0, "0m"),
+        (RunningShows::Day, 0, 36000, 0, 600, "10h 00m"),
+        (RunningShows::Day, 0, 0, 4929, 82, "1h 22m"),
     ];
 
     #[test]
@@ -194,13 +206,15 @@ mod tests {
     #[test]
     fn minutes_round_and_read_as_the_web_does() {
         assert_eq!(
-            [-90, -30, -29, 0, 29, 30, 89, 90].map(round_minutes),
-            [-2, -1, 0, 0, 0, 1, 1, 2]
+            [-90, -30, 0, 29, 30, 89, 90, 4919].map(banked_minutes),
+            [0, 0, 0, 0, 1, 1, 2, 82]
         );
         assert_eq!([-1, 0, 59, 60, 119].map(whole_minutes), [0, 0, 0, 1, 1]);
         assert_eq!(
-            [0, 12, 59, 60, 65, 82, 600].map(minutes_text),
-            ["0m", "12m", "59m", "1h 00m", "1h 05m", "1h 22m", "10h 00m"]
+            [0, 12, 59, 60, 65, 82, 600, 1500].map(minutes_text),
+            [
+                "0m", "12m", "59m", "1h 00m", "1h 05m", "1h 22m", "10h 00m", "25h 00m"
+            ]
         );
     }
 

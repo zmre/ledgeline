@@ -73,9 +73,10 @@ pub struct RunningView {
     /// How long it has run.
     pub elapsed: Qty,
     /// Its person's time on this account today, banked (the running
-    /// stretch is [`Self::elapsed`]): what `time.running-shows = account`
-    /// counts from ([`super::shows`]).
-    pub today: Qty,
+    /// stretch, [`Self::elapsed`], not included), whether or not a slot
+    /// holds the account: what `time.running-shows = account` counts from
+    /// ([`super::shows`]).
+    pub banked_today: Qty,
     /// The latest note on this account's line today (what Note edits).
     pub note: Option<String>,
     /// Whose it is.
@@ -318,7 +319,7 @@ fn running_view(
         slot: slot_of(slots, &running.account),
         since: timestamp(&running.since),
         elapsed: TimeQty::from_seconds(elapsed.max(0)).into(),
-        today: day
+        banked_today: day
             .by_account
             .get(account)
             .copied()
