@@ -1,23 +1,30 @@
 <!-- Holdings scope bar: account tree (fed only accounts that ever hold
      a stock commodity), include/exclude mode toggle (mode change keeps the
      selection), the holdings filter (which rows the chart and the
-     stat tiles show — the tab's report rows, passed in), and the as-of date.
-     All state lives in the holdings scope store. -->
+     stat tiles show — the tab's report rows, passed in), the Commodities
+     control (what the money is shown in, and which currencies are kept;
+     shown only when the open tab's report holds two currencies or more), and
+     the as-of date. All state lives in the holdings scope store. -->
 <script lang="ts">
     import FoldedControls from "#ui/components/FoldedControls.svelte";
+    import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
+    import type {CommodityChoice} from "#lib/components/commodityChoice.js";
     import AccountTreeSelect from "#lib/filters/AccountTreeSelect.svelte";
     import type {GainPeriod} from "#lib/holdings/types.js";
     import {GAIN_PERIODS} from "#lib/holdings/ui/gainPeriod.js";
     import {holdingsScope, intradayWindow} from "#lib/stores/holdings.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
+    import type {ReportCommodities} from "#lib/reports/types.js";
     import HoldingsSelect from "./HoldingsSelect.svelte";
     import type {HoldingOption} from "./selection";
-    import {scopeSummary} from "./view";
+    import {offersHoldingsChoice, scopeSummary} from "./view";
 
     let {
         accountNames,
         holdingOptions = [],
         holdingNoun = "holdings",
+        commodities = null,
+        onCommodities,
         onIntradayToggle,
     }: {
         accountNames: string[];
@@ -25,6 +32,10 @@
         holdingOptions?: readonly HoldingOption[];
         /** What a row is on this tab, for the dropdown's wording. */
         holdingNoun?: string;
+        /** The open tab's report's `commodities` block: what the Commodities control offers. Null before it lands. */
+        commodities?: ReportCommodities | null;
+        /** A Commodities choice was made in the control. */
+        onCommodities?: (choice: CommodityChoice) => void;
         /** "Intraday values" changed, and the engine has the new setting. */
         onIntradayToggle?: () => void;
     } = $props();
@@ -45,11 +56,13 @@
     const selectedAccounts = $derived([...holdingsScope.value.accounts].sort());
     const selectedHoldings = $derived([...holdingsScope.value.holdings].sort());
     const holdingLabel = (key: string): string => holdingOptions.find((option) => option.key === key)?.label ?? key;
-    const summary = $derived(scopeSummary(holdingsScope.value, GAIN_PERIODS.find((option) => option.value === gainPeriod)?.label ?? gainPeriod));
+    const summary = $derived(scopeSummary(holdingsScope.value, GAIN_PERIODS.find((option) => option.value === gainPeriod)?.label ?? gainPeriod, commodities));
+    // Unfolded first when `c` opens the Commodities control below `sm`.
+    let unfolded = $state(false);
 </script>
 
 <!-- Below `sm` the bar folds behind a line saying what it is set to. -->
-<FoldedControls id="holdings-scope" {summary} testid="holdings-scope-bar" class="flex-col gap-2 rounded-box bg-base-200 p-2">
+<FoldedControls id="holdings-scope" {summary} testid="holdings-scope-bar" bind:open={unfolded} class="flex-col gap-2 rounded-box bg-base-200 p-2">
     <!-- `relative`: below `md` the Accounts panel hangs from this row. -->
     <div class="relative flex flex-wrap items-center gap-2">
         <!-- `/` here: holdings has no free-text search box, so the account tree
@@ -89,6 +102,17 @@
             onClear={() => holdingsScope.clearHoldings()}
             noun={holdingNoun}
             openKey="F"
+        />
+        <!-- `c`, as on Reports. One choice for both tabs. -->
+        <CommoditiesControl
+            offer={commodities}
+            choice={holdingsScope.value.commodities}
+            onChoose={(choice) => onCommodities?.(choice)}
+            openKey="c"
+            keyGroup="Holdings"
+            onReveal={() => (unfolded = true)}
+            testid="holdings-commodities"
+            offered={offersHoldingsChoice(commodities)}
         />
         <!-- Below sm each of these takes a full line, labels in one column,
              rather than wrapping wherever the widths happen to break. -->

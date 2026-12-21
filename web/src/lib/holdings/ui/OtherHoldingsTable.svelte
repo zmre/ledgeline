@@ -20,21 +20,25 @@
        - Only Value and Cost get totals, and they are the ENGINE's, never
          recomputed here, so the honest-totals rule holds: an unpriced row
          contributes to nothing and raises the warning shown above this table
-         instead. -->
+         instead.
+       - Money is in each row's currency, as on Stocks: as recorded, the one its
+         balance is in (or priced in, for `1 HOUSE`); under Show in, the one
+         chosen. Rows in two currencies or more get a totals row each. -->
 <script lang="ts">
     import {toNumber, type Dec} from "#lib/domain/money.js";
     import {signClass} from "#lib/format/sign.js";
-    import type {GainPeriod, OtherHolding, OtherHoldingsReport} from "#lib/holdings/types.js";
+    import type {CurrencyTotals, GainPeriod, OtherHolding, OtherHoldingsReport} from "#lib/holdings/types.js";
     import {openJournal} from "#lib/journal/openJournal.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {listCursor} from "#ui/ui/listCursor.svelte.js";
     import {gainWindowSuffix} from "./gainPeriod";
-    import {EM_DASH, formatGainPct, formatHeldCommodities, sortOtherHoldings, type OtherSortKey} from "./view";
+    import {EM_DASH, formatGainPct, formatHeldCommodities, keepCurrenciesTogether, OTHER_MONEY_SORT_KEYS, sortOtherHoldings, type OtherSortKey} from "./view";
 
     let {
         holdings,
         totals,
+        byCurrency = [],
         base,
         format,
         formatUnits,
@@ -44,10 +48,12 @@
     }: {
         holdings: OtherHolding[];
         totals: OtherHoldingsReport["totals"];
-        /** The report's base commodity — decides which Holding cells stay blank. */
+        /** The totals per currency, the report's own first. Two or more: a totals row each. */
+        byCurrency?: readonly CurrencyTotals<OtherHoldingsReport["totals"]>[];
+        /** The report's base commodity — with a row's currency, decides which Holding cells stay blank. */
         base: string;
-        /** Base-commodity money, exact, 2dp-capped (the page's shared formatter). */
-        format: (v: Dec) => string;
+        /** Money in `commodity` (the base when absent), exact, 2dp-capped (the page's shared formatter). */
+        format: (v: Dec, commodity?: string) => string;
         /** One held commodity as the journal writes it, e.g. "1 HOUSE". */
         formatUnits: (commodity: string, qty: Dec) => string;
         gainPeriod?: GainPeriod;
@@ -64,7 +70,20 @@
     const DESC_FIRST: ReadonlySet<OtherSortKey> = new Set(["value", "cost", "change", "changePct"]);
 
     let sort = $state<{key: OtherSortKey; dir: "asc" | "desc"} | null>(null); // null = engine default order (value desc)
-    const rows = $derived(sort === null ? holdings : sortOtherHoldings(holdings, sort.key, sort.dir));
+    const rows = $derived.by(() => {
+        if (sort === null) return holdings;
+        const sorted = sortOtherHoldings(holdings, sort.key, sort.dir);
+        return OTHER_MONEY_SORT_KEYS.has(sort.key) ? keepCurrenciesTogether(sorted, holdings) : sorted;
+    });
+    const totalRows = $derived(
+        byCurrency.length >= 2
+            ? byCurrency.map((group) => ({
+                  currency: group.currency as string | undefined,
+                  totals: group.totals,
+                  count: holdings.filter((h) => h.currency === group.currency).length,
+              }))
+            : [{currency: undefined, totals, count: holdings.length}]
+    );
 
     function toggleSort(key: OtherSortKey): void {
         if (sort !== null && sort.key === key) sort = {key, dir: sort.dir === "asc" ? "desc" : "asc"};
@@ -143,19 +162,19 @@
     </button>
 {/snippet}
 
-{#snippet money(v: Dec | null)}
+{#snippet money(v: Dec | null, commodity: string | undefined)}
     {#if v === null}
         <span class="text-muted">{EM_DASH}</span>
     {:else}
-        <span class={toNumber(v) < 0 ? "text-error-text" : ""}>{format(v)}</span>
+        <span class={toNumber(v) < 0 ? "text-error-text" : ""}>{format(v, commodity)}</span>
     {/if}
 {/snippet}
 
-{#snippet changeMoney(v: Dec | null)}
+{#snippet changeMoney(v: Dec | null, commodity: string | undefined)}
     {#if v === null}
         <span class="text-muted">{EM_DASH}</span>
     {:else}
-        <span class={signClass(toNumber(v))}>{format(v)}</span>
+        <span class={signClass(toNumber(v))}>{format(v, commodity)}</span>
     {/if}
 {/snippet}
 
@@ -193,11 +212,11 @@
                     </th>
                     <th class="hidden font-normal whitespace-nowrap text-muted md:table-cell">{h.account}</th>
                     <td class="text-right font-mono whitespace-nowrap tabular-nums" data-testid="held-{h.account}">
-                        {formatHeldCommodities(h.commodities, base, formatUnits)}
+                        {formatHeldCommodities(h.commodities, h.currency ?? base, formatUnits)}
                     </td>
-                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(h.value)}</td>
-                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(h.cost)}</td>
-                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render changeMoney(h.change)}</td>
+                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(h.value, h.currency)}</td>
+                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(h.cost, h.currency)}</td>
+                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render changeMoney(h.change, h.currency)}</td>
                     <td class="text-right font-mono whitespace-nowrap tabular-nums">
                         <span class={h.changePct === null ? "text-muted" : signClass(h.changePct)}>{formatGainPct(h.changePct)}</span>
                     </td>
@@ -205,15 +224,26 @@
             {/each}
         </tbody>
         <tfoot>
-            <tr class="border-t border-base-content/20 bg-base-200 text-sm font-bold text-base-content" data-testid="other-holdings-totals">
-                <th class="font-bold whitespace-nowrap">Total ({holdings.length} holdings):</th>
-                <th class="hidden md:table-cell"></th>
-                <td></td>
-                <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(totals.value)}</td>
-                <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(totals.cost)}</td>
-                <td></td>
-                <td></td>
-            </tr>
+            {#each totalRows as row, index (row.currency ?? "")}
+                <tr
+                    class={["bg-base-200 text-sm font-bold text-base-content", index === 0 && "border-t border-base-content/20"]}
+                    data-testid={row.currency === undefined ? "other-holdings-totals" : `other-holdings-totals-${row.currency}`}
+                >
+                    <th class="font-bold whitespace-nowrap">
+                        {#if row.currency === undefined}
+                            Total ({row.count} holdings):
+                        {:else}
+                            Total in {row.currency} ({row.count} holding{row.count === 1 ? "" : "s"}):
+                        {/if}
+                    </th>
+                    <th class="hidden md:table-cell"></th>
+                    <td></td>
+                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(row.totals.value, row.currency)}</td>
+                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(row.totals.cost, row.currency)}</td>
+                    <td></td>
+                    <td></td>
+                </tr>
+            {/each}
         </tfoot>
     </table>
 </div>

@@ -34,6 +34,7 @@ pub mod live;
 pub mod other;
 pub mod performance;
 pub mod series;
+pub mod shown;
 pub mod types;
 pub mod window;
 
@@ -53,8 +54,8 @@ pub use commodities::{
     parse_currency_tag, quote_currency,
 };
 pub use engine::{
-    DatedFlow, HoldingsFlows, compute_holdings, first_holding_date, holdings_flows,
-    last_held_dates, prices_any_held, valuation_base,
+    DatedFlow, HoldingsFlows, compute_holdings, first_holding_date, first_holding_date_with,
+    holdings_flows, last_held_dates, last_held_dates_with, valuation_base,
 };
 pub use live::{LiveQuote, live_price_directives};
 pub use other::{
@@ -63,6 +64,11 @@ pub use other::{
 };
 pub use performance::{ReturnRange, return_anchor_range};
 pub use series::{HoldingsPoint, HoldingsSeries, holdings_series, holdings_series_and_flows};
+pub use shown::{
+    CurrencyTotals, HoldingsView, Shown, ShownHoldings, ShownOtherHoldings, ShownSeries,
+    same_currency, shown_holdings, shown_holdings_series, shown_other_holdings,
+    shown_other_holdings_series,
+};
 pub use types::{
     ClosedPosition, DEFAULT_RETURN_INCOME, Holding, HoldingPrice, HoldingsReport, HoldingsScope,
     HoldingsTotals, HoldingsWarning, PriceSource, ReturnIncome, ScopeMode, WarningKind,

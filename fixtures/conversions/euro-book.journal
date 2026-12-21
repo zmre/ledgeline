@@ -1,0 +1,26 @@
+; Invented books kept in euros whose only stock, AAPL, is quoted in dollars.
+; Dollars are bought once, and that purchase is the only thing connecting the
+; two currencies: no P line prices one in the other.
+
+commodity €1,000.00
+commodity $1,000.00
+commodity 1,000. AAPL
+
+account assets:bank:eur   ; type: C
+account assets:bank:usd   ; type: C
+account assets:broker     ; type: A
+account equity:opening    ; type: E
+
+P 2026-06-30 AAPL $210.00
+
+2026-01-01 Opening
+    assets:bank:eur      €10,000.00
+    equity:opening
+
+2026-01-15 Buy dollars
+    assets:bank:usd       $1,850.00 @@ €1,700.00
+    assets:bank:eur
+
+2026-01-16 Buy Apple
+    assets:broker         10 AAPL @ $185.00
+    assets:bank:usd

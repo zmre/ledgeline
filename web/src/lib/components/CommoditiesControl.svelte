@@ -10,9 +10,10 @@
         "only" on each row to keep that one alone. The last box ticked
         can't be unticked: a report of nothing is no report.
 
-     Shown only when the report holds two commodities or more. A choice
-     that is not As recorded keeps it shown, so a narrowed report can always
-     be widened again.
+     Shown only when the report holds two commodities or more, unless the
+     parent passes its own rule as `offered`. A choice that is not As
+     recorded keeps it shown, so a narrowed report can always be widened
+     again.
 
      The parent holds the choice, as with HoldingsSelect: `onChoose` gets
      the next one. Keyboard-first: `openKey` opens it with the selected
@@ -53,6 +54,7 @@
         onReveal,
         testid = "commodities",
         unconverted = AS_RECORDED_LABEL,
+        offered,
     }: {
         /** The report's `commodities` block; null while there is none (loading, or a report without one). */
         offer: ReportCommodities | null;
@@ -67,13 +69,15 @@
         testid?: string;
         /** The first Show in choice (`showIn: null`): "As recorded", or "Market value" in Net worth. */
         unconverted?: string;
+        /** Whether the control is worth offering for `offer`, when the view's rule is not "two commodities or more" (`offersChoice`). */
+        offered?: boolean;
     } = $props();
 
     const radioName = $props.id();
     let open = $state(false);
     let panel = $state<HTMLDivElement | null>(null);
 
-    const shown = $derived(showsChoice(offer, choice));
+    const shown = $derived(showsChoice(offer, choice, offered));
     // A choice naming a commodity this report lacks keeps it listed, so it
     // can be seen and undone (a remembered or linked choice, an older range).
     const present = $derived.by(() => {

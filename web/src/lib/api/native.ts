@@ -872,9 +872,25 @@ const proposalRoute = (sessionId: string, proposalId: string): string =>
 /** `live=1` when set, nothing otherwise (an absent flag is the engine's default). */
 const liveParam = (live: boolean | undefined): string | undefined => (live === true ? "1" : undefined);
 
-/** The window + scope every holdings series route (and the benchmark overlay drawn over one) shares. */
+/**
+ * The Commodities control's params on a holdings route. Never `atCost`: a
+ * holding's basis is its cost already, and the engine refuses the view.
+ */
+function holdingsViewParams(query: HoldingsQuery): Record<string, QueryValue> {
+    return commodityParams({...query, atCost: false});
+}
+
+/** The window + scope every holdings series route (and the benchmark overlay drawn over one) shares, the Commodities choice included. */
 function seriesParams(query: HoldingsSeriesQuery): Record<string, QueryValue> {
-    return {asOf: query.asOf, accounts: query.accounts, mode: query.mode, interval: query.interval, count: query.count, since: query.since};
+    return {
+        asOf: query.asOf,
+        accounts: query.accounts,
+        mode: query.mode,
+        interval: query.interval,
+        count: query.count,
+        since: query.since,
+        ...holdingsViewParams(query),
+    };
 }
 
 /**
@@ -1335,7 +1351,13 @@ export interface SubscriptionsQuery {
     /** Charges needed before an annual cadence is believed (default 2). */
     minAnnual?: number;
 }
-export interface HoldingsQuery {
+/**
+ * A holdings route's query. The Commodities params (`CommodityParams`) say
+ * what the money is shown in: as recorded (each holding in the currency it
+ * is quoted in) unless `valueIn` names one to convert everything to, and
+ * `only`/`except` keep holdings by that currency. `atCost` is never sent.
+ */
+export interface HoldingsQuery extends CommodityParams {
     asOf?: string;
     /** Comma-separated subtree roots; empty = all accounts. */
     accounts?: string;
@@ -1374,22 +1396,14 @@ export interface HoldingsSeriesQuery extends HoldingsQuery {
     anchor?: "1yr" | "5yr" | "all";
 }
 /**
- * The Other-holdings query: the stock query's params, verbatim, plus
- * `valueIn`.
+ * The Other-holdings query: the stock query's params, verbatim.
  *
- * Same scope, same `mode`, same `gainSince` window — deliberately, because the
- * scope bar drives both tabs and a window control that meant two things would be
- * a lie. `valueIn` is optional for the reason the grouped statements give: the
- * engine's default (value in `prices.base_commodity()`) is exactly what the
- * screen wants and there is no control for it, so sending one would pin the SPA
- * to a base commodity it had to guess.
+ * Same scope, same `mode`, same `gainSince` window and the same Commodities
+ * choice — deliberately, because the scope bar and the control drive both
+ * tabs and a control that meant two things would be a lie.
  */
-export interface OtherHoldingsQuery extends HoldingsQuery {
-    valueIn?: string;
-}
-export interface OtherHoldingsSeriesQuery extends HoldingsSeriesQuery {
-    valueIn?: string;
-}
+export type OtherHoldingsQuery = HoldingsQuery;
+export type OtherHoldingsSeriesQuery = HoldingsSeriesQuery;
 /** The benchmark overlay: the stock series' window params, plus which benchmarks. */
 export interface HoldingsBenchmarksQuery extends HoldingsSeriesQuery {
     /** Comma-separated catalog symbols, e.g. `SPY,QQQ`. */
@@ -1869,17 +1883,31 @@ export class LedgelineApi {
 
     holdings(query: HoldingsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/holdings${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode, gainSince: query.gainSince, symbols: query.holdings, live: liveParam(query.live)})}`
+            `/api/holdings${queryString(
+                {
+                    asOf: query.asOf,
+                    accounts: query.accounts,
+                    mode: query.mode,
+                    gainSince: query.gainSince,
+                    symbols: query.holdings,
+                    live: liveParam(query.live),
+                    ...holdingsViewParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
     /**
      * `GET /api/holdings/lots`: each lot held on `asOf` in the
      * scope, with its cost, value and gains, and the gains realised per
-     * account. Decode with `decodeHoldingsLots` (`./lotsDecode.ts`).
+     * account, in the currencies the Commodities choice shows the Stocks tab
+     * in. Decode with `decodeHoldingsLots` (`./lotsDecode.ts`).
      */
-    holdingsLots(query: {asOf?: string; accounts?: string; mode?: string} = {}): Promise<unknown> {
-        return this.getJson(`/api/holdings/lots${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode})}`);
+    holdingsLots(query: Pick<HoldingsQuery, "asOf" | "accounts" | "mode" | "valueIn" | "only" | "except"> = {}): Promise<unknown> {
+        return this.getJson(
+            `/api/holdings/lots${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode, ...holdingsViewParams(query)}, COMMODITY_LIST_KEYS)}`
+        );
     }
 
     /** `GET /api/lots/status`: does the book use lots, what is tracked, and how the configured hledger reads them. */
@@ -1894,7 +1922,7 @@ export class LedgelineApi {
 
     holdingsSeries(query: HoldingsSeriesQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/holdings/series${queryString({...seriesParams(query), symbols: query.holdings, anchor: query.anchor, live: liveParam(query.live)})}`
+            `/api/holdings/series${queryString({...seriesParams(query), symbols: query.holdings, anchor: query.anchor, live: liveParam(query.live)}, COMMODITY_LIST_KEYS)}`
         );
     }
 
@@ -1910,14 +1938,25 @@ export class LedgelineApi {
 
     holdingsBenchmarks(query: HoldingsBenchmarksQuery): Promise<unknown> {
         return this.getJson(
-            `/api/holdings/benchmarks${queryString({symbols: query.symbols, ...seriesParams(query), [BENCHMARK_HOLDINGS_PARAM]: query.holdings})}`
+            `/api/holdings/benchmarks${queryString({symbols: query.symbols, ...seriesParams(query), [BENCHMARK_HOLDINGS_PARAM]: query.holdings}, COMMODITY_LIST_KEYS)}`
         );
     }
 
     /** Non-stock, non-cash assets — a house, a van, a partnership (decode with `decodeOtherHoldingsReport`). */
     otherHoldings(query: OtherHoldingsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/holdings/other${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode, gainSince: query.gainSince, valueIn: query.valueIn, rows: query.holdings, live: liveParam(query.live)})}`
+            `/api/holdings/other${queryString(
+                {
+                    asOf: query.asOf,
+                    accounts: query.accounts,
+                    mode: query.mode,
+                    gainSince: query.gainSince,
+                    rows: query.holdings,
+                    live: liveParam(query.live),
+                    ...holdingsViewParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
@@ -1933,7 +1972,7 @@ export class LedgelineApi {
      */
     otherHoldingsSeries(query: OtherHoldingsSeriesQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/holdings/other/series${queryString({...seriesParams(query), valueIn: query.valueIn, rows: query.holdings, anchor: query.anchor, live: liveParam(query.live)})}`
+            `/api/holdings/other/series${queryString({...seriesParams(query), rows: query.holdings, anchor: query.anchor, live: liveParam(query.live)}, COMMODITY_LIST_KEYS)}`
         );
     }
 

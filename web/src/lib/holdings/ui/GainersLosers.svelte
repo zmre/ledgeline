@@ -23,7 +23,8 @@
         onSelect,
     }: {
         report: HoldingsReport;
-        format: (v: Dec) => string;
+        /** Money in `commodity`, the report's base when absent. */
+        format: (v: Dec, commodity?: string) => string;
         /** The holdings filter: these entries are highlighted. */
         selected?: ReadonlySet<string>;
         /** A symbol was clicked: chart only it. */
@@ -63,7 +64,7 @@
                     </span>
                     <span class={signClass(h.gainPct)}>{formatGainPct(h.gainPct)}</span>
                     {#if h.gain !== null}
-                        <span class="ml-auto font-mono text-xs tabular-nums {signClass(toNumber(h.gain))}">{format(h.gain)}</span>
+                        <span class="ml-auto font-mono text-xs tabular-nums {signClass(toNumber(h.gain))}">{format(h.gain, h.currency)}</span>
                     {/if}
                 </li>
             {/each}

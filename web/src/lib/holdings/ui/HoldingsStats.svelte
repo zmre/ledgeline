@@ -6,13 +6,18 @@
      PARTIAL totals — summed over the holdings that have the inputs, so a single
      cost-less/unpriced row no longer blanks the portfolio. A muted note names how
      many shown holdings were left out; a tile shows an em-dash only when its total
-     is genuinely null (every shown holding excluded). -->
+     is genuinely null (every shown holding excluded).
+
+     The tiles are in one currency, the report's own: the page hands in that
+     currency's totals, holdings and closed positions only. Under Show in,
+     the unrealized gain tile names what the price and the exchange rate each
+     did. -->
 <script lang="ts">
     import {toNumber, type Dec} from "#lib/domain/money.js";
     import {signClass} from "#lib/format/sign.js";
-    import type {ClosedPosition, GainPeriod, HoldingsReport} from "#lib/holdings/types.js";
+    import type {ClosedPosition, GainPeriod, HoldingsReport, HoldingsTotals} from "#lib/holdings/types.js";
     import {gainWindowSuffix} from "./gainPeriod";
-    import {EM_DASH, fitFontSize, formatGainPct, untotaledBasisCount} from "./view";
+    import {EM_DASH, fitFontSize, formatGainPct, gainSplit, untotaledBasisCount} from "./view";
 
     let {
         totals,
@@ -21,11 +26,12 @@
         format,
         gainPeriod = "all",
     }: {
-        totals: HoldingsReport["totals"];
+        totals: HoldingsTotals;
         holdings: HoldingsReport["holdings"];
         /** Positions sold out over the period: their realized gain is in `totals.realised`. */
         closed?: readonly ClosedPosition[];
-        format: (v: Dec) => string;
+        /** Money in `commodity`, the report's base when absent. */
+        format: (v: Dec, commodity?: string) => string;
         gainPeriod?: GainPeriod;
     } = $props();
 
@@ -49,17 +55,23 @@
             : {
                   text: `incl. ${closed.length} sold out`,
                   tip: `Includes what sales realized on ${closed.length === 1 ? "a position" : "positions"} no longer held: ${closed
-                      .map((position) => `${position.name} ${position.realised === null ? "unknown" : format(position.realised)}`)
+                      .map((position) => `${position.name} ${position.realised === null ? "unknown" : format(position.realised, position.currency)}`)
                       .join(", ")}.`,
+                  testid: "realised-note",
               }
     );
+    /** Under Show in: how much of the gain the price made and how much the exchange rate made. */
+    const splitNote = $derived.by(() => {
+        const split = gainSplit(totals.priceGain, totals.currencyGain, (v) => format(v));
+        return split === null ? undefined : {...split, testid: "gain-split-note"};
+    });
 
     interface Stat {
         label: string;
         value: string;
         valueClass: string;
         /** A short qualifier under the value, with a longer explanation on hover/focus. */
-        note?: {text: string; tip: string};
+        note?: {text: string; tip: string; testid: string};
     }
 
     // A windowed Gain % is the change in UNREALIZED gain over the start value
@@ -73,6 +85,7 @@
             "The change in unrealized gain over the value at the start plus the net cost you added during the period " +
             "(purchases, less the cost of what you sold). What sales made is in Realized gain. " +
             "The Performance chart is time-weighted and counts both, so the two differ when you bought or sold during the period.",
+        testid: "gain-pct-note",
     };
     const stats: Stat[] = $derived([
         {label: "Market value", value: format(totals.marketValue), valueClass: ""},
@@ -85,6 +98,7 @@
             label: gainLabel,
             value: totals.gain === null ? EM_DASH : format(totals.gain),
             valueClass: signClass(totals.gain === null ? null : toNumber(totals.gain)),
+            ...(splitNote === undefined ? {} : {note: splitNote}),
         },
         {
             label: gainPctLabel,
@@ -128,7 +142,7 @@
                 {#if stat.note}
                     <div class="stat-desc">
                         <span class="tooltip tooltip-bottom" data-tip={stat.note.tip}>
-                            <button type="button" class="cursor-help" data-testid={stat.note === WINDOWED_GAIN_PCT ? "gain-pct-note" : "realised-note"}>
+                            <button type="button" class="cursor-help" data-testid={stat.note.testid}>
                                 {stat.note.text}
                             </button>
                         </span>

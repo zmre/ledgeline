@@ -23,17 +23,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::Json;
 use axum::extract::{Query, State};
 use ledgeline_core::Dec;
-use ledgeline_core::holdings::engine::prices_any_held_other;
 use ledgeline_core::holdings::{
     AnchorHorizon, ClosedPosition, Holding, HoldingPrice, HoldingsPoint, HoldingsReport,
     HoldingsScope, HoldingsSeries, HoldingsTotals, HoldingsWarning, OtherHolding,
     OtherHoldingsReport, OtherHoldingsTotals, OtherHoldingsWarning, OtherInputs, OtherWarningKind,
     PriceSource, ReturnIncome, ReturnRange, ScopeMode, SeriesWindow, ValueRange, WarningKind,
-    anchor_range, anchor_window, auto_interval, compute_holdings, first_holding_date,
-    holdings_series, last_held_dates, other_holdings, prices_any_held, return_anchor_range,
-    series_count,
+    anchor_range, anchor_window, auto_interval, first_holding_date_with, last_held_dates_with,
+    return_anchor_range, series_count,
+};
+use ledgeline_core::holdings::{
+    CurrencyTotals, HoldingsFlows, HoldingsView, ShownHoldings, ShownOtherHoldings, ShownSeries,
+    shown_holdings, shown_holdings_series, shown_other_holdings, shown_other_holdings_series,
 };
 use ledgeline_core::model::{Commodity, Journal};
+use ledgeline_core::price_table::PriceSet;
 use ledgeline_core::reports::outline::{OutlineKind, account_names};
 use ledgeline_core::reports::periods;
 use ledgeline_core::reports::periods::MAX_BUCKETS;
@@ -2443,6 +2446,18 @@ struct WireHolding {
     /// `gainSince` window; null when unknowable. `gain` is the unrealised
     /// part, so `gain + realised` is hledger's `bal --gain`.
     realised: Option<WireDec>,
+    /// The commodity this row's money is in: the report's `base`, or as
+    /// recorded the currency the holding is quoted in.
+    currency: String,
+    /// Shown in a currency the holding is not quoted in: the part of `gain`
+    /// the holding's own price made (its gain in its quote currency, at the
+    /// valuation date's rate). Absent where nothing was converted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    price_gain: Option<WireDec>,
+    /// The rest of `gain`: what the exchange rate's move since purchase made.
+    /// Present exactly when `priceGain` is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    currency_gain: Option<WireDec>,
 }
 
 impl From<&Holding> for WireHolding {
@@ -2459,6 +2474,9 @@ impl From<&Holding> for WireHolding {
             gain: holding.gain.map(WireDec::from),
             gain_pct: holding.gain_pct,
             realised: holding.realised.map(WireDec::from),
+            currency: holding.currency.clone(),
+            price_gain: holding.price_gain.map(WireDec::from),
+            currency_gain: holding.currency_gain.map(WireDec::from),
         }
     }
 }
@@ -2471,6 +2489,8 @@ struct WireClosedPosition {
     symbol: String,
     name: String,
     realised: Option<WireDec>,
+    /// The commodity `realised` is in, as [`WireHolding`]'s `currency`.
+    currency: String,
 }
 
 impl From<&ClosedPosition> for WireClosedPosition {
@@ -2479,6 +2499,7 @@ impl From<&ClosedPosition> for WireClosedPosition {
             symbol: position.symbol.clone(),
             name: position.name.clone(),
             realised: position.realised.map(WireDec::from),
+            currency: position.currency.clone(),
         }
     }
 }
@@ -2551,6 +2572,12 @@ struct WireHoldingsTotals {
     gain_pct: Option<f64>,
     /// Every known realised gain, held rows and closed positions alike.
     realised: Option<WireDec>,
+    /// `gain` split as each row's is ([`WireHolding`]): present only when
+    /// some row's gain is split, and then over the same rows as `gain`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    price_gain: Option<WireDec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    currency_gain: Option<WireDec>,
 }
 
 impl From<&HoldingsTotals> for WireHoldingsTotals {
@@ -2561,6 +2588,45 @@ impl From<&HoldingsTotals> for WireHoldingsTotals {
             gain: totals.gain.map(WireDec::from),
             gain_pct: totals.gain_pct,
             realised: totals.realised.map(WireDec::from),
+            price_gain: totals.price_gain.map(WireDec::from),
+            currency_gain: totals.currency_gain.map(WireDec::from),
+        }
+    }
+}
+
+/// One currency's totals on a holdings report whose rows are in several:
+/// `{currency, totals}`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireCurrencyTotals<T> {
+    currency: String,
+    totals: T,
+}
+
+/// What a holdings route adds as the Holdings page shows it: the totals per
+/// currency, the Commodities control's offer, and the conversion's meta
+/// (`unpriced`: the currencies a Show in left as they were).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireShown<T> {
+    totals_by_currency: Vec<WireCurrencyTotals<T>>,
+    commodities: WireCommodities,
+    meta: WireReportMeta,
+}
+
+impl<T> WireShown<T> {
+    fn new<R, S>(shown: &ledgeline_core::holdings::Shown<R, S>) -> Self
+    where
+        for<'s> T: From<&'s S>,
+    {
+        let totals = |entry: &CurrencyTotals<S>| WireCurrencyTotals {
+            currency: entry.currency.0.clone(),
+            totals: T::from(&entry.totals),
+        };
+        Self {
+            totals_by_currency: shown.by_currency.iter().map(totals).collect(),
+            commodities: WireCommodities::from(&shown.commodities),
+            meta: WireReportMeta::converted(&shown.meta),
         }
     }
 }
@@ -2582,6 +2648,9 @@ pub(crate) struct WireHoldingsReport {
     /// `live=1`: the newest intraday quote time (Unix seconds) that
     /// valued a row of this report, or `null` when none did.
     live_at: Option<i64>,
+    /// `/api/holdings`: the report as the Holdings page shows it.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    shown: Option<WireShown<WireHoldingsTotals>>,
 }
 
 impl From<&HoldingsReport> for WireHoldingsReport {
@@ -2597,6 +2666,16 @@ impl From<&HoldingsReport> for WireHoldingsReport {
             top_losers: report.top_losers.iter().map(WireHolding::from).collect(),
             warnings: report.warnings.iter().map(WireWarning::from).collect(),
             live_at: None,
+            shown: None,
+        }
+    }
+}
+
+impl From<&ShownHoldings> for WireHoldingsReport {
+    fn from(shown: &ShownHoldings) -> Self {
+        Self {
+            shown: Some(WireShown::new(shown)),
+            ..Self::from(&shown.report)
         }
     }
 }
@@ -2651,6 +2730,11 @@ pub(crate) struct WireHoldingsSeries {
     /// `live=1`: the newest intraday quote time (Unix seconds) that
     /// valued the last point, or `null` when none did.
     live_at: Option<i64>,
+    /// The currencies of the holdings the series leaves out, because a
+    /// chart is drawn in one: as recorded, every currency but `base`; under
+    /// a Show in, the ones nothing converts into it. Absent when none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_shown: Vec<String>,
 }
 
 impl From<&HoldingsSeries> for WireHoldingsSeries {
@@ -2662,6 +2746,16 @@ impl From<&HoldingsSeries> for WireHoldingsSeries {
             anchor: None,
             return_anchor: None,
             live_at: None,
+            not_shown: Vec::new(),
+        }
+    }
+}
+
+impl From<&ShownSeries> for WireHoldingsSeries {
+    fn from(shown: &ShownSeries) -> Self {
+        Self {
+            not_shown: shown.not_shown.iter().map(|c| c.0.clone()).collect(),
+            ..Self::from(&shown.series)
         }
     }
 }
@@ -2714,6 +2808,9 @@ struct WireOtherHolding {
     cost: Option<WireDec>,
     change: Option<WireDec>,
     change_pct: Option<f64>,
+    /// The commodity `value`, `cost` and `change` are in, as
+    /// [`WireHolding`]'s `currency`.
+    currency: String,
 }
 
 impl From<&OtherHolding> for WireOtherHolding {
@@ -2726,6 +2823,7 @@ impl From<&OtherHolding> for WireOtherHolding {
             cost: holding.cost.map(WireDec::from),
             change: holding.change.map(WireDec::from),
             change_pct: holding.change_pct,
+            currency: holding.currency.clone(),
         }
     }
 }
@@ -2790,6 +2888,9 @@ pub(crate) struct WireOtherHoldingsReport {
     warnings: Vec<WireOtherWarning>,
     /// As [`WireHoldingsReport`]'s.
     live_at: Option<i64>,
+    /// As [`WireHoldingsReport`]'s.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    shown: Option<WireShown<WireOtherHoldingsTotals>>,
 }
 
 impl From<&OtherHoldingsReport> for WireOtherHoldingsReport {
@@ -2802,6 +2903,16 @@ impl From<&OtherHoldingsReport> for WireOtherHoldingsReport {
             totals: (&report.totals).into(),
             warnings: report.warnings.iter().map(WireOtherWarning::from).collect(),
             live_at: None,
+            shown: None,
+        }
+    }
+}
+
+impl From<&ShownOtherHoldings> for WireOtherHoldingsReport {
+    fn from(shown: &ShownOtherHoldings) -> Self {
+        Self {
+            shown: Some(WireShown::new(shown)),
+            ..Self::from(&shown.report)
         }
     }
 }
@@ -3321,102 +3432,35 @@ fn parse_mode(raw: Option<&str>) -> Result<ScopeMode, AppError> {
     }
 }
 
-/// Which Holdings tab a request serves — and so which held set its `valueIn`
-/// (and demoted `D` default) admission test must measure price coverage over.
-///
-/// The two tabs hold DISJOINT rows (`holdings::engine::scope_predicate` drops
-/// every `holdings: other`/`none` account), so `/api/holdings/other[/series]`
-/// validating through the stocks-scoped `prices_any_held` answered a question
-/// about rows those endpoints never serve: a commodity pricing every Other row
-/// was a 400 because it priced no stock, and a journal with no stocks at all
-/// vacuously admitted any typo — the plausible-zero HOLD-3 exists to prevent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HoldingsTab {
-    /// `/api/holdings[/series]` — commodity-keyed securities.
-    Stocks,
-    /// `/api/holdings/other[/series]` — account-keyed everything else.
-    Other,
+/// The `400` for a holdings `valueIn` nothing in scope converts into.
+fn unvaluable(target: &Commodity) -> AppError {
+    AppError::BadRequest(format!(
+        "cannot value these holdings in '{}': no price directive or cost annotation connects \
+         any holding in scope to it",
+        target.0
+    ))
 }
 
-/// Resolve the commodity a holdings request is valued in, in precedence order:
-/// the explicit `valueIn` param, then the journal's own `D` default-commodity
-/// directive, then `None` — which hands the choice to the engine (see
-/// `holdings::valuation_base`, which picks the candidate that actually prices
-/// the portfolio).
-///
-/// An explicit `valueIn` that prices NONE of the in-scope holdings is a `400`,
-/// matching [`parse_interval`]/[`parse_count`]/[`parse_date`]: a typo, or a real
-/// commodity with no route to the portfolio, would otherwise be answered with an
-/// all-zero total and one `unpriced` warning per row — a plausible-looking
-/// number in place of an error, which is exactly the failure HOLD-3 is about.
-///
-/// The `D` fallback is held to the same test but DEMOTED rather than rejected:
-/// nobody asked for it on this request, so a journal whose declared commodity
-/// happens not to price its securities falls through to the engine's own choice
-/// instead of being refused. `scope` is the request's scope with `value_in` not
-/// yet filled in; only its accounts/mode/`as_of` are read.
-///
-/// `tab` picks WHICH held set the test (and the `D` demotion, which is the same
-/// test) measures coverage over — see [`HoldingsTab`].
-fn resolve_value_in(
-    journal: &Journal,
-    scope: &HoldingsScope,
-    tab: HoldingsTab,
-    raw: Option<&str>,
-) -> Result<Option<Commodity>, AppError> {
-    let prices_anything = |target: &Commodity| -> Result<bool, AppError> {
-        let admits = match tab {
-            HoldingsTab::Stocks => prices_any_held(
-                &journal.transactions,
-                &journal.prices,
-                &journal.accounts,
-                scope,
-                target,
-            )?,
-            HoldingsTab::Other => prices_any_held_other(
-                &journal.transactions,
-                &journal.prices,
-                &journal.accounts,
-                scope,
-                target,
-            )?,
-        };
-        Ok(admits)
-    };
-    match raw.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(symbol) => {
-            let target = Commodity(symbol.to_string());
-            if prices_anything(&target)? {
-                Ok(Some(target))
-            } else {
-                Err(AppError::BadRequest(format!(
-                    "cannot value these holdings in '{symbol}': no price directive or cost \
-                     annotation connects any holding in scope to it"
-                )))
-            }
-        }
-        None => match journal.default_commodity.clone() {
-            Some(declared) if prices_anything(&declared)? => Ok(Some(declared)),
-            _ => Ok(None),
-        },
+/// A Holdings view's error as the holdings routes answer it: a Show in
+/// nothing converts into is [`unvaluable`].
+fn holdings_error(error: ReportError) -> AppError {
+    match error {
+        ReportError::Unconvertible(target) => unvaluable(&target),
+        other => other.into(),
     }
 }
 
-/// The scope shared by a tab's report and series endpoints: the same account
-/// selection, date and valuation commodity, validated the same way — with the
-/// `valueIn` admission test measured over `tab`'s own rows.
-#[allow(clippy::too_many_arguments)] // each is one query parameter or setting
-pub(crate) fn holdings_scope(
-    journal: &Journal,
-    tab: HoldingsTab,
+/// The scope a holdings route reads: its accounts, date and gain window,
+/// with no valuation commodity — on the Holdings page's routes the view
+/// ([`holdings_view`]) says what the money is shown in.
+fn request_scope(
     accounts: Option<&str>,
     mode: Option<&str>,
     as_of: Option<String>,
     gain_since: Option<String>,
-    value_in: Option<&str>,
     return_income: ReturnIncome,
 ) -> Result<HoldingsScope, AppError> {
-    let scope = HoldingsScope {
+    Ok(HoldingsScope {
         accounts: parse_accounts(accounts),
         mode: parse_mode(mode)?,
         as_of: parse_date("asOf", as_of, today_utc)?,
@@ -3424,10 +3468,48 @@ pub(crate) fn holdings_scope(
         value_in: None,
         selection: BTreeSet::new(),
         return_income,
-    };
-    Ok(HoldingsScope {
-        value_in: resolve_value_in(journal, &scope, tab, value_in)?,
-        ..scope
+    })
+}
+
+/// What the Holdings page's Commodities control asks of a holdings route,
+/// read as every convertible report reads it ([`parse_conversion`]):
+///
+/// - `valueIn`, trimmed: show everything in it, each price converted at the
+///   valuation date's rate and each lot's basis at its purchase date's, by
+///   any chain of `P` directives and cost-implied prices. Nothing in scope
+///   converting into it is a `400`. Absent or empty: as recorded, each holding
+///   in the currency it is quoted in.
+/// - `value`: `none` or `market`, both as recorded (Holdings is always at
+///   market). `cost`, like `atCost=1`, is a `400`: a holding's basis is its
+///   cost already.
+/// - `only` / `except`: keep, or drop, the holdings quoted (on Other, held)
+///   in these currencies, matched by currency identity. Both at once is a
+///   `400`.
+fn holdings_view(
+    value: Option<&str>,
+    value_in: Option<&str>,
+    at_cost: Option<&str>,
+    only: Option<&str>,
+    except: Option<&str>,
+) -> Result<HoldingsView, AppError> {
+    let (conversion, _) = parse_conversion(ConversionQuery {
+        value,
+        value_in,
+        at_cost,
+        only,
+        except,
+    })?;
+    if conversion.at_cost {
+        return Err(AppError::BadRequest(
+            "holdings have no at-cost view: each holding's basis is its cost already".to_string(),
+        ));
+    }
+    Ok(HoldingsView {
+        show_in: match conversion.show_in {
+            ShowIn::In(target) => Some(target),
+            ShowIn::Market | ShowIn::AsRecorded => None,
+        },
+        filter: conversion.filter,
     })
 }
 
@@ -3809,10 +3891,20 @@ pub(crate) struct HoldingsQuery {
     as_of: Option<String>,
     accounts: Option<String>,
     mode: Option<String>,
-    /// Commodity to value the portfolio in (e.g. `$`, `EUR`), overriding both
-    /// the journal's `D` directive and the engine's own choice. See
-    /// [`resolve_value_in`].
+    /// Commodity to show the holdings in (e.g. `$`, `EUR`), the Commodities
+    /// control's Show in: see [`holdings_view`]. Absent, each holding is in
+    /// the currency it is quoted in.
     value_in: Option<String>,
+    /// `none` | `market`: both as recorded on Holdings, which is always
+    /// valued at market. `cost` is a `400`. See [`holdings_view`].
+    value: Option<String>,
+    /// `1` is a `400`: a holding's basis is already its cost.
+    at_cost: Option<String>,
+    /// Comma list: keep only the holdings quoted (Other: held) in these
+    /// currencies, matched by currency, so `EUR` keeps `€`.
+    only: Option<String>,
+    /// Comma list: drop the holdings quoted (Other: held) in these.
+    except: Option<String>,
     /// Gain-measurement window start (`YYYY-MM-DD`). Absent/empty = all-time
     /// average-cost gain (unchanged). When set, `gain`/`gainPct` (and totals +
     /// gainers/losers) become `marketValue(asOf) − valueAtStart`; `basis` stays
@@ -3843,10 +3935,18 @@ pub(crate) struct HoldingsSeriesQuery {
     /// `YYYY-MM-DD`, or `inception` for the scope's first holding activity on
     /// this tab. See [`series_window`].
     since: Option<String>,
-    /// Commodity to value the trend in. Same contract as [`HoldingsQuery`]'s,
+    /// Commodity to show the trend in. Same contract as [`HoldingsQuery`]'s,
     /// and validated against the same scope, so the chart and the table beside
     /// it can never end up in different commodities.
     value_in: Option<String>,
+    /// As [`HoldingsQuery`]'s.
+    value: Option<String>,
+    /// As [`HoldingsQuery`]'s.
+    at_cost: Option<String>,
+    /// As [`HoldingsQuery`]'s.
+    only: Option<String>,
+    /// As [`HoldingsQuery`]'s.
+    except: Option<String>,
     /// As [`HoldingsQuery`]'s. On `/api/holdings/benchmarks` this param name
     /// already lists the BENCHMARKS, so there the filter is read from
     /// `holdings=` instead ([`Self::with_symbols`]).
@@ -4969,11 +5069,13 @@ pub(crate) async fn subscriptions(
 /// time; `topGainers`/`topLosers` rank by the windowed `gainPct`. The JSON keys
 /// are unchanged — only the meaning of `gain`/`gainPct` shifts.
 ///
-/// `valueIn=COMMODITY` (optional) fixes the commodity everything is reported in
-/// — the `base` field, every `marketValue`, every `basis`. Absent, the journal's
-/// `D` default-commodity directive is used, and failing that the engine picks
-/// the price target that actually prices the portfolio. A commodity that prices
-/// nothing in scope is a `400`; see [`resolve_value_in`].
+/// The money is shown as the Holdings page's Commodities control asks
+/// ([`holdings_view`]): as recorded, each row is in the currency its holding
+/// is quoted in (`currency`), with `totalsByCurrency` beside `totals` (the
+/// first currency's); with `valueIn`, everything converts, and a row quoted in
+/// another currency splits its `gain` into `priceGain` and `currencyGain`. A
+/// holding nothing converts stays in its own currency, named in
+/// `meta.unpriced`. `commodities` is the control's offer.
 pub(crate) async fn holdings(
     State(state): State<AppState>,
     Query(query): Query<HoldingsQuery>,
@@ -4987,17 +5089,13 @@ pub(crate) async fn holdings(
     compute(move || {
         let journal = &snapshot.journal;
         let want_live = parse_live(query.live.as_deref())? && intraday;
-        // `holdings_scope` validates `valueIn` by scanning the whole journal for
-        // a price route, so it belongs on the blocking side with the report.
+        let view = query.view()?;
         let scope = with_selection(
-            holdings_scope(
-                journal,
-                HoldingsTab::Stocks,
+            request_scope(
                 query.accounts.as_deref(),
                 query.mode.as_deref(),
                 query.as_of,
                 query.gain_since,
-                query.value_in.as_deref(),
                 return_income,
             )?,
             query.symbols.as_deref(),
@@ -5005,13 +5103,18 @@ pub(crate) async fn holdings(
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
-        let report = compute_holdings(
+        let prices = Live::prices(live.as_ref(), journal);
+        let shown = shown_holdings(
             &journal.transactions,
-            &Live::prices(live.as_ref(), journal),
+            &prices,
             &journal.accounts,
             &journal.commodity_tags,
+            &live_report_prices(journal, &prices)?,
             &scope,
-        )?;
+            &view,
+        )
+        .map_err(holdings_error)?;
+        let report = &shown.report;
         let live_at = live.as_ref().and_then(|live| {
             live.newest(
                 report
@@ -5020,9 +5123,9 @@ pub(crate) async fn holdings(
                     .map(|holding| holding.symbol.as_str()),
             )
         });
-        let mut wire = WireHoldingsReport::from(&report);
+        let mut wire = WireHoldingsReport::from(&shown);
         wire.warnings
-            .extend(ticker_warnings(&quotes, journal, &report));
+            .extend(ticker_warnings(&quotes, journal, report));
         Ok(WireHoldingsReport { live_at, ..wire })
     })
     .await
@@ -5047,11 +5150,18 @@ struct WireHeldLot {
     cost: WireDec,
     /// Gains realised so far by disposals from this lot, in `costCommodity`.
     realised: Option<WireDec>,
-    /// The commodity's price in `base` on `asOf`, as `/api/holdings` priced it.
+    /// What `price`, `value`, `basis` and `unrealised` are in: the lot's
+    /// holding's row currency on `/api/holdings` for the same view.
+    currency: String,
+    /// The commodity's price in `currency` on `asOf`, as `/api/holdings`
+    /// priced it.
     price: Option<WireHoldingPrice>,
     /// `units × price`, when priced.
     value: Option<WireDec>,
-    /// `value − cost`, when both are in `base`.
+    /// `cost` in `currency`: as written when the lot was bought in it, else
+    /// converted at the rate on the lot's date. `null` when no rate then.
+    basis: Option<WireDec>,
+    /// `value − basis`, when both are known.
     unrealised: Option<WireDec>,
 }
 
@@ -5075,11 +5185,18 @@ pub(crate) struct WireHoldingsLots {
     realised: Vec<WireRealisedGain>,
 }
 
-/// `GET /api/holdings/lots?asOf=&accounts=&mode=&valueIn=` — every lot held
-/// on `asOf` in the scope, with its cost basis, the gain realised from it, and
-/// its value and unrealised gain at `/api/holdings`' prices; and the gains
-/// realised per account (hledger 2's `holdings --lots`). Empty
-/// for a book that tracks no lots. Additive.
+/// `GET /api/holdings/lots?asOf=&accounts=&mode=&valueIn=&only=&except=` —
+/// every lot held on `asOf` in the scope, with its cost basis, the gain
+/// realised from it, and its value and unrealised gain at `/api/holdings`'
+/// prices for the same view ([`holdings_view`]); and the gains realised per
+/// account (hledger 2's `holdings --lots`). Empty for a book that tracks no
+/// lots.
+///
+/// Each lot is in its holding's row currency: as recorded, the one the
+/// holding is quoted in; with `valueIn`, that one unless nothing converts.
+/// A lot bought in another currency has its cost converted at the rate on
+/// its date (`basis`), as `/api/holdings` converts a basis. A lot of a
+/// holding `only`/`except` leaves out is left out too.
 pub(crate) async fn holdings_lots(
     State(state): State<AppState>,
     Query(query): Query<HoldingsQuery>,
@@ -5088,14 +5205,12 @@ pub(crate) async fn holdings_lots(
     let snapshot = state.snapshot();
     compute(move || {
         let journal = &snapshot.journal;
-        let scope = holdings_scope(
-            journal,
-            HoldingsTab::Stocks,
+        let view = query.view()?;
+        let scope = request_scope(
             query.accounts.as_deref(),
             query.mode.as_deref(),
             query.as_of,
             None,
-            query.value_in.as_deref(),
             return_income,
         )?;
         let in_scope = |account: &str| {
@@ -5110,51 +5225,71 @@ pub(crate) async fn holdings_lots(
                 ledgeline_core::holdings::ScopeMode::Exclude => !matches,
             }
         };
-        let report = compute_holdings(
+        let report_prices = live_report_prices(journal, &journal.prices)?;
+        let shown = shown_holdings(
             &journal.transactions,
             &journal.prices,
             &journal.accounts,
             &journal.commodity_tags,
+            &report_prices,
             &scope,
-        )?;
-        let prices: BTreeMap<&str, &ledgeline_core::holdings::HoldingPrice> = report
+            &view,
+        )
+        .map_err(holdings_error)?;
+        let report = &shown.report;
+        let rows: BTreeMap<&str, &ledgeline_core::holdings::Holding> = report
             .holdings
             .iter()
-            .filter_map(|holding| {
-                holding
-                    .price
-                    .as_ref()
-                    .map(|price| (holding.symbol.as_str(), price))
-            })
+            .map(|holding| (holding.symbol.as_str(), holding))
             .collect();
+        let filtered = view.filter != ledgeline_core::reports::CommodityFilter::All;
         let overflow = |_| AppError::Internal("lot arithmetic overflowed".to_string());
-        let lots = ledgeline_core::lots::holdings::held_lots(journal, &scope.as_of)
-            .map_err(overflow)?
-            .into_iter()
-            .filter(|lot| in_scope(&lot.account))
-            .map(|lot| {
-                let price = prices.get(lot.commodity.0.as_str()).copied();
-                let value = price.and_then(|price| lot.units.mul(price.qty).ok());
-                let unrealised = value
-                    .filter(|_| lot.unit_cost.commodity.0 == report.base)
-                    .and_then(|value| value.sub(lot.cost).ok());
-                WireHeldLot {
-                    account: lot.account,
-                    lot_account: lot.lot_account,
-                    commodity: lot.commodity.0,
-                    date: lot.date,
-                    label: lot.label,
-                    units: lot.units.into(),
-                    unit_cost: lot.unit_cost.quantity.into(),
-                    cost_commodity: lot.unit_cost.commodity.0,
-                    cost: lot.cost.into(),
-                    realised: lot.realised.map(|gain| gain.quantity.into()),
-                    price: price.map(WireHoldingPrice::from),
-                    value: value.map(WireDec::from),
-                    unrealised: unrealised.map(WireDec::from),
-                }
-            })
-            .collect();
+        let mut lots = Vec::new();
+        for lot in
+            ledgeline_core::lots::holdings::held_lots(journal, &scope.as_of).map_err(overflow)?
+        {
+            if !in_scope(&lot.account) {
+                continue;
+            }
+            let row = rows.get(lot.commodity.0.as_str()).copied();
+            if row.is_none() && filtered {
+                continue; // its holding is one the view leaves out
+            }
+            let currency = row.map_or_else(
+                || lot.unit_cost.commodity.clone(),
+                |row| Commodity(row.currency.clone()),
+            );
+            let price = row.and_then(|row| row.price.as_ref());
+            let value = price.and_then(|price| lot.units.mul(price.qty).ok());
+            let basis = if lot.unit_cost.commodity == currency {
+                Some(lot.cost)
+            } else {
+                report_prices
+                    .rate(&lot.unit_cost.commodity, &currency, &lot.date)
+                    .map_err(ReportError::from)?
+                    .and_then(|(rate, _)| lot.cost.mul(rate).ok())
+            };
+            let unrealised = value
+                .zip(basis)
+                .and_then(|(value, basis)| value.sub(basis).ok());
+            lots.push(WireHeldLot {
+                account: lot.account,
+                lot_account: lot.lot_account,
+                commodity: lot.commodity.0,
+                date: lot.date,
+                label: lot.label,
+                units: lot.units.into(),
+                unit_cost: lot.unit_cost.quantity.into(),
+                cost_commodity: lot.unit_cost.commodity.0,
+                cost: lot.cost.into(),
+                realised: lot.realised.map(|gain| gain.quantity.into()),
+                currency: currency.0,
+                price: price.map(WireHoldingPrice::from),
+                value: value.map(WireDec::from),
+                basis: basis.map(WireDec::from),
+                unrealised: unrealised.map(WireDec::from),
+            });
+        }
         let realised = ledgeline_core::lots::holdings::realised_gains(
             &journal.transactions,
             None,
@@ -5182,8 +5317,10 @@ pub(crate) async fn holdings_lots(
 
 /// `GET /api/holdings/series` — portfolio market value (and basis) at each of the
 /// last `count` period boundaries ending at `asOf`, or at every boundary from
-/// `since` (see [`series_window`]). Same scope — and same `valueIn` contract —
-/// as `/api/holdings`.
+/// `since` (see [`series_window`]). Same scope — and same view
+/// ([`holdings_view`]) — as `/api/holdings`. A chart is drawn in one currency:
+/// as recorded the first of `/api/holdings`' `totalsByCurrency`, under a Show
+/// in everything that converts; `notShown` names the currencies left out.
 pub(crate) async fn holdings_series_report(
     State(state): State<AppState>,
     Query(query): Query<HoldingsSeriesQuery>,
@@ -5198,34 +5335,42 @@ pub(crate) async fn holdings_series_report(
         let journal = &snapshot.journal;
         let want_live = parse_live(query.live.as_deref())? && intraday;
         let anchor = parse_anchor(query.anchor.as_deref())?;
-        let (scope, window) = stocks_series_request(journal, query, return_income)?;
+        let request = stocks_series_request(journal, query, return_income)?;
+        let scope = &request.scope;
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
         let prices = Live::prices(live.as_ref(), journal);
+        let report_prices = live_report_prices(journal, &prices)?;
         let series_over = |window: &SeriesWindow| {
-            holdings_series(
-                &journal.transactions,
-                &prices,
-                &journal.accounts,
-                &journal.commodity_tags,
-                &scope,
-                window,
-            )
+            shown_stocks_series(journal, &prices, &report_prices, &request, window)
+                .map(|(series, _)| series)
         };
-        let series = series_over(&window)?;
+        let shown = series_over(&request.window)?;
         let (anchor, return_anchor) = anchor_for(
             anchor,
             &scope.as_of,
-            &series,
-            || first_holding_date(&journal.transactions, &journal.accounts, &scope),
-            |window| Ok(series_over(window)?),
+            &shown.series,
+            || {
+                first_holding_date_with(
+                    &journal.transactions,
+                    &journal.accounts,
+                    &journal.commodity_tags,
+                    scope,
+                )
+            },
+            |window| Ok(series_over(window)?.series),
         )?;
         let live_at = match &live {
             None => None,
             Some(live) => {
                 // Held at `asOf` = still open then: its last-held date IS `asOf`.
-                let held = last_held_dates(&journal.transactions, &journal.accounts, &scope)?;
+                let held = last_held_dates_with(
+                    &journal.transactions,
+                    &journal.accounts,
+                    &journal.commodity_tags,
+                    scope,
+                )?;
                 live.newest(
                     held.iter()
                         .filter(|(_, last)| **last == scope.as_of)
@@ -5237,30 +5382,36 @@ pub(crate) async fn holdings_series_report(
             anchor,
             return_anchor,
             live_at,
-            ..WireHoldingsSeries::from(&series)
+            ..WireHoldingsSeries::from(&shown)
         })
     })
     .await
 }
 
-/// The Stocks tab's series scope and window, resolved from its query. Shared by
-/// `/api/holdings/series` and `/api/holdings/benchmarks`, so the benchmark
-/// overlay is always computed for exactly the window the base chart was.
+/// The Stocks tab's series request, resolved from its query: scope, view and
+/// window. Shared by `/api/holdings/series` and `/api/holdings/benchmarks`, so
+/// the benchmark overlay is always computed for exactly the window, and over
+/// exactly the holdings, the base chart was.
+pub(crate) struct StocksSeriesRequest {
+    pub(crate) scope: HoldingsScope,
+    pub(crate) view: HoldingsView,
+    pub(crate) window: SeriesWindow,
+}
+
+/// Resolve a [`StocksSeriesRequest`] from its query.
 pub(crate) fn stocks_series_request(
     journal: &Journal,
     query: HoldingsSeriesQuery,
     return_income: ReturnIncome,
-) -> Result<(HoldingsScope, SeriesWindow), AppError> {
+) -> Result<StocksSeriesRequest, AppError> {
+    let view = query.view()?;
     let scope = with_selection(
-        holdings_scope(
-            journal,
-            HoldingsTab::Stocks,
+        request_scope(
             query.accounts.as_deref(),
             query.mode.as_deref(),
             query.as_of,
             // The trend tracks market value/basis only — no per-point gain window.
             None,
-            query.value_in.as_deref(),
             return_income,
         )?,
         query.symbols.as_deref(),
@@ -5271,24 +5422,91 @@ pub(crate) fn stocks_series_request(
         query.count,
         query.since.as_deref(),
         || {
-            Ok(first_holding_date(
+            Ok(first_holding_date_with(
                 &journal.transactions,
                 &journal.accounts,
+                &journal.commodity_tags,
                 &scope,
             ))
         },
     )?;
-    Ok((scope, window))
+    Ok(StocksSeriesRequest {
+        scope,
+        view,
+        window,
+    })
+}
+
+/// The Stocks tab's chart over `window` as `request` shows it, with the flows
+/// behind it (for a benchmark), valued with `prices`.
+pub(crate) fn shown_stocks_series(
+    journal: &Journal,
+    prices: &(impl PriceSet + ?Sized),
+    report_prices: &ReportPrices,
+    request: &StocksSeriesRequest,
+    window: &SeriesWindow,
+) -> Result<(ShownSeries, HoldingsFlows), AppError> {
+    shown_holdings_series(
+        &journal.transactions,
+        prices,
+        &journal.accounts,
+        &journal.commodity_tags,
+        report_prices,
+        &request.scope,
+        &request.view,
+        window,
+    )
+    .map_err(holdings_error)
+}
+
+/// [`report_prices`] over `prices`, the journal's `P` directives with any
+/// live quotes laid over them: the rates a Holdings view converts with.
+pub(crate) fn live_report_prices(
+    journal: &Journal,
+    prices: &(impl PriceSet + ?Sized),
+) -> Result<ReportPrices, AppError> {
+    Ok(
+        ReportPrices::new(&journal.transactions, prices, &journal.commodity_aliases)
+            .map_err(ReportError::from)?,
+    )
+}
+
+impl HoldingsQuery {
+    /// This query's [`holdings_view`].
+    fn view(&self) -> Result<HoldingsView, AppError> {
+        holdings_view(
+            self.value.as_deref(),
+            self.value_in.as_deref(),
+            self.at_cost.as_deref(),
+            self.only.as_deref(),
+            self.except.as_deref(),
+        )
+    }
+}
+
+impl HoldingsSeriesQuery {
+    /// This query's [`holdings_view`].
+    fn view(&self) -> Result<HoldingsView, AppError> {
+        holdings_view(
+            self.value.as_deref(),
+            self.value_in.as_deref(),
+            self.at_cost.as_deref(),
+            self.only.as_deref(),
+            self.except.as_deref(),
+        )
+    }
 }
 
 /// `GET /api/holdings/other` — the assets you own that are neither securities
 /// nor cash: a house, a car, a partnership interest.
 ///
-/// Same scope, same `asOf`/`gainSince`/`valueIn` contract as `/api/holdings`, so
-/// the page's one scope bar drives both tabs — but `valueIn` is admitted against
-/// THIS tab's rows, not the stock portfolio's (see [`HoldingsTab`]). What differs
-/// is the KEY: rows here are accounts, not commodities — see `holdings::other`
-/// for why that cannot be a filter over the stock engine.
+/// Same scope, same `asOf`/`gainSince` and view ([`holdings_view`]) as
+/// `/api/holdings`, so the page's one scope bar and one Commodities control
+/// drive both tabs — but the view is read over THIS tab's rows: each row is
+/// in the currency its balance is in (a `1 HOUSE` row in the currency of its
+/// price), and a `valueIn` must convert one of them. What differs is the KEY:
+/// rows here are accounts, not commodities — see `holdings::other` for why
+/// that cannot be a filter over the stock engine.
 pub(crate) async fn other_holdings_report(
     State(state): State<AppState>,
     Query(query): Query<HoldingsQuery>,
@@ -5302,15 +5520,13 @@ pub(crate) async fn other_holdings_report(
     compute(move || {
         let journal = &snapshot.journal;
         let want_live = parse_live(query.live.as_deref())? && intraday;
+        let view = query.view()?;
         let scope = with_selection(
-            holdings_scope(
-                journal,
-                HoldingsTab::Other,
+            request_scope(
                 query.accounts.as_deref(),
                 query.mode.as_deref(),
                 query.as_of,
                 query.gain_since,
-                query.value_in.as_deref(),
                 return_income,
             )?,
             query.rows.as_deref(),
@@ -5318,14 +5534,18 @@ pub(crate) async fn other_holdings_report(
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
-        let report = other_holdings(
+        let prices = Live::prices(live.as_ref(), journal);
+        let shown = shown_other_holdings(
             &journal.transactions,
-            &Live::prices(live.as_ref(), journal),
+            &prices,
             &journal.accounts,
+            &journal.commodity_tags,
             &scope,
-        )?;
+            &view,
+        )
+        .map_err(holdings_error)?;
         let live_at = live.as_ref().and_then(|live| {
-            live.newest(report.holdings.iter().flat_map(|row| {
+            live.newest(shown.report.holdings.iter().flat_map(|row| {
                 row.commodities
                     .iter()
                     .map(|(commodity, _)| commodity.0.as_str())
@@ -5333,14 +5553,15 @@ pub(crate) async fn other_holdings_report(
         });
         Ok(WireOtherHoldingsReport {
             live_at,
-            ..WireOtherHoldingsReport::from(&report)
+            ..WireOtherHoldingsReport::from(&shown)
         })
     })
     .await
 }
 
 /// `GET /api/holdings/other/series` — total Other-holdings value (and cost) at
-/// each of the last `count` period boundaries ending at `asOf`.
+/// each of the last `count` period boundaries ending at `asOf`, in one
+/// currency as `/api/holdings/series` draws the Stocks one (`notShown`).
 ///
 /// Returns a `WireHoldingsSeries`, the same shape `/api/holdings/series` does,
 /// so one decoder and one chart component serve both tabs.
@@ -5358,16 +5579,14 @@ pub(crate) async fn other_holdings_series_report(
         let journal = &snapshot.journal;
         let want_live = parse_live(query.live.as_deref())? && intraday;
         let anchor = parse_anchor(query.anchor.as_deref())?;
+        let view = query.view()?;
         let scope = with_selection(
-            holdings_scope(
-                journal,
-                HoldingsTab::Other,
+            request_scope(
                 query.accounts.as_deref(),
                 query.mode.as_deref(),
                 query.as_of,
                 // The trend tracks value/cost only — no per-point change window.
                 None,
-                query.value_in.as_deref(),
                 return_income,
             )?,
             query.rows.as_deref(),
@@ -5375,11 +5594,14 @@ pub(crate) async fn other_holdings_series_report(
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
-        // Built once: `since=inception`, the series and the anchor all read them.
-        let inputs = OtherInputs::build(
+        let prices = Live::prices(live.as_ref(), journal);
+        // Built once for `since=inception` and the live check; the shown
+        // series builds its own.
+        let inputs = OtherInputs::build_with(
             &journal.transactions,
-            &Live::prices(live.as_ref(), journal),
+            &prices,
             &journal.accounts,
+            &journal.commodity_tags,
         )?;
         let window = series_window(
             &scope,
@@ -5388,13 +5610,25 @@ pub(crate) async fn other_holdings_series_report(
             query.since.as_deref(),
             || Ok(inputs.first_holding_date(&scope)?),
         )?;
-        let series = inputs.series(&scope, &window)?;
+        let series_over = |window: &SeriesWindow| {
+            shown_other_holdings_series(
+                &journal.transactions,
+                &prices,
+                &journal.accounts,
+                &journal.commodity_tags,
+                &scope,
+                &view,
+                window,
+            )
+            .map_err(holdings_error)
+        };
+        let shown = series_over(&window)?;
         let (anchor, return_anchor) = anchor_for(
             anchor,
             &scope.as_of,
-            &series,
+            &shown.series,
             || inputs.first_holding_date(&scope).ok().flatten(),
-            |window| Ok(inputs.series(&scope, window)?),
+            |window| Ok(series_over(window)?.series),
         )?;
         let live_at = match &live {
             None => None,
@@ -5407,7 +5641,7 @@ pub(crate) async fn other_holdings_series_report(
             anchor,
             return_anchor,
             live_at,
-            ..WireHoldingsSeries::from(&series)
+            ..WireHoldingsSeries::from(&shown)
         })
     })
     .await

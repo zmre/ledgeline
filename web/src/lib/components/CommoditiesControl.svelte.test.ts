@@ -57,6 +57,18 @@ describe("COMPONENT CommoditiesControl — when it shows", () => {
         expect(byTestId<HTMLInputElement>("commodities-include-$").checked).toBe(true);
     });
 
+    it("follows the parent's own rule when it passes one", () => {
+        const oneWithAnother = {present: ["$"], showIn: ["€"], hasCosts: false};
+        render(CommoditiesControl, {offer: oneWithAnother, choice: AS_RECORDED, onChoose: vi.fn(), openKey: "c", offered: true});
+        expect(control()).not.toBeNull();
+        expect(helpLabels()).toContain("c Choose commodities…");
+        expect(byTestId<HTMLInputElement>("commodities-include-$").checked).toBe(true);
+        document.body.innerHTML = "";
+        keymap.reset();
+        render(CommoditiesControl, {offer: {...OFFER}, choice: AS_RECORDED, onChoose: vi.fn(), offered: false});
+        expect(control()).toBeNull();
+    });
+
     it("lists a commodity the choice names but the report lacks", () => {
         mount({showIn: "CHF", atCost: false, except: ["DOGE"]});
         expect(byTestId("commodities-include-DOGE")).toBeTruthy();

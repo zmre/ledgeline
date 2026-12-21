@@ -32,8 +32,10 @@ const REPORT: HoldingsLots = {
             costCommodity: "$",
             cost: d(300n),
             realised: d(80n),
+            currency: "$",
             price: {qty: d(7000n, 2), date: "2026-02-28", source: "directive"},
             value: d(42000n, 2),
+            basis: d(300n),
             unrealised: d(12000n, 2),
         },
         {
@@ -47,8 +49,10 @@ const REPORT: HoldingsLots = {
             costCommodity: "$",
             cost: d(600n),
             realised: null,
+            currency: "$",
             price: null,
             value: null,
+            basis: null,
             unrealised: null,
         },
     ],
@@ -66,6 +70,35 @@ describe("COMPONENT HoldingsLotsTable", () => {
         expect(rows[0].textContent).toContain("$120.00");
         expect(rows[1].textContent).toContain('"L2"');
         expect(screen.getByTestId("holdings-realised").textContent).toContain("$80.00");
+    });
+
+    it("shows each lot in its own currency, and a lot bought in another one at its converted cost", () => {
+        const euroLot = {
+            ...REPORT.lots[0],
+            lotAccount: "assets:broker:{2026-03-02, €160}",
+            date: "2026-03-02",
+            units: d(5n),
+            unitCost: d(160n),
+            costCommodity: "€",
+            cost: d(800n),
+            realised: null,
+            currency: "$",
+            price: {qty: d(21000n, 2), date: "2026-06-30", source: "directive" as const},
+            value: d(105000n, 2),
+            basis: d(1024n),
+            unrealised: d(26n),
+        };
+        render(HoldingsLotsTable, {props: {report: {...REPORT, base: "€", lots: [REPORT.lots[0], euroLot]}, styleOf}});
+        const rows = screen.getAllByTestId("holdings-lot");
+        // `base` is not what a lot is in: its own `currency` is.
+        expect(rows[0].textContent).toContain("$420.00");
+        expect(rows[0].querySelector('[data-testid="holdings-lot-basis"]')).toBeNull();
+        expect(rows[1].textContent).toContain("€800.00");
+        const basis = rows[1].querySelector('[data-testid="holdings-lot-basis"]');
+        expect(basis?.textContent).toBe("$1,024.00");
+        expect(basis?.getAttribute("title")).toBe("In $ at the rate on 2026-03-02");
+        expect(rows[1].textContent).toContain("$1,050.00");
+        expect(rows[1].textContent).toContain("$26.00");
     });
 
     it("T on the cursor lot tracks its commodity", async () => {

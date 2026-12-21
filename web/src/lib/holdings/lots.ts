@@ -25,10 +25,20 @@ export interface HeldLot {
     cost: Dec;
     /** Gains realised so far from this lot, in `costCommodity`; null when none. */
     realised: Dec | null;
-    /** The commodity's price on the report's date, in `base`. */
+    /**
+     * What `price`, `value`, `basis` and `unrealised` are in: the lot's
+     * holding's row currency for the same Commodities choice on the Stocks tab.
+     */
+    currency: string;
+    /** The commodity's price on the report's date, in `currency`. */
     price: {qty: Dec; date: ISODate; source: "directive" | "cost"} | null;
     value: Dec | null;
-    /** `value − cost`, when both are in `base`. */
+    /**
+     * `cost` in `currency`: as written when the lot was bought in it, else
+     * converted at the rate on the lot's date; null when there was no rate then.
+     */
+    basis: Dec | null;
+    /** `value − basis`, when both are known. */
     unrealised: Dec | null;
 }
 

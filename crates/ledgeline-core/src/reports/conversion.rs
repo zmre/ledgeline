@@ -186,6 +186,40 @@ impl ReportPrices {
     pub fn base_commodity(&self) -> Option<&Commodity> {
         self.db.base_commodity()
     }
+
+    /// What one unit of `from` is worth in `to` at `as_of` (`1` for
+    /// `from == to`), by the route a converted report takes, with the
+    /// cost-implied prices the route used ([`ReportMeta::from_costs`]).
+    /// `None` when nothing connects them.
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow while combining a chain.
+    pub fn rate(
+        &self,
+        from: &Commodity,
+        to: &Commodity,
+        as_of: &str,
+    ) -> Result<Option<(Dec, Vec<FromCost>)>, DecError> {
+        if from == to {
+            return Ok(Some((Dec::new(1, 0), Vec::new())));
+        }
+        Ok(self.db.route(from, to, as_of)?.map(|route| {
+            let used = route
+                .used
+                .into_iter()
+                .filter(|used| used.layer == INFERRED_LAYER)
+                .map(from_cost)
+                .collect();
+            (route.rate, used)
+        }))
+    }
+
+    /// Every commodity something is priced in by a market price (a `P`
+    /// directive or a cost): the candidates a Show in list is drawn from.
+    #[must_use]
+    pub fn targets(&self) -> &BTreeSet<Commodity> {
+        &self.targets
+    }
 }
 
 /// One commodity's conversion at one date, once resolved.

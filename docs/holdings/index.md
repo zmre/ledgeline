@@ -24,7 +24,7 @@ The Holdings tab has two sub-tabs:
 
 This section has eight pages:
 
-- this one: which tab an account lands on, what the columns mean, the period control and the value-over-time chart;
+- this one: which tab an account lands on, what the columns mean, holdings in more than one currency, the period control and the value-over-time chart;
 - [The holdings and valuation tags](tags.md): moving an account between tabs, rolling several accounts into one holding, and separating cost from value;
 - [Lots](lots.md): tracking each purchase as a lot, the reduction methods, the per-lot view with realised and unrealised gains, and editing lots;
 - [Cost basis and gains, compared with hledger](basis.md): average cost against `bal -B`, costs in another currency, prices from your own trades, and `lots: NONE` accounts;
@@ -76,7 +76,7 @@ To override this rule, use the [`holdings:` tag](tags.md#the-holdings-tag).
 
 | Column     | Meaning                                                              |
 |------------|----------------------------------------------------------------------|
-| Value      | The account's balance at the as-of date, priced in the base currency. |
+| Value      | The account's balance at the as-of date, priced in its currency (see [below](#holdings-in-more-than-one-currency)). |
 | Cost       | The same balance at cost (hledger's `-B`).                            |
 | Change     | Value − reference (see below).                                        |
 | Change %   | Change ÷ reference.                                                   |
@@ -92,10 +92,86 @@ means the same thing on both:
   the whole purchase reads as that window's change.
 
 Totals sum only the rows that carry the input they need. An asset whose commodity
-has no price route to the base currency contributes to no total and raises a
-warning naming it, rather than being silently counted as zero.
+has no price at all contributes to no total and raises a warning naming it,
+rather than being silently counted as zero.
 
 ![An excerpt of the Stocks holdings table: basis, price, market value and gain for each commodity](images/stocks-table.png)
+
+## Holdings in more than one currency
+
+Books written in one currency see nothing here: no control, and the tabs read
+as they always have.
+
+### As recorded
+
+By default each holding is shown in the currency it is quoted in. That is the
+currency of its latest `P` price, or the currency you bought it in if it has
+no price yet. A price in another security counts through to that security's
+currency. A US stock reads in `$` and a German listing in `€`, with no
+conversion. On the Other tab a row is in the currency of its balance: a flat
+booked in `€` is in `€`, and `1 HOUSE` is in the currency its price is
+written in.
+
+The table then has one totals row per currency, such as **Total in $** and
+**Total in €**. The stat tiles, the pie and the chart are in one currency: the
+one most of your holdings are quoted in. A line above the tiles names what
+else is held, such as *Also held: €360.00*, and the Insights header adds it
+after the market value (*$3,350.00 + €360.00*), so it shows with the panel
+folded too.
+
+When two prices on the same date put a holding in two currencies, the one you
+bought it in wins.
+
+### Show in one currency
+
+The **Commodities** button in the scope bar (<kbd>c</kbd>) is offered once
+the open tab holds two currencies, or once your books use a currency its
+holdings convert into: books kept in euros whose stocks are quoted in dollars
+can show them in euros. Its **Show in** list converts everything to one
+currency, and lists only currencies something held converts into. Conversions
+use your `P` prices and the rates your own purchases imply (`€1,000.00 @@
+$1,090.00`), read in either direction and chained when needed: a holding
+priced in `€` is shown in `₹` through `€ → $ → ₹`. A rate read off a
+purchase, for want of a `P` price, is named in a notice above the table.
+
+Show in values each holding through the currency it is quoted in: its latest
+price there, converted at the rate on the as-of date. A newer quote therefore
+wins over an older direct price, such as the one implied by buying a dollar
+stock with euros. hledger's `-X` uses a direct price when there is one, so for
+a holding like that its figure can differ.
+
+A holding that nothing converts stays in its own currency, in its own totals
+row, and a banner names it: *No price converts AUD to $, so holdings in AUD
+stay in AUD, outside the $ totals.* It is never dropped.
+
+The **Include** boxes keep holdings by currency. Untick `€` to hide the
+holdings quoted in euros, or pick **only** on `€` to see just those (and, on
+the Other tab, assets whose balance is in euros). A `$` tagged
+[`currency: CAD`](prices.md#the-currency-tag) and a bare `CAD` count as the
+same currency.
+
+The choice is remembered for each ledger, applies to both tabs, and is part of
+the URL (`?in=€`, `?only=$,€`, `?except=AUD`). There is no *at cost* view on
+Holdings: the basis column already shows cost.
+
+### Price gain and currency gain
+
+Under Show in, a holding bought in another currency has its cost converted at
+the rate on each **purchase date**, so the cost stays what you paid. Its gain
+then has two parts, shown under the gain on its row and on the gain tile:
+what the price did, and what the exchange rate did.
+
+Take 2 SAP bought at €170.00 when a euro was $1.09, now quoted at €180.00
+with the euro at $1.10. Shown in `$`, the holding is worth $396.00 and cost
+$370.60, a gain of $25.40:
+
+- **price** +$22.00: the €20.00 rise, at today's rate;
+- **FX** +$3.40: the €340.00 you paid, times the euro's 1-cent rise.
+
+hledger's `bal --gain -X '$'` reports $22.00 for this holding, the price part
+alone, because it converts the cost at today's rate ([Costs in another
+currency](basis.md#costs-in-another-currency) has more). A holding bought in
+the currency it is shown in has no split.
 
 ## Scope, dates and the account chooser
 

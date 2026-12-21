@@ -481,7 +481,9 @@ pub(crate) const REPORTS: &[Report] = &[
         path: "/api/holdings",
         doc: "Investment holdings (stocks, funds, crypto): quantity, cost basis, market value, gain \
               and gain percent per holding and account, totals, top gainers and losers. Values use \
-              the books' own price (P) directives.",
+              the books' own price (P) directives. Without valueIn each holding is in the currency \
+              it is quoted in (its currency field), with totalsByCurrency; with valueIn everything \
+              is converted, and priceGain/currencyGain split a foreign holding's gain.",
         params: &[
             P_AS_OF,
             opt(

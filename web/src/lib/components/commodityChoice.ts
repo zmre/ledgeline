@@ -31,10 +31,11 @@ export function offersChoice(offer: ReportCommodities | null | undefined): offer
 /**
  * Whether the control shows for `offer` and `choice`: when the report holds
  * enough commodities, and also whenever the choice is not As recorded, so a
- * narrowed report can always be widened again.
+ * narrowed report can always be widened again. A view with its own rule for
+ * when the control is worth offering passes it as `offered`.
  */
-export function showsChoice(offer: ReportCommodities | null | undefined, choice: CommodityChoice): offer is ReportCommodities {
-    return offer !== null && offer !== undefined && (offersChoice(offer) || !isAsRecorded(choice));
+export function showsChoice(offer: ReportCommodities | null | undefined, choice: CommodityChoice, offered?: boolean): offer is ReportCommodities {
+    return offer !== null && offer !== undefined && ((offered ?? offersChoice(offer)) || !isAsRecorded(choice));
 }
 
 /** Whether `choice` is the "only" kind. */

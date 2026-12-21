@@ -34,8 +34,10 @@ function decodeLot(raw: unknown, context: string): HeldLot {
         costCommodity: str(lot.costCommodity, `${context}.costCommodity`),
         cost: decodeDec(lot.cost as never, `${context}.cost`),
         realised: optDec(lot.realised, `${context}.realised`),
+        currency: str(lot.currency, `${context}.currency`),
         price: decodedPrice,
         value: optDec(lot.value, `${context}.value`),
+        basis: optDec(lot.basis, `${context}.basis`),
         unrealised: optDec(lot.unrealised, `${context}.unrealised`),
     });
 }

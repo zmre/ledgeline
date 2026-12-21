@@ -101,6 +101,16 @@ describe("UNIT LedgelineApi — query building", () => {
         expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/holdings?asOf=2026-07-08&mode=include&gainSince=2026-01-01");
     });
 
+    it("sends the Commodities choice on the holdings routes, but never at cost (the engine refuses it)", async () => {
+        const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({})));
+        vi.stubGlobal("fetch", fetchMock);
+        const api = new LedgelineApi("http://127.0.0.1:5000");
+        await api.holdings({asOf: "2026-07-08", valueIn: "€", atCost: true, only: ["$", "€"]});
+        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/holdings?asOf=2026-07-08&valueIn=%E2%82%AC&only=%24%2C%E2%82%AC");
+        await api.otherHoldingsSeries({interval: "monthly", count: 12, except: [""]});
+        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/holdings/other/series?interval=monthly&count=12&except=");
+    });
+
     it("does NOT window the series endpoint even when a gainSince is passed", async () => {
         const fetchMock = vi.fn().mockResolvedValue(jsonResponse({base: "$", points: [], hasBasis: false}));
         vi.stubGlobal("fetch", fetchMock);

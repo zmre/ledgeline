@@ -208,6 +208,7 @@ A new transaction opens with the description focused, so you can start typing at
 | <kbd>Enter</kbd>              | Show this holding's transactions in the journal |
 | <kbd>Shift</kbd>+<kbd>L</kbd> | Show the lots held, or the holdings again       |
 | <kbd>Shift</kbd>+<kbd>T</kbd> | Track this holding's lots, or change the method |
+| <kbd>c</kbd>                  | Choose commodities, when the tab holds two currencies or more |
 
 ## Budget
 
