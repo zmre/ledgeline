@@ -193,6 +193,10 @@ pub struct Lot {
     pub notation: LotNotation,
 }
 
+/// The display precision hledger gives a non-terminating decimal, such as a
+/// unit cost divided out of a total (`defaultMaxDisplayPrecision`).
+pub const REPEATING_PRECISION: u32 = 8;
+
 /// A single-commodity amount with an optional cost and lot annotation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Amount {
@@ -281,6 +285,25 @@ impl Amount {
         match self.lot_cost() {
             Some(lot) => Ok((&lot.basis.commodity, self.lot_basis_value(lot)?)),
             None => self.at_cost(),
+        }
+    }
+
+    /// The display precision of `product`, this price times a quantity, as
+    /// hledger shows a posting valued at its cost (`amountCost`, then
+    /// `amountSetFullPrecisionUpTo`): every digit the product has, and never
+    /// fewer than the price's own precision. A price that is a non-terminating
+    /// decimal (it holds more places than it shows, like `$500 / 3`) makes
+    /// the product non-terminating too, shown at [`REPEATING_PRECISION`].
+    ///
+    /// Checked on hledger 2.0.99, 2026-12-21: `0.5 X @ $1.255` gives
+    /// `$-0.6275`, `2 X @ $1.5` gives `$-3.0`, `3 X {{$500}}` gives
+    /// `$-500.00000000`.
+    #[must_use]
+    pub fn product_precision(&self, product: Dec) -> u32 {
+        if self.quantity.normalized().places > self.style.precision {
+            REPEATING_PRECISION
+        } else {
+            self.style.precision.max(product.normalized().places)
         }
     }
 

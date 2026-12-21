@@ -4,6 +4,7 @@
 //! `print` cases) checks the same against committed hledger output.
 
 use super::*;
+use crate::decimal::Dec;
 use crate::hledger::json;
 use crate::model::{FindingKind, Journal, ParseFinding, Status};
 use crate::report_options::{Command, FlagUse, OptionsError, ReportOptions, flags, interpret};
@@ -365,5 +366,44 @@ fn a_status_mark_on_a_rule_is_not_part_of_its_description() {
     assert_eq!(
         (status, code.as_str(), description),
         (Status::Cleared, "U1", "utilities")
+    );
+}
+
+#[test]
+fn an_inferred_leg_shows_every_digit_of_its_cost_or_eight_when_it_repeats() {
+    let books = journal(
+        "costs.journal",
+        "\
+commodity $1,000.00
+
+2026-01-05 more digits than the cost
+    assets:broker      0.5 ACME @ $1.255
+    assets:cash
+
+2026-01-06 fewer digits than the cost
+    assets:broker      2 BETA @ $1.5
+    assets:cash
+
+2026-01-07 a lot bought for a total
+    assets:broker      3 GAMA {{$500}}
+    assets:cash
+",
+    );
+    // What each inferred leg shows: its quantity at its display precision.
+    let shown: Vec<Dec> = printed(&[&books], &[], &[])
+        .iter()
+        .map(|txn| {
+            let amount = &txn.postings[1].amount[0];
+            let precision = amount.style.as_ref().map_or(0, |style| style.precision);
+            amount.quantity.rounded(precision).expect("rounds")
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            Dec::new(-6275, 4),
+            Dec::new(-30, 1),
+            Dec::new(-50_000_000_000, 8)
+        ]
     );
 }

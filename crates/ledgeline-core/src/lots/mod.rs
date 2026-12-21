@@ -881,16 +881,10 @@ fn unit_cost_to_total(amount: &Amount) -> Amount {
     else {
         return amount.clone();
     };
-    let infinite = cost.amount.quantity.normalized().places > cost.amount.style.precision;
-    let precision = if infinite {
-        work::MAX_DISPLAY_PRECISION
-    } else {
-        cost.amount.style.precision.max(total.normalized().places)
-    };
     let mut total_cost = cost.clone();
     total_cost.kind = crate::model::CostKind::Total;
     total_cost.amount.quantity = total;
-    total_cost.amount.style.precision = precision;
+    total_cost.amount.style.precision = cost.amount.product_precision(total);
     Amount {
         cost: Some(Box::new(total_cost)),
         ..amount.clone()

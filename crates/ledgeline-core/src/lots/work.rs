@@ -9,7 +9,7 @@ use crate::model::{
 
 /// The display precision hledger gives a non-terminating quotient
 /// (`defaultMaxDisplayPrecision`).
-pub(crate) const MAX_DISPLAY_PRECISION: u32 = 8;
+pub(crate) const MAX_DISPLAY_PRECISION: u32 = crate::model::REPEATING_PRECISION;
 
 /// The places a non-terminating quotient (a cost derived from a total, an
 /// AVERAGE pool's cost) is kept at. hledger keeps 255 and its JSON shows ten
@@ -353,9 +353,8 @@ pub(crate) fn transacted_value(amount: &Amount) -> Result<Amount> {
                     }
                 }
             };
-            // The product shows all its digits (hledger's `amountCost`).
             let mut value = plain(&cost.amount, quantity);
-            value.style.precision = value.style.precision.max(quantity.places);
+            value.style.precision = cost.amount.product_precision(quantity);
             Ok(value)
         }
     }

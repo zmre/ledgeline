@@ -5420,11 +5420,18 @@ fn group_sums_of<'a>(
 }
 
 /// A posting's contribution to the transaction balance: its cost value (and the
-/// cost commodity's style) if priced, otherwise the amount itself (and its own
-/// style).
+/// cost commodity's style, at the precision hledger shows the product with,
+/// [`Amount::product_precision`]) if priced, otherwise the amount itself (and
+/// its own style).
 fn cost_contribution(amount: &Amount) -> Result<(Commodity, Dec, u32, AmountStyle), ParseError> {
     let (commodity, quantity, style) = cost_value(amount)?;
-    Ok((commodity.clone(), quantity, style.precision, style.clone()))
+    let price = match (&amount.cost, amount.lot_cost()) {
+        (Some(cost), _) => Some(&cost.amount),
+        (None, Some(lot)) => Some(&lot.basis),
+        (None, None) => None,
+    };
+    let precision = price.map_or(style.precision, |price| price.product_precision(quantity));
+    Ok((commodity.clone(), quantity, precision, style.clone()))
 }
 
 /// The borrowed form of [`cost_contribution`]: the `(commodity, quantity,
