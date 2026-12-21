@@ -37,6 +37,11 @@
 //!   flows are each compared with the same direction of its history, so a
 //!   card's payments are measured against its past payments, not against a
 //!   net change its charges cancel.
+//! - **Only revenue and expense run backwards.** A rule the other way to all
+//!   of an income or expense account's history ([`UnusualKind::Reversed`]) has
+//!   its sign wrong. On an asset or a liability it is the normal next step:
+//!   paying back a loan only ever borrowed on, withdrawing from savings only
+//!   ever paid into. Those are still checked for high, low and doubled.
 //! - **A rule twice over is doubled.** A copied rule, or a seeded rule left in
 //!   beside a hand-written one, reads about twice the history: too little for
 //!   [`UnusualKind::High`], so it is caught by its shape instead, two or more
@@ -123,7 +128,8 @@ pub enum UnusualKind {
     /// At most a third of it.
     Low,
     /// The opposite way to everything the account did over those months:
-    /// income written with an expense's sign, or the reverse.
+    /// income written with an expense's sign, or the reverse. Only on a
+    /// revenue (gain included) or expense account.
     Reversed,
     /// Under three times the usual figure, but made of two or more rules
     /// that each move at least three quarters of it on their own: a rule
@@ -889,6 +895,9 @@ pub(crate) fn unusual_amounts(
     let mut found = Vec::new();
     for account in checked {
         let history = recent.subtree(account)?;
+        // A flow the other way is a wrong sign only where flows run one way.
+        let reversible = types.is_type(account, AccountType::Revenue)
+            || types.is_type(account, AccountType::Expense);
         for ((commodity, direction), planned) in planned_in(account, &contributions)? {
             let sides = history.get(commodity).copied().unwrap_or(Sides::ZERO);
             let projected = PerMonth {
@@ -907,11 +916,18 @@ pub(crate) fn unusual_amounts(
                     months: RATE_MONTHS,
                 })
                 .collect();
+            // With no other way to compare against, `verdict` never says
+            // reversed.
+            let opposite = if reversible {
+                past(direction.opposite())
+            } else {
+                PerMonth::NOTHING
+            };
             let Some((kind, usual)) = verdict(
                 projected,
                 &shares,
                 past(direction),
-                past(direction.opposite()),
+                opposite,
                 materiality.of(commodity)?,
             )?
             else {
@@ -2361,6 +2377,52 @@ commodity $1,000.00
                 CUTOFF
             )),
             ["expenses:stamps $ low 30.20 vs 302.00 over 12 [rule:0]"]
+        );
+    }
+
+    #[test]
+    fn a_balance_sheet_account_is_never_reversed() {
+        let types = "
+account liabilities:carloan  ; type: L
+account assets:car           ; type: A
+";
+        // A car loan taken out in May, nothing paid back yet: a payment is the
+        // other way to all its history, which is what a loan does.
+        let loan = format!(
+            "{}{types}{}",
+            household(),
+            txn(
+                "2026-05-04",
+                "new car",
+                &[
+                    ("assets:car", "$30,000.00"),
+                    ("liabilities:carloan", "$-30,000.00")
+                ],
+            )
+        );
+        let payment = rule("monthly", "liabilities:carloan", "$600.00");
+        assert!(check_at(&loan, &payment, CUTOFF).is_empty());
+        // Contributions in history, a withdrawal planned: normal for an asset.
+        let invested = format!(
+            "{}{}",
+            household(),
+            monthly("2025-10-03", 12, "assets:broker", "$500.00")
+        );
+        let withdrawal = rule("monthly", "assets:broker", "$-500.00");
+        assert!(check_at(&invested, &withdrawal, CUTOFF).is_empty());
+        // Still high on the way it has gone: ten times the contributions.
+        assert_eq!(
+            lines(&check_at(
+                &invested,
+                &rule("monthly", "assets:broker", "$5,000.00"),
+                CUTOFF
+            )),
+            ["assets:broker $ high 5000.00 vs 500.00 over 12 [rule:0]"]
+        );
+        // An expense written with income's sign still is reversed.
+        assert_eq!(
+            lines(&check(&rule("monthly", "expenses:food", "$-600.00"))),
+            ["expenses:food $ reversed -600.00 vs 600.00 over 12 [rule:0]"]
         );
     }
 }
