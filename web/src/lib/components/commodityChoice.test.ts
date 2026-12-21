@@ -140,6 +140,26 @@ describe("UNIT commodityChoice — editing", () => {
         expect(canUntick(AS_RECORDED, "₹", PRESENT)).toBe(true);
     });
 
+    it("a name the report lacks never counts as the last one kept", () => {
+        // "only $ and GONE": $ is the one commodity this report still shows.
+        const stale: CommodityChoice = {showIn: null, atCost: false, only: ["$", "GONE"]};
+        expect(canUntick(stale, "$", PRESENT)).toBe(false);
+        expect(toggleIncluded(stale, "$", PRESENT)).toBe(stale);
+        const staleExcept: CommodityChoice = {showIn: null, atCost: false, except: ["GONE", ...PRESENT.slice(1)]};
+        expect(canUntick(staleExcept, "₹", PRESENT)).toBe(false);
+    });
+
+    it("a name the report lacks can always go, and an only list left naming nothing is no narrowing", () => {
+        const stale: CommodityChoice = {showIn: "€", atCost: false, only: ["$", "GONE"]};
+        expect(canUntick(stale, "GONE", PRESENT)).toBe(true);
+        expect(toggleIncluded(stale, "GONE", PRESENT)).toEqual({showIn: "€", atCost: false, only: ["$"]});
+        const onlyGone: CommodityChoice = {showIn: "€", atCost: false, only: ["GONE"]};
+        expect(canUntick(onlyGone, "GONE", PRESENT)).toBe(true);
+        expect(toggleIncluded(onlyGone, "GONE", PRESENT)).toEqual({showIn: "€", atCost: false, except: []});
+        // Ticking a name the report lacks back on, in an except list, takes it out of except.
+        expect(toggleIncluded({showIn: null, atCost: false, except: ["GONE"]}, "GONE", PRESENT)).toEqual(AS_RECORDED);
+    });
+
     it("'All' includes everything again, as except", () => {
         expect(includeAll({showIn: "€", atCost: true, only: ["SAP"]})).toEqual({showIn: "€", atCost: true, except: []});
     });

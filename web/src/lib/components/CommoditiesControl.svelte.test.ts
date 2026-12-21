@@ -145,6 +145,14 @@ describe("COMPONENT CommoditiesControl — the button and the panel", () => {
         expect(byTestId<HTMLInputElement>("commodities-include-SAP").disabled).toBe(false);
     });
 
+    it("a name the report lacks doesn't let the last real commodity go", async () => {
+        const {onChoose} = mount({showIn: null, atCost: false, only: ["AAPL", "GONE"]});
+        expect(byTestId<HTMLInputElement>("commodities-include-AAPL").disabled).toBe(true);
+        expect(byTestId<HTMLInputElement>("commodities-include-GONE").disabled).toBe(false);
+        await fireEvent.click(byTestId("commodities-include-GONE"));
+        expect(onChoose).toHaveBeenCalledWith({showIn: null, atCost: false, only: ["AAPL"]});
+    });
+
     it("All includes every commodity again, offered only while some are hidden", async () => {
         mount();
         expect(screen.queryByTestId("commodities-all")).toBeNull();

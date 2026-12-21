@@ -155,30 +155,43 @@ export function includeAll(choice: CommodityChoice): CommodityChoice {
     return {showIn: choice.showIn, atCost: choice.atCost, except: []};
 }
 
+/** Whether `choice` includes `commodity`, whether or not the report holds it. */
+function includes(choice: CommodityChoice, commodity: string): boolean {
+    return isOnly(choice) ? choice.only.includes(commodity) : !choice.except.includes(commodity);
+}
+
 /**
- * Tick or untick `commodity` on the Include list.
+ * Tick or untick `commodity` on the Include list, `present` being what the
+ * report itself holds (the offer's list, not the rows the control adds for
+ * names the choice keeps).
  *
  * An "only" choice stays one: a ticked row joins `only`, an unticked one
  * leaves it. Otherwise the row joins or leaves `except`. The last included
  * commodity can't be unticked, since a report of nothing answers nothing
- * (`canUntick`); asking anyway returns `choice` unchanged.
+ * (`canUntick`); asking anyway returns `choice` unchanged. An "only" list
+ * left naming nothing narrows nothing, so it becomes "All".
  */
 export function toggleIncluded(choice: CommodityChoice, commodity: string, present: readonly string[]): CommodityChoice {
-    const kept = includedOf(choice, present);
-    const on = kept.includes(commodity);
+    const on = includes(choice, commodity);
     if (on && !canUntick(choice, commodity, present)) return choice;
     if (isOnly(choice)) {
         const only = on ? choice.only.filter((c) => c !== commodity) : [...choice.only, commodity];
-        return {showIn: choice.showIn, atCost: choice.atCost, only};
+        return only.length === 0 ? includeAll(choice) : {showIn: choice.showIn, atCost: choice.atCost, only};
     }
     const except = on ? [...choice.except, commodity] : choice.except.filter((c) => c !== commodity);
     return {showIn: choice.showIn, atCost: choice.atCost, except};
 }
 
-/** Whether `commodity` may be unticked: it is included, and something else would still be. */
+/**
+ * Whether `commodity` may be unticked: it is included, and something the
+ * report holds (`present`) would still be. A name the report lacks (a
+ * remembered or linked choice, an older range) can always go, and never
+ * counts as what is left: "only $ and GONE" keeps $ ticked, since unticking
+ * it would ask for a report of nothing.
+ */
 export function canUntick(choice: CommodityChoice, commodity: string, present: readonly string[]): boolean {
-    const kept = includedOf(choice, present);
-    return kept.includes(commodity) && kept.length > 1;
+    if (!includes(choice, commodity)) return false;
+    return !present.includes(commodity) || includedOf(choice, present).some((c) => c !== commodity);
 }
 
 /** Whether two choices mean the same view (lists compared as sets). */

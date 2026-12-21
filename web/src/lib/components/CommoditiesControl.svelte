@@ -97,6 +97,8 @@
         const listed = offer?.showIn ?? [];
         return choice.showIn === null || listed.includes(choice.showIn) ? listed : [...listed, choice.showIn];
     });
+    // What the report itself holds: the stale rows above never count as the last one kept.
+    const held = $derived(offer?.present ?? []);
     const included = $derived(new Set(includedOf(choice, present)));
     const label = $derived(choiceLabel(choice, present, unconverted));
 
@@ -266,10 +268,10 @@
                                         type="checkbox"
                                         class="checkbox checkbox-xs"
                                         checked={included.has(commodity)}
-                                        disabled={included.has(commodity) && !canUntick(choice, commodity, present)}
-                                        onchange={() => onChoose(toggleIncluded(choice, commodity, present))}
+                                        disabled={included.has(commodity) && !canUntick(choice, commodity, held)}
+                                        onchange={() => onChoose(toggleIncluded(choice, commodity, held))}
                                         onkeydown={(event) => onRowKey(event, commodity)}
-                                        title={included.has(commodity) && !canUntick(choice, commodity, present)
+                                        title={included.has(commodity) && !canUntick(choice, commodity, held)
                                             ? "At least one commodity stays included"
                                             : undefined}
                                         data-testid="{testid}-include-{commodity}"
