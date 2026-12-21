@@ -141,6 +141,9 @@ pub(crate) struct Param {
     pub(crate) doc: &'static str,
     /// A value that works on any books, for the docs and the tests.
     pub(crate) example: Option<&'static str>,
+    /// Sent when the model gives none: the tool's own default, where it
+    /// differs from the endpoint's.
+    pub(crate) default: Option<&'static str>,
 }
 
 const fn opt(name: &'static str, kind: Kind, doc: &'static str) -> Param {
@@ -150,6 +153,20 @@ const fn opt(name: &'static str, kind: Kind, doc: &'static str) -> Param {
         required: false,
         doc,
         example: None,
+        default: None,
+    }
+}
+
+/// [`opt`] with a value sent when none is given.
+const fn defaulted(
+    name: &'static str,
+    kind: Kind,
+    doc: &'static str,
+    default: &'static str,
+) -> Param {
+    Param {
+        default: Some(default),
+        ..opt(name, kind, doc)
     }
 }
 
@@ -160,6 +177,7 @@ const fn req(name: &'static str, kind: Kind, doc: &'static str, example: &'stati
         required: true,
         doc,
         example: Some(example),
+        default: None,
     }
 }
 
@@ -196,10 +214,19 @@ const P_END: Param = opt(
 const P_COUNT: Param = opt("count", COUNT, "how many periods back from end; default 12");
 const P_DEPTH: Param = opt("depth", DEPTH, "account depth shown; default 2");
 const P_INTERVAL: Param = opt("interval", INTERVAL, "period length; default monthly");
-const P_VALUE: Param = opt(
+/// The statements' valuation. The endpoints read amounts as recorded unless
+/// asked; the assistant answers in market value unless asked otherwise.
+const P_VALUE: Param = defaulted(
     "value",
     VALUE,
     "valuation: market (default), cost, or none (raw commodities)",
+    "market",
+);
+/// The statements' `valueIn`, which converts through `P` prices and costs.
+const P_SHOW_IN: Param = opt(
+    "valueIn",
+    Kind::Commodity,
+    "show every amount in this commodity; default each commodity in the currency of its latest price",
 );
 const P_VALUE_IN: Param = opt(
     "valueIn",
@@ -226,9 +253,9 @@ pub(crate) const REPORTS: &[Report] = &[
         name: "balance_sheet",
         path: "/api/reports/balancesheet/grouped",
         doc: "The balance sheet as Ledgeline's Balance Sheet tab shows it: assets, liabilities and \
-              equity grouped into sections and subsections, valued in one currency, with net worth \
-              and whether it balances. Keys: asOf, base, value, sections, netWorth, check, balanced.",
-        params: &[P_AS_OF, P_DEPTH, P_VALUE, P_VALUE_IN],
+              equity grouped into sections and subsections, at market value unless asked otherwise, \
+              with net worth and whether it balances. Keys: asOf, base, value, sections, netWorth, check, balanced.",
+        params: &[P_AS_OF, P_DEPTH, P_VALUE, P_SHOW_IN],
     },
     Report {
         name: "balance_sheet_by_period",
@@ -246,7 +273,7 @@ pub(crate) const REPORTS: &[Report] = &[
             opt("interval", GRAIN, "column length; default monthly"),
             P_DEPTH,
             P_VALUE,
-            P_VALUE_IN,
+            P_SHOW_IN,
         ],
     },
     Report {
@@ -260,7 +287,7 @@ pub(crate) const REPORTS: &[Report] = &[
             opt("from", Kind::Date, "first day; default 1 January this year"),
             P_TO,
             P_VALUE,
-            P_VALUE_IN,
+            P_SHOW_IN,
             opt(
                 "compare",
                 Kind::Enum(&["previous", "none"]),
@@ -786,7 +813,9 @@ impl Report {
                     param.name,
                     param.kind.describe()
                 )))),
-                None | Some(Json::Null) => None,
+                None | Some(Json::Null) => param
+                    .default
+                    .map(|default| Ok(format!("{}={}", param.name, query_escape(default)))),
                 Some(value) => Some(
                     param
                         .kind
@@ -1003,7 +1032,15 @@ mod tests {
                     json!({"from": "2026-01-01", "compare": "none", "valueIn": "EUR"})
                 ))
                 .expect("ok"),
-            "/api/reports/incomestatement/grouped?from=2026-01-01&valueIn=EUR&compare=none"
+            "/api/reports/incomestatement/grouped?from=2026-01-01&value=market&valueIn=EUR&compare=none"
+        );
+        assert_eq!(
+            find("balance_sheet")
+                .expect("entry")
+                .uri(&params(json!({"value": "none"})))
+                .expect("ok"),
+            "/api/reports/balancesheet/grouped?value=none",
+            "a value the model gives wins over the tool's default"
         );
         let chart = find("journal_chart").expect("entry");
         assert_eq!(
