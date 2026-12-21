@@ -46,10 +46,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use chrono::{NaiveDateTime, Timelike as _};
 use invoicer_core::prefs::{self as invoicer_prefs, TIMER_HOTKEY_DEFAULT};
 use invoicer_core::time::last_stop::LastStops;
-use invoicer_core::time::shows::{self, Figures};
+use invoicer_core::time::shows::{self, Banked, Figures};
 use invoicer_core::time::track::{self, SlotKind, TrackState};
 use invoicer_core::time::tracking::{Target, Tracked, Tracking};
-use invoicer_core::time::{TimeBooks, TimeOpError, TimePrefs, parse_moment, seconds_of};
+use invoicer_core::time::{TimeBooks, TimeOpError, TimePrefs, parse_moment};
 use ledgeline_core::time::model::TimeBook;
 use ledgeline_core::time::timeclock::Moment;
 use ledgeline_core::ui_prefs::{self as ui_prefs, Patch, UiPrefsSession};
@@ -386,8 +386,7 @@ impl TimerCore {
             },
             "time": { "running-shows": running_shows.name() },
         }))?;
-        let after = shared.snapshot(&(shared.clock)());
-        self.own_write(&after, &after);
+        self.own_write_now();
         if moved && let Some(watch) = lock(&self.watch).as_ref() {
             watch.repoint();
         }
@@ -505,8 +504,7 @@ impl TimerCore {
             pinned.pop();
         }
         shared.save_books(&open, &json!({ "pinned": pinned }))?;
-        let after = shared.snapshot(&(shared.clock)());
-        self.own_write(&after, &after);
+        self.own_write_now();
         Ok(())
     }
 
@@ -573,10 +571,11 @@ impl TimerCore {
             prefs: &prefs,
             stops: &shared.stops,
         };
-        let (before, done, after) = tracking
+        let (before, missed, done, after) = tracking
             .exclusive(|locked| {
-                let before =
-                    shared.snapshot_in(&open, &prefs, &settings, Some(locked.book()), &now);
+                let book = Some(locked.book());
+                let before = shared.snapshot_in(&open, &prefs, &settings, book, &now);
+                let missed = shared.missed(&before, book);
                 let done = match (&action, before.run.as_ref()) {
                     (Action::Toggle(target), _) => {
                         Done::Tracked(Box::new(locked.toggle(target, &moment)?))
@@ -599,11 +598,11 @@ impl TimerCore {
                     Done::Nothing => None,
                     Done::Tracked(_) | Done::Noted => Some(open.time.load()?),
                 };
-                Ok((before, done, after))
+                Ok((before, missed, done, after))
             })
             .map_err(timer_error)?;
         let Some(book) = after else {
-            self.own_write(&before, &before);
+            self.own_write(missed, &before);
             return Ok(TimerOutcome {
                 change: TimerChange::nothing(),
                 state: before.state,
@@ -625,20 +624,28 @@ impl TimerCore {
             Done::Nothing | Done::Noted => prefs,
         };
         let after = shared.snapshot_in(&open, &prefs, &settings, book.as_ref(), &now);
-        self.own_write(&before, &after);
+        self.own_write(missed, &after);
         Ok(TimerOutcome {
-            change: change_of(&done, &before, &after),
+            change: change_of(&done, &before, &after, book.as_ref()),
             state: after.state,
         })
     }
 
-    /// This core's own write went from `before` to `after` (both read under
-    /// its lock): remember `after` as seen, so the watcher never reports the
-    /// write back. A start or stop made elsewhere that the watcher hadn't
-    /// reported yet (between its last look and `before`) would be hidden by
-    /// that, so it is told to the listener now.
-    fn own_write(&self, before: &Snapshot, after: &Snapshot) {
-        let missed = self.shared.missed(before);
+    /// [`Self::own_write`] after a write that leaves the time files alone (a
+    /// pin, the settings): the state now is what it left.
+    fn own_write_now(&self) {
+        let shared = &self.shared;
+        let (after, book) = shared.read(&(shared.clock)());
+        let missed = shared.missed(&after, book.as_ref());
+        self.own_write(missed, &after);
+    }
+
+    /// This core's own write left `after`: remember it as seen, so the
+    /// watcher never reports the write back. `missed`, a start or stop made
+    /// elsewhere that the watcher hadn't reported yet (between its last look
+    /// and the write: [`Shared::missed`] on the state the write started
+    /// from), would be hidden by that, so it is told to the listener now.
+    fn own_write(&self, missed: Option<TimerChange>, after: &Snapshot) {
         self.shared.saw(after);
         if let Some(change) = missed
             && let Some(watch) = lock(&self.watch).as_ref()
@@ -761,36 +768,38 @@ impl Shared {
 
     /// The tracker at `now`.
     fn snapshot(&self, now: &NaiveDateTime) -> Snapshot {
+        self.read(now).0
+    }
+
+    /// The tracker at `now`, and the book it was read from (`None` when the
+    /// books can't be used, or before setup).
+    fn read(&self, now: &NaiveDateTime) -> (Snapshot, Option<TimeBook>) {
         let global = self.global_prefs();
         let prefs = TimePrefs::from_prefs(&global);
         let settings = settings_of(&global);
         let Some(books) = settings.books.clone() else {
-            return Snapshot::unusable(&settings, "No books chosen".to_string(), &prefs);
+            let snapshot = Snapshot::unusable(&settings, "No books chosen".to_string(), &prefs);
+            return (snapshot, None);
         };
-        match open_books(&books) {
-            Ok(open) => {
-                let prefs = self.time_prefs(&open);
-                self.snapshot_of(&open, &prefs, &settings, now)
-            }
-            Err(problem) => Snapshot::unusable(&settings, problem, &prefs),
-        }
-    }
-
-    /// The tracker in `open`'s books for `prefs` and `settings` at `now`.
-    fn snapshot_of(
-        &self,
-        open: &Open,
-        prefs: &TimePrefs,
-        settings: &TimerSettings,
-        now: &NaiveDateTime,
-    ) -> Snapshot {
+        let open = match open_books(&books) {
+            Ok(open) => open,
+            Err(problem) => return (Snapshot::unusable(&settings, problem, &prefs), None),
+        };
+        let prefs = self.time_prefs(&open);
         match open.time.load() {
-            Ok(book) => self.snapshot_in(open, prefs, settings, book.as_ref(), now),
-            Err(error) => Snapshot::unusable(settings, sentence(&error), prefs),
+            Ok(book) => (
+                self.snapshot_in(&open, &prefs, &settings, book.as_ref(), now),
+                book,
+            ),
+            Err(error) => (
+                Snapshot::unusable(&settings, sentence(&error), &prefs),
+                None,
+            ),
         }
     }
 
-    /// [`Self::snapshot_of`] over `book`, as read (`None` before setup).
+    /// The tracker in `open`'s books for `prefs` and `settings` at `now`,
+    /// over `book` as read (`None` before setup).
     fn snapshot_in(
         &self,
         open: &Open,
@@ -806,22 +815,10 @@ impl Shared {
             prefs,
             stops: &self.stops,
         };
-        let state = match tracking.state(&moment) {
-            Ok(state) => state,
-            Err(error) => {
-                return Snapshot::unusable(settings, sentence(&error), prefs);
-            }
-        };
-        let banked: BTreeMap<String, i64> = book
-            .map(|book| {
-                track::day_totals(book, prefs.person.as_deref(), &moment.date)
-                    .by_account
-                    .into_iter()
-                    .map(|(account, quantity)| (account.to_string(), seconds_of(quantity)))
-                    .collect()
-            })
-            .unwrap_or_default();
-        Snapshot::of(open, &state, banked, settings, epoch_of(now))
+        match tracking.state(&moment) {
+            Ok(state) => Snapshot::of(open, &state, book, settings, epoch_of(now)),
+            Err(error) => Snapshot::unusable(settings, sentence(&error), prefs),
+        }
     }
 
     /// Remember `snapshot` as what this `TimerCore` last saw.
@@ -829,13 +826,14 @@ impl Shared {
         *lock(&self.seen) = Some(snapshot.seen());
     }
 
-    /// The start or stop between what this `TimerCore` last saw and `now`,
-    /// in the same usable books: what the watcher would report.
-    fn missed(&self, now: &Snapshot) -> Option<TimerChange> {
+    /// The start or stop between what this `TimerCore` last saw and `now`
+    /// (read from `book`), in the same usable books: what the watcher would
+    /// report.
+    fn missed(&self, now: &Snapshot, book: Option<&TimeBook>) -> Option<TimerChange> {
         lock(&self.seen)
             .as_ref()
             .filter(|seen| seen.settled.same_books(&now.settled))
-            .and_then(|seen| running_change(seen.run.as_ref(), now))
+            .and_then(|seen| running_change(seen.run.as_ref(), now, book))
     }
 
     /// The watcher's look: the state now, and what changed since the last
@@ -844,8 +842,8 @@ impl Shared {
     /// found again (a volume mounted), are news, not a change.
     fn look(&self) -> Option<(Option<TimerChange>, TimerState)> {
         let _writing = lock(&self.writes);
-        let snapshot = self.snapshot(&(self.clock)());
-        let change = self.missed(&snapshot);
+        let (snapshot, book) = self.read(&(self.clock)());
+        let change = self.missed(&snapshot, book.as_ref());
         let previous = lock(&self.seen).replace(snapshot.seen());
         match previous {
             Some(previous) if previous.settled == snapshot.settled => None,
@@ -896,8 +894,10 @@ struct Snapshot {
     settled: Settled,
     /// My running timer.
     run: Option<Run>,
-    /// My banked seconds today per account.
-    banked: BTreeMap<String, i64>,
+    /// Who I am in the books.
+    person: Option<String>,
+    /// The date it's for: `YYYY-MM-DD`.
+    today: String,
     /// My banked seconds today.
     day_banked: i64,
     shows: shows::RunningShows,
@@ -938,10 +938,11 @@ struct Run {
     account: String,
     label: String,
     slot: Option<u8>,
-    /// `HH:MM`.
-    since: String,
-    /// Its account's banked seconds today, before it stops.
-    banked: i64,
+    /// The day it began: `YYYY-MM-DD`.
+    from: String,
+    /// Its account's banked seconds per day from [`Self::from`] on, before
+    /// it stops: a stop banks each day's part of the stretch on that day.
+    banked: BTreeMap<String, i64>,
 }
 
 /// What a `TimerCore` last saw.
@@ -972,18 +973,19 @@ impl Snapshot {
             settled: Settled::of(settings, &state, &[], 0),
             state,
             run: None,
-            banked: BTreeMap::new(),
+            person: prefs.person.clone(),
+            today: String::new(),
             day_banked: 0,
             shows: settings.running_shows.into(),
         }
     }
 
-    /// From the tracker's `state` for `settings`, at `now` (epoch seconds,
-    /// local).
+    /// From the tracker's `state` over `book` for `settings`, at `now`
+    /// (epoch seconds, local).
     fn of(
         open: &Open,
         state: &TrackState,
-        banked: BTreeMap<String, i64>,
+        book: Option<&TimeBook>,
         settings: &TimerSettings,
         now: f64,
     ) -> Self {
@@ -1036,12 +1038,16 @@ impl Snapshot {
                 note: running.note.clone(),
             }
         });
-        let run = state.running.as_ref().map(|running| Run {
-            account: running.account.clone(),
-            label: running.label.clone(),
-            slot: running.slot,
-            since: clock_of(&running.since),
-            banked: running.banked_today.seconds,
+        let run = state.running.as_ref().map(|running| {
+            let from = parse_moment(&running.since)
+                .map_or_else(|| state.today.clone(), |since| since.date);
+            Run {
+                account: running.account.clone(),
+                label: running.label.clone(),
+                slot: running.slot,
+                banked: banked_by_day(book, state.person.as_deref(), &running.account, &from),
+                from,
+            }
         });
         let day_banked = state.banked_today.seconds;
         let today = figures.map_or_else(|| shows::banked_minutes(day_banked), |f| f.day);
@@ -1064,10 +1070,22 @@ impl Snapshot {
             settled: Settled::of(settings, &timer, &banked_slots, day_banked),
             state: timer,
             run,
-            banked,
+            person: state.person.clone(),
+            today: state.today.clone(),
             day_banked,
             shows,
         }
+    }
+
+    /// What `stopped` came to, as this look after the stop counts it:
+    /// `banked` is what the stop banked.
+    fn came_to(&self, stopped: &Run, banked: Banked, book: Option<&TimeBook>) -> i64 {
+        let account_today =
+            banked_by_day(book, self.person.as_deref(), &stopped.account, &self.today)
+                .get(&self.today)
+                .copied()
+                .unwrap_or(0);
+        shows::stopped_minutes(self.shows, banked, account_today, self.day_banked)
     }
 
     fn seen(&self) -> Seen {
@@ -1209,18 +1227,30 @@ impl TimerChange {
 
 /// What a write did, from its own outcome: the timer it stopped was the
 /// one running in `before` (read under the same lock), the one it started
-/// runs in `after`.
-fn change_of(done: &Done, before: &Snapshot, after: &Snapshot) -> TimerChange {
+/// runs in `after`, read from `book`.
+fn change_of(
+    done: &Done,
+    before: &Snapshot,
+    after: &Snapshot,
+    book: Option<&TimeBook>,
+) -> TimerChange {
     let Done::Tracked(tracked) = done else {
         return TimerChange::nothing();
     };
     let outcome = &tracked.written.done;
     let stopped = outcome.stopped.as_ref().and_then(|stopped| {
+        let banked = Banked::of_days(
+            stopped
+                .days
+                .iter()
+                .map(|(date, minutes)| (date.as_str(), minutes * 60)),
+            &after.today,
+        );
         before
             .run
             .as_ref()
             .filter(|run| run.account == stopped.account)
-            .map(|run| (run, came_to(run, after)))
+            .map(|run| (run, after.came_to(run, banked, book)))
     });
     let started = outcome
         .started
@@ -1240,28 +1270,54 @@ fn change_of(done: &Done, before: &Snapshot, after: &Snapshot) -> TimerChange {
     }
 }
 
-/// What changed in what's running, from `before` to `after`'s: started,
-/// stopped or switched; `None` when the same account runs (or none).
-fn running_change(before: Option<&Run>, after: &Snapshot) -> Option<TimerChange> {
+/// What changed in what's running, from `before` to `after`'s (read from
+/// `book`): started, stopped or switched; `None` when the same account runs
+/// (or none).
+fn running_change(
+    before: Option<&Run>,
+    after: &Snapshot,
+    book: Option<&TimeBook>,
+) -> Option<TimerChange> {
+    let came_to = |stopped: &Run| after.came_to(stopped, banked_since(stopped, after, book), book);
     match (before, after.run.as_ref()) {
         (None, None) => None,
         (None, Some(started)) => Some(TimerChange::started(started)),
-        (Some(stopped), None) => Some(TimerChange::stopped(stopped, came_to(stopped, after))),
-        (Some(stopped), Some(started)) if stopped.account != started.account => Some(
-            TimerChange::switched(stopped, came_to(stopped, after), started),
-        ),
+        (Some(stopped), None) => Some(TimerChange::stopped(stopped, came_to(stopped))),
+        (Some(stopped), Some(started)) if stopped.account != started.account => {
+            Some(TimerChange::switched(stopped, came_to(stopped), started))
+        }
         (Some(_), Some(_)) => None,
     }
 }
 
-/// What `stopped` came to, as `after` counts it after the stop.
-fn came_to(stopped: &Run, after: &Snapshot) -> i64 {
-    shows::stopped_minutes(
-        after.shows,
-        stopped.banked,
-        after.banked.get(&stopped.account).copied().unwrap_or(0),
-        after.day_banked,
+/// What `stopped` banked, as `after` (read from `book`) has it: its
+/// account's time on each day since it began, less what was there before.
+fn banked_since(stopped: &Run, after: &Snapshot, book: Option<&TimeBook>) -> Banked {
+    let now = banked_by_day(
+        book,
+        after.person.as_deref(),
+        &stopped.account,
+        &stopped.from,
+    );
+    Banked::of_days(
+        now.iter().map(|(date, seconds)| {
+            let before = stopped.banked.get(date).copied().unwrap_or(0);
+            (date.as_str(), (seconds - before).max(0))
+        }),
+        &after.today,
     )
+}
+
+/// `person`'s banked seconds on `account` per day from `from` on, in `book`
+/// (none before setup).
+fn banked_by_day(
+    book: Option<&TimeBook>,
+    person: Option<&str>,
+    account: &str,
+    from: &str,
+) -> BTreeMap<String, i64> {
+    book.map(|book| track::banked_by_day(book, person, account, from))
+        .unwrap_or_default()
 }
 
 /// The settings in the effective preferences' wire object.

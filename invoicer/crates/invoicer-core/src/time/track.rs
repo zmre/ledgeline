@@ -304,6 +304,33 @@ pub fn day_totals<'b>(book: &'b TimeBook, person: Option<&str>, date: &str) -> D
         })
 }
 
+/// `person`'s banked seconds on `account` per day, from `from` (an ISO date)
+/// on (with no person, time with none): what a stop banked, day by day, is
+/// the difference across it.
+#[must_use]
+pub fn banked_by_day(
+    book: &TimeBook,
+    person: Option<&str>,
+    account: &str,
+    from: &str,
+) -> BTreeMap<String, i64> {
+    book.entries
+        .iter()
+        .filter(|entry| {
+            entry.account == account
+                && entry.date.as_str() >= from
+                && is_mine(entry.person.as_deref(), person)
+        })
+        .fold(BTreeMap::new(), |mut days, entry| {
+            let day: &mut TimeQty = days.entry(entry.date.as_str()).or_default();
+            *day = day.plus(entry.quantity);
+            days
+        })
+        .into_iter()
+        .map(|(date, quantity)| (date.to_string(), super::seconds_of(quantity)))
+        .collect()
+}
+
 fn running_view(
     book: &TimeBook,
     running: &Running,

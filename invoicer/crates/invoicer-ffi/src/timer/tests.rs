@@ -702,3 +702,40 @@ fn a_timer_stopped_elsewhere_just_before_a_write_keeps_its_time_and_is_told() {
         "reported twice, or the Timer's own write came back"
     );
 }
+
+#[test]
+fn a_stop_across_midnight_toasts_the_whole_stretch() {
+    let fixture = fixture();
+    let core = fixture.opened();
+    let shows = |running_shows| {
+        core.save_settings(TimerSettings {
+            running_shows,
+            ..core.settings()
+        })
+        .expect("saves");
+    };
+    let advisory = "clients:acme:advisory";
+    // 23:00 → 00:20 banks 60m on the 26th and 20m on the 27th.
+    shows(RunningShows::Session);
+    fixture.set_clock("2026-11-26T23:00:00");
+    core.toggle_account(advisory.to_string()).expect("start");
+    fixture.set_clock("2026-11-27T00:20:00");
+    let stopped = core.stop().expect("stop").change;
+    assert_eq!(stopped.text, "■ Stopped Acme Corp · advisory · 1h 20m");
+    assert_eq!(stopped.stopped_minutes, Some(80));
+
+    // Stopped elsewhere, the watcher's look counts it the same. As the
+    // account's figure: what it showed as it stopped, its time on the 27th
+    // and the stretch's hour on the 26th (1h 19m at 00:19).
+    shows(RunningShows::Account);
+    fixture.set_clock("2026-11-27T23:00:00");
+    core.toggle_account(advisory.to_string()).expect("start");
+    fixture.set_clock("2026-11-28T00:19:00");
+    assert_eq!(core.state().title.as_deref(), Some("1h 19m"));
+    fixture.invoicer_toggles(advisory, "2026-11-28T00:20:00");
+    fixture.set_clock("2026-11-28T00:20:00");
+    let (change, state) = core.shared.look().expect("a change");
+    let change = change.expect("the Invoicer's stop");
+    assert_eq!(change.text, "■ Stopped Acme Corp · advisory · 1h 20m");
+    assert_eq!(state.running, None);
+}
