@@ -192,6 +192,7 @@ InsightsReport {
                     "VEST",
                 ),
             ],
+            from_costs: [],
         },
     ),
 }
