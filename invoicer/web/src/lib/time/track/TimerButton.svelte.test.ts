@@ -70,10 +70,11 @@ describe("COMPONENT the timer button", () => {
         expect(screen.getByTestId("time-lamp-panel-running").textContent).toContain("No active timer.");
     });
 
-    it("running: the success colour, a dot, and 'running' in its name", async () => {
+    it("running: the success colour, a dot, and 'running' in its name with the account's time today", async () => {
         await mount(running(trackState(), 2, 600));
         const b = button();
-        expect(b.getAttribute("aria-label")).toBe("Time tracker, running: Acme Corp · advisory");
+        expect(b.getAttribute("aria-label")).toBe("Time tracker, running: Acme Corp · advisory, 1h 10m");
+        expect(b.getAttribute("title")).toBe("Time tracker, running: Acme Corp · advisory, 1h 10m");
         expect(b.className).toContain("btn-success");
         expect(b.className).not.toContain("btn-primary");
         expect(screen.getByTestId("timer-button-dot")).toBeTruthy();

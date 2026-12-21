@@ -9,7 +9,8 @@
      lamp, and the other way round.
 
      While a timer runs the button turns the success colour and carries a
-     dot, and its name says "running", so colour is never the only sign.
+     dot, and its name says "running" with the account and its figure (as
+     the lamp counts it), so colour is never the only sign.
      Before time tracking is set up its panel points to Track's setup, as
      the lamp's does. Nothing while the tracker's state is unknown. The
      layout leaves it out when Settings turns it off; printing leaves it out
@@ -22,6 +23,7 @@
     import {PRIORITY} from "#ui/keys/types.js";
     import Icon from "#lib/components/Icon.svelte";
     import LampPanel from "./LampPanel.svelte";
+    import type {MenuBarTimer} from "./menuBar.svelte.js";
     import {TrackerPanel} from "./panel.svelte.js";
     import type {Tracker} from "./tracker.svelte.js";
 
@@ -30,6 +32,7 @@
         trackHref,
         onPick = () => {},
         panel = new TrackerPanel(),
+        menuBar = null,
     }: {
         tracker: Tracker;
         trackHref: string;
@@ -37,12 +40,15 @@
         onPick?: (key: number) => void;
         /** Where the panel is open, shared with the lamp (the layout's); a button of its own otherwise. */
         panel?: TrackerPanel;
+        /** The menu bar timer's first-use card, for the panel (the layout's). */
+        menuBar?: MenuBarTimer | null;
     } = $props();
 
     const uid = $props.id();
     const shown = $derived(tracker.state);
     const running = $derived(shown?.running ?? null);
     const open = $derived(panel.at === "button");
+    const name = $derived(running !== null ? `Time tracker, running: ${running.label}, ${tracker.runningText}` : "Time tracker");
 
     let button = $state<HTMLButtonElement | null>(null);
 
@@ -85,11 +91,11 @@
             bind:this={button}
             type="button"
             class="ll-timer-button btn fixed right-6 z-20 btn-circle shadow-lg btn-lg {running !== null ? 'btn-success' : 'btn-primary'}"
-            aria-label={running !== null ? `Time tracker, running: ${running.label}` : "Time tracker"}
+            aria-label={name}
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-controls={open ? `${uid}-panel` : undefined}
-            title="Time tracker"
+            title={name}
             onclick={toggle}
             data-testid="timer-button"
             data-running={running !== null}
@@ -109,6 +115,7 @@
                 onSearched={() => (panel.search = false)}
                 {onPick}
                 onClose={() => close()}
+                {menuBar}
             />
         {/if}
     </div>

@@ -11,8 +11,10 @@
 
      Appearance: the theme and text size, shared with Ledgeline and applied at
      once (no Save), with "Use for these books only" where the books can keep
-     them; Time tracker, whether the round timer button shows (this
-     computer's alone, so never kept for the books; saved at once too); and
+     them; Time tracker, whether the round timer button shows and what a
+     running timer's figure counts (this computer's alone, so never kept for
+     the books; saved at once too), and, in the macOS desktop app, "Open the
+     menu bar timer"; and
      Updates, the opt-in check for a newer release, also
      shared with Ledgeline, hidden where the engine can't check; and Editor,
      the external editor shared with Ledgeline and Reporter, hidden where the
@@ -43,6 +45,15 @@
     import UpdateSettings from "#ui/update/UpdateSettings.svelte";
     import ExternalEditorSettings from "#ui/externalEditor/ExternalEditorSettings.svelte";
     import {externalEditor} from "#lib/externalEditor.svelte.js";
+    import type {RunningShows} from "#lib/time/track/format.js";
+    import {menuBarTimer} from "#lib/time/track/menuBar.svelte.js";
+
+    /** What a running timer's figure counts, as Settings words each choice. */
+    const RUNNING_CHOICES: readonly {id: RunningShows; label: string; hint: string | null}[] = [
+        {id: "account", label: "That account's time today", hint: "Stop or switch away, and it picks up where it left off when you come back."},
+        {id: "day", label: "All of today's time", hint: null},
+        {id: "session", label: "This stretch only", hint: "Since it last started."},
+    ];
 
     type Tab = "books" | "appearance";
     const TABS: readonly {id: Tab; label: string}[] = [
@@ -124,6 +135,7 @@
     onMount(() => {
         void editor.load();
         void externalEditor.refresh();
+        void menuBarTimer.refresh();
     });
 
     // Live reload: the settings file, and the shared prefs (a pin, another app's save).
@@ -230,6 +242,50 @@
                         />
                         <span>Show the timer button</span>
                     </label>
+                    <div class="flex flex-col gap-1.5" role="radiogroup" aria-labelledby="settings-running-shows-title" data-testid="settings-running-shows">
+                        <span id="settings-running-shows-title" class="text-sm font-medium">The running time counts</span>
+                        {#each RUNNING_CHOICES as choice (choice.id)}
+                            <label class="flex cursor-pointer items-start gap-2 text-sm">
+                                <input
+                                    type="radio"
+                                    class="radio mt-0.5 radio-sm"
+                                    name="settings-running-shows"
+                                    value={choice.id}
+                                    checked={uiPrefs.runningShows === choice.id}
+                                    onchange={() => (uiPrefs.runningShows = choice.id)}
+                                    data-testid="settings-running-shows-{choice.id}"
+                                />
+                                <span>
+                                    {choice.label}
+                                    {#if choice.hint !== null}<span class="block text-xs text-base-content/70">{choice.hint}</span>{/if}
+                                </span>
+                            </label>
+                        {/each}
+                        <p class="text-xs text-base-content/70">In the light, on the timer button, in the window title and in the menu bar timer.</p>
+                    </div>
+                    {#if menuBarTimer.available}
+                        <div class="flex flex-col gap-2" data-testid="settings-menu-bar-timer">
+                            <h3 class="text-sm font-medium">Menu bar timer</h3>
+                            <p class="text-sm text-base-content/70">
+                                Keeps the timer in the menu bar, running when the Invoicer is closed; ⌃⌥⌘T opens it from any app. Its own settings, such as its
+                                keys and starting at login, are in the menu bar timer.
+                            </p>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    class="btn btn-sm"
+                                    disabled={menuBarTimer.busy}
+                                    onclick={() => void menuBarTimer.open()}
+                                    data-testid="settings-menu-bar-timer-open"
+                                >
+                                    Open the menu bar timer
+                                </button>
+                            </div>
+                            {#if menuBarTimer.error !== null}
+                                <p class="text-sm text-error" role="alert" data-testid="settings-menu-bar-timer-error">{menuBarTimer.error}</p>
+                            {/if}
+                        </div>
+                    {/if}
                 </section>
                 {#if updates.available}
                     <section class="flex max-w-3xl flex-col gap-3" aria-labelledby="settings-updates-title" data-testid="settings-updates">

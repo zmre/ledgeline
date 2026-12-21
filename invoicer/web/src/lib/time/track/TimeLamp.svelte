@@ -1,9 +1,10 @@
 <!-- The sidebar's lamp, above the section links on
-     every screen. Running: a green ▶, the account, the live elapsed time and
-     its key. Stopped: a grey ■, the last account and the key that resumes
-     it. No red anywhere, and colour is never the only signal: the shape, the
-     words in the accessible name ("running", "stopped") and the elapsed time
-     carry it too.
+     every screen. Running: a green ▶, the account, its live figure (what
+     Settings has it count: the account's time today, all of today's, or
+     this stretch) and its key. Stopped: a grey ■, the last account and the
+     key that resumes it. No red anywhere, and colour is never the only
+     signal: the shape, the words in the accessible name ("running",
+     "stopped") and the figure carry it too.
 
      The lamp is the tracker: a click, or `T` from any screen, opens the
      panel beside it (LampPanel: the slots, ±step, the note, Open Track);
@@ -24,8 +25,9 @@
     import {hint} from "#ui/keys/hint.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
-    import {elapsedText, slotHint} from "./format.js";
+    import {slotHint} from "./format.js";
     import LampPanel from "./LampPanel.svelte";
+    import type {MenuBarTimer} from "./menuBar.svelte.js";
     import {TrackerPanel} from "./panel.svelte.js";
     import type {Tracker} from "./tracker.svelte.js";
 
@@ -35,6 +37,7 @@
         onPick = () => {},
         mac = IS_MAC,
         panel = new TrackerPanel(),
+        menuBar = null,
     }: {
         tracker: Tracker;
         trackHref: string;
@@ -43,13 +46,15 @@
         mac?: boolean;
         /** Where the panel is open, shared with the timer button (the layout's); a lamp of its own otherwise. */
         panel?: TrackerPanel;
+        /** The menu bar timer's first-use card, for the panel (the layout's). */
+        menuBar?: MenuBarTimer | null;
     } = $props();
 
     const uid = $props.id();
     const shown = $derived(tracker.state);
     const running = $derived(shown?.running ?? null);
     const last = $derived(shown?.last ?? null);
-    const elapsed = $derived(elapsedText(tracker.elapsed));
+    const elapsed = $derived(tracker.runningText);
     const runningHint = $derived(running?.slot != null ? slotHint(running.slot, mac) : null);
     const resumeHint = $derived(last?.slot != null ? slotHint(last.slot, mac) : null);
 
@@ -148,6 +153,7 @@
                 onSearched={() => (panel.search = false)}
                 {onPick}
                 onClose={() => close()}
+                {menuBar}
             />
         {/if}
         {#if tracker.message !== null && !open}

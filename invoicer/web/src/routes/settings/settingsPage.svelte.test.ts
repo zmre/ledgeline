@@ -2,7 +2,8 @@
 // while something is unsaved, once each; ⌘/Ctrl+S; the confirmation listing
 // each effect; the conflict notice after an outside edit; the read-only
 // states; the accrual fold; the disabled "coming later" choices; the tabs,
-// the shared Appearance panel and the timer button's setting beside it.
+// the shared Appearance panel and the time tracker's settings beside it (the
+// timer button, what the running time counts, the menu bar timer).
 import {fireEvent, render, screen, waitFor, within} from "@testing-library/svelte";
 import {tick} from "svelte";
 import {beforeEach, describe, expect, it, vi} from "vitest";
@@ -62,11 +63,22 @@ vi.mock("#lib/externalEditor.svelte.js", async () => {
     return {externalEditor: new ExternalEditor({base: () => "", api: () => ({status, open: vi.fn()})})};
 });
 
+// The menu bar timer, as the engine would answer: whether it can open here,
+// and what opening it does.
+const timerApi = vi.hoisted(() => ({available: false, open: vi.fn()}));
+vi.mock("#lib/time/track/menuBar.svelte.js", async (original) => {
+    const real = await original<typeof import("#lib/time/track/menuBar.svelte.js")>();
+    const {uiPrefs} = await import("#lib/uiPrefs.svelte.js");
+    const api = {status: () => Promise.resolve({available: timerApi.available}), open: () => timerApi.open()};
+    return {...real, menuBarTimer: new real.MenuBarTimer(api, uiPrefs, () => true)};
+});
+
 import {currentActions, resetNativeBridge} from "#ui/native/bridge.svelte.js";
 import {NATIVE_CLASS} from "#ui/native/detect.js";
 import {noteChange} from "#lib/changes.svelte.js";
 import {EditorApiError} from "#lib/editorApi.js";
 import {listenForKeys, press} from "#lib/testing/keys.js";
+import {menuBarTimer} from "#lib/time/track/menuBar.svelte.js";
 import {settingsPage} from "#lib/testing/settingsFixtures.js";
 import {uiPrefs} from "#lib/uiPrefs.svelte.js";
 import SettingsPage from "./+page.svelte";
@@ -77,6 +89,9 @@ async function mount(): Promise<void> {
     render(SettingsPage);
     await waitFor(() => expect(screen.getByTestId("settings-books")).toBeTruthy());
 }
+
+/** An element's text as it reads, its source line breaks folded away. */
+const words = (element: Element | null): string => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 
 async function edit(testid: string, value: string): Promise<void> {
     await fireEvent.input(screen.getByTestId(testid), {target: {value}});
@@ -93,6 +108,14 @@ describe("COMPONENT the Settings page", () => {
         api.save.mockReset().mockResolvedValue({revision: "rev-2", values: settingsPage().values, set: [], created: false});
         prefsApi.storage = "files";
         editorStatus.supported = false;
+        timerApi.available = false;
+        timerApi.open.mockReset().mockResolvedValue({books: "/books/main.journal"});
+        menuBarTimer.available = false;
+        menuBarTimer.error = null;
+        // Back to the defaults a test may have changed, then let that save land.
+        uiPrefs.runningShows = "account";
+        uiPrefs.menuBarTimer = "ask";
+        await new Promise((resolve) => setTimeout(resolve, 0));
         prefsApi.patch.mockReset();
         prefsApi.pin.mockReset();
         await uiPrefs.load();
@@ -321,6 +344,64 @@ describe("COMPONENT the Settings page", () => {
         expect(screen.queryByTestId("settings-save")).toBeNull();
         await fireEvent.click(toggle);
         await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({timerButton: true}));
+    });
+
+    it("counts the running time as chosen, that account's by default, saved at once to this computer's prefs and never kept for the books", async () => {
+        nav.url = new URL("http://localhost/app/settings?tab=appearance");
+        render(SettingsPage);
+        const group = within(screen.getByTestId("settings-timer")).getByRole("radiogroup", {name: "The running time counts"});
+        const radios = within(group).getAllByRole("radio") as HTMLInputElement[];
+        expect(radios.map((radio) => words(radio.closest("label")))).toEqual([
+            "That account's time today Stop or switch away, and it picks up where it left off when you come back.",
+            "All of today's time",
+            "This stretch only Since it last started.",
+        ]);
+        expect(radios.map((radio) => radio.checked)).toEqual([true, false, false]);
+        expect(group.textContent).not.toMatch(/running-shows|ui-prefs|toml|Use for these books only/);
+        await fireEvent.click(screen.getByTestId("settings-running-shows-day"));
+        await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({time: {"running-shows": "day"}}));
+        expect(uiPrefs.runningShows).toBe("day");
+        expect(radios.map((radio) => radio.checked)).toEqual([false, true, false]);
+        await fireEvent.click(screen.getByTestId("settings-running-shows-session"));
+        await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({time: {"running-shows": "session"}}));
+        expect(prefsApi.pin).not.toHaveBeenCalled();
+        expect(screen.queryByTestId("settings-save")).toBeNull();
+    });
+
+    it("offers the menu bar timer only where it can open", async () => {
+        nav.url = new URL("http://localhost/app/settings?tab=appearance");
+        render(SettingsPage);
+        // The answer has come back (not here), and still no row.
+        for (let i = 0; i < 5; i++) await tick();
+        expect(screen.getByTestId("settings-timer")).toBeTruthy();
+        expect(screen.queryByTestId("settings-menu-bar-timer")).toBeNull();
+    });
+
+    it("opens the menu bar timer, which answers its question for good", async () => {
+        timerApi.available = true;
+        nav.url = new URL("http://localhost/app/settings?tab=appearance");
+        render(SettingsPage);
+        const row = await screen.findByTestId("settings-menu-bar-timer");
+        expect(within(row).getByRole("heading", {level: 3}).textContent).toBe("Menu bar timer");
+        expect(words(row)).toContain("Its own settings, such as its keys and starting at login, are in the menu bar timer.");
+        await fireEvent.click(within(row).getByRole("button", {name: "Open the menu bar timer"}));
+        await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({menuBarTimer: "on"}));
+        expect(timerApi.open).toHaveBeenCalledOnce();
+        expect(uiPrefs.menuBarTimer).toBe("on");
+        expect(within(row).queryByRole("alert")).toBeNull();
+    });
+
+    it("says why the menu bar timer didn't open, and leaves its question open", async () => {
+        timerApi.available = true;
+        timerApi.open.mockRejectedValueOnce(new EditorApiError(500, "internal", "open: no such app"));
+        nav.url = new URL("http://localhost/app/settings?tab=appearance");
+        render(SettingsPage);
+        const row = await screen.findByTestId("settings-menu-bar-timer");
+        await fireEvent.click(within(row).getByTestId("settings-menu-bar-timer-open"));
+        const alert = await within(row).findByRole("alert");
+        expect(alert.textContent).toContain("The menu bar timer didn't open.");
+        expect(uiPrefs.menuBarTimer).toBe("ask");
+        expect(prefsApi.patch).not.toHaveBeenCalledWith({menuBarTimer: "on"});
     });
 
     it("hides the pin in browser mode", async () => {
