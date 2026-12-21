@@ -158,43 +158,54 @@ click and <kbd>Enter</kbd> open the journal instead.
 each one goes to the scenario entry that generated the transaction.
 
 **Amounts that look out of line** get a pill. Ledgeline compares each recurring
-rule with what your journal did over the 12 whole months before the projection
-starts. When a posting moves its account at least three times as much as usual
-(`10× usual`), at most a third as much (`8% of usual`), or the opposite way to
-everything the account did (`sign reversed`), the posting carries a pill, and a
-note above the readings lists the accounts with a **Show them** button. Hover
-over a pill to see both monthly figures. An extra zero on a mortgage payment, a
-dropped digit, a yearly premium entered on a `~ monthly` rule, and income typed
-as a positive amount all show up this way.
+rule with what your journal did in the whole months before the projection
+starts, up to 12 of them. When a posting moves its account at least three times
+as much as usual (`10× usual`) or at most a third as much (`8% of usual`), or
+an income or expense posting moves the opposite way to everything its account
+did (`sign reversed`), the posting carries a pill, and a note above the
+readings lists the accounts with a **Show them** button. Hover over a pill to
+see both monthly figures. An extra zero on a mortgage payment, a dropped digit,
+a yearly premium entered on a `~ monthly` rule, and income typed as a positive
+amount all show up this way.
 
 Two or more rules on one account that each move it about as much as usual get
 a pill too (`2 rules, 2× usual`), on every rule that posts to the account. That
-is usually a copy: a rule
-duplicated and not turned off, or one you wrote beside the seeded rule for the
-same bill. Together they come to about twice the history, which is under the
-three times that counts as high.
+is usually a copy: a rule duplicated and not turned off, or one you wrote
+beside the seeded rule for the same bill. Together they come to about twice the
+history, which is under the three times that counts as high.
 
 How the comparison works:
 
 - Both figures are per month. A rule counts at its own frequency, so a
-  `~ yearly` rule is a twelfth of its amount a month, and a rule that ends soon
-  still counts at its full monthly rate.
-- An account is read with its subaccounts, and every rule on it is added up,
-  so two rules that split one category between them are compared together.
-  Of a step change, only the step in force counts. The two-rule pill needs at
-  least two rules that each come to three quarters of the usual amount or
-  more on their own, so a split such as $600 of groceries and $300 of dining
-  against $900 of history is not flagged.
+  `~ yearly` rule is a twelfth of its amount a month, `~ every 2 weeks` pays 26
+  times a year, and a rule that ends soon still counts at its full monthly
+  rate. A rule that fires less than once a year, such as `~ every 2 years`, is
+  not checked.
+- An account is read with its subaccounts, and every rule on it that runs at
+  the same time is added up, so two rules that split one category between them
+  are compared together. Rules that follow one another are not added up: a
+  raise written as `~ monthly to 2027-01-01` and `~ monthly from 2027-01-01`
+  counts only the rule running when the projection starts (or, if neither is,
+  the first to start), whether or not the two share a `; line:` tag.
+- The two-rule pill needs at least two rules that each come to three quarters
+  of the usual amount or more on their own, so a split such as $600 of
+  groceries and $300 of dining against $900 of history is not flagged.
 - Money in and money out are compared separately. A credit card payment rule
   is compared with the card's past payments, not with its balance, which
-  charges also move.
+  charges also move. On asset and liability accounts money moving both ways is
+  normal (borrowing and repaying, saving and withdrawing), so they never get a
+  `sign reversed` pill.
 - Only recurring rules are checked. One-offs, asset rows and automatic
-  postings are not. Neither are cash, equity and conversion accounts, the
-  engine's default counter-account, or an account with no history in that
+  postings are not. Neither are cash, equity and conversion accounts, accounts
+  with no type (none declared, and none a name such as `expenses:` implies),
+  the engine's default counter-account, or an account with no history in that
   commodity.
-- History is your real transactions over those months, closing entries left
-  out. With less than three months of history there is no comparison at all,
-  and a difference smaller than 1% of your monthly spending is never flagged.
+- History is your real transactions, opening and closing entries left out. An
+  account is averaged over the months since it first moved, so a lease that
+  began two months ago is not compared with a year in which it didn't exist,
+  and over at least a year for an account with a yearly rule on it. An account
+  with less than three months of history is not compared at all, and a
+  difference smaller than 1% of your monthly spending is never flagged.
 
 A pill is a hint, not an error. A planned raise or a spending cut you mean to
 make shows up the same way, and stays until the plan and your history agree.
