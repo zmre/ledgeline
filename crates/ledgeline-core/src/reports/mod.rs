@@ -103,6 +103,7 @@ pub use conversion::{
 };
 pub use flows::{
     FlowGraph, FlowLink, FlowNode, FlowOpts, FlowReport, FlowSide, income_statement_flows,
+    income_statement_flows_converted,
 };
 pub use income_statement::{
     Amounts, Columns, DateRange, IS_SECTION_TAG, IncomeStatementReport, IsGroup, IsOpts, IsRow,

@@ -23,6 +23,10 @@ use ledgeline_core::reports::{
     balance_sheet_converted, declared_types, income_statement_columns_converted,
     income_statement_converted, income_statement_grouped,
 };
+use ledgeline_core::reports::{
+    FlowOpts, FlowReport, IS_GROUP_TAG, account_sections, declared_groups, income_statement_flows,
+    income_statement_flows_converted,
+};
 use ledgeline_core::{Dec, Journal, parse_journal};
 
 const FIXTURE: &str = "conversions/multi-currency.journal";
@@ -600,4 +604,105 @@ fn as_recorded_is_the_unvalued_statement() {
     )
     .expect("converted");
     assert_eq!(converted.report, legacy);
+}
+
+// ---------------------------------------------------------------------------
+// Flows
+// ---------------------------------------------------------------------------
+
+fn flows_of(
+    journal: &Journal,
+    conversion: &Conversion,
+    from: &str,
+    to: &str,
+) -> Converted<FlowReport> {
+    income_statement_flows_converted(
+        &journal.transactions,
+        &prices(journal),
+        conversion,
+        &FlowOpts {
+            from,
+            to,
+            value_in: None,
+        },
+        &declared(journal),
+        &account_sections(journal),
+        &declared_groups(journal, IS_GROUP_TAG),
+    )
+    .expect("flows")
+}
+
+fn dec(quantity: &str) -> Dec {
+    Dec::parse(quantity, '.').expect("decimal")
+}
+
+#[test]
+fn flows_in_rupees_decompose_the_statement_valued_then() {
+    // hledger is --value=then,₹ --infer-market-prices: Revenues ₹450,000 (and
+    // 500 POINTS, which no price reaches), Expenses ₹13,875.88.
+    let journal = journal();
+    let Converted { report, .. } = flows_of(
+        &journal,
+        &Conversion {
+            show_in: in_("₹"),
+            ..Conversion::default()
+        },
+        "2026-01-01",
+        "2026-06-30",
+    );
+    assert_eq!(report.base, Some(c("₹")));
+    assert_eq!(report.inflows.section_total, dec("450000.00"));
+    assert_eq!(report.inflows.total, dec("450000.00"));
+    assert_eq!(report.outflows.section_total, dec("13875.88"));
+    assert_eq!(report.outflows.total, dec("13875.88"));
+    assert_eq!(report.meta.unpriced, vec![c("POINTS")]);
+    let card = report
+        .outflows
+        .nodes
+        .iter()
+        .find(|node| node.account.as_deref() == Some("liabilities:card"))
+        .expect("the card funded the dinner and the tokens");
+    assert_eq!(card.total, dec("7375.88"));
+}
+
+#[test]
+fn flows_as_recorded_draw_the_most_used_commodity_and_name_the_rest() {
+    let journal = journal();
+    let Converted { report, .. } =
+        flows_of(&journal, &Conversion::default(), "2026-01-01", "2026-06-30");
+    // Rupees are what most statement postings are in.
+    assert_eq!(report.base, Some(c("₹")));
+    assert_eq!(report.outflows.total, dec("6500.00"));
+    assert_eq!(
+        report.meta.unpriced,
+        ["$", "POINTS", "TOK", "€"]
+            .iter()
+            .map(|s| c(s))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn flows_as_recorded_on_a_one_currency_book_are_the_plain_diagrams() {
+    let journal = {
+        let path = common::fixtures_dir().join("reports/is-sections.journal");
+        let text = std::fs::read_to_string(&path).expect("readable");
+        parse_journal(&text, &path.to_string_lossy()).expect("parses")
+    };
+    let legacy = income_statement_flows(
+        &journal.transactions,
+        &journal.prices,
+        &FlowOpts {
+            from: "2026-01-01",
+            to: "2026-12-31",
+            value_in: None,
+        },
+        &declared(&journal),
+        &account_sections(&journal),
+        &declared_groups(&journal, IS_GROUP_TAG),
+    )
+    .expect("legacy");
+    let Converted { report, .. } =
+        flows_of(&journal, &Conversion::default(), "2026-01-01", "2026-12-31");
+    assert_eq!(report, legacy);
 }

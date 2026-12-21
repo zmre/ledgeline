@@ -80,7 +80,8 @@
 use super::ReportError;
 use super::account_groups::humanized_path;
 use super::account_types::{AccountType, AccountTypes};
-use super::aggregate::{PostingFilter, account_totals};
+use super::aggregate::{PostingFilter, account_totals, effective_date, slot_mut};
+use super::conversion::{CommodityTally, Conversion, Converted, Converter, ReportPrices, admit};
 use super::income_statement::{
     DateRange, IsSectionKind, prior_window, section_groups, section_resolver,
 };
@@ -88,7 +89,7 @@ use super::mixed_amount::MixedAmount;
 use super::prices::{PriceDb, ValuationMeta, value_at};
 use super::types::ReportMeta;
 use crate::decimal::{Dec, allocate};
-use crate::model::{Commodity, Transaction};
+use crate::model::{Commodity, Posting, Transaction};
 use crate::price_table::PriceSet;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -459,13 +460,21 @@ fn box_members(
     section: &impl Fn(&str) -> Option<IsSectionKind>,
 ) -> Result<BTreeMap<IsSectionKind, BTreeSet<String>>, ReportError> {
     let prior = window_totals(txns, &prior_window(window))?;
+    Ok(members_by_box(current.keys().chain(prior.keys()), section))
+}
+
+/// `accounts`, the ones on the statement, by the box each prints in.
+fn members_by_box<'a>(
+    accounts: impl Iterator<Item = &'a String>,
+    section: &impl Fn(&str) -> Option<IsSectionKind>,
+) -> BTreeMap<IsSectionKind, BTreeSet<String>> {
     let mut members: BTreeMap<IsSectionKind, BTreeSet<String>> = BTreeMap::new();
-    for account in current.keys().chain(prior.keys()) {
+    for account in accounts {
         if let Some(kind) = section(account) {
             members.entry(kind).or_default().insert(account.clone());
         }
     }
-    Ok(members)
+    members
 }
 
 /// One transaction's per-account signed net, as written, or `None` when nothing
@@ -630,6 +639,171 @@ pub fn income_statement_flows(
             unpriced: meta.unpriced,
             from_costs: Vec::new(),
         },
+    })
+}
+
+/// [`income_statement_flows`] with its amounts filtered and shown as
+/// `conversion` says, through `prices`, and the commodities block over the
+/// statement's postings in the window. `opts.value_in` is not read: the
+/// conversion decides.
+///
+/// Every kept posting is valued at its own date, as the statement beside the
+/// diagrams values it. A link's width is one number, so the widths are in the
+/// conversion's target, or, as recorded and under `-V`, in the commodity most
+/// of the statement's postings come out in. Whatever else a transaction holds
+/// is left out of the widths and named in [`ReportMeta::unpriced`].
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
+/// the statement converts into; [`ReportError`] on decimal overflow.
+pub fn income_statement_flows_converted(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &FlowOpts,
+    declared: &BTreeMap<String, AccountType>,
+    sections: &BTreeMap<String, IsSectionKind>,
+    groups: &BTreeMap<String, String>,
+) -> Result<Converted<FlowReport>, ReportError> {
+    let types = AccountTypes::from_declared(declared.clone());
+    let resolve_section = section_resolver(sections, &types);
+    let drawn = |account: &str| {
+        resolve_section(account)
+            .is_some_and(|kind| Direction::In.claims(kind) || Direction::Out.claims(kind))
+    };
+    let window = DateRange {
+        from: opts.from.to_string(),
+        to: opts.to.to_string(),
+    };
+    let prior = prior_window(&window);
+    let within =
+        |range: &DateRange, date: &str| range.from.as_str() <= date && date <= range.to.as_str();
+
+    // Pass 1: the statement's own postings — the commodities block, each
+    // account's figure for the section totals, the membership the line names
+    // are read from, and how often each commodity comes out of the conversion.
+    let mut tally = CommodityTally::default();
+    let mut converter = Converter::new(conversion, prices);
+    let mut totals: WindowTotals = BTreeMap::new();
+    let mut members_seen: BTreeSet<String> = BTreeSet::new();
+    let mut shown_in: BTreeMap<Commodity, usize> = BTreeMap::new();
+    for txn in txns {
+        for posting in &txn.postings {
+            let date = effective_date(txn, posting);
+            let account = posting.account.0.as_str();
+            if resolve_section(account).is_none() {
+                continue;
+            }
+            let current = within(&window, date);
+            if !current && !within(&prior, date) {
+                continue;
+            }
+            if current {
+                tally.note(posting, conversion)?;
+            }
+            if !converter.keeps(posting) {
+                continue;
+            }
+            if !members_seen.contains(account) {
+                members_seen.insert(account.to_string());
+            }
+            if current {
+                let mut figure = MixedAmount::new();
+                converter.flow(posting, date, &mut figure)?;
+                for (commodity, _) in figure.iter() {
+                    match shown_in.get_mut(commodity) {
+                        Some(count) => *count += 1,
+                        None => {
+                            shown_in.insert(commodity.clone(), 1);
+                        }
+                    }
+                }
+                slot_mut(&mut totals, account, MixedAmount::new).ma_add_assign(&figure)?;
+            }
+        }
+    }
+    admit(&tally, conversion, prices, &[window.to.as_str()])?;
+    let commodities = tally.commodities(prices, &[window.to.as_str()])?;
+
+    let base = conversion.target().cloned().or_else(|| {
+        shown_in
+            .iter()
+            .max_by_key(|&(commodity, count)| (*count, std::cmp::Reverse(commodity)))
+            .map(|(commodity, _)| commodity.clone())
+    });
+    let Some(base) = base else {
+        return Ok(Converted {
+            report: FlowReport {
+                from: window.from,
+                to: window.to,
+                base: None,
+                inflows: FlowGraph::empty(),
+                outflows: FlowGraph::empty(),
+                meta: converter.meta(),
+            },
+            commodities,
+        });
+    };
+
+    // Pass 2: every transaction that posts to a drawn line, split across its
+    // counterparties in the width commodity.
+    let mut inflows = Edges::new(Direction::In);
+    let mut outflows = Edges::new(Direction::Out);
+    for txn in txns {
+        let in_window = |posting: &&Posting| within(&window, effective_date(txn, posting));
+        if !txn
+            .postings
+            .iter()
+            .filter(in_window)
+            .any(|posting| drawn(&posting.account.0))
+        {
+            continue;
+        }
+        let mut raw: BTreeMap<&str, MixedAmount> = BTreeMap::new();
+        for posting in txn.postings.iter().filter(in_window) {
+            if converter.keeps(posting) {
+                let net = raw.entry(posting.account.0.as_str()).or_default();
+                converter.flow(posting, effective_date(txn, posting), net)?;
+            }
+        }
+        let mut nets: Vec<(&str, Dec)> = Vec::with_capacity(raw.len());
+        for (account, net) in &raw {
+            for (commodity, quantity) in net.iter() {
+                if commodity != &base && !quantity.is_zero() {
+                    converter.note_left_out(commodity);
+                }
+            }
+            nets.push((account, net.get(&base).unwrap_or_else(Dec::zero)));
+        }
+        for edges in [&mut inflows, &mut outflows] {
+            let direction = edges.direction;
+            edges.absorb(&nets, &|account: &str| {
+                resolve_section(account).is_some_and(|kind| direction.claims(kind))
+            })?;
+        }
+    }
+
+    let members = members_by_box(members_seen.iter(), &resolve_section);
+    let section_total = |direction: Direction| -> Result<Dec, ReportError> {
+        let mut sum = Dec::zero();
+        for (account, figure) in &totals {
+            if resolve_section(account).is_some_and(|kind| direction.claims(kind)) {
+                sum = sum.add(figure.get(&base).unwrap_or_else(Dec::zero))?;
+            }
+        }
+        Ok(if direction.flip() { sum.neg()? } else { sum })
+    };
+    let report = FlowReport {
+        inflows: inflows.build(&members, groups, section_total(Direction::In)?)?,
+        outflows: outflows.build(&members, groups, section_total(Direction::Out)?)?,
+        from: window.from,
+        to: window.to,
+        base: Some(base),
+        meta: converter.meta(),
+    };
+    Ok(Converted {
+        report,
+        commodities,
     })
 }
 
