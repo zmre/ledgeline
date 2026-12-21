@@ -9,7 +9,7 @@
 // row menu is portalled to <body> and mounted only while open, so every test
 // that wants an item opens the menu through its trigger.
 
-import {fireEvent, render, screen, within} from "@testing-library/svelte";
+import {cleanup, fireEvent, render, screen, within} from "@testing-library/svelte";
 import {tick} from "svelte";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {keymap} from "#ui/keys/keymap.svelte.js";
@@ -18,7 +18,7 @@ import {ACCOUNT_NAMES, DECLARED, FILE, SEED, STYLES, TYPES, TYPES_DECLARED} from
 import {emptyScenario, runBody} from "../../scenarioModel";
 import {scenarioStore} from "../../scenarioStore.svelte";
 import {dec} from "#lib/domain/money.js";
-import type {Scenario, UnusualAmount} from "../../types";
+import type {LineRate, Scenario, UnusualAmount} from "../../types";
 
 const RENDERED = "~ monthly  rendered\n    expenses:x  $1.00\n    assets:checking\n";
 const renderMock = vi.fn(async () => RENDERED);
@@ -433,6 +433,30 @@ describe("COMPONENT ScenarioList — what looks out of line", () => {
         mount({declared: TYPES_DECLARED});
         expect(screen.queryByTestId("projection-filter-unusual")).toBeNull();
         expect(screen.queryAllByTestId("unusual-pill")).toHaveLength(0);
+    });
+});
+
+describe("COMPONENT ScenarioList — a monthly equivalent beside a rule that is not monthly", () => {
+    // The engine's counts, whatever the fixture's periods say: the list only draws them.
+    const rates: LineRate[] = [
+        {group: "rule:0", line: "rule:0:0", firesPerYear: 26, perMonth: dec(-1300000, 2)},
+        {group: "rule:1", line: "payroll", firesPerYear: 12, perMonth: dec(500000, 2)},
+    ];
+
+    it("says what the line comes to a month, and how many times a year it fires", () => {
+        mount({declared: TYPES_DECLARED, rates});
+        const monthly = within(card("rule:0")).getByTestId("entry-monthly");
+        expect(monthly.textContent).toContain("≈ −$13,000.00/mo");
+        expect(monthly.getAttribute("title")).toBe("26 times a year: about −$13,000.00 a month.");
+    });
+
+    it("adds nothing to a monthly rule, or before the first run", () => {
+        mount({declared: TYPES_DECLARED, rates});
+        expect(within(card("rule:1")).queryByTestId("entry-monthly")).toBeNull();
+        cleanup();
+        scenarioStore.adopt(FILE);
+        mount({declared: TYPES_DECLARED});
+        expect(screen.queryAllByTestId("entry-monthly")).toHaveLength(0);
     });
 });
 

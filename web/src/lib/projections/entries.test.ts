@@ -369,6 +369,17 @@ describe("UNIT entries — the Unusual chip", () => {
     });
 });
 
+describe("UNIT entries — line rates", () => {
+    it("hands each rule its own lines' rates, by line id", () => {
+        const rates = [
+            {group: "rule:0", line: "a", firesPerYear: 26, perMonth: dec(100, 2)},
+            {group: "rule:1", line: "b", firesPerYear: 1, perMonth: dec(200, 2)},
+        ];
+        const rule = entriesOf(file(), DECLARED, null, [], rates).find((entry) => entry.key === "rule:0");
+        expect(rule?.kind === "rule" ? [...rule.rates.keys()] : null).toEqual(["a"]);
+    });
+});
+
 describe("UNIT entries — moving (any entry, anywhere the file can store it)", () => {
     it("moves an entry to an index, past file text and across kinds", () => {
         expect(keys(moveEntry(file(), "auto:0", 0))).toEqual(["auto:0", "fixed:0", "comment:0", "rule:0", "off:0", "rule:1", "rule:2", "comment:1", "rule:3"]);

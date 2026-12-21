@@ -471,6 +471,8 @@
      * each keystroke and back a moment later. A fix shows when its run lands.
      */
     const unusual = $derived(projection.value?.unusual ?? []);
+    /** Each recurring line's rate, off the last good answer for the same reason. */
+    const rates = $derived(projection.value?.rates ?? []);
     /** The flagged rules still in the scenario: a deleted rule's verdict waits for the next run. */
     const unusualRules = $derived.by(() => {
         const groups = new Set(scenarioStore.scenario.lines.map((line) => line.group));
@@ -795,6 +797,7 @@
                 bind:filter={params.show}
                 bind:accounts={listAccounts}
                 {unusual}
+                {rates}
                 onCommit={(next) => scenarioStore.commit(next)}
             />
         </AsyncSection>

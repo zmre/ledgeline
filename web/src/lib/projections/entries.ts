@@ -42,6 +42,7 @@ import {
     withBounds,
     withLayout,
 } from "./scenarioModel";
+import {ratesOf} from "./rates";
 import type {
     AutoRule,
     CommentStyle,
@@ -49,6 +50,7 @@ import type {
     ForecastDefaults,
     ItemKind,
     LayoutItem,
+    LineRate,
     Scenario,
     ScenarioComment,
     ScenarioEvent,
@@ -142,7 +144,14 @@ interface EntryBase {
 }
 
 export type Entry =
-    | (EntryBase & {kind: "rule"; lines: ScenarioLine[]; step: StepInfo | null; counter: CounterLine})
+    | (EntryBase & {
+          kind: "rule";
+          lines: ScenarioLine[];
+          step: StepInfo | null;
+          counter: CounterLine;
+          /** The engine's rate for each of its lines, by line id (`Projection.rates`); empty before a run. */
+          rates: ReadonlyMap<string, LineRate>;
+      })
     | (EntryBase & {kind: "event"; event: ScenarioEvent; counter: CounterLine})
     | (EntryBase & {kind: "auto"; rule: AutoRule})
     | (EntryBase & {kind: "comment"; comment: ScenarioComment})
@@ -191,13 +200,20 @@ export function attachedText(item: LayoutItem): string {
 /**
  * Every entry of `scenario`, in layout order, with its badges, account
  * types, counter line, step and name. `classes` should be the scenario's own
- * reading (`scenarioClasses`); `defaults` are the last run's, null before one.
+ * reading (`scenarioClasses`); `defaults`, `unusual` and `rates` are the last
+ * run's (null and empty before one).
  *
  * A layout item naming nothing the scenario holds is skipped rather than
  * thrown on: the engine refuses such a layout on save with its own sentence,
  * and the list should still draw everything else.
  */
-export function entriesOf(full: Scenario, classes: AccountClasses, defaults: ForecastDefaults | null = null, unusual: readonly UnusualAmount[] = []): Entry[] {
+export function entriesOf(
+    full: Scenario,
+    classes: AccountClasses,
+    defaults: ForecastDefaults | null = null,
+    unusual: readonly UnusualAmount[] = [],
+    rates: readonly LineRate[] = []
+): Entry[] {
     const scenario = withLayout(full);
     const groups = new Map<string, ScenarioLine[]>();
     for (const line of scenario.lines) {
@@ -233,6 +249,7 @@ export function entriesOf(full: Scenario, classes: AccountClasses, defaults: For
                     types: typesOf([...lines.map((line) => line.account), counter?.account ?? null], classes),
                     accounts: distinctAccounts([...lines.map((line) => line.account), counter?.account, ...gains]),
                     unusual: unusual.filter((verdict) => verdict.groups.includes(item.key)),
+                    rates: ratesOf(rates, item.key),
                 });
                 return;
             }

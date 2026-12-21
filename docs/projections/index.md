@@ -164,6 +164,12 @@ over a pill to see both monthly figures. An extra zero on a mortgage payment, a
 dropped digit, a yearly premium entered on a `~ monthly` rule, and income typed
 as a positive amount all show up this way.
 
+Two rules on one account that each move it about as much as usual get a pill
+too (`2 rules, 2× usual`), on each of them. That is usually a copy: a rule
+duplicated and not turned off, or one you wrote beside the seeded rule for the
+same bill. Together they come to about twice the history, which is under the
+three times that counts as high.
+
 How the comparison works:
 
 - Both figures are per month. A rule counts at its own frequency, so a
@@ -171,7 +177,10 @@ How the comparison works:
   still counts at its full monthly rate.
 - An account is read with its subaccounts, and every rule on it is added up,
   so two rules that split one category between them are compared together.
-  Of a step change, only the step in force counts.
+  Of a step change, only the step in force counts. The two-rule pill needs at
+  least two rules that each come to three quarters of the usual amount or
+  more on their own, so a split such as $600 of groceries and $300 of dining
+  against $900 of history is not flagged.
 - Money in and money out are compared separately. A credit card payment rule
   is compared with the card's past payments, not with its balance, which
   charges also move.
@@ -192,7 +201,11 @@ The list is the scenario file, top to bottom, in the file's order. Each entry is
 one piece of the file, shown the way the file writes it:
 
 - a **rule** (`~ monthly`, `~ yearly from 2027-01-01`) with its postings, their
-  amounts, any growth rate, and the counter-account last, after a `→`;
+  amounts, any growth rate, and the counter-account last, after a `→`. A rule
+  that isn't monthly also says what each amount comes to a month:
+  `~ every 2 weeks` at $4,000.00 shows `≈ $8,666.67/mo`, because it pays 26
+  times a year, not 24. Hover over it to see the count. The figure appears once
+  the projection has run;
 - a **one-off** (`~ 2027-04-15`), badged `one-off`;
 - an **automatic posting** (`=`), read as a sentence ("When income:salary is
   projected") and badged `auto`. **rule text** under it shows the rule as the

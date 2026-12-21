@@ -733,3 +733,13 @@ test("projections: a generated transaction's badge goes to the entry that made i
     await expect(entry).toHaveAttribute("aria-current", "true");
     await expect(entry).toBeInViewport();
 });
+
+test("projections: a yearly rule says what it comes to a month", async ({page}) => {
+    await page.goto("/projections");
+    // sample.journal's `~ yearly  travel fund` budgets $1,500.00 on expenses:travel.
+    const travel = page.locator('[data-testid="projection-entry"][data-key="rule:1"]');
+    await expect(travel.getByTestId("entry-monthly")).toContainText("≈ $125.00/mo", {timeout: 20_000});
+    await expect(travel.getByTestId("entry-monthly")).toHaveAttribute("title", "Once a year: about $125.00 a month.");
+    // A monthly rule adds nothing.
+    await expect(page.locator('[data-testid="projection-entry"][data-key="rule:0"]').getByTestId("entry-monthly")).toHaveCount(0);
+});

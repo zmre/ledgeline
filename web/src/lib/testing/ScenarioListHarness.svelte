@@ -9,7 +9,7 @@
     import type {AmountStyle} from "#lib/domain/types.js";
     import type {EntryFilter} from "#lib/projections/entries.js";
     import {scenarioStore} from "#lib/projections/scenarioStore.svelte.js";
-    import type {AssetRow, ForecastDefaults, UnusualAmount} from "#lib/projections/types.js";
+    import type {AssetRow, ForecastDefaults, LineRate, UnusualAmount} from "#lib/projections/types.js";
     import ScenarioList from "#lib/projections/ui/list/ScenarioList.svelte";
 
     let {
@@ -23,6 +23,7 @@
         filter = "all",
         accounts = new Set(),
         unusual = [],
+        rates = [],
         render,
     }: {
         accountNames: string[];
@@ -36,6 +37,7 @@
         /** The initial account filter; the list owns it after, as with the chip. */
         accounts?: ReadonlySet<string>;
         unusual?: readonly UnusualAmount[];
+        rates?: readonly LineRate[];
         render?: (body: RenderProjectionBody) => Promise<string>;
     } = $props();
 
@@ -65,6 +67,7 @@
     bind:filter={shown}
     bind:accounts={chosen}
     {unusual}
+    {rates}
     {...render === undefined ? {} : {render}}
     onCommit={(next) => scenarioStore.commit(next)}
 />

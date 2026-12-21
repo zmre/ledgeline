@@ -75,7 +75,7 @@
     } from "../../entries";
     import {addDraft, draftOf, duplicateDraft, stepDraft, type Draft} from "../../entryDraft.svelte";
     import {accountOrNull, periodWords, scenarioClasses, sectionPrefix} from "../../scenarioModel";
-    import type {AssetRow, ForecastDefaults, Scenario, UnusualAmount} from "../../types";
+    import type {AssetRow, ForecastDefaults, LineRate, Scenario, UnusualAmount} from "../../types";
     import RowMenu from "../RowMenu.svelte";
     import AutoEntry from "./AutoEntry.svelte";
     import CommentEntry from "./CommentEntry.svelte";
@@ -99,6 +99,7 @@
         filter = $bindable("all"),
         accounts = $bindable(new Set()),
         unusual = [],
+        rates = [],
         render,
         onCommit,
     }: {
@@ -129,6 +130,8 @@
         accounts?: ReadonlySet<string>;
         /** The engine's verdicts against recent history (`Projection.unusual`), off the last good run; `[]` before one. */
         unusual?: readonly UnusualAmount[];
+        /** Every recurring line's rate (`Projection.rates`), off the last good run: the monthly equivalent beside a rule that is not monthly. `[]` before one. */
+        rates?: readonly LineRate[];
         /** The dialog's render call (tests); the engine's by default. */
         render?: (body: RenderProjectionBody) => Promise<string>;
         /** One edit, as the whole next scenario. */
@@ -137,7 +140,7 @@
 
     /** The journal's account types with the scenario file's own on top, as the engine reads the scenario. */
     const classes = $derived(scenarioClasses(declared, scenario));
-    const entries = $derived(entriesOf(scenario, classes, defaults, unusual));
+    const entries = $derived(entriesOf(scenario, classes, defaults, unusual, rates));
     /** The entries the account filter keeps; section headings stay, as under every chip, so the context survives. */
     const scoped = $derived(accounts.size === 0 ? entries : entries.filter((entry) => isSection(entry) || entryCoversAccounts(entry, accounts)));
     const counts = $derived(filterCounts(scoped.filter((entry) => !isSection(entry) || accounts.size === 0)));
