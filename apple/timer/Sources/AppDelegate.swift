@@ -18,6 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     private var tick: Timer?
     private var observers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
     private(set) var hotKeyFailures: [String] = []
+    /// While Settings' key recorder listens: no global key is registered, and
+    /// a save meanwhile doesn't register them again.
+    private var hotKeysSuspended = false
 
     private static let welcomedKey = "welcomed"
 
@@ -151,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         let (combo, warning) = KeyCombo.activation(settings.hotkey)
         if let warning { Log.app.error("timer.hotkey: \(warning, privacy: .public)") }
         panel.activationDisplay = combo.display
+        guard !hotKeysSuspended else { return }
         hotKeyFailures = hotKeys.register(activation: combo, directKeys: settings.directKeys)
     }
 
@@ -346,6 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     }
 
     func suspendHotKeys(_ suspended: Bool) {
+        hotKeysSuspended = suspended
         if suspended {
             hotKeys.unregisterAll()
         } else {

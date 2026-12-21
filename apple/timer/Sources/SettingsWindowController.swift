@@ -135,7 +135,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let keyRow = UI.row([recorder, resetKey], spacing: 8)
         keyRow.alignment = .centerY
         recorder.onRecord = { [weak self] combo in self?.save { $0.hotkey = combo.text } }
-        recorder.onListening = { [weak self] listening in self?.host?.suspendHotKeys(listening) }
+        recorder.onListening = { [weak self] listening in
+            self?.host?.suspendHotKeys(listening)
+            // Back on: show what registering them again found.
+            if !listening { self?.refresh() }
+        }
         keyWarning.isHidden = true
 
         directKeys.target = self

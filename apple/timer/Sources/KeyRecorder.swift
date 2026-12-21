@@ -16,6 +16,9 @@ final class KeyRecorder: NSButton {
     var onListening: ((Bool) -> Void)?
 
     private var monitor: Any?
+    /// Listening ends when the window loses the keyboard or the app stops
+    /// being the active one: the keys would stay off while you work elsewhere.
+    private var observers: [any NSObjectProtocol] = []
     private var isListening: Bool { monitor != nil }
 
     init() {
@@ -36,6 +39,10 @@ final class KeyRecorder: NSButton {
         guard let monitor else { return }
         NSEvent.removeMonitor(monitor)
         self.monitor = nil
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        observers.removeAll()
         updateTitle()
         onListening?(false)
     }
@@ -50,10 +57,21 @@ final class KeyRecorder: NSButton {
             cancel()
             return
         }
+        guard let window else { return }
         onListening?(true)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             let recorded = MainActor.assumeIsolated { self?.record(event) ?? false }
             return recorded ? nil : event
+        }
+        let center = NotificationCenter.default
+        let ends: [(Notification.Name, AnyObject)] = [
+            (NSWindow.didResignKeyNotification, window),
+            (NSApplication.didResignActiveNotification, NSApp),
+        ]
+        for (name, object) in ends {
+            observers.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.cancel() }
+            })
         }
         updateTitle()
     }
@@ -73,9 +91,11 @@ final class KeyRecorder: NSButton {
             NSSound.beep()
             return true
         }
-        cancel()
+        // Saved while the keys are still off, then they come back: registered
+        // once, with the new key.
         combo = recorded
         onRecord?(recorded)
+        cancel()
         return true
     }
 
