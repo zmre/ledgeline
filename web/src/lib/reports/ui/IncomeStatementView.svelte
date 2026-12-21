@@ -187,7 +187,7 @@
         ],
     });
 
-    const cell = (ma: Amounts["current"] | undefined): AmountCell => amountCell(ma ?? new Map(), report.base, styles);
+    const cell = (ma: Amounts["current"] | undefined): AmountCell => amountCell(ma ?? new Map(), report.base, styles, report.commodities?.present);
 
     /** Per-box accent. Static literals so Tailwind's scanner sees every class. */
     const ACCENT: Record<IsSectionKind, {text: string; rule: string}> = {

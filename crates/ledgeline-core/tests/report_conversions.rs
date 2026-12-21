@@ -695,6 +695,57 @@ fn flows_as_recorded_draw_the_most_used_commodity_and_list_the_rest() {
             .collect::<Vec<_>>(),
         "the statement's own commodities, the others offered to draw instead"
     );
+    assert_eq!(
+        report.not_drawn,
+        ["$", "POINTS", "TOK", "€"]
+            .iter()
+            .map(|s| c(s))
+            .collect::<Vec<_>>(),
+        "what the drawn transactions hold besides rupees is named, never dropped silently"
+    );
+}
+
+#[test]
+fn flows_shown_in_one_commodity_leave_nothing_undrawn() {
+    let journal = journal();
+    let Converted { report, .. } = flows_of(
+        &journal,
+        &Conversion {
+            show_in: in_("₹"),
+            ..Conversion::default()
+        },
+        "2026-01-01",
+        "2026-06-30",
+    );
+    assert!(
+        report.not_drawn.is_empty(),
+        "a valued report names what it can't convert in unpriced instead"
+    );
+}
+
+#[test]
+fn a_one_currency_book_as_recorded_still_names_its_base() {
+    // A book kept in dollars alone reads the same as recorded as in $, so the
+    // statement's % change and the sheet's column headings keep their base.
+    let journal = {
+        let path = common::fixtures_dir().join("reports/is-sections.journal");
+        let text = std::fs::read_to_string(&path).expect("readable");
+        parse_journal(&text, &path.to_string_lossy()).expect("parses")
+    };
+    let as_recorded = Conversion::default();
+    assert_eq!(
+        statement_of(&journal, &as_recorded).report.base,
+        Some(c("$"))
+    );
+    assert_eq!(
+        try_sheet(&journal, &as_recorded)
+            .expect("sheet")
+            .report
+            .base,
+        Some(c("$"))
+    );
+    // Several commodities as recorded have no one base.
+    assert_eq!(statement(&as_recorded).report.base, None);
 }
 
 #[test]

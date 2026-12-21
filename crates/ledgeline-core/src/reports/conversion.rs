@@ -208,6 +208,9 @@ pub struct Converter<'a> {
     from_costs: BTreeSet<FromCost>,
     /// How many market-valued amounts came out in each commodity.
     valued_into: BTreeMap<Commodity, usize>,
+    /// As recorded and at cost: every commodity a figure came out in, so a
+    /// report in one commodity can still name it as its base.
+    recorded_in: BTreeSet<Commodity>,
 }
 
 impl<'a> Converter<'a> {
@@ -221,6 +224,7 @@ impl<'a> Converter<'a> {
             unpriced: BTreeSet::new(),
             from_costs: BTreeSet::new(),
             valued_into: BTreeMap::new(),
+            recorded_in: BTreeSet::new(),
         }
     }
 
@@ -266,7 +270,11 @@ impl<'a> Converter<'a> {
         into: &mut MixedAmount,
     ) -> Result<(), DecError> {
         if self.conversion.show_in == ShowIn::AsRecorded {
-            return self.recorded(posting, into);
+            let recorded_in = &mut self.recorded_in;
+            return kept_amounts(self.conversion, posting, |commodity, quantity| {
+                note_recorded(recorded_in, commodity, quantity);
+                into.accumulate(commodity, quantity)
+            });
         }
         kept_amounts(self.conversion, posting, |commodity, quantity| {
             self.value_into(commodity, quantity, date, into)
@@ -282,6 +290,9 @@ impl<'a> Converter<'a> {
         let mut out = MixedAmount::new();
         if self.conversion.show_in == ShowIn::AsRecorded {
             out = balance.clone();
+            for (commodity, quantity) in out.iter() {
+                note_recorded(&mut self.recorded_in, commodity, *quantity);
+            }
         } else {
             for (commodity, quantity) in balance.iter() {
                 self.value_into(commodity, *quantity, as_of, &mut out)?;
@@ -317,8 +328,10 @@ impl<'a> Converter<'a> {
     /// The one commodity the report is shown in, when there is one: the
     /// `valueIn` target, or under market value (where each commodity goes to
     /// the commodity of its own latest price) the commodity most of the
-    /// valued amounts so far came out in, ties to the lexically first. `None`
-    /// as recorded and at cost, which keep every commodity apart.
+    /// valued amounts so far came out in, ties to the lexically first. As
+    /// recorded and at cost, which keep every commodity apart, it is the
+    /// commodity every figure so far came out in when there is only one (a
+    /// book kept in dollars alone), else `None`.
     #[must_use]
     pub fn shown_in(&self) -> Option<Commodity> {
         match &self.conversion.show_in {
@@ -328,7 +341,10 @@ impl<'a> Converter<'a> {
                 .iter()
                 .max_by_key(|&(commodity, count)| (*count, std::cmp::Reverse(commodity)))
                 .map(|(commodity, _)| commodity.clone()),
-            ShowIn::AsRecorded => None,
+            ShowIn::AsRecorded => match (self.recorded_in.first(), self.recorded_in.len()) {
+                (Some(only), 1) => Some(only.clone()),
+                _ => None,
+            },
         }
     }
 
@@ -443,6 +459,14 @@ fn from_cost(used: UsedPrice) -> FromCost {
         target: used.target,
         date: used.date,
         price: used.price,
+    }
+}
+
+/// Remember that a figure came out in `commodity`, unless it is zero (a closed
+/// position shows nothing).
+fn note_recorded(recorded_in: &mut BTreeSet<Commodity>, commodity: &Commodity, quantity: Dec) {
+    if !quantity.is_zero() && !recorded_in.contains(commodity) {
+        recorded_in.insert(commodity.clone());
     }
 }
 

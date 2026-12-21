@@ -971,8 +971,10 @@ fn column_ends(body: &Value) -> Vec<(String, String)> {
 fn assert_column_is_the_sheet(pivot: &Value, at: usize, single: &Value) {
     let ctx = |what: &str| format!("column {at}, {what}");
     // One base for every column: where most of the whole walk's figures land.
-    // A single-date sheet that holds nothing yet has none of its own.
-    if !single["base"].is_null() {
+    // A single-date sheet that holds nothing yet has none of its own, and as
+    // recorded an early sheet in one commodity names it where the whole walk,
+    // which meets more, names none.
+    if !single["base"].is_null() && !pivot["base"].is_null() {
         assert_eq!(pivot["base"], single["base"], "{}", ctx("base"));
     }
     assert_eq!(pivot["value"], single["value"], "{}", ctx("value"));
@@ -1597,7 +1599,10 @@ async fn incomestatement_grouped_renders_the_full_ladder_when_tagged() {
     .await;
 
     assert_eq!(body["multiStep"], true);
-    assert_eq!(body["base"], Value::Null, "unvalued has no base commodity");
+    assert_eq!(
+        body["base"], "$",
+        "as recorded, a book kept in one commodity still names it"
+    );
     assert_eq!(
         is_boxes(&body),
         [

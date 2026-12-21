@@ -435,8 +435,8 @@ Each response says what it did:
 - `value` is `market` when anything was valued, `cost` at cost, else `none`.
 - `base` is the `valueIn` commodity. Under `value=market` without one, it is
   the commodity most figures came out in, ties to the first in sort order. As
-  recorded and at cost it is `null`, and every figure carries its own
-  commodities.
+  recorded and at cost it is the one commodity every figure is in, on books
+  kept in one, else `null`, and every figure carries its own commodities.
 - `meta.unpriced` lists the commodities a valuation could not convert, always
   empty when nothing is valued. `meta.fromCosts` lists each price taken from a
   cost: `{commodity, target, date, price}`, with `price` an exact decimal

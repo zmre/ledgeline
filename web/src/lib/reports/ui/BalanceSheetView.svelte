@@ -206,7 +206,7 @@
         ],
     });
 
-    const cell = (ma: MixedAmount | undefined): AmountCell => amountCell(ma ?? new Map(), sheet.base, styles);
+    const cell = (ma: MixedAmount | undefined): AmountCell => amountCell(ma ?? new Map(), sheet.base, styles, sheet.commodities?.present);
     /** The widths every box pins its figure columns to, so the boxes line up. */
     const figureWidth = $derived(multi ? "w-28 min-w-28" : "");
     /** Multi-column: the line-name column takes its width from the shared colgroup. */
