@@ -11,10 +11,10 @@
      running slot), Note and Stop. Above it, on the macOS desktop app's first
      use of the tracker, a card offers the menu bar timer (`menuBar`: Open
      menu bar timer, Not now, No thanks). It doesn't take the focus, so the
-     digits work as ever; its answers have keys of their own while it shows
-     (`m`, `l`, `x`), Shift+Tab from the slots reaches its buttons, and the
-     dialog's description is the card's question, so a screen reader reads
-     it on the way in. Below, the ten slots as Track has them, each with its digit,
+     digits work as ever; Not now and No thanks have keys of their own while
+     it shows (`l`, `x`), Shift+Tab from the slots reaches its buttons, and
+     the dialog's description is the card's question, so a screen reader
+     reads it on the way in. Below, the ten slots as Track has them, each with its digit,
      name and today's total; a press does what it does on Track (stop the
      running one, switch to another), and j/k (or ↓/↑) move the focus
      between them. Slot 0 is Other… here: its key and a click open the
@@ -23,11 +23,17 @@
      the app-wide keys do. `search` (New → Start timer…) opens that account
      search at once, from slot 0, so Escape there leaves the panel open on
      it. Before time tracking is set up, it points to Track's setup instead.
+     At the foot, Open Track, and Menu bar timer wherever the Timer can open.
+
+     `m`, the card's Open and the foot's Menu bar timer open the Timer, whose
+     own panel then takes over: this one closes. A failure says why where
+     it was asked for, in the card while it shows (`card`), else above the
+     foot (`panel`).
 
      Its keys, while it is open and over any page's: the digits, j/k and
-     ↓/↑, `+`/`-`, `n` and `.` (and the card's three); they are a transient
-     layer, so they beat Track's own and a list's j/k. The state and every
-     write are the shared tracker's. -->
+     ↓/↑, `+`/`-`, `n`, `.` and `m` (and the card's `l` and `x`); they are a
+     transient layer, so they beat Track's own and a list's j/k. The state
+     and every write are the shared tracker's. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -66,7 +72,7 @@
         onPick: (key: number) => void;
         /** Close the panel (focus goes back to the lamp). */
         onClose: () => void;
-        /** The menu bar timer's first-use card (the layout's); none without it. */
+        /** The menu bar timer (the layout's): its first-use card and the foot's opener; neither without it. */
         menuBar?: MenuBarTimer | null;
     } = $props();
 
@@ -112,6 +118,9 @@
 
     const offerMenuBar = $derived(menuBar?.offered(configured) ?? false);
     const cardError = $derived(menuBar?.errorAt("card") ?? null);
+    const panelError = $derived(menuBar?.errorAt("panel") ?? null);
+    /** Whether the Timer can open from here now: set up, available, and no open under way. */
+    const canOpenMenuBar = (): boolean => configured && menuBar !== null && menuBar.available && !menuBar.busy;
 
     /** A card's answer: it goes, and the focus goes back to the slots rather than the page. */
     function answered(answer: () => void): void {
@@ -119,8 +128,9 @@
         queueMicrotask(focusSlots);
     }
 
+    /** Open the menu bar timer, for the card while it shows, else for the panel: opened, its panel takes over from this one. */
     async function openMenuBar(): Promise<void> {
-        if (menuBar !== null && (await menuBar.open("card"))) queueMicrotask(focusSlots);
+        if (menuBar !== null && (await menuBar.open(offerMenuBar ? "card" : "panel"))) onClose();
     }
 
     /** Whether the card's keys act now: it shows and no open is under way. */
@@ -239,14 +249,8 @@
             {keys: "-", label: "Start the running timer a step later", group: "Time", enabled: isRunning, run: () => adjust(-1)},
             {keys: "n", label: "Write a note on the running timer", group: "Time", enabled: isRunning, run: note},
             {keys: ".", label: "Stop the timer", group: "Time", enabled: isRunning, run: () => void tracker.stop()},
+            {keys: "m", label: "Open the menu bar timer", group: "Time", enabled: canOpenMenuBar, run: () => void openMenuBar()},
             // The menu bar timer's card, while it shows.
-            {
-                keys: "m",
-                label: "Open the menu bar timer",
-                group: "Time",
-                enabled: () => cardKeys() && menuBar?.available === true,
-                run: () => void openMenuBar(),
-            },
             {keys: "l", label: "Menu bar timer: not now", group: "Time", enabled: cardKeys, run: () => answered(() => menuBar?.later())},
             {keys: "x", label: "Menu bar timer: no thanks", group: "Time", enabled: cardKeys, run: () => answered(() => menuBar?.decline())},
         ],
@@ -410,10 +414,18 @@
             {/each}
         </ol>
 
+        {#if panelError !== null}
+            <p class="text-xs text-error" role="alert" data-testid="time-lamp-menubar-error">{panelError}</p>
+        {/if}
         <footer class="flex items-center gap-2 text-xs text-base-content/60">
             <!-- eslint-disable svelte/no-navigation-without-resolve -- the layout resolves it -->
             <a href={trackHref} class="link link-hover" onclick={onClose} data-testid="time-lamp-open-track">Open Track</a>
             <!-- eslint-enable svelte/no-navigation-without-resolve -->
+            {#if menuBar?.available}
+                <button type="button" class="link link-hover" disabled={menuBar.busy} onclick={() => void openMenuBar()} data-testid="time-lamp-open-menubar">
+                    Menu bar timer <kbd class="kbd kbd-xs">m</kbd>
+                </button>
+            {/if}
             <span class="ml-auto"><kbd class="kbd kbd-xs">T</kbd> or <kbd class="kbd kbd-xs">Esc</kbd> closes</span>
         </footer>
     {/if}
