@@ -78,9 +78,12 @@ struct FakeFeed {
     history: HashMap<&'static str, FakeHistory>,
     /// What each ticker's reply says it is; none by default.
     instruments: HashMap<&'static str, Instrument>,
-    /// The currency each ticker's reply says its prices are in; none by
-    /// default.
+    /// The currency each ticker's reply says its prices are in. Like
+    /// Yahoo's, every reply says: `USD` unless set here, and nothing for a
+    /// ticker in `silent`.
     currencies: HashMap<&'static str, &'static str>,
+    /// Tickers whose replies don't say their currency.
+    silent: Vec<&'static str>,
     requests: Arc<AtomicUsize>,
     /// Run with each latest-close ticker as it is fetched: a test's way to
     /// change the journal while the button's fetch is in flight.
@@ -94,6 +97,7 @@ impl FakeFeed {
             history: HashMap::new(),
             instruments: HashMap::new(),
             currencies: HashMap::new(),
+            silent: Vec::new(),
             requests: Arc::default(),
             during_fetch: None,
         }
@@ -129,6 +133,21 @@ impl FakeFeed {
     fn currency(mut self, ticker: &'static str, currency: &'static str) -> Self {
         self.currencies.insert(ticker, currency);
         self
+    }
+
+    /// Every reply for `ticker` leaves its currency out.
+    fn no_currency(mut self, ticker: &'static str) -> Self {
+        self.silent.push(ticker);
+        self
+    }
+
+    /// What a reply for `ticker` says its prices are in.
+    fn currency_of(&self, ticker: &str) -> Option<String> {
+        if self.silent.contains(&ticker) {
+            return None;
+        }
+        let currency = self.currencies.get(ticker).copied().unwrap_or("USD");
+        Some(currency.to_string())
     }
 
     fn with_history(history: impl IntoIterator<Item = (&'static str, FakeHistory)>) -> Self {
@@ -186,7 +205,7 @@ impl PriceFeed for FakeFeed {
     ) -> Result<ChartReply<Option<FetchedPrice>>, YahooError> {
         Ok(ChartReply {
             instrument: self.instruments.get(ticker).cloned(),
-            currency: self.currencies.get(ticker).map(|c| (*c).to_string()),
+            currency: self.currency_of(ticker),
             ..ChartReply::bare(self.latest_close(ticker, as_of).await?)
         })
     }
@@ -198,7 +217,7 @@ impl PriceFeed for FakeFeed {
     ) -> Result<ChartReply<Vec<FetchedPrice>>, YahooError> {
         Ok(ChartReply {
             instrument: self.instruments.get(ticker).cloned(),
-            currency: self.currencies.get(ticker).map(|c| (*c).to_string()),
+            currency: self.currency_of(ticker),
             ..ChartReply::bare(self.daily_closes(ticker, from).await?)
         })
     }
@@ -1794,6 +1813,59 @@ P 2026-01-05 VOD £0.70
         tree.read("main.journal")
     );
     assert_eq!(result_for(&body, "VOD")["commodity"], json!("£"));
+}
+
+/// Pound books holding a dollar stock and a coin. A reply that doesn't say
+/// its currency is not recorded as pounds (`P … AAPL £228.00` would value
+/// the shares at £2,280), and the summary says why. The coin was asked for
+/// as its pound pair, `BTC-GBP`, so its reply is in pounds whatever it says.
+#[tokio::test]
+async fn a_price_whose_currency_yahoo_leaves_out_is_not_guessed() {
+    let books = "\
+commodity £1,000.00
+commodity 1.0000 AAPL
+commodity 1.00000000 BTC  ; type: crypto
+
+2026-01-02 opening
+    assets:bank      £9,000.00
+    equity:opening
+
+2026-01-05 buy apple
+    assets:broker    10 AAPL @ £160.00
+    assets:bank
+
+2026-01-06 buy bitcoin
+    assets:crypto    0.10000000 BTC @ £40,000.00
+    assets:bank
+";
+    let feed = FakeFeed::new([
+        ("AAPL", FakeQuote::Price("2026-06-30", dec(22800, 2))),
+        ("BTC-GBP", FakeQuote::Price("2026-06-30", dec(5_000_000, 2))),
+    ])
+    .no_currency("AAPL")
+    .no_currency("BTC-GBP");
+    let tree = Tree::with_prices_journal(books, feed);
+    let (code, body) = post_json(
+        &tree,
+        "/api/prices/update",
+        json!({"journalId": "prices.journal"}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let apple = result_for(&body, "AAPL");
+    assert_eq!(apple["outcome"], json!("refused"), "{apple}");
+    let why = apple["warning"].as_str().expect("why");
+    assert!(
+        why.contains("didn't say which currency AAPL is priced in") && why.contains("in £"),
+        "{why}"
+    );
+    let coin = result_for(&body, "BTC");
+    assert_eq!(coin["outcome"], json!("updated"), "{coin}");
+    assert_eq!(coin["commodity"], json!("£"), "{coin}");
+    assert_eq!(
+        tree.read("prices.journal"),
+        format!("{PRICES_HEADER}P 2026-06-30 BTC £50000.00\n")
+    );
 }
 
 /// Books kept in `¥` keep their yen prices in `¥`, with no note: an untagged

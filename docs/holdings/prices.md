@@ -154,15 +154,18 @@ London, Johannesburg and Tel Aviv quote some listings in hundredths of their
 currency: pence (`GBp`), cents (`ZAc`) and agorot (`ILA`). Ledgeline divides
 those by 100, so a close of 7,100.50p is written as `£71.005`.
 
-A reply that doesn't name its currency is written in your default price
-currency.
+A reply that doesn't name its currency isn't recorded, and the summary says
+why: written in your default price currency, it could be the wrong money. A
+coin is the exception. It is asked for as its pair in your
+[default price currency](#the-default-price-currency), such as `BTC-USD`, so
+its reply is in that currency either way.
 
 #### The default price currency
 
-When Yahoo doesn't say a currency, and when a coin needs a pair, Ledgeline uses
-the currency your `P` lines price the most of your current stocks in. On a
-tie, or with no stocks held, it takes the currency your `P` lines use most.
-Books with no `P` lines yet use the currency their entries use most. Exchange rates don't use this: each is priced as
+When a coin needs a pair, Ledgeline uses the currency your `P` lines price the
+most of your current stocks in. On a tie, or with no stocks held, it takes the
+currency your `P` lines use most. Books with no `P` lines yet use the currency
+their entries use most. Exchange rates don't use this: each is priced as
 [Which pair each currency gets](#which-pair-each-currency-gets) describes.
 
 ### The currency tag
