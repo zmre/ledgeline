@@ -5144,3 +5144,155 @@ async fn the_sample_projection_loads_beside_the_sample_and_projects_cleanly() {
     assert_eq!(projection["warnings"], json!([]));
     assert_eq!(projection["runway"], Value::Null, "{}", projection["cash"]);
 }
+
+// ---------------------------------------------------------------------------
+// Costs and lots a client cannot send
+// ---------------------------------------------------------------------------
+
+/// Rules and a one-off whose amounts carry what the wire has no field for: a
+/// `@` unit cost, a `@@` total, a `{…}` lot, and a turned-off priced rule.
+const PRICED: &str = "\
+; Ledgeline projection
+; projection: Priced
+; created: 2026-01-01
+; updated: 2026-01-01
+
+~ monthly  lunch at the card's rate
+    expenses:travel      €40.00 @ $1.15
+    assets:cash
+
+~ monthly  dinner at the card's total
+    expenses:travel      €20.00 @@ $23.50
+    assets:cash
+
+~ monthly  index fund
+    assets:brokerage      2 VTI {$250.00}
+    assets:cash
+
+; ~ monthly  museum, turned off
+;     expenses:travel      €12.00 @ $1.15
+;     assets:cash
+
+~ monthly  rent
+    expenses:rent      $1500.00
+    assets:cash
+
+~ 2026-09-01  flight
+    expenses:travel      €400.00 @ $1.15
+    assets:cash
+";
+
+const PRICED_FILE: &str = "plans/projection-priced.journal";
+const PRICED_URI: &str = "/api/projections/plans/projection-priced.journal";
+
+/// `scenario` (as served) with the line in `group` set to `mantissa`.
+fn with_line_quantity(scenario: &mut Value, group: &str, mantissa: &str) {
+    let line = scenario["lines"]
+        .as_array_mut()
+        .expect("lines")
+        .iter_mut()
+        .find(|line| line["group"] == group)
+        .unwrap_or_else(|| panic!("no line in {group}"));
+    line["amount"]["quantity"]["mantissa"] = json!(mantissa);
+}
+
+/// **A save keeps every cost and lot, though the editor cannot send them.**
+/// The wire carries an amount's commodity, number and precision only, so
+/// each `@`, `@@` and `{…}` comes back from the file the save was checked
+/// against: a scenario saved back as served rewrites nothing but `updated:`,
+/// an edit to another rule leaves the priced ones byte for byte, and an edit
+/// to a priced amount's number keeps its cost or lot as written.
+#[tokio::test]
+async fn a_save_keeps_every_cost_and_lot_the_editor_cannot_send() {
+    let tree = Tree::new(&[(PRICED_FILE, PRICED)]);
+    let (status, doc) = file_json(&tree.state, "GET", PRICED_URI, None).await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    let groups: Vec<(&str, &str)> = doc["scenario"]["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .map(|line| {
+            (
+                line["group"].as_str().expect("group"),
+                line["account"].as_str().expect("account"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            ("rule:0", "expenses:travel"),
+            ("rule:1", "expenses:travel"),
+            ("rule:2", "assets:brokerage"),
+            ("off:0", "expenses:travel"),
+            ("rule:3", "expenses:rent"),
+        ],
+        "{}",
+        doc["scenario"]["lines"]
+    );
+    assert!(
+        doc["scenario"]["lines"][0]["amount"].get("cost").is_none(),
+        "the wire has no cost: {}",
+        doc["scenario"]["lines"][0]["amount"]
+    );
+
+    // Saved back as served, and as a client from before layouts sends it:
+    // nothing but `updated:` moves.
+    let legacy_tree = Tree::new(&[(PRICED_FILE, PRICED)]);
+    let (_, legacy_doc) = file_json(&legacy_tree.state, "GET", PRICED_URI, None).await;
+    let (status, saved) = put(
+        &legacy_tree.state,
+        PRICED_URI,
+        &legacy_doc["revision"],
+        active_legacy(&legacy_doc["scenario"]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        sans_updated(&legacy_tree.read(PRICED_FILE)),
+        sans_updated(PRICED)
+    );
+    let (status, saved) = put(
+        &tree.state,
+        PRICED_URI,
+        &doc["revision"],
+        handed_back(&doc["scenario"]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(sans_updated(&tree.read(PRICED_FILE)), sans_updated(PRICED));
+
+    // Another rule edited: the priced ones keep their bytes.
+    let mut scenario = handed_back(&saved["scenario"]);
+    with_line_quantity(&mut scenario, "rule:3", "160000");
+    let (status, saved) = put(&tree.state, PRICED_URI, &saved["revision"], scenario).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let after = tree.read(PRICED_FILE);
+    assert_eq!(
+        sans_updated(&after),
+        sans_updated(PRICED).replace(
+            "    expenses:rent      $1500.00\n",
+            "    expenses:rent  $1600.00\n"
+        )
+    );
+
+    // Each priced number edited: the cost or lot stays as written.
+    let mut scenario = handed_back(&saved["scenario"]);
+    with_line_quantity(&mut scenario, "rule:0", "5000");
+    with_line_quantity(&mut scenario, "rule:1", "2500");
+    with_line_quantity(&mut scenario, "rule:2", "3");
+    with_line_quantity(&mut scenario, "off:0", "1500");
+    scenario["events"][0]["postings"][0]["amount"]["quantity"]["mantissa"] = json!("50000");
+    let (status, saved) = put(&tree.state, PRICED_URI, &saved["revision"], scenario).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let after = tree.read(PRICED_FILE);
+    for written in [
+        "    expenses:travel  €50.00 @ $1.15\n",
+        "    expenses:travel  €25.00 @@ $23.50\n",
+        "    assets:brokerage  3 VTI {$250.00}\n",
+        ";     expenses:travel  €15.00 @ $1.15\n",
+        "    expenses:travel  €500.00 @ $1.15\n",
+    ] {
+        assert!(after.contains(written), "no {written:?} in:\n{after}");
+    }
+}

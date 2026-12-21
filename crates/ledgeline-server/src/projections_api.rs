@@ -3015,6 +3015,11 @@ fn update_scenario(
     let doc = ProjectionDoc::parse_with_styles(&text, &name, declared, inherited)
         .map_err(|error| serialize_failed(id, &error))?;
     let mut scenario = with_file_text(&doc, scenario);
+    // The wire has no field for a cost or a lot, so they come back from the
+    // file: a save never drops a rule's `@`, `@@` or `{…}`.
+    if let Some(restored) = doc.with_written_amounts(&scenario) {
+        scenario = std::borrow::Cow::Owned(restored);
+    }
     // The default marker is the FILE's, not the client's: read
     // from the bytes the revision was just checked against, so a save keeps a
     // star set from anywhere — and one from an older client keeps it too.
