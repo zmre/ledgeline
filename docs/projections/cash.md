@@ -182,8 +182,13 @@ end dates are exclusive, so they are the day after the last projected day. The
 `expr:` leaves out real transactions dated on or after the cutoff and keeps the
 forecast. Use `-Q`, `-Y` or `-W` instead of `-M` for other intervals, and `is`
 or `cf` instead of `bs` for the other statements. If you hold other
-commodities, add `--value=end,$` to value each column at its own end, as the
-tab does.
+commodities, add `--value=end,$` to `bs` and `cf` to value each column at its
+own end, as the tab does. The income statement reads as recorded unless you
+pick **Show in** (see [Commodities](index.md#commodities)), so `is` needs no
+`--value`. For Show in $, add `--value=then,$ --infer-market-prices`. The
+tab converts a projected posting at the prices known before the cutoff, so
+the two agree while no real `P` directive or `@` cost is dated on or after the
+cutoff.
 
 With **Compare vs actuals** ticked, the as-projected columns are the same
 command with the first actual day in place of the cutoff and the cutoff as the

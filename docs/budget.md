@@ -352,18 +352,39 @@ you clicked.
 
 ### Spending in another currency
 
-A goal is in one commodity, such as `$`. If a category's spending also
-includes another commodity, such as euros spent on a trip, Ledgeline converts
-it to the goal's commodity before drawing the bar. It uses your journal's `P`
-price directives, at the price in effect on the last day of the span. This
-matches what `hledger balance --budget -V` prints for the same dates. Prices
-implied by `@` costs are not used, which is also hledger's default. The goal
-itself is never converted.
+The budget opens **as recorded**, as `hledger balance --budget` prints it
+without `-V`: every goal and every actual stays in the commodity it was
+written in. A goal is in one commodity, such as `$`. If a category's spending
+also includes another commodity, such as euros spent on a trip, the row shows
+both amounts and draws no bar, because the two can't be compared as they
+stand. Instead of a verdict, **Remaining** says `EUR not converted` (or
+whichever commodity it is).
 
-If no price connects a commodity to the goal's commodity, that part is left as
-it is. The row then shows both amounts, draws no bar, and says
-`no price for EUR` (or whichever commodity it is) under **Remaining**. Add a
-`P` directive for that commodity and the row gets its bar.
+When the budget holds two or more commodities, the controls bar has the same
+**Commodities** button as the Balance Sheet and the P&L. Press <kbd>c</kbd> to
+open it. **Show in** converts goals and actuals into one commodity, using your
+`P` directives and the prices implied by `@` and `@@` costs:
+
+- actual spending is converted at each posting's date, as
+  `hledger balance --budget --value=then,$ --infer-market-prices` does, so a
+  past month's bar doesn't move when rates do;
+- each month's goal is converted at that month's end: what the month's
+  budget was worth once it was over, as `--value=end,$` does for each column
+  of `hledger balance --budget -M`.
+
+**At cost** and **Include** work as they do on the statements, on both sides:
+a commodity left out is left out of the goals too. The **Not budgeted** section
+below follows the same choice. The budget remembers its choice for each
+ledger, and a link carries it. See [Commodities and
+valuation](reports/index.md#commodities-and-valuation) for the panel and its
+keys.
+
+If Show in finds no price for a commodity, that part stays as it is, the row
+says `no price for EUR` under **Remaining**, and a yellow banner above the
+table names the commodity. Add a `P` directive for it and the row gets its
+bar. A conversion that used a purchase price because no market price existed
+is named in a blue banner. A journal in one commodity has no button, and its
+bars read as before.
 
 ### Pace: where you should be by now
 

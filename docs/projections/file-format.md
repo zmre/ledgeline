@@ -506,11 +506,11 @@ $ hledger -f main.journal -f projection-series-a.journal bs \
     --forecast=2026-10-01..2027-10-01 -M -b 2026-08-01 -e 2027-10-01 \
     expr:"NOT (date:2026-10-01.. AND NOT tag:generated)"
 
-# The same window as an income statement, other commodities valued as the tab
-# values them.
+# The same window as an income statement, as recorded, as the tab shows it
+# until you pick Show in.
 $ hledger -f main.journal -f projection-series-a.journal is \
     --forecast=2026-10-01..2027-10-01 -M -b 2026-08-01 -e 2027-10-01 \
-    expr:"NOT (date:2026-10-01.. AND NOT tag:generated)" --value=end,$
+    expr:"NOT (date:2026-10-01.. AND NOT tag:generated)"
 ```
 
 These agree with the tab account by account and period by period, except where

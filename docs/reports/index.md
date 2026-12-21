@@ -69,7 +69,7 @@ Press <kbd>c</kbd> to open the panel. <kbd>↓</kbd> and <kbd>↑</kbd> move thr
 
 Each of the three tabs remembers its choice for each ledger, in `ui-prefs.toml` (see [Settings files](../settings/settings-files.md#the-keys)), so picking ₹ once keeps that ledger's Balance Sheet in ₹. A link wins over the remembered choice. It carries the choice as `in`, `cost=1`, `only` or `except`, such as `?tab=bs&asof=2026-07-08&in=%24`, and as recorded adds nothing. An Accounts link saved with the older `commodity` and `as` still opens on the same figures.
 
-The other tabs don't have the button yet and work as before.
+Insights and Subscriptions have the button too, and so do the Budget and Projections pages. See [Insights](insights.md#commodities), [Subscriptions](subscriptions.md#commodities), [the Budget](../budget.md#spending-in-another-currency) and [Projections](../projections/index.md#commodities) for what it does there. The other tabs don't have the button yet and work as before.
 
 ### Missing prices
 
