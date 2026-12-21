@@ -1,6 +1,6 @@
 ---
 title: Cash flow
-description: "The statement of cash flows: net income adjusted by every non-cash balance-sheet change, sorted into operating, investing and financing, reconciled to your cash accounts. The cfsection: and cfgroup: tags, the defaults, closing entries, currency exchange, the chart and the export."
+description: "The statement of cash flows: net income adjusted by every non-cash balance-sheet change, sorted into operating, investing and financing, reconciled to your cash accounts. The cfsection: and cfgroup: tags, the defaults, closing entries, currency exchange, the Commodities button, the chart and the export."
 order: 40
 tags: [reports, account-tags]
 ---
@@ -37,13 +37,23 @@ Every line shows the account's **effect on cash**. An asset that grew used cash,
 
 Every transaction balances, so net income plus every line adds up exactly to the change in your cash accounts, in every column and every currency. **Net change in cash** is computed that way, and **Ending cash** minus **Beginning cash** must equal it. If a column ever disagrees, a note at the bottom of the statement says so. The only cause is a posting date that puts one side of a transaction in a different period from the other, and the Total column still agrees.
 
-Three rules keep the statement reconciled:
+As recorded, three rules keep the statement reconciled:
 
 - **Figures are at cost, never at market value.** Buying 10 shares for $1,500 moved $1,500 of cash, so the brokerage line reads −$1,500, not "10 AAPL".
 - **Cash stays in the currency you hold.** Changing $571 into 500 EUR moves both balances, and the difference between the two currencies shows on its own line, **Effect of exchange rates on cash**, as on a GAAP statement.
 - **Closing entries are left out.** A transaction whose postings are all to revenue, expense and equity accounts is a year-end close. It moves net income into retained earnings without touching cash, so counting it would show net income twice. Ledgeline recognises it by account types, never by name, so `equity:retained-earnings` needs no tag.
 
 Unbalanced virtual postings (`(account)` in parentheses) are left out for the same reason: they don't balance with the rest of their transaction.
+
+## Commodities
+
+Cash Flow opens as recorded, each figure in the commodity it moved in. When the statement holds two or more commodities, the controls bar has a **Commodities** button (<kbd>c</kbd>), as on the Balance Sheet and P&L (see [Commodities and valuation](index.md#commodities-and-valuation)):
+
+- **Show in** shows the whole statement in one commodity, and it still reconciles. Net income and every line are money that moved, so each posting is valued at its own date, as `hledger is --value=then,₹ --infer-market-prices` does. Beginning and Ending cash are balances, so each is valued on its own date: the day before the column starts and the column's last day. **Effect of exchange rates on cash** is then what makes the two agree: the exchange difference written into costs, plus the gain or loss on cash held in another currency while its rate moved, as on a GAAP statement.
+- **At cost** takes cash that has an `@` or `@@` cost at that cost too, as `-B` does. Changing $571 into 500 EUR then reads as $571 on both sides, with nothing left for the exchange line.
+- **Include** keeps only the commodities you tick. Leaving one out can drop one side of a transaction (the euros of a dollars-to-euros change), and then the statement no longer reconciles. The note at the bottom says so, and including every commodity brings it back.
+
+A commodity Show in can't convert keeps its own figures, and the banner above the report names it, as on the other tabs.
 
 ## Controls
 
@@ -53,6 +63,7 @@ Unbalanced virtual postings (`(account)` in parentheses) are left out for the sa
 | **To** | Last day of the report, inclusive | Today |
 | **Interval** | **Total**, **Monthly**, **Quarterly** or **Yearly** | Monthly |
 | **Account depth** | How deep an untagged account's line rolls up | 3 |
+| **Commodities** | Show in one commodity, at cost, or only some commodities (see [Commodities](#commodities)) | As recorded |
 
 The **Account depth** slider stops at the deepest account the statement
 lists, so every setting changes something. An `[cashflow] --depth`
@@ -127,7 +138,7 @@ The tag inherits to sub-accounts. It works on cash accounts too: tag several ban
 
 Above the statement, one stacked bar per period for each section: **Operating**, **Investing**, **Financing**, and **Exchange rates** when there is any. Cash in is above zero and cash out below it, and the **Net change in cash** is the line across the bars. Every bar segment is a section total in the statement below. Each section's bars use the colour of its heading in the statement, so the chart and the table use the same colour for Operating, Investing and Financing whatever their sizes. Exchange rates is grey.
 
-The chart draws one currency. Anything else is named under it ("Charted in $ only; EUR not shown"), and the statement still shows it. With Interval set to Total there is one column, so the chart asks for a wider range instead of drawing a single bar.
+The chart draws one currency. Anything else is named under it ("Charted in $ only; EUR not shown"), and the statement still shows it. **Show in** draws everything in one. With Interval set to Total there is one column, so the chart asks for a wider range instead of drawing a single bar.
 
 ## Export
 
@@ -142,7 +153,13 @@ GET /api/reports/cashflow
       &interval=total|monthly|quarterly|yearly
                               (default: monthly; daily and weekly also work)
       &depth=N                (default: 2)
+      &value, &valueIn, &atCost, &only, &except   (default: as recorded)
 ```
+
+`value`, `valueIn`, `atCost`, `only` and `except` are the [commodities and
+valuation parameters](balance-sheet.md#commodities-and-valuation-parameters)
+the balance sheet takes, with `atCost=1` applying to cash too. The response
+carries `base`, `meta` and `commodities` as the balance sheet's does.
 
 Each line carries `label` and `account` (`null` for a `cfgroup:` line), and its
 rows are outline rows `{kind, label, level, account, …}` with `kind` one of
