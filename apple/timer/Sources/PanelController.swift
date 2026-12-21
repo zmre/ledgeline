@@ -238,6 +238,8 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         render()
     }
 
+    /// Other…: the search over every account. With nothing typed the core
+    /// lists slot 0's account first, and the search selects its first line.
     func openSearch() {
         guard let state, state.problem == nil, state.configured, !welcome else {
             NSSound.beep()
@@ -307,8 +309,8 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         let running = state?.running != nil
         switch key {
         case let .digit(digit):
-            // `0` always picks another account, as in the Invoicer's tracker;
-            // a click on slot 0's line toggles what it holds.
+            // `0` always picks another account, as in the Invoicer's tracker
+            // (and as a click on slot 0's line does).
             if digit == 0 {
                 openSearch()
             } else {
@@ -332,10 +334,6 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         case .cancel: close()
         }
         return true
-    }
-
-    private var slotZeroIsEmpty: Bool {
-        state?.slots.first(where: { $0.key == 0 })?.account == nil
     }
 
     private func moveSelection(by delta: Int) {
@@ -481,47 +479,54 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         for slot in state.slots {
             add(slotRow(slot), fullWidth: true)
         }
-        if !slotZeroIsEmpty {
-            add(otherRow(), fullWidth: true)
-        }
 
         add(UI.label("1–9 start/stop · 0 other · . stop · +/− step · n note · _ snap", size: 10.5, color: .tertiaryLabelColor), fullWidth: true)
         addFooter()
     }
 
+    /// A slot's line: a click toggles it, as its key does. Slot 0's always
+    /// reads Other… and opens the search, by click and by key, as `0` does
+    /// (`/` too). The account it remembers, the last picked there, shows
+    /// beside it with its figure and ▶, and the search lists it first,
+    /// selected, so Return there toggles it.
     private func slotRow(_ slot: TimerSlot) -> NSView {
-        let isOther = slot.key == 0 && slot.account == nil
-        let text = slot.label ?? (isOther ? "Other…" : "—")
-        let name = UI.label(text, color: slot.account == nil && !isOther ? .tertiaryLabelColor : .labelColor)
         let key = slot.key
         let today = slot.account == nil ? [] : [figure { state in
             Text.minutes(state.slots.first { $0.key == key }?.todayMinutes ?? 0)
         }]
-        let line = Self.listLine(key: String(key), running: slot.running, name: name, then: today)
-        let row = clickableRow(line, byKeys: slot.account != nil || isOther) { [weak self] in
-            if isOther { self?.openSearch() } else { self?.actions?.toggleSlot(slot.key) }
+        if key == 0 {
+            let remembered = slot.account.map { UI.label(slot.label ?? $0, size: 12, color: .secondaryLabelColor) }
+            let line = Self.listLine(key: "0", running: slot.running, name: UI.label("Other…"), detail: remembered, then: today)
+            let row = clickableRow(line) { [weak self] in self?.openSearch() }
+            row.toolTip = "Search all accounts"
+            return row
         }
+        let name = UI.label(slot.label ?? "—", color: slot.account == nil ? .tertiaryLabelColor : .labelColor)
+        let line = Self.listLine(key: String(key), running: slot.running, name: name, then: today)
+        let row = clickableRow(line, byKeys: slot.account != nil) { [weak self] in self?.actions?.toggleSlot(key) }
         if slot.kind == .pinned, slot.account != nil {
-            row.toolTip = "Pinned to \(slot.key)"
+            row.toolTip = "Pinned to \(key)"
         }
         return row
     }
 
-    private func otherRow() -> NSView {
-        let name = UI.label("Other…", color: .secondaryLabelColor)
-        return clickableRow(Self.listLine(key: "/", running: false, name: name)) { [weak self] in self?.openSearch() }
-    }
-
-    /// A line of the slot list: its key, ▶ while it runs, the name taking
-    /// the room, and what follows (its figure).
-    private static func listLine(key: String, running: Bool, name: NSTextField, then trailing: [NSView] = []) -> NSView {
+    /// A line of the slot list: its key, ▶ while it runs, the name, a
+    /// secondary detail where there is one, and what follows (its figure).
+    /// The detail, else the name, takes the room and is cut short first.
+    private static func listLine(key: String, running: Bool, name: NSTextField, detail: NSTextField? = nil,
+                                 then trailing: [NSView] = []) -> NSView {
         let keyLabel = UI.figure(key, size: 12, weight: .medium)
         keyLabel.widthAnchor.constraint(equalToConstant: 12).isActive = true
         let marker = UI.label(running ? "▶" : "", size: 10, color: .controlAccentColor)
         marker.widthAnchor.constraint(equalToConstant: 12).isActive = true
-        name.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return UI.row([keyLabel, marker, name] + trailing)
+        if detail != nil {
+            name.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+            name.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        }
+        let roomy = detail ?? name
+        roomy.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        roomy.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return UI.row([keyLabel, marker, name] + (detail.map { [$0] } ?? []) + trailing)
     }
 
     /// A line that acts on a click; `byKeys` ones the arrow keys and Return
