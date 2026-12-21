@@ -5377,8 +5377,12 @@ impl Live {
         let cached = crate::intraday::cached_quotes(cache, journal);
         let quotes: Vec<_> = cached.iter().map(|(quote, _)| quote.clone()).collect();
         let codes = ledgeline_core::holdings::CurrencyCodes::from_tags(&journal.commodity_tags);
-        let live =
-            ledgeline_core::holdings::live_price_directives(&journal.prices, &quotes, as_of, &codes);
+        let live = ledgeline_core::holdings::live_price_directives(
+            &journal.prices,
+            &quotes,
+            as_of,
+            &codes,
+        );
         if live.is_empty() {
             return None;
         }

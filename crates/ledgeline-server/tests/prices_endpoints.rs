@@ -1751,8 +1751,12 @@ commodity 1.0000 SAP  ; yahoo: SAP.DE
     let feed = FakeFeed::new([("SAP.DE", FakeQuote::Price("2026-06-30", dec(18000, 2)))])
         .currency("SAP.DE", "EUR");
     let tree = Tree::with_prices_journal(journal, feed);
-    let (status, body) =
-        post_json(&tree, "/api/prices/update", json!({"journalId": "prices.journal"})).await;
+    let (status, body) = post_json(
+        &tree,
+        "/api/prices/update",
+        json!({"journalId": "prices.journal"}),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         tree.read("prices.journal"),

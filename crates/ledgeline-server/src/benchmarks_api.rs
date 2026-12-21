@@ -49,7 +49,9 @@ use axum::response::Response;
 use futures::stream::{self, StreamExt};
 use ledgeline_core::edit::render_dec;
 use ledgeline_core::holdings::benchmark::{Close, benchmark_returns, simulate_benchmark};
-use ledgeline_core::holdings::{CurrencyCodes, DatedFlow, HoldingsPoint, holdings_series_and_flows};
+use ledgeline_core::holdings::{
+    CurrencyCodes, DatedFlow, HoldingsPoint, holdings_series_and_flows,
+};
 use ledgeline_core::parse_journal;
 use ledgeline_core::reports::periods::{add_days, weekday_on_or_before};
 use serde::{Deserialize, Serialize};

@@ -1079,11 +1079,15 @@ mod tests {
     #[test]
     fn a_reply_says_what_currency_its_prices_are_in() {
         assert_eq!(
-            parse_chart_currency(recorded!("BTC-EUR")).unwrap().as_deref(),
+            parse_chart_currency(recorded!("BTC-EUR"))
+                .unwrap()
+                .as_deref(),
             Some("EUR")
         );
         assert_eq!(
-            parse_chart_currency(recorded!("BTC-USD")).unwrap().as_deref(),
+            parse_chart_currency(recorded!("BTC-USD"))
+                .unwrap()
+                .as_deref(),
             Some("USD")
         );
         // London quotes in pence, and a reply with no quote still says so.

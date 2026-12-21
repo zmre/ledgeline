@@ -109,7 +109,7 @@ use crate::price_files::{self, PRICES_DIR, PRICES_EXT, PRICES_INCLUDE};
 use crate::reports_api::{WireDec, compute, today_utc};
 use crate::security::no_store_json as no_store;
 use crate::tickers::{Tickers, Verdict, judge};
-use crate::yahoo::{FetchedPrice, Instrument, YahooError};
+use crate::yahoo::{ChartReply, FetchedPrice, Instrument, YahooError};
 
 /// How many symbols are fetched from Yahoo Finance at once. Bounded so a large
 /// portfolio does not open dozens of simultaneous connections; small enough
@@ -389,11 +389,12 @@ pub(crate) async fn update(
                             reply.instrument.clone(),
                             now_seconds(),
                         );
-                        (
-                            reply.data.into_iter().collect(),
-                            reply.instrument,
-                            reply.currency,
-                        )
+                        ChartReply {
+                            data: reply.data.into_iter().collect(),
+                            quote: None,
+                            instrument: reply.instrument,
+                            currency: reply.currency,
+                        }
                     });
                 FetchOutcome::from_reply(symbol, result)
             }
@@ -1060,17 +1061,18 @@ pub(crate) struct FetchOutcome {
 }
 
 impl FetchOutcome {
-    /// A fetch's closes, instrument and currency, or its error.
+    /// A fetch's closes, instrument and currency, or its error. The reply's
+    /// market quote is not read: it goes to the intraday cache instead.
     pub(crate) fn from_reply(
         symbol: WirePriceSymbol,
-        reply: Result<(Vec<FetchedPrice>, Option<Instrument>, Option<String>), YahooError>,
+        reply: Result<ChartReply<Vec<FetchedPrice>>, YahooError>,
     ) -> Self {
         match reply {
-            Ok((closes, instrument, currency)) => Self {
+            Ok(reply) => Self {
                 symbol,
-                result: Ok(closes),
-                instrument,
-                currency,
+                result: Ok(reply.data),
+                instrument: reply.instrument,
+                currency: reply.currency,
             },
             Err(error) => Self {
                 symbol,
@@ -1139,7 +1141,8 @@ impl<'j> PriceCurrencies<'j> {
                 warning: None,
             };
         };
-        let stands_for = |commodity: &Commodity| self.codes.iso_code(&commodity.0) == Some(quote.iso);
+        let stands_for =
+            |commodity: &Commodity| self.codes.iso_code(&commodity.0) == Some(quote.iso);
         let commodity = self
             .prices
             .lookup(&Commodity(symbol.to_string()), self.as_of)

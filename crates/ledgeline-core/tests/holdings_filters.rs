@@ -4,8 +4,7 @@
 
 use ledgeline_core::holdings::{
     AnchorHorizon, CurrencyCodes, HoldingsScope, LiveQuote, ScopeMode, SeriesWindow, anchor_range,
-    anchor_window,
-    compute_holdings, first_holding_date, first_other_holding_date, holdings_flows,
+    anchor_window, compute_holdings, first_holding_date, first_other_holding_date, holdings_flows,
     holdings_series, live_price_directives, other_holdings, other_holdings_series,
 };
 use ledgeline_core::reports::Interval;

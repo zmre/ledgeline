@@ -451,13 +451,23 @@ impl CurrencyCodes {
             counts[index].1 += 1;
         }
         // Stable: equal counts keep first-seen order.
-        counts.sort_by(|a, b| b.1.cmp(&a.1));
+        counts.sort_by_key(|&(_, count)| std::cmp::Reverse(count));
         let candidates = counts
             .into_iter()
             .map(|(commodity, _)| commodity)
             .chain(journal.prices.target_styles().map(|(target, _)| target))
-            .chain(journal.commodity_styles.iter().map(|(commodity, _)| commodity))
-            .chain(journal.commodity_tags.iter().map(|(commodity, _)| commodity));
+            .chain(
+                journal
+                    .commodity_styles
+                    .iter()
+                    .map(|(commodity, _)| commodity),
+            )
+            .chain(
+                journal
+                    .commodity_tags
+                    .iter()
+                    .map(|(commodity, _)| commodity),
+            );
         let mut by_iso: BTreeMap<String, Commodity> = BTreeMap::new();
         for commodity in candidates {
             if let Some(iso) = self.iso_code(&commodity.0) {
@@ -739,8 +749,8 @@ mod tests {
     fn glyphs_are_always_currencies() {
         let none = Currencies::default();
         for commodity in [
-            "$", "€", "£", "¥", "US$", "C$", "A$", "HK$", "NZ$", "S$", "₹", "₩", "₽", "₺", "₪", "฿",
-            "₱", "₫", "₴", "₦", "R$", "zł", "kr", "₨", "￥",
+            "$", "€", "£", "¥", "US$", "C$", "A$", "HK$", "NZ$", "S$", "₹", "₩", "₽", "₺", "₪",
+            "฿", "₱", "₫", "₴", "₦", "R$", "zł", "kr", "₨", "￥",
         ] {
             assert!(
                 none.is_currency(commodity),
@@ -807,7 +817,10 @@ mod tests {
             currency_tag_problem(&dollar, &self::tags("$", tags).1, earlier)
         };
         assert!(problem(&[("currency", "CAD")], &[]).is_none());
-        assert!(problem(&[("currency", "")], &[]).is_none(), "empty says nothing");
+        assert!(
+            problem(&[("currency", "")], &[]).is_none(),
+            "empty says nothing"
+        );
         assert!(problem(&[("type", "cash")], &[]).is_none());
         let lower = problem(&[("currency", "cad")], &[]).expect("a problem");
         assert!(lower.contains("`currency: cad`"), "{lower}");
@@ -827,7 +840,12 @@ mod tests {
             pence.to_major(Dec::new(710_000, 2)).expect("exact"),
             Dec::new(71, 0)
         );
-        for (code, iso) in [("GBX", "GBP"), ("ZAc", "ZAR"), ("ZAC", "ZAR"), ("ILA", "ILS")] {
+        for (code, iso) in [
+            ("GBX", "GBP"),
+            ("ZAc", "ZAR"),
+            ("ZAC", "ZAR"),
+            ("ILA", "ILS"),
+        ] {
             let quote = quote_currency(code).expect(code);
             assert_eq!((quote.iso, quote.minor_places), (iso, 2), "{code}");
         }
@@ -851,7 +869,10 @@ mod tests {
         assert!(none.quote_in("USD", "$").is_some());
         assert!(none.quote_in("EUR", "€").is_some());
         assert_eq!(none.quote_in("GBp", "£").map(|q| q.minor_places), Some(2));
-        assert!(none.quote_in("JPY", "¥").is_none(), "¥ names two currencies");
+        assert!(
+            none.quote_in("JPY", "¥").is_none(),
+            "¥ names two currencies"
+        );
         assert!(none.quote_in("USD", "AAPL").is_none());
     }
 

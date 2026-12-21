@@ -194,7 +194,10 @@ commodity €1.000,00
     assert_eq!(codes.iso_code(""), Some("USD"));
     assert_eq!(codes.iso_code("€"), Some("EUR"));
     assert_eq!(
-        codes.commodities_by_iso(&journal).get("USD").map(|c| c.0.as_str()),
+        codes
+            .commodities_by_iso(&journal)
+            .get("USD")
+            .map(|c| c.0.as_str()),
         Some("")
     );
 }
