@@ -111,6 +111,20 @@ describe("UNIT LedgelineApi — query building", () => {
         expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/holdings/other/series?interval=monthly&count=12&except=");
     });
 
+    it("sends an empty valueIn: bare numbers are the commodity `\"\"`, and only an absent one converts nothing", async () => {
+        const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({})));
+        vi.stubGlobal("fetch", fetchMock);
+        const api = new LedgelineApi("http://127.0.0.1:5000");
+        await api.balanceSheetGrouped({asOf: "2026-07-08", valueIn: "", only: [""]});
+        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/reports/balancesheet/grouped?asOf=2026-07-08&valueIn=&only=");
+        await api.holdings({asOf: "2026-07-08", valueIn: ""});
+        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/holdings?asOf=2026-07-08&valueIn=");
+        await api.insights({end: "2026-07-08", valueIn: ""});
+        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/insights?end=2026-07-08&valueIn=");
+        await api.balanceSheetGrouped({asOf: "2026-07-08"});
+        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/reports/balancesheet/grouped?asOf=2026-07-08");
+    });
+
     it("does NOT window the series endpoint even when a gainSince is passed", async () => {
         const fetchMock = vi.fn().mockResolvedValue(jsonResponse({base: "$", points: [], hasBasis: false}));
         vi.stubGlobal("fetch", fetchMock);

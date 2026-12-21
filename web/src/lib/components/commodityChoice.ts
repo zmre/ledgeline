@@ -197,8 +197,9 @@ function cleanList(value: unknown): string[] {
 export function cleanCommodityChoice(raw: unknown): CommodityChoice {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return AS_RECORDED;
     const record = raw as Record<string, unknown>;
-    const shown = cleanCommodity(record.showIn);
-    const showIn = shown === null || shown === "" ? null : shown;
+    // `""` is Show in bare numbers, a commodity like any other; only a
+    // missing (or unusable) one converts nothing.
+    const showIn = cleanCommodity(record.showIn);
     const atCost = record.atCost === true;
     const only = cleanList(record.only);
     if (only.length > 0) return {showIn, atCost, only};

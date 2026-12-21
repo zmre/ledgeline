@@ -976,14 +976,19 @@ export interface CommodityParams {
     except?: readonly string[];
 }
 
-/** The keys `commodityParams` may send empty: `only=` / `except=` naming the bare-number commodity `""`. */
-const COMMODITY_LIST_KEYS = ["only", "except"] as const;
+/**
+ * The keys `commodityParams` may send empty, each naming the bare-number
+ * commodity `""`: `valueIn=` (show everything in bare numbers) and `only=` /
+ * `except=`. Only an absent `valueIn` converts nothing.
+ */
+const COMMODITY_LIST_KEYS = ["valueIn", "only", "except"] as const;
 
 /**
  * `value`, `valueIn`, `atCost=1`, and the comma lists `only`/`except`, each
  * left out when unset. An empty list is left out too (it narrows nothing),
- * while a list holding only `""` is sent as `only=` — see `queryString`'s
- * `keepEmpty`, which the callers pass `COMMODITY_LIST_KEYS` for.
+ * while a list holding only `""` is sent as `only=`, and a `valueIn` of `""`
+ * as `valueIn=` — see `queryString`'s `keepEmpty`, which the callers pass
+ * `COMMODITY_LIST_KEYS` for.
  */
 export function commodityParams(query: CommodityParams): Record<string, QueryValue> {
     const list = (commodities: readonly string[] | undefined): string | undefined =>

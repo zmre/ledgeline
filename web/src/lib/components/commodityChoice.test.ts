@@ -168,6 +168,13 @@ describe("UNIT commodityChoice — reading a remembered choice", () => {
         expect(cleanCommodityChoice({showIn: null, atCost: false, only: ["AAPL"]})).toEqual({showIn: null, atCost: false, only: ["AAPL"]});
     });
 
+    it("keeps Show in bare numbers: `\"\"` is a commodity, and only null converts nothing", () => {
+        const bare: CommodityChoice = {showIn: "", atCost: false, except: []};
+        expect(cleanCommodityChoice(bare)).toEqual(bare);
+        expect(cleanCommodityChoice({...bare, atCost: true, only: [""]})).toEqual({showIn: "", atCost: true, only: [""]});
+        expect(commodityQuery(bare)).toEqual({value: null, valueIn: "", atCost: false, only: null, except: null});
+    });
+
     it("falls back to As recorded for anything that is not a choice", () => {
         for (const raw of [undefined, null, 3, "₹", [], {}]) expect(cleanCommodityChoice(raw)).toEqual(AS_RECORDED);
     });
@@ -179,7 +186,7 @@ describe("UNIT commodityChoice — reading a remembered choice", () => {
             except: ["POINTS"],
         });
         // An empty `only` would include nothing: no narrowing at all.
-        expect(cleanCommodityChoice({showIn: "", atCost: true, only: [], except: ["TOK"]})).toEqual({showIn: null, atCost: true, except: ["TOK"]});
+        expect(cleanCommodityChoice({showIn: "€", atCost: true, only: [], except: ["TOK"]})).toEqual({showIn: "€", atCost: true, except: ["TOK"]});
         // `only` wins when both are written, as the engine reads a file.
         expect(cleanCommodityChoice({only: ["$"], except: ["TOK"]})).toEqual({showIn: null, atCost: false, only: ["$"]});
     });

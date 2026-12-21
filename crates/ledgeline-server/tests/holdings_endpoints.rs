@@ -359,9 +359,16 @@ async fn holdings_value_in_overrides_the_base() {
     assert_eq!(series["base"], "EUR");
     assert_eq!(canon(&series["points"][0]["marketValue"]), (1100, 0));
 
-    // An empty `valueIn` is not a request — it falls through to the default.
-    let empty = body_ok(&journal, &format!("/api/holdings?{FX_AS_OF}&valueIn=")).await;
-    assert_eq!(empty["base"], "$");
+    // No `valueIn` is the default; an empty one asks for the bare-number
+    // commodity `""`, which no price here reaches.
+    let absent = body_ok(&journal, &format!("/api/holdings?{FX_AS_OF}")).await;
+    assert_eq!(absent["base"], "$");
+    let (status, _, _) = get_on(&journal, &format!("/api/holdings?{FX_AS_OF}&valueIn=")).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "valueIn= is bare numbers, not the default"
+    );
 }
 
 /// A `valueIn` that prices nothing in scope is a `400`, not an all-zero

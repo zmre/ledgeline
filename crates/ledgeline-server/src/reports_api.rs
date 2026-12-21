@@ -3207,11 +3207,14 @@ pub(crate) struct ConversionQuery<'a> {
 /// - `valueIn`, trimmed: show everything in it, hledger's `-X`. It implies
 ///   `market` whatever `value` says, and composes with `cost`/`atCost=1` as
 ///   `-B -X` does. Admission (does it convert anything here?) is the report's
-///   own question, asked over its own postings.
+///   own question, asked over its own postings. Present but empty
+///   (`valueIn=`) is the bare-number commodity `""`; only an absent one
+///   converts nothing.
 /// - `atCost`: `1`/`true` or `0`/`false`.
-/// - `only` / `except`: comma lists, trimmed, empty entries dropped; applied
-///   to each amount's own commodity before anything else. Both at once is a
-///   `400`.
+/// - `only` / `except`: comma lists, each entry trimmed; applied to each
+///   amount's own commodity before anything else. An entry that is empty is
+///   the bare-number commodity `""`, so `only=` keeps the bare amounts alone
+///   and `only=$,` keeps them beside `$`. Both at once is a `400`.
 ///
 /// The echo is `market` whenever something is valued, else `cost` for
 /// at-cost amounts, else `none`, so the response says which basis produced
@@ -3240,9 +3243,7 @@ pub(crate) fn parse_conversion(
     };
     let target = query
         .value_in
-        .map(str::trim)
-        .filter(|symbol| !symbol.is_empty())
-        .map(|symbol| Commodity(symbol.to_string()));
+        .map(|symbol| Commodity(symbol.trim().to_string()));
     let show_in = match target {
         Some(target) => ShowIn::In(target),
         None if market => ShowIn::Market,
@@ -3276,16 +3277,16 @@ pub(crate) fn parse_conversion(
     ))
 }
 
-/// A comma list of commodity symbols, trimmed, empties dropped; `None` when
-/// absent or empty.
+/// A comma list of commodity symbols, each trimmed; `None` when absent. An
+/// entry that is empty is the bare-number commodity `""` (hledger reads a
+/// bare `2,500.00` as one commodity with an empty name), so a present but
+/// empty list names it alone.
 fn parse_commodity_list(raw: Option<&str>) -> Option<BTreeSet<Commodity>> {
-    let symbols: BTreeSet<Commodity> = raw?
-        .split(',')
-        .map(str::trim)
-        .filter(|symbol| !symbol.is_empty())
-        .map(|symbol| Commodity(symbol.to_string()))
-        .collect();
-    (!symbols.is_empty()).then_some(symbols)
+    raw.map(|list| {
+        list.split(',')
+            .map(|symbol| Commodity(symbol.trim().to_string()))
+            .collect()
+    })
 }
 
 /// The price source every convertible report reads: the journal's `P`
@@ -3557,8 +3558,9 @@ fn request_scope(
 /// - `valueIn`, trimmed: show everything in it, each price converted at the
 ///   valuation date's rate and each lot's basis at its purchase date's, by
 ///   any chain of `P` directives and cost-implied prices. Nothing in scope
-///   converting into it is a `400`. Absent or empty: as recorded, each holding
-///   in the currency it is quoted in.
+///   converting into it is a `400`. Absent: as recorded, each holding in the
+///   currency it is quoted in. Present but empty is the bare-number
+///   commodity `""`, as on the reports.
 /// - `value`: `none` or `market`, both as recorded (Holdings is always at
 ///   market). `cost`, like `atCost=1`, is a `400`: a holding's basis is its
 ///   cost already.
@@ -6023,6 +6025,74 @@ impl Live {
 mod tests {
     use super::*;
     use axum::http::StatusCode;
+
+    fn bare() -> Commodity {
+        Commodity(String::new())
+    }
+
+    fn commodities<const N: usize>(symbols: [&str; N]) -> BTreeSet<Commodity> {
+        symbols
+            .into_iter()
+            .map(|symbol| Commodity(symbol.to_string()))
+            .collect()
+    }
+
+    fn conversion_of(query: ConversionQuery<'_>) -> Conversion {
+        parse_conversion(query).expect("parses").0
+    }
+
+    /// Bare numbers are the commodity `""`, so a list entry that is present
+    /// but empty names it: `only=` keeps the bare amounts alone, `except=`
+    /// drops them, and `only=$,` keeps both. They used to be dropped as
+    /// blanks, which read `only=` as everything and lost the bare amounts
+    /// from `only=$,`.
+    #[test]
+    fn an_empty_list_entry_is_the_bare_number_commodity() {
+        let only = |raw| {
+            conversion_of(ConversionQuery {
+                only: Some(raw),
+                ..ConversionQuery::default()
+            })
+            .filter
+        };
+        assert_eq!(only(""), CommodityFilter::Only(BTreeSet::from([bare()])));
+        assert_eq!(only("$,"), CommodityFilter::Only(commodities(["$", ""])));
+        assert_eq!(only(" $ , "), CommodityFilter::Only(commodities(["$", ""])));
+        assert_eq!(only("$"), CommodityFilter::Only(commodities(["$"])));
+        let except = conversion_of(ConversionQuery {
+            except: Some(""),
+            ..ConversionQuery::default()
+        });
+        assert_eq!(
+            except.filter,
+            CommodityFilter::Except(BTreeSet::from([bare()]))
+        );
+        assert_eq!(
+            conversion_of(ConversionQuery::default()).filter,
+            CommodityFilter::All,
+            "absent lists filter nothing"
+        );
+    }
+
+    /// A `valueIn` that is present but empty shows everything in bare
+    /// numbers; only an absent one leaves the report unconverted.
+    #[test]
+    fn an_empty_value_in_is_the_bare_number_commodity() {
+        let empty = conversion_of(ConversionQuery {
+            value_in: Some(""),
+            ..ConversionQuery::default()
+        });
+        assert_eq!(empty.show_in, ShowIn::In(bare()));
+        let padded = conversion_of(ConversionQuery {
+            value_in: Some("  "),
+            ..ConversionQuery::default()
+        });
+        assert_eq!(padded.show_in, ShowIn::In(bare()));
+        assert_eq!(
+            conversion_of(ConversionQuery::default()).show_in,
+            ShowIn::AsRecorded
+        );
+    }
 
     /// The forms `hledger 1.52` itself accepts for `-b`/`-e`, all normalizing to
     /// the same fixed-width ISO date the report engine's lexical ordering needs.

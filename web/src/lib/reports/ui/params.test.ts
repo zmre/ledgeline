@@ -551,6 +551,14 @@ describe("UNIT reports/ui/params — the Commodities choice in the URL", () => {
         expect(q("tab=bs")).toBeNull();
     });
 
+    it("round-trips Show in bare numbers, the commodity `\"\"`, as `in=`", () => {
+        const bare: CommodityChoice = {showIn: "", atCost: false, only: [""]};
+        const q = new URLSearchParams();
+        commodityChoiceToSearch(bare, q);
+        expect(q.toString()).toBe("in=&only=");
+        expect(searchCommodityChoice(q)).toEqual(bare);
+    });
+
     it("writes into a URLSearchParams the page already holds", () => {
         const q = new URLSearchParams("tab=is");
         commodityChoiceToSearch({showIn: "$", atCost: false, except: ["TOK"]}, q);

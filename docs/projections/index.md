@@ -237,7 +237,8 @@ as before.
 
 The run endpoint, `POST /api/projections/run`, takes the choice in its body as
 the Reports P&L does: `valueIn`, `atCost: true`, and `only` or `except` as
-lists of commodities. Without them, the income statement is as recorded.
+lists of commodities. `""` is bare numbers, in `valueIn` and in the lists. An
+empty list filters nothing. Without them, the income statement is as recorded.
 
 ### Accounts
 
