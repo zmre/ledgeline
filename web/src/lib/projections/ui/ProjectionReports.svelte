@@ -1,4 +1,4 @@
-<!-- The bottom half: six readings of one projection, behind a tab strip over
+<!-- The top half: six readings of one projection, behind a tab strip over
      shared interval/count/lookback controls.
 
      - RUNWAY answers the question only this tab asks, and answers it in WORDS
@@ -72,6 +72,7 @@
         comparing = false,
         onAccount,
         onOrigin,
+        keysOn,
     }: {
         tab: ProjectionTab;
         /** The Accounts tab: whether accounts with nothing in any column are rows too. */
@@ -99,6 +100,8 @@
         onAccount?: (account: string) => void;
         /** The Journal tab: go to the scenario entry a generated transaction came from. */
         onOrigin?: (key: string) => void;
+        /** Whether the statements' row keys (j/k, Enter…) are theirs right now; always, when absent. */
+        keysOn?: () => boolean;
     } = $props();
 
     const commodity = $derived(chartCommodity(projection, fallbackCommodity));
@@ -251,16 +254,17 @@
         </div>
     {:else if compare !== null && tab === "bs"}
         <div data-testid="projection-bs">
-            <BalanceSheetView {onAccount} report={compare.balanceSheet} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
+            <BalanceSheetView {onAccount} {keysOn} report={compare.balanceSheet} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
         </div>
     {:else if compare !== null && tab === "is"}
         <div data-testid="projection-is">
-            <IncomeStatementView {onAccount} report={compare.incomeStatement} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
+            <IncomeStatementView {onAccount} {keysOn} report={compare.incomeStatement} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
         </div>
     {:else if compare !== null && tab === "cf"}
         <div data-testid="projection-cf">
             <CashFlowStatementView
                 {onAccount}
+                {keysOn}
                 report={compare.cashFlow}
                 {styles}
                 base={projection.balanceSheet.base}
@@ -337,16 +341,17 @@
         </div>
     {:else if tab === "bs"}
         <div data-testid="projection-bs">
-            <BalanceSheetView {onAccount} report={projection.balanceSheet} {styles} projectedFrom={projection.projectedFrom} />
+            <BalanceSheetView {onAccount} {keysOn} report={projection.balanceSheet} {styles} projectedFrom={projection.projectedFrom} />
         </div>
     {:else if tab === "is"}
         <div data-testid="projection-is">
-            <IncomeStatementView {onAccount} report={projection.incomeStatement} {styles} projectedFrom={projection.projectedFrom} />
+            <IncomeStatementView {onAccount} {keysOn} report={projection.incomeStatement} {styles} projectedFrom={projection.projectedFrom} />
         </div>
     {:else if tab === "cf"}
         <div data-testid="projection-cf">
             <CashFlowStatementView
                 {onAccount}
+                {keysOn}
                 report={projection.cashFlow}
                 {styles}
                 base={projection.balanceSheet.base}

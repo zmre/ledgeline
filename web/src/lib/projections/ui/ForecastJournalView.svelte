@@ -137,6 +137,7 @@
                                         type="button"
                                         class="ml-2 badge cursor-pointer badge-ghost font-mono badge-xs font-normal hover:badge-primary"
                                         title="Show the scenario entry this came from"
+                                        aria-label="{originLabel(entry)}: show the scenario entry that made {entry.txn.description} on {entry.txn.date}"
                                         data-testid="forecast-origin"
                                         onclick={() => onOrigin(key)}
                                     >

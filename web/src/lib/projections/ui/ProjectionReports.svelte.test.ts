@@ -661,6 +661,10 @@ describe("COMPONENT ProjectionReports — an account leads to its entries", () =
         await fireEvent.click(buttons[0]);
         await fireEvent.click(buttons[2]);
         expect(origins).toEqual(["rule:0", "laptop"]);
+        // Each its own name, the badge's words first: three "~ monthly" buttons are no help to a screen reader.
+        const names = buttons.map((button) => button.getAttribute("aria-label") ?? "");
+        expect(new Set(names).size).toBe(3);
+        names.forEach((name, at) => expect(name.startsWith(buttons[at].textContent?.replace("↓", "").trim() ?? "")).toBe(true));
     });
 
     it("leaves the labels plain text where nothing listens", () => {

@@ -20,9 +20,9 @@
 
      Two, and an entry must pass both: a chip (a type, a kind, or Unusual —
      the rules the engine flagged against the journal's recent history) and an
-     account filter, the journal's own account tree (`a` opens it). The account
-     filter keeps an entry posting to any account in a chosen subtree, its
-     counter-account included, and the chip counts follow it. The page sets it
+     account filter (`a` opens it), a tree of the accounts the entries post to.
+     The account filter keeps an entry posting to any account in a chosen
+     subtree, its counter-account included, and the chip counts follow it. The page sets it
      when a report row is clicked, which is how a number in a statement leads
      to the rules that make it.
 

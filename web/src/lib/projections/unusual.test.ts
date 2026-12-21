@@ -3,7 +3,7 @@ import {dec} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import {DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
 import type {UnusualAmount} from "./types";
-import {unusualFor, unusualLabel, unusualRatio, unusualSentence} from "./unusual";
+import {noticeVerdicts, unusualFor, unusualLabel, unusualRatio, unusualSentence} from "./unusual";
 
 const STYLES: ReadonlyMap<string, AmountStyle> = new Map([["$", DEFAULT_AMOUNT_STYLE]]);
 
@@ -90,5 +90,30 @@ describe("UNIT unusual — which posting carries it", () => {
         expect(unusualFor([housing, rent], "rule:1", "expenses:housing:utilities")).toBe(housing);
         expect(unusualFor([housing, rent], "rule:2", "expenses:housing:rent")).toBe(rent);
         expect(unusualFor([verdict({account: "expenses:rent"})], "rule:3", "expenses:rent-old")).toBeNull();
+    });
+});
+
+describe("UNIT unusual — a posting's commodity", () => {
+    it("keeps a dollar verdict off the euro posting to the same account, and gives the counter line either", () => {
+        const dollars = verdict({account: "expenses:travel", groups: ["rule:1"]});
+        expect(unusualFor([dollars], "rule:1", "expenses:travel", "EUR")).toBeNull();
+        expect(unusualFor([dollars], "rule:1", "expenses:travel", "$")).toBe(dollars);
+        expect(unusualFor([dollars], "rule:1", "expenses:travel")).toBe(dollars);
+    });
+});
+
+describe("UNIT unusual — the notice above the readings", () => {
+    it("REGRESSION: names an account once when its money in and money out are both flagged", () => {
+        // A card's charges and its payments, both three times the usual: two
+        // verdicts of one kind on one account, which keyed the notice's list twice.
+        const charges = verdict({account: "liabilities:card", projected: dec(-600000, 2), usual: dec(-60000, 2), groups: ["rule:0"]});
+        const payments = verdict({account: "liabilities:card", projected: dec(600000, 2), usual: dec(60000, 2), groups: ["rule:1"]});
+        expect(noticeVerdicts([charges, payments], new Set(["rule:0", "rule:1"]))).toEqual([charges]);
+    });
+
+    it("leaves out a verdict whose rules have all left the scenario", () => {
+        const gone = verdict({groups: ["rule:9"]});
+        const kept = verdict({account: "expenses:rent", groups: ["rule:9", "rule:2"]});
+        expect(noticeVerdicts([gone, kept], new Set(["rule:2"]))).toEqual([kept]);
     });
 });

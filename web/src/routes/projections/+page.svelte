@@ -61,7 +61,7 @@
     import SaveScenarioDialog from "#lib/projections/ui/SaveScenarioDialog.svelte";
     import ScenarioFileBar from "#lib/projections/ui/ScenarioFileBar.svelte";
     import type {ScenarioFile} from "#lib/projections/types.js";
-    import {unusualLabel} from "#lib/projections/unusual.js";
+    import {noticeVerdicts, unusualLabel} from "#lib/projections/unusual.js";
     import {bucketStart, today} from "#lib/reports/periods.js";
     import {MAX_COUNT} from "#lib/reports/ui/params.js";
     import {dataView} from "#lib/stores/loadState.js";
@@ -466,17 +466,71 @@
      */
     const forecastDefaults = $derived(projection.value?.defaults ?? null);
     /**
+     * The last good answer, if it was run on the scenario now on screen
+     * (`scenarioStore.adoptedProjection`). The verdicts and the rates are read
+     * off it rather than off `projection.value`, because they name rules by
+     * positional key: an answer about the file open before would put its
+     * `rule:3`'s pill or `≈ …/mo` on this file's `rule:3` until the next run
+     * lands, or for good if that run fails.
+     */
+    const sameScenario = $derived(scenarioStore.adoptedProjection);
+    /**
      * The engine's verdicts against recent history, off the last good answer
      * for the same reason: keyed to `current`, every pill would blink out on
      * each keystroke and back a moment later. A fix shows when its run lands.
      */
-    const unusual = $derived(projection.value?.unusual ?? []);
+    const unusual = $derived(sameScenario?.unusual ?? []);
     /** Each recurring line's rate, off the last good answer for the same reason. */
-    const rates = $derived(projection.value?.rates ?? []);
+    const rates = $derived(sameScenario?.rates ?? []);
     /** The flagged rules still in the scenario: a deleted rule's verdict waits for the next run. */
     const unusualRules = $derived.by(() => {
         const groups = new Set(scenarioStore.scenario.lines.map((line) => line.group));
         return new Set(unusual.flatMap((verdict) => verdict.groups).filter((group) => groups.has(group)));
+    });
+
+    /**
+     * Who the row keys (j/k, g g, G, Enter, Escape) go to: the statement in the
+     * reading above, or the scenario list below. Both register them at the same
+     * priority, so without this the one mounted last won, and that was the
+     * statement: Enter on a statement row moved to the list, and the next `j`
+     * moved the statement's hidden cursor and scrolled the page back up.
+     * Showing an account or an entry, or clicking or tabbing into the list,
+     * hands the keys to the list; picking a reading, or clicking or tabbing
+     * into one, hands them back. A reading with no rows of its own (the runway,
+     * the charts) never takes them.
+     */
+    let keysTo = $state<"readings" | "list">("readings");
+    const readingKeys = (): boolean => keysTo === "readings";
+    let readingsPanel: HTMLElement | undefined = $state();
+
+    // Picking a reading, by its tab or a digit, hands the row keys back to it.
+    $effect(() => {
+        void params.tab;
+        keysTo = "readings";
+    });
+
+    // Listened for on the two halves rather than set by their handlers: a click
+    // or a Tab anywhere inside one says where the reader is working.
+    $effect(() => {
+        const halves: [HTMLElement | undefined, "readings" | "list"][] = [
+            [readingsPanel, "readings"],
+            [listPanel, "list"],
+        ];
+        const off = halves.flatMap(([element, to]) => {
+            if (element === undefined) return [];
+            const take = (): void => {
+                keysTo = to;
+            };
+            element.addEventListener("pointerdown", take);
+            element.addEventListener("focusin", take);
+            return [
+                () => {
+                    element.removeEventListener("pointerdown", take);
+                    element.removeEventListener("focusin", take);
+                },
+            ];
+        });
+        return () => off.forEach((remove) => remove());
     });
 
     /** Bring the list into view (under the pinned header) once a filter change has drawn it. */
@@ -488,17 +542,20 @@
     function showAccount(account: string): void {
         listAccounts = new Set([account]);
         params.show = "all";
+        keysTo = "list";
         revealList();
     }
 
     /** A generated transaction's origin, clicked: its entry, under the cursor. */
     function showEntry(key: string): void {
+        keysTo = "list";
         list?.showEntry(key);
     }
 
     function showUnusual(): void {
         listAccounts = new Set();
         params.show = "unusual";
+        keysTo = "list";
         revealList();
     }
 
@@ -699,7 +756,7 @@
         <!-- The engine's verdicts, summed up where a reader looking for a wrong
              number starts: above the statements. Each account once, with its
              pill's words; the pills themselves are on the entries below. -->
-        {@const shown = unusual.filter((verdict) => verdict.groups.some((group) => unusualRules.has(group)))}
+        {@const shown = noticeVerdicts(unusual, unusualRules)}
         <div
             class="alert flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box px-3 py-2 text-sm alert-warning"
             role="status"
@@ -708,7 +765,7 @@
             <span class="grow">
                 {unusualRules.size === 1 ? "1 rule looks" : `${unusualRules.size} rules look`} out of line with
                 {shown[0].months === 1 ? "the last month" : `the last ${shown[0].months} months`}:
-                {#each shown.slice(0, 3) as verdict, at (`${verdict.account}|${verdict.commodity}|${verdict.kind}`)}
+                {#each shown.slice(0, 3) as verdict, at (`${verdict.account}|${verdict.commodity}`)}
                     {#if at > 0},
                     {/if}<span class="font-mono">{verdict.account}</span> ({unusualLabel(verdict)}){/each}{shown.length > 3
                     ? `, and ${shown.length - 3} more`
@@ -731,7 +788,7 @@
         <p class="min-h-4 text-xs text-muted" role="status" aria-live="polite" data-testid="projection-stale">
             {stale ? "Recomputing for your latest edit…" : ""}
         </p>
-        <div class={stale ? "opacity-60" : ""} aria-busy={stale}>
+        <div bind:this={readingsPanel} class={stale ? "opacity-60" : ""} aria-busy={stale}>
             <AsyncSection
                 view={projectionView}
                 value={projection.value}
@@ -756,6 +813,7 @@
                         {comparing}
                         onAccount={showAccount}
                         onOrigin={showEntry}
+                        keysOn={readingKeys}
                     />
                 {/snippet}
             </AsyncSection>

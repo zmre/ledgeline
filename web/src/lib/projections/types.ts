@@ -421,7 +421,11 @@ export interface UnusualAmount {
 export interface LineRate {
     /** The line's rule (`ScenarioLine.group`). */
     group: string;
-    /** The line (`ScenarioLine.id`); with `group`, unique. */
+    /**
+     * The line (`ScenarioLine.id`). With `group`, unique for every rule
+     * Ledgeline writes; a hand-written block that tags two of its postings
+     * with one `; line:` id gets two rates under one pair.
+     */
     line: string;
     /**
      * The times the period fires in the twelve months after it starts mattering

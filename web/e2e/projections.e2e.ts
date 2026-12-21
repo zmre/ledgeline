@@ -743,3 +743,24 @@ test("projections: a yearly rule says what it comes to a month", async ({page}) 
     // A monthly rule adds nothing.
     await expect(page.locator('[data-testid="projection-entry"][data-key="rule:0"]').getByTestId("entry-monthly")).toHaveCount(0);
 });
+
+test("projections: Enter on a statement's account hands j and k to the scenario list", async ({page}) => {
+    await page.goto("/projections?tab=bs");
+    const sheet = page.getByTestId("projection-bs");
+    // Groups start closed: the first group, opened, then its first account.
+    await expect(sheet.locator("[data-bs-row]").first()).toBeVisible();
+    await page.keyboard.press("j");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("j");
+    const current = sheet.locator("[aria-current='true']");
+    const account = await current.getAttribute("data-account");
+    expect(account).not.toBeNull();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("projection-account-filter")).toHaveAttribute("data-account", account ?? "");
+
+    // Now the list's: `j` puts its cursor on an entry, and the page stays on the list.
+    await page.keyboard.press("j");
+    await expect(page.getByTestId("projection-list").locator('[data-testid="projection-entry"][aria-current="true"]')).toHaveCount(1);
+    await expect(page.getByTestId("projection-list-section")).toBeInViewport();
+    await expect(current).toHaveAttribute("data-account", account ?? "");
+});

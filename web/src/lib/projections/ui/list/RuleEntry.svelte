@@ -123,7 +123,7 @@
                 {@const asset = line.role === "asset"}
                 {@const journal = asset ? journalBalanceFor(assetBalances, entry.key, line.account, line.amount.commodity) : null}
                 {@const amount = lineAmountText(line, styles)}
-                {@const verdict = unusualFor(entry.unusual, entry.key, line.account)}
+                {@const verdict = unusualFor(entry.unusual, entry.key, line.account, line.amount.commodity)}
                 {@const monthly = asset ? null : monthlyEquivalent(entry.rates.get(line.id), line.amount.commodity, styles)}
                 <PostingAccount account={line.account} classes={declared} class="text-base-content/90" />
                 <!-- Neutral, minus or not: a minus is a direction here, not a warning. -->

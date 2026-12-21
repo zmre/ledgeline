@@ -141,11 +141,14 @@ When a projected figure looks wrong, there are three ways from it to the
 entries that make it.
 
 **Click an account** in the balance sheet, the income statement, the cash flow
-statement or the Accounts reading, or move to its row with <kbd>j</kbd> and
-<kbd>k</kbd> and press <kbd>Enter</kbd>. The scenario list below then shows
-only the entries that post to that account or one of its subaccounts, the
+statement or the Accounts reading. The scenario list below then shows only the
+entries that post to that account or one of its subaccounts, the
 counter-account included, and scrolls to them. The account shows as a chip
-beside the filter chips; its ✕ shows everything again. A statement can have a
+beside the filter chips; its ✕ shows everything again. In the three statements
+you can also move to the row with <kbd>j</kbd> and <kbd>k</kbd> and press
+<kbd>Enter</kbd>. After that, <kbd>j</kbd>, <kbd>k</kbd> and <kbd>Enter</kbd>
+work the list, until you click a reading or pick one with <kbd>1</kbd> to
+<kbd>6</kbd>. A statement can have a
 row the scenario plans nothing for, such as `expenses:housing:rent` when the
 scenario plans `expenses:housing`. The list then says no entries post there and
 offers the nearest parent account that has some. On the Reports tab, the same
@@ -164,8 +167,9 @@ over a pill to see both monthly figures. An extra zero on a mortgage payment, a
 dropped digit, a yearly premium entered on a `~ monthly` rule, and income typed
 as a positive amount all show up this way.
 
-Two rules on one account that each move it about as much as usual get a pill
-too (`2 rules, 2× usual`), on each of them. That is usually a copy: a rule
+Two or more rules on one account that each move it about as much as usual get
+a pill too (`2 rules, 2× usual`), on every rule that posts to the account. That
+is usually a copy: a rule
 duplicated and not turned off, or one you wrote beside the seeded rule for the
 same bill. Together they come to about twice the history, which is under the
 three times that counts as high.
@@ -258,7 +262,8 @@ account in a reading sets. Unlike the chip, the accounts you choose are not
 kept in the address bar.
 
 While a filter is on, entries can't be moved, because Ledgeline cannot tell
-where you want an entry to go relative to ones you can't see. Choose **All** to reorder.
+where you want an entry to go relative to ones you can't see. Choose **All** and
+clear the account filter to reorder.
 
 ### Changing the list
 

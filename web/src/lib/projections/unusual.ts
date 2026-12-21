@@ -73,10 +73,34 @@ export function unusualSentence(verdict: UnusualAmount, styles: ReadonlyMap<stri
  * A parent's verdict counts the rule in when its posting is on a child
  * (`expenses:housing` over `expenses:housing:rent`), so the pill goes there
  * rather than leaving the rule under the Unusual chip with nothing on it.
+ *
+ * `commodity` is the posting's own, so a dollar verdict stays off the euro
+ * line of the same account; null (the counter line, which balances every
+ * commodity the rule moves) takes a verdict in any.
  */
-export function unusualFor(verdicts: readonly UnusualAmount[], group: string, account: string | null): UnusualAmount | null {
+export function unusualFor(verdicts: readonly UnusualAmount[], group: string, account: string | null, commodity: string | null = null): UnusualAmount | null {
     if (account === null) return null;
     const name = account.trim();
-    const covering = verdicts.filter((verdict) => verdict.groups.includes(group) && accountMatches(verdict.account, name));
+    const covering = verdicts.filter(
+        (verdict) => verdict.groups.includes(group) && accountMatches(verdict.account, name) && (commodity === null || verdict.commodity === commodity)
+    );
     return covering.reduce<UnusualAmount | null>((best, verdict) => (best === null || verdict.account.length > best.account.length ? verdict : best), null);
+}
+
+/**
+ * What the notice above the readings lists: the verdicts naming a rule still
+ * in the scenario (`groups`), each account and commodity once. The engine
+ * judges an account's money in and money out apart, so one account can carry
+ * two verdicts of one kind (a card's charges and its payments both high); the
+ * notice names the account once, with its first.
+ */
+export function noticeVerdicts(verdicts: readonly UnusualAmount[], groups: ReadonlySet<string>): UnusualAmount[] {
+    const seen = new Set<string>();
+    return verdicts.filter((verdict) => {
+        if (!verdict.groups.some((group) => groups.has(group))) return false;
+        const key = `${verdict.account}|${verdict.commodity}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
 }

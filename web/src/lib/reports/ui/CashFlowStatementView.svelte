@@ -56,6 +56,7 @@
         compareLabel = null,
         compareBase = null,
         onAccount,
+        keysOn = () => true,
     }: {
         report: CashFlowStatement;
         styles: ReadonlyMap<string, AmountStyle>;
@@ -75,6 +76,12 @@
          * the label is plain text.
          */
         onAccount?: (account: string) => void;
+        /**
+         * Whether the row keys (j/k, g g, G, Enter, Escape) are this view's
+         * right now. The Projections tab hands them to its scenario list while
+         * the reader is working there; everywhere else they always are.
+         */
+        keysOn?: () => boolean;
     } = $props();
 
     /** Folds the user has flipped from their starting state, keyed by `cfFoldKey`, so they survive a refetch. */
@@ -112,18 +119,23 @@
         else void openJournal({accounts: [row.account], from: report.from, to: report.to});
     }
 
+    /** What Enter does on a row, as `?` lists it: where an account leads depends on the page. */
+    function enterLabel(): string {
+        return `Expand a line, or ${onAccount === undefined ? "show an account in the journal" : "list the scenario entries that post to it"}`;
+    }
+
     registerKeys({
         id: "cash-flow",
         priority: PRIORITY.widget,
         bindings: [
-            {keys: "j", label: "Next row", group: "Reports", run: () => move(1)},
-            {keys: "ArrowDown", label: "Next row", group: "Reports", run: () => move(1)},
-            {keys: "k", label: "Previous row", group: "Reports", run: () => move(-1)},
-            {keys: "ArrowUp", label: "Previous row", group: "Reports", run: () => move(-1)},
-            {keys: "g g", label: "First row", group: "Reports", run: () => (cursor.first(), move(0))},
-            {keys: "G", label: "Last row", group: "Reports", run: () => (cursor.last(), move(0))},
-            {keys: "Escape", label: "Clear the cursor", group: "Reports", run: () => cursor.clear()},
-            {keys: "Enter", label: "Expand a line, or show an account in the journal", group: "Reports", run: activate},
+            {keys: "j", label: "Next row", group: "Reports", enabled: () => keysOn(), run: () => move(1)},
+            {keys: "ArrowDown", label: "Next row", group: "Reports", enabled: () => keysOn(), run: () => move(1)},
+            {keys: "k", label: "Previous row", group: "Reports", enabled: () => keysOn(), run: () => move(-1)},
+            {keys: "ArrowUp", label: "Previous row", group: "Reports", enabled: () => keysOn(), run: () => move(-1)},
+            {keys: "g g", label: "First row", group: "Reports", enabled: () => keysOn(), run: () => (cursor.first(), move(0))},
+            {keys: "G", label: "Last row", group: "Reports", enabled: () => keysOn(), run: () => (cursor.last(), move(0))},
+            {keys: "Escape", label: "Clear the cursor", group: "Reports", enabled: () => keysOn(), run: () => cursor.clear()},
+            {keys: "Enter", label: enterLabel(), group: "Reports", enabled: () => keysOn(), run: activate},
         ],
     });
 
