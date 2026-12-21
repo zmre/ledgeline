@@ -71,7 +71,7 @@ A clock running past midnight is split at 00:00 when it stops: the minutes befor
 
 The buttons under the slots do the same: **− 5m**, **+ 5m**, **Note** and **Stop**. A slot's time never goes below zero. The step is a setting (`step` in [Settings](formats.md#settings)).
 
-<kbd>_</kbd> needs to know when you last stopped. In a timedot file that's the last stop the app saw today, since timedot lines have no times of day. In timeclock mode it's the end of your latest session.
+<kbd>_</kbd> needs to know when you last stopped. In a timedot file that's the last stop this computer saw today, since timedot lines have no times of day. In timeclock mode it's the later of that stop and the latest clock-out in the time files. A timer you discard isn't a stop, so <kbd>_</kbd> never goes back to it.
 
 A note becomes the line's comment, and later the *Work* column of the invoice's timesheet. The note field warns as you type when hledger would misread the text:
 
@@ -94,6 +94,8 @@ At the top of the sidebar, on every screen:
 |---------|-------------------------------------------------------------------------------------------------|
 | Running | A green ▶, the account, the running time, and its key (<kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>2</kbd>) |
 | Stopped | A grey ■, the last account, and the key that resumes it                                         |
+
+The last account is the one you last stopped. If that stop recorded nothing, because it lasted under 30 seconds, the light names the account of your latest line instead.
 
 The running time is in hours and minutes, never seconds: `0m` in the first minute, then `12m`, then `1h 05m`. It moves on as each minute is reached, and today's totals move with it. The same goes for the tracker beside the light and Track. The timer button shows no time itself: its tooltip and the name a screen reader reads carry it.
 
