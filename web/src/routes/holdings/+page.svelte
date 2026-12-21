@@ -32,7 +32,7 @@
     // and chart are in the report's own currency, and a note names what else
     // is held. The choice is remembered per ledger, like the reports'.
     import {onMount, untrack} from "svelte";
-    import type {CommodityChoice} from "#lib/components/commodityChoice.js";
+    import {choiceOffer, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import ErrorToast from "#ui/components/ErrorToast.svelte";
     import {formatAmount, toNumber, type Dec} from "#lib/domain/money.js";
@@ -177,8 +177,10 @@
     const otherReport = $derived(otherHoldingsData.report);
     const otherTrend = $derived(otherHoldingsData.trend);
 
-    // The Commodities control offers what the open tab's report holds.
-    const commoditiesOffer = $derived((holdingsTab.value === "stocks" ? report : otherReport)?.commodities ?? null);
+    // The Commodities control offers what the open tab's report holds, and
+    // stays while the engine refuses the choice, saying why (`choiceOffer`).
+    const openData = $derived(holdingsTab.value === "stocks" ? holdingsData : otherHoldingsData);
+    const commoditiesOffer = $derived(choiceOffer(openData.report?.commodities, openData.status, openData.error));
     // Remember a choice made in the control, per ledger. A choice a link
     // carried is not remembered (the URL sync reads it into the scope only).
     let rememberedCommodities = untrack(() => settings.reportCommodities.holdings);
@@ -353,7 +355,8 @@
         {accountNames}
         {holdingOptions}
         holdingNoun={holdingsTab.value === "stocks" ? "holdings" : "assets"}
-        commodities={commoditiesOffer}
+        commodities={commoditiesOffer.offer}
+        commoditiesRefusal={commoditiesOffer.refusal}
         onCommodities={chooseCommodities}
         onIntradayToggle={intradayToggled}
     />

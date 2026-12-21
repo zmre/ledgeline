@@ -134,6 +134,15 @@ describe("COMPONENT ReportControls — the Commodities control", () => {
         expect(screen.getByTestId("report-controls-summary").textContent).toContain("In ₹ · 1 hidden");
     });
 
+    it("says in place why the engine refused the tab's choice", () => {
+        const refusal = "cannot show this report in 'CHF': no price directive or cost connects any commodity on it to it";
+        const base = defaultReportParams("2026-07-08");
+        const params = {...base, tab: "is" as const, commodities: {...base.commodities, is: {showIn: "CHF", atCost: false, except: []}}};
+        render(ReportControls, {params, maxDepth: 4, commodities: {present: [], showIn: [], hasCosts: false}, commoditiesRefusal: refusal});
+        expect(screen.getByTestId("commodities-refused").textContent).toContain(refusal);
+        expect(screen.getByTestId("commodities-show-in-recorded")).toBeTruthy();
+    });
+
     it("its key unfolds the folded bar before opening the panel", async () => {
         render(ReportControls, {params: {...defaultReportParams("2026-07-08"), tab: "bs"}, maxDepth: 4, commodities: OFFER});
         expect(screen.getByTestId("report-controls").classList.contains("hidden")).toBe(true);

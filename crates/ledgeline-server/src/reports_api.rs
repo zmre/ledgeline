@@ -3513,9 +3513,10 @@ fn parse_mode(raw: Option<&str>) -> Result<ScopeMode, AppError> {
     }
 }
 
-/// The `400` for a holdings `valueIn` nothing in scope converts into.
+/// The `400` for a holdings `valueIn` nothing in scope converts into: an
+/// [`AppError::Unconvertible`], as on the reports.
 fn unvaluable(target: &Commodity) -> AppError {
-    AppError::BadRequest(format!(
+    AppError::Unconvertible(format!(
         "cannot value these holdings in '{}': no price directive or cost annotation connects \
          any holding in scope to it",
         target.0

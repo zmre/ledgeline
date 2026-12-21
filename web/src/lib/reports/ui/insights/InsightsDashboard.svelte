@@ -14,7 +14,7 @@
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
     import ConversionNotices from "#lib/components/ConversionNotices.svelte";
-    import {commodityQuery, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import {choiceOffer, commodityQuery, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import {commodityName} from "#lib/format/amounts.js";
     import {maIsZero} from "#lib/domain/money.js";
     import type {AmountStyle} from "#lib/domain/types.js";
@@ -64,8 +64,9 @@
         void saas.load(url, {start: current.start, end: current.end, asOf: today()});
     });
 
-    /** The held report's offer, so the control stays put while a choice loads. */
-    const offer = $derived(insights.value?.commodities ?? null);
+    /** The held report's offer, so the control stays put while a choice loads, and while the engine refuses one (`choiceOffer`). */
+    const commodities = $derived(choiceOffer(insights.value?.commodities, insights.status, insights.error));
+    const offer = $derived(commodities.offer);
 
     /**
      * The startup report, for the hide rules, once it has answered. Until then
@@ -108,7 +109,7 @@
         {#if showsChoice(offer, choice)}
             <div class="flex min-w-0 flex-col rounded-box bg-base-200 px-3 py-2" data-testid="insights-commodities">
                 <span class="label-text mb-1 block text-xs text-muted" aria-hidden="true">Commodities</span>
-                <CommoditiesControl {offer} {choice} onChoose={onCommodities} openKey="c" />
+                <CommoditiesControl {offer} {choice} onChoose={onCommodities} openKey="c" refusal={commodities.refusal} />
             </div>
         {/if}
         {#if insights.refreshing}

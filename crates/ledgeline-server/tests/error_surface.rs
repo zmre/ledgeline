@@ -219,6 +219,51 @@ async fn unpriceable_value_in_is_a_400_explaining_the_missing_route() {
     );
 }
 
+/// The `x-ledgeline-error` kind of a read-only response, if any.
+async fn error_kind(uri: &str) -> (StatusCode, Option<String>) {
+    let request = Request::builder()
+        .uri(uri)
+        .body(Body::empty())
+        .expect("request builds");
+    let response = app(&fixture_journal())
+        .oneshot(request)
+        .await
+        .expect("router responds");
+    let kind = response
+        .headers()
+        .get("x-ledgeline-error")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    (response.status(), kind)
+}
+
+/// A Commodities choice nothing on the view converts into is a `400` like any
+/// other refusal, with the same text body, plus `x-ledgeline-error:
+/// unconvertible`: that is how the SPA tells "change the choice" from "fix the
+/// request" and keeps the control on screen to change it. Every other `400`
+/// carries no kind.
+#[tokio::test]
+async fn an_unconvertible_choice_says_so_in_a_header() {
+    for uri in [
+        "/api/holdings?asOf=2026-06-30&valueIn=ZZZ",
+        "/api/reports/balancesheet/grouped?asOf=2026-06-30&valueIn=ZZZ",
+        "/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-06-30&valueIn=ZZZ",
+        "/api/reports/networth?end=2026-06-30&valueIn=ZZZ",
+        "/api/insights?end=2026-06-30&valueIn=ZZZ",
+    ] {
+        assert_eq!(
+            error_kind(uri).await,
+            (StatusCode::BAD_REQUEST, Some("unconvertible".to_string())),
+            "{uri}"
+        );
+    }
+    assert_eq!(
+        error_kind("/api/holdings?asOf=2026-06-30&mode=sideways").await,
+        (StatusCode::BAD_REQUEST, None),
+        "a malformed request is not a choice to change"
+    );
+}
+
 #[tokio::test]
 async fn bad_holdings_mode_is_a_400() {
     assert_eq!(

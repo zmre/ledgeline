@@ -24,6 +24,7 @@
         holdingOptions = [],
         holdingNoun = "holdings",
         commodities = null,
+        commoditiesRefusal = null,
         onCommodities,
         onIntradayToggle,
     }: {
@@ -34,6 +35,8 @@
         holdingNoun?: string;
         /** The open tab's report's `commodities` block: what the Commodities control offers. Null before it lands. */
         commodities?: ReportCommodities | null;
+        /** Why the engine refused the Commodities choice, while it does (`choiceOffer`). */
+        commoditiesRefusal?: string | null;
         /** A Commodities choice was made in the control. */
         onCommodities?: (choice: CommodityChoice) => void;
         /** "Intraday values" changed, and the engine has the new setting. */
@@ -113,6 +116,7 @@
             onReveal={() => (unfolded = true)}
             testid="holdings-commodities"
             offered={offersHoldingsChoice(commodities)}
+            refusal={commoditiesRefusal}
         />
         <!-- Below sm each of these takes a full line, labels in one column,
              rather than wrapping wherever the widths happen to break. -->

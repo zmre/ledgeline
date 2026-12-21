@@ -71,6 +71,8 @@ Press <kbd>c</kbd> to open the panel. <kbd>↓</kbd> and <kbd>↑</kbd> move thr
 
 Each tab remembers its choice for each ledger, in `ui-prefs.toml` (see [Settings files](../settings/settings-files.md#the-keys)), so picking ₹ once keeps that ledger's Balance Sheet in ₹. A link wins over the remembered choice. It carries the choice as `in`, `cost=1`, `only` or `except`, such as `?tab=bs&asof=2026-07-08&in=%24`, and as recorded adds nothing. Bare numbers are written as nothing after the `=`: `in=` shows the report in bare numbers, and `only=` keeps them alone. An Accounts link saved with the older `commodity` and `as` still opens on the same figures.
 
+If the remembered choice, or a link's, can't be shown (a Show in that nothing on the report converts into, such as € on a P&L whose € prices start later), the report doesn't load, but the Commodities button stays, in yellow. Its panel says why and keeps As recorded and the choice's own names, so you can pick another. The remembered choice stays until you pick another.
+
 Net Worth always values, because a total of a house, a mortgage and a share count only means something in money. Its button reads **Market value** where the others read As recorded. A holding with no market price is valued at what it cost, and anything with neither a price nor a cost is left out of its figures and named. See [Valuation](net-worth.md#valuation). On Cash Flow, Show in values the flows at their dates and the cash balances at theirs, and the statement still reconciles. See [Commodities](cash-flow.md#commodities).
 
 The journal's insights panel has a Commodities button of its own. See [The insights panel](../journal/index.md#the-insights-panel).

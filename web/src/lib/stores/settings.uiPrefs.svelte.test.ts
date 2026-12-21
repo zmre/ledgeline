@@ -163,9 +163,7 @@ describe("COMPONENT settings — view state on the engine", () => {
         await vi.advanceTimersByTimeAsync(500);
         const patches = () => fake.calls.filter((c) => c.method === "PATCH");
         const asRecorded = {showIn: null, atCost: false, except: []};
-        const untouched = Object.fromEntries(
-            ["nw", "cf", "insights", "subs", "budget", "projections", "holdings", "home"].map((view) => [view, asRecorded])
-        );
+        const untouched = Object.fromEntries(["nw", "cf", "insights", "subs", "budget", "projections", "holdings", "home"].map((view) => [view, asRecorded]));
         expect(patches().map((c) => c.body)).toEqual([{reportCommodities: {bs: rupees, is: dollarsOnly, accounts: inBareNumbers, ...untouched}}]);
         // The same choice again is no change.
         settings.setReportCommodities("is", {showIn: null, atCost: false, only: ["$"]});

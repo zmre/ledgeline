@@ -25,7 +25,7 @@
     import AccountMetricsChart from "#lib/reports/ui/AccountMetricsChart.svelte";
     import {chartCommodity} from "#lib/reports/ui/accountMetrics.js";
     import {filterAccountReport} from "#lib/reports/ui/accountReportRows.js";
-    import {choiceNote, commodityQuery, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import {choiceNote, choiceOffer, commodityQuery, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import {commodityName} from "#lib/format/amounts.js";
     import InsightsDashboard from "#lib/reports/ui/insights/InsightsDashboard.svelte";
     import BalanceSheetView from "#lib/reports/ui/BalanceSheetView.svelte";
@@ -301,6 +301,8 @@
         if (report === null || loadedTab !== params.tab || !("commodities" in report)) return null;
         return report.commodities ?? null;
     });
+    /** …and while the engine refuses the tab's choice, still offered, saying why, so it can be changed back. */
+    const commodityOffer = $derived(choiceOffer(offeredCommodities, reports.status, reports.error));
 
     /**
      * The two Sankey diagrams above the P&L's boxes.
@@ -479,7 +481,13 @@
     </div>
 
     {#if !selfHosted}
-        <ReportControls bind:params {maxDepth} commodities={offeredCommodities} onCommodities={chooseCommodities} />
+        <ReportControls
+            bind:params
+            {maxDepth}
+            commodities={commodityOffer.offer}
+            commoditiesRefusal={commodityOffer.refusal}
+            onCommodities={chooseCommodities}
+        />
     {/if}
 
     {#if unpriced.length > 0}

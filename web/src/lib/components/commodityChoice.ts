@@ -9,8 +9,10 @@
 // commodity that turns up later. An "everything but points" view shows it; an
 // "only $" view keeps it out.
 
+import {CommodityChoiceError} from "#lib/api/native.js";
 import {commodityName} from "#lib/format/amounts.js";
 import type {ReportCommodities} from "#lib/reports/types.js";
+import type {LoadStatus} from "#lib/stores/loadState.js";
 
 /** A view's commodity choice, exactly as it is remembered and written to the URL. */
 export type CommodityChoice =
@@ -36,6 +38,36 @@ export function offersChoice(offer: ReportCommodities | null | undefined): offer
  */
 export function showsChoice(offer: ReportCommodities | null | undefined, choice: CommodityChoice, offered?: boolean): offer is ReportCommodities {
     return offer !== null && offer !== undefined && ((offered ?? offersChoice(offer)) || !isAsRecorded(choice));
+}
+
+/** An offer of nothing: the control still lists the choice's own names, and "As recorded" is always there. */
+const NOTHING_OFFERED: ReportCommodities = Object.freeze({present: [], showIn: [], hasCosts: false});
+
+/** What a view's Commodities control works from: its offer, and why the engine refused the choice, if it did. */
+export interface ChoiceOffer {
+    readonly offer: ReportCommodities | null;
+    /** The engine's sentence while its newest answer refuses the choice (a Show in nothing converts into); null otherwise. */
+    readonly refusal: string | null;
+}
+
+/**
+ * The Commodities control's offer for a view whose last good answer offered
+ * `held` (null before one), and whose newest load ended in `status`/`error`.
+ *
+ * The control renders from an offer, and a refused choice leaves no answer
+ * to read one off: a remembered Show in the engine can't convert into (€
+ * prices starting after January's P&L) took the control away, Retry asked
+ * the same thing again, and only other dates or a hand-edited ui-prefs.toml
+ * got the report back. So while the engine refuses the choice, the control
+ * keeps the last good offer, or an empty one, and says why. The choice itself
+ * is never changed here: the user picks another.
+ */
+export function choiceOffer(held: ReportCommodities | null | undefined, status: LoadStatus, error: Error | null): ChoiceOffer {
+    const refused = error instanceof CommodityChoiceError;
+    return {
+        offer: held ?? (refused ? NOTHING_OFFERED : null),
+        refusal: refused && status === "error" ? error.message : null,
+    };
 }
 
 /** Whether `choice` is the "only" kind. */

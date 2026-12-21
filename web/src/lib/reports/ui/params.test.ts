@@ -551,7 +551,7 @@ describe("UNIT reports/ui/params — the Commodities choice in the URL", () => {
         expect(q("tab=bs")).toBeNull();
     });
 
-    it("round-trips Show in bare numbers, the commodity `\"\"`, as `in=`", () => {
+    it('round-trips Show in bare numbers, the commodity `""`, as `in=`', () => {
         const bare: CommodityChoice = {showIn: "", atCost: false, only: [""]};
         const q = new URLSearchParams();
         commodityChoiceToSearch(bare, q);

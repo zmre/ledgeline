@@ -69,6 +69,18 @@ describe("COMPONENT CommoditiesControl — when it shows", () => {
         expect(control()).toBeNull();
     });
 
+    it("shows a refused choice from an empty offer, says why, and can switch back", async () => {
+        const onChoose = vi.fn<(next: CommodityChoice) => void>();
+        const refusal = "cannot show this report in '€': no price directive or cost connects any commodity on it to it";
+        render(CommoditiesControl, {offer: {present: [], showIn: [], hasCosts: false}, choice: {showIn: "€", atCost: false, except: []}, onChoose, refusal});
+        expect(control()).not.toBeNull();
+        expect(label()).toBe("In €");
+        expect(byTestId("commodities-refused").textContent).toContain(refusal);
+        expect(byTestId<HTMLInputElement>("commodities-show-in-€").checked).toBe(true);
+        await fireEvent.change(byTestId("commodities-show-in-recorded"));
+        expect(onChoose).toHaveBeenCalledWith({showIn: null, atCost: false, except: []});
+    });
+
     it("lists a commodity the choice names but the report lacks", () => {
         mount({showIn: "CHF", atCost: false, except: ["DOGE"]});
         expect(byTestId("commodities-include-DOGE")).toBeTruthy();

@@ -1,6 +1,7 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {ApiUnreachableError} from "./client";
 import {
+    CommodityChoiceError,
     ConflictError,
     EngineError,
     EngineRefusalError,
@@ -111,7 +112,7 @@ describe("UNIT LedgelineApi — query building", () => {
         expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/holdings/other/series?interval=monthly&count=12&except=");
     });
 
-    it("sends an empty valueIn: bare numbers are the commodity `\"\"`, and only an absent one converts nothing", async () => {
+    it('sends an empty valueIn: bare numbers are the commodity `""`, and only an absent one converts nothing', async () => {
         const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({})));
         vi.stubGlobal("fetch", fetchMock);
         const api = new LedgelineApi("http://127.0.0.1:5000");
@@ -271,6 +272,30 @@ describe("UNIT LedgelineApi — error taxonomy", () => {
         await expect(promise).rejects.toBeInstanceOf(EngineRefusalError);
         await expect(promise).rejects.not.toBeInstanceOf(ApiUnreachableError);
         await expect(promise).rejects.toThrow(sentence);
+    });
+
+    // A Show in nothing converts into is refused like any 400, and the engine
+    // says which kind of refusal it is: the remedy is another choice, so the
+    // view keeps its Commodities control rather than locking the user out.
+    it("types a refused Commodities choice (x-ledgeline-error: unconvertible) as CommodityChoiceError, on reads and on a run", async () => {
+        const sentence = "cannot show this report in '€': no price directive or cost connects any commodity on it to it";
+        const refused = () => new Response(sentence, {status: 400, statusText: "Bad Request", headers: {"x-ledgeline-error": "unconvertible"}});
+        vi.stubGlobal(
+            "fetch",
+            vi.fn().mockImplementation(() => Promise.resolve(refused()))
+        );
+        const api = new LedgelineApi("http://127.0.0.1:5000");
+        const read = api.incomeStatementGrouped({valueIn: "€"});
+        await expect(read).rejects.toBeInstanceOf(CommodityChoiceError);
+        await expect(read).rejects.toBeInstanceOf(EngineRefusalError);
+        await expect(read).rejects.toThrow(sentence);
+        const run = api.runProjection({scenario: {name: "t", lines: []} as never, interval: "monthly", count: 1, lookback: 1, depth: 2, valueIn: "€"});
+        await expect(run).rejects.toBeInstanceOf(CommodityChoiceError);
+        await expect(run).rejects.toThrow(sentence);
+
+        // Any other 400 is not a choice to change.
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("unknown mode 'sideways'", {status: 400})));
+        await expect(api.holdings({mode: "sideways" as never})).rejects.not.toBeInstanceOf(CommodityChoiceError);
     });
 
     it("falls back to the status line when the body is empty", async () => {

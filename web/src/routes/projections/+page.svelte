@@ -41,7 +41,16 @@
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import FoldedControls from "#ui/components/FoldedControls.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
-    import {choiceLabel, choiceNote, commodityQuery, isAsRecorded, offersChoice, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import {
+        choiceLabel,
+        choiceNote,
+        choiceOffer,
+        commodityQuery,
+        isAsRecorded,
+        offersChoice,
+        showsChoice,
+        type CommodityChoice,
+    } from "#lib/components/commodityChoice.js";
     import DepthSlider from "#lib/insights/DepthSlider.svelte";
     import {fileStore} from "#lib/projections/fileStore.svelte.js";
     import {editorBinding} from "#lib/externalEditor/binding.js";
@@ -359,10 +368,14 @@
     const INTERVAL_NAMES: Record<ProjectionParams["interval"], string> = {monthly: "Monthly", quarterly: "Quarterly", yearly: "Yearly"};
     /**
      * The Commodities control's offer: the held income statement's, so the
-     * control stays put while a new choice runs. A book in one commodity is
-     * offered nothing and sees no control.
+     * control stays put while a new choice runs, and while the engine refuses
+     * one (`choiceOffer`). A book in one commodity is offered nothing and sees
+     * no control.
      */
-    const offeredCommodities = $derived(scenarioStore.projection.value?.incomeStatement.commodities ?? null);
+    const commodityOffer = $derived(
+        choiceOffer(scenarioStore.projection.value?.incomeStatement.commodities, scenarioStore.projection.status, scenarioStore.projection.error)
+    );
+    const offeredCommodities = $derived(commodityOffer.offer);
     /** The folded bar's line below `sm`: what the controls are set to. */
     const controlsSummary = $derived(
         [
@@ -698,6 +711,7 @@
                         keyGroup="Projections"
                         onReveal={() => (unfolded = true)}
                         testid="projection-commodities"
+                        refusal={commodityOffer.refusal}
                     />
                 </div>
             {/if}

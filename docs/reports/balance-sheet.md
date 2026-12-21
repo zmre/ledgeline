@@ -428,7 +428,9 @@ take the same parameters, each with its hledger equivalent:
   Balances are valued at the report date (each column's end). Money that moved
   (income, expenses, retained earnings, the diagrams and the Accounts change
   sections) is valued at each posting's date, as `--value=then,C` does. A `C`
-  that nothing on the report converts into is a `400`. `valueIn=` with nothing
+  that nothing on the report converts into is a `400` with the header
+  `x-ledgeline-error: unconvertible`, so a client can tell a refused choice
+  from other bad requests. `valueIn=` with nothing
   after it shows every amount in bare numbers. Leave `valueIn` out to convert
   nothing.
 - `value=market` without `valueIn` shows each commodity at market value, as Net

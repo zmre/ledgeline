@@ -15,6 +15,11 @@
      recorded keeps it shown, so a narrowed report can always be widened
      again.
 
+     When the engine refuses the choice (a Show in nothing on the view
+     converts into), the parent passes its sentence as `refusal`, with the
+     last good offer or an empty one (`choiceOffer`): the button is marked,
+     the panel says why, and As recorded or another choice is one pick away.
+
      The parent holds the choice, as with HoldingsSelect: `onChoose` gets
      the next one. Keyboard-first: `openKey` opens it with the selected
      Show in focused; ↓/↑ walk every radio and box (never changing the
@@ -55,6 +60,7 @@
         testid = "commodities",
         unconverted = AS_RECORDED_LABEL,
         offered,
+        refusal = null,
     }: {
         /** The report's `commodities` block; null while there is none (loading, or a report without one). */
         offer: ReportCommodities | null;
@@ -71,6 +77,8 @@
         unconverted?: string;
         /** Whether the control is worth offering for `offer`, when the view's rule is not "two commodities or more" (`offersChoice`). */
         offered?: boolean;
+        /** Why the engine refused the choice, while it does (`choiceOffer`); null otherwise. */
+        refusal?: string | null;
     } = $props();
 
     const radioName = $props.id();
@@ -167,7 +175,11 @@
         use:dismissible={{active: open, onDismiss: () => (open = false), outside: true}}
         data-testid={testid}
     >
-        <summary class="btn max-w-64 btn-sm" title="Which commodities the report shows, and what it shows them in">
+        <summary
+            class={["btn max-w-64 btn-sm", refusal !== null && "btn-warning"]}
+            title={refusal ?? "Which commodities the report shows, and what it shows them in"}
+            aria-describedby={refusal !== null ? `${radioName}-refused` : undefined}
+        >
             <span class="sr-only">Commodities:</span>
             <span class="min-w-0 truncate" data-testid="{testid}-label">{label}</span>
             <svg
@@ -183,6 +195,12 @@
             </svg>
         </summary>
         <div bind:this={panel} class="dropdown-content z-20 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-box bg-base-200 p-2 text-sm shadow-lg">
+            {#if refusal !== null}
+                <div id="{radioName}-refused" class="mb-1 rounded bg-warning/15 px-2 py-1 text-xs" data-testid="{testid}-refused">
+                    <p class="first-letter:uppercase">{refusal}</p>
+                    <p class="mt-0.5 text-muted">Pick another below, or {unconverted}.</p>
+                </div>
+            {/if}
             <fieldset>
                 <legend class="px-2 pb-1 text-xs text-muted">Show in</legend>
                 <label class="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-base-300">
@@ -228,48 +246,52 @@
                     At cost
                 </label>
             {/if}
-            <fieldset class="mt-1 border-t border-base-300 pt-1">
-                <legend class="sr-only">Include</legend>
-                <div class="flex items-center justify-between px-2 py-1 text-xs text-muted" aria-hidden="true">
-                    Include
-                    {#if hiddenCount(choice, present) > 0}
-                        <button type="button" class="btn btn-ghost btn-xs" onclick={() => onChoose(includeAll(choice))} data-testid="{testid}-all">All</button>
-                    {/if}
-                </div>
-                <ul class="max-h-64 overflow-y-auto" aria-label="Commodities to include">
-                    {#each present as commodity (commodity)}
-                        {@const name = commodityName(commodity)}
-                        <li class="flex items-center gap-1 rounded hover:bg-base-300">
-                            <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-1">
-                                <input
-                                    type="checkbox"
-                                    class="checkbox checkbox-xs"
-                                    checked={included.has(commodity)}
-                                    disabled={included.has(commodity) && !canUntick(choice, commodity, present)}
-                                    onchange={() => onChoose(toggleIncluded(choice, commodity, present))}
-                                    onkeydown={(event) => onRowKey(event, commodity)}
-                                    title={included.has(commodity) && !canUntick(choice, commodity, present)
-                                        ? "At least one commodity stays included"
-                                        : undefined}
-                                    data-testid="{testid}-include-{commodity}"
-                                />
-                                <span class="min-w-0 truncate">{name}</span>
-                            </label>
-                            <button
-                                type="button"
-                                class="btn shrink-0 btn-ghost btn-xs"
-                                title="Show {name} alone (o)"
-                                aria-label="Only {name}"
-                                onclick={() => onChoose(onlyThis(choice, commodity))}
-                                onkeydown={onOnlyKey}
-                                data-testid="{testid}-only-{commodity}"
-                            >
-                                only
+            {#if present.length > 0}
+                <fieldset class="mt-1 border-t border-base-300 pt-1">
+                    <legend class="sr-only">Include</legend>
+                    <div class="flex items-center justify-between px-2 py-1 text-xs text-muted" aria-hidden="true">
+                        Include
+                        {#if hiddenCount(choice, present) > 0}
+                            <button type="button" class="btn btn-ghost btn-xs" onclick={() => onChoose(includeAll(choice))} data-testid="{testid}-all">
+                                All
                             </button>
-                        </li>
-                    {/each}
-                </ul>
-            </fieldset>
+                        {/if}
+                    </div>
+                    <ul class="max-h-64 overflow-y-auto" aria-label="Commodities to include">
+                        {#each present as commodity (commodity)}
+                            {@const name = commodityName(commodity)}
+                            <li class="flex items-center gap-1 rounded hover:bg-base-300">
+                                <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-1">
+                                    <input
+                                        type="checkbox"
+                                        class="checkbox checkbox-xs"
+                                        checked={included.has(commodity)}
+                                        disabled={included.has(commodity) && !canUntick(choice, commodity, present)}
+                                        onchange={() => onChoose(toggleIncluded(choice, commodity, present))}
+                                        onkeydown={(event) => onRowKey(event, commodity)}
+                                        title={included.has(commodity) && !canUntick(choice, commodity, present)
+                                            ? "At least one commodity stays included"
+                                            : undefined}
+                                        data-testid="{testid}-include-{commodity}"
+                                    />
+                                    <span class="min-w-0 truncate">{name}</span>
+                                </label>
+                                <button
+                                    type="button"
+                                    class="btn shrink-0 btn-ghost btn-xs"
+                                    title="Show {name} alone (o)"
+                                    aria-label="Only {name}"
+                                    onclick={() => onChoose(onlyThis(choice, commodity))}
+                                    onkeydown={onOnlyKey}
+                                    data-testid="{testid}-only-{commodity}"
+                                >
+                                    only
+                                </button>
+                            </li>
+                        {/each}
+                    </ul>
+                </fieldset>
+            {/if}
         </div>
     </details>
 {/if}

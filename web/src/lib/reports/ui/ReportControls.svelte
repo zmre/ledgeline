@@ -5,7 +5,9 @@
      The Balance sheet, P&L, Cash flow, Net worth and Accounts also get the
      Commodities control, fed the shown report's `commodities` block;
      `onCommodities` hears each choice, for the page to remember. Net worth's
-     unconverted choice is "Market value", since it always values. -->
+     unconverted choice is "Market value", since it always values. While the
+     engine refuses the tab's choice, `commoditiesRefusal` says why and the
+     control stays (see `choiceOffer`). -->
 <script lang="ts">
     import FoldedControls from "#ui/components/FoldedControls.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
@@ -31,12 +33,15 @@
         params = $bindable(),
         maxDepth,
         commodities = null,
+        commoditiesRefusal = null,
         onCommodities,
     }: {
         params: ReportParams;
         maxDepth: number;
         /** The shown report's `commodities` block, when it is the active tab's. */
         commodities?: ReportCommodities | null;
+        /** Why the engine refused the tab's Commodities choice, while it does. */
+        commoditiesRefusal?: string | null;
         /** Hears each Commodities choice, after `params` holds it. */
         onCommodities?: (tab: CommodityTab, choice: CommodityChoice) => void;
     } = $props();
@@ -157,6 +162,7 @@
                 openKey="c"
                 onReveal={() => (unfolded = true)}
                 unconverted={unconvertedLabel(tab)}
+                refusal={commoditiesRefusal}
             />
         </div>
     {/if}
