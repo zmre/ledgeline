@@ -1048,6 +1048,51 @@ describe("UNIT export/xlsx", () => {
         for (const col of ["B", "C", "D", "E", "F", "G", "I", "J"]) expect(ws.getCell(`${col}7`).value, `${col}7`).toBeNull();
     });
 
+    it("holdings workbook: each row in its own currency, and a total per currency when there are two", async () => {
+        const row = (symbol: string, currency: string, cents: bigint): Holding => ({
+            symbol,
+            name: symbol,
+            accounts: [],
+            shares: dec(1n, 0),
+            basis: dec(cents, 2),
+            firstBasisDate: null,
+            price: {qty: dec(cents, 2), date: "2026-06-30", source: "directive"},
+            marketValue: dec(cents, 2),
+            gain: dec(0n, 2),
+            gainPct: 0,
+            realised: null,
+            currency,
+        });
+        const totals = (cents: bigint) => ({marketValue: dec(cents, 2), basis: dec(cents, 2), gain: null, gainPct: null, realised: null});
+        const report: HoldingsReport = {
+            asOf: "2026-07-08",
+            base: "$",
+            holdings: [row("VTI", "$", 100000n), row("SAP", "€", 36000n)],
+            closed: [],
+            accounts: [],
+            totals: totals(100000n),
+            topGainers: [],
+            topLosers: [],
+            warnings: [],
+            liveAt: null,
+            totalsByCurrency: [
+                {currency: "$", totals: totals(100000n)},
+                {currency: "€", totals: totals(36000n)},
+            ],
+        };
+        const ws = await readBack(await buildHoldingsWorkbook(report, {title: "Holdings", params: "As of 2026-07-08"}), "Holdings");
+
+        expect(ws.getCell("H5").numFmt).toBe('"$"#,##0.00');
+        expect(ws.getCell("H6").value).toBe(360);
+        expect(ws.getCell("H6").numFmt).toBe('"€"#,##0.00');
+        expect(ws.getCell("F6").numFmt).toBe('"€"#,##0.00');
+        expect(ws.getCell("A7").value).toBe("Total in $ (1 holdings)");
+        expect(ws.getCell("H7").value).toBe(1000);
+        expect(ws.getCell("A8").value).toBe("Total in € (1 holdings)");
+        expect(ws.getCell("H8").value).toBe(360);
+        expect(ws.getCell("H8").numFmt).toBe('"€"#,##0.00');
+    });
+
     // FE-6: shares are a unit count, not money, and a holding's marketValue has
     // places = shares.p + price.p — routinely above the money cap, which is
     // where the float re-rounding bit hardest.
