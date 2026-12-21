@@ -18,8 +18,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use ledgeline_core::model::Commodity;
 use ledgeline_core::reports::{
     AccountType, BalanceSheetReport, BsSectionKind, CommodityFilter, Conversion, Converted,
-    MixedAmount, RETAINED_EARNINGS_GROUP, ReportError, ReportPrices, ShowIn,
-    VALUATION_ADJUSTMENT_GROUP, account_decls, balance_sheet_converted, declared_types,
+    IncomeStatementReport, Interval, IsOpts, MixedAmount, RETAINED_EARNINGS_GROUP, ReportError,
+    ReportPrices, ShowIn, StatementShape, VALUATION_ADJUSTMENT_GROUP, Valuation, account_decls,
+    balance_sheet_converted, declared_types, income_statement_columns_converted,
+    income_statement_converted, income_statement_grouped,
 };
 use ledgeline_core::{Dec, Journal, parse_journal};
 
@@ -379,4 +381,223 @@ fn a_target_nothing_converts_into_is_refused() {
         },
     );
     assert_eq!(refused, Err(ReportError::Unconvertible(c("₹"))));
+}
+
+// ---------------------------------------------------------------------------
+// Income statement
+// ---------------------------------------------------------------------------
+
+/// hledger's `is` with no period covers the whole journal, 2026-01-01..2026-06-15.
+fn is_opts<'a>(names: &'a BTreeMap<String, String>) -> IsOpts<'a> {
+    IsOpts {
+        from: "2026-01-01",
+        to: "2026-06-30",
+        value: Valuation::None,
+        value_in: None,
+        compare: false,
+        depth: None,
+        names,
+        budget: None,
+    }
+}
+
+fn statement_of(journal: &Journal, conversion: &Conversion) -> Converted<IncomeStatementReport> {
+    let shape = StatementShape::of(journal);
+    income_statement_converted(
+        &journal.transactions,
+        &prices(journal),
+        conversion,
+        &is_opts(&shape.names),
+        &shape.declared,
+        &shape.is_sections,
+        &shape.is_groups,
+    )
+    .expect("statement")
+}
+
+fn statement(conversion: &Conversion) -> Converted<IncomeStatementReport> {
+    statement_of(&journal(), conversion)
+}
+
+/// One account's current figure on the statement, signed as displayed.
+fn is_row(report: &IncomeStatementReport, account: &str) -> MixedAmount {
+    report
+        .sections
+        .iter()
+        .flat_map(|section| &section.groups)
+        .flat_map(|group| &group.rows)
+        .find(|row| row.account == account)
+        .map(|row| row.amounts.current.clone())
+        .unwrap_or_default()
+}
+
+#[test]
+fn each_posting_is_valued_at_its_own_date_as_hledger_value_then() {
+    // hledger is --value=then,₹ --infer-market-prices
+    let Converted { report, .. } = statement(&Conversion {
+        show_in: in_("₹"),
+        ..Conversion::default()
+    });
+    for (account, expected) in [
+        ("income:salary", ma(&[("₹", "450000.00")])),
+        ("income:rewards", ma(&[("POINTS", "500")])),
+        ("expenses:food", ma(&[("₹", "6500.00")])),
+        // €80 @@ $88 on 2026-03-05, the dollar at ₹83 then.
+        ("expenses:travel", ma(&[("₹", "7304.00")])),
+        // $0.36 at ₹83 in March, $0.50 at ₹84 in April.
+        ("expenses:ai", ma(&[("₹", "71.88")])),
+    ] {
+        assert_eq!(is_row(&report, account), expected, "{account}");
+    }
+    assert_eq!(
+        report.net_income.current,
+        ma(&[("₹", "436124.12"), ("POINTS", "500")])
+    );
+    assert_eq!(report.base, Some(c("₹")));
+    assert_eq!(report.meta.unpriced, vec![c("POINTS")]);
+}
+
+#[test]
+fn market_without_a_target_matches_hledger_value_then() {
+    // hledger is --value=then --infer-market-prices
+    let Converted { report, .. } = statement(&Conversion {
+        show_in: ShowIn::Market,
+        ..Conversion::default()
+    });
+    assert_eq!(is_row(&report, "expenses:travel"), ma(&[("$", "88.00")]));
+    assert_eq!(is_row(&report, "expenses:ai"), ma(&[("TOK", "320000")]));
+    assert_eq!(
+        report.net_income.current,
+        ma(&[
+            ("$", "-88.00"),
+            ("POINTS", "500"),
+            ("TOK", "-320000"),
+            ("₹", "443500.00")
+        ])
+    );
+    assert_eq!(report.base, None);
+}
+
+#[test]
+fn at_cost_matches_hledger_is_b() {
+    // hledger is -B
+    let Converted { report, .. } = statement(&Conversion {
+        at_cost: true,
+        ..Conversion::default()
+    });
+    assert_eq!(is_row(&report, "expenses:travel"), ma(&[("$", "88.00")]));
+    assert_eq!(is_row(&report, "expenses:ai"), ma(&[("$", "0.86")]));
+    // hledger is -B --value=then,₹ --infer-market-prices
+    let Converted { report, .. } = statement(&Conversion {
+        at_cost: true,
+        show_in: in_("₹"),
+        ..Conversion::default()
+    });
+    assert_eq!(is_row(&report, "expenses:travel"), ma(&[("₹", "7304.00")]));
+    assert_eq!(is_row(&report, "expenses:ai"), ma(&[("₹", "71.88")]));
+}
+
+#[test]
+fn a_filtered_statement_keeps_only_those_amounts() {
+    // hledger is 'cur:€' --value=then,₹ --infer-market-prices
+    let Converted { report, .. } = statement(&Conversion {
+        filter: only(&["€"]),
+        show_in: in_("₹"),
+        ..Conversion::default()
+    });
+    assert_eq!(is_row(&report, "expenses:travel"), ma(&[("₹", "7304.00")]));
+    assert!(is_row(&report, "expenses:food").is_zero());
+    assert_eq!(report.net_income.current, ma(&[("₹", "-7304.00")]));
+    // hledger is cur:TOK -B
+    let Converted { report, .. } = statement(&Conversion {
+        filter: only(&["TOK"]),
+        at_cost: true,
+        ..Conversion::default()
+    });
+    assert_eq!(is_row(&report, "expenses:ai"), ma(&[("$", "0.86")]));
+    assert_eq!(report.net_income.current, ma(&[("$", "-0.86")]));
+}
+
+#[test]
+fn a_statement_reports_the_cost_implied_prices_it_used() {
+    let Converted { report, .. } = statement(&Conversion {
+        show_in: in_("₹"),
+        ..Conversion::default()
+    });
+    let used: BTreeSet<(&str, &str, &str)> = report
+        .meta
+        .from_costs
+        .iter()
+        .map(|price| {
+            (
+                price.commodity.0.as_str(),
+                price.target.0.as_str(),
+                price.date.as_str(),
+            )
+        })
+        .collect();
+    // The tokens' own purchase prices, and the dinner's euro rate.
+    assert!(used.contains(&("TOK", "$", "2026-03-10")), "{used:?}");
+    assert!(used.contains(&("TOK", "$", "2026-04-10")), "{used:?}");
+    assert!(used.contains(&("€", "$", "2026-03-05")), "{used:?}");
+}
+
+#[test]
+fn interval_columns_value_each_posting_at_its_date_too() {
+    let journal = journal();
+    let shape = StatementShape::of(&journal);
+    let Converted { report, .. } = income_statement_columns_converted(
+        &journal.transactions,
+        &prices(&journal),
+        &Conversion {
+            show_in: in_("₹"),
+            ..Conversion::default()
+        },
+        &is_opts(&shape.names),
+        Interval::Monthly,
+        &shape.declared,
+        &shape.is_sections,
+        &shape.is_groups,
+    )
+    .expect("columns");
+    assert_eq!(report.buckets.len(), 6);
+    // hledger is --value=then,₹ --infer-market-prices -M: Net ₹436,124.12 in total.
+    assert_eq!(
+        report.net_income.total,
+        ma(&[("₹", "436124.12"), ("POINTS", "500")])
+    );
+}
+
+#[test]
+fn as_recorded_is_the_unvalued_statement() {
+    // On the main sample, with every kind of posting there is, the identity
+    // conversion is exactly the unvalued statement.
+    let journal = common::fixture_journal();
+    let shape = StatementShape::of(&journal);
+    let opts = IsOpts {
+        from: "2026-01-01",
+        to: "2026-07-08",
+        compare: true,
+        ..is_opts(&shape.names)
+    };
+    let legacy = income_statement_grouped(
+        &journal.transactions,
+        &journal.prices,
+        &opts,
+        &shape.declared,
+        &shape.is_sections,
+        &shape.is_groups,
+    )
+    .expect("legacy");
+    let converted = income_statement_converted(
+        &journal.transactions,
+        &prices(&journal),
+        &Conversion::default(),
+        &opts,
+        &shape.declared,
+        &shape.is_sections,
+        &shape.is_groups,
+    )
+    .expect("converted");
+    assert_eq!(converted.report, legacy);
 }

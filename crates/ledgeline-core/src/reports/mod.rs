@@ -108,7 +108,8 @@ pub use income_statement::{
     Amounts, Columns, DateRange, IS_SECTION_TAG, IncomeStatementReport, IsGroup, IsOpts, IsRow,
     IsSection, IsSectionKind, IsSubtotal, IsSubtotalKind, UnplacedBudget, account_sections,
     account_sections_from, compared_windows, income_statement, income_statement_columns,
-    income_statement_grouped, interval_windows, parse_is_section_tag, prices_any_on_statement,
+    income_statement_columns_converted, income_statement_converted, income_statement_grouped,
+    interval_windows, parse_is_section_tag, prices_any_on_statement,
 };
 pub use insights::{
     ChangeKind, ChangeRow, CostOfLiving, InsightsOpts, InsightsPeriod, InsightsReport,

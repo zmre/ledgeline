@@ -4,8 +4,11 @@
 use super::ReportError;
 use super::account_groups::{GroupSource, humanized_segment, nearest_declared};
 use super::account_types::{AccountType, AccountTypes};
-use super::aggregate::{PostingFilter, account_totals, at_depth, roll_up};
+use super::aggregate::{
+    PostingFilter, account_totals, at_depth, effective_date, roll_up, slot_mut,
+};
 use super::balance_sheet::{Valuation, signed, valued_keeping_unpriced};
+use super::conversion::{CommodityTally, Conversion, Converted, Converter, ReportPrices, admit};
 use super::mixed_amount::MixedAmount;
 use super::outline::{OutlineKind, OutlineNode, label_for, outline};
 use super::periods::{BucketSpan, Interval, add_days, days_between, range_buckets};
@@ -1318,6 +1321,199 @@ pub(crate) fn income_statement_windows(
             Columns::shaped,
         )?
     })
+}
+
+/// [`income_statement_grouped`] with its amounts filtered and shown as
+/// `conversion` says, through `prices`, and the commodities block over the
+/// statement's postings. `opts.value` and `opts.value_in` are not read: the
+/// conversion decides.
+///
+/// Each kept posting is valued at its own date (hledger's `--value=then`), so
+/// a line is what its postings were worth when they happened, and the Budget
+/// column's goals are valued at `to`. Everything after the posting pass is
+/// [`income_statement_grouped`]'s, so the two read the same sections, groups
+/// and ladder.
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
+/// the statement converts into; [`ReportError`] on decimal overflow.
+pub fn income_statement_converted(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &IsOpts,
+    declared: &BTreeMap<String, AccountType>,
+    sections: &BTreeMap<String, IsSectionKind>,
+    groups: &BTreeMap<String, String>,
+) -> Result<Converted<IncomeStatementReport>, ReportError> {
+    let current = DateRange {
+        from: opts.from.to_string(),
+        to: opts.to.to_string(),
+    };
+    let windows = compared_windows(&current, opts.compare);
+    let Converted {
+        report,
+        commodities,
+    } = converted_statement(
+        txns,
+        prices,
+        conversion,
+        opts,
+        &windows,
+        &StatementInputs {
+            declared,
+            sections,
+            groups,
+        },
+        Amounts::shaped,
+    )?;
+    Ok(Converted {
+        report: IncomeStatementReport {
+            prior: windows.get(1).cloned(),
+            ..report
+        },
+        commodities,
+    })
+}
+
+/// [`income_statement_converted`] in interval mode, as
+/// [`income_statement_columns`] is [`income_statement_grouped`]'s.
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
+/// the statement converts into; [`ReportError`] on decimal overflow or bad
+/// bucket math.
+#[allow(clippy::too_many_arguments)]
+pub fn income_statement_columns_converted(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &IsOpts,
+    interval: Interval,
+    declared: &BTreeMap<String, AccountType>,
+    sections: &BTreeMap<String, IsSectionKind>,
+    groups: &BTreeMap<String, String>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    let buckets = range_buckets(opts.from, opts.to, Some(interval))?;
+    let windows: Vec<DateRange> = buckets.iter().map(DateRange::from).collect();
+    let Converted {
+        report,
+        commodities,
+    } = converted_statement(
+        txns,
+        prices,
+        conversion,
+        opts,
+        &windows,
+        &StatementInputs {
+            declared,
+            sections,
+            groups,
+        },
+        Columns::shaped,
+    )?;
+    Ok(Converted {
+        report: IncomeStatementReport { buckets, ..report },
+        commodities,
+    })
+}
+
+/// The journal's declarations a statement reads.
+struct StatementInputs<'a> {
+    declared: &'a BTreeMap<String, AccountType>,
+    sections: &'a BTreeMap<String, IsSectionKind>,
+    groups: &'a BTreeMap<String, String>,
+}
+
+/// The converted statement over `windows` (non-overlapping), every figure
+/// handed out through `shape`.
+fn converted_statement<A>(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &IsOpts,
+    windows: &[DateRange],
+    inputs: &StatementInputs<'_>,
+    shape: Shape<A>,
+) -> Result<Converted<IncomeStatementReport<A>>, ReportError> {
+    let types = AccountTypes::from_declared(inputs.declared.clone());
+    let resolve_section = section_resolver(inputs.sections, &types);
+    let window_of = window_finder(windows);
+
+    let mut tally = CommodityTally::default();
+    let mut converter = Converter::new(conversion, prices);
+    let mut direct: Vec<Totals> = vec![Totals::new(); windows.len()];
+    for txn in txns {
+        for posting in &txn.postings {
+            let date = effective_date(txn, posting);
+            let Some(window) = window_of(date) else {
+                continue;
+            };
+            let account = posting.account.0.as_str();
+            if resolve_section(account).is_none() {
+                continue;
+            }
+            tally.note(posting, conversion)?;
+            if converter.keeps(posting) {
+                converter.flow(
+                    posting,
+                    date,
+                    slot_mut(&mut direct[window], account, MixedAmount::new),
+                )?;
+            }
+        }
+    }
+    let dates: Vec<&str> = windows.iter().map(|window| window.to.as_str()).collect();
+    admit(&tally, conversion, prices, &dates)?;
+    for totals in &mut direct {
+        totals.values_mut().for_each(MixedAmount::drop_zeros);
+    }
+
+    let goals = opts
+        .budget
+        .map(|budget| {
+            budget
+                .iter()
+                .map(|(account, goal)| Ok((account.clone(), converter.goal(goal, opts.to)?)))
+                .collect::<Result<BTreeMap<_, _>, ReportError>>()
+        })
+        .transpose()?;
+    let unvalued = IsOpts {
+        value: Valuation::None,
+        value_in: None,
+        budget: goals.as_ref(),
+        ..opts.clone()
+    };
+    let report = statement_from(
+        direct,
+        &vec![prices.db(); windows.len()],
+        &unvalued,
+        windows,
+        inputs.declared,
+        inputs.sections,
+        inputs.groups,
+        shape,
+    )?;
+    Ok(Converted {
+        report: IncomeStatementReport {
+            base: conversion.target().cloned(),
+            meta: converter.meta(),
+            ..report
+        },
+        commodities: tally.commodities(prices, &dates)?,
+    })
+}
+
+/// The index of the window of `windows` (non-overlapping) a date falls in,
+/// by binary search over their starts.
+fn window_finder(windows: &[DateRange]) -> impl Fn(&str) -> Option<usize> + '_ {
+    let mut order: Vec<usize> = (0..windows.len()).collect();
+    order.sort_by(|a, b| windows[*a].from.cmp(&windows[*b].from));
+    move |date: &str| {
+        let after = order.partition_point(|&index| windows[index].from.as_str() <= date);
+        let index = *order.get(after.checked_sub(1)?)?;
+        (date <= windows[index].to.as_str()).then_some(index)
+    }
 }
 
 /// One rendered box before the ladder titles it.
