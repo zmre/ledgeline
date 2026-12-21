@@ -25,7 +25,8 @@ export class EditorApiError extends Error {
     }
 }
 
-const isObject = (body: unknown): body is Record<string, unknown> => typeof body === "object" && body !== null && !Array.isArray(body);
+/** Whether `value` is a plain JSON object (not null, not an array). */
+export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** A request whose refusal is an EditorApiError (an ApiUnreachableError when the server can't be reached). */
 export async function send<T>(method: string, path: string, check: (body: unknown) => boolean, body?: unknown): Promise<T> {

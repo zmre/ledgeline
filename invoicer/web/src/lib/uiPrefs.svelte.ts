@@ -24,6 +24,16 @@
 //   once, as the update check's do.
 // - `pin` keeps a key for these books alone (`POST /api/ui-prefs/pin`), or
 //   stops; the answer is the effective prefs, adopted as they come back.
+// - Ledgeline Timer's activation key (`timer.hotkey`) is read only, for the
+//   words that name it; the Timer's own settings change it.
+//
+// `load` reads them again when a settings file changes on disk: the layout
+// calls it on the server's `prefs` event (`ui-prefs.toml`, which Ledgeline
+// Timer and Ledgeline save too, and this app's own saves come back as), on a
+// change to the books' `ledgeline.toml` (a pin) and on a reconnect. A read
+// never puts back an older value over one of this app's own edits: reads
+// and saves go out one at a time, in order, and a read leaves alone every
+// key with an edit still waiting or a save not yet answered.
 //
 // The layout hands this store to `useAppearance`, so the zoom keys and the
 // View menu step the saved scale.
@@ -34,7 +44,7 @@ import type {AppearancePrefs} from "#ui/theme/appearance.svelte.js";
 import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 import type {UpdatePrefs} from "#ui/update/checker.svelte.js";
 import {EXTERNAL_EDITOR_COMMAND_KEY, EXTERNAL_EDITOR_KEY} from "#ui/externalEditor/externalEditor.js";
-import {send} from "./editorApi.js";
+import {isObject, send} from "./editorApi.js";
 import {cleanMatching, defaultMatching, MATCHING_KEYS, type Matching, type MatchingKey} from "./matching.js";
 import {DEFAULT_RUNNING_SHOWS, isRunningShows, type RunningShows} from "./time/track/format.js";
 
@@ -44,8 +54,6 @@ export {MATCHING_KEYS, type Matching, type MatchingKey};
 export type MenuBarChoice = "ask" | "on" | "off";
 
 const isMenuBarChoice = (value: unknown): value is MenuBarChoice => value === "ask" || value === "on" || value === "off";
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Every key this app may pin to the books. */
 export type PinnableKey = "theme" | "uiScale" | MatchingKey;
@@ -99,7 +107,9 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
     #timerButton = $state(true);
     #runningShows = $state<RunningShows>(DEFAULT_RUNNING_SHOWS);
     #menuBarTimer = $state<MenuBarChoice>("ask");
+    #timerHotkey = $state<string | null>(null);
     #ready = $state(false);
+    #loaded = $state(false);
     #storage = $state<"files" | "browser" | null>(null);
     #localKeys = $state<string[]>([]);
     /** The matching settings as saved. */
@@ -110,7 +120,12 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
     readonly #api: UiPrefsApi;
     readonly #debounceMs: number;
     #pending: Record<string, unknown> = {};
+    /** Keys sent in a save not answered yet, and how many such saves each. */
+    // Bookkeeping for `#adopt`, never shown, so not reactive.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    readonly #unanswered = new Map<string, number>();
     #timer: ReturnType<typeof setTimeout> | undefined;
+    /** Every read and save, one at a time and in order. */
     #saving: Promise<void> = Promise.resolve();
 
     constructor(api: UiPrefsApi = httpUiPrefsApi, debounceMs = SCALE_SAVE_MS) {
@@ -218,9 +233,19 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
         await this.#saving;
     }
 
-    /** False until the saved prefs have loaded (the first-paint cache waits for it). */
+    /** Ledgeline Timer's activation key as saved (`ctrl+alt+cmd+t`), or null when none is: the Timer's default. */
+    get timerHotkey(): string | null {
+        return this.#timerHotkey;
+    }
+
+    /** False until the first read of the saved prefs has finished, read or not (the first-paint cache waits for it). */
     get uiPrefsReady(): boolean {
         return this.#ready;
+    }
+
+    /** True once the saved prefs have been read: what a question asked only until answered waits for, so a failed read never asks again. */
+    get uiPrefsLoaded(): boolean {
+        return this.#loaded;
     }
 
     /** Whether a setting can be kept for the open books alone (not in browser mode). */
@@ -232,31 +257,40 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
         return this.#localKeys.includes(key);
     }
 
-    /** Read the saved prefs (on start, and when a settings file changes on disk). */
+    /**
+     * Read the saved prefs (on start, and when a settings file changes on
+     * disk), after every save under way and before any made meanwhile. A key
+     * with an edit of this app's still waiting or unanswered keeps that edit.
+     */
     async load(): Promise<void> {
-        try {
-            this.#adopt(await this.#api.load());
-        } catch (error) {
-            console.warn("ui prefs:", error);
-        } finally {
-            this.#ready = true;
-        }
+        await this.#serial(async () => {
+            try {
+                this.#adopt(await this.#api.load());
+                this.#loaded = true;
+            } catch (error) {
+                console.warn("ui prefs:", error);
+            } finally {
+                this.#ready = true;
+            }
+        });
     }
 
     /** Save the matching settings that changed (the Settings page's Save). Throws why not. */
     async saveMatching(values: Partial<Matching>): Promise<void> {
         const changed = Object.fromEntries(MATCHING_KEYS.filter((k) => k in values && values[k] !== this.matching[k]).map((k) => [k, values[k]]));
         if (Object.keys(changed).length === 0) return;
-        await this.flush();
-        this.#adopt(await this.#api.patch(changed));
+        this.#cancelTimer();
+        this.#send();
+        await this.#serial(async () => this.#adopt(await this.#api.patch(changed)));
     }
 
     /** Keep `key` for these books only, or stop; false (with `failure` set) when it didn't. */
     async pin(key: PinnableKey, pinned: boolean): Promise<boolean> {
         if (!this.canPin) return false;
-        await this.flush();
+        this.#cancelTimer();
+        this.#send();
         try {
-            this.#adopt(await this.#api.pin(key, pinned));
+            await this.#serial(async () => this.#adopt(await this.#api.pin(key, pinned)));
             this.failure = null;
             return true;
         } catch (error) {
@@ -293,21 +327,25 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
 
     #adopt(answer: UiPrefsAnswer): void {
         const prefs = answer.prefs ?? {};
-        // A value still waiting to be saved is newer than the answer.
-        if (typeof prefs.theme === "string" && !("theme" in this.#pending)) this.#theme = prefs.theme;
-        if (typeof prefs.uiScale === "number" && !("uiScale" in this.#pending)) this.#uiScale = wholeScale(prefs.uiScale);
-        if (typeof prefs.sidebarLibraryOpen === "boolean" && !("sidebarLibraryOpen" in this.#pending)) this.#libraryOpen = prefs.sidebarLibraryOpen;
-        if (typeof prefs.timerButton === "boolean" && !("timerButton" in this.#pending)) this.#timerButton = prefs.timerButton;
+        // A value still waiting to be saved, or saved but not yet answered, is newer than the answer.
+        const keep = (key: string): boolean => key in this.#pending || this.#unanswered.has(key);
+        if (typeof prefs.theme === "string" && !keep("theme")) this.#theme = prefs.theme;
+        if (typeof prefs.uiScale === "number" && !keep("uiScale")) this.#uiScale = wholeScale(prefs.uiScale);
+        if (typeof prefs.sidebarLibraryOpen === "boolean" && !keep("sidebarLibraryOpen")) this.#libraryOpen = prefs.sidebarLibraryOpen;
+        if (typeof prefs.timerButton === "boolean" && !keep("timerButton")) this.#timerButton = prefs.timerButton;
         const time = prefs.time;
-        if (isObject(time) && isRunningShows(time["running-shows"]) && !("time" in this.#pending)) this.#runningShows = time["running-shows"];
-        if (isMenuBarChoice(prefs.menuBarTimer) && !("menuBarTimer" in this.#pending)) this.#menuBarTimer = prefs.menuBarTimer;
-        if (isCheckPref(prefs.checkForUpdates) && !("checkForUpdates" in this.#pending)) this.#checkForUpdates = prefs.checkForUpdates;
-        if ("skippedUpdateVersion" in prefs && !("skippedUpdateVersion" in this.#pending)) {
+        if (isObject(time) && isRunningShows(time["running-shows"]) && !keep("time")) this.#runningShows = time["running-shows"];
+        if (isMenuBarChoice(prefs.menuBarTimer) && !keep("menuBarTimer")) this.#menuBarTimer = prefs.menuBarTimer;
+        // Every answer is the whole effective prefs, so no key is no saved key: the Timer's default.
+        const hotkey = isObject(prefs.timer) ? prefs.timer.hotkey : undefined;
+        this.#timerHotkey = typeof hotkey === "string" && hotkey.trim() !== "" ? hotkey.trim() : null;
+        if (isCheckPref(prefs.checkForUpdates) && !keep("checkForUpdates")) this.#checkForUpdates = prefs.checkForUpdates;
+        if ("skippedUpdateVersion" in prefs && !keep("skippedUpdateVersion")) {
             const skipped = prefs.skippedUpdateVersion;
             this.#skippedUpdateVersion = typeof skipped === "string" && skipped !== "" ? skipped : null;
         }
-        if (typeof prefs[EXTERNAL_EDITOR_KEY] === "boolean" && !(EXTERNAL_EDITOR_KEY in this.#pending)) this.#externalEditor = prefs[EXTERNAL_EDITOR_KEY];
-        if (EXTERNAL_EDITOR_COMMAND_KEY in prefs && !(EXTERNAL_EDITOR_COMMAND_KEY in this.#pending)) {
+        if (typeof prefs[EXTERNAL_EDITOR_KEY] === "boolean" && !keep(EXTERNAL_EDITOR_KEY)) this.#externalEditor = prefs[EXTERNAL_EDITOR_KEY];
+        if (EXTERNAL_EDITOR_COMMAND_KEY in prefs && !keep(EXTERNAL_EDITOR_COMMAND_KEY)) {
             const command = prefs[EXTERNAL_EDITOR_COMMAND_KEY];
             this.#externalEditorCommand = typeof command === "string" && command !== "" ? command : null;
         }
@@ -328,11 +366,32 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
         this.#timer = undefined;
     }
 
+    /** Run `request` after every read and save before it, and before any after it. */
+    #serial<T>(request: () => Promise<T>): Promise<T> {
+        const run = this.#saving.then(request);
+        this.#saving = run.then(
+            () => undefined,
+            () => undefined
+        );
+        return run;
+    }
+
+    /** Count `keys` as sent and unanswered (`by` 1), or answered (`by` -1). */
+    #unansweredBy(keys: string[], by: 1 | -1): void {
+        for (const key of keys) {
+            const count = (this.#unanswered.get(key) ?? 0) + by;
+            if (count > 0) this.#unanswered.set(key, count);
+            else this.#unanswered.delete(key);
+        }
+    }
+
     #send(): void {
         if (Object.keys(this.#pending).length === 0) return;
         const values = this.#pending;
         this.#pending = {};
-        this.#saving = this.#saving.then(async () => {
+        const keys = Object.keys(values);
+        this.#unansweredBy(keys, 1);
+        void this.#serial(async () => {
             try {
                 const answer = await this.#api.patch(values);
                 if (answer.storage !== undefined) this.#storage = answer.storage;
@@ -341,6 +400,8 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
             } catch (error) {
                 this.failure = `Your appearance couldn't be saved: ${error instanceof Error ? error.message : String(error)}`;
                 console.warn("ui prefs:", error);
+            } finally {
+                this.#unansweredBy(keys, -1);
             }
         });
     }

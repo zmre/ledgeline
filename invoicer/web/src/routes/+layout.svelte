@@ -16,6 +16,7 @@
     import {APP_NAME} from "#lib/app.js";
     import {ensureSession, fetchBooks} from "#lib/api.js";
     import {changes, noteChange} from "#lib/changes.svelte.js";
+    import {SETTINGS_FILE} from "#lib/settingsApi.js";
     import {listenForChanges} from "#ui/events/live.js";
     import type {BooksInfo} from "#lib/invoices.js";
     import {appLayer} from "#lib/keys/appKeys.js";
@@ -70,9 +71,11 @@
     // the saved prefs so a button turned off never flashes in.
     const trackerPanel = new TrackerPanel();
     const timerButton = $derived(uiPrefs.uiPrefsReady && uiPrefs.timerButton);
-    // What a running timer's figure counts follows Settings (`time.running-shows`).
+    // What a running timer's figure counts follows Settings (`time.running-shows`),
+    // once the saved prefs are read: until then the figure waits, rather than
+    // count by the default and jump.
     $effect(() => {
-        tracker.runningShows = uiPrefs.runningShows;
+        tracker.runningShows = uiPrefs.uiPrefsReady ? uiPrefs.runningShows : null;
     });
 
     let books = $state<BooksInfo | null>(null);
@@ -209,8 +212,11 @@
             if (document.visibilityState === "visible") void tracker.refresh();
         };
         document.addEventListener("visibilitychange", onVisible);
-        // Live reload: the pages re-fetch when a file changes on disk.
-        const stopListening = listenForChanges({onChange: noteChange});
+        // Live reload: the pages re-fetch when a file changes on disk, and the
+        // prefs (with the tracker's pins and slot 0) are read again when this
+        // computer's ui-prefs.toml does (Ledgeline Timer, Ledgeline, or this
+        // app's own save coming back: the store keeps an edit still saving).
+        const stopListening = listenForChanges({onChange: noteChange, onPrefs: prefsChanged});
         return () => {
             stopClock();
             document.removeEventListener("visibilitychange", onVisible);
@@ -218,10 +224,22 @@
         };
     });
 
-    // The time files are watched too: every change re-reads the tracker.
+    /** `ui-prefs.toml` changed on disk: the prefs, and the tracker's pins and slot 0, again. */
+    function prefsChanged(): void {
+        void uiPrefs.load();
+        void tracker.refresh();
+    }
+
+    // The time files are watched too: every change re-reads the tracker. A
+    // change to the books' ledgeline.toml (a pin), or to anything (`[]`: a
+    // reconnect, the iOS app's Refresh), re-reads the prefs too.
     $effect(() => {
         if (changes.seq === 0) return;
-        untrack(() => void tracker.refresh());
+        const paths = changes.paths;
+        untrack(() => {
+            void tracker.refresh();
+            if (paths.length === 0 || paths.includes(SETTINGS_FILE)) void uiPrefs.load();
+        });
     });
 
     // The window title shows the running timer's figure.
