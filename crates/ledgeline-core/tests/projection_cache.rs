@@ -323,8 +323,9 @@ fn the_sample_journal_is_identical_cached() {
 /// the full scan does: at every interval (a daily or weekly cutoff falls
 /// mid-month) and with and without a lookback, over a scenario that does flag
 /// something. The parity runs above compare `unusual` too, but their
-/// scenarios are mostly in line with their journals. Every line's rate is
-/// read on both paths too, whatever the interval.
+/// scenarios are mostly in line with their journals. One account is new
+/// within the window, so its own months are read on both paths, and every
+/// line's rate is too, whatever the interval.
 #[test]
 fn unusual_amounts_are_identical_cached() {
     let sample = journal_from(&read("sample.journal"), "sample.journal");
@@ -349,6 +350,10 @@ fn unusual_amounts_are_identical_cached() {
 ~ monthly  federal tax, copied
     expenses:taxes:federal    $1,150.00
     assets:bank:checking
+
+~ monthly  lodging, ten times its own months
+    expenses:travel:lodging    855.00 EUR
+    assets:bank:wise:eur
 ",
         "unusual.journal",
         &facts,
@@ -390,10 +395,19 @@ fn unusual_amounts_are_identical_cached() {
                 [
                     ("expenses:housing:rent", "high"),
                     ("expenses:taxes:federal", "doubled"),
+                    ("expenses:travel:lodging", "high"),
                     ("income:salary", "reversed")
                 ],
                 "{label}"
             );
+            // Lodging was first paid inside the window, so it is read over
+            // its own months, fewer than the window's.
+            let lodging = cached
+                .unusual
+                .iter()
+                .find(|unusual| unusual.account == "expenses:travel:lodging")
+                .unwrap_or_else(|| panic!("{label}: lodging flagged"));
+            assert!(lodging.months < 12, "{label}: {lodging:?}");
             let rates: Vec<(&str, u32)> = cached
                 .rates
                 .iter()
@@ -406,7 +420,8 @@ fn unusual_amounts_are_identical_cached() {
                     ("rule:1", 12),
                     ("rule:2", 12),
                     ("rule:3", 12),
-                    ("rule:4", 12)
+                    ("rule:4", 12),
+                    ("rule:5", 12)
                 ],
                 "{label}"
             );

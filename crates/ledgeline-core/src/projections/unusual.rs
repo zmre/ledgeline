@@ -14,6 +14,15 @@
 //!   too little to judge, and nothing is reported. A closing entry, an opening
 //!   balance and any other equity-settled entry are not flows, and are left
 //!   out of it.
+//! - **Each account is averaged over its own months**: the whole months since
+//!   a flow first reached it or an account under it, within that history. A
+//!   lease signed four months ago is read over its four months, not over a
+//!   year it was mostly not paid in. Its first month counts whole, as the
+//!   books hold all of it. An account is read over at least one cycle of the
+//!   least frequent rule on it (a year for a yearly rule, a quarter for a
+//!   quarterly one), since a single bill since the books began would
+//!   otherwise be a year's spending read over a few months. Under
+//!   [`MIN_HISTORY_MONTHS`] of its own, an account is new and is not judged.
 //! - **What is checked** is every account an active, recurring FLOW line
 //!   names, and every counter-account such a line states explicitly. Never an
 //!   inferred default counter, a one-off, an asset row, an `=` rule or growth.
@@ -169,7 +178,9 @@ pub struct Unusual {
     /// The account's monthly average over `months`, in `projected`'s direction;
     /// the opposite direction for [`UnusualKind::Reversed`].
     pub usual: Dec,
-    /// The whole months of history averaged.
+    /// The whole months of history averaged: the account's own, since a flow
+    /// first reached its subtree, and never fewer than a cycle of its least
+    /// frequent rule nor more than the journal's window.
     pub months: u32,
     /// The rules ([`ScenarioLine::group`]) whose lines make up `projected`,
     /// sorted: every one of them, for [`UnusualKind::Doubled`] too, not only
@@ -272,6 +283,10 @@ impl Sides {
 ///   its equity legs. An account brought onto the books with $50,000 in it
 ///   holds a balance, not a month's contribution, and read as a flow it would
 ///   make the contributions actually planned look a tenth of usual.
+/// - **Each account's first flow**, before `to` and in the window or older,
+///   with the same entries left out and a posting that moves nothing not
+///   counted: where an account's own months start ([`RecentFlows::months_of`]).
+///   The window's flows are its own, because an account has none before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RecentFlows {
     /// Whole months in the window.
@@ -279,6 +294,10 @@ pub(crate) struct RecentFlows {
     /// Account as posted → commodity → its flows in the window. Empty under
     /// [`MIN_HISTORY_MONTHS`].
     flows: BTreeMap<String, BTreeMap<Commodity, Sides>>,
+    /// Account as posted → the month of its first flow, counted from the
+    /// window's first (0 for one before the window). Empty under
+    /// [`MIN_HISTORY_MONTHS`].
+    first: BTreeMap<String, u32>,
     /// The places each commodity is shown with ([`display_places`]).
     places: BTreeMap<Commodity, u32>,
 }
@@ -312,6 +331,24 @@ fn display_places(
         *shown = (*shown).max(amount.style.precision);
     }
     places
+}
+
+/// The values `map` holds for `root` and every account under it.
+///
+/// A range scan: every name under `root` sorts contiguously after it, and
+/// [`in_subtree`] steps over the siblings that merely share its letters
+/// (`expenses:rent-old` beside `expenses:rent`).
+fn subtree_of<'m, 'r, V>(
+    map: &'m BTreeMap<String, V>,
+    root: &'r str,
+) -> impl Iterator<Item = &'m V> + 'r
+where
+    'm: 'r,
+{
+    map.range::<str, _>((Bound::Included(root), Bound::Unbounded))
+        .take_while(move |(account, _)| account.starts_with(root))
+        .filter(move |(account, _)| in_subtree(account, root))
+        .map(|(_, value)| value)
 }
 
 /// The date a posting counts on: its own, else its transaction's.
@@ -361,28 +398,45 @@ impl RecentFlows {
             return Ok(Self {
                 months,
                 flows: BTreeMap::new(),
+                first: BTreeMap::new(),
                 places,
             });
         }
         let from = add_months(&to, -i64::from(months));
-        let within = |date: &str| date >= from.as_str() && date < to.as_str();
+        let (from, to) = (from.as_str(), to.as_str());
 
         // Keyed by borrowed names while summing, owned once at the end so the
-        // map can outlive the journal (the real-side cache).
+        // maps can outlive the journal (the real-side cache).
         let mut flows: BTreeMap<&str, BTreeMap<Commodity, Sides>> = BTreeMap::new();
+        // Each account's earliest flow before `to`, in the window or older.
+        let mut first: BTreeMap<&str, &str> = BTreeMap::new();
         for txn in txns {
-            let mut inside = txn
+            let mut before = txn
                 .postings
                 .iter()
-                .filter(|posting| within(posting_date(txn, posting)))
+                .filter(|posting| posting_date(txn, posting) < to)
                 .peekable();
-            if inside.peek().is_none()
+            if before.peek().is_none()
                 || is_closing_entry(txn, types)
                 || is_bookkeeping_only(txn, types)
             {
                 continue;
             }
-            for posting in inside {
+            for posting in before {
+                let date = posting_date(txn, posting);
+                if posting
+                    .amounts
+                    .iter()
+                    .any(|amount| !amount.quantity.is_zero())
+                {
+                    first
+                        .entry(posting.account.0.as_str())
+                        .and_modify(|seen| *seen = (*seen).min(date))
+                        .or_insert(date);
+                }
+                if date < from {
+                    continue;
+                }
                 let account = flows.entry(posting.account.0.as_str()).or_default();
                 for amount in &posting.amounts {
                     account
@@ -398,6 +452,13 @@ impl RecentFlows {
                 .into_iter()
                 .map(|(account, sides)| (account.to_string(), sides))
                 .collect(),
+            first: first
+                .into_iter()
+                .map(|(account, date)| {
+                    let offset = months_between(from, &month_start(date)).max(0);
+                    (account.to_string(), u32::try_from(offset).unwrap_or(0))
+                })
+                .collect(),
             places,
         })
     }
@@ -409,18 +470,9 @@ impl RecentFlows {
     }
 
     /// `root`'s flows with every subaccount's, per commodity.
-    ///
-    /// A range scan: every name under `root` sorts contiguously after it, and
-    /// [`in_subtree`] steps over the siblings that merely share its letters
-    /// (`expenses:rent-old` beside `expenses:rent`).
     fn subtree(&self, root: &str) -> Result<BTreeMap<&Commodity, Sides>, DecError> {
         let mut total: BTreeMap<&Commodity, Sides> = BTreeMap::new();
-        for (_, by_commodity) in self
-            .flows
-            .range::<str, _>((Bound::Included(root), Bound::Unbounded))
-            .take_while(|(account, _)| account.starts_with(root))
-            .filter(|(account, _)| in_subtree(account, root))
-        {
+        for by_commodity in subtree_of(&self.flows, root) {
             for (commodity, sides) in by_commodity {
                 total
                     .entry(commodity)
@@ -429,6 +481,18 @@ impl RecentFlows {
             }
         }
         Ok(total)
+    }
+
+    /// The whole months `root`'s usual figure is averaged over: those since
+    /// the first month a flow reached its subtree, at least `floor`, and
+    /// never more than the window. 0 when none ever did.
+    fn months_of(&self, root: &str, floor: u32) -> u32 {
+        subtree_of(&self.first, root).min().map_or(0, |&offset| {
+            self.months
+                .saturating_sub(offset)
+                .max(floor)
+                .min(self.months)
+        })
     }
 
     /// Per commodity, the positive postings to expense-typed accounts: the
@@ -708,7 +772,16 @@ struct Contribution<'a> {
     account: &'a str,
     commodity: &'a Commodity,
     per_year: Dec,
+    /// Its line's [`fires_per_year`], for [`cycle_months`].
+    fires: u32,
     group: &'a str,
+}
+
+/// The whole months one cycle of a rule firing `fires` times a year takes: a
+/// year for a yearly rule, a quarter for a quarterly one, a month for one
+/// firing monthly or more often.
+fn cycle_months(fires: u32) -> u32 {
+    RATE_MONTHS.div_ceil(fires.max(1))
 }
 
 /// `line`'s nominal year: the times its period fires ([`fires_per_year`]) and
@@ -727,7 +800,7 @@ fn contributions_of<'a>(
     line: &'a ScenarioLine,
     cutoff: &str,
 ) -> Result<Vec<Contribution<'a>>, ReportError> {
-    let (_, per_year) = nominal_year(line, cutoff)?;
+    let (fires, per_year) = nominal_year(line, cutoff)?;
     if per_year.is_zero() {
         return Ok(Vec::new());
     }
@@ -735,6 +808,7 @@ fn contributions_of<'a>(
         account: &line.account.0,
         commodity: &line.amount.commodity,
         per_year,
+        fires,
         group: &line.group,
     };
     let counter = line
@@ -894,6 +968,19 @@ pub(crate) fn unusual_amounts(
 
     let mut found = Vec::new();
     for account in checked {
+        // A yearly rule's account is read over a year at least, whatever its
+        // own months: one bill since the books began would otherwise be its
+        // whole history.
+        let floor = contributions
+            .iter()
+            .filter(|contribution| in_subtree(contribution.account, account))
+            .map(|contribution| cycle_months(contribution.fires))
+            .max()
+            .unwrap_or(1);
+        let months = recent.months_of(account, floor);
+        if months < MIN_HISTORY_MONTHS {
+            continue;
+        }
         let history = recent.subtree(account)?;
         // A flow the other way is a wrong sign only where flows run one way.
         let reversible = types.is_type(account, AccountType::Revenue)
@@ -906,7 +993,7 @@ pub(crate) fn unusual_amounts(
             };
             let past = |direction| PerMonth {
                 total: sides.get(direction),
-                months: recent.months,
+                months,
             };
             let shares: Vec<PerMonth> = planned
                 .by_group
@@ -940,7 +1027,7 @@ pub(crate) fn unusual_amounts(
                 kind,
                 projected: projected.shown(places)?,
                 usual: usual.shown(places)?,
-                months: recent.months,
+                months,
                 groups: planned.by_group.into_keys().map(str::to_string).collect(),
             });
         }
@@ -1286,9 +1373,12 @@ account expenses:travel        ; type: X
 
     #[test]
     fn a_yearly_amount_on_a_monthly_rule_is_high() {
+        // The bill was first paid in March, so a monthly rule reads the
+        // account's own seven months since: $1,200 over seven, and the rule
+        // is seven times that. (A yearly rule reads it over a whole year.)
         assert_eq!(
             lines(&check(&rule("monthly", "expenses:insurance", "$1,200.00"))),
-            ["expenses:insurance $ high 1200.00 vs 100.00 over 12 [rule:0]"]
+            ["expenses:insurance $ high 1200.00 vs 171.43 over 7 [rule:0]"]
         );
     }
 
@@ -1493,11 +1583,12 @@ account expenses:travel        ; type: X
     assets:checking
 ";
         assert!(check_at(&journal, asset, CUTOFF).is_empty());
-        // The same as a plain flow is checked: a non-cash asset.
+        // The same as a plain flow is checked: a non-cash asset, first paid
+        // into in February, so over its own eight months.
         let flow = asset.replace("  ; growth: 7%/yr", "");
         assert_eq!(
             lines(&check_at(&journal, &flow, CUTOFF)),
-            ["assets:broker $ high 5000.00 vs 41.67 over 12 [rule:0]"]
+            ["assets:broker $ high 5000.00 vs 62.50 over 8 [rule:0]"]
         );
     }
 
@@ -2357,6 +2448,19 @@ commodity $1,000.00
         // With no contributions at all, the account has no flows to judge by.
         let alone = format!("{}{opening}", household());
         assert!(check_at(&alone, &contribution, CUTOFF).is_empty());
+        // Nor does an opening entry start an account's history: opened with
+        // the books, paid into from June, it has four months of $500.
+        let late = format!(
+            "{}{}{}",
+            household(),
+            txn(
+                "2025-10-01",
+                "opening balance",
+                &[("assets:broker", "$50,000.00"), ("equity:opening", "")],
+            ),
+            monthly("2026-06-03", 4, "assets:broker", "$500.00")
+        );
+        assert!(check_at(&late, &contribution, CUTOFF).is_empty());
         // An entry against equity that also spends is not bookkeeping: a
         // purchase paid partly out of the owner's pocket is an expense.
         let fees = (0..12).fold(household(), |text, month| {
@@ -2423,6 +2527,86 @@ account assets:car           ; type: A
         assert_eq!(
             lines(&check(&rule("monthly", "expenses:food", "$-600.00"))),
             ["expenses:food $ reversed -600.00 vs 600.00 over 12 [rule:0]"]
+        );
+    }
+
+    #[test]
+    fn a_new_account_is_averaged_over_its_own_months() {
+        // A lease signed in June, paid on the 15th: four months of $1,500 in
+        // a year-old journal. Its first month counts whole.
+        let journal = format!(
+            "{}{}",
+            household(),
+            monthly("2026-06-15", 4, "expenses:housing:lease", "$1,500.00")
+        );
+        let lease = |amount: &str| rule("monthly", "expenses:housing:lease", amount);
+        assert!(check_at(&journal, &lease("$1,500.00"), CUTOFF).is_empty());
+        assert_eq!(
+            lines(&check_at(&journal, &lease("$15,000.00"), CUTOFF)),
+            ["expenses:housing:lease $ high 15000.00 vs 1500.00 over 4 [rule:0]"]
+        );
+        // The parent reads its whole subtree, which the rent has been in all
+        // year: $2,300 a month, and $6,000 of lease over twelve months.
+        assert_eq!(
+            lines(&check_at(
+                &journal,
+                &rule("monthly", "expenses:housing", "$28,000.00"),
+                CUTOFF
+            )),
+            ["expenses:housing $ high 28000.00 vs 2800.00 over 12 [rule:0]"]
+        );
+    }
+
+    #[test]
+    fn a_new_account_under_three_months_old_is_not_judged() {
+        let journal = format!(
+            "{}{}",
+            household(),
+            monthly("2026-08-15", 2, "expenses:housing:lease", "$1,500.00")
+        );
+        let tenfold = rule("monthly", "expenses:housing:lease", "$15,000.00");
+        assert!(check_at(&journal, &tenfold, CUTOFF).is_empty());
+    }
+
+    #[test]
+    fn a_yearly_rule_reads_a_whole_year_of_its_account() {
+        // Pet insurance first paid in July, once a year. Read over the three
+        // months since, a yearly rule's $50 a month would be a quarter of the
+        // $200 a month: a yearly rule's account is read over a year instead.
+        let journal = format!(
+            "{}{}",
+            household(),
+            monthly("2026-07-02", 1, "expenses:insurance:pet", "$600.00")
+        );
+        let yearly = rule("yearly", "expenses:insurance:pet", "$600.00");
+        assert!(check_at(&journal, &yearly, CUTOFF).is_empty());
+        // The same amount on a monthly rule reads the account's own three
+        // months, and is still three times them.
+        assert_eq!(
+            lines(&check_at(
+                &journal,
+                &rule("monthly", "expenses:insurance:pet", "$600.00"),
+                CUTOFF
+            )),
+            ["expenses:insurance:pet $ high 600.00 vs 200.00 over 3 [rule:0]"]
+        );
+    }
+
+    #[test]
+    fn an_accounts_months_never_reach_past_the_window() {
+        // Paid into for two years, read over the last twelve months.
+        let journal = format!(
+            "{}{}",
+            household(),
+            monthly("2024-10-03", 24, "assets:broker", "$500.00")
+        );
+        assert_eq!(
+            lines(&check_at(
+                &journal,
+                &rule("monthly", "assets:broker", "$5,000.00"),
+                CUTOFF
+            )),
+            ["assets:broker $ high 5000.00 vs 500.00 over 12 [rule:0]"]
         );
     }
 }
