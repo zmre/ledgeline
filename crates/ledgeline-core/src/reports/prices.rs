@@ -622,10 +622,58 @@ impl PriceDb {
         as_of: &str,
         min_layer: usize,
     ) -> Option<UsedPrice> {
+        self.latest_from_where(commodity, as_of, min_layer, |_| true)
+    }
+
+    /// [`PriceDb::latest_from`], over the prices whose target `target_ok`
+    /// accepts.
+    #[must_use]
+    pub fn latest_from_where(
+        &self,
+        commodity: &Commodity,
+        as_of: &str,
+        min_layer: usize,
+        target_ok: impl Fn(&Commodity) -> bool,
+    ) -> Option<UsedPrice> {
         self.hits(commodity, as_of)
-            .filter(|hit| hit.layer >= min_layer)
+            .filter(|hit| hit.layer >= min_layer && target_ok(hit.target()))
             .fold(None, |best, hit| Some(newer(best, hit)))
             .map(|hit| hit.used())
+    }
+
+    /// The latest price INTO `commodity` at `as_of` in the layer at index
+    /// `layer` alone, from a commodity `from_ok` accepts, marked
+    /// [`UsedPrice::reversed`]: what a price of something else says one unit
+    /// of `commodity` is worth, read backwards. As stored, so its `commodity`
+    /// is the other one and its `price` is per unit of that.
+    #[must_use]
+    pub fn latest_into(
+        &self,
+        commodity: &Commodity,
+        as_of: &str,
+        layer: usize,
+        from_ok: impl Fn(&Commodity) -> bool,
+    ) -> Option<UsedPrice> {
+        let price_layer = self.layers.get(layer)?;
+        let id = price_layer.table.commodity_id(commodity)?;
+        let bound = price_layer.bound(as_of);
+        price_layer
+            .table
+            .pairs_to(id)
+            .filter(|pair| from_ok(price_layer.table.commodity(pair.from)))
+            .filter_map(|pair| {
+                price_layer.latest(pair, bound).map(|row| Hit {
+                    layer,
+                    table: &price_layer.table,
+                    pair,
+                    row,
+                })
+            })
+            .fold(None, |best, hit| Some(newer(best, hit)))
+            .map(|hit| UsedPrice {
+                reversed: true,
+                ..hit.used()
+            })
     }
 
     /// Whether some price in a layer at index `min_layer` or above is dated on
@@ -2540,5 +2588,54 @@ mod tests {
         );
         assert_eq!(db.targets_from(1), BTreeSet::from([c("$")]));
         assert!(db.targets_from(2).is_empty());
+    }
+
+    #[test]
+    fn latest_from_where_skips_the_targets_it_refuses() {
+        let db = PriceDb::layered([PriceLayer::all(PriceTable::from(
+            [
+                price("2026-01-01", "$", amount("INR", 8300, 2)),
+                price("2026-02-01", "$", amount("GLD", 5, 3)),
+            ]
+            .as_slice(),
+        ))]);
+        assert_eq!(
+            db.latest_from(&c("$"), "2026-06-30", 0).map(|p| p.target),
+            Some(c("GLD"))
+        );
+        assert_eq!(
+            db.latest_from_where(&c("$"), "2026-06-30", 0, |t| *t != c("GLD"))
+                .map(|p| p.target),
+            Some(c("INR"))
+        );
+    }
+
+    #[test]
+    fn latest_into_reads_the_newest_price_of_another_commodity_in_this_one() {
+        let db = PriceDb::layered([
+            PriceLayer::all(PriceTable::from(
+                [price("2026-03-01", "€", amount("GLD", 4, 3))].as_slice(),
+            )),
+            PriceLayer::all(PriceTable::from(
+                [
+                    price("2025-08-20", "$", amount("GLD", 5, 3)),
+                    price("2025-09-01", "POINTS", amount("GLD", 1, 4)),
+                ]
+                .as_slice(),
+            )),
+        ]);
+        let into = db
+            .latest_into(&c("GLD"), "2026-06-30", 1, |from| *from != c("POINTS"))
+            .expect("the dollars' price in GLD");
+        assert_eq!(
+            (into.commodity, into.target, into.date.as_str(), into.price),
+            (c("$"), c("GLD"), "2025-08-20", Dec::new(5, 3))
+        );
+        assert!(into.reversed);
+        assert_eq!(into.layer, 1);
+        // Before it, and in a layer with no such price, nothing.
+        assert_eq!(db.latest_into(&c("GLD"), "2025-08-19", 1, |_| true), None);
+        assert_eq!(db.latest_into(&c("GLD"), "2026-06-30", 2, |_| true), None);
+        assert_eq!(db.latest_into(&c("VTI"), "2026-06-30", 1, |_| true), None);
     }
 }

@@ -439,6 +439,12 @@ impl CurrencyCodes {
             .or_else(|| currency_iso_code(commodity))
     }
 
+    /// Whether a readable `currency:` tag declares `commodity` a currency.
+    #[must_use]
+    pub fn is_tagged(&self, commodity: &str) -> bool {
+        self.declared.contains_key(commodity)
+    }
+
     /// Money in `iso` can be written in `commodity`: `commodity` stands for
     /// that code ([`Self::iso_code`]), or it is an untagged glyph naming
     /// several currencies, `iso` among them. An untagged `¥` (or `￥`) takes
@@ -865,6 +871,11 @@ mod tests {
         assert_eq!(codes.iso_code("VTI"), None);
         // No tags: `$` is the US dollar.
         assert_eq!(CurrencyCodes::default().iso_code("$"), Some("USD"));
+        // Only a readable tag declares a currency.
+        assert!(codes.is_tagged("Rs"));
+        assert!(!codes.is_tagged("€"));
+        assert!(!codes.is_tagged("£"));
+        assert!(!codes.is_tagged("VTI"));
     }
 
     #[test]
