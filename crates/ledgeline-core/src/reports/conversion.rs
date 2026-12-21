@@ -561,13 +561,7 @@ impl CommodityTally {
         dates: &[&str],
     ) -> Result<ReportCommodities, DecError> {
         let present = self.present();
-        let mut candidates: BTreeSet<Commodity> = prices
-            .db
-            .value_targets(&self.held)
-            .into_values()
-            .flatten()
-            .filter(|reached| prices.targets.contains(reached))
-            .collect();
+        let mut candidates = prices.db.connected_targets(&self.held, &prices.targets);
         if let [only] = self.held.iter().collect::<Vec<_>>().as_slice() {
             candidates.extend(
                 prices

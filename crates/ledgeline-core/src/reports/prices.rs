@@ -416,20 +416,7 @@ impl PriceDb {
         &self,
         commodities: impl IntoIterator<Item = &'a Commodity>,
     ) -> BTreeMap<Commodity, Vec<Commodity>> {
-        let mut edges: BTreeMap<&Commodity, BTreeSet<&Commodity>> = BTreeMap::new();
-        for layer in self.layers.iter() {
-            for pair in layer.table.pairs() {
-                if layer.count(pair) == 0 {
-                    continue;
-                }
-                let (from, to) = (
-                    layer.table.commodity(pair.from),
-                    layer.table.commodity(pair.to),
-                );
-                edges.entry(from).or_default().insert(to);
-                edges.entry(to).or_default().insert(from);
-            }
-        }
+        let edges = self.undirected_edges();
         let rank = |commodity: &Commodity| {
             self.targets
                 .iter()
@@ -457,6 +444,70 @@ impl PriceDb {
                 (root.clone(), reached)
             })
             .collect()
+    }
+
+    /// Of `candidates`, each that [`PriceDb::value_targets`] lists for at
+    /// least one commodity of `from` other than itself: the union of their
+    /// lists, narrowed to `candidates`, in one walk of the price graph rather
+    /// than one per commodity (a journal holding forty funds among thousands
+    /// would walk the same thousands forty times).
+    #[must_use]
+    pub fn connected_targets(
+        &self,
+        from: &BTreeSet<Commodity>,
+        candidates: &BTreeSet<Commodity>,
+    ) -> BTreeSet<Commodity> {
+        let edges = self.undirected_edges();
+        // Label the connected part of the graph around each commodity of
+        // `from`, counting how many of `from` each part holds.
+        let mut part_of: BTreeMap<&Commodity, usize> = BTreeMap::new();
+        let mut held_in: Vec<usize> = Vec::new();
+        for root in from {
+            if let Some(&part) = part_of.get(root) {
+                held_in[part] += 1;
+                continue;
+            }
+            let part = held_in.len();
+            held_in.push(1);
+            part_of.insert(root, part);
+            let mut queue = vec![root];
+            while let Some(node) = queue.pop() {
+                for next in edges.get(node).into_iter().flatten() {
+                    if !part_of.contains_key(next) {
+                        part_of.insert(next, part);
+                        queue.push(next);
+                    }
+                }
+            }
+        }
+        candidates
+            .iter()
+            .filter(|candidate| {
+                part_of
+                    .get(candidate)
+                    .is_some_and(|&part| held_in[part] > usize::from(from.contains(*candidate)))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Every pair some layer prices, as neighbours both ways.
+    fn undirected_edges(&self) -> BTreeMap<&Commodity, BTreeSet<&Commodity>> {
+        let mut edges: BTreeMap<&Commodity, BTreeSet<&Commodity>> = BTreeMap::new();
+        for layer in self.layers.iter() {
+            for pair in layer.table.pairs() {
+                if layer.count(pair) == 0 {
+                    continue;
+                }
+                let (from, to) = (
+                    layer.table.commodity(pair.from),
+                    layer.table.commodity(pair.to),
+                );
+                edges.entry(from).or_default().insert(to);
+                edges.entry(to).or_default().insert(from);
+            }
+        }
+        edges
     }
 
     /// Every commodity some price in the database prices, ascending.
@@ -1835,6 +1886,45 @@ mod tests {
         ];
         assert_eq!(PriceDb::build(&tie).base_commodity(), Some(&c("$")));
         assert_eq!(PriceDb::build(&[]).base_commodity(), None);
+    }
+
+    /// One walk answers what a walk per commodity does: the union of each
+    /// commodity's targets, never a commodity reached only from itself.
+    #[test]
+    fn connected_targets_is_the_union_of_value_targets() {
+        let directives = vec![
+            price("2026-01-01", "EUR", amount("$", 110, 2)),
+            price("2026-01-01", "AAPL", amount("$", 20000, 2)),
+            price("2026-01-01", "GBP", amount("CHF", 115, 2)),
+        ];
+        let db = PriceDb::build(&directives);
+        let every: BTreeSet<Commodity> = ["$", "EUR", "AAPL", "GBP", "CHF", "XYZ"]
+            .iter()
+            .map(|symbol| c(symbol))
+            .collect();
+        let sets: [&[&str]; 6] = [
+            &["EUR"],
+            &["$"],
+            &["$", "EUR"],
+            &["EUR", "GBP"],
+            &["XYZ"],
+            &["AAPL", "CHF", "XYZ"],
+        ];
+        for set in sets {
+            let held: BTreeSet<Commodity> = set.iter().map(|symbol| c(symbol)).collect();
+            let union: BTreeSet<Commodity> = db
+                .value_targets(&held)
+                .into_values()
+                .flatten()
+                .filter(|reached| every.contains(reached))
+                .collect();
+            assert_eq!(db.connected_targets(&held, &every), union, "{set:?}");
+        }
+        assert!(
+            !db.connected_targets(&BTreeSet::from([c("$")]), &every)
+                .contains(&c("$")),
+            "a commodity is no target of itself"
+        );
     }
 
     /// A unit alias is a conversion: TOK shows as kTOK (and on through a
