@@ -2476,8 +2476,9 @@ pub(crate) fn scoped_securities(
 pub(crate) const QUOTE_HOPS: usize = 3;
 
 /// The commodity each of `symbols` is quoted in at `as_of`: the commodity of
-/// its latest `P` price, else of its latest cost annotation (the price the
-/// report falls back to). A security quoted in another security is followed to
+/// its latest `P` price (hledger's `-V`), else of its latest cost annotation
+/// (the price the report falls back to). Of several prices on the latest
+/// date, the one in the commodity it was bought in. A security quoted in another security is followed to
 /// that one's quote, a few hops at most, so `BTC` priced in `ETH` priced in `$`
 /// is quoted in `$`. A symbol with neither is absent: it has no price at all.
 pub(crate) fn quote_currencies(
@@ -2502,11 +2503,19 @@ pub(crate) fn quote_currencies(
         }
     }
     let quote_of = |symbol: &Commodity| -> Option<Commodity> {
-        inputs
-            .db
-            .lookup(symbol, as_of)
-            .map(|price| price.commodity.clone())
-            .or_else(|| costs.get(symbol.0.as_str()).map(|&unit| unit.clone()))
+        let bought_in = costs.get(symbol.0.as_str()).copied();
+        let quotes = inputs.db.in_effect_by_target(symbol, as_of);
+        let Some(latest) = quotes.first() else {
+            return bought_in.cloned();
+        };
+        // Priced in several commodities on its latest date: the one it was
+        // bought in, when that is one of them, so its basis needs no rate.
+        // Otherwise hledger's choice, the later-declared price.
+        let tied = || quotes.iter().take_while(|quote| quote.date == latest.date);
+        let chosen = bought_in
+            .and_then(|unit| tied().find(|quote| quote.price.commodity == unit))
+            .unwrap_or(latest);
+        Some(chosen.price.commodity.clone())
     };
     symbols
         .iter()

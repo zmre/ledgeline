@@ -668,9 +668,10 @@ fn chart_scope(
 
 /// The currency an Other row's balance is in: each currency in it as itself,
 /// each other commodity (`1 HOUSE`) as the commodity of its latest price at
-/// `as_of` (followed a few hops to a currency). One currency → it; none (no
-/// price) or several (a mixed balance) → `None`, shown beside the first
-/// currency's rows.
+/// `as_of` (hledger's `-V`), followed a few hops while that is no currency
+/// either and has a price of its own. One currency → it; a commodity with no
+/// price at all, or several currencies (a mixed balance) → `None`, shown
+/// beside the first currency's rows.
 fn row_currency(
     balance: &crate::reports::MixedAmount,
     db: &PriceDb,
@@ -686,11 +687,11 @@ fn row_currency(
             }
             match db.lookup(&currency, as_of) {
                 Some(price) if price.commodity != commodity => currency = price.commodity.clone(),
-                _ => return None,
+                _ => break,
             }
         }
-        if !is_currency(&currency.0) {
-            return None;
+        if currency == *commodity && !is_currency(&commodity.0) {
+            return None; // no price at all
         }
         match &found {
             None => found = Some(currency),
