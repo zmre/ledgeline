@@ -903,7 +903,8 @@ fn is_operating_leg(account: &str, types: &AccountTypes) -> bool {
 }
 
 /// True when `txn` is a bookkeeping artifact rather than an economic event, and
-/// so must never compete for a place in the "largest transactions" box.
+/// so must never compete for a place in the "largest transactions" box, nor
+/// count as a month's flow in a projection's unusual-amount check.
 ///
 /// The test is **equity-settled**: the transaction has an equity-ish leg
 /// ([`is_equity_leg`]) and no revenue or expense leg. That is the shape of every
@@ -934,7 +935,7 @@ fn is_operating_leg(account: &str, types: &AccountTypes) -> bool {
 /// could never change an outcome, so adding one would be a parallel mechanism
 /// that never fires. `top_txns_skip_a_balance_check_transaction` pins the
 /// behaviour regardless of which guard delivers it.
-fn is_bookkeeping_only(txn: &Transaction, types: &AccountTypes) -> bool {
+pub(crate) fn is_bookkeeping_only(txn: &Transaction, types: &AccountTypes) -> bool {
     let accounts = || {
         txn.postings
             .iter()

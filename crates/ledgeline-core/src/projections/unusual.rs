@@ -11,7 +11,9 @@
 //! - **History** is the whole calendar months before the cutoff, at most
 //!   [`HISTORY_MONTHS`] of them, and never a partial first month of the
 //!   journal ([`RecentFlows`]). With fewer than [`MIN_HISTORY_MONTHS`] there is
-//!   too little to judge, and nothing is reported.
+//!   too little to judge, and nothing is reported. A closing entry, an opening
+//!   balance and any other equity-settled entry are not flows, and are left
+//!   out of it.
 //! - **What is checked** is every account an active, recurring FLOW line
 //!   names, and every counter-account such a line states explicitly. Never an
 //!   inferred default counter, a one-off, an asset row, an `=` rule or growth.
@@ -60,6 +62,7 @@ use crate::reports::ReportError;
 use crate::reports::account_types::{AccountType, AccountTypes};
 use crate::reports::budget::forecast_occurrences;
 use crate::reports::cash_flow_statement::is_closing_entry;
+use crate::reports::insights::is_bookkeeping_only;
 use crate::reports::periods::{add_months, clamped_date, months_between, parts};
 
 use super::{LineRole, Scenario, ScenarioLine, in_subtree};
@@ -257,6 +260,12 @@ impl Sides {
 /// - **Closing entries are left out** ([`is_closing_entry`]): a year-end close
 ///   moves a year of income and expense into equity in one day, which is not
 ///   a flow, and would otherwise read as a month of the opposite sign.
+/// - **So are opening entries**, and every other entry settled against equity
+///   with no revenue or expense leg ([`is_bookkeeping_only`]): an opening
+///   balance, an `equity:adjustment` reconcile, a conversion pair written with
+///   its equity legs. An account brought onto the books with $50,000 in it
+///   holds a balance, not a month's contribution, and read as a flow it would
+///   make the contributions actually planned look a tenth of usual.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RecentFlows {
     /// Whole months in the window.
@@ -361,7 +370,10 @@ impl RecentFlows {
                 .iter()
                 .filter(|posting| within(posting_date(txn, posting)))
                 .peekable();
-            if inside.peek().is_none() || is_closing_entry(txn, types) {
+            if inside.peek().is_none()
+                || is_closing_entry(txn, types)
+                || is_bookkeeping_only(txn, types)
+            {
                 continue;
             }
             for posting in inside {
@@ -2295,6 +2307,60 @@ commodity $1,000.00
         assert_eq!(
             lines(&check_at(&journal, &scenario, CUTOFF)),
             ["expenses:food EUR high 600.00 vs 60.00 over 12 [rule:1]"]
+        );
+    }
+
+    /// `count` monthly postings of `amount` to `account` from checking, on
+    /// `first` and the same day of each month after it.
+    fn monthly(first: &str, count: i64, account: &str, amount: &str) -> String {
+        (0..count)
+            .map(|month| {
+                txn(
+                    &add_months(first, month),
+                    "paid",
+                    &[(account, amount), ("assets:checking", "")],
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_opening_entry_is_not_a_flow() {
+        // An old broker account brought onto the books in February, beside a
+        // year of $500 contributions: the $50,000 is a balance, not a month's
+        // contribution.
+        let opening = txn(
+            "2026-02-01",
+            "opening balance",
+            &[("assets:broker", "$50,000.00"), ("equity:opening", "")],
+        );
+        let contributions = monthly("2025-10-03", 12, "assets:broker", "$500.00");
+        let contribution = rule("monthly", "assets:broker", "$500.00");
+        let journal = format!("{}{contributions}{opening}", household());
+        assert!(check_at(&journal, &contribution, CUTOFF).is_empty());
+        // With no contributions at all, the account has no flows to judge by.
+        let alone = format!("{}{opening}", household());
+        assert!(check_at(&alone, &contribution, CUTOFF).is_empty());
+        // An entry against equity that also spends is not bookkeeping: a
+        // purchase paid partly out of the owner's pocket is an expense.
+        let fees = (0..12).fold(household(), |text, month| {
+            text + &txn(
+                &add_months("2025-10-07", month),
+                "paid partly by the owner",
+                &[
+                    ("expenses:stamps", "$300.00"),
+                    ("assets:checking", "$-100.00"),
+                    ("equity:opening", ""),
+                ],
+            )
+        });
+        assert_eq!(
+            lines(&check_at(
+                &fees,
+                &rule("monthly", "expenses:stamps", "$30.20"),
+                CUTOFF
+            )),
+            ["expenses:stamps $ low 30.20 vs 302.00 over 12 [rule:0]"]
         );
     }
 }
