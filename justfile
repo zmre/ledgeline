@@ -205,8 +205,12 @@ git-journal:
 #
 # `git-journal` is first and gates nothing: it only records, and it always
 # exits 0, so it runs even when a later check is about to fail the push.
-# Everything a PR is gated on that a laptop can run
-pre-push: version-check spa-hash-check audit engine-check lint check test test-integration engine-test e2e
+#
+# `timer-check` is the one step that goes beyond the PR gate: CI builds
+# Ledgeline Timer only for a release, so on a Mac this is where it is built
+# and its Rust half's tests run before a push. Elsewhere it does nothing.
+# Everything a PR is gated on that a laptop can run, plus the Timer on a Mac
+pre-push: version-check spa-hash-check audit engine-check lint check test test-integration engine-test timer-check e2e
 
 # Regenerate the sample books both apps open ("Try with sample data", the
 # Invoicer's sample): runs the invoicer's generator as of its reference date
@@ -535,11 +539,28 @@ ios-test:
 # Ledgeline Timer (apple/timer/README.md), the Invoicer's macOS menu bar
 # timer: the Rust staticlib with only invoicer-ffi's `timer` feature, its
 # UniFFI bindings, then the Swift app, signed ad-hoc and run in the
-# foreground (Ctrl-C quits). macOS only, and not part of pre-push. The
-# release build is `nix build .#invoicerMacApp`, which nests it.
+# foreground (Ctrl-C quits). macOS only. The release build is
+# `nix build .#invoicerMacApp`, which nests it.
 # Build and run Ledgeline Timer for development
 timer:
     ./apple/timer/dev.sh
+
+# No PR job builds the Timer: CI's `macos` job builds `.#macDistNoTimer`, and
+# only a release builds `.#invoicerMacApp` with the Timer nested. So pre-push
+# checks it on a Mac: clippy and the tests of invoicer-ffi's `timer` feature
+# (no workspace build turns that feature on), then the app, built and signed
+# but not run. On Linux it does nothing, since the Swift half needs macOS.
+# Check and build Ledgeline Timer (macOS only; part of pre-push)
+timer-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "$(uname -s)" != Darwin ]]; then
+        echo "timer-check: Ledgeline Timer builds on macOS only; skipped"
+        exit 0
+    fi
+    cargo clippy -p invoicer-ffi --no-default-features --features timer --all-targets -- -D warnings
+    cargo test -p invoicer-ffi --no-default-features --features timer
+    ./apple/timer/dev.sh --no-run
 
 # Run the local engine server: `just serve-engine ~/finance/2026.journal`
 serve-engine file="fixtures/sample.journal":

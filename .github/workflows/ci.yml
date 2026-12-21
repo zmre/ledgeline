@@ -163,7 +163,7 @@ jobs:
 
   # Build the Linux distributable — proves the GUI deps resolve (webkitgtk)
   # and that what a Linux user installs builds. Linux only: the macOS
-  # equivalent (system WebKit, `.#macDist`) is part of the `macos` job.
+  # equivalent (system WebKit, `.#macDistNoTimer`) is part of the `macos` job.
   #
   # The placeholder-SPA `.#ledgeline` is NOT built here (nor in `macos`): it is
   # a separate derivation from `ledgelineWithSpa` (different preBuild), so it
@@ -199,7 +199,7 @@ jobs:
       # `nix build github:zmre/ledgeline`, `nix profile install` and `nix run`
       # all resolve here, and NONE of it was built by CI until this step
       # existed: naming `.#ledgeline` explicitly routes around `default`. (The
-      # macOS mirror is `.#macDist` in the `macos` job.)
+      # macOS mirror is `.#macDistNoTimer` in the `macos` job.)
       #
       # That gap is not theoretical. `spaNodeModules`' outputHash is per-system
       # and can only be generated ON the system it describes, so the x86_64-linux
@@ -427,9 +427,13 @@ jobs:
       #     `.#tests` embeds the real `spaBuild` and `invoicerSpaBuild` (both
       #     shared with the apps below), so it also covers both shells' CSP
       #     against the real SPAs (see the `tests` job).
-      #   * `.#macDist` — proves the GUI deps resolve against system WebKit,
-      #     and is what a Mac user ends up with (`.#ledgeline`, the placeholder-SPA
-      #     binary, is not, and is not built here: see `build`).
+      #   * `.#macDistNoTimer` — proves the GUI deps resolve against system
+      #     WebKit, and is what a Mac user ends up with, less Ledgeline
+      #     Timer.app (`.#ledgeline`, the placeholder-SPA binary, is not, and
+      #     is not built here: see `build`). `macDist` nests the Timer in the
+      #     Invoicer, and the Timer (a Rust staticlib of its own plus a Swift
+      #     compile) is built only by the release and by `just pre-push` on a
+      #     Mac, not on every PR.
       #     On darwin `packages.default` is `macDist` (Ledgeline.app + a
       #     `bin/ledgeline` symlink into it, with the REAL SvelteKit SPA
       #     embedded), reached via spaNodeModules → spaBuild →
@@ -437,30 +441,31 @@ jobs:
       #     reachable from `.#ledgeline`, so without it
       #     `nix build github:zmre/ledgeline` / `nix profile install` on a Mac
       #     recompiles all of it even with our cache configured.
-      #   * `.#invoicerMacApp` — Ledgeline Invoicer.app, what the release's
-      #     invoicer leg signs: the invoicer SPA, the
-      #     `invoicerWithSpa` binary on `.#cargoArtifactsInvoicer` (chained on
-      #     the release layer, so only the invoicer's extra crates compile),
-      #     the icns and the de-nixing checks. Without it the first build of
-      #     the bundle would be a release tag.
-      #   * Ledgeline Reporter.app is built by `.#macDist` (it installs all
-      #     three apps), on `.#cargoArtifactsReporter`, chained on the
-      #     invoicer's; it is what the release's reporter leg signs.
+      #   * Ledgeline Invoicer.app comes with it (`.#invoicerMacAppNoTimer`):
+      #     what the release's invoicer leg signs, less the nested Timer. The
+      #     invoicer SPA, the `invoicerWithSpa` binary on
+      #     `.#cargoArtifactsInvoicer` (chained on the release layer, so only
+      #     the invoicer's extra crates compile), the icns and the de-nixing
+      #     checks. Without it the first build of the bundle would be a
+      #     release tag.
+      #   * Ledgeline Reporter.app likewise (it installs all three apps), on
+      #     `.#cargoArtifactsReporter`, chained on the invoicer's; it is what
+      #     the release's reporter leg signs.
       #
       # `--keep-going` so one red check does not hide another: as three jobs, a
       # failing test still let clippy report; without it Nix stops scheduling
       # new builds at the first failure.
       - name: Tests, clippy, build (one nix build)
-        run: nix build -L --no-link --keep-going .#tests .#clippy .#macDist .#invoicerMacApp
+        run: nix build -L --no-link --keep-going .#tests .#clippy .#macDistNoTimer
 
       # GC root for the deps layer, so cache-nix-action's pre-save GC (above)
       # keeps the one path that makes the next run fast. An indirect root: the
       # out-link lives in the workspace, which survives until the post steps.
       # Same `!cancelled()` + local-store guard as the push below.
-      # Every layer: release (`.#cargoArtifacts`, for macDist), ci
+      # Every layer: release (`.#cargoArtifacts`, for macDistNoTimer), ci
       # profile (`.#cargoArtifactsCi`, for tests and clippy), the invoicer's
-      # release delta (`.#cargoArtifactsInvoicer`, for invoicerMacApp) and
-      # Reporter's (`.#cargoArtifactsReporter`, for the Reporter.app in macDist).
+      # release delta (`.#cargoArtifactsInvoicer`, for its Invoicer.app) and
+      # Reporter's (`.#cargoArtifactsReporter`, for its Reporter.app).
       - name: Root the deps layers (for the store cache)
         if: ${{ !cancelled() }}
         run: |
@@ -513,18 +518,22 @@ jobs:
           # The darwin-only attrs are guarded by `lib.optionalAttrs
           # stdenv.isDarwin` in flake.nix, which is why they live in this job.
           # `ledgelineWithSpa` and `bundledHledger` are listed SEPARATELY from
-          # `macDist` for the SAME reason: macApp `cp`s both binaries into the
-          # bundle rather than symlinking them, so neither store path is in
-          # macDist's closure and neither would ride along. `ledgelineWithSpa`
+          # `macDistNoTimer` for the SAME reason: macApp `cp`s both binaries
+          # into the bundle rather than symlinking them, so neither store path
+          # is in its closure and neither would ride along. `ledgelineWithSpa`
           # is additionally what `nix run` resolves to on darwin;
           # `bundledHledger` is our de-nixed hledger 2 build;
           # `hledger2` is the same build before de-nixing, which the nix tests,
           # the baked path and the dev shell use. Both cost a Haskell compile
           # (minutes on a runner) wherever they can't be substituted.
-          # `invoicerMacApp` and `invoicerWithSpa` likewise (the bundle copies
-          # the binary), so `nix build github:zmre/ledgeline#invoicerMacApp`
-          # substitutes too; neither is pinned. Reporter's two the same way.
-          attrs=(.#macDist .#ledgelineWithSpa .#bundledHledger .#hledger2 .#invoicerMacApp .#invoicerWithSpa .#reporterMacApp .#reporterWithSpa)
+          # `invoicerWithSpa` likewise (the bundle copies the binary), and
+          # Reporter's two the same way; none is pinned.
+          # `macDistNoTimer`, not `macDist`: this job doesn't build the Timer
+          # (see the build step), so a Mac user's `nix build` substitutes all
+          # of this and compiles only Ledgeline Timer.app (the cached
+          # `.#cargoArtifactsInvoicer` plus a Swift compile) and the Invoicer
+          # bundle around it.
+          attrs=(.#macDistNoTimer .#ledgelineWithSpa .#bundledHledger .#hledger2 .#invoicerWithSpa .#reporterMacApp .#reporterWithSpa)
           nix build --json "${attrs[@]}" | jq -r '.[].outputs | to_entries[].value' | cachix push zmre
 
       # The darwin twin of `build`'s pin step — see there for why pins exist
@@ -542,7 +551,7 @@ jobs:
           # name because this cache is shared with mbr-markdown-browser.
           sys=$(nix eval --raw --impure --expr builtins.currentSystem)
           cachix pin zmre "ledgeline-macdist-$sys" \
-            "$(nix build --no-link --print-out-paths .#macDist)" --keep-revisions 2
+            "$(nix build --no-link --print-out-paths .#macDistNoTimer)" --keep-revisions 2
           cachix pin zmre "ledgeline-cli-$sys" \
             "$(nix build --no-link --print-out-paths .#ledgelineWithSpa)" --keep-revisions 2
 

@@ -1406,18 +1406,25 @@
       # `com.zmre.ledgeline.invoicer`), Apple Silicon only in releases.
       # No bundled hledger: the invoicer runs none, so it would only add
       # ~150 MiB to the DMG. Ledgeline Timer.app rides inside it (above).
-      invoicerMacApp = mkMacApp {
-        drvName = "ledgeline-invoicer-app";
-        appName = "Ledgeline Invoicer";
-        exe = "ledgeline-invoicer";
-        package = invoicerWithSpa;
-        infoPlist = ./assets/invoicer/Info.plist.in;
-        icns = invoicerIcns;
-        icnsFile = "ledgeline-invoicer.icns";
-        assetsCar = ./assets/invoicer/Assets.car;
-        bundleHledger = false;
-        loginItems = [invoicerTimerApp];
-      };
+      mkInvoicerMacApp = loginItems:
+        mkMacApp {
+          drvName = "ledgeline-invoicer-app";
+          appName = "Ledgeline Invoicer";
+          exe = "ledgeline-invoicer";
+          package = invoicerWithSpa;
+          infoPlist = ./assets/invoicer/Info.plist.in;
+          icns = invoicerIcns;
+          icnsFile = "ledgeline-invoicer.icns";
+          assetsCar = ./assets/invoicer/Assets.car;
+          bundleHledger = false;
+          inherit loginItems;
+        };
+      invoicerMacApp = mkInvoicerMacApp [invoicerTimerApp];
+      # The same bundle without the Timer, for CI's `macos` job: the Timer
+      # (its own Rust staticlib plus a Swift compile, ~10 minutes on a
+      # runner) is built by the release and by `just pre-push` on a Mac, not
+      # on every PR. Everything else in the bundle is checked the same way.
+      invoicerMacAppNoTimer = mkInvoicerMacApp [];
 
       # MERGE SEAM (packaging): `Ledgeline Reporter.app` (bundle
       # id `com.zmre.ledgeline.reporter`, also `APP.bundle_id` in
@@ -1459,17 +1466,23 @@
       #    MERGE SEAM (packaging): Reporter's link resolves into its bundle,
       #    so `ledgeline-reporter` run from a terminal finds the bundled
       #    hledger beside it too.
-      macDist = pkgs.symlinkJoin {
-        name = "ledgeline-${version}";
-        paths = [macApp invoicerMacApp reporterMacApp repoJournal appleEmailImport fetcher];
-        postBuild = ''
-          mkdir -p "$out/bin"
-          ln -s ../Applications/Ledgeline.app/Contents/MacOS/ledgeline "$out/bin/ledgeline"
-          ln -s "../Applications/Ledgeline Invoicer.app/Contents/MacOS/ledgeline-invoicer" "$out/bin/ledgeline-invoicer"
-          ln -s "../Applications/Ledgeline Reporter.app/Contents/MacOS/ledgeline-reporter" "$out/bin/ledgeline-reporter"
-        '';
-        meta = ledgeline.meta;
-      };
+      #
+      #    `macDistNoTimer` is the same install with `invoicerMacAppNoTimer`,
+      #    what CI's `macos` job builds and pushes (see that attr).
+      mkMacDist = invoicerApp:
+        pkgs.symlinkJoin {
+          name = "ledgeline-${version}";
+          paths = [macApp invoicerApp reporterMacApp repoJournal appleEmailImport fetcher];
+          postBuild = ''
+            mkdir -p "$out/bin"
+            ln -s ../Applications/Ledgeline.app/Contents/MacOS/ledgeline "$out/bin/ledgeline"
+            ln -s "../Applications/Ledgeline Invoicer.app/Contents/MacOS/ledgeline-invoicer" "$out/bin/ledgeline-invoicer"
+            ln -s "../Applications/Ledgeline Reporter.app/Contents/MacOS/ledgeline-reporter" "$out/bin/ledgeline-reporter"
+          '';
+          meta = ledgeline.meta;
+        };
+      macDist = mkMacDist invoicerMacApp;
+      macDistNoTimer = mkMacDist invoicerMacAppNoTimer;
 
       # --- Linux desktop entry + MIME type -----------------------------------
       # Without an XDG desktop entry a launcher has only the bare binary to go
@@ -1813,6 +1826,8 @@
           # Ledgeline Invoicer.app (`result/Applications/Ledgeline Invoicer.app`)
           # and what it is assembled from. `macDist`/`default` installs it.
           inherit invoicerMacApp invoicerWithSpa invoicerSpaBuild invoicerIcns;
+          # Both without Ledgeline Timer.app: what CI's `macos` job builds.
+          inherit invoicerMacAppNoTimer macDistNoTimer;
           # MERGE SEAM (packaging): Ledgeline Reporter.app
           # (`result/Applications/Ledgeline Reporter.app`), likewise.
           inherit reporterMacApp reporterWithSpa reporterSpaBuild reporterIcns;
