@@ -183,6 +183,14 @@ const FORBIDDEN_LEDGER_KEYS: &[&str] = &[
     // Which engine imports run on: a cloned repository's file must not
     // choose to run hledger.
     ledgeline::ENGINE.key,
+    // Ledgeline Invoicer's menu bar timer, THIS computer's: whether it was
+    // offered, and Ledgeline Timer's own books, keys and toast. Books that
+    // travel can't choose which books another computer's Timer opens.
+    "menuBarTimer",
+    "timer.books",
+    "timer.hotkey",
+    "timer.direct-keys",
+    "timer.toast",
 ];
 
 /// Theme ids. A family id (`github`) follows the OS light/dark
@@ -1275,9 +1283,11 @@ fn ledger_layer(schema: &Schema, document: &DocumentMut) -> Layer {
     });
     let ui = document.get(UI_TABLE).and_then(Item::as_table_like);
     for key in FORBIDDEN_LEDGER_KEYS {
+        // `lookup`, so a group member (`timer.books`) is found under its
+        // group's table as well.
         let (at_root, in_ui) = (
-            document.contains_key(key),
-            ui.is_some_and(|table| table.contains_key(key)),
+            lookup(document.as_table(), key).is_some(),
+            ui.is_some_and(|table| lookup(table, key).is_some()),
         );
         let spellings = [(at_root, (*key).to_string()), (in_ui, format!("ui.{key}"))];
         for (present, spelled) in spellings {
@@ -3055,6 +3065,55 @@ unknownKey = { deep = [1, 2] }
         let (prefs, issues) = effective("", global);
         assert!(issues.is_empty(), "{issues:?}");
         assert_eq!(prefs["externalEditor"], true);
+    }
+
+    /// The Invoicer's menu bar timer keys are this computer's: a ledger
+    /// file's are ignored and named, group members included, and a save of
+    /// one never goes there.
+    #[test]
+    fn the_menu_bar_timer_keys_are_never_read_from_the_ledger_file() {
+        static TIMER: Schema = Schema {
+            specs: &[
+                THEME,
+                Spec {
+                    key: "menuBarTimer",
+                    kind: Kind::Choice {
+                        allowed: &["ask", "on", "off"],
+                        default: "ask",
+                    },
+                },
+                Spec {
+                    key: "timer.books",
+                    kind: Kind::FileId,
+                },
+                flag("timer.toast", true),
+            ],
+            pinnable: &[],
+            per_ledger: &[],
+            server_side: &[],
+        };
+        let ledger = concat!(
+            "[ui]\n",
+            "menuBarTimer = \"off\"\n",
+            "[ui.timer]\n",
+            "books = \"/elsewhere/main.journal\"\n",
+            "toast = false\n",
+        );
+        let layer = ledger_layer(&TIMER, &parse(ledger));
+        assert!(layer.values.is_empty(), "{:?}", layer.values);
+        for key in ["ui.menuBarTimer", "ui.timer.books", "ui.timer.toast"] {
+            let mine: Vec<&Issue> = layer
+                .issues
+                .iter()
+                .filter(|issue| issue.key.as_deref() == Some(key))
+                .collect();
+            assert_eq!(mine.len(), 1, "one issue for {key}: {:?}", layer.issues);
+            assert!(mine[0].message.contains("never read"), "{:?}", mine[0]);
+        }
+        assert!(
+            local_keys(&TIMER, &parse(ledger)).is_empty(),
+            "a save of any of them goes to the global file"
+        );
     }
 
     /// Neither consent to sending holdings to Yahoo can come from a cloned
