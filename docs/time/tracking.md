@@ -95,7 +95,7 @@ At the top of the sidebar, on every screen:
 | Running | A green ▶, the account, the running time, and its key (<kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>2</kbd>) |
 | Stopped | A grey ■, the last account, and the key that resumes it                                         |
 
-The running time is in hours and minutes, never seconds: `0m` in the first minute, then `12m`, then `1h 05m`. It moves on as each minute is reached, and today's totals move with it. The same goes for the timer button, the tracker beside the light and Track.
+The running time is in hours and minutes, never seconds: `0m` in the first minute, then `12m`, then `1h 05m`. It moves on as each minute is reached, and today's totals move with it. The same goes for the tracker beside the light and Track. The timer button shows no time itself: its tooltip and the name a screen reader reads carry it.
 
 By default the running time is the account's time today, this stretch included. Stop or switch away, come back later, and it carries on from where it was rather than starting again at `0m`. **Settings → Appearance → Time tracker → The running time counts** changes that, for this computer:
 
@@ -105,7 +105,9 @@ By default the running time is the account's time today, this stretch included. 
 | **All of today's time**                 | Everything tracked today, on every account                |
 | **This stretch only**                   | The time since the clock last started                     |
 
-Time already recorded counts in the whole minutes the slots show, so the running time and the slot's total agree. The choice applies wherever the running time shows: the light, the tracker's running line, the timer button, the window title (`▶ 23m · …`) and [Ledgeline Timer](menu-bar-timer.md) in the macOS menu bar.
+Time already recorded counts in whole minutes, rounded as the slots round it. With **That account's time today**, the running time matches the running slot's total. With **All of today's time**, the day's total is rounded once, so it can be a minute or two off the slots added up: three accounts with 10m 40s each show 11m on their slots, but the day counts 32m, not 33m.
+
+The choice applies wherever the running time shows: the light, the tracker's running line, the timer button's tooltip, the window title (`▶ 23m · …`) and [Ledgeline Timer](menu-bar-timer.md) in the macOS menu bar. A change made in the Timer's settings shows in an open Invoicer at once.
 
 Colour is never the only sign. The shape (▶ or ■) and the time show it too, and a screen reader reads "running" or "stopped". Before setup, the light reads **Set up time tracking**, and with nothing tracked yet it reads **No active timer**.
 
@@ -137,7 +139,7 @@ Before time tracking is set up, the tracker has one button, **Set up time tracki
 
 A round button with a stopwatch sits at the bottom right of every screen, in the iOS app too. Click it to open the same tracker, just above the button. It works as the tracker beside the light does: the same keys, and <kbd>Esc</kbd> or a click outside closes it.
 
-Only one tracker is open at a time. Opening it from the button closes the one beside the light, and the other way round. <kbd>T</kbd> still opens the one beside the light, and closes either.
+Only one tracker is open at a time. Opening it from the button closes the one beside the light, and the other way round. <kbd>T</kbd> still opens the one beside the light, and closes either. The iOS app has no light, so there <kbd>T</kbd> only closes the tracker.
 
 While a clock runs, the button turns green and shows a dot, and a screen reader reads "running" with the account.
 
@@ -174,7 +176,7 @@ A slot key on an empty slot opens Track with the account search, so you can fill
 The keys match the physical digit keys, so they work on any keyboard layout. They aren't the obvious <kbd>Cmd</kbd>+<kbd>Shift</kbd>+digit on macOS because macOS keeps <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> to <kbd>6</kbd> for screenshots. On Linux and Windows, <kbd>Ctrl</kbd>+<kbd>Alt</kbd> is AltGr on many European layouts and types characters such as `{` and `@`, so the invoicer leaves it alone.
 
 > [!NOTE]
-> These keys work while the invoicer's window has focus. On a Mac, [Ledgeline Timer](menu-bar-timer.md) opens the tracker from any app with <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd>. On Windows and Linux, bind the [command line](#global-keys-on-windows-and-linux) to keys of your own.
+> These keys work while the invoicer's window has focus. On a Mac, [Ledgeline Timer](menu-bar-timer.md) opens the tracker from any app with <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd>, or the key you set in its settings. On Windows and Linux, bind the [command line](#global-keys-on-windows-and-linux) to keys of your own.
 
 Press <kbd>?</kbd> for the full list. Track's own keys are under **Track**, and the ones that work everywhere under **Time**.
 

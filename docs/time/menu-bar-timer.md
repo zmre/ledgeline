@@ -19,11 +19,13 @@ You open it from the Invoicer, in either of two ways.
 
 **When it asks.** On a Mac, the first time you open the tracker (the light in the sidebar or the timer button) after setting up time tracking, it asks **Keep the timer in the menu bar?**
 
-| Button                  | Does                                                            |
-|-------------------------|-----------------------------------------------------------------|
-| **Open menu bar timer** | Opens the Timer, and doesn't ask again                          |
-| **Not now**             | Hides the question until the next time you start the Invoicer   |
-| **No thanks**           | Never asks again                                                |
+| Button                  | Key          | Does                                                            |
+|-------------------------|--------------|-----------------------------------------------------------------|
+| **Open menu bar timer** | <kbd>m</kbd> | Opens the Timer, and doesn't ask again                          |
+| **Not now**             | <kbd>l</kbd> | Hides the question until the next time you start the Invoicer   |
+| **No thanks**           | <kbd>x</kbd> | Never asks again                                                |
+
+The keys work while the question shows, and the digits still start slots. <kbd>Shift</kbd>+<kbd>Tab</kbd> from the slots reaches the buttons. The question names the Timer's [activation key](#settings) as you set it.
 
 **From Settings.** **Settings → Appearance → Time tracker → Open the menu bar timer** opens it at any time, after **No thanks** too. See [Invoicer settings](../invoicer/settings.md#appearance).
 
@@ -48,7 +50,7 @@ The time moves on as each minute is reached, never in seconds. What it counts is
 | **All of today's time**                 | Everything tracked today, on every account                                                   |
 | **This stretch only**                   | The time since the clock last started                                                        |
 
-Time already recorded counts in the whole minutes the slots show, so the menu bar, the light and the slots always agree.
+The menu bar and the Invoicer's light always show the same time. Time already recorded counts in whole minutes, rounded as the slots round it. With **That account's time today**, the time matches the running slot's total. With **All of today's time**, the day's total is rounded once, so it can be a minute or two off the slots added up: three accounts with 10m 40s each show 11m on their slots, but the day counts 32m, not 33m.
 
 ## The panel
 
@@ -111,7 +113,7 @@ Open them with **Settings…** in the panel or the right-click menu, or <kbd>Com
 | **Running time**        | What the time in the menu bar counts. The same choice as in the Invoicer's settings: a change in either changes both |
 | **Start at login**      | Off until you tick it. Offered only when the Invoicer is installed in `/Applications` or `/Applications/Nix Apps`, because a copy anywhere else (a download folder, a build) can't be registered with macOS. Once ticked, Ledgeline Timer shows in System Settings, under **Login Items**. If macOS asks you to allow it there, **Open Login Items…** takes you to it |
 
-The Timer keeps its settings in `ui-prefs.toml`, beside your other view settings, never in your books' `ledgeline.toml`. See [Settings files](../settings/settings-files.md) for the keys.
+The Timer keeps its settings in `ui-prefs.toml`, beside your other view settings, never in your books' `ledgeline.toml`. See [Settings files](../settings/settings-files.md) for the keys. The Invoicer's desktop app watches that file, so a setting it shares with the Timer, such as the running time or the activation key it names, changes in an open Invoicer as soon as the Timer saves it.
 
 ## Sharing the clock with the Invoicer
 
