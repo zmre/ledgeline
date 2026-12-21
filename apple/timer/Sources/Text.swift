@@ -4,16 +4,21 @@ import TimerFFI
 /// Presentation of the figures the core hands over. The core decides what
 /// they are; this only writes them.
 enum Text {
-    /// "0m", "45m", "1h 23m": the panel's totals and the menu's running line.
+    /// "0m", "45m", "1h 05m": the panel's totals and the menu's running line,
+    /// written as the core writes the menu bar title (and as the Invoicer
+    /// writes its figures).
     static func minutes(_ minutes: Int64) -> String {
         let value = max(0, minutes)
-        return value >= 60 ? "\(value / 60)h \(value % 60)m" : "\(value)m"
+        guard value >= 60 else { return "\(value)m" }
+        let rest = value % 60
+        return "\(value / 60)h \(rest < 10 ? "0" : "")\(rest)m"
     }
 
     /// The menu bar title, from `TimerCore.title()`. A one-digit minute count
-    /// gets a FIGURE SPACE (U+2007) in front, so with monospaced digits "9m"
-    /// and "10m" (and "1h 9m" and "1h 10m") take the same width and the
-    /// neighbouring status items don't shift on a minute tick.
+    /// ("9m", the first ten minutes) gets a FIGURE SPACE (U+2007) in front,
+    /// so with monospaced digits it takes the width of "10m" and the
+    /// neighbouring status items don't shift on a minute tick. Past the hour
+    /// the core pads the minutes itself ("1h 05m").
     static func menuBarTitle(_ title: String) -> String {
         guard title.hasSuffix("m") else { return title }
         let start = title.lastIndex(of: " ").map { title.index(after: $0) } ?? title.startIndex

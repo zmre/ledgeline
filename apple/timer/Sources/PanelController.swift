@@ -241,7 +241,9 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         let running = state?.running != nil
         switch key {
         case let .digit(digit):
-            if digit == 0, slotZeroIsEmpty {
+            // `0` always picks another account, as in the Invoicer's tracker;
+            // a click on slot 0's line toggles what it holds.
+            if digit == 0 {
                 openSearch()
             } else {
                 actions.toggleSlot(digit)
@@ -378,7 +380,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
 
         add(UI.separator(), fullWidth: true)
         add(footer(), fullWidth: true)
-        add(UI.label("digit start/stop · . stop · +/− step · n note · _ snap · / other", size: 10.5, color: .tertiaryLabelColor), fullWidth: true)
+        add(UI.label("1–9 start/stop · 0 other · . stop · +/− step · n note · _ snap", size: 10.5, color: .tertiaryLabelColor), fullWidth: true)
     }
 
     private func slotRow(_ slot: TimerSlot) -> NSView {
@@ -476,7 +478,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     /// Why these books can't be timed, if they can't.
     private static func message(for state: TimerState) -> (title: String, body: String)? {
         if state.books == nil {
-            return ("No books chosen", "Choose the journal to time, or open the Invoicer and open the menu bar timer from its Time settings.")
+            return ("No books chosen", "Choose the books' main journal, or open the menu bar timer from the Invoicer (Settings → Appearance → Time tracker) to time the books it has open.")
         }
         if let problem = state.problem {
             return ("These books can't be used", problem)

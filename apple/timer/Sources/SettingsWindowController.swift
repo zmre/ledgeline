@@ -26,7 +26,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let pinsStack = NSStackView()
     private let recorder = KeyRecorder()
     private let keyWarning = UI.wrapping("", size: 11, color: .systemOrange)
-    private let directKeys = NSButton(checkboxWithTitle: "Direct keys: ⌃⌥⌘1–9 and ⌃⌥⌘0 toggle a slot, ⌃⌥⌘. stops", target: nil, action: nil)
+    private let directKeys = NSButton(checkboxWithTitle: "⌃⌥⌘1–9 start or stop a slot, ⌃⌥⌘0 searches, ⌃⌥⌘. stops", target: nil, action: nil)
     private let toast = NSButton(checkboxWithTitle: "Show a confirmation", target: nil, action: nil)
     private let runningShows = NSPopUpButton(frame: .zero, pullsDown: false)
     private let login = NSButton(checkboxWithTitle: "Start at login", target: nil, action: nil)
@@ -35,9 +35,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var popover: NSPopover?
     private var pinRows: [(picker: PinButton, clear: PinButton)] = []
 
+    /// The Invoicer's words for the same choice (its Settings → Appearance).
     private static let runningShowsChoices: [(RunningShows, String)] = [
-        (.account, "The account's time today"),
-        (.day, "Everything tracked today"),
+        (.account, "That account's time today"),
+        (.day, "All of today's time"),
         (.session, "This stretch only"),
     ]
 
@@ -154,10 +155,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let grid = NSGridView(views: [
             [Self.heading("Books:"), Self.column([booksRow, booksStatus])],
             [Self.heading("Slots:"), Self.column([pinsStack, UI.label("Slots 6–9 fill with recent accounts, as in the Invoicer.", size: 11, color: .secondaryLabelColor)])],
-            [Self.heading("Open the panel with:"), Self.column([keyRow, keyWarning])],
-            [NSGridCell.emptyContentView, directKeys],
-            [Self.heading("After a start or stop:"), toast],
-            [Self.heading("The running timer shows:"), Self.column([runningShows, UI.label("Also what the Invoicer shows.", size: 11, color: .secondaryLabelColor)])],
+            [Self.heading("Activation key:"), Self.column([keyRow, UI.label("Opens the panel from any app.", size: 11, color: .secondaryLabelColor), keyWarning])],
+            [Self.heading("Direct keys:"), Self.column([directKeys, UI.label("From any app, without the panel.", size: 11, color: .secondaryLabelColor)])],
+            [Self.heading("Confirmation:"), Self.column([toast, UI.label("After each start, switch or stop, under the menu bar.", size: 11, color: .secondaryLabelColor)])],
+            [Self.heading("Running time:"), Self.column([runningShows, UI.label("Shared with the Invoicer's light, timer button and window title.", size: 11, color: .secondaryLabelColor)])],
             [Self.heading("Login:"), Self.column([login, loginStatus, loginSettings])],
         ])
         grid.rowSpacing = 14

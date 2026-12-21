@@ -121,6 +121,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     /// The listener's report: a start, stop or switch from anywhere (the
     /// Invoicer, the CLI, another device), or a quieter change of the books.
     private func changedElsewhere(_ change: TimerChange?, _ state: TimerState) {
+        Log.app.info("changed elsewhere: \(change?.text ?? "the books or settings")")
+        // ui-prefs.toml is watched too: the Invoicer giving the Timer its
+        // books, a hand edit of the key. Apply what changed there.
+        if let core, core.settings() != settings { applySettings() }
         refresh()
         if let change, settings?.toast == true {
             toast.show(change.text, on: statusScreen)
@@ -155,22 +159,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
     }
 
-    /// The glyph alone when stopped; the glyph and the running figure
-    /// otherwise. Plain text, so the menu bar tints it for light and dark.
+    /// The glyph alone, dimmed, when nothing runs; the glyph and the running
+    /// figure otherwise. Plain text, so the menu bar tints it for light and
+    /// dark. Only what changed is set: each setter re-lays out the menu bar's
+    /// item, and AppKit complains when that lands inside its own first layout.
     private func updateStatusItem(title: String?, state: TimerState) {
         guard let button = statusItem?.button else { return }
-        if let title {
-            button.title = Text.menuBarTitle(title)
-            button.imagePosition = .imageLeading
-        } else {
-            button.title = ""
-            button.imagePosition = .imageOnly
-        }
-        button.toolTip = if let running = state.running {
+        let text = title.map(Text.menuBarTitle) ?? ""
+        if button.title != text { button.title = text }
+        let position: NSControl.ImagePosition = title == nil ? .imageOnly : .imageLeading
+        if button.imagePosition != position { button.imagePosition = position }
+        if button.appearsDisabled != (title == nil) { button.appearsDisabled = title == nil }
+        let tip = if let running = state.running {
             "\(running.label) · since \(running.since)"
         } else {
             "Ledgeline Timer: no active timer"
         }
+        if button.toolTip != tip { button.toolTip = tip }
     }
 
     private var statusScreen: NSScreen? { statusItem?.button?.window?.screen }
@@ -215,7 +220,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         case .activate:
             togglePanel()
         case let .slot(key):
-            if key == 0, state?.slots.first(where: { $0.key == 0 })?.account == nil {
+            // ⌃⌥⌘0 opens the account search, as `0` does in the panel.
+            if key == 0 {
                 if !panel.isOpen { openPanel(search: true) } else { panel.openSearch() }
             } else {
                 toggleSlot(key)
