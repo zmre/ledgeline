@@ -29,7 +29,7 @@ You open it from the Invoicer, in either of two ways.
 
 The first time it opens, the Timer takes the books the Invoicer has open. After that it keeps its own [books setting](#settings).
 
-Once open, it stays in the menu bar until you quit it. To have it start with your Mac, tick **Start at login** in its settings.
+Once open, it stays in the menu bar until you quit it. Opening it again while it runs opens its panel. The very first time, the panel opens by itself with a short welcome and a **Start at login** box. To have it start with your Mac later, tick **Start at login** in its settings.
 
 ## In the menu bar
 
@@ -37,7 +37,8 @@ Once open, it stays in the menu bar until you quit it. To have it start with you
 |-------------------------------|-------------------------------------------------------------------------|
 | Running                       | A stopwatch and the running time: `0m` in the first minute, then `12m`, then `1h 05m` |
 | Stopped                       | The stopwatch alone, dimmed                                             |
-| Time tracking not set up      | The stopwatch. The panel says to set up time tracking in the Invoicer   |
+| No books chosen               | The stopwatch, dimmed. The panel offers **Choose books…** and **Open Invoicer** |
+| Time tracking not set up      | The stopwatch, dimmed. The panel says to set up time tracking in the Invoicer   |
 
 The time moves on as each minute is reached, never in seconds. What it counts is one choice shared with the Invoicer's light, timer button and window title, set in **Settings → Appearance → Time tracker → The running time counts**, or in the Timer's own settings:
 
@@ -54,8 +55,8 @@ Time already recorded counts in the whole minutes the slots show, so the menu ba
 Click the stopwatch, or press <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd> in any app. A panel opens under it with:
 
 - the books' name and today's total;
-- the running line: the account, when it started, the running time, and **−5m**, **+5m**, **Note** and **Stop**;
-- the ten slots, each with its digit, its name and today's total;
+- the running line: the account, when it started and the running time, with **−5m**, **+5m** and **Stop** under it (your step, if it isn't 5 minutes), and a field for its note;
+- the ten slots, each with its digit, its name and today's total, and **Other…** for any other account;
 - **Open Invoicer** and **Settings…** at the foot.
 
 The panel takes your keys without pulling you out of the app you're in. <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd> then <kbd>2</kbd> starts slot 2: two key presses from anywhere.
@@ -63,18 +64,22 @@ The panel takes your keys without pulling you out of the app you're in. <kbd>Con
 | Key                            | Does                                                                     |
 |--------------------------------|--------------------------------------------------------------------------|
 | <kbd>1</kbd> … <kbd>9</kbd>    | Start that slot, or stop it if it's running. The panel closes            |
-| <kbd>0</kbd>                   | Choose another account and start it                                      |
+| <kbd>0</kbd> or <kbd>/</kbd>   | Choose another account and start it                                      |
 | <kbd>.</kbd>                   | Stop the clock                                                           |
 | <kbd>+</kbd>                   | Start the running clock a step earlier                                   |
 | <kbd>−</kbd>                   | Start it a step later                                                    |
-| <kbd>n</kbd>                   | Write a note on the running line                                         |
+| <kbd>n</kbd>                   | Write a note on the running line. <kbd>Return</kbd> saves it, <kbd>Esc</kbd> puts it back |
 | <kbd>_</kbd>                   | Start the running clock where your previous entry ended                  |
 | <kbd>Esc</kbd>                 | Close the panel. A click outside it closes it too                        |
 | <kbd>Command</kbd>+<kbd>,</kbd> | Open the Timer's settings                                               |
 
-A click on a line does what its digit does: a click on the running line stops the clock, and a click on another line switches to it.
+The panel closes after a start, a switch or a stop. <kbd>+</kbd>, <kbd>−</kbd> and <kbd>_</kbd> leave it open, so you can press them again.
 
-Right-click the stopwatch for a menu with **Stop**, **Open Invoicer**, **Settings…** and **Quit Ledgeline Timer**.
+In the account search, type to narrow the list, choose with <kbd>↑</kbd> and <kbd>↓</kbd>, and press <kbd>Return</kbd> to start the account (or stop it, if it's the one running). <kbd>Esc</kbd> goes back to the slots. The account you start there stays in slot 0 (unless one of slots 1–9 already holds it), as on Track.
+
+A click on a line does what its digit does: a click on the running line stops the clock, and a click on another line switches to it. A click on slot 0 starts the account it holds; the <kbd>0</kbd> key always opens the search.
+
+Right-click (or Control-click) the stopwatch for a menu with what's running, **Stop**, **Open Invoicer**, **Settings…** and **Quit Ledgeline Timer**.
 
 ## The confirmation
 
@@ -86,9 +91,11 @@ Each time the clock starts, switches or stops, a small dark box shows under the 
 ⇄ Beta · support (Acme · website 1h 23m)
 ```
 
+Moving the running clock's start shows one too: `Acme · website +5m` for <kbd>+</kbd>, `Acme · website since 14:20` for <kbd>_</kbd>.
+
 It shows for a change made anywhere: in the Timer, in the Invoicer, from the [command line](tracking.md#the-command-line), from a Stream Deck, or on another computer whose time files sync to this one. A change made somewhere else shows about a second after it reaches the file.
 
-Clicks pass through the box, and it shows over full-screen apps. It needs no notification permission and leaves nothing in Notification Center. To turn it off, clear **Show a confirmation** in the Timer's settings. The Invoicer shows no confirmation of its own.
+Clicks pass through the box, and it shows over full-screen apps. It needs no notification permission and leaves nothing in Notification Center. To turn it off, clear **Show a confirmation** in the Timer's settings. Something that went wrong, such as a slot with nothing in it, still shows in the box. The Invoicer shows no confirmation of its own.
 
 ## Settings
 
@@ -98,11 +105,11 @@ Open them with **Settings…** in the panel or the right-click menu, or <kbd>Com
 |-------------------------|----------------------------------------------------------------------------------------------|
 | **Books**               | The journal the Timer tracks. **Choose…** picks another. It's set to the Invoicer's books the first time the Invoicer opens the Timer, and doesn't follow when you switch books in the Invoicer later, so you can keep the Timer on one set of books (your personal ones, say) while the Invoicer has another open |
 | **Slots**               | Pins 1 to 5, each an account. Slots 6 to 9 fill with your recent accounts. Pins are kept for each set of books and shared with the Invoicer, so a pin changed here changes on Track too |
-| **Activation key**      | The key that opens the panel from any app. <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd> unless you record another. macOS doesn't report a clash with another app's key (both just fire), so the recorder can only warn about the system's own shortcuts |
+| **Activation key**      | The key that opens the panel from any app. <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd> unless you record another: click the key shown, then press the new one (it needs <kbd>Control</kbd>, <kbd>Option</kbd> or <kbd>Command</kbd>). **Use ⌃⌥⌘T** puts the default back. macOS doesn't report a clash with another app's key (both just fire), so the recorder can only warn about the system's own shortcuts |
 | **Direct keys**         | Off unless you turn it on. Then <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>1</kbd> … <kbd>9</kbd> start or stop a slot, <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>0</kbd> opens the account search, and <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>.</kbd> stops, without opening the panel. Handy for a Stream Deck: give each button a **Hotkey** action that sends one of these |
 | **Show a confirmation** | The [confirmation](#the-confirmation) box. On unless you turn it off                         |
 | **Running time**        | What the time in the menu bar counts. The same choice as in the Invoicer's settings: a change in either changes both |
-| **Start at login**      | Off until you tick it. Offered only when the Invoicer is installed in `/Applications` or `/Applications/Nix Apps`, because a copy anywhere else (a download folder, a build) can't be registered with macOS. Once ticked, Ledgeline Timer shows in System Settings, under **Login Items** |
+| **Start at login**      | Off until you tick it. Offered only when the Invoicer is installed in `/Applications` or `/Applications/Nix Apps`, because a copy anywhere else (a download folder, a build) can't be registered with macOS. Once ticked, Ledgeline Timer shows in System Settings, under **Login Items**. If macOS asks you to allow it there, **Open Login Items…** takes you to it |
 
 The Timer keeps its settings in `ui-prefs.toml`, beside your other view settings, never in your books' `ledgeline.toml`. See [Settings files](../settings/settings-files.md) for the keys.
 
