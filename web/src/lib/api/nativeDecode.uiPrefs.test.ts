@@ -86,6 +86,17 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
         expect(decodeUiPrefsState({...body, prefs: older}).prefs).toMatchObject({journalRows: "auto", journalDetail: false, journalAmounts: "signed"});
     });
 
+    it("decodes the ticked exchange rates, and defaults them from an older engine", () => {
+        const body = golden("ui-prefs");
+        const prefs = body.prefs as Record<string, unknown>;
+        expect(decodeUiPrefsState({...body, prefs: {...prefs, exchangeRates: ["€", "£"]}}).prefs.exchangeRates).toEqual(["€", "£"]);
+        const older = {...prefs};
+        delete older.exchangeRates;
+        expect(decodeUiPrefsState({...body, prefs: older}).prefs.exchangeRates).toEqual([]);
+        expect(() => decodeUiPrefsState({...body, prefs: {...prefs, exchangeRates: "€"}})).toThrow(ApiShapeError);
+        expect(() => decodeUiPrefsState({...body, prefs: {...prefs, exchangeRates: [3]}})).toThrow(ApiShapeError);
+    });
+
     it("decodes receivable matching, and defaults it from an older engine", () => {
         const body = golden("ui-prefs");
         const prefs = body.prefs as Record<string, unknown>;

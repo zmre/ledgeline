@@ -164,6 +164,27 @@ pub(crate) fn header(symbol: &str) -> String {
     )
 }
 
+/// What a new prices file for an exchange rate starts with: `from`'s rates
+/// in `to`.
+pub(crate) fn rate_header(from: &str, to: &str) -> String {
+    let named = |symbol: &str| {
+        if symbol.chars().any(char::is_control) {
+            format!("{symbol:?}")
+        } else if symbol.is_empty() {
+            "amounts with no symbol".to_string()
+        } else {
+            symbol.to_string()
+        }
+    };
+    format!(
+        "; Exchange rates for {} in {}, one `P` line per date.\n\
+         ; Ledgeline adds to this file from Holdings → Update prices; hledger reads it\n\
+         ; for valuation.\n",
+        named(from),
+        named(to)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

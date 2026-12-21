@@ -180,6 +180,7 @@ impl<'a> Tickers<'a> {
             explicit: explicit.is_some(),
             coin_pair: pair.unwrap_or_else(|| format!("{symbol}-USD")),
             note,
+            rate: None,
         }
     }
 }

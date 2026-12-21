@@ -248,6 +248,8 @@ pub enum Kind {
     RelDir { default: &'static str },
     /// A list of short text filters (`returnIncomeAccounts`: account-name
     /// fragments), deduplicated, in order. An empty list is a value: "none".
+    /// Also any other short list of names the user checks again
+    /// (`exchangeRates`: commodity symbols).
     Filters { default: &'static [&'static str] },
     /// Up to `max` quick-log favourites, in order (Reporter's pinned
     /// trackers and money pairs, and entry templates): each an account, an
@@ -2901,6 +2903,7 @@ mod tests {
         expected["importExplicitCosts"] = json!(true);
         expected["externalEditor"] = json!(false);
         expected["externalEditorCommand"] = Json::Null;
+        expected["exchangeRates"] = json!([]);
         let as_recorded = json!({"showIn": null, "atCost": false, "except": []});
         expected["reportCommodities"] = json!({
             "bs": as_recorded, "is": as_recorded, "accounts": as_recorded,
@@ -3711,6 +3714,39 @@ unknownKey = { deep = [1, 2] }
         );
         let b = global_values(S, &document, Some("/books/b/main.journal"));
         assert!(!b.values.contains_key("dismissedSuggestions"));
+    }
+
+    /// The exchange-rate list names the books' own commodities, so it is
+    /// kept per ledger, and a ledger's `ledgeline.toml` may set it (and be
+    /// pinned to it) like `autoPrices`. Ticking one wakes the price updater.
+    #[test]
+    fn exchange_rates_are_kept_per_ledger_or_in_the_ledgers_file() {
+        assert!(S.is_per_ledger("exchangeRates"));
+        assert!(PINNABLE.contains(&"exchangeRates"));
+        assert!(AUTO_PRICE_KEYS.contains(&"exchangeRates"));
+
+        let patch = Patch::from_json(S, &json!({"exchangeRates": ["€", " £ ", "€"]})).unwrap();
+        let mut document = DocumentMut::new();
+        patch_global(S, &mut document, Some("/books/a/main.journal"), &patch).unwrap();
+        assert_eq!(
+            document.to_string(),
+            "[ledgers.\"/books/a/main.journal\"]\nexchangeRates = [\"€\", \"£\"]\n"
+        );
+        let a = global_values(S, &document, Some("/books/a/main.journal"));
+        assert_eq!(
+            a.values.get("exchangeRates"),
+            Some(&PrefValue::Filters(vec!["€".to_string(), "£".to_string()]))
+        );
+        let b = global_values(S, &document, Some("/books/b/main.journal"));
+        assert!(!b.values.contains_key("exchangeRates"));
+
+        // The ledger's own file wins, as for every key it sets.
+        let (prefs, issues) = effective("[ui]\nexchangeRates = [\"$\", \"\"]\n", "");
+        assert_eq!(prefs["exchangeRates"], json!(["$"]));
+        assert_eq!(issues.len(), 1, "the blank entry is noted: {issues:?}");
+        assert!(Pin::from_json(S, &json!({"key": "exchangeRates", "pinned": true})).is_ok());
+        assert!(Patch::from_json(S, &json!({"exchangeRates": ["€", ""]})).is_err());
+        assert!(Patch::from_json(S, &json!({"exchangeRates": "€"})).is_err());
     }
 
     #[test]

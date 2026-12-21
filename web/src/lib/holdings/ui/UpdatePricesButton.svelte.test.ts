@@ -230,6 +230,71 @@ describe("COMPONENT UpdatePricesButton", () => {
         expect(results).toContain("(Grayscale Ethereum Mini Trust ETF)");
     });
 
+    it("is offered for a ticked exchange rate that is due, even with no stock to price", async () => {
+        const euro = {
+            commodity: "€",
+            code: "EUR",
+            ticked: true,
+            from: "€",
+            to: "$",
+            yahooTicker: "EURUSD=X",
+            lastHeld: "2026-11-06",
+            due: true,
+            journalId: "prices/EUR.prices",
+            create: true,
+            note: null,
+        };
+        await stub({"/api/prices/status": {...STATUS_NO_SYMBOLS, ratesIn: "$", rates: [euro]}});
+        await pricesStore.reloadStatus(FAKE_ENGINE);
+        const due = render(UpdatePricesButton, {format});
+        expect(screen.getByTestId("update-prices")).toBeTruthy();
+        due.unmount();
+
+        // Unticked, or not used since the latest close: nothing to fetch.
+        await stub({
+            "/api/prices/status": {
+                ...STATUS_NO_SYMBOLS,
+                ratesIn: "$",
+                rates: [
+                    {...euro, ticked: false},
+                    {...euro, commodity: "£", due: false},
+                ],
+            },
+        });
+        await pricesStore.reloadStatus(FAKE_ENGINE);
+        render(UpdatePricesButton, {format});
+        expect(screen.queryByTestId("update-prices")).toBeNull();
+    });
+
+    it("counts and names the exchange rates written apart from the prices, to every digit", async () => {
+        const rate = {
+            symbol: "€",
+            yahooTicker: "EURUSD=X",
+            outcome: "updated",
+            journalId: "prices/EUR.prices",
+            date: "2026-06-30",
+            price: {mantissa: "11234", places: 4},
+            commodity: "$",
+            rate: true,
+        };
+        const response = {
+            files: UPDATED_RESPONSE.files,
+            results: [...UPDATED_RESPONSE.results, rate, {...rate, symbol: "£", yahooTicker: "GBPUSD=X", outcome: "not-found"}],
+        };
+        await stub({"/api/prices/status": STATUS_ONE_SYMBOL, "/api/prices/update": response});
+        await pricesStore.reloadStatus(FAKE_ENGINE);
+        render(UpdatePricesButton, {format});
+
+        await fireEvent.click(screen.getByTestId("update-prices"));
+        await vi.waitFor(() => expect(screen.getByTestId("update-prices-results")).toBeTruthy());
+
+        const results = screen.getByTestId("update-prices-results").textContent ?? "";
+        expect(results).toContain("1 price and 1 exchange rate updated, 1 unavailable.");
+        expect(results).toContain("AAPL: $228.00 as of 2026-06-30 → prices.journal");
+        expect(results).toContain("€ rate: $1.1234 as of 2026-06-30 → prices/EUR.prices");
+        expect(results).toContain("£ rate: no quote found");
+    });
+
     it("shows an error toast, not a crash, when the update fails", async () => {
         await stub({"/api/prices/status": STATUS_ONE_SYMBOL, "/api/prices/update": new Response("boom", {status: 500})});
         await pricesStore.reloadStatus(FAKE_ENGINE);

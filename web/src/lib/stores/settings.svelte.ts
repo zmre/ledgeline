@@ -708,6 +708,23 @@ export const settings = {
         state.returnIncomeAccounts = cleanFilters(filters);
         save({returnIncomeAccounts: [...state.returnIncomeAccounts]});
     },
+    /**
+     * The currencies Update prices and the automatic updates fetch exchange
+     * rates for, as the books write them (`€`). Kept per ledger.
+     */
+    get exchangeRates(): readonly string[] {
+        return state.exchangeRates;
+    },
+    /**
+     * Saved at once, and resolves once the engine has it: the engine reads
+     * the list when it answers the prices status and when it fetches, so
+     * Settings re-reads the status only after this.
+     */
+    async setExchangeRates(currencies: readonly string[]): Promise<void> {
+        state.exchangeRates = cleanFilters(currencies);
+        save({exchangeRates: [...state.exchangeRates]}, true);
+        await flushUiPrefs();
+    },
     /** How many past weeks the updater backfills, clamped to 0–52 (0 = the latest close only). */
     get autoPricesWeeks(): number {
         return state.autoPricesWeeks;

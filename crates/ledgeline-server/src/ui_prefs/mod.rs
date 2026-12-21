@@ -122,6 +122,25 @@ pub(crate) fn auto_price_prefs(state: &AppState) -> AutoPricePrefs {
     }
 }
 
+/// The currencies whose exchange rates the price updates also fetch
+/// (`exchangeRates`), as the books write them, effective for `state`'s
+/// current journal. Empty by default, and in browser mode. The list is no
+/// consent on its own: only Update prices and `autoPrices` ever fetch.
+pub(crate) fn exchange_rates(state: &AppState) -> Vec<String> {
+    current(state)
+        .prefs()
+        .get(prefs::ledgeline::EXCHANGE_RATES)
+        .and_then(Json::as_array)
+        .map(|names| {
+            names
+                .iter()
+                .filter_map(Json::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Whether the user said yes to sending held tickers to Yahoo for the
 /// Holdings pie's classifications (`holdingsLookups = "on"`). Global only, so
 /// a ledger's `ledgeline.toml` can't say yes; off in browser mode.
