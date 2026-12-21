@@ -287,3 +287,59 @@ commodity €1.000,00
         Some("")
     );
 }
+
+/// Rupees written `Rs`, a symbol no table knows, kept in an asset account
+/// beside a stock. Without the tag `Rs` reads as a security.
+const RUPEES_AS_RS: &str = "\
+commodity Rs1,000.00  ; currency: INR
+commodity 1,000. INFY
+
+account assets:bank       ; type: A
+account assets:broker     ; type: A
+account equity:opening    ; type: E
+
+P 2026-06-30 INFY Rs1,500.00
+
+2026-01-01 Opening
+    assets:bank            Rs100,000.00
+    equity:opening
+
+2026-02-01 Buy Infosys
+    assets:broker          10 INFY @ Rs1,400.00
+    assets:bank
+";
+
+/// `commodity Rs ; currency: INR` makes `Rs` money: the rupee balance is cash,
+/// not an unpriced holding with no basis, and nothing asks for a price of
+/// "Rs". The tag is what decides; untagged, the same books hold `Rs` as a
+/// security.
+#[test]
+fn a_currency_tag_makes_a_plain_symbol_money() {
+    let journal = parse_journal(RUPEES_AS_RS, "rs.journal").expect("parses");
+    assert_eq!(held_symbols(&journal, "2026-06-30"), ["INFY"]);
+    let report = compute_holdings(
+        &journal.transactions,
+        &journal.prices,
+        &journal.accounts,
+        &journal.commodity_tags,
+        &scope("2026-06-30"),
+    )
+    .expect("holdings compute");
+    assert_eq!(report.base, "Rs");
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let last_held = ledgeline_core::holdings::last_held_dates_with(
+        &journal.transactions,
+        &journal.accounts,
+        &journal.commodity_tags,
+        &scope("2026-06-30"),
+    )
+    .expect("last held");
+    assert_eq!(last_held.keys().collect::<Vec<_>>(), ["INFY"]);
+
+    let untagged = parse_journal(
+        &RUPEES_AS_RS.replace("  ; currency: INR", ""),
+        "rs-untagged.journal",
+    )
+    .expect("parses");
+    assert_eq!(held_symbols(&untagged, "2026-06-30"), ["INFY", "Rs"]);
+}

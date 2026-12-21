@@ -1092,7 +1092,8 @@ impl<'a> HoldingsInputs<'a> {
     ) -> Result<Self, ReportError> {
         let declared = declared_types(&account_decls_from(accounts));
         let classes = declared_holdings_classes(accounts);
-        let currencies = Currencies::from_declared(txns, &declared);
+        let currencies =
+            Currencies::from_declared(txns, &declared).with_currency_tags(commodity_tags);
         let ordered = stock_order(txns, &currencies);
         Ok(Self {
             txns,
@@ -2653,9 +2654,22 @@ pub fn first_holding_date(
     accounts: &[AccountDeclaration],
     scope: &HoldingsScope,
 ) -> Option<String> {
+    first_holding_date_with(txns, accounts, &[], scope)
+}
+
+/// [`first_holding_date`], reading the journal's commodity directives' tags
+/// so a symbol a `currency:` tag declares money is not a holding
+/// ([`Currencies::with_currency_tags`]).
+#[must_use]
+pub fn first_holding_date_with(
+    txns: &[Transaction],
+    accounts: &[AccountDeclaration],
+    commodity_tags: &[(Commodity, Vec<(String, String)>)],
+    scope: &HoldingsScope,
+) -> Option<String> {
     let declared = declared_types(&account_decls_from(accounts));
     let classes = declared_holdings_classes(accounts);
-    let currencies = Currencies::from_declared(txns, &declared);
+    let currencies = Currencies::from_declared(txns, &declared).with_currency_tags(commodity_tags);
     let predicate = scope_predicate(scope, &classes);
     txns.iter()
         .filter(|txn| txn.date.as_str() <= scope.as_of.as_str())
@@ -2699,9 +2713,24 @@ pub fn last_held_dates(
     accounts: &[AccountDeclaration],
     scope: &HoldingsScope,
 ) -> Result<BTreeMap<String, String>, ReportError> {
+    last_held_dates_with(txns, accounts, &[], scope)
+}
+
+/// [`last_held_dates`], reading the journal's commodity directives' tags so
+/// a symbol a `currency:` tag declares money is never asked a price for
+/// ([`Currencies::with_currency_tags`]).
+///
+/// # Errors
+/// Returns [`ReportError`] on decimal overflow.
+pub fn last_held_dates_with(
+    txns: &[Transaction],
+    accounts: &[AccountDeclaration],
+    commodity_tags: &[(Commodity, Vec<(String, String)>)],
+    scope: &HoldingsScope,
+) -> Result<BTreeMap<String, String>, ReportError> {
     let declared = declared_types(&account_decls_from(accounts));
     let classes = declared_holdings_classes(accounts);
-    let currencies = Currencies::from_declared(txns, &declared);
+    let currencies = Currencies::from_declared(txns, &declared).with_currency_tags(commodity_tags);
     let predicate = scope_predicate(scope, &classes);
     let as_of = scope.as_of.as_str();
 

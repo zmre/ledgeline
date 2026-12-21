@@ -54,12 +54,19 @@ use crate::reports::{AccountType, resolve_account_type};
 /// `stock_order`, `stock_accounts`, `last_held_dates`, …) and the Other tab
 /// all ask it whether a commodity is a stock, so answering "no" for a counter
 /// here is what keeps one out of every one of them.
+///
+/// A symbol its `commodity` directive tags with a currency
+/// (`commodity Rs ; currency: INR`) is money too, whatever it looks like
+/// ([`Currencies::with_currency_tags`]): the tag says outright what a glyph
+/// or an ISO code only implies.
 #[derive(Debug, Clone, Default)]
 pub struct Currencies {
     /// The ISO codes the journal was seen using as money.
     money: HashSet<String>,
     /// The journal's [`counting_units`], by symbol.
     counting: HashSet<String>,
+    /// Symbols a `currency:` tag declares money.
+    tagged: HashSet<String>,
 }
 
 impl Currencies {
@@ -104,7 +111,30 @@ impl Currencies {
                 .into_iter()
                 .map(|commodity| commodity.0)
                 .collect(),
+            tagged: HashSet::new(),
         }
+    }
+
+    /// These currencies, plus every symbol `commodity_tags` (a journal's
+    /// `Journal::commodity_tags`) gives a readable `currency:` tag:
+    /// `commodity Rs ; currency: INR` makes `Rs` money, so a rupee balance
+    /// written `Rs` is cash rather than an unpriced security, and no ticker
+    /// called `Rs` is ever looked up. An unreadable value declares nothing
+    /// ([`parse_currency_tag`]).
+    #[must_use]
+    pub fn with_currency_tags(
+        mut self,
+        commodity_tags: &[(Commodity, Vec<(String, String)>)],
+    ) -> Self {
+        for (commodity, tags) in commodity_tags {
+            let declared = tags
+                .iter()
+                .any(|(key, value)| key == CURRENCY_TAG && parse_currency_tag(value).is_some());
+            if declared && !self.tagged.contains(&commodity.0) {
+                self.tagged.insert(commodity.0.clone());
+            }
+        }
+        self
     }
 
     /// [`Self::from_journal`] with types resolved against `declared`.
@@ -114,13 +144,15 @@ impl Currencies {
     }
 
     /// True when `commodity` is a currency in this journal: a currency glyph,
-    /// the empty (bare-number) commodity, or an ISO-4217 code the journal uses
-    /// as money.
+    /// the empty (bare-number) commodity, an ISO-4217 code the journal uses
+    /// as money, or a symbol a `currency:` tag declares
+    /// ([`Self::with_currency_tags`]).
     #[must_use]
     pub fn is_currency(&self, commodity: &str) -> bool {
         commodity.is_empty()
             || is_glyph(commodity)
             || (is_iso_code(commodity) && self.money.contains(commodity))
+            || self.tagged.contains(commodity)
     }
 
     /// True when `commodity` is one of the journal's [`counting_units`].
@@ -824,6 +856,21 @@ mod tests {
                 .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
                 .collect(),
         )
+    }
+
+    #[test]
+    fn a_readable_currency_tag_makes_any_symbol_money() {
+        let tagged = Currencies::default().with_currency_tags(&[
+            tags("Rs", &[("currency", "inr")]),
+            tags("Bs", &[("currency", "bolivar")]),
+            tags("INFY", &[("name", "Infosys")]),
+        ]);
+        assert!(tagged.is_currency("Rs"));
+        assert!(!tagged.is_security("Rs"));
+        // Unreadable, and absent: still securities.
+        assert!(tagged.is_security("Bs"));
+        assert!(tagged.is_security("INFY"));
+        assert!(Currencies::default().is_security("Rs"));
     }
 
     #[test]

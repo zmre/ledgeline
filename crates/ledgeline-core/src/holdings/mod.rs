@@ -53,8 +53,8 @@ pub use commodities::{
     parse_currency_tag, quote_currency,
 };
 pub use engine::{
-    DatedFlow, HoldingsFlows, compute_holdings, first_holding_date, holdings_flows,
-    last_held_dates, prices_any_held, valuation_base,
+    DatedFlow, HoldingsFlows, compute_holdings, first_holding_date, first_holding_date_with,
+    holdings_flows, last_held_dates, last_held_dates_with, prices_any_held, valuation_base,
 };
 pub use live::{LiveQuote, live_price_directives};
 pub use other::{

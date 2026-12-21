@@ -173,9 +173,25 @@ impl<'a> OtherInputs<'a> {
         explicit_prices: &(impl PriceSet + ?Sized),
         accounts: &'a [AccountDeclaration],
     ) -> Result<Self, ReportError> {
+        Self::build_with(txns, explicit_prices, accounts, &[])
+    }
+
+    /// [`OtherInputs::build`], reading the journal's commodity directives'
+    /// tags: a symbol a `currency:` tag declares money is cash here, as
+    /// everywhere ([`Currencies::with_currency_tags`]).
+    ///
+    /// # Errors
+    /// As [`OtherInputs::build`].
+    pub fn build_with(
+        txns: &'a [Transaction],
+        explicit_prices: &(impl PriceSet + ?Sized),
+        accounts: &'a [AccountDeclaration],
+        commodity_tags: &[(Commodity, Vec<(String, String)>)],
+    ) -> Result<Self, ReportError> {
         let classes = declared_holdings_classes(accounts);
         let types = AccountTypes::from_declared(declared_types(&account_decls_from(accounts)));
-        let currencies = Currencies::from_journal(txns, |account| types.resolve(account));
+        let currencies = Currencies::from_journal(txns, |account| types.resolve(account))
+            .with_currency_tags(commodity_tags);
         let txns = currencies.without_counting_units(txns);
         // Inferred first so an explicit `P` wins a same-date tie — hledger's
         // precedence, and exactly the order `net_worth` combines them in.
