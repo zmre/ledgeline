@@ -1,7 +1,9 @@
 // Track's test fixtures: a state shaped like `GET /api/time/state` over
-// invoicer/fixtures/time on its clock (2026-11-26, Pat), and a fake API
-// that records every call and answers from a script.
+// invoicer/fixtures/time on its clock (2026-11-26, Pat), a fake API
+// that records every call and answers from a script, and a fake menu bar
+// timer engine.
 import {vi} from "vitest";
+import type {TimerApi} from "#lib/time/api/timer.js";
 import type {TrackApi, TrackWrite} from "#lib/time/api/track.js";
 import type {Qty, RunningView, Slot, TrackState} from "#lib/time/types.js";
 
@@ -127,4 +129,12 @@ export function fakeApi(current: () => TrackState = () => trackState()): TrackAp
         ]),
         savePrefs: vi.fn(async () => ({prefs: {}})),
     } as unknown as TrackApi & {[K in keyof TrackApi]: ReturnType<typeof vi.fn>};
+}
+
+/** A fake menu bar timer engine: `available` answers `GET /api/timer`; `open` opens it, its books handed over. */
+export function fakeTimerApi(available = true) {
+    return {
+        status: vi.fn(async () => ({available})),
+        open: vi.fn(async () => ({books: "/Users/pat/books/books.journal"})),
+    } satisfies TimerApi;
 }

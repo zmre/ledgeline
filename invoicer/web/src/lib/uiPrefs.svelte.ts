@@ -13,8 +13,9 @@
 // - Whether the round timer button shows (`timerButton`, the invoicer's own,
 //   on unless turned off), set on Settings → Appearance; saves at once too.
 //   So do what a running timer's figure counts (`time.running-shows`, shared
-//   with Ledgeline Timer) and the answer to "Keep the timer in the menu
-//   bar?" (`menuBarTimer`, `ask` until answered).
+//   with Ledgeline Timer) and whether the Invoicer opens the menu bar timer
+//   as it starts (`menuBarTimer`: `on` or `off`, `ask` until the tracker's
+//   "Keep the timer in the menu bar?" or Settings answers it).
 // - The update check's two keys (`checkForUpdates`,
 //   `skippedUpdateVersion`), app-wide and shared with Ledgeline, so one answer
 //   covers both apps. They save at once, and their setters resolve once the
@@ -182,7 +183,7 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
         this.#queue({time: {"running-shows": shows}}, 0);
     }
 
-    /** The answer to "Keep the timer in the menu bar?" (`menuBarTimer`): "ask" until answered. */
+    /** Whether the Invoicer opens the menu bar timer as it starts (`menuBarTimer`): "ask" until answered, by the tracker's card or Settings. */
     get menuBarTimer(): MenuBarChoice {
         return this.#menuBarTimer;
     }

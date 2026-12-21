@@ -1,25 +1,33 @@
 // Ledgeline Timer, the macOS menu bar timer that comes inside the
 // Invoicer's app: whether it can be opened here, opening it, and the
 // tracker panel's first-use card that offers it ("Keep the timer in the
-// menu bar?"). Settings' "Open the menu bar timer" opens it through here too.
+// menu bar?"). Every place that opens it opens it through here: the card,
+// the panel's foot and `m`, Track's button and `m`, and Settings' "Open the
+// menu bar timer". The engine shows the Timer's panel each time.
 //
 // - `available` is the engine's answer (`GET /api/timer`): true only in the
 //   macOS desktop app with the Timer in its bundle, never in the iOS app
 //   (not even asked there), a browser on `--server`, Windows or Linux. An
 //   open the engine refuses as `timer-unavailable` makes it false too, so
-//   neither the card nor Settings goes on offering an open that can't work.
+//   no place goes on offering an open that can't work.
+// - `menuBarTimer` (the shared prefs) is whether the Invoicer opens the
+//   Timer as it starts: `on` does, `off` doesn't, and `ask` doesn't yet,
+//   the card's question standing. Settings' "Open it when the Invoicer
+//   starts" sets it; the engine reads it at start.
 // - The card shows in the open panel while the Timer is available, the
 //   question is unanswered (`menuBarTimer` is `ask`, once the saved prefs
 //   have been read: a failed read never asks) and time tracking is set up,
 //   on its first use this session: the first time the panel opens with all
 //   of that true, so the next time it opens after setup finishes, or after
 //   the app starts. It stays while that panel is open, and goes with it.
-// - Open menu bar timer opens it (`POST /api/timer/open`), then answers
-//   `on`; Not now hides it for this session; No thanks answers `off`.
-// - Each place that opens it (the card, Settings) has its own error, so a
-//   failure in one never shows in the other.
+// - An open from any place (`POST /api/timer/open`) answers an unanswered
+//   question `on`, and leaves an answer alone: an `off` opened by hand
+//   stays `off`. Not now hides the card for this session; No thanks answers
+//   `off`.
+// - Each place that opens it (the card, the panel, Track, Settings) has its
+//   own error, so a failure in one never shows in another.
 // - `hotkey` names the Timer's activation key as saved (`timer.hotkey`), for
-//   the words both places show.
+//   the words the card and Settings show.
 import {isNative} from "#ui/native/detect.js";
 import {EditorApiError} from "#lib/editorApi.js";
 import {errorText} from "#lib/labels.js";
@@ -36,20 +44,20 @@ export interface MenuBarPrefs {
     readonly timerHotkey: string | null;
 }
 
-/** Where an open was asked for: the tracker panel's card, or Settings. */
-export type OpenedFrom = "card" | "settings";
+/** Where an open was asked for: the tracker panel's card, the panel itself (its foot, `m`), Track, or Settings. */
+export type OpenedFrom = "card" | "panel" | "track" | "settings";
 
 export class MenuBarTimer {
     /** Whether the Timer can be opened here: false until the engine says so. */
     available = $state(false);
-    /** An open under way: its buttons wait, in both places. */
+    /** An open under way: its buttons wait, in every place. */
     busy = $state(false);
 
     readonly #api: TimerApi;
     readonly #prefs: MenuBarPrefs;
     readonly #ask: () => boolean;
     /** Why the last open from each place didn't go through, in words; cleared by the next. */
-    #errors = $state<Record<OpenedFrom, string | null>>({card: null, settings: null});
+    #errors = $state<Record<OpenedFrom, string | null>>({card: null, panel: null, track: null, settings: null});
     /** The card is up in the open panel. */
     #showing = $state(false);
     /** The card had its first use this session (or Not now answered it). */
@@ -72,7 +80,7 @@ export class MenuBarTimer {
         return this.#errors[from];
     }
 
-    /** Forget `from`'s last failure (Settings opening again; the card's goes as the panel opens). */
+    /** Forget `from`'s last failure (Track or Settings showing again; the card's and the panel's go as the panel opens). */
     clearError(from: OpenedFrom): void {
         this.#errors[from] = null;
     }
@@ -93,8 +101,9 @@ export class MenuBarTimer {
         return configured && this.#prefs.uiPrefsLoaded && this.#prefs.menuBarTimer === "ask";
     }
 
-    /** The tracker's panel opened: the card's first use, if this is it. */
+    /** The tracker's panel opened: its last failure is old news, and the card has its first use, if this is it. */
     panelOpened(configured: boolean): void {
+        this.#errors.panel = null;
         if (this.#used || !this.available || !this.#unanswered(configured)) return;
         this.#used = true;
         this.#showing = true;
@@ -111,13 +120,13 @@ export class MenuBarTimer {
         return this.#showing && this.#unanswered(configured) && (this.available || this.#errors.card !== null);
     }
 
-    /** Open menu bar timer (the card's, or Settings' button): open it, then the question is answered `on`. False, with `errorAt(from)`, when it didn't open. */
+    /** Open the menu bar timer, from `from`: an unanswered question is then answered `on`, an answer kept. False, with `errorAt(from)`, when it didn't open. */
     async open(from: OpenedFrom): Promise<boolean> {
         this.busy = true;
         this.#errors[from] = null;
         try {
             await this.#api.open();
-            this.#prefs.menuBarTimer = "on";
+            if (this.#prefs.menuBarTimer === "ask") this.#prefs.menuBarTimer = "on";
             this.#showing = false;
             return true;
         } catch (error) {
