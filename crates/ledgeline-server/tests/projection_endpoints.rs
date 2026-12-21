@@ -360,6 +360,65 @@ async fn run_projects_the_scenario_in_the_body() {
     assert_eq!(projection["warnings"], json!([]));
     // sample.journal has plenty of cash, so three months of rent is no runway.
     assert_eq!(projection["runway"], Value::Null);
+    // `expenses:rent` has no history to be unusual against, and the key is
+    // sent all the same.
+    assert_eq!(projection["unusual"], json!([]));
+}
+
+/// **A rule far from its account's history is named on the run.** An extra
+/// zero on the rent comes back as one `high` entry, monthly figures at the
+/// journal's precision, beside the rule it came from; the groceries rule in
+/// line with the sample's own spending does not.
+#[tokio::test]
+async fn a_rule_ten_times_its_accounts_history_is_flagged() {
+    let line = |group: &str, account: &str, mantissa: &str| {
+        json!({
+            "id": group,
+            "group": group,
+            "account": account,
+            "amount": {"commodity": "$", "quantity": {"mantissa": mantissa, "places": 2}, "precision": 2},
+            "period": {"raw": "monthly"},
+            "growth": null,
+            "counter": "assets:bank:checking",
+            "note": "",
+            "source": "journal"
+        })
+    };
+    let body = |lines: Vec<Value>| {
+        json!({
+            "scenario": scenario_with(lines, vec![]),
+            "asOf": "2026-07-08",
+            "interval": "monthly",
+            "count": 3
+        })
+    };
+    let groceries = line("rule:1", "expenses:food:groceries", "21000");
+
+    let clean = run(body(vec![
+        line("rule:0", "expenses:housing:rent", "187500"),
+        groceries.clone(),
+    ]))
+    .await;
+    assert_eq!(clean["unusual"], json!([]));
+
+    let tenfold = run(body(vec![
+        line("rule:0", "expenses:housing:rent", "1875000"),
+        groceries,
+    ]))
+    .await;
+    // July 2025 through June 2026: one month at $1,800, eleven at $1,875.
+    assert_eq!(
+        tenfold["unusual"],
+        json!([{
+            "account": "expenses:housing:rent",
+            "commodity": "$",
+            "kind": "high",
+            "projected": {"mantissa": "1875000", "places": 2},
+            "usual": {"mantissa": "186875", "places": 2},
+            "months": 12,
+            "groups": ["rule:0"]
+        }])
+    );
 }
 
 /// **The asset wire, end to end.** A `role: "asset"` row with a rate and no

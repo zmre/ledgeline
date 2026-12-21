@@ -71,8 +71,8 @@ use ledgeline_core::projections::{
     ForecastOrigin, Growth, GrowthUnit, History, ItemKind, LayoutItem, LineRole, LineSection,
     LineSource, ProjectedStatements, Projection, ProjectionPath, Runway, Scenario,
     ScenarioAutoRule, ScenarioComment, ScenarioEvent, ScenarioLine, SeedOpts, StatementOpts,
-    auto_rule_account_warnings, default_conflict, discover_in, forecast_cutoff, is_journal_name,
-    label_for, latest_real_date, line_section, project_cached, projected_accounts,
+    Unusual, auto_rule_account_warnings, default_conflict, discover_in, forecast_cutoff,
+    is_journal_name, label_for, latest_real_date, line_section, project_cached, projected_accounts,
     projected_statements, seed_scenario, upgrade_legacy_counters, virtual_posting,
 };
 // MERGE SEAM: Compare vs actuals imports, kept in their own block.
@@ -736,6 +736,46 @@ impl From<&ForecastDefaults> for WireForecastDefaults {
     }
 }
 
+/// One account whose projected monthly flow is far from its recent history:
+/// the engine's catch for an extra zero, a dropped digit, a yearly amount on a
+/// monthly rule, or income with an expense's sign.
+///
+/// Both figures are monthly, in the journal's own sign and in one direction of
+/// the account's flows (never their net), rounded to the commodity's display
+/// precision.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireUnusual {
+    /// The account checked, read with its subaccounts.
+    account: String,
+    commodity: String,
+    /// `high` | `low` | `reversed`.
+    kind: &'static str,
+    /// What the scenario's recurring lines move through `account` a month.
+    projected: WireDec,
+    /// The account's monthly average over `months`, in `projected`'s
+    /// direction; the opposite direction for `reversed`.
+    usual: WireDec,
+    /// The whole months of history averaged.
+    months: u32,
+    /// The rules (`ScenarioLine.group`) whose lines make up `projected`.
+    groups: Vec<String>,
+}
+
+impl From<&Unusual> for WireUnusual {
+    fn from(unusual: &Unusual) -> Self {
+        Self {
+            account: unusual.account.clone(),
+            commodity: unusual.commodity.0.clone(),
+            kind: unusual.kind.as_str(),
+            projected: WireDec::from(unusual.projected),
+            usual: WireDec::from(unusual.usual),
+            months: unusual.months,
+            groups: unusual.groups.clone(),
+        }
+    }
+}
+
 /// Which part of the scenario produced a generated transaction.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -831,6 +871,10 @@ pub(crate) struct WireProjection {
     /// The statement of cash flows over the same columns.
     cash_flow: WireCashFlow,
     defaults: WireForecastDefaults,
+    /// Accounts whose projected monthly flow is far from their recent
+    /// history, sorted by account, commodity and kind. `[]` when nothing looks
+    /// out of line, and always present.
+    unusual: Vec<WireUnusual>,
     /// Every account per column (`hledger balance`), when the request asked
     /// for it with `accounts`; `null` otherwise.
     accounts: Option<WireAccountReport>,
@@ -976,6 +1020,7 @@ impl WireProjection {
             income_statement,
             cash_flow,
             defaults: WireForecastDefaults::from(&projection.forecast.defaults),
+            unusual: projection.unusual.iter().map(WireUnusual::from).collect(),
             accounts: None,
             journal: None,
             compare: None,
