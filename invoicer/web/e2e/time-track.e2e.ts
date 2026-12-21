@@ -128,7 +128,7 @@ test("+ moves the running start back a step; . stops and banks it", async ({page
     await expect(page.getByTestId("time-slot-3")).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("time-slot-3").focus();
     await page.keyboard.type("+");
-    await expect(page.getByTestId("time-lamp-elapsed")).toHaveText(/^[56]m \d\ds$/);
+    await expect(page.getByTestId("time-lamp-elapsed")).toHaveText(/^[56]m$/);
     await page.keyboard.press(".");
     await expect(page.getByTestId("time-lamp-stopped")).toHaveAttribute("aria-label", "Time tracking stopped, last Globex · audit");
     await expect.poll(() => bankedMinutes("clients:globex:audit")).toBeGreaterThanOrEqual(5);
@@ -194,7 +194,7 @@ test("the lamp is the tracker: T opens it, a digit starts, + moves, n notes, Esc
     await expect(page).toHaveURL(/\/app\/invoices$/);
 
     await page.keyboard.type("+");
-    await expect(page.getByTestId("time-lamp-elapsed")).toHaveText(/^[56]m \d\ds$/);
+    await expect(page.getByTestId("time-lamp-elapsed")).toHaveText(/^[56]m$/);
 
     await page.keyboard.press("n");
     const input = panel.getByTestId("time-note-input");

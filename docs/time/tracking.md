@@ -95,6 +95,8 @@ At the top of the sidebar, on every screen:
 | Running | A green ▶, the account, the running time, and its key (<kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>2</kbd>) |
 | Stopped | A grey ■, the last account, and the key that resumes it                                         |
 
+The running time is in hours and minutes, never seconds: `0m` in the first minute, then `12m`, then `1h 05m`. It moves on as each minute is reached, and today's totals move with it. The same goes for the timer button, the tracker beside the light and Track.
+
 Colour is never the only sign. The shape (▶ or ■) and the time show it too, and a screen reader reads "running" or "stopped". Before setup, the light reads **Set up time tracking**, and with nothing tracked yet it reads **No active timer**.
 
 ### The tracker beside the light

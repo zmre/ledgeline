@@ -3,7 +3,7 @@
 // under re-reads instead; an older answer never overwrites a newer press;
 // the live clock; the guard's Keep all; pins and the person saved to
 // ui-prefs.
-import {describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {EditorApiError} from "#lib/editorApi.js";
 import {answer, fakeApi, running, trackState} from "./fixtures.js";
 import {Tracker} from "./tracker.svelte.js";
@@ -92,8 +92,68 @@ describe("COMPONENT the tracker store", () => {
         expect(tracker.elapsed).toBe(600);
         now += 5_000;
         tracker.tick();
-        expect(tracker.elapsed).toBe(605);
-        expect(tracker.todaySeconds).toBe(4500 + 605);
+        expect(tracker.elapsed).toBe(600);
+        now += 55_000;
+        tracker.tick();
+        expect(tracker.elapsed).toBe(660);
+        expect(tracker.todaySeconds).toBe(4500 + 660);
+    });
+
+    describe("the clock", () => {
+        beforeEach(() => vi.useFakeTimers({now: 1_000_000}));
+        afterEach(() => vi.useRealTimers());
+
+        it("ticks as the running timer reaches each minute, not each second", async () => {
+            const tracker = await loaded(
+                fakeApi(() => running(trackState(), 2, 600 + 45)),
+                () => Date.now()
+            );
+            const stopClock = tracker.startClock();
+            expect(tracker.elapsed).toBe(600);
+            expect(vi.getTimerCount()).toBe(1);
+            await vi.advanceTimersByTimeAsync(14_999);
+            expect(tracker.now).toBe(1_000_000);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(tracker.elapsed).toBe(660);
+            await vi.advanceTimersByTimeAsync(59_999);
+            expect(tracker.elapsed).toBe(660);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(tracker.elapsed).toBe(720);
+            stopClock();
+            expect(vi.getTimerCount()).toBe(0);
+        });
+
+        it("starts a new timer's minutes from its own start", async () => {
+            const api = fakeApi(() => running(trackState(), 2, 600 + 45));
+            api.toggle.mockResolvedValueOnce(answer(running(trackState(), 3, 0, "2026-11-26T15:00:00")));
+            const tracker = await loaded(api, () => Date.now());
+            const stopClock = tracker.startClock();
+            await vi.advanceTimersByTimeAsync(5_000);
+            await tracker.toggle(3);
+            expect(tracker.state?.running?.account).toBe("clients:globex:audit");
+            await vi.advanceTimersByTimeAsync(59_999);
+            expect(tracker.elapsed).toBe(0);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(tracker.elapsed).toBe(60);
+            stopClock();
+        });
+
+        it("doesn't tick while nothing runs", async () => {
+            const tracker = await loaded(fakeApi(), () => Date.now());
+            const stopClock = tracker.startClock();
+            expect(vi.getTimerCount()).toBe(0);
+            stopClock();
+        });
+
+        it("banks the time up to the press, not up to the last tick", async () => {
+            const api = fakeApi(() => running(trackState(), 2, 600 + 45));
+            api.stop.mockReturnValueOnce(held<ReturnType<typeof answer>>().promise);
+            const tracker = await loaded(api, () => Date.now());
+            await vi.advanceTimersByTimeAsync(20_000);
+            expect(tracker.elapsed).toBe(600);
+            void tracker.stop();
+            expect(tracker.state?.banked_today.seconds).toBe(4500 + 11 * 60);
+        });
     });
 
     it("stops (or discards, or stops at a time) through the stop route", async () => {

@@ -16,13 +16,19 @@ import {
     slotSeconds,
     stopHint,
 } from "./format.js";
+import {durationText} from "../duration.js";
 import {running, trackState} from "./fixtures.js";
 
 describe("UNIT time durations", () => {
-    it("counts a running timer in seconds until it reaches an hour", () => {
-        expect(elapsedText(42.7)).toBe("42s");
-        expect(elapsedText(12 * 60 + 5)).toBe("12m 05s");
+    it("counts a running timer in whole minutes, never seconds", () => {
+        expect(elapsedText(0)).toBe("0m");
+        expect(elapsedText(59.9)).toBe("0m");
+        expect(elapsedText(60)).toBe("1m");
+        expect(elapsedText(12 * 60 + 59)).toBe("12m");
+        expect(elapsedText(3600 + 5 * 60 + 9)).toBe("1h 05m");
         expect(elapsedText(3600 + 22 * 60 + 9)).toBe("1h 22m");
+        expect(elapsedText(-5)).toBe("0m");
+        for (const seconds of [1, 42.7, 125, 3599, 7322]) expect(elapsedText(seconds)).not.toMatch(/s$/);
     });
 
     it("names an account without a label by its parts", () => {
@@ -124,6 +130,11 @@ describe("UNIT time slot names", () => {
         expect([slotName(two), slotName(five), slotName(seven), slotName(other)]).toEqual(["Acme Corp · advisory", "Empty pin", "Empty", "Other…"]);
         expect(slotSeconds(two, 600)).toBe(4200);
         expect(slotSeconds(four, 600)).toBe(900);
+        // A running slot keeps the minute it showed when stopped (23m 40s reads 24m), then counts the timer's.
+        const odd = {...two, today: {...two.today, seconds: 23 * 60 + 40}};
+        expect(durationText(slotSeconds({...odd, running: false}, 0))).toBe("24m");
+        expect(elapsedText(slotSeconds(odd, 0))).toBe("24m");
+        expect(elapsedText(slotSeconds(odd, 60))).toBe("25m");
         expect(slotAria(two, slotSeconds(two, 600))).toBe("Slot 2: Acme Corp · advisory, running, 1h 10m today");
         expect(slotAria(one, 0)).toBe("Slot 1: Acme Corp · tax return, stopped, nothing today");
         expect(slotAria(five, 0)).toBe("Slot 5: empty, choose an account to pin");

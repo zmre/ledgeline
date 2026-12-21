@@ -10,15 +10,16 @@ import {durationText, roundMinutes} from "../duration.js";
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 
-/** A running timer, live: `42s`, `12m 05s`, then `1h 22m`. */
+/**
+ * A running timer, live, in whole minutes and never seconds: `0m` in its
+ * first minute, `12m`, then `1h 22m`. The minutes reached, not rounded, so it
+ * turns over as each one is reached (the tracker's clock ticks then).
+ */
 export function elapsedText(seconds: number): string {
-    const whole = Math.max(0, Math.floor(seconds));
-    const h = Math.floor(whole / 3600);
-    const m = Math.floor((whole % 3600) / 60);
-    const s = whole % 60;
-    if (h > 0) return `${h}h ${pad(m)}m`;
-    if (m > 0) return `${m}m ${pad(s)}s`;
-    return `${s}s`;
+    const minutes = Math.floor(Math.max(0, seconds) / 60);
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return h > 0 ? `${h}h ${pad(m)}m` : `${m}m`;
 }
 
 /** `14:05` from `2026-11-26T14:05:12`. */
@@ -53,9 +54,14 @@ export function slotName(slot: Slot): string {
     return slot.kind === "pinned" ? "Empty pin" : "Empty";
 }
 
-/** A slot's seconds today, with `elapsed` (the running timer's, live) on the one that runs. */
+/**
+ * A slot's seconds today, with `elapsed` (the running timer's whole minutes,
+ * live) on the one that runs. The running one counts what it already had in
+ * the minutes it showed when stopped, so starting it never drops a minute and
+ * it turns over with the timer.
+ */
 export function slotSeconds(slot: Slot, elapsed: number): number {
-    return slot.today.seconds + (slot.running ? elapsed : 0);
+    return slot.running ? roundMinutes(slot.today.seconds) * 60 + elapsed : slot.today.seconds;
 }
 
 /** A slot button's accessible name: its key, name, state and today's total (`seconds`). */
