@@ -1,0 +1,72 @@
+# Ledgeline Timer
+
+The Invoicer's menu bar timer for macOS: a separate app, Swift and AppKit
+only (no web view, no SwiftUI), shipped inside the Invoicer at
+`Ledgeline Invoicer.app/Contents/Library/LoginItems/Ledgeline Timer.app`.
+Bundle id `com.zmre.ledgeline.invoicer.timer`, `LSUIElement` (no Dock icon).
+
+The logic is Rust: `TimerCore`, from `invoicer-ffi` built with
+`--no-default-features --features timer` and linked as a staticlib. The Swift
+here only calls it and shows what it returns.
+
+## Layout
+
+| Path | What |
+|------|------|
+| `Sources/AppDelegate.swift` | The app: status item, menu, toast, global keys, wiring to `TimerCore` |
+| `Sources/PanelController.swift`, `PanelViews.swift` | The non-activating key panel under the status item |
+| `Sources/AccountSearchView.swift` | Other… search, also the pin pickers in Settings |
+| `Sources/SettingsWindowController.swift`, `KeyRecorder.swift` | Settings |
+| `Sources/HotKeys.swift`, `KeyCombo.swift` | Carbon hotkeys; the `ctrl+alt+cmd+t` text form |
+| `Sources/Toast.swift` | The click-through confirmation under the menu bar |
+| `Sources/Places.swift` | The parent Invoicer, and Start at login (`SMAppService.mainApp`) |
+| `Stub/TimerCoreStub.swift` | A stand-in for the UniFFI bindings, with an in-memory fake |
+| `build.sh` | Compiles and assembles the bundle; used by `just timer` and `flake.nix` |
+
+The bindings are compiled as their own module, `TimerFFI`, which the app
+imports. `build.sh --ffi DIR` builds it from the bindings UniFFI generates
+from the library (never committed: see `invoicerTimerFfi` in `flake.nix`);
+without `--ffi` it builds `Stub/TimerCoreStub.swift` instead. The stand-in
+declares exactly what UniFFI generates, so the app compiles against either
+unchanged.
+
+## Build and run
+
+```sh
+just timer        # Rust staticlib + bindings, then the app; runs it in the foreground
+just timer stub   # against the stand-in, no Rust
+```
+
+The app logs to the unified log (`subsystem == "com.zmre.ledgeline.invoicer.timer"`);
+`just timer` runs it with `OS_ACTIVITY_DT_MODE=1`, so the log shows on stderr.
+The stand-in reads `LEDGELINE_TIMER_STUB=nobooks|unconfigured|problem|stopped`
+and `LEDGELINE_TIMER_STUB_EXTERNAL=<seconds>` (a switch from "elsewhere" every N
+seconds, through the listener).
+
+The release build is `nix build .#invoicerMacApp`; `.#invoicerTimerApp` is the
+Timer alone.
+
+### Toolchain traps
+
+- nixpkgs' `swiftc` links through its cc-wrapper clang, which records its own
+  SDK 14.4 in `LC_BUILD_VERSION` unless `DEVELOPER_DIR_arm64_apple_darwin`
+  names the newer one. `build.sh` sets it and fails if the binary records any
+  SDK but `TIMER_SDK`'s.
+- `nix shell nixpkgs#swift` has no default SDK ("no such module AppKit"); the
+  SDK is `apple-sdk_27`, the one swift 6.4 propagates.
+- The ledgeline dev shell exports SDK 14.4's `SDKROOT` and `DEVELOPER_DIR`, so
+  `just timer` runs `build.sh` under `env -i` in a `nix shell`.
+- SwiftUI's `@State` is a macro only Xcode provides with this toolchain: AppKit only.
+
+### macOS behaviours the code relies on
+
+- A click on our own status item reaches the panel's global outside-click
+  monitor (as a mouse-down) before the button's action; the monitor ignores
+  points inside the status item's window, or the panel would reopen.
+- The status item has no frame for about a second after it is created; the
+  first-launch welcome opens after that, and the panel falls back to the top
+  right of the screen when the item has no place.
+- The panel needs the hidden Edit menu for ⌘C/⌘V/⌘A in its fields.
+- Only an installed copy (its Invoicer in `/Applications` or
+  `/Applications/Nix Apps`) touches `SMAppService`: reading the status from a
+  development build re-points macOS's login item record at it.
