@@ -449,6 +449,19 @@ pub const TIME_LONG_RUNNING: Spec = whole("time.long-running", 0, 24 * 60, 240);
 /// The week strip's target, in hours; 0 is none.
 pub const TIME_WEEKLY_TARGET: Spec = whole("time.weekly-target", 0, 168, 0);
 
+/// What a running timer's figure counts, wherever it shows (the Invoicer's
+/// lamp and window title, Ledgeline Timer's menu bar): `account`, the running
+/// account's time today, so a timer stopped or switched away from picks up
+/// where it left off; `day`, everything tracked today; `session`, only the
+/// stretch since this start.
+pub const TIME_RUNNING_SHOWS: Spec = Spec {
+    key: "time.running-shows",
+    kind: Kind::Choice {
+        allowed: &["account", "day", "session"],
+        default: "account",
+    },
+};
+
 /// The matcher's settings from effective preferences ([`WireUiPrefs::prefs`]):
 /// the ledger's pinned value, else the global one, else the default, as
 /// [`current`] merged them. A schema without the keys gets the defaults.

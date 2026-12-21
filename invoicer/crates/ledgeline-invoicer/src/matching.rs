@@ -17,10 +17,10 @@ use invoicer_core::session::Session;
 use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::accrual::settle::SettleSettings;
 use ledgeline_core::ui_prefs::{
-    self as core, CHECK_FOR_UPDATES, EXTERNAL_EDITOR, EXTERNAL_EDITOR_COMMAND, LedgerSlot,
+    self as core, CHECK_FOR_UPDATES, EXTERNAL_EDITOR, EXTERNAL_EDITOR_COMMAND, Kind, LedgerSlot,
     RECEIVABLE_MATCHING, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS, SETTLEMENT_TOLERANCE_BPS,
-    SKIPPED_UPDATE_VERSION, Schema, THEME, TIME_LONG_RUNNING, TIME_OTHER, TIME_PERSON, TIME_PINNED,
-    TIME_STEP, TIME_WEEKLY_TARGET, UI_SCALE, UiPrefsSession, flag,
+    SKIPPED_UPDATE_VERSION, Schema, Spec, THEME, TIME_LONG_RUNNING, TIME_OTHER, TIME_PERSON,
+    TIME_PINNED, TIME_RUNNING_SHOWS, TIME_STEP, TIME_WEEKLY_TARGET, UI_SCALE, UiPrefsSession, flag,
 };
 use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_shell::AppDirs;
@@ -34,7 +34,10 @@ use std::sync::Arc;
 /// SPA's own view state: whether the sidebar's Library section is open
 /// (`sidebarLibraryOpen`, closed by default), and whether the round timer
 /// button shows (`timerButton`, on by default; this computer's choice, never
-/// pinned to the books). And the update check's two keys,
+/// pinned to the books), and the answer to "Keep the timer in the menu
+/// bar?" (`menuBarTimer`). Ledgeline Timer's own `[timer]` (its books, its
+/// activation key, the direct keys, the toast), this computer's, read and
+/// written by the Timer through the same schema. And the update check's two keys,
 /// shared with Ledgeline, so one answer covers both apps, and the external
 /// editor's two, shared with Ledgeline and Reporter.
 pub(crate) static SCHEMA: Schema = Schema {
@@ -51,8 +54,14 @@ pub(crate) static SCHEMA: Schema = Schema {
         TIME_STEP,
         TIME_LONG_RUNNING,
         TIME_WEEKLY_TARGET,
+        TIME_RUNNING_SHOWS,
         flag("sidebarLibraryOpen", false),
         flag("timerButton", true),
+        MENU_BAR_TIMER,
+        TIMER_BOOKS,
+        TIMER_HOTKEY,
+        flag("timer.direct-keys", false),
+        flag("timer.toast", true),
         CHECK_FOR_UPDATES,
         SKIPPED_UPDATE_VERSION,
         EXTERNAL_EDITOR,
@@ -77,6 +86,30 @@ pub(crate) static SCHEMA: Schema = Schema {
         "time.long-running",
         "time.weekly-target",
     ],
+};
+
+/// The Invoicer's "Keep the timer in the menu bar?" (macOS): `ask` until
+/// answered, `on` once the Timer was opened from it, `off` for "No thanks".
+const MENU_BAR_TIMER: Spec = Spec {
+    key: "menuBarTimer",
+    kind: Kind::Choice {
+        allowed: &["ask", "on", "off"],
+        default: "ask",
+    },
+};
+
+/// Ledgeline Timer's books: the main journal's absolute path, or none until
+/// the Invoicer first opens the Timer (it hands over its own books).
+const TIMER_BOOKS: Spec = Spec {
+    key: "timer.books",
+    kind: Kind::FileId,
+};
+
+/// Ledgeline Timer's activation key, `ctrl+alt+cmd+t` when none is saved.
+/// The Timer parses it; this only bounds it.
+const TIMER_HOTKEY: Spec = Spec {
+    key: "timer.hotkey",
+    kind: Kind::FileId,
 };
 
 /// Where the books' `ledgeline.toml` is, and how `ui-prefs.toml` keys the
