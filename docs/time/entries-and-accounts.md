@@ -25,7 +25,7 @@ The filter bar above the list is the one the [Overview](dashboard.md#filters) ta
 
 ### Adding time
 
-Press <kbd>a</kbd> or **Add time**. The row asks for a date (today unless you change it), an account, a duration and an optional note. The duration takes any of these:
+Press <kbd>a</kbd> or **Add time**. From any other page, **Log time…** in the sidebar's **New** menu opens Entries with this row open. The row asks for a date (today unless you change it), an account, a duration and an optional note. The duration takes any of these:
 
 | You type | Means           |
 |----------|-----------------|

@@ -4,7 +4,8 @@
      (`TimeTabs`), with Overview; both share one filter bar
      (`TimeFilterBar`, `#lib/time/filters/query.ts`), so a tab switch keeps
      the filters, and `[`/`]` step the period (the week, in the grid). Add (`a`), change in place (Enter),
-     delete, and act on picked lines in bulk. The URL is the state (the
+     delete, and act on picked lines in bulk. `?add=1` (the New menu's Log
+     time…) opens the Add form on arrival. The URL is the state (the
      invoicer's list contract): a link opens the same view, Back and Forward
      step through it. Again whenever a file changes on disk.
 
@@ -128,6 +129,20 @@
         lockedNotice = null;
         adding = true;
     }
+
+    // `?add=1` from the New menu's Log time…: drop the parameter (keeping the
+    // view's own), then open the Add form, once.
+    let handlingAdd = false;
+    $effect(() => {
+        if (!page.url.searchParams.has("add") || handlingAdd) return;
+        handlingAdd = true;
+        untrack(() => {
+            // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
+            void Promise.resolve(goto(withQuery(resolve("/time/entries"), entriesQueryString(query)), {replace: true, reset: false}))
+                .then(() => startAdd())
+                .finally(() => (handlingAdd = false));
+        });
+    });
 
     function startEdit(entry: EntryView): void {
         adding = false;

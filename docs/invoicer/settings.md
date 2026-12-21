@@ -7,7 +7,7 @@ tags: [invoicer]
 
 # Invoicer settings
 
-The **Settings** page holds everything you can change about how the invoicer works with your books. It has two tabs. **These books** holds the settings of the books you have open, and **Appearance** holds the theme and text size, which are shared with Ledgeline.
+The **Settings** page holds everything you can change about how the invoicer works with your books. It has two tabs. **These books** holds the settings of the books you have open, and **Appearance** holds the theme and text size, which are shared with Ledgeline, and whether the timer button shows.
 
 These books' settings are kept in `ledgeline.toml`, the file beside your main journal that Ledgeline also reads. You never have to open that file, but you can. [In the settings file](#in-the-settings-file) lists every setting as the file writes it.
 
@@ -245,6 +245,8 @@ The Appearance tab sets the [theme](../settings/themes.md) and the text size. Th
 - **Text size.** Choose from 70% to 200%, or use **−**, **+** and **Reset**. All text grows or shrinks together, and the layout around it follows. <kbd>Cmd</kbd>+<kbd>+</kbd>, <kbd>Cmd</kbd>+<kbd>−</kbd> and <kbd>Cmd</kbd>+<kbd>0</kbd> (<kbd>Ctrl</kbd> on Linux) do the same from anywhere in the app, as does the desktop app's View menu.
 
 Tick **Use for these books only** beside either one to keep it for the books you have open, as with the payment-matching settings. "These books have their own theme." then shows under Theme.
+
+**Time tracker** has one switch, **Show the timer button**: the round button at the bottom right of every screen that opens the [time tracker](../time/tracking.md#the-timer-button). It's on until you turn it off. It applies at once, and only on this computer, so it can't be kept for one set of books.
 
 **Updates**, at the foot of the tab, turns the check for a newer version on or off and has **Check now**. The answer is shared with Ledgeline. See [Checking for updates](../settings/updates.md).
 

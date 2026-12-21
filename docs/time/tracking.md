@@ -1,6 +1,6 @@
 ---
 title: Tracking time
-description: "The Track page in Ledgeline Invoicer: ten slots with one key each, the running light in the sidebar, adjusting and noting time, today's card, the long-running check, keys on macOS, Linux and Windows, and the time command line for Raycast, Alfred and Stream Deck."
+description: "The Track page in Ledgeline Invoicer: ten slots with one key each, the running light in the sidebar, the timer button and the New menu's time choices, adjusting and noting time, today's card, the long-running check, keys on macOS, Linux and Windows, and the time command line for Raycast, Alfred and Stream Deck."
 order: 10
 tags: [invoicer, time]
 ---
@@ -95,7 +95,7 @@ At the top of the sidebar, on every screen:
 | Running | A green ▶, the account, the running time, and its key (<kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>2</kbd>) |
 | Stopped | A grey ■, the last account, and the key that resumes it                                         |
 
-Colour is never the only sign. The shape (▶ or ■) and the time show it too, and a screen reader reads "running" or "stopped". Before setup, the light reads **Set up time tracking**, and with nothing tracked yet it reads **Not tracking**.
+Colour is never the only sign. The shape (▶ or ■) and the time show it too, and a screen reader reads "running" or "stopped". Before setup, the light reads **Set up time tracking**, and with nothing tracked yet it reads **No active timer**.
 
 ### The tracker beside the light
 
@@ -115,11 +115,35 @@ While it's open, these keys work in it, on top of whatever the page uses them fo
 | <kbd>-</kbd>                   | Start it a step later                                                    |
 | <kbd>n</kbd>                   | Write a note on the running line                                         |
 | <kbd>.</kbd>                   | Stop the clock                                                           |
-| <kbd>T</kbd> or <kbd>Esc</kbd> | Close the tracker. The focus goes back to the light                       |
+| <kbd>T</kbd> or <kbd>Esc</kbd> | Close the tracker. The focus goes back to the light (or the timer button) |
 
 A click on a slot does what its digit does. An empty slot opens Track with the account search, so you can fill it there. A click anywhere outside the tracker closes it too.
 
 Before time tracking is set up, the tracker has one button, **Set up time tracking**, which opens Track's setup.
+
+### The timer button
+
+A round button with a stopwatch sits at the bottom right of every screen, in the iOS app too. Click it to open the same tracker, just above the button. It works as the tracker beside the light does: the same keys, and <kbd>Esc</kbd> or a click outside closes it.
+
+Only one tracker is open at a time. Opening it from the button closes the one beside the light, and the other way round. <kbd>T</kbd> still opens the one beside the light, and closes either.
+
+While a clock runs, the button turns green and shows a dot, and a screen reader reads "running" with the account.
+
+Pages leave room at the bottom for the button, so it never sits on the last line of a page.
+
+To hide the button, turn off **Show the timer button** in **Settings → Appearance**. It's on until you turn it off, and the choice is for this computer only. See [Invoicer settings](../invoicer/settings.md#appearance).
+
+### From the New menu
+
+Once time tracking is set up, the sidebar's **New** menu has three time choices:
+
+| Choice            | Does                                                                                     |
+|-------------------|------------------------------------------------------------------------------------------|
+| **Start timer…**  | Opens the tracker on the account search, as <kbd>0</kbd> does. Choose an account to start it. |
+| **Log time…**     | Opens [Entries](entries-and-accounts.md) with its **Add time** form open.                |
+| **Bill time…**    | Opens To bill and starts **Bill all…**. See [Billing time](billing.md).                  |
+
+In the iOS app, **Start timer…** opens the tracker above the timer button, or Track's account search when the button is turned off.
 
 ## Keys on every screen
 

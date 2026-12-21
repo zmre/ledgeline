@@ -214,6 +214,34 @@ async fn ui_prefs_are_the_shared_theme_and_scale() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let saved: serde_json::Value = serde_json::from_str(&body).expect("json");
     assert_eq!(saved["prefs"]["sidebarLibraryOpen"], true, "{body}");
+    // The round timer button: shown until it is turned off, then saved off.
+    assert_eq!(prefs["prefs"]["timerButton"], true);
+    let patch = Request::patch("/api/ui-prefs")
+        .header(header::HOST, HOST)
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"timerButton":false}"#))
+        .unwrap();
+    let (status, _, body) = send(&app.router, patch).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let saved: serde_json::Value = serde_json::from_str(&body).expect("json");
+    assert_eq!(saved["prefs"]["timerButton"], false, "{body}");
+    // Saved in this computer's ui-prefs.toml, never in the books' own file.
+    let config = AppDirs::under(books_root(&app).parent().unwrap().join("config"));
+    let global = std::fs::read_to_string(config.config_file("ui-prefs.toml").unwrap()).unwrap();
+    assert!(global.contains("timerButton = false"), "{global}");
+    let ledger =
+        std::fs::read_to_string(books_root(&app).join("ledgeline.toml")).unwrap_or_default();
+    assert!(!ledger.contains("timerButton"), "{ledger}");
+    // It can't be kept for one set of books: it is this computer's.
+    let pin = Request::post("/api/ui-prefs/pin")
+        .header(header::HOST, HOST)
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"key":"timerButton","pinned":true}"#))
+        .unwrap();
+    let (status, _, body) = send(&app.router, pin).await;
+    assert!(status.is_client_error(), "{status} {body}");
     // A key only Ledgeline knows is refused, not written.
     let patch = Request::patch("/api/ui-prefs")
         .header(header::HOST, HOST)

@@ -2,7 +2,8 @@
      (click, or `T` from any screen), so a slot can be started, switched,
      moved or noted without leaving the page. TimeLamp owns it: anchored to
      the lamp, Escape or a click outside closes it, and focus goes back to
-     the lamp.
+     the lamp. The round timer button (TimerButton) opens the same panel,
+     above itself (`placement`), and owns it the same way.
 
      At the top, the running line: its account, since when, the live time,
      −step / +step (its start, as Track's `+`/`-` on the running slot), Note
@@ -10,14 +11,15 @@
      name and today's total; a press does what it does on Track (stop the
      running one, switch to another). Slot 0 picks another account here;
      an empty slot 1–9 opens Track with its picker (`onPick`), as the
-     app-wide keys do. Before time tracking is set up, it points to Track's
-     setup instead.
+     app-wide keys do. `search` (New → Start timer…) opens that account
+     search at once, from slot 0, so Escape there leaves the panel open on
+     it. Before time tracking is set up, it points to Track's setup instead.
 
      Its keys, while it is open and over any page's: the digits, `+`/`-`,
      `n` and `.`; they are a transient layer, so they beat Track's own. The
      state and every write are the shared tracker's. -->
 <script lang="ts">
-    import {onMount} from "svelte";
+    import {onMount, untrack} from "svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY, type Binding} from "#ui/keys/types.js";
     import {SLOT_KEYS} from "#lib/time/keys.js";
@@ -32,18 +34,35 @@
         tracker,
         trackHref,
         id,
+        placement = "lamp",
+        search = false,
+        onSearched = () => {},
         onPick,
         onClose,
     }: {
         tracker: Tracker;
         trackHref: string;
-        /** The panel's id, for the lamp's `aria-controls`. */
+        /** The panel's id, for the opener's `aria-controls`. */
         id: string;
+        /** Beside the sidebar's lamp (under the bar in a narrow window), or above the timer button. */
+        placement?: "lamp" | "button";
+        /** Open the account search now (New → Start timer…). */
+        search?: boolean;
+        /** The search asked for is up (or can't be, before setup): the opener stops asking. */
+        onSearched?: () => void;
         /** An empty slot 1–9: Track, its picker open for that slot. */
         onPick: (key: number) => void;
         /** Close the panel (focus goes back to the lamp). */
         onClose: () => void;
     } = $props();
+
+    // The lamp's panel hangs from the lamp's wrapper. The button's is fixed
+    // above the button, which app.css places (`ll-timer-panel`, above the
+    // home indicator in the iOS app) and narrows to fit a phone.
+    const PLACEMENT = {
+        lamp: "absolute top-full right-2 left-2 mt-1 max-h-[calc(100vh-6rem)] md:top-0 md:right-auto md:left-full md:mt-0 md:ml-1 md:w-80",
+        button: "ll-timer-panel fixed right-6 w-80 max-w-[calc(100vw-3rem)]",
+    } as const;
 
     const uid = $props.id();
     const shown = $derived(tracker.state);
@@ -67,6 +86,19 @@
     onMount(() => {
         if (!configured) setupLink?.focus();
         else (buttons[running?.slot ?? 1] ?? buttons[1])?.focus();
+    });
+
+    // New → Start timer…: the account search, as `0` opens it, from slot 0
+    // (where its Escape puts focus back). Asked for again while open, again.
+    $effect(() => {
+        if (!search) return;
+        untrack(() => {
+            if (configured) {
+                buttons[0]?.focus();
+                openPicker();
+            }
+            onSearched();
+        });
     });
 
     // The running line's note closes with the line it was for.
@@ -165,9 +197,10 @@
 
 <div
     {id}
-    class="absolute top-full right-2 left-2 z-40 mt-1 flex max-h-[calc(100vh-6rem)] flex-col gap-3 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-3 text-base-content shadow-lg md:top-0 md:right-auto md:left-full md:mt-0 md:ml-1 md:w-80"
+    class="{PLACEMENT[placement]} z-40 flex flex-col gap-3 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-3 text-base-content shadow-lg"
     role="dialog"
     aria-labelledby="{uid}-title"
+    data-placement={placement}
     data-testid="time-lamp-panel"
 >
     <header class="flex items-baseline gap-2">
@@ -231,7 +264,9 @@
                 {/if}
             {:else}
                 <p class="flex items-center gap-2 text-sm text-base-content/70">
-                    <span class="text-base-content/50" aria-hidden="true">■</span> Not tracking.<span class="key-hint"> Press a slot's digit to start it.</span>
+                    <span class="text-base-content/50" aria-hidden="true">■</span> No active timer.<span class="key-hint">
+                        Press a slot's digit to start it.
+                    </span>
                 </p>
             {/if}
         </section>

@@ -9,14 +9,16 @@
      panel beside it (LampPanel: the slots, ±step, the note, Open Track);
      `T` again, Escape or a click outside closes it, and focus comes back to
      the lamp. The lamp's wrapper is the panel's dismissible node, so a click
-     on the lamp itself closes the panel rather than reopening it.
+     on the lamp itself closes the panel rather than reopening it. The panel
+     is one at a time (`TrackerPanel`, shared with the round timer button):
+     opening it here closes it there.
 
      Before time tracking is set up the lamp is one quiet "Set up time
      tracking", and its panel points to Track's setup. Nothing at all while
      the state is unknown (no books, a failed read). A write that didn't go
      through says so under the lamp, quietly. -->
 <script lang="ts">
-    import {tick} from "svelte";
+    import {tick, untrack} from "svelte";
     import {IS_MAC} from "#ui/keys/chord.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {hint} from "#ui/keys/hint.svelte.js";
@@ -24,6 +26,7 @@
     import {PRIORITY} from "#ui/keys/types.js";
     import {elapsedText, slotHint} from "./format.js";
     import LampPanel from "./LampPanel.svelte";
+    import {TrackerPanel} from "./panel.svelte.js";
     import type {Tracker} from "./tracker.svelte.js";
 
     let {
@@ -31,12 +34,15 @@
         trackHref,
         onPick = () => {},
         mac = IS_MAC,
+        panel = new TrackerPanel(),
     }: {
         tracker: Tracker;
         trackHref: string;
         /** An empty slot 1–9 pressed in the panel: Track, its picker open for that slot. */
         onPick?: (key: number) => void;
         mac?: boolean;
+        /** Where the panel is open, shared with the timer button (the layout's); a lamp of its own otherwise. */
+        panel?: TrackerPanel;
     } = $props();
 
     const uid = $props.id();
@@ -47,19 +53,19 @@
     const runningHint = $derived(running?.slot != null ? slotHint(running.slot, mac) : null);
     const resumeHint = $derived(last?.slot != null ? slotHint(last.slot, mac) : null);
 
-    let open = $state(false);
+    const open = $derived(panel.at === "lamp");
     let lampButton = $state<HTMLButtonElement | null>(null);
 
     function show(): void {
         // The opener dismissible restores to, whichever way the panel opened.
         lampButton?.focus();
-        open = true;
+        panel.open("lamp");
     }
 
     /** Close, focus back on the lamp (a click elsewhere then takes it, as clicks do). */
     function close(): void {
         if (!open) return;
-        open = false;
+        panel.close("lamp");
         void tick().then(() => lampButton?.focus());
     }
 
@@ -70,7 +76,7 @@
 
     // The panel is gone with the state (the books closed).
     $effect(() => {
-        if (shown === null) open = false;
+        if (shown === null) untrack(() => panel.close("lamp"));
     });
 
     registerKeys({
@@ -130,11 +136,19 @@
                 </span>
             {:else}
                 <span class="text-base-content/50" aria-hidden="true">■</span>
-                <span>Not tracking</span>
+                <span>No active timer</span>
             {/if}
         </button>
         {#if open}
-            <LampPanel {tracker} {trackHref} id="{uid}-panel" {onPick} onClose={() => close()} />
+            <LampPanel
+                {tracker}
+                {trackHref}
+                id="{uid}-panel"
+                search={panel.search}
+                onSearched={() => (panel.search = false)}
+                {onPick}
+                onClose={() => close()}
+            />
         {/if}
         {#if tracker.message !== null && !open}
             <p class="mt-1 px-1 text-xs text-base-content/70" role="status" data-testid="time-lamp-message">{tracker.message}</p>

@@ -1,8 +1,8 @@
 // The Settings page, mounted: Save and Discard only
 // while something is unsaved, once each; ⌘/Ctrl+S; the confirmation listing
 // each effect; the conflict notice after an outside edit; the read-only
-// states; the accrual fold; the disabled "coming later" choices; the tabs and
-// the shared Appearance panel.
+// states; the accrual fold; the disabled "coming later" choices; the tabs,
+// the shared Appearance panel and the timer button's setting beside it.
 import {fireEvent, render, screen, waitFor, within} from "@testing-library/svelte";
 import {tick} from "svelte";
 import {beforeEach, describe, expect, it, vi} from "vitest";
@@ -304,6 +304,23 @@ describe("COMPONENT the Settings page", () => {
         expect(screen.getByTestId("appearance-shared").textContent).toContain("Shared with Ledgeline");
         expect(screen.getByTestId("appearance-pin-theme").closest("label")?.textContent).toContain("Use for these books only");
         expect(screen.queryByTestId("settings-save")).toBeNull();
+    });
+
+    it("shows the timer button's setting, on by default, saved at once to this computer's prefs and never kept for the books", async () => {
+        nav.url = new URL("http://localhost/app/settings?tab=appearance");
+        render(SettingsPage);
+        const section = screen.getByTestId("settings-timer");
+        expect(within(section).getByRole("heading", {level: 2}).textContent).toBe("Time tracker");
+        const toggle = within(section).getByRole("checkbox", {name: "Show the timer button"}) as HTMLInputElement;
+        expect(toggle.checked).toBe(true);
+        expect(section.textContent).not.toMatch(/timerButton|ui-prefs|toml|Use for these books only/);
+        await fireEvent.click(toggle);
+        await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({timerButton: false}));
+        expect(uiPrefs.timerButton).toBe(false);
+        expect(prefsApi.pin).not.toHaveBeenCalled();
+        expect(screen.queryByTestId("settings-save")).toBeNull();
+        await fireEvent.click(toggle);
+        await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({timerButton: true}));
     });
 
     it("hides the pin in browser mode", async () => {

@@ -1,8 +1,9 @@
-<!-- The customer card's icons, inline (no icon dependency): 16px line
-     glyphs in the current text colour, hidden from screen readers (the
-     control beside or around one carries the words). -->
+<!-- The customer card's icons, and the timer button's stopwatch, inline
+     (no icon dependency): 16px line glyphs in the current text colour,
+     hidden from screen readers (the control beside or around one carries
+     the words). -->
 <script lang="ts" module>
-    export type IconName = "mail" | "phone" | "external" | "plus" | "copy" | "check" | "paperclip" | "file" | "note" | "chevron-down";
+    export type IconName = "mail" | "phone" | "external" | "plus" | "copy" | "check" | "paperclip" | "file" | "note" | "chevron-down" | "stopwatch";
 </script>
 
 <script lang="ts">
@@ -42,5 +43,8 @@
         <path d="M4 4h16v16H4z" /><path d="M8 9h8M8 13h8M8 17h5" />
     {:else if name === "chevron-down"}
         <path d="m6 9 6 6 6-6" />
+    {:else if name === "stopwatch"}
+        <!-- The face, the crown and its stem on top, and one hand. -->
+        <circle cx="12" cy="13" r="8" /><path d="M10 2h4M12 2v3M12 13l3-3" />
     {/if}
 </svg>

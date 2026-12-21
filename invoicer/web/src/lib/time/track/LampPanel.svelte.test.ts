@@ -3,14 +3,15 @@
 // or a click outside closes it with focus back on the lamp; the ten slots
 // with today's totals; a digit or a click toggles a slot, 0 picks another
 // account, an empty slot sends you to Track's picker; +/- move the running
-// start; `n` writes the running line's note; before setup it points to
-// Track's setup.
+// start; `n` writes the running line's note; New → Start timer…'s request
+// opens the account search; before setup it points to Track's setup.
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";
 import {listenForKeys, press} from "#lib/testing/keys.js";
 import type {TrackState} from "#lib/time/types.js";
 import {fakeApi, running, trackState} from "./fixtures.js";
 import TimeLamp from "./TimeLamp.svelte";
+import {TrackerPanel} from "./panel.svelte.js";
 import {Tracker} from "./tracker.svelte.js";
 
 async function mount(state: TrackState = trackState()) {
@@ -154,6 +155,29 @@ describe("COMPONENT the lamp's tracker panel", () => {
         await fireEvent.click(within(reopened).getAllByTestId("time-picker-option")[0]);
         await vi.waitFor(() => expect(api.toggle).toHaveBeenCalledWith({account: "clients:initech:discovery"}));
         expect(screen.queryByTestId("time-picker")).toBeNull();
+    });
+
+    it("New → Start timer…'s request opens it on the account search, from slot 0, at the lamp", async () => {
+        const api = fakeApi(() => trackState());
+        const tracker = new Tracker(api, () => 1_000_000);
+        await tracker.refresh();
+        const shared = new TrackerPanel();
+        render(TimeLamp, {tracker, trackHref: "/app/time/track", mac: true, panel: shared});
+        shared.open("lamp", {search: true});
+        const picker = await screen.findByTestId("time-picker");
+        expect(panel()?.dataset.placement).toBe("lamp");
+        expect(lampButton().getAttribute("aria-expanded")).toBe("true");
+        await fireEvent.input(within(picker).getByTestId("time-picker-input"), {target: {value: "initech"}});
+        await fireEvent.click(within(picker).getAllByTestId("time-picker-option")[0]);
+        await vi.waitFor(() => expect(api.toggle).toHaveBeenCalledWith({account: "clients:initech:discovery"}));
+        expect(screen.queryByTestId("time-picker")).toBeNull();
+        expect(panel()).not.toBeNull();
+    });
+
+    it("says No active timer while nothing runs", async () => {
+        await mount();
+        await press("T");
+        expect(screen.getByTestId("time-lamp-panel-running").textContent).toContain("No active timer.");
     });
 
     it("an empty slot sends you to Track's picker for it and closes", async () => {

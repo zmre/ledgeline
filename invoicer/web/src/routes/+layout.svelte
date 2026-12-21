@@ -35,6 +35,8 @@
     import {elapsedText} from "#lib/time/track/format.js";
     import GuardDialog from "#lib/time/track/GuardDialog.svelte";
     import TimeLamp from "#lib/time/track/TimeLamp.svelte";
+    import TimerButton from "#lib/time/track/TimerButton.svelte";
+    import {TrackerPanel} from "#lib/time/track/panel.svelte.js";
     import {TitlePrefix} from "#lib/time/track/titlePrefix.js";
     import {tracker} from "#lib/time/track/tracker.svelte.js";
 
@@ -61,6 +63,13 @@
     /** The lamp's panel found a slot empty: Track, its picker open for it. */
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
     const pickOnTrack = (key: number): void => void goto(`${resolve("/time/track")}?pick=${key}`);
+
+    // The tracker's panel opens at the sidebar's lamp or at the round timer
+    // button, one at a time. The button is on by default (Settings →
+    // Appearance turns it off, `timerButton` in ui-prefs.toml), and waits for
+    // the saved prefs so a button turned off never flashes in.
+    const trackerPanel = new TrackerPanel();
+    const timerButton = $derived(uiPrefs.uiPrefsReady && uiPrefs.timerButton);
 
     let books = $state<BooksInfo | null>(null);
     /** Customers with unbilled time: To bill's count; null before time is set up. */
@@ -92,12 +101,29 @@
         active: page.url.pathname.startsWith(resolve("/settings")),
     });
 
+    /** Track with its account search (`?pick=0`): Start timer… where no panel can open. */
+    const startTimerHref = `${resolve("/time/track")}?pick=0`;
+
+    /**
+     * New → Start timer…: the tracker's panel on the account search, at the
+     * lamp, or in the iOS app (no sidebar, so no lamp) at the timer button;
+     * with that turned off too, Track's own search.
+     */
+    function startTimer(): void {
+        if (!native) trackerPanel.open("lamp", {search: true});
+        else if (timerButton) trackerPanel.open("button", {search: true});
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
+        else void goto(startTimerHref);
+    }
+
     // The New button's choices (ARCHITECTURE §6.3): invoices and deposit
     // invoices only among the document types, since the app creates nothing
     // else yet (estimates and credit notes are DocType "later"). `?new=1` asks
     // the page to start one; `/new?deposit=1` starts a deposit invoice. Once
-    // time tracking is set up, Bill time… opens To bill on Bill all…
-    // (`?bill=all`).
+    // time tracking is set up, the time choices, together: Start timer…
+    // opens the tracker on its account search (`startTimer`), Log time…
+    // opens Entries on its Add form (`?add=1`), and Bill time… opens To bill
+    // on Bill all… (`?bill=all`).
     const newChoices = $derived<NewChoice[]>([
         {id: "invoice", label: "New invoice", href: resolve("/new")},
         {id: "deposit-invoice", label: "New deposit invoice", href: `${resolve("/new")}?deposit=1`},
@@ -105,7 +131,13 @@
         {id: "catalog-item", label: "New catalog item", href: `${resolve("/catalog")}?new=1`},
         {id: "snippet", label: "New snippet", href: `${resolve("/snippets")}?new=1`},
         {id: "template", label: "New template", href: `${resolve("/templates")}?new=1`},
-        ...(tracker.configured === true ? [{id: "bill-time", label: "Bill time…", href: `${resolve("/to-bill")}?bill=all`}] : []),
+        ...(tracker.configured === true
+            ? [
+                  {id: "start-timer", label: "Start timer…", href: startTimerHref, run: startTimer},
+                  {id: "log-time", label: "Log time…", href: `${resolve("/time/entries")}?add=1`},
+                  {id: "bill-time", label: "Bill time…", href: `${resolve("/to-bill")}?bill=all`},
+              ]
+            : []),
     ]);
 
     // ---- The iOS app's native chrome (as Ledgeline's) — inert elsewhere. ----
@@ -255,7 +287,7 @@
 <div class="app-shell flex h-screen flex-col bg-base-100 text-base-content md:flex-row">
     {#if !native}
         <Sidebar {links} {books} {newChoices} settings={settingsLink} groups={[library]}>
-            {#snippet lamp()}<TimeLamp {tracker} trackHref={resolve("/time/track")} onPick={pickOnTrack} />{/snippet}
+            {#snippet lamp()}<TimeLamp {tracker} trackHref={resolve("/time/track")} onPick={pickOnTrack} panel={trackerPanel} />{/snippet}
         </Sidebar>
     {/if}
     <main class="app-main min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4 md:p-6">
@@ -266,6 +298,11 @@
         </ErrorBoundary>
     </main>
 </div>
+
+<!-- The round timer button, on every screen, the iOS app's too. -->
+{#if timerButton}
+    <TimerButton {tracker} trackHref={resolve("/time/track")} onPick={pickOnTrack} panel={trackerPanel} />
+{/if}
 
 {#if tracker.guard !== null && tracker.state?.running}
     <GuardDialog

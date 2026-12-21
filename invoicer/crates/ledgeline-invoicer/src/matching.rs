@@ -32,7 +32,9 @@ use std::sync::Arc;
 /// tracker's `[time]`, the invoicer's own, whose pins and
 /// slot 0 are kept per ledger (account names belong to one ledger). And the
 /// SPA's own view state: whether the sidebar's Library section is open
-/// (`sidebarLibraryOpen`, closed by default). And the update check's two keys,
+/// (`sidebarLibraryOpen`, closed by default), and whether the round timer
+/// button shows (`timerButton`, on by default; this computer's choice, never
+/// pinned to the books). And the update check's two keys,
 /// shared with Ledgeline, so one answer covers both apps, and the external
 /// editor's two, shared with Ledgeline and Reporter.
 pub(crate) static SCHEMA: Schema = Schema {
@@ -50,6 +52,7 @@ pub(crate) static SCHEMA: Schema = Schema {
         TIME_LONG_RUNNING,
         TIME_WEEKLY_TARGET,
         flag("sidebarLibraryOpen", false),
+        flag("timerButton", true),
         CHECK_FOR_UPDATES,
         SKIPPED_UPDATE_VERSION,
         EXTERNAL_EDITOR,

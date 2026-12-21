@@ -58,6 +58,15 @@ describe("COMPONENT the time lamp", () => {
         expect(screen.queryByTestId("time-lamp-hint")).toBeNull();
     });
 
+    it("with nothing tracked yet: grey ■ and No active timer", async () => {
+        await lamp(trackState({last: null}));
+        const button = screen.getByTestId("time-lamp-idle");
+        expect(button.getAttribute("aria-label")).toBe("Time tracking stopped");
+        expect(button.textContent).toContain("■");
+        expect(button.textContent).toContain("No active timer");
+        expect(button.textContent).not.toContain("Not tracking");
+    });
+
     it("offers setup, quietly, before time tracking exists", async () => {
         await lamp(trackState({configured: false}));
         const button = screen.getByTestId("time-lamp-setup");

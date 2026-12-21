@@ -11,7 +11,9 @@
 
      Appearance: the theme and text size, shared with Ledgeline and applied at
      once (no Save), with "Use for these books only" where the books can keep
-     them; and Updates, the opt-in check for a newer release, also
+     them; Time tracker, whether the round timer button shows (this
+     computer's alone, so never kept for the books; saved at once too); and
+     Updates, the opt-in check for a newer release, also
      shared with Ledgeline, hidden where the engine can't check; and Editor,
      the external editor shared with Ledgeline and Reporter, hidden where the
      engine can't launch programs.
@@ -215,6 +217,20 @@
                 {#if uiPrefs.failure !== null}
                     <div role="alert" class="alert alert-soft text-sm alert-error" data-testid="appearance-failure">{settingsMessage(uiPrefs.failure)}</div>
                 {/if}
+                <section class="flex max-w-3xl flex-col gap-3" aria-labelledby="settings-timer-title" data-testid="settings-timer">
+                    <h2 id="settings-timer-title" class="text-base font-semibold">Time tracker</h2>
+                    <p class="text-sm text-base-content/70">This computer only. The round button at the bottom right of every screen opens the time tracker.</p>
+                    <label class="flex cursor-pointer items-center gap-3">
+                        <input
+                            type="checkbox"
+                            class="toggle toggle-primary"
+                            checked={uiPrefs.timerButton}
+                            onchange={(e) => (uiPrefs.timerButton = e.currentTarget.checked)}
+                            data-testid="settings-timer-button"
+                        />
+                        <span>Show the timer button</span>
+                    </label>
+                </section>
                 {#if updates.available}
                     <section class="flex max-w-3xl flex-col gap-3" aria-labelledby="settings-updates-title" data-testid="settings-updates">
                         <h2 id="settings-updates-title" class="text-base font-semibold">Updates</h2>

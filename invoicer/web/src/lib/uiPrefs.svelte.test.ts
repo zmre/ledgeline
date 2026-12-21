@@ -89,6 +89,23 @@ describe("COMPONENT UiPrefs", () => {
         expect(api.patch).toHaveBeenCalledTimes(1);
     });
 
+    it("shows the timer button unless it was turned off, and saves a change at once", async () => {
+        const api = fakeApi();
+        const prefs = new UiPrefs(api, 400);
+        expect(prefs.timerButton).toBe(true);
+        await prefs.load();
+        expect(prefs.timerButton).toBe(true);
+        api.load.mockResolvedValueOnce({prefs: {timerButton: false}, storage: "files", localKeys: [], issues: []});
+        await prefs.load();
+        expect(prefs.timerButton).toBe(false);
+        prefs.timerButton = true;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch).toHaveBeenCalledWith({timerButton: true});
+        prefs.timerButton = true;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch).toHaveBeenCalledTimes(1);
+    });
+
     it("loads the update check's pref, shared with Ledgeline, and saves an answer at once", async () => {
         const api = fakeApi();
         api.load.mockResolvedValueOnce({prefs: {checkForUpdates: "off", skippedUpdateVersion: ""}, storage: "files", localKeys: [], issues: []});

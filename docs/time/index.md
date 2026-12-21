@@ -30,7 +30,7 @@ Time shows up outside the Time group too:
 - The Invoicer's home page has a row with this week's hours, the billable share and what is unbilled, with **Bill…**. See [Dashboard](../invoicer/dashboard.md#time).
 - A customer's page lists the time accounts that bill to it, with this month's hours and the unbilled hours of each. See [Accounts](entries-and-accounts.md#on-a-customers-page).
 
-Above the sidebar's links, on every screen, a light shows what's being timed: a green ▶ with the account and the running time, or a grey ■ with the last account and the key that resumes it. Click it to stop or resume.
+Above the sidebar's links, on every screen, a light shows what's being timed: a green ▶ with the account and the running time, or a grey ■ with the last account and the key that resumes it. Click it to stop or resume. The round [timer button](tracking.md#the-timer-button) at the bottom right opens the same tracker.
 
 ## Setting up
 

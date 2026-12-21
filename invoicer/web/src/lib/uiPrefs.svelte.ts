@@ -10,6 +10,8 @@
 //   only on Save (`saveMatching`).
 // - The sidebar's Library section, open or closed (`sidebarLibraryOpen`, the
 //   invoicer's own view state), saves at once, as the theme does.
+// - Whether the round timer button shows (`timerButton`, the invoicer's own,
+//   on unless turned off), set on Settings → Appearance; saves at once too.
 // - The update check's two keys (`checkForUpdates`,
 //   `skippedUpdateVersion`), app-wide and shared with Ledgeline, so one answer
 //   covers both apps. They save at once, and their setters resolve once the
@@ -83,6 +85,7 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
     #externalEditorCommand = $state<string | null>(null);
     #uiScale = $state(DEFAULT_SCALE);
     #libraryOpen = $state(false);
+    #timerButton = $state(true);
     #ready = $state(false);
     #storage = $state<"files" | "browser" | null>(null);
     #localKeys = $state<string[]>([]);
@@ -129,6 +132,16 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
         if (open === this.#libraryOpen) return;
         this.#libraryOpen = open;
         this.#queue({sidebarLibraryOpen: open}, 0);
+    }
+
+    /** Whether the round timer button shows (on unless turned off). */
+    get timerButton(): boolean {
+        return this.#timerButton;
+    }
+    set timerButton(shown: boolean) {
+        if (shown === this.#timerButton) return;
+        this.#timerButton = shown;
+        this.#queue({timerButton: shown}, 0);
     }
 
     /** Check for a newer release on startup; "ask" until answered. */
@@ -251,6 +264,7 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
         if (typeof prefs.theme === "string" && !("theme" in this.#pending)) this.#theme = prefs.theme;
         if (typeof prefs.uiScale === "number" && !("uiScale" in this.#pending)) this.#uiScale = wholeScale(prefs.uiScale);
         if (typeof prefs.sidebarLibraryOpen === "boolean" && !("sidebarLibraryOpen" in this.#pending)) this.#libraryOpen = prefs.sidebarLibraryOpen;
+        if (typeof prefs.timerButton === "boolean" && !("timerButton" in this.#pending)) this.#timerButton = prefs.timerButton;
         if (isCheckPref(prefs.checkForUpdates) && !("checkForUpdates" in this.#pending)) this.#checkForUpdates = prefs.checkForUpdates;
         if ("skippedUpdateVersion" in prefs && !("skippedUpdateVersion" in this.#pending)) {
             const skipped = prefs.skippedUpdateVersion;
