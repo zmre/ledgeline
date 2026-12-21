@@ -30,8 +30,8 @@ use crate::model::{AccountDeclaration, AccountName, Commodity, Transaction};
 use crate::price_table::PriceSet;
 use crate::reports::{
     AccountType, AccountTypes, MixedAmount, PostingFilter, PriceDb, ReportError, ValuationMeta,
-    account_decls_from, account_totals, bucket_label, declared_types, infer_market_prices,
-    last_n_buckets, value_at,
+    account_decls_from, account_totals, bucket_label, declared_types, effective_date,
+    infer_market_prices, last_n_buckets, value_at,
 };
 use crate::wire::{account_tag_map, inherited_account_tags};
 
@@ -199,8 +199,10 @@ impl<'a> OtherInputs<'a> {
         let txns = currencies.without_counting_units(txns);
         // Inferred first so an explicit `P` wins a same-date tie — hledger's
         // precedence, and exactly the order `net_worth` combines them in.
+        let db = PriceDb::with_inferred(&infer_market_prices(&txns)?, explicit_prices);
+        let currencies = currencies.with_priced_codes(&db.targets_from(0));
         Ok(Self {
-            db: PriceDb::with_inferred(&infer_market_prices(&txns)?, explicit_prices),
+            db,
             roles: declared_valuation_roles(accounts),
             account_tags: account_tag_map(accounts),
             row_roots: row_roots(&txns, &classes, &types, &currencies),
@@ -394,7 +396,23 @@ struct RowFacts {
     /// is `None`). Disjoint failure from `unpriced`: a written-off asset's cost
     /// residue can be unpriceable while the surviving balance is plain base
     /// currency.
-    unpriced_cost: Vec<Commodity>,
+    unpriced_cost: UnpricedCost,
+}
+
+/// The commodities that leave a row's cost unknown, by why.
+#[derive(Debug, Default)]
+struct UnpricedCost {
+    /// No route to the base at the as-of date, so at no date before it.
+    as_of: Vec<Commodity>,
+    /// A route to the base at the as-of date, but none on the day the cost
+    /// was paid, at whose rate it converts ([`CostSide`]).
+    when_paid: Vec<Commodity>,
+}
+
+impl UnpricedCost {
+    fn is_empty(&self) -> bool {
+        self.as_of.is_empty() && self.when_paid.is_empty()
+    }
 }
 
 /// Value `ma` in `base`, refusing a PARTIAL answer: if any commodity has no
@@ -417,6 +435,91 @@ fn value_or_nothing(
         Ok((Some(priced), Vec::new()))
     } else {
         Ok((None, meta.unpriced))
+    }
+}
+
+/// A row's balance AT COST (hledger `-B`), kept so that each cost converts
+/// into the base at the rate on the date it was paid, as the Stocks tab
+/// converts a basis: a house bought for €300,000.00 when a euro was $1.20
+/// cost $360,000.00, whatever the euro is worth now (`hledger -B
+/// --value=then,$`).
+#[derive(Debug, Default)]
+struct CostSide {
+    /// Money in another commodity than the base, and a cost written in
+    /// anything, by the date it was paid: `(commodity, date)` → quantity.
+    dated: BTreeMap<(Commodity, String), Dec>,
+    /// The rest, valued at the as-of date like the balance: the base itself,
+    /// which needs no rate, and a commodity held at no cost (`1 TRACTOR`),
+    /// whose price is the asset's own rather than an exchange rate.
+    undated: MixedAmount,
+}
+
+impl CostSide {
+    /// Add `posting`'s amounts at cost, paid on `date`.
+    fn add(
+        &mut self,
+        posting: &crate::model::Posting,
+        date: &str,
+        base: &Commodity,
+        currencies: &Currencies,
+    ) -> Result<(), ReportError> {
+        for amount in posting.amounts_at_cost() {
+            let (commodity, quantity) = amount.at_cost_basis()?;
+            let costed = *commodity != amount.commodity;
+            if *commodity != *base && (costed || currencies.is_currency(&commodity.0)) {
+                let key = (commodity.clone(), date.to_string());
+                let slot = self.dated.entry(key).or_insert_with(Dec::zero);
+                *slot = slot.add(quantity)?;
+            } else {
+                self.undated.accumulate(commodity, quantity)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The cost in `base`, each dated amount at its own date's rate and the
+    /// rest at `as_of`'s, refusing a partial answer as [`value_or_nothing`]
+    /// does.
+    fn value(
+        &self,
+        base: &Commodity,
+        db: &PriceDb,
+        as_of: &str,
+    ) -> Result<(Option<Dec>, UnpricedCost), ReportError> {
+        let mut now = ValuationMeta::default();
+        let mut then = ValuationMeta::default();
+        let mut undated = self.undated.clone();
+        undated.drop_zeros();
+        let mut total = value_at(&undated, base, db, as_of, Some(&mut now))?;
+        for ((commodity, date), quantity) in &self.dated {
+            if quantity.is_zero() {
+                continue;
+            }
+            let mut amount = MixedAmount::new();
+            amount.accumulate(commodity, *quantity)?;
+            total = total.add(value_at(&amount, base, db, date, Some(&mut then))?)?;
+        }
+        if now.unpriced.is_empty() && then.unpriced.is_empty() {
+            return Ok((Some(total), UnpricedCost::default()));
+        }
+        // A price stays in effect once declared, so what has no rate on the
+        // as-of date had none when it was paid either: say so as of that date.
+        let mut unpriced = UnpricedCost {
+            as_of: now.unpriced,
+            when_paid: Vec::new(),
+        };
+        for commodity in then.unpriced {
+            let mut unit = MixedAmount::new();
+            unit.accumulate(&commodity, Dec::new(1, 0))?;
+            let (rate_now, _) = value_or_nothing(&unit, base, db, as_of)?;
+            match rate_now {
+                Some(_) => unpriced.when_paid.push(commodity),
+                None if !unpriced.as_of.contains(&commodity) => unpriced.as_of.push(commodity),
+                None => {}
+            }
+        }
+        unpriced.as_of.sort();
+        Ok((None, unpriced))
     }
 }
 
@@ -573,18 +676,13 @@ fn rows_at(
     base: &Commodity,
 ) -> Result<Vec<RowFacts>, ReportError> {
     let in_scope = scope_accounts(scope);
-    let totals = |at_cost: bool| {
-        account_totals(
-            &inputs.txns,
-            &PostingFilter {
-                to: Some(as_of),
-                at_cost,
-                ..PostingFilter::default()
-            },
-        )
-    };
-    let written = totals(false)?;
-    let at_cost = totals(true)?;
+    let written = account_totals(
+        &inputs.txns,
+        &PostingFilter {
+            to: Some(as_of),
+            ..PostingFilter::default()
+        },
+    )?;
 
     // Accumulate per ROW ROOT rather than per account, so an asset split across
     // sibling accounts is one holding. `held` is the whole subtree (the value);
@@ -592,7 +690,9 @@ fn rows_at(
     // difference between them IS the unrealized gain, which is the entire reason
     // the two are tracked apart.
     let mut held: BTreeMap<&str, MixedAmount> = BTreeMap::new();
-    let mut basis: BTreeMap<&str, MixedAmount> = BTreeMap::new();
+    let mut basis: BTreeMap<&str, CostSide> = BTreeMap::new();
+    // Each cost account, with the row its cost goes to.
+    let mut cost_rows: HashMap<&str, &str> = HashMap::new();
     for (account, balance) in &written {
         let mut commodities = balance.clone();
         commodities.drop_zeros();
@@ -614,10 +714,23 @@ fn rows_at(
         // A mark contributes to value and NOT to cost. Everything else is money
         // in, taken at cost (hledger `-B`), which is also what keeps a
         // commodity-booked asset's basis at what was paid for it.
-        if resolve_valuation_role(account, &inputs.roles) == ValuationRole::Cost
-            && let Some(ma) = at_cost.get(account)
-        {
-            basis.entry(root).or_default().ma_add_assign(ma)?;
+        if resolve_valuation_role(account, &inputs.roles) == ValuationRole::Cost {
+            basis.entry(root).or_default();
+            cost_rows.insert(account.as_str(), root);
+        }
+    }
+    // The cost side posting by posting, so each cost keeps its own date.
+    for txn in inputs.txns.iter() {
+        for posting in &txn.postings {
+            let date = effective_date(txn, posting);
+            if date > as_of {
+                continue;
+            }
+            if let Some(root) = cost_rows.get(posting.account.0.as_str())
+                && let Some(side) = basis.get_mut(root)
+            {
+                side.add(posting, date, base, &inputs.currencies)?;
+            }
         }
     }
 
@@ -635,8 +748,8 @@ fn rows_at(
         // same `None` with a different cause, so the offending commodities are
         // kept for the warning rather than discarded.
         let (cost, unpriced_cost) = match basis.get(root) {
-            Some(ma) => value_or_nothing(ma, base, &inputs.db, as_of)?,
-            None => (None, Vec::new()),
+            Some(side) => side.value(base, &inputs.db, as_of)?,
+            None => (None, UnpricedCost::default()),
         };
         rows.push(RowFacts {
             account: root.to_string(),
@@ -752,16 +865,36 @@ impl OtherInputs<'_> {
                 // Only when the value itself is priced: an unpriced value already
                 // excluded the row and warned wholesale, and a second warning about
                 // its (equally unpriceable) cost would restate the first.
-                let names: Vec<&str> = row.unpriced_cost.iter().map(|c| c.0.as_str()).collect();
+                let names = |commodities: &[Commodity]| {
+                    commodities
+                        .iter()
+                        .map(|c| c.0.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                let mut causes = Vec::new();
+                if !row.unpriced_cost.as_of.is_empty() {
+                    causes.push(format!(
+                        "{} with no price in {} as of {}",
+                        names(&row.unpriced_cost.as_of),
+                        base.0,
+                        scope.as_of
+                    ));
+                }
+                if !row.unpriced_cost.when_paid.is_empty() {
+                    causes.push(format!(
+                        "{} with no price in {} on the day it was paid",
+                        names(&row.unpriced_cost.when_paid),
+                        base.0
+                    ));
+                }
                 warnings.push(OtherHoldingsWarning {
                     account: row.account.clone(),
                     kind: OtherWarningKind::UnpricedCost,
                     message: format!(
-                        "{}'s cost includes {} with no price in {} as of {} — cost and change unknown",
+                        "{}'s cost includes {} — cost and change unknown",
                         row.account,
-                        names.join(", "),
-                        base.0,
-                        scope.as_of
+                        causes.join(", and ")
                     ),
                 });
             }

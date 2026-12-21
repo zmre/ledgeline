@@ -374,8 +374,10 @@ pub fn shown_holdings(
     );
     let present = all.currencies();
     let groups = all.kept(&view.filter, &codes);
+    // Which currencies convert is a question, not a figure: the reports below
+    // name the cost-implied prices their own conversions take.
     let rate_at = |from: &Commodity, to: &Commodity| -> Result<Option<Dec>, ReportError> {
-        inputs.rate(from, to, &scope.as_of)
+        inputs.probe_rate(from, to, &scope.as_of)
     };
     let included: Vec<Commodity> = groups.currencies();
     let show_in = show_in_offer(
@@ -483,6 +485,14 @@ pub fn shown_holdings(
 /// group's symbols) at the valuation date's `rate`, and the currency gain the
 /// rest. The totals' split sums the same rows the gain total does, a row in
 /// the base counting all of its gain as price gain.
+///
+/// The split reads the shown value as the quote currency's value at `rate`,
+/// which makes the currency gain exactly what the rate's move since purchase
+/// did to the cost. A holding with a price of its own in the base (`P AAPL
+/// $185` beside a newer `P AAPL €190`) is valued at that price instead, and
+/// the rate takes no part in its value: its gain has no such split, so it gets
+/// none, and neither do the totals, rather than a currency gain that is
+/// really the gap between two prices.
 fn split_gains(
     main: &mut HoldingsReport,
     foreign: &[(&Commodity, &BTreeSet<String>, Dec)],
@@ -491,10 +501,12 @@ fn split_gains(
     if foreign.is_empty() {
         return Ok(());
     }
-    let mut quoted_gain: BTreeMap<String, (Option<Dec>, Dec)> = BTreeMap::new();
+    // Per symbol: its gain and market value in its quote currency, and the
+    // quote currency's rate into the base.
+    let mut quoted: BTreeMap<String, (Option<Dec>, Option<Dec>, Dec)> = BTreeMap::new();
     for (currency, symbols, rate) in foreign {
         for holding in report_in(currency, symbols)?.holdings {
-            quoted_gain.insert(holding.symbol, (holding.gain, *rate));
+            quoted.insert(holding.symbol, (holding.gain, holding.market_value, *rate));
         }
     }
     let mut price_total = Some(Dec::zero());
@@ -503,10 +515,17 @@ fn split_gains(
         let Some(gain) = holding.gain else {
             continue; // not in the gain total either
         };
-        let (price, currency) = match quoted_gain.get(&holding.symbol) {
+        let (price, currency) = match quoted.get(&holding.symbol) {
             None => (Some(gain), Some(Dec::zero())),
-            Some((quoted, rate)) => {
-                let price = quoted.map(|quoted| mul_raw(quoted, *rate)).transpose()?;
+            Some((quoted_gain, quoted_value, rate)) => {
+                let through_quote = match (holding.market_value, quoted_value) {
+                    (Some(shown), Some(quoted)) => shown == mul_raw(*quoted, *rate)?,
+                    _ => false,
+                };
+                let price = match quoted_gain {
+                    Some(quoted) if through_quote => Some(mul_raw(*quoted, *rate)?),
+                    _ => None,
+                };
                 let currency = price.map(|price| gain.sub(price)).transpose()?;
                 holding.price_gain = price;
                 holding.currency_gain = currency;
@@ -525,7 +544,7 @@ fn split_gains(
     if main
         .holdings
         .iter()
-        .any(|holding| quoted_gain.contains_key(&holding.symbol))
+        .any(|holding| quoted.contains_key(&holding.symbol))
     {
         main.totals.price_gain = price_total;
         main.totals.currency_gain = currency_total;
@@ -604,7 +623,7 @@ pub fn shown_holdings_series(
     )
     .kept(&view.filter, &codes);
     let (pinned, not_shown) = chart_scope(scope, view, &groups, |from, to| {
-        Ok(inputs.rate(from, to, &scope.as_of)?.is_some())
+        Ok(inputs.probe_rate(from, to, &scope.as_of)?.is_some())
     })?;
     let (series, flows) = series_and_flows_from(&inputs, &pinned, window, true)?;
     Ok((ShownSeries { series, not_shown }, flows.unwrap_or_default()))

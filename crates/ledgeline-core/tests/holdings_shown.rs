@@ -630,3 +630,341 @@ fn a_book_can_be_shown_in_its_own_money_though_no_holding_is_quoted_in_it() {
         in_euros.meta.from_costs
     );
 }
+
+fn parsed(text: &str) -> Journal {
+    ledgeline_core::lots::apply_journal(&parse_journal(text, "inline.journal").expect("parses"))
+}
+
+/// A lot sold under Show in leaves with its own basis, converted at the
+/// lot's date, not with the average cost: the FIFO sale takes the dollar lot
+/// (10 × $180.00, when a euro was $1.25), so in euros it cost €1,440.00 and
+/// sold for €1,562.50 ($2,000.00 when a euro was $1.28).
+///
+/// ```text
+/// hledger -f lots-two-currencies.journal+sale print --lots -x date:2026-04-01
+///     assets:broker:{2026-01-15, $180.00}   -10 AAPL {2026-01-15, $180.00} @ $200.00
+///     revenues:gain                          $-200
+/// ```
+///
+/// The average cost of the pool (€2,240.00 over 15 shares) gave €69.17.
+#[test]
+fn a_lot_sold_under_show_in_leaves_with_its_own_basis_at_its_date() {
+    let path = common::fixtures_dir()
+        .join("conversions")
+        .join("lots-two-currencies.journal");
+    let text = std::fs::read_to_string(&path).expect("the fixture reads");
+    let journal = parsed(&format!(
+        "{text}
+2026-04-01 Sell Apple
+    assets:broker       -10 AAPL @ $200.00
+    assets:cash:usd
+    revenues:gain
+"
+    ));
+
+    let recorded = shown(&journal, "2026-06-30", &HoldingsView::default()).expect("holdings");
+    assert_eq!(row(&recorded, "AAPL").realised, Some(d("200")));
+
+    let in_euros = shown(&journal, "2026-06-30", &show_in("€")).expect("holdings");
+    let aapl = row(&in_euros, "AAPL");
+    assert_eq!(aapl.realised, Some(d("122.5")));
+    // The euro lot is all that is left: 5 × €160.00.
+    assert_eq!(aapl.basis, Some(d("800")));
+}
+
+/// An ISO code a `P` directive prices something in is money, though no
+/// posting moves it: SAP is quoted in `EUR`, so as recorded it reads in
+/// euros, unconverted, and `EUR` is a currency the page holds.
+///
+/// ```text
+/// hledger -f p-declared.journal bal assets:broker -V -e 2026-07-01 -N
+///           360.00 EUR  assets:broker
+/// hledger -f p-declared.journal bal assets:broker -B --value=then,EUR -e 2026-07-01 -N
+///           320.00 EUR  assets:broker
+/// ```
+#[test]
+fn an_iso_code_a_price_is_written_in_is_money() {
+    let journal = parsed(
+        "\
+commodity $1,000.00
+account assets:cash      ; type: C
+account assets:broker    ; type: A
+account equity:opening   ; type: E
+
+P 2026-01-01 EUR $1.25
+P 2026-06-30 EUR $1.10
+P 2026-06-30 SAP 180.00 EUR
+
+2026-01-01 Opening
+    assets:cash          $1,000.00
+    equity:opening
+
+2026-01-15 Buy SAP
+    assets:broker        2 SAP @ $200.00
+    assets:cash
+",
+    );
+    let recorded = shown(&journal, "2026-06-30", &HoldingsView::default()).expect("holdings");
+    let sap = row(&recorded, "SAP");
+    assert_eq!(sap.currency, "EUR");
+    assert_eq!(sap.market_value, Some(d("360")));
+    assert_eq!(sap.basis, Some(d("320")));
+    assert_eq!(recorded.commodities.present, vec![c("EUR")]);
+
+    // Shown in the currency it is quoted in, the gain is all the price's.
+    let in_euros = shown(&journal, "2026-06-30", &show_in("EUR")).expect("holdings");
+    let sap = row(&in_euros, "SAP");
+    assert_eq!(sap.gain, Some(d("40")));
+    assert!(sap.price_gain.is_none() && sap.currency_gain.is_none());
+
+    // Shown in dollars it is converted, and the euro's fall is the FX part:
+    // €320.00 of cost × ($1.10 − $1.25) = −$48.00; the €40.00 rise at $1.10
+    // is +$44.00.
+    let in_dollars = shown(&journal, "2026-06-30", &show_in("$")).expect("holdings");
+    assert_eq!(
+        figures(row(&in_dollars, "SAP")),
+        (
+            Some(d("396")),
+            Some(d("400")),
+            Some(d("-4")),
+            Some(d("44")),
+            Some(d("-48")),
+        )
+    );
+}
+
+/// Show in converts an Other row's cost at the rate on each purchase date,
+/// as the Stocks tab converts a basis: the house cost €300,000.00 when a euro
+/// was $1.20, so $360,000.00, whatever the euro is worth now.
+///
+/// ```text
+/// hledger -f house.journal bal assets:house -X $ -e 2026-07-01 -N
+///          $385,000.00  assets:house
+/// hledger -f house.journal bal assets:house -B --value=then,$ -e 2026-07-01 -N
+///          $360,000.00  assets:house
+/// ```
+#[test]
+fn an_other_rows_cost_converts_at_its_purchase_date() {
+    let journal = parsed(
+        "\
+commodity $1,000.00
+commodity €1,000.00
+account assets:cash:eur  ; type: C
+account assets:house     ; type: A, holdings: other
+account equity:opening   ; type: E
+
+P 2025-01-01 € $1.20
+P 2026-06-30 € $1.10
+P 2026-06-30 HOUSE €350,000.00
+
+2025-01-01 Opening
+    assets:cash:eur      €300,000.00
+    equity:opening
+
+2025-01-02 Buy the house
+    assets:house         1 HOUSE @@ €300,000.00
+    assets:cash:eur
+",
+    );
+    let other = |view: &HoldingsView| {
+        shown_other_holdings(
+            &journal.transactions,
+            &journal.prices,
+            &journal.accounts,
+            &journal.commodity_tags,
+            &scope("2026-06-30"),
+            view,
+        )
+        .expect("other holdings")
+    };
+    let house = |shown: &ledgeline_core::holdings::ShownOtherHoldings| {
+        let row = &shown.report.holdings[0];
+        (row.currency.clone(), row.value, row.cost, row.change)
+    };
+    assert_eq!(
+        house(&other(&HoldingsView::default())),
+        (
+            "€".to_string(),
+            Some(d("350000")),
+            Some(d("300000")),
+            Some(d("50000"))
+        )
+    );
+    let in_dollars = other(&show_in("$"));
+    assert_eq!(
+        house(&in_dollars),
+        (
+            "$".to_string(),
+            Some(d("385000")),
+            Some(d("360000")),
+            Some(d("25000"))
+        )
+    );
+    assert_eq!(in_dollars.report.totals.cost, Some(d("360000")));
+}
+
+/// A holding valued by a direct price in the Show in currency has no split:
+/// AAPL's newest quote is in euros, but it has a dollar price of its own, so
+/// shown in dollars it is worth 2 × $185.00 (hledger's `-X`), a figure the
+/// euro's rate takes no part in. Splitting it as if it had been converted
+/// through euros made up +$51.33 of price gain and −$81.33 of FX.
+///
+/// ```text
+/// hledger -f older-direct.journal bal assets:broker -X $ -e 2026-07-01 -N
+///              $370.00  assets:broker
+/// hledger -f older-direct.journal bal assets:broker -V -e 2026-07-01 -N
+///              €380.00  assets:broker
+/// ```
+#[test]
+fn a_gain_valued_by_a_direct_price_is_not_split() {
+    let journal = parsed(
+        "\
+commodity $1,000.00
+commodity €1,000.00
+account assets:cash      ; type: C
+account assets:broker    ; type: A
+account equity:opening   ; type: E
+
+P 2026-01-01 € $1.20
+P 2026-01-15 AAPL $185.00
+P 2026-06-30 AAPL €190.00
+P 2026-06-30 € $1.10
+
+2026-01-01 Opening
+    assets:cash          $1,000.00
+    equity:opening
+
+2026-01-10 Buy Apple
+    assets:broker        2 AAPL @ $200.00
+    assets:cash
+",
+    );
+    let recorded = shown(&journal, "2026-06-30", &HoldingsView::default()).expect("holdings");
+    assert_eq!(row(&recorded, "AAPL").currency, "€");
+    assert_eq!(row(&recorded, "AAPL").market_value, Some(d("380")));
+
+    let in_dollars = shown(&journal, "2026-06-30", &show_in("$")).expect("holdings");
+    assert_eq!(
+        figures(row(&in_dollars, "AAPL")),
+        (Some(d("370")), Some(d("400")), Some(d("-30")), None, None)
+    );
+    let totals = &in_dollars.report.totals;
+    assert_eq!(totals.gain, Some(d("-30")));
+    assert_eq!((totals.price_gain, totals.currency_gain), (None, None));
+}
+
+/// As recorded converts nothing on `euro-book.journal` (AAPL is bought and
+/// quoted in dollars), so no rate a purchase implies is named, though the
+/// Show in offer of euros reads one.
+#[test]
+fn as_recorded_names_no_rate_it_did_not_use() {
+    let journal = fixture("euro-book.journal");
+    let recorded = shown(&journal, "2026-06-30", &HoldingsView::default()).expect("holdings");
+    assert_eq!(recorded.commodities.show_in, vec![c("€")]);
+    assert!(
+        recorded.meta.from_costs.is_empty(),
+        "{:?}",
+        recorded.meta.from_costs
+    );
+}
+
+/// Show in names only the rates its figures took. SAP was quoted in pounds,
+/// and pounds reach dollars only through a purchase (`£1,000.00 @@
+/// $1,250.00`); its newest quote is in euros, which a `P` price converts. Its
+/// value takes the euro quote, so the purchase's rate converted nothing.
+#[test]
+fn show_in_names_only_the_rates_its_figures_took() {
+    let journal = parsed(
+        "\
+commodity $1,000.00
+commodity €1,000.00
+commodity £1,000.00
+account assets:cash:usd  ; type: C
+account assets:cash:eur  ; type: C
+account assets:cash:gbp  ; type: C
+account assets:broker    ; type: A
+account equity:opening   ; type: E
+
+P 2026-01-01 € $1.10
+P 2026-02-01 SAP £150.00
+P 2026-06-30 SAP €180.00
+
+2026-01-01 Opening
+    assets:cash:usd      $10,000.00
+    assets:cash:eur      €1,000.00
+    equity:opening
+
+2026-01-10 Pounds
+    assets:cash:gbp      £1,000.00 @@ $1,250.00
+    assets:cash:usd
+
+2026-03-01 Buy SAP
+    assets:broker        2 SAP @ €170.00
+    assets:cash:eur
+",
+    );
+    let in_dollars = shown(&journal, "2026-06-30", &show_in("$")).expect("holdings");
+    assert_eq!(row(&in_dollars, "SAP").market_value, Some(d("396")));
+    assert!(
+        in_dollars.meta.from_costs.is_empty(),
+        "{:?}",
+        in_dollars.meta.from_costs
+    );
+}
+
+/// An Other row's cost in a currency with no rate on the day it was paid is
+/// unknown, though a rate converts its value today, and the warning says
+/// when the rate is missing.
+///
+/// ```text
+/// hledger -f house-early.journal bal assets:house -B --value=then,$ -e 2026-07-01 -N
+///          €300,000.00  assets:house
+/// ```
+#[test]
+fn an_other_cost_with_no_rate_when_paid_is_unknown_and_says_so() {
+    let journal = parsed(
+        "\
+commodity $1,000.00
+commodity €1,000.00
+account assets:cash:eur  ; type: C
+account assets:house     ; type: A, holdings: other
+account equity:opening   ; type: E
+
+P 2026-01-01 € $1.10
+P 2026-06-30 HOUSE €350,000.00
+
+2025-01-01 Opening
+    assets:cash:eur      €300,000.00
+    equity:opening
+
+2025-01-02 Buy the house
+    assets:house         1 HOUSE @@ €300,000.00
+    assets:cash:eur
+",
+    );
+    let in_dollars = shown_other_holdings(
+        &journal.transactions,
+        &journal.prices,
+        &journal.accounts,
+        &journal.commodity_tags,
+        &scope("2026-06-30"),
+        &show_in("$"),
+    )
+    .expect("other holdings");
+    let house = &in_dollars.report.holdings[0];
+    assert_eq!(house.value, Some(d("385000")));
+    assert_eq!((house.cost, house.change), (None, None));
+    let messages: Vec<&str> = in_dollars
+        .report
+        .warnings
+        .iter()
+        .map(|warning| warning.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        vec![
+            "assets:house's cost includes € with no price in $ on the day it was paid \
+             — cost and change unknown"
+        ]
+    );
+}

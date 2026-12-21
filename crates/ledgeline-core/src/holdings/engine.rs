@@ -297,24 +297,49 @@ struct LotEntry {
 }
 
 /// The cost basis of the lots a posting sends away, `Σ quantity × basis`
-/// over its lot fragments (negative), when lot tracking selected them and
-/// every basis is in `base`. The per-lot basis replaces the
-/// average cost a sale would otherwise take with it, so the basis left
-/// behind — and the Gain % built on it — is the lots still held.
-fn lot_basis_leaving(posting: &crate::model::Posting, base: &Commodity) -> Option<Dec> {
+/// over its lot fragments (negative), when lot tracking selected them. The
+/// per-lot basis replaces the average cost a sale would otherwise take with
+/// it, so the basis left behind — and the Gain % built on it — is the lots
+/// still held.
+///
+/// A basis in another commodity converts at the rate on the lot's own date,
+/// as [`lot_bases`] converts a lot still held: the lot cost what it cost
+/// then. `None` when a fragment has no basis, or no rate to `base` on its
+/// date; the sale then takes the average cost.
+fn lot_basis_leaving(
+    posting: &crate::model::Posting,
+    inputs: &HoldingsInputs<'_>,
+    base: &Commodity,
+) -> Result<Option<Dec>, ReportError> {
     use crate::model::LotRole;
-    let lot = posting.lot.as_deref()?;
+    let Some(lot) = posting.lot.as_deref() else {
+        return Ok(None);
+    };
     if !matches!(lot.role, LotRole::Dispose | LotRole::TransferFrom) || lot.fragments.is_empty() {
-        return None;
+        return Ok(None);
     }
-    lot.fragments.iter().try_fold(Dec::zero(), |sum, fragment| {
-        let basis = &fragment.amount.lot_cost()?.basis;
-        if &basis.commodity != base {
-            return None;
-        }
-        sum.add(mul_raw(fragment.amount.quantity, basis.quantity).ok()?)
-            .ok()
-    })
+    let mut sum = Dec::zero();
+    for fragment in &lot.fragments {
+        let Some(basis) = fragment.amount.lot_cost().map(|cost| &cost.basis) else {
+            return Ok(None);
+        };
+        let acquired = fragment
+            .amount
+            .lot
+            .as_deref()
+            .and_then(|lot| lot.date.as_deref());
+        let rate = match acquired {
+            _ if basis.commodity == *base => Some(Dec::new(1, 0)),
+            Some(date) => inputs.rate(&basis.commodity, base, date)?,
+            None => None,
+        };
+        let Some(rate) = rate else {
+            return Ok(None);
+        };
+        let cost = mul_raw(fragment.amount.quantity, basis.quantity)?;
+        sum = sum.add(mul_raw(cost, rate)?)?;
+    }
+    Ok(Some(sum))
 }
 
 /// On a lot book, per symbol: the units of the long lots held in scope on
@@ -1066,14 +1091,20 @@ pub(crate) struct HoldingsInputs<'a> {
 /// implied by costs and unit alias rates, read either way along a price —
 /// hledger's `-X` with `--infer-market-prices` ([`ReportPrices::rate`]).
 /// Each rate is resolved once per pair and date, and every cost-implied price
-/// a rate took is kept, so the report can say so.
+/// a figure's rate took is kept, so the report can say so.
 struct Routes<'a> {
     prices: &'a ReportPrices,
-    /// `(from, to, date)` → rate, `None` where nothing connects them.
-    memo: Mutex<HashMap<(Commodity, Commodity, String), Option<Dec>>>,
-    /// The cost-implied prices the rates used.
+    /// `(from, to, date)` → rate and the cost-implied prices it took, `None`
+    /// where nothing connects them. The prices are kept with the rate so a
+    /// rate first asked by [`HoldingsInputs::probe_rate`] still names them
+    /// when a figure uses it.
+    memo: Mutex<RouteMemo>,
+    /// The cost-implied prices the figures' rates used.
     from_costs: Mutex<BTreeSet<FromCost>>,
 }
+
+/// [`Routes::memo`]'s map.
+type RouteMemo = HashMap<(Commodity, Commodity, String), Option<(Dec, Vec<FromCost>)>>;
 
 impl<'a> HoldingsInputs<'a> {
     /// # Errors
@@ -1120,8 +1151,9 @@ impl<'a> HoldingsInputs<'a> {
     ) -> Result<Self, ReportError> {
         let declared = declared_types(&account_decls_from(accounts));
         let classes = declared_holdings_classes(accounts);
-        let currencies =
-            Currencies::from_declared(txns, &declared).with_currency_tags(commodity_tags);
+        let currencies = Currencies::from_declared(txns, &declared)
+            .with_currency_tags(commodity_tags)
+            .with_priced_codes(&db.targets_from(0));
         let ordered = stock_order(txns, &currencies);
         Ok(Self {
             txns,
@@ -1172,8 +1204,10 @@ impl<'a> HoldingsInputs<'a> {
         self.routes.is_some()
     }
 
-    /// One unit of `from` in `to` on `date`: a direct `P` price, or with
-    /// [`HoldingsInputs::routed`] any route. `None` when nothing converts it.
+    /// One unit of `from` in `to` on `date`, for a figure: a direct `P`
+    /// price, or with [`HoldingsInputs::routed`] any route, whose
+    /// cost-implied prices [`Self::used_cost_prices`] then names. `None` when
+    /// nothing converts it.
     ///
     /// # Errors
     /// Returns [`ReportError`] on decimal overflow along a route.
@@ -1183,6 +1217,33 @@ impl<'a> HoldingsInputs<'a> {
         to: &Commodity,
         date: &str,
     ) -> Result<Option<Dec>, ReportError> {
+        self.rate_noting(from, to, date, true)
+    }
+
+    /// [`Self::rate`] for a question rather than a figure — does `from`
+    /// convert into `to`, which of several prices converts — so the
+    /// cost-implied prices it reads are not named as used.
+    ///
+    /// # Errors
+    /// As [`Self::rate`].
+    pub(crate) fn probe_rate(
+        &self,
+        from: &Commodity,
+        to: &Commodity,
+        date: &str,
+    ) -> Result<Option<Dec>, ReportError> {
+        self.rate_noting(from, to, date, false)
+    }
+
+    /// [`Self::rate`], naming the cost-implied prices the route took only
+    /// when `note` is set.
+    fn rate_noting(
+        &self,
+        from: &Commodity,
+        to: &Commodity,
+        date: &str,
+        note: bool,
+    ) -> Result<Option<Dec>, ReportError> {
         let Some(routes) = &self.routes else {
             return Ok(self
                 .db
@@ -1190,17 +1251,32 @@ impl<'a> HoldingsInputs<'a> {
                 .map(|price| price.quantity));
         };
         let key = (from.clone(), to.clone(), date.to_string());
-        if let Some(rate) = routes
+        let memoized = routes
             .memo
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(&key)
-        {
-            return Ok(*rate);
-        }
-        let found = routes.prices.rate(from, to, date)?;
-        let rate = found.map(|(rate, used)| {
-            if !used.is_empty() {
+            .map(|found| {
+                // The prices are copied only when they are to be named, and
+                // nearly every route takes none.
+                found
+                    .as_ref()
+                    .map(|(rate, used)| (*rate, if note { used.clone() } else { Vec::new() }))
+            });
+        let found = match memoized {
+            Some(found) => found,
+            None => {
+                let found = routes.prices.rate(from, to, date)?;
+                routes
+                    .memo
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(key, found.clone());
+                found
+            }
+        };
+        Ok(found.map(|(rate, used)| {
+            if note && !used.is_empty() {
                 routes
                     .from_costs
                     .lock()
@@ -1208,13 +1284,7 @@ impl<'a> HoldingsInputs<'a> {
                     .extend(used);
             }
             rate
-        });
-        routes
-            .memo
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key, rate);
-        Ok(rate)
+        }))
     }
 
     /// The latest `P` price of `symbol` on or before `as_of`, in `base`
@@ -1229,6 +1299,7 @@ impl<'a> HoldingsInputs<'a> {
         directive_price_by(
             &self.db,
             &|from, to, date| self.rate(from, to, date),
+            &|from, to, date| self.probe_rate(from, to, date),
             symbol,
             base,
             as_of,
@@ -1496,9 +1567,11 @@ fn replay_pools(
                     qty: amount.quantity,
                     // A lot basis counts as the cost hledger 2 derives from it.
                     cost: amount.effective_cost().map(crate::model::CostView::to_cost),
-                    lot_basis: (posting.amounts.len() == 1)
-                        .then(|| lot_basis_leaving(posting, base))
-                        .flatten(),
+                    lot_basis: if posting.amounts.len() == 1 {
+                        lot_basis_leaving(posting, inputs, base)?
+                    } else {
+                        None
+                    },
                 });
 
                 // Ensure the pool exists; update its name, latest-touch anchor
@@ -1820,13 +1893,11 @@ fn latest_directive_price(
     base: &Commodity,
     as_of: &str,
 ) -> Result<Option<DatedPrice>, ReportError> {
-    directive_price_by(
-        db,
-        &|from, to, date| Ok(db.lookup_in(from, to, date).map(|price| price.quantity)),
-        symbol,
-        base,
-        as_of,
-    )
+    let direct =
+        |from: &Commodity, to: &Commodity, date: &str| -> Result<Option<Dec>, ReportError> {
+            Ok(db.lookup_in(from, to, date).map(|price| price.quantity))
+        };
+    directive_price_by(db, &direct, &direct, symbol, base, as_of)
 }
 
 /// One unit of the first commodity in the second at a date, or `None`:
@@ -1834,10 +1905,13 @@ fn latest_directive_price(
 type RateFn<'r> = dyn Fn(&Commodity, &Commodity, &str) -> Result<Option<Dec>, ReportError> + 'r;
 
 /// [`latest_directive_price`] over `db`'s directives, converting a directive
-/// priced in another commodity with `rate`.
+/// priced in another commodity with `rate`. The rates of the directives it
+/// passes over are only asked with `probe`, so a cost-implied price is named
+/// as used only when the price returned took it ([`HoldingsInputs::rate`]).
 fn directive_price_by(
     db: &PriceDb,
     rate: &RateFn<'_>,
+    probe: &RateFn<'_>,
     symbol: &str,
     base: &Commodity,
     as_of: &str,
@@ -1845,55 +1919,56 @@ fn directive_price_by(
     // The index is keyed by `Commodity`, which does not borrow as `str`; one
     // key per (symbol, date) is noise next to the scan it replaces.
     let key = Commodity(symbol.to_string());
-    if !db.ever_priced_in(&key, base) {
+    // The newest in-effect directive whose target converts, with its target.
+    let chosen = if db.ever_priced_in(&key, base) {
+        let mut converted = None;
+        for directive in db.in_effect_by_target(&key, as_of) {
+            if *directive.price.commodity == *base {
+                return Ok(Some(DatedPrice {
+                    qty: directive.price.quantity,
+                    date: directive.date.to_string(),
+                }));
+            }
+            if converted.is_none()
+                && let Some(rate) = probe(directive.price.commodity, base, as_of)?
+            {
+                converted = Some((directive, rate));
+            }
+        }
+        converted
+    } else {
         // Nothing prices `symbol` in `base` at any date, so the base-priced arm
-        // below can never fire and the answer is just the newest directive whose
+        // above can never fire and the answer is just the newest directive whose
         // own target converts. Asking each of the symbol's few targets once
         // settles that — "none converts" without touching the prefix at all,
         // which is what a symbol quoted only in other currencies used to pay a
         // full in-effect scan for at every series point.
         let mut rates: BTreeMap<&Commodity, Dec> = BTreeMap::new();
         for target in db.price_targets(&key) {
-            if let Some(rate) = rate(target, base, as_of)? {
+            if let Some(rate) = probe(target, base, as_of)? {
                 rates.insert(target, rate);
             }
         }
         if rates.is_empty() {
             return Ok(None);
         }
-        return db
-            .in_effect_by_target(&key, as_of)
+        db.in_effect_by_target(&key, as_of)
             .into_iter()
             .find_map(|directive| {
-                let rate = rates.get(directive.price.commodity)?;
-                Some(
-                    mul_raw(directive.price.quantity, *rate).map(|qty| DatedPrice {
-                        qty,
-                        date: directive.date.to_string(),
-                    }),
-                )
+                let rate = *rates.get(directive.price.commodity)?;
+                Some((directive, rate))
             })
-            .transpose()
-            .map_err(ReportError::from);
-    }
-    let mut converted: Option<DatedPrice> = None;
-    for directive in db.in_effect_by_target(&key, as_of) {
-        if *directive.price.commodity == *base {
-            return Ok(Some(DatedPrice {
-                qty: directive.price.quantity,
-                date: directive.date.to_string(),
-            }));
-        }
-        if converted.is_none()
-            && let Some(rate) = rate(directive.price.commodity, base, as_of)?
-        {
-            converted = Some(DatedPrice {
-                qty: mul_raw(directive.price.quantity, rate)?,
-                date: directive.date.to_string(),
-            });
-        }
-    }
-    Ok(converted)
+    };
+    let Some((directive, probed)) = chosen else {
+        return Ok(None);
+    };
+    // The price this returns took this rate: ask it for the figure, so its
+    // cost-implied prices are named.
+    let rate = rate(directive.price.commodity, base, as_of)?.unwrap_or(probed);
+    Ok(Some(DatedPrice {
+        qty: mul_raw(directive.price.quantity, rate)?,
+        date: directive.date.to_string(),
+    }))
 }
 
 /// Fold one transaction's cost annotations into the running "latest usable
