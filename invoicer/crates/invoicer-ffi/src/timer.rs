@@ -93,37 +93,19 @@ pub struct TimerSettings {
     pub running_shows: RunningShows,
 }
 
-/// What a running timer's figure counts.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[cfg_attr(target_vendor = "apple", derive(uniffi::Enum))]
+/// What a running timer's figure counts: the tracker's own
+/// [`shows::RunningShows`], as Swift sees it.
+pub use invoicer_core::time::shows::RunningShows;
+
+#[cfg(target_vendor = "apple")]
+#[uniffi::remote(Enum)]
 pub enum RunningShows {
     /// The running account's time today (the default).
-    #[default]
     Account,
     /// Everything tracked today.
     Day,
     /// Only this stretch.
     Session,
-}
-
-impl From<shows::RunningShows> for RunningShows {
-    fn from(shows: shows::RunningShows) -> Self {
-        match shows {
-            shows::RunningShows::Account => Self::Account,
-            shows::RunningShows::Day => Self::Day,
-            shows::RunningShows::Session => Self::Session,
-        }
-    }
-}
-
-impl From<RunningShows> for shows::RunningShows {
-    fn from(shows: RunningShows) -> Self {
-        match shows {
-            RunningShows::Account => Self::Account,
-            RunningShows::Day => Self::Day,
-            RunningShows::Session => Self::Session,
-        }
-    }
 }
 
 /// The tracker as the menu shows it, at one moment.
@@ -375,7 +357,7 @@ impl TimerCore {
         let shared = &self.shared;
         let _writing = lock(&shared.writes);
         let moved = shared.settings().books.as_deref() != books;
-        let running_shows = shows::RunningShows::from(settings.running_shows);
+        let running_shows = settings.running_shows;
         shared.save_global(&json!({
             "timer": {
                 "books": books,
@@ -1023,7 +1005,7 @@ impl Snapshot {
             person: prefs.person.clone(),
             today: String::new(),
             day_banked: 0,
-            shows: settings.running_shows.into(),
+            shows: settings.running_shows,
         }
     }
 
@@ -1036,7 +1018,7 @@ impl Snapshot {
         settings: &TimerSettings,
         now: f64,
     ) -> Self {
-        let shows = shows::RunningShows::from(settings.running_shows);
+        let shows = settings.running_shows;
         let stretch = state.running.as_ref().map(|running| {
             #[allow(clippy::cast_precision_loss, reason = "epoch seconds fit an f64")]
             let since =
@@ -1380,7 +1362,7 @@ fn settings_of(prefs: &Value) -> TimerSettings {
             .to_string(),
         direct_keys: timer["direct-keys"].as_bool().unwrap_or(false),
         toast: timer["toast"].as_bool().unwrap_or(true),
-        running_shows: shows::RunningShows::from_prefs(prefs).into(),
+        running_shows: RunningShows::from_prefs(prefs),
     }
 }
 
