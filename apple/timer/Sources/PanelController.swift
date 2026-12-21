@@ -41,6 +41,15 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         case search
     }
 
+    /// What the content is built from, with the figures left out (see
+    /// `render`).
+    private struct Layout: Equatable {
+        var state: TimerState
+        var welcome: Bool
+        var mode: Mode
+        var activationDisplay: String
+    }
+
     private static let width: CGFloat = 330
     private static let inset: CGFloat = 14
 
@@ -61,6 +70,10 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     private var welcome = false
     private var mode = Mode.list
     private var pendingRender = false
+    /// The layout of what is drawn; nil before the first build.
+    private var drawnLayout: Layout?
+    /// The figures drawn, each with how it reads from a state.
+    private var figures: [(label: NSTextField, text: (TimerState) -> String)] = []
     private var noteBeforeEditing = ""
     private var selectable: [(row: ClickableRow, action: () -> Void)] = []
     private var selectedIndex: Int?
@@ -69,7 +82,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         let controls = LoginItemControls()
         controls.onToggle = { [weak self] on in
             self?.actions?.setStartAtLogin(on)
-            self?.render() // the line and the approval button follow the new status
+            self?.render(anew: true) // the line and the approval button follow the new status
         }
         return controls
     }()
@@ -145,7 +158,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         self.welcome = welcome
         mode = .list
         selectedIndex = nil
-        render()
+        render(anew: true) // last time's hover and selection are stale
         place(under: buttonWindow)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(keyView)
@@ -192,10 +205,12 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     }
 
     /// New state while open: a minute tick, a change from elsewhere, an action.
+    /// Mid-search or mid-note only the figures change; anything more waits
+    /// for the field to be left (building anew would take the field away).
     func update(state: TimerState) {
         self.state = state
         guard panel.isVisible else { return }
-        if mode == .search || noteField.currentEditor() != nil {
+        if mode == .search || noteField.currentEditor() != nil, layout(of: state) != drawnLayout {
             pendingRender = true
             return
         }
@@ -313,15 +328,56 @@ final class PanelController: NSObject, NSTextFieldDelegate {
 
     // MARK: Content
 
-    private func render() {
+    /// Draws the state. Only the figures change when nothing else did (the
+    /// minute tick, a step): set in place, a row under a still pointer keeps
+    /// its highlight, which a new row only gets once the pointer moves.
+    /// Anything else builds the content anew, as does `anew`.
+    private func render(anew: Bool = false) {
         pendingRender = false
+        guard let state else { return }
+        let layout = layout(of: state)
+        if !anew, layout == drawnLayout {
+            for figure in figures {
+                let text = figure.text(state)
+                if figure.label.stringValue != text { figure.label.stringValue = text }
+            }
+            return
+        }
+        build(state)
+        drawnLayout = layout
+    }
+
+    /// `state` with every figure the content shows blanked, and what else it
+    /// is built from. Whatever ticks must be blanked here (and drawn with
+    /// `figure`), or each tick builds the content anew.
+    private func layout(of state: TimerState) -> Layout {
+        var bare = state
+        bare.todayMinutes = 0
+        bare.running?.since = ""
+        bare.running?.shownMinutes = 0
+        bare.running?.sessionMinutes = 0
+        for index in bare.slots.indices {
+            bare.slots[index].todayMinutes = 0
+        }
+        return Layout(state: bare, welcome: welcome, mode: mode, activationDisplay: activationDisplay)
+    }
+
+    /// A figure that follows the state in place (see `render`).
+    private func figure(size: CGFloat = 12, weight: NSFont.Weight = .regular, color: NSColor = .secondaryLabelColor,
+                        _ text: @escaping (TimerState) -> String) -> NSTextField {
+        let label = UI.figure(state.map(text) ?? "", size: size, weight: weight, color: color)
+        figures.append((label, text))
+        return label
+    }
+
+    private func build(_ state: TimerState) {
         for view in stack.arrangedSubviews {
             stack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
         selectable = []
+        figures = []
 
-        guard let state else { return }
         add(header(state), fullWidth: true, spacingAfter: 8)
         if welcome {
             renderWelcome()
@@ -357,7 +413,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         books.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         var views: [NSView] = [books]
         if state.configured, state.problem == nil, !welcome {
-            views.append(UI.figure("Today \(Text.minutes(state.todayMinutes))", size: 12, weight: .semibold))
+            views.append(figure(size: 12, weight: .semibold) { "Today \(Text.minutes($0.todayMinutes))" })
         }
         return UI.row(views)
     }
@@ -370,8 +426,8 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         let name = UI.label(running.label, weight: .semibold)
         name.setContentHuggingPriority(.defaultLow, for: .horizontal)
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let since = UI.figure("since \(running.since)", size: 11, color: .tertiaryLabelColor)
-        let shown = UI.figure(Text.minutes(running.shownMinutes), size: 13, weight: .semibold, color: .labelColor)
+        let since = figure(size: 11, color: .tertiaryLabelColor) { "since \($0.running?.since ?? "")" }
+        let shown = figure(size: 13, weight: .semibold, color: .labelColor) { Text.minutes($0.running?.shownMinutes ?? 0) }
         let line = UI.row([marker, name, since, shown])
         guard clickable else { return line }
         let row = clickableRow(line) { [weak self] in self?.actions?.stop() }
@@ -414,8 +470,11 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         let isOther = slot.key == 0 && slot.account == nil
         let text = slot.label ?? (isOther ? "Other…" : "—")
         let name = UI.label(text, color: slot.account == nil && !isOther ? .tertiaryLabelColor : .labelColor)
-        let figure = slot.account == nil ? [] : [UI.figure(Text.minutes(slot.todayMinutes))]
-        let line = Self.listLine(key: String(slot.key), running: slot.running, name: name, then: figure)
+        let key = slot.key
+        let today = slot.account == nil ? [] : [figure { state in
+            Text.minutes(state.slots.first { $0.key == key }?.todayMinutes ?? 0)
+        }]
+        let line = Self.listLine(key: String(key), running: slot.running, name: name, then: today)
         let row = clickableRow(line, byKeys: slot.account != nil || isOther) { [weak self] in
             if isOther { self?.openSearch() } else { self?.actions?.toggleSlot(slot.key) }
         }
