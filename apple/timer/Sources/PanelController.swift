@@ -154,9 +154,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
 
     func close() {
         guard panel.isVisible else { return }
-        if noteField.currentEditor() != nil {
-            panel.makeFirstResponder(keyView) // ends editing, which saves the note
-        }
+        endNoteEditing()
         if let monitor = outsideClickMonitor {
             NSEvent.removeMonitor(monitor)
             outsideClickMonitor = nil
@@ -186,10 +184,19 @@ final class PanelController: NSObject, NSTextFieldDelegate {
             NSSound.beep()
             return
         }
+        endNoteEditing() // ⌃⌥⌘0 can come mid-note: keep what was typed
         mode = .search
         render()
         search.reset()
         search.focus()
+    }
+
+    /// Leaves the note field, if it is being edited: ending the edit saves
+    /// the note. Rendering the panel anew mid-edit would drop it instead.
+    private func endNoteEditing() {
+        if noteField.currentEditor() != nil {
+            panel.makeFirstResponder(keyView)
+        }
     }
 
     private func leaveSearch() {

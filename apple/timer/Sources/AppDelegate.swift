@@ -236,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         case let .slot(key):
             // ⌃⌥⌘0 opens the account search, as `0` does in the panel.
             if key == 0 {
-                if !panel.isOpen { openPanel(search: true) } else { panel.openSearch() }
+                openPanel(search: true)
             } else {
                 toggleSlot(key)
             }
