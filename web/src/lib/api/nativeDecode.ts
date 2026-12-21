@@ -1669,6 +1669,8 @@ interface RawJournalInfo {
     // The whole-journal display metadata.
     reportStyles?: unknown;
     dominantCommodity?: unknown;
+    // The posted commodities that are money; absent from older engines.
+    money?: unknown;
     txnCount?: unknown;
     firstDate?: unknown;
     lastDate?: unknown;
@@ -5494,6 +5496,13 @@ export interface JournalInfo {
     reportStyles: CommodityStyles;
     /** The journal's most-posted commodity ("$" for an empty journal) — the one "which commodity" rule. */
     dominantCommodity: string;
+    /**
+     * The posted commodities that are money (currencies by glyph or code, and
+     * symbols a `currency:` tag declares), as the engine tells them: what a
+     * chart of one commodity leads with (`leadCommodity`). Empty from an older
+     * engine, and then a chart draws the commodity most figures are in.
+     */
+    money: ReadonlySet<string>;
     txnCount: number;
     /** Earliest / latest primary transaction date; null exactly when `txnCount` is 0. */
     firstDate: ISODate | null;
@@ -5545,18 +5554,19 @@ function decodeAccountClasses(raw: unknown): AccountClasses {
     return classes;
 }
 
-/**
- * `outsideFiles` is informational only (a quiet notice in Settings), so it is
- * decoded leniently: absent (an older engine) or not an array → none, and a
- * non-string entry is dropped rather than failing the whole journal load.
- */
 /** `closedAccounts`: lenient like `outsideFiles`, since only the pickers read it. A non-date value is dropped. */
 function decodeClosedAccounts(raw: unknown): ReadonlyMap<string, string> {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return new Map();
     return new Map(Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry[1])));
 }
 
-function decodeOutsideFiles(raw: unknown): readonly string[] {
+/**
+ * `outsideFiles` and `money` are niceties (a quiet notice in Settings; which
+ * commodity a chart leads with), so they are decoded leniently: absent (an
+ * older engine) or not an array → none, and a non-string entry is dropped
+ * rather than failing the whole journal load.
+ */
+function decodeLenientStrings(raw: unknown): readonly string[] {
     if (!Array.isArray(raw)) return Object.freeze([]);
     return Object.freeze(raw.filter((entry): entry is string => typeof entry === "string"));
 }
@@ -5583,12 +5593,13 @@ export function decodeJournalInfo(raw: unknown): JournalInfo {
         commodityStyles: normalizeCommodityStyles(info.commodityStyles),
         reportStyles: normalizeCommodityStyles(info.reportStyles),
         dominantCommodity: str(info.dominantCommodity, "journal info dominantCommodity"),
+        money: new Set(decodeLenientStrings(info.money)),
         txnCount: num(info.txnCount, "journal info txnCount"),
         firstDate: optStr(info.firstDate, "journal info firstDate"),
         lastDate: optStr(info.lastDate, "journal info lastDate"),
         accounts: decodeAccountClasses(info.accounts),
         generation: str(info.generation, "journal info generation"),
-        outsideFiles: decodeOutsideFiles(info.outsideFiles),
+        outsideFiles: decodeLenientStrings(info.outsideFiles),
         closedAccounts: decodeClosedAccounts(info.closedAccounts),
     });
 }

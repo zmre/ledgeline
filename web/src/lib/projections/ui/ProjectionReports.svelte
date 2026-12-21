@@ -55,6 +55,7 @@
     import AccountReportControls from "#lib/reports/ui/AccountReportControls.svelte";
     import AccountReportView from "#lib/reports/ui/AccountReportView.svelte";
     import {filterAccountReport} from "#lib/reports/ui/accountReportRows.js";
+    import {journal} from "#lib/stores/journal.svelte.js";
 
     let {
         tab = $bindable(),
@@ -96,7 +97,7 @@
         commoditiesNote?: string;
     } = $props();
 
-    const commodity = $derived(chartCommodity(projection, fallbackCommodity));
+    const commodity = $derived(chartCommodity(projection, fallbackCommodity, journal.money));
     /**
      * What every comparison's Δ% is figured in: the statements' valuation base,
      * else (no `P` prices, so the engine names none) the projection's dominant

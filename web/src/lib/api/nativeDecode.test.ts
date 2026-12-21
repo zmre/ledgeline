@@ -2181,6 +2181,7 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
     const DECODED_META = {
         reportStyles: new Map(),
         dominantCommodity: "$",
+        money: new Set(),
         txnCount: 0,
         firstDate: null,
         lastDate: null,
@@ -2268,6 +2269,13 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         expect(decodeJournalInfo({...META}).outsideFiles).toEqual([]);
         expect(decodeJournalInfo({...META, outsideFiles: "../x.journal"}).outsideFiles).toEqual([]);
         expect(decodeJournalInfo({...META, outsideFiles: [7, "/Volumes/Shared/x.journal", null]}).outsideFiles).toEqual(["/Volumes/Shared/x.journal"]);
+    });
+
+    it("decodes the money a chart leads with, leniently", () => {
+        expect([...decodeJournalInfo({...META, money: ["$", "₹"]}).money]).toEqual(["$", "₹"]);
+        // An older engine sends none, and a chart then draws the most figures.
+        expect(decodeJournalInfo({...META}).money.size).toBe(0);
+        expect([...decodeJournalInfo({...META, money: ["€", 7, null]}).money]).toEqual(["€"]);
     });
 
     it("throws rather than labelling the screen with whatever a non-string stringifies to", () => {

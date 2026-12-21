@@ -219,6 +219,33 @@ impl Money {
     pub fn is_money(&self, commodity: &Commodity) -> bool {
         self.currencies.is_currency(&commodity.0) || self.codes.is_tagged(&commodity.0)
     }
+
+    /// Which of `commodities` are money in `journal`: [`Money::of`]'s, or a
+    /// currency code a `P` directive prices something in. The same test a
+    /// report's Show in makes ([`ReportPrices::is_currency`]), so a chart can
+    /// lead with the money its accounts hold. Ascending.
+    #[must_use]
+    pub fn among<'a>(
+        journal: &Journal,
+        commodities: impl IntoIterator<Item = &'a Commodity>,
+    ) -> Vec<Commodity> {
+        let money = Self::of(journal);
+        let priced_in: BTreeSet<&Commodity> = journal
+            .prices
+            .target_styles()
+            .map(|(target, _)| target)
+            .collect();
+        commodities
+            .into_iter()
+            .filter(|commodity| {
+                money.is_money(commodity)
+                    || (is_iso_code(&commodity.0) && priced_in.contains(commodity))
+            })
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
 }
 
 impl ReportPrices {

@@ -16,7 +16,7 @@
 // rather than quietly plotting a fraction of the answer.
 
 import type {Dec} from "#lib/domain/money.js";
-import {rankCommodities, toNumber, type MixedAmount} from "#lib/domain/money.js";
+import {leadCommodity, toNumber, type MixedAmount} from "#lib/domain/money.js";
 import type {PeriodInterval} from "#lib/reports/ui/params.js";
 import type {AssetRow, BalanceSeries, Projection} from "./types";
 
@@ -50,16 +50,24 @@ function* projectionAmounts(projection: Projection): Generator<MixedAmount> {
 }
 
 /**
- * The commodity to chart: the one the projection carries the most figures in.
+ * The commodity to chart: the money most of the projection's balance sheet
+ * accounts hold, among those the charts draw (`leadCommodity`, the rule Home,
+ * Insights and the report charts lead with), ties to the one the charts carry
+ * the most figures in.
  *
- * Counted over every figure a chart would draw, so a scenario written in `$`
- * against an opening balance in `$` charts `$` even when one stray EUR line is
- * present. Ties break lexicographically so the choice is stable across reloads
- * rather than dependent on map order — which is `rankCommodities`' own
- * guarantee, so the head of its ranking IS this answer.
+ * So a rupee book whose few dollar accounts post every month still charts
+ * rupees, and a scenario written in `$` against an opening balance in `$`
+ * charts `$` even when one stray EUR line is present. Ties are total
+ * (`rankCommodities` breaks its own lexically), so a reload cannot change the
+ * answer. `money` is the journal's (`journal.money`); empty, the commodity
+ * most figures are in.
  */
-export function chartCommodity(projection: Projection, fallback: string): string {
-    return rankCommodities(projectionAmounts(projection))[0] ?? fallback;
+export function chartCommodity(projection: Projection, fallback: string, money: ReadonlySet<string>): string {
+    const accounts = projection.balanceSheet.sections
+        .flatMap((section) => section.groups.flatMap((group) => group.rows))
+        .filter((row) => row.kind === "account")
+        .map((row) => row.amount);
+    return leadCommodity(accounts, projectionAmounts(projection), money) ?? fallback;
 }
 
 /**

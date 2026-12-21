@@ -138,7 +138,7 @@ The tag inherits to sub-accounts. It works on cash accounts too: tag several ban
 
 Above the statement, one stacked bar per period for each section: **Operating**, **Investing**, **Financing**, and **Exchange rates** when there is any. Cash in is above zero and cash out below it, and the **Net change in cash** is the line across the bars. Every bar segment is a section total in the statement below. Each section's bars use the colour of its heading in the statement, so the chart and the table use the same colour for Operating, Investing and Financing whatever their sizes. Exchange rates is grey.
 
-The chart draws one currency. Anything else is named under it ("Charted in $ only; EUR not shown"), and the statement still shows it. **Show in** draws everything in one. With Interval set to Total there is one column, so the chart asks for a wider range instead of drawing a single bar.
+The chart draws one currency, the one most of its accounts hold. Anything else is named under it ("Charted in $ only; EUR not shown"), and the statement still shows it. **Show in** draws everything in one. With Interval set to Total there is one column, so the chart asks for a wider range instead of drawing a single bar.
 
 ## Export
 
