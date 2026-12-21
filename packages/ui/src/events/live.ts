@@ -3,7 +3,10 @@
 // (server-sent events), read with `fetch` because the route needs the bearer
 // token and an `EventSource` can't send a header. The server sends `ready`
 // once the stream is live and `changed` ({paths}) after each settled change on
-// disk has been re-read and reconciled; the pages re-fetch what they show.
+// disk has been re-read and reconciled; the pages re-fetch what they show. An
+// app that watches this computer's shared preferences (the Invoicer's desktop
+// window) also sends `prefs` when `ui-prefs.toml` changes, and the app reads
+// its preferences again (`onPrefs`); the others never send it.
 import {authHeaders} from "#ui/api/client.js";
 
 /** One server-sent event. */
@@ -59,6 +62,8 @@ export function retryDelay(failures: number): number {
 export interface ChangeListener {
     /** Files changed on disk (by the books folder); `[]` means reload everything. */
     onChange: (paths: string[]) => void;
+    /** `ui-prefs.toml` changed on disk (another app saved it, or this one): read the preferences again. */
+    onPrefs?: () => void;
     /** The events route (default `/api/events`). */
     path?: string;
 }
@@ -68,7 +73,7 @@ export interface ChangeListener {
  * reconnecting after a failure or the end of the stream (File → Open). A
  * reconnect that comes back `ready` reports `[]`: changes may have been missed.
  */
-export function listenForChanges({onChange, path = "/api/events"}: ChangeListener, fetcher: typeof fetch = fetch): () => void {
+export function listenForChanges({onChange, onPrefs, path = "/api/events"}: ChangeListener, fetcher: typeof fetch = fetch): () => void {
     const abort = new AbortController();
     let failures = 0;
     let connectedBefore = false;
@@ -94,6 +99,8 @@ export function listenForChanges({onChange, path = "/api/events"}: ChangeListene
                     connectedBefore = true;
                 } else if (event.event === "changed") {
                     onChange(changedPaths(event.data));
+                } else if (event.event === "prefs") {
+                    onPrefs?.();
                 }
             }
         }
