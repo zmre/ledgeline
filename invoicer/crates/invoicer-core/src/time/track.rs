@@ -392,7 +392,8 @@ fn last_clock_out(book: &TimeBook, person: Option<&str>, before: &Moment) -> Opt
 /// What Track shows at `now`, for the person in `prefs`. `book` is `None`
 /// before setup: every slot empty, `configured: false`. `stopped_last` is
 /// the account the caller last stopped, when it knows (the app does; the
-/// files don't say), for the resume hint; else the latest line is used.
+/// files don't say), for the resume hint; else (or when that account has no
+/// line) the latest line is used.
 #[must_use]
 pub fn state(
     books: &TimeBooks,
@@ -501,10 +502,17 @@ pub fn state(
             last_activity: last_clock_out(book, person, &r.since).map(|m| timestamp(&m)),
         })
     });
-    let last = mine()
-        .enumerate()
-        .filter(|(_, entry)| stopped_last.is_none_or(|a| entry.account == a))
-        .max_by(|(ia, a), (ib, b)| (a.date.as_str(), ia).cmp(&(b.date.as_str(), ib)))
+    let latest = |named: Option<&str>| {
+        mine()
+            .enumerate()
+            .filter(|(_, entry)| named.is_none_or(|a| entry.account == a))
+            .max_by(|(ia, a), (ib, b)| (a.date.as_str(), ia).cmp(&(b.date.as_str(), ib)))
+    };
+    // The last stop's account may have no line (a stop under 30 s, its
+    // lines since removed): the latest line, rather than no hint.
+    let last = stopped_last
+        .and_then(|account| latest(Some(account)))
+        .or_else(|| latest(None))
         .map(|(_, entry)| Last {
             account: entry.account.clone(),
             label: label(book, &entry.account),

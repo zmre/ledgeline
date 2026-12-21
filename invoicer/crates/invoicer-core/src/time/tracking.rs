@@ -242,7 +242,9 @@ impl Tracking<'_> {
     }
 
     /// `written`, with slot 0 to remember (an account `chosen` by name and
-    /// started, outside slots 1–9 in `book`) and its stop kept.
+    /// started, outside slots 1–9 in `book`) and its stop kept. A discard
+    /// is no stop: nothing ended there, so snap and the resume hint keep the
+    /// one before it.
     fn tracked(
         &self,
         book: &TimeBook,
@@ -261,6 +263,7 @@ impl Tracking<'_> {
             .done
             .stopped
             .as_ref()
+            .filter(|stopped| !stopped.discarded)
             .and_then(|stopped| {
                 let stop = LastStop {
                     at: parse_moment(&stopped.at)?,

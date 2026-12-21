@@ -418,3 +418,93 @@ fn two_apps_writing_the_same_books_retry_and_lose_nothing() {
     assert_eq!(banked(&after, "clients:acme:advisory"), 90);
     assert_eq!(banked(&after, "internal:admin"), 45);
 }
+
+#[test]
+fn a_discard_is_no_last_stop() {
+    let books = books();
+    let (time, prefs, stops) = (books.open(), pat(), books.stops());
+    let tracking = Tracking {
+        books: &time,
+        book: None,
+        prefs: &prefs,
+        stops: &stops,
+    };
+    tracking
+        .start(
+            &account("clients:acme:tax-return"),
+            &at("2026-11-26T13:00:00"),
+        )
+        .expect("start");
+    tracking
+        .stop(&at("2026-11-26T13:40:20"), false)
+        .expect("stop");
+    // A timer started by mistake and discarded ended nothing.
+    tracking
+        .start(
+            &account("clients:initech:roadmap"),
+            &at("2026-11-26T13:50:00"),
+        )
+        .expect("start");
+    let discarded = tracking
+        .stop(&at("2026-11-26T13:55:00"), true)
+        .expect("discard");
+    assert!(discarded.warnings.is_empty(), "{:?}", discarded.warnings);
+    assert_eq!(
+        tracking.last_stop(),
+        Some(LastStop {
+            at: at("2026-11-26T13:40:20"),
+            account: "clients:acme:tax-return".to_string(),
+        })
+    );
+    let state = tracking.state(&at("2026-11-26T14:00:00")).expect("state");
+    assert_eq!(
+        state.last.as_ref().map(|l| l.account.as_str()),
+        Some("clients:acme:tax-return")
+    );
+    // Snap still goes back to the real stop.
+    tracking
+        .start(&Target::Slot(2), &at("2026-11-26T14:10:00"))
+        .expect("start");
+    let snapped = tracking
+        .snap(None, &at("2026-11-26T14:11:00"))
+        .expect("snap");
+    assert_eq!(
+        snapped.written.done.since.as_deref(),
+        Some("2026-11-26T13:40:20")
+    );
+}
+
+#[test]
+fn the_resume_hint_outlives_a_last_stop_with_no_line() {
+    let books = books();
+    let (time, prefs, stops) = (books.open(), pat(), books.stops());
+    let tracking = Tracking {
+        books: &time,
+        book: None,
+        prefs: &prefs,
+        stops: &stops,
+    };
+    // Under 30 s banks nothing: the last stop names an account with no line.
+    tracking
+        .start(
+            &account("clients:initech:roadmap"),
+            &at("2026-11-26T13:50:00"),
+        )
+        .expect("start");
+    tracking
+        .stop(&at("2026-11-26T13:50:10"), false)
+        .expect("stop");
+    assert_eq!(
+        tracking.last_stop().map(|stop| stop.account),
+        Some("clients:initech:roadmap".to_string())
+    );
+    let state = tracking.state(&at("2026-11-26T14:00:00")).expect("state");
+    // The latest line instead: today's last.
+    assert_eq!(
+        state
+            .last
+            .as_ref()
+            .map(|l| (l.account.as_str(), l.date.as_str())),
+        Some(("internal:admin", TODAY))
+    );
+}
