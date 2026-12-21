@@ -207,6 +207,9 @@ pub struct ReportPrices {
 pub struct Money {
     currencies: Currencies,
     codes: CurrencyCodes,
+    /// The currency codes a `P` directive prices something in
+    /// ([`Money::with_rates`]).
+    rates_in: BTreeSet<Commodity>,
 }
 
 impl Money {
@@ -218,6 +221,27 @@ impl Money {
         Self {
             currencies: Currencies::from_declared(&journal.transactions, &declared),
             codes: CurrencyCodes::from_tags(&journal.commodity_tags),
+            rates_in: BTreeSet::new(),
+        }
+    }
+
+    /// [`Money::of`], and every currency code a `P` directive of `journal`
+    /// prices something in, which is money even when no posting moves it
+    /// (`P USD INR83` is a rate): the whole test a report's Show in makes
+    /// ([`ReportPrices::is_currency`]), for a reader with the journal but no
+    /// report prices. A pass over every posting, so a server builds it once
+    /// per journal.
+    #[must_use]
+    pub fn with_rates(journal: &Journal) -> Self {
+        Self {
+            rates_in: journal
+                .prices
+                .target_styles()
+                .map(|(target, _)| target)
+                .filter(|target| is_iso_code(&target.0))
+                .cloned()
+                .collect(),
+            ..Self::of(journal)
         }
     }
 
@@ -226,41 +250,64 @@ impl Money {
         Self {
             currencies: Currencies::from_declared(txns, &BTreeMap::new()),
             codes: CurrencyCodes::default(),
+            rates_in: BTreeSet::new(),
         }
     }
 
     /// Whether `commodity` is money.
     #[must_use]
     pub fn is_money(&self, commodity: &Commodity) -> bool {
-        self.currencies.is_currency(&commodity.0) || self.codes.is_tagged(&commodity.0)
+        self.currencies.is_currency(&commodity.0)
+            || self.codes.is_tagged(&commodity.0)
+            || self.rates_in.contains(commodity)
     }
 
-    /// Which of `commodities` are money in `journal`: [`Money::of`]'s, or a
-    /// currency code a `P` directive prices something in. The same test a
-    /// report's Show in makes ([`ReportPrices::is_currency`]), so a chart can
-    /// lead with the money its accounts hold. Ascending.
+    /// Which of `commodities` are money in `journal` ([`Money::with_rates`]),
+    /// so a chart can lead with the money its accounts hold. Ascending.
     #[must_use]
     pub fn among<'a>(
         journal: &Journal,
         commodities: impl IntoIterator<Item = &'a Commodity>,
     ) -> Vec<Commodity> {
-        let money = Self::of(journal);
-        let priced_in: BTreeSet<&Commodity> = journal
-            .prices
-            .target_styles()
-            .map(|(target, _)| target)
-            .collect();
+        let money = Self::with_rates(journal);
         commodities
             .into_iter()
-            .filter(|commodity| {
-                money.is_money(commodity)
-                    || (is_iso_code(&commodity.0) && priced_in.contains(commodity))
-            })
+            .filter(|commodity| money.is_money(commodity))
             .cloned()
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect()
     }
+}
+
+/// The money most accounts hold: `held` names each account with a commodity
+/// it holds a nonzero amount of, and an account counts once per commodity
+/// however often it is named. Ties go to the one with the most `uses`, then
+/// the lexically first. `None` when no account holds money. What Home's
+/// insights panel and the Insights dashboard lead with, over their income and
+/// expense accounts, so a vest paid in shares or AI tokens bought in rupees
+/// never lead.
+pub(crate) fn most_held_money<'a>(
+    held: impl IntoIterator<Item = (&'a str, &'a Commodity)>,
+    is_money: impl Fn(&Commodity) -> bool,
+    uses: impl Fn(&Commodity) -> usize,
+) -> Option<&'a Commodity> {
+    held.into_iter()
+        .filter(|(_, commodity)| is_money(commodity))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .fold(
+            BTreeMap::<&Commodity, usize>::new(),
+            |mut accounts, (_, commodity)| {
+                *accounts.entry(commodity).or_default() += 1;
+                accounts
+            },
+        )
+        .into_iter()
+        .max_by_key(|&(commodity, accounts)| {
+            (accounts, uses(commodity), std::cmp::Reverse(commodity))
+        })
+        .map(|(commodity, _)| commodity)
 }
 
 impl ReportPrices {

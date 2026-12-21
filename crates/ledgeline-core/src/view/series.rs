@@ -30,7 +30,10 @@ use crate::decimal::Dec;
 use crate::display::{MAX_DISPLAY_DECIMALS, MAX_QUANTITY_DECIMALS, display_places, format_amount};
 use crate::model::{Amount, AmountStyle, Commodity, CostKind, Journal, Posting, Transaction};
 use crate::reports::accounts::clamp_account;
-use crate::reports::{AccountType, Interval, RootCategory, bucket_key, categorize, next_bucket};
+use crate::reports::conversion::most_held_money;
+use crate::reports::{
+    AccountType, Interval, Money, RootCategory, bucket_key, categorize, next_bucket,
+};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -215,8 +218,9 @@ pub(super) fn display_qty(qty: Dec, category: RootCategory, signs: SignConventio
 }
 
 /// The journal-wide inputs every insight reads: the journal, its account
-/// classes, its sign conventions and its declared styles — built once per
-/// snapshot by a server, borrowed here.
+/// classes, its sign conventions, its declared styles and which of its
+/// commodities are money — built once per snapshot by a server, borrowed
+/// here.
 #[derive(Clone, Copy)]
 pub struct JournalView<'a> {
     /// The parsed journal.
@@ -227,6 +231,9 @@ pub struct JournalView<'a> {
     pub signs: &'a SignTable,
     /// The declared commodity styles.
     pub declared: &'a DeclaredStyles,
+    /// Which commodities are money ([`Money::with_rates`]): what the summary
+    /// leads with.
+    pub money: &'a Money,
     /// What each posting's amounts read as under a commodity choice
     /// ([`super::shown`]), or `None` to read them as recorded.
     pub shown: Option<&'a ShownAmounts>,
@@ -328,7 +335,9 @@ pub struct Summary {
     per_commodity: Vec<CommoditySummary>,
     /// Deepest account (segments) under the account selection; at least 1.
     max_depth: usize,
-    /// `commodities[0]`, or null for an empty view.
+    /// What the panel leads with: the money most income and expense accounts
+    /// hold, ties to the most used, else `commodities[0]`; null for an empty
+    /// view.
     primary: Option<String>,
     /// The debit and credit totals of the included postings, per commodity
     /// ([`debit_credit_totals`]); empty until [`Summary::with_debit_credit`].
@@ -348,9 +357,6 @@ pub struct DebitCreditTotal {
 
 struct Tally {
     count: usize,
-    /// How many of `count` are income or expense amounts: what the panel's
-    /// Activity figures are made of, so the commodity it leads with.
-    flows: usize,
     income: Dec,
     expenses: Dec,
     /// Bit `i` set when `CATEGORY_ORDER[i]` has a posting in this commodity.
@@ -361,7 +367,6 @@ impl Default for Tally {
     fn default() -> Self {
         Self {
             count: 0,
-            flows: 0,
             income: Dec::zero(),
             expenses: Dec::zero(),
             categories: 0,
@@ -526,6 +531,9 @@ pub fn summary(view: JournalView<'_>, positions: &[u32], filter: &JournalFilter)
     let mut categories = Categories::new(classes);
     let mut styles: HashMap<&str, AmountStyle> = HashMap::new();
     let mut tallies: HashMap<&str, Tally> = HashMap::new();
+    // Each income and expense account's sum in each commodity: which money
+    // the panel leads with.
+    let mut flows: HashMap<(&str, &Commodity), Dec> = HashMap::new();
     let mut max_depth = 1;
     for (_, posting, amounts) in view.postings(positions) {
         let account = posting.account.0.as_str();
@@ -547,31 +555,37 @@ pub fn summary(view: JournalView<'_>, positions: &[u32], filter: &JournalFilter)
             tally.categories |= category_bit(category);
             let shown = display_qty(amount.quantity, category, view.conventions(symbol));
             match category {
-                RootCategory::Revenue => {
-                    tally.flows += 1;
-                    tally.income = add(tally.income, shown);
-                }
-                RootCategory::Expense => {
-                    tally.flows += 1;
-                    tally.expenses = add(tally.expenses, shown);
-                }
-                _ => {}
+                RootCategory::Revenue => tally.income = add(tally.income, shown),
+                RootCategory::Expense => tally.expenses = add(tally.expenses, shown),
+                _ => continue,
             }
+            let sum = flows
+                .entry((account, &amount.commodity))
+                .or_insert_with(Dec::zero);
+            *sum = add(*sum, amount.quantity);
         }
     }
+    // The panel leads with the money most income and expense accounts hold,
+    // ties to the most used, as the Insights dashboard draws: a rupee book
+    // that moves dollars between its own accounts more often than it earns
+    // or spends them, or buys AI tokens more often than anything else, leads
+    // with rupees. With no money earned or spent, the most used leads.
+    let lead = most_held_money(
+        flows
+            .iter()
+            .filter(|(_, sum)| !sum.is_zero())
+            .map(|(&(account, commodity), _)| (account, commodity)),
+        |commodity| view.money.is_money(commodity),
+        |commodity| {
+            tallies
+                .get(commodity.0.as_str())
+                .map_or(0, |tally| tally.count)
+        },
+    )
+    .map(|commodity| commodity.0.clone());
     let mut ranked: Vec<(&str, Tally)> = tallies.into_iter().collect();
     ranked
         .sort_by(|(a_name, a), (b_name, b)| b.count.cmp(&a.count).then_with(|| a_name.cmp(b_name)));
-    // The panel leads with the commodity most income and expenses are in,
-    // then the most used: a rupee book that moves dollars between its own
-    // accounts more often than it earns or spends them leads with rupees.
-    let lead = ranked
-        .iter()
-        .enumerate()
-        .max_by(|(a_rank, (_, a)), (b_rank, (_, b))| {
-            a.flows.cmp(&b.flows).then_with(|| b_rank.cmp(a_rank))
-        })
-        .map(|(_, entry)| entry);
     let style_of = |symbol: &str| WireStyle::from(styles.get(symbol).unwrap_or(&default_style()));
     let per_commodity: Vec<CommoditySummary> = ranked
         .iter()
@@ -616,7 +630,7 @@ pub fn summary(view: JournalView<'_>, positions: &[u32], filter: &JournalFilter)
             .collect(),
         per_commodity,
         max_depth,
-        primary: lead.map(|(symbol, _)| (*symbol).to_string()),
+        primary: lead.or_else(|| ranked.first().map(|(symbol, _)| (*symbol).to_string())),
         debit_credit: Vec::new(),
     }
 }

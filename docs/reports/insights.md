@@ -149,7 +149,7 @@ The three-month average smooths out a one-off month, but it doesn't forecast. A 
 
 ## Commodities
 
-Insights opens **as recorded**, as the statements do: every posting is read in the commodity it was written in. A box or a list row shows one figure, so the dashboard draws its figures in one commodity, the **dashboard's commodity**: the one most of the span's amounts are in. A book kept in dollars with a trip in euros draws in dollars. Bare numbers with no symbol count as one commodity, shown without a sign.
+Insights opens **as recorded**, as the statements do: every posting is read in the commodity it was written in. A box or a list row shows one figure, so the dashboard draws its figures in one commodity, the **dashboard's commodity**: the currency most of the span's income and expense accounts hold, or, on a tie, the one most of its amounts are in. A book kept in dollars with a trip in euros draws in dollars, and a rupee book that moves dollars between its own accounts more often than it earns or spends them draws in rupees. Shares, tokens and reward points never lead. Bare numbers with no symbol count as one commodity, shown without a sign.
 
 Nothing the figures leave out is dropped silently:
 
