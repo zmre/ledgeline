@@ -292,9 +292,11 @@ The tags are explained on [Accounts](../settings/accounts.md), [Balance sheet](.
 
 ### Unknown commodity tag value
 
-A `commodity` directive has a `currency:` tag Ledgeline can't use. The value must be a three-letter currency code in capitals, such as `CAD`. The same warning appears when a second directive for the symbol names a different currency; Ledgeline keeps the first. The message names the file and line.
+A `commodity` directive has a `currency:` tag Ledgeline can't use. The value must be a three-letter currency code, such as `CAD`. Lower case is fine: `cad` reads as `CAD`. The message names the file and line.
 
-Ledgeline ignores the tag, so the symbol keeps the currency it has without one: `$` is the US dollar, and `¥` has no code. Fix the value, or remove the tag. See [The currency tag](../holdings/prices.md#the-currency-tag).
+Ledgeline ignores the tag, so the symbol keeps the currency it has without one: `$` is the US dollar, and `¥` has no code. Fix the value, or remove the tag.
+
+The same warning appears when a later directive for the symbol names a different currency. Ledgeline uses the later one. Keep one `currency:` tag per symbol. See [The currency tag](../holdings/prices.md#the-currency-tag).
 
 ### Account declared more than once
 

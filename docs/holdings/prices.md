@@ -126,11 +126,22 @@ the price goes in the one the symbol is already priced in. A symbol with no
 price yet takes your Holdings base if it is that currency, else the one your
 entries use most.
 
+`¥`, `kr` and `₨` each stand for several currencies. Untagged, each takes a
+price in any of them: `¥` takes yen and yuan, `kr` Swedish, Norwegian, Danish
+and Icelandic crowns, and `₨` Pakistani, Sri Lankan, Nepalese and Indian
+rupees. Books kept in `¥` get `P 2026-06-30 TOYOTA ¥2612`, with no note.
+
 If nothing in your books stands for the currency, Ledgeline writes the price
 with the currency's code, `P 2026-06-30 SAP 180.00 EUR`, and the summary says
 so. hledger reads that line as it is. If one of your commodities is that
 currency, give it a [`currency:` tag](#the-currency-tag), and the next price
 uses it.
+
+Books written in bare numbers are the exception. Their prices are written as
+bare numbers, `P 2026-06-30 VTI 300.00`, never with a code. The summary
+suggests a `currency:` tag on your bare numbers, such as
+`commodity 1,000.00 ; currency: USD`, until one says they are the price's
+currency.
 
 London, Johannesburg and Tel Aviv quote some listings in hundredths of their
 currency: pence (`GBp`), cents (`ZAc`) and agorot (`ILA`). Ledgeline divides
@@ -143,8 +154,7 @@ A reply that doesn't name its currency is written in your Holdings base.
 Ledgeline knows which currency most symbols stand for. `$` is the US dollar,
 `€` the euro, `₹` the Indian rupee, `C$` the Canadian dollar, `R$` the
 Brazilian real, and so on. When one of yours means something else, put a
-`currency:` tag with its three-letter code, in capitals, on its `commodity`
-directive:
+`currency:` tag with its three-letter code on its `commodity` directive:
 
 ```journal
 commodity $1,000.00   ; currency: CAD
@@ -164,14 +174,15 @@ and Ledgeline reads it wherever it needs a currency's code:
   currency to be the US dollar.
 
 Without the tag, `$` is the US dollar. `¥` (the yen and the yuan), `kr` and
-`₨` each stand for several currencies, so Ledgeline gives them no code until
-you tag them.
+`₨` each stand for several currencies. Untagged, they take prices in any of
+them, but a coin has no pair in them until you tag them. A tag makes one of
+them a single currency: a `¥` tagged `CNY` takes no yen.
 
-Ledgeline ignores a value that isn't three capital letters, such as
-`currency: cad`, and lists it under
-[Problems](../journal/problems.md#unknown-commodity-tag-value). It does the same
-for a second `commodity` directive for the symbol that names a different
-currency. The first one counts.
+The code can be in any case: `cad` reads as `CAD`. Ledgeline ignores a value
+that isn't three letters, such as `currency: C$`, and lists it under
+[Problems](../journal/problems.md#unknown-commodity-tag-value). A later
+`commodity` directive for the symbol that names a different currency is listed
+there too. The later one counts.
 
 ### What a press does
 
