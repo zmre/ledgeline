@@ -80,8 +80,8 @@ pub use aggregate::{PostingFilter, account_totals, at_depth, effective_date, rol
 pub use balance_sheet::{
     BalanceSheetColumns, BalanceSheetReport, BsColumnGroup, BsColumnRow, BsColumnSection,
     BsColumnSubsection, BsGroup, BsOpts, BsRow, BsSection, BsSectionKind, BsSubsection, Valuation,
-    balance_sheet, balance_sheet_columns, balance_sheet_grouped, pivot_balance_sheets,
-    prices_any_on_sheet, prices_any_on_sheets,
+    balance_sheet, balance_sheet_columns, balance_sheet_columns_converted, balance_sheet_converted,
+    balance_sheet_grouped, pivot_balance_sheets, prices_any_on_sheet, prices_any_on_sheets,
 };
 pub use budget::{
     BudgetCell, BudgetGaps, BudgetOpts, BudgetReport, BudgetRow, GapRow, UNBUDGETED, budget_gaps,

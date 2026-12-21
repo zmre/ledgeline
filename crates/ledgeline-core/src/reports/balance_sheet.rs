@@ -7,12 +7,13 @@ use super::account_groups::{
     group_rank, resolve_bs_term,
 };
 use super::account_types::{AccountType, AccountTypes};
-use super::aggregate::{PostingFilter, account_totals, add_posting, at_depth, roll_up};
+use super::aggregate::{PostingFilter, account_totals, add_posting, at_depth, roll_up, slot_mut};
+use super::conversion::{CommodityTally, Conversion, Converted, Converter, ReportPrices, admit};
 use super::mixed_amount::MixedAmount;
 use super::outline::{OutlineKind, clip, outline};
 use super::prices::{PriceDb, ValuationMeta, priced_count, value_at};
 use super::sections::build_section;
-use super::types::{ReportMeta, SectionedReport};
+use super::types::{FromCost, ReportMeta, SectionedReport};
 use crate::decimal::Dec;
 use crate::model::{Amount, Commodity, Posting, Transaction};
 use crate::price_table::PriceSet;
@@ -359,13 +360,13 @@ const SECTIONS: [(BsSectionKind, &str, AccountType, bool); 3] = [
 ///
 /// # Valuation
 ///
-/// `explicit_prices` are the journal's `P` directives, and they are the ONLY
-/// price source: this matches `hledger bs -V`, which does not infer prices from
-/// cost annotations unless asked. (`net_worth` deliberately does infer them —
-/// it is modelling `--infer-market-prices`.) The difference is visible and
-/// intended: `sample.journal`'s GLD and TSLA have no `P` directive, so they stay
-/// as share counts and are named in `meta.unpriced` rather than being conjured
-/// into dollars from a stale cost.
+/// `explicit_prices` are the only prices read here, as given: nothing is
+/// inferred from a cost annotation, so a commodity they do not price stays as
+/// its own quantity and is named in `meta.unpriced`. A projection passes its
+/// own price stack this way. The balance sheet a reader asks for is
+/// [`balance_sheet_converted`], whose [`ReportPrices`] add the prices the
+/// journal's costs imply (hledger's `--infer-market-prices`) and which filters
+/// and converts as hledger's `cur:`, `-B` and `-V`/`-X` do.
 ///
 /// # Ordering
 ///
@@ -506,7 +507,7 @@ pub(crate) fn balance_sheet_columns_seeded(
     }
     let mut running = running.clone();
     for (end, postings) in late.iter().zip(arrivals(tail, late)) {
-        for posting in postings {
+        for (_, posting) in postings {
             running.add(posting)?;
         }
         by_date.push(builder.report(
@@ -525,8 +526,171 @@ pub(crate) fn balance_sheet_columns_seeded(
         .collect())
 }
 
+/// [`balance_sheet_grouped`] with its amounts filtered and shown as
+/// `conversion` says, through `prices` — the grouped balance sheet a reader
+/// asks for, with the commodities it can be filtered by and shown in. See
+/// [`balance_sheet_columns_converted`], which this is with one column.
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
+/// the sheet converts into; [`ReportError`] on decimal overflow.
+#[allow(clippy::too_many_arguments)]
+pub fn balance_sheet_converted(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    as_of: &str,
+    depth: Option<usize>,
+    declared: &BTreeMap<String, AccountType>,
+    groups: &BTreeMap<String, String>,
+    terms: &BTreeMap<String, BsTerm>,
+) -> Result<Converted<BalanceSheetReport>, ReportError> {
+    let Converted {
+        report,
+        commodities,
+    } = balance_sheet_columns_converted(
+        txns,
+        prices,
+        conversion,
+        &[as_of.to_string()],
+        depth,
+        declared,
+        groups,
+        terms,
+    )?;
+    let report = report.into_iter().next().ok_or_else(|| {
+        ReportError::InvalidBucketKey(format!("no balance sheet column at {as_of}"))
+    })?;
+    Ok(Converted {
+        report,
+        commodities,
+    })
+}
+
+/// [`balance_sheet_columns`] with its amounts filtered and shown as
+/// `conversion` says, through `prices`: one sheet per entry of `ends`, in the
+/// order given, and the commodities block over every posting through the last
+/// of them.
+///
+/// - Each box's balances are the kept amounts (at cost when asked), valued at
+///   the column's end: hledger's `bs -X C --value=end`.
+/// - **Retained earnings** is the income statement's net income on the same
+///   basis — the kept revenue and expense amounts, each valued at its own
+///   date — so the two statements agree.
+/// - **Valuation adjustment** is what is left for `A = L + E` to hold: the
+///   boxes on the display basis, less retained earnings, less every
+///   classified account at cost. With nothing filtered that last term is the
+///   journal's own residual, so the line is what valuation (or reading as
+///   recorded rather than at cost) moved. Under a filter it also carries what
+///   the hidden commodities would have balanced.
+/// - The `check` is that residual, every classified account at cost with
+///   nothing filtered: the integrity signal does not move with the view.
+///
+/// The groups read the as-written balances against the target (or the
+/// commodity most things are priced in), as [`balance_sheet_grouped`]'s do.
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
+/// the sheet converts into at any column's end; [`ReportError`] on decimal
+/// overflow.
+#[allow(clippy::too_many_arguments)]
+pub fn balance_sheet_columns_converted(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    ends: &[String],
+    depth: Option<usize>,
+    declared: &BTreeMap<String, AccountType>,
+    groups: &BTreeMap<String, String>,
+    terms: &BTreeMap<String, BsTerm>,
+) -> Result<Converted<Vec<BalanceSheetReport>>, ReportError> {
+    let builder = SheetBuilder::new(
+        prices.db(),
+        &BsOpts {
+            as_of: "",
+            depth,
+            value: Valuation::None,
+            value_in: conversion.target().cloned(),
+        },
+        declared,
+        groups,
+        terms,
+    );
+    let types = &builder.types;
+    let dates = column_dates(ends);
+    let arrived = arrivals(txns, &dates);
+    let classified = |account: &str| is_on_sheet(types, account) || is_earnings(types, account);
+
+    let mut tally = CommodityTally::default();
+    for (_, posting) in arrived.iter().flatten() {
+        if classified(&posting.account.0) {
+            tally.note(posting, conversion)?;
+        }
+    }
+    admit(&tally, conversion, prices, &dates)?;
+
+    let mut converter = Converter::new(conversion, prices);
+    let mut running = RunningTotals::default();
+    let mut shown: BTreeMap<String, MixedAmount> = BTreeMap::new();
+    let mut earnings = MixedAmount::new();
+    let mut by_date: Vec<BalanceSheetReport> = Vec::with_capacity(dates.len());
+    for (end, postings) in dates.iter().zip(arrived) {
+        for (date, posting) in postings {
+            running.add(posting)?;
+            let account = posting.account.0.as_str();
+            if is_on_sheet(types, account) {
+                if converter.keeps(posting) {
+                    converter.recorded(posting, slot_mut(&mut shown, account, MixedAmount::new))?;
+                }
+            } else if is_earnings(types, account) {
+                converter.flow(posting, date, &mut earnings)?;
+            }
+        }
+        let display = shown
+            .iter()
+            .map(|(account, ma)| Ok((account.clone(), converter.balance(ma, end)?)))
+            .collect::<Result<BTreeMap<_, _>, ReportError>>()?;
+        let mut retained = earnings.ma_neg()?;
+        retained.drop_zeros();
+        let classified_cost = pruned(&running.at_cost)
+            .iter()
+            .filter(|(account, _)| classified(account))
+            .try_fold(MixedAmount::new(), |acc, (_, ma)| acc.ma_add(ma))?;
+        let valuation_adjustment = sum_all(&display)?
+            .ma_add(&retained.ma_neg()?)?
+            .ma_add(&classified_cost.ma_neg()?)?;
+        by_date.push(builder.assemble(
+            end,
+            &pruned(&running.written),
+            SheetFigures {
+                display,
+                retained,
+                valuation_adjustment,
+            },
+            || running.precision.clone(),
+            conversion.target().cloned(),
+            ReportMeta::default(),
+        )?);
+    }
+
+    let meta = converter.meta();
+    let report = ends
+        .iter()
+        .map(|end| {
+            let mut sheet = by_date[dates.partition_point(|date| *date < end.as_str())].clone();
+            sheet.meta = meta.clone();
+            sheet
+        })
+        .collect();
+    Ok(Converted {
+        report,
+        commodities: tally.commodities(prices, &dates)?,
+    })
+}
+
 /// The distinct column ends, ascending: the order the one-pass column walks
-/// ([`balance_sheet_columns`], [`prices_any_on_sheets`]) visit them in.
+/// ([`balance_sheet_columns`], [`balance_sheet_columns_converted`]) visit them
+/// in.
 fn column_dates(ends: &[String]) -> Vec<&str> {
     let mut dates: Vec<&str> = ends.iter().map(String::as_str).collect();
     dates.sort_unstable();
@@ -534,16 +698,16 @@ fn column_dates(ends: &[String]) -> Vec<&str> {
     dates
 }
 
-/// Every posting placed in the first of `dates` (ascending, distinct) it falls
-/// on or before: the column it first counts in. A posting dated after the last
+/// Every posting, with its effective date, placed in the first of `dates`
+/// (ascending, distinct) it falls on or before: the column it first counts in. A posting dated after the last
 /// column lands at `dates.len()`, which has no slot, and is never read.
-fn arrivals<'t>(txns: &'t [Transaction], dates: &[&str]) -> Vec<Vec<&'t Posting>> {
-    let mut slots: Vec<Vec<&Posting>> = vec![Vec::new(); dates.len()];
+fn arrivals<'t>(txns: &'t [Transaction], dates: &[&str]) -> Vec<Vec<(&'t str, &'t Posting)>> {
+    let mut slots: Vec<Vec<(&str, &Posting)>> = vec![Vec::new(); dates.len()];
     for txn in txns {
         for posting in &txn.postings {
             let date = posting.date.as_deref().unwrap_or(&txn.date);
             if let Some(slot) = slots.get_mut(dates.partition_point(|end| *end < date)) {
-                slot.push(posting);
+                slot.push((date, posting));
             }
         }
     }
@@ -678,33 +842,17 @@ impl<'a> SheetBuilder<'a> {
     ) -> Result<BalanceSheetReport, ReportError> {
         let types = &self.types;
         let target = self.target.as_ref();
-        // The group signal reads the AS-WRITTEN balances, so flipping the
-        // valuation never moves an account between groups.
-        let account_groups =
-            AccountGroups::new(self.groups.clone(), types.clone(), written, target);
-
         // Only balance-sheet accounts are ever displayed — revenues and expenses
         // reach the report solely through retained earnings, at cost. Narrowing
         // here also keeps `meta.unpriced` to commodities the user can actually
         // see.
-        let on_sheet = |source: &BTreeMap<String, MixedAmount>| -> BTreeMap<String, MixedAmount> {
-            source
-                .iter()
-                .filter(|(account, _)| {
-                    SECTIONS
-                        .iter()
-                        .any(|(_, _, category, _)| types.is_type(account, *category))
-                })
-                .map(|(account, ma)| (account.clone(), ma.clone()))
-                .collect()
-        };
-        let sheet_cost = on_sheet(at_cost);
+        let sheet_cost = on_sheet(types, at_cost);
 
         let mut meta = ValuationMeta::default();
         let display: BTreeMap<String, MixedAmount> = match (self.value, target) {
             (Valuation::Cost, _) => sheet_cost.clone(),
-            (Valuation::None, _) | (Valuation::Market, None) => on_sheet(written),
-            (Valuation::Market, Some(base)) => on_sheet(written)
+            (Valuation::None, _) | (Valuation::Market, None) => on_sheet(types, written),
+            (Valuation::Market, Some(base)) => on_sheet(types, written)
                 .iter()
                 .map(|(account, ma)| {
                     Ok((
@@ -719,6 +867,54 @@ impl<'a> SheetBuilder<'a> {
             .ma_add(&sum_all(&members_of(at_cost, types, AccountType::Expense))?)?
             .ma_neg()?;
         let valuation_adjustment = sum_all(&display)?.ma_add(&sum_all(&sheet_cost)?.ma_neg()?)?;
+        meta.unpriced.sort();
+        meta.unpriced.dedup();
+        self.assemble(
+            as_of,
+            written,
+            SheetFigures {
+                display,
+                retained,
+                valuation_adjustment,
+            },
+            precision,
+            match self.value {
+                Valuation::Market => self.target.clone(),
+                Valuation::Cost | Valuation::None => None,
+            },
+            ReportMeta {
+                unpriced: meta.unpriced,
+                from_costs: Vec::new(),
+            },
+        )
+    }
+
+    /// The sheet at `as_of` from its figures on the display basis: the boxes,
+    /// groups and halves, the two synthetic equity lines, and the verdict.
+    /// `written` is the as-written balances the group signal reads.
+    fn assemble(
+        &self,
+        as_of: &str,
+        written: &BTreeMap<String, MixedAmount>,
+        figures: SheetFigures,
+        precision: impl FnOnce() -> WrittenPrecision,
+        base: Option<Commodity>,
+        meta: ReportMeta,
+    ) -> Result<BalanceSheetReport, ReportError> {
+        let types = &self.types;
+        let SheetFigures {
+            display,
+            retained,
+            valuation_adjustment,
+        } = figures;
+        // The group signal reads the AS-WRITTEN balances, so flipping the
+        // valuation never moves an account between groups.
+        let account_groups = AccountGroups::new(
+            self.groups.clone(),
+            types.clone(),
+            written,
+            self.target.as_ref(),
+        );
 
         // ADAPTIVE: with no `bsterm:` anywhere the split is off entirely and
         // every group's term is `None`, so the report is byte-identical to the
@@ -784,25 +980,49 @@ impl<'a> SheetBuilder<'a> {
         // Short-circuit: an empty residual is balanced under any precision, so
         // the precision is only computed when there is dust to judge.
         let balanced = check.is_zero() || is_balanced(&check, &precision());
-        meta.unpriced.sort();
-        meta.unpriced.dedup();
 
         Ok(BalanceSheetReport {
             as_of: as_of.to_string(),
-            base: match self.value {
-                Valuation::Market => self.target.clone(),
-                Valuation::Cost | Valuation::None => None,
-            },
+            base,
             sections,
             net_worth,
             check,
             balanced,
-            meta: ReportMeta {
-                unpriced: meta.unpriced,
-                from_costs: Vec::new(),
-            },
+            meta,
         })
     }
+}
+
+/// What [`SheetBuilder::assemble`] lays out: the balance-sheet accounts on the
+/// display basis, and the two synthetic equity lines.
+struct SheetFigures {
+    display: BTreeMap<String, MixedAmount>,
+    retained: MixedAmount,
+    valuation_adjustment: MixedAmount,
+}
+
+/// The accounts of `source` the three boxes display.
+fn on_sheet(
+    types: &AccountTypes,
+    source: &BTreeMap<String, MixedAmount>,
+) -> BTreeMap<String, MixedAmount> {
+    source
+        .iter()
+        .filter(|(account, _)| is_on_sheet(types, account))
+        .map(|(account, ma)| (account.clone(), ma.clone()))
+        .collect()
+}
+
+/// Whether `account` is in one of the three boxes.
+fn is_on_sheet(types: &AccountTypes, account: &str) -> bool {
+    SECTIONS
+        .iter()
+        .any(|(_, _, category, _)| types.is_type(account, *category))
+}
+
+/// Whether `account` is a revenue or an expense: what retained earnings sums.
+fn is_earnings(types: &AccountTypes, account: &str) -> bool {
+    types.is_type(account, AccountType::Revenue) || types.is_type(account, AccountType::Expense)
 }
 
 /// True when valuing this balance sheet in `target` prices at least one of the
@@ -872,7 +1092,7 @@ pub fn prices_any_on_sheets(
     let mut written: BTreeMap<String, MixedAmount> = BTreeMap::new();
     let mut held_any = false;
     for (end, postings) in dates.iter().zip(arrivals(txns, &dates)) {
-        for posting in postings {
+        for (_, posting) in postings {
             add_posting(&mut written, posting, false)?;
         }
         let held: BTreeSet<Commodity> = pruned(&written)
@@ -1361,6 +1581,10 @@ pub fn pivot_balance_sheets(
         .iter()
         .flat_map(|report| report.meta.unpriced.iter().cloned())
         .collect();
+    let from_costs: BTreeSet<FromCost> = reports
+        .iter()
+        .flat_map(|report| report.meta.from_costs.iter().cloned())
+        .collect();
     Ok(BalanceSheetColumns {
         as_of: reports.iter().map(|report| report.as_of.clone()).collect(),
         base: reports.iter().find_map(|report| report.base.clone()),
@@ -1373,7 +1597,7 @@ pub fn pivot_balance_sheets(
         balanced: reports.iter().map(|report| report.balanced).collect(),
         meta: ReportMeta {
             unpriced: unpriced.into_iter().collect(),
-            from_costs: Vec::new(),
+            from_costs: from_costs.into_iter().collect(),
         },
     })
 }
