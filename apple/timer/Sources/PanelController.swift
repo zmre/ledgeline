@@ -374,11 +374,8 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         let shown = UI.figure(Text.minutes(running.shownMinutes), size: 13, weight: .semibold, color: .labelColor)
         let line = UI.row([marker, name, since, shown])
         guard clickable else { return line }
-        let row = ClickableRow(content: line)
+        let row = clickableRow(line) { [weak self] in self?.actions?.stop() }
         row.toolTip = "Click or press . to stop"
-        let stop: () -> Void = { [weak self] in self?.actions?.stop() }
-        row.onClick = stop
-        selectable.append((row, stop))
         return row
     }
 
@@ -414,28 +411,13 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     }
 
     private func slotRow(_ slot: TimerSlot) -> NSView {
-        let key = UI.figure(String(slot.key), size: 12, weight: .medium)
-        key.widthAnchor.constraint(equalToConstant: 12).isActive = true
-        let marker = UI.label(slot.running ? "▶" : "", size: 10, color: .controlAccentColor)
-        marker.widthAnchor.constraint(equalToConstant: 12).isActive = true
         let isOther = slot.key == 0 && slot.account == nil
         let text = slot.label ?? (isOther ? "Other…" : "—")
         let name = UI.label(text, color: slot.account == nil && !isOther ? .tertiaryLabelColor : .labelColor)
-        name.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        var views: [NSView] = [key, marker, name]
-        if slot.account != nil {
-            views.append(UI.figure(Text.minutes(slot.todayMinutes)))
-        }
-        let row = ClickableRow(content: UI.row(views))
-        let action: () -> Void = if isOther {
-            { [weak self] in self?.openSearch() }
-        } else {
-            { [weak self] in self?.actions?.toggleSlot(slot.key) }
-        }
-        row.onClick = action
-        if slot.account != nil || isOther {
-            selectable.append((row, action))
+        let figure = slot.account == nil ? [] : [UI.figure(Text.minutes(slot.todayMinutes))]
+        let line = Self.listLine(key: String(slot.key), running: slot.running, name: name, then: figure)
+        let row = clickableRow(line, byKeys: slot.account != nil || isOther) { [weak self] in
+            if isOther { self?.openSearch() } else { self?.actions?.toggleSlot(slot.key) }
         }
         if slot.kind == .pinned, slot.account != nil {
             row.toolTip = "Pinned to \(slot.key)"
@@ -444,26 +426,36 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     }
 
     private func otherRow() -> NSView {
-        let key = UI.figure("/", size: 12, weight: .medium)
-        key.widthAnchor.constraint(equalToConstant: 12).isActive = true
-        let spacer = UI.label("", size: 10)
-        spacer.widthAnchor.constraint(equalToConstant: 12).isActive = true
         let name = UI.label("Other…", color: .secondaryLabelColor)
+        return clickableRow(Self.listLine(key: "/", running: false, name: name)) { [weak self] in self?.openSearch() }
+    }
+
+    /// A line of the slot list: its key, ▶ while it runs, the name taking
+    /// the room, and what follows (its figure).
+    private static func listLine(key: String, running: Bool, name: NSTextField, then trailing: [NSView] = []) -> NSView {
+        let keyLabel = UI.figure(key, size: 12, weight: .medium)
+        keyLabel.widthAnchor.constraint(equalToConstant: 12).isActive = true
+        let marker = UI.label(running ? "▶" : "", size: 10, color: .controlAccentColor)
+        marker.widthAnchor.constraint(equalToConstant: 12).isActive = true
         name.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let row = ClickableRow(content: UI.row([key, spacer, name]))
-        let action: () -> Void = { [weak self] in self?.openSearch() }
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return UI.row([keyLabel, marker, name] + trailing)
+    }
+
+    /// A line that acts on a click; `byKeys` ones the arrow keys and Return
+    /// reach too.
+    private func clickableRow(_ content: NSView, byKeys: Bool = true, action: @escaping () -> Void) -> ClickableRow {
+        let row = ClickableRow(content: content)
         row.onClick = action
-        selectable.append((row, action))
+        if byKeys { selectable.append((row, action)) }
         return row
     }
 
     private func footer() -> NSView {
         let invoicer = UI.link("Open Invoicer", target: self, action: #selector(openInvoicerClicked))
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         let settings = UI.link("Settings…", target: self, action: #selector(settingsClicked))
         settings.toolTip = "⌘,"
-        return UI.row([invoicer, spacer, settings])
+        return UI.row([invoicer, UI.spacer(), settings])
     }
 
     private func renderWelcome() {
@@ -481,9 +473,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
 
         let done = UI.button("Done", target: self, action: #selector(doneClicked), small: false)
         done.keyEquivalent = "\r"
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        add(UI.row([spacer, done]), fullWidth: true)
+        add(UI.row([UI.spacer(), done]), fullWidth: true)
     }
 
     private func renderMessage(title: String, body: String) {
@@ -493,9 +483,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         let invoicer = UI.button("Open Invoicer", target: self, action: #selector(openInvoicerClicked), small: false)
         add(UI.row([choose, invoicer]), fullWidth: false)
         add(UI.separator(), fullWidth: true)
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        add(UI.row([spacer, UI.link("Settings…", target: self, action: #selector(settingsClicked))]), fullWidth: true)
+        add(UI.row([UI.spacer(), UI.link("Settings…", target: self, action: #selector(settingsClicked))]), fullWidth: true)
     }
 
     // MARK: Buttons

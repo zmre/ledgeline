@@ -148,11 +148,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         let grid = NSGridView(views: [
             [Self.heading("Books:"), Self.column([booksRow, booksStatus])],
-            [Self.heading("Slots:"), Self.column([pinsStack, UI.label("Slots \(Self.pins + 1)–9 fill with recent accounts, as in the Invoicer.", size: 11, color: .secondaryLabelColor)])],
-            [Self.heading("Activation key:"), Self.column([keyRow, UI.label("Opens the panel from any app.", size: 11, color: .secondaryLabelColor), keyWarning])],
-            [Self.heading("Direct keys:"), Self.column([directKeys, UI.label("From any app, without the panel.", size: 11, color: .secondaryLabelColor)])],
-            [Self.heading("Confirmation:"), Self.column([toast, UI.label("After each start, switch or stop, under the menu bar.", size: 11, color: .secondaryLabelColor)])],
-            [Self.heading("Running time:"), Self.column([runningShows, UI.label("Shared with the Invoicer's light, timer button and window title.", size: 11, color: .secondaryLabelColor)])],
+            [Self.heading("Slots:"), Self.column([pinsStack, UI.hint("Slots \(Self.pins + 1)–9 fill with recent accounts, as in the Invoicer.")])],
+            [Self.heading("Activation key:"), Self.column([keyRow, UI.hint("Opens the panel from any app."), keyWarning])],
+            [Self.heading("Direct keys:"), Self.column([directKeys, UI.hint("From any app, without the panel.")])],
+            [Self.heading("Confirmation:"), Self.column([toast, UI.hint("After each start, switch or stop, under the menu bar.")])],
+            [Self.heading("Running time:"), Self.column([runningShows, UI.hint("Shared with the Invoicer's light, timer button and window title.")])],
             [Self.heading("Login:"), Self.column([login.checkbox, login.explanation, login.approve])],
         ])
         grid.rowSpacing = 14

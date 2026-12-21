@@ -230,6 +230,18 @@ enum UI {
         return label
     }
 
+    /// A line of small print under a setting.
+    static func hint(_ text: String) -> NSTextField {
+        label(text, size: 11, color: .secondaryLabelColor)
+    }
+
+    /// Takes the room left in a row, pushing what follows it to the end.
+    static func spacer() -> NSView {
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        return spacer
+    }
+
     static func wrapping(_ text: String, size: CGFloat = 12, color: NSColor = .secondaryLabelColor) -> NSTextField {
         let label = NSTextField(wrappingLabelWithString: text)
         label.font = .systemFont(ofSize: size)
