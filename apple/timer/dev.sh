@@ -2,10 +2,9 @@
 # Builds Ledgeline Timer for development, signs it ad-hoc and runs it in the
 # foreground (Ctrl-C quits). `just timer` runs this.
 #
-# Usage: apple/timer/dev.sh [stub] [--no-run]
-#   (default)  the Rust staticlib (invoicer-ffi, `timer` feature only) and the
-#              UniFFI bindings generated from it, then the app against them
-#   stub       the app against Stub/TimerCoreStub.swift; no Rust
+# Usage: apple/timer/dev.sh [--no-run]
+#   Builds the Rust staticlib (invoicer-ffi, `timer` feature only) and the
+#   UniFFI bindings generated from it, then the app against them.
 #   --no-run   build and sign, don't run
 #
 # Output: target/timer/Ledgeline Timer.app (and target/timer/ffi/).
@@ -23,13 +22,11 @@ APP="$OUT/Ledgeline Timer.app"
 
 die() { printf 'apple/timer/dev.sh: %s\n' "$*" >&2; exit 1; }
 
-MODE=ffi
 RUN=1
 for arg in "$@"; do
     case "$arg" in
-        stub) MODE=stub ;;
         --no-run) RUN=0 ;;
-        *) die "usage: $0 [stub] [--no-run]" ;;
+        *) die "usage: $0 [--no-run]" ;;
     esac
 done
 
@@ -37,23 +34,20 @@ NIX="$(command -v nix || true)"
 [[ -n "$NIX" ]] || die "nix not found on PATH"
 mkdir -p "$OUT"
 
-BUILD_ARGS=(--out "$OUT" --assets-car "$ROOT/assets/invoicer/Assets.car")
-if [[ "$MODE" == ffi ]]; then
-    command -v cargo >/dev/null || die "cargo not found: run inside the dev shell (direnv allow, or nix develop -c just timer)"
-    FFI="$OUT/ffi"
-    mkdir -p "$FFI/lib" "$FFI/swift"
-    echo "== Rust: invoicer-ffi with the timer feature"
-    (cd "$ROOT" && cargo build --release --locked -p invoicer-ffi --no-default-features --features timer --lib)
-    cp "$ROOT/target/release/libinvoicer_ffi.a" "$FFI/lib/"
-    # The generator's own build rebuilds the crate's lib with `bindgen` on,
-    # so it reads the copy taken above. The same flags as flake.nix.
-    echo "== UniFFI bindings"
-    rm -f "$FFI"/swift/*
-    (cd "$ROOT" && cargo run --release --locked -p invoicer-ffi --no-default-features --features timer,bindgen \
-        --bin uniffi-bindgen -- generate "$FFI/lib/libinvoicer_ffi.a" \
-        --language swift --no-format --metadata-no-deps --out-dir "$FFI/swift")
-    BUILD_ARGS+=(--ffi "$FFI")
-fi
+command -v cargo >/dev/null || die "cargo not found: run inside the dev shell (direnv allow, or nix develop -c just timer)"
+FFI="$OUT/ffi"
+mkdir -p "$FFI/lib" "$FFI/swift"
+echo "== Rust: invoicer-ffi with the timer feature"
+(cd "$ROOT" && cargo build --release --locked -p invoicer-ffi --no-default-features --features timer --lib)
+cp "$ROOT/target/release/libinvoicer_ffi.a" "$FFI/lib/"
+# The generator's own build rebuilds the crate's lib with `bindgen` on, so it
+# reads the copy taken above. The same flags as flake.nix.
+echo "== UniFFI bindings"
+rm -f "$FFI"/swift/*
+(cd "$ROOT" && cargo run --release --locked -p invoicer-ffi --no-default-features --features timer,bindgen \
+    --bin uniffi-bindgen -- generate "$FFI/lib/libinvoicer_ffi.a" \
+    --language swift --no-format --metadata-no-deps --out-dir "$FFI/swift")
+BUILD_ARGS=(--out "$OUT" --ffi "$FFI" --assets-car "$ROOT/assets/invoicer/Assets.car")
 
 echo "== Swift"
 SDK="$("$NIX" build --inputs-from "$ROOT" nixpkgs#apple-sdk_27 --no-link --print-out-paths)"

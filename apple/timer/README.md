@@ -20,28 +20,26 @@ here only calls it and shows what it returns.
 | `Sources/HotKeys.swift`, `KeyCombo.swift` | Carbon hotkeys; the `ctrl+alt+cmd+t` text form |
 | `Sources/Toast.swift` | The click-through confirmation under the menu bar |
 | `Sources/Places.swift` | The parent Invoicer, and Start at login (`SMAppService.mainApp`) |
-| `Stub/TimerCoreStub.swift` | A stand-in for the UniFFI bindings, with an in-memory fake |
 | `build.sh` | Compiles and assembles the bundle; used by `just timer` and `flake.nix` |
 
-The bindings are compiled as their own module, `TimerFFI`, which the app
-imports. `build.sh --ffi DIR` builds it from the bindings UniFFI generates
-from the library (never committed: see `invoicerTimerFfi` in `flake.nix`);
-without `--ffi` it builds `Stub/TimerCoreStub.swift` instead. The stand-in
-declares exactly what UniFFI generates, so the app compiles against either
-unchanged.
+The UniFFI bindings are compiled as their own module, `TimerFFI`, which the
+app imports. `build.sh --ffi DIR` builds it from the bindings UniFFI
+generates from the library in `DIR`. They are never committed (see
+`invoicerTimerFfi` in `flake.nix`): both builds generate them from the very
+library they link.
 
 ## Build and run
 
 ```sh
-just timer        # Rust staticlib + bindings, then the app; runs it in the foreground
-just timer stub   # against the stand-in, no Rust
+just timer   # Rust staticlib + bindings, then the app; runs it in the foreground
 ```
 
 The app logs to the unified log (`subsystem == "com.zmre.ledgeline.invoicer.timer"`);
 `just timer` runs it with `OS_ACTIVITY_DT_MODE=1`, so the log shows on stderr.
-The stand-in reads `LEDGELINE_TIMER_STUB=nobooks|unconfigured|problem|stopped`
-and `LEDGELINE_TIMER_STUB_EXTERNAL=<seconds>` (a switch from "elsewhere" every N
-seconds, through the listener).
+It reads and writes the real `ui-prefs.toml` (`[timer]`) and the books it is
+given, like the installed app. To have a development Invoicer open this
+build rather than its nested copy, start the Invoicer with
+`LEDGELINE_TIMER_APP="$PWD/target/timer/Ledgeline Timer.app"`.
 
 The release build is `nix build .#invoicerMacApp`; `.#invoicerTimerApp` is the
 Timer alone.

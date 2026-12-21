@@ -2,13 +2,11 @@
 # Compiles Ledgeline Timer and assembles "Ledgeline Timer.app". No signing:
 # the caller signs (flake.nix with rcodesign, `just timer` with codesign).
 #
-# Usage: apple/timer/build.sh --out DIR [--ffi DIR] [--version V] [--icns FILE] [--assets-car FILE]
+# Usage: apple/timer/build.sh --out DIR --ffi DIR [--version V] [--icns FILE] [--assets-car FILE]
 #   --out DIR         where "Ledgeline Timer.app" is written (replaced)
 #   --ffi DIR         the Rust side: DIR/lib/libinvoicer_ffi.a and the UniFFI
 #                     bindings generated from it in DIR/swift/ (invoicer_ffi.swift,
-#                     invoicer_ffiFFI.h, invoicer_ffiFFI.modulemap). Without it
-#                     the app is built against Stub/TimerCoreStub.swift, the
-#                     in-memory stand-in.
+#                     invoicer_ffiFFI.h, invoicer_ffiFFI.modulemap)
 #   --version V       CFBundleShortVersionString (default: the workspace's)
 #   --icns FILE       the flat icon (the Invoicer's), optional
 #   --assets-car FILE the layered icon (the Invoicer's Assets.car), optional
@@ -44,6 +42,9 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 [[ -n "$OUT" ]] || die "--out is required"
+[[ -n "$FFI" ]] || die "--ffi is required"
+[[ -f "$FFI/lib/libinvoicer_ffi.a" ]] || die "no $FFI/lib/libinvoicer_ffi.a"
+[[ -f "$FFI/swift/invoicer_ffi.swift" ]] || die "no $FFI/swift/invoicer_ffi.swift"
 [[ -n "${TIMER_SDK:-}" && -d "$TIMER_SDK" ]] || die "TIMER_SDK must name an apple-sdk (nixpkgs apple-sdk_27)"
 if [[ -z "$VERSION" ]]; then
     VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)"
@@ -74,42 +75,29 @@ mkdir -p "$WORK/modules"
 COMMON=(-O -target "$TARGET" -sdk "$SDKROOT" -module-cache-path "$WORK/module-cache")
 
 # --- The TimerFFI module ------------------------------------------------------
-# The bindings are a module of their own, so the app's sources `import TimerFFI`
-# whichever file stands behind it, and the generated code keeps the language
-# mode UniFFI writes it for while the app is checked as Swift 6.
-FFI_FLAGS=()
-LINK_FLAGS=()
-if [[ -n "$FFI" ]]; then
-    [[ -f "$FFI/lib/libinvoicer_ffi.a" ]] || die "no $FFI/lib/libinvoicer_ffi.a"
-    [[ -f "$FFI/swift/invoicer_ffi.swift" ]] || die "no $FFI/swift/invoicer_ffi.swift"
-    # Every crate's bindings UniFFI wrote (library mode writes one set per
-    # UniFFI crate linked into the library; today that is invoicer_ffi alone).
-    # Headers and module maps go to a writable copy: clang may write beside
-    # a module map, and a store path is read-only.
-    mkdir -p "$WORK/ffi"
-    cp "$FFI"/swift/*.h "$FFI"/swift/*.modulemap "$WORK/ffi/"
-    FFI_FLAGS=(-I "$WORK/ffi")
-    for map in "$WORK"/ffi/*.modulemap; do
-        FFI_FLAGS+=(-Xcc "-fmodule-map-file=$map")
-    done
-    FFI_SOURCES=("$FFI"/swift/*.swift)
-    # UniFFI writes its Swift for the Swift 5 language mode.
-    FFI_MODE=(-swift-version 5)
-    # What the Rust staticlib needs from the system (FSEvents for the
-    # watcher, Security and SystemConfiguration for the std/tokio pieces).
-    LINK_FLAGS=(
-        -L "$FFI/lib" -linvoicer_ffi
-        -framework CoreFoundation -framework CoreServices
-        -framework Security -framework SystemConfiguration
-    )
-    echo "TimerFFI: the UniFFI bindings in $FFI"
-else
-    FFI_SOURCES=("$SCRIPT_DIR/Stub/TimerCoreStub.swift")
-    FFI_MODE=(-swift-version 6)
-    echo "TimerFFI: Stub/TimerCoreStub.swift (no --ffi: the in-memory stand-in)"
-fi
+# The generated bindings are a module of their own, so they keep the Swift 5
+# language mode UniFFI writes them for while the app is checked as Swift 6.
+# Every crate's bindings UniFFI wrote (library mode writes one set per UniFFI
+# crate linked into the library; today that is invoicer_ffi alone). Headers
+# and module maps go to a writable copy: clang may write beside a module map,
+# and a store path is read-only.
+mkdir -p "$WORK/ffi"
+cp "$FFI"/swift/*.h "$FFI"/swift/*.modulemap "$WORK/ffi/"
+FFI_FLAGS=(-I "$WORK/ffi")
+for map in "$WORK"/ffi/*.modulemap; do
+    FFI_FLAGS+=(-Xcc "-fmodule-map-file=$map")
+done
+FFI_SOURCES=("$FFI"/swift/*.swift)
+# What the Rust staticlib needs from the system (FSEvents for the watcher,
+# Security and SystemConfiguration for the std pieces).
+LINK_FLAGS=(
+    -L "$FFI/lib" -linvoicer_ffi
+    -framework CoreFoundation -framework CoreServices
+    -framework Security -framework SystemConfiguration
+)
+echo "TimerFFI: the UniFFI bindings in $FFI"
 
-"$SWIFTC" "${COMMON[@]}" "${FFI_MODE[@]}" -wmo -parse-as-library \
+"$SWIFTC" "${COMMON[@]}" -swift-version 5 -wmo -parse-as-library \
     -module-name TimerFFI -emit-library -static \
     -emit-module -emit-module-path "$WORK/modules/TimerFFI.swiftmodule" \
     ${FFI_FLAGS[@]+"${FFI_FLAGS[@]}"} \
