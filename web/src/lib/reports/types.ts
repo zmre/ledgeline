@@ -50,6 +50,29 @@ export interface ReportMeta {
     unpriced: string[];
 }
 
+/** A price inferred from a cost: one `commodity` was worth `price` `target` on `date`, the transaction's date. */
+export interface PriceFromCost {
+    commodity: string;
+    target: string;
+    date: ISODate;
+    /** Per unit of `commodity`, in `target`. */
+    price: Dec;
+}
+
+/**
+ * The commodities a report holds and what they can be shown in: the
+ * Commodities control's choices. It sits beside `meta` on the balance sheet,
+ * its columns, the P&L, its flows and Accounts.
+ */
+export interface ReportCommodities {
+    /** Every commodity in the UNFILTERED, UNCONVERTED report, most used first. The control shows only with two or more. */
+    present: string[];
+    /** The commodities the included ones can be shown in (`valueIn` targets), most used first. */
+    showIn: string[];
+    /** Some included amount carries a cost, so "At cost" is offered. */
+    hasCosts: boolean;
+}
+
 // --- Grouped balance sheet --------------
 // The market-valued, three-box balance sheet. Structurally distinct from
 // `SectionedReport` (which still backs the income statement and the hledger
