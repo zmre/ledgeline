@@ -1,8 +1,11 @@
 <!-- Track: ten slots, each a key. 1–5 are your pins, 6–9
      the recent accounts that aren't pinned, 0 is Other… (any account, or a
      new one). A press on a stopped slot switches the timer to it (one lamp
-     lit); on the running one it stops. Each slot shows today's total, the
-     running one since when, the others their latest note.
+     lit); on the running one it stops. Slot 0's key and a click on it always
+     open the account search, the account it remembers shown beside Other…
+     and first in the search, so Enter there starts or stops it. Each slot
+     shows today's total, the running one since when, the others their
+     latest note. j/k (or ↓/↑) select the slot below or above.
 
      Under the slots: −step / +step (the selected slot's total; on the
      running one its start), Note, Stop. The header has today's total, the
@@ -25,7 +28,7 @@
     import WeekStrip from "./WeekStrip.svelte";
     import {daysBetween, weekdayName} from "../dates.js";
     import {durationText} from "../duration.js";
-    import {clockOf, dayCardRows, dayHeading, elapsedText, slotAria, slotName, slotSeconds, type CardRow} from "./format.js";
+    import {clockOf, dayCardRows, dayHeading, elapsedText, rememberedOf, slotAria, slotName, slotSeconds, slotTitle, type CardRow} from "./format.js";
     import {failureText, PIN_COUNT, type Tracker} from "./tracker.svelte.js";
 
     let {tracker, pick = null}: {tracker: Tracker; /** Open the picker for this slot at once (`?pick=0` from the app-wide keys). */ pick?: number | null} =
@@ -85,14 +88,6 @@
         if (key === 0) openPicker({mode: "other"});
         else if (slot?.account == null) openPicker(key <= PIN_COUNT ? {mode: "pin", key} : {mode: "empty", key});
         else void tracker.toggle(key);
-    }
-
-    /** A click on slot 0 toggles what it holds; the `0` key always opens the picker (with it first). */
-    function click(slot: Slot): void {
-        if (slot.key === 0 && slot.account !== null) {
-            selected = 0;
-            void tracker.toggle(0);
-        } else press(slot.key);
     }
 
     async function chosen(account: string, created: boolean): Promise<void> {
@@ -256,7 +251,7 @@
                             {selected === slot.key ? 'outline-2 outline-offset-1 outline-primary' : ''}"
                         aria-pressed={slot.running}
                         aria-label={slotAria(slot, todayOf(slot))}
-                        onclick={() => click(slot)}
+                        onclick={() => press(slot.key)}
                         onfocus={() => (selected = slot.key)}
                         data-testid="time-slot-{slot.key}"
                         data-selected={selected === slot.key ? "" : undefined}
@@ -266,7 +261,12 @@
                             <span class={slot.running ? "text-success" : "text-base-content/40"} aria-hidden="true">
                                 {slot.running ? "▶" : slot.key === 0 ? "⋯" : "○"}
                             </span>
-                            <span class="min-w-0 flex-1 truncate {slot.account === null ? 'text-base-content/50' : 'font-medium'}">{slotName(slot)}</span>
+                            <span class="min-w-0 flex-1 truncate {slot.account === null ? 'text-base-content/50' : 'font-medium'}">
+                                {slotTitle(slot)}
+                                {#if rememberedOf(slot) !== null}
+                                    <span class="ml-1 font-normal text-base-content/60" data-testid="time-slot-0-remembered">{rememberedOf(slot)}</span>
+                                {/if}
+                            </span>
                         </span>
                         <span class="flex w-full items-center gap-2 text-sm md:w-auto">
                             <span class="tabular-nums {slot.running ? 'font-semibold' : ''}" data-testid="time-slot-{slot.key}-today">

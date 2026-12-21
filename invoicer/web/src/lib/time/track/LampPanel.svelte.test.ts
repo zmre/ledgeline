@@ -1,8 +1,10 @@
 // The lamp's tracker panel, opened from the lamp over a fake API: a click or
 // `T` opens it (a labelled dialog, focus on the running slot), `T`, Escape
 // or a click outside closes it with focus back on the lamp; the ten slots
-// with today's totals; a digit or a click toggles a slot, 0 picks another
-// account, an empty slot sends you to Track's picker; +/- move the running
+// with today's totals; a digit or a click toggles a slot, j/k (↓/↑) move
+// between them, 0 picks another account (slot 0 reads Other…, the account it
+// remembers beside it and first in the search), an empty slot sends you to
+// Track's picker; +/- move the running
 // start; `n` writes the running line's note; New → Start timer…'s request
 // opens the account search; before setup it points to Track's setup. On the
 // macOS desktop app's first use, a card offers the menu bar timer.
@@ -13,7 +15,7 @@ import {listenForKeys, press} from "#lib/testing/keys.js";
 import type {TimerApi} from "#lib/time/api/timer.js";
 import type {TrackState} from "#lib/time/types.js";
 import {UiPrefs, type UiPrefsApi} from "#lib/uiPrefs.svelte.js";
-import {fakeApi, running, trackState} from "./fixtures.js";
+import {fakeApi, running, trackState, withOther} from "./fixtures.js";
 import {MenuBarTimer} from "./menuBar.svelte.js";
 import TimeLamp from "./TimeLamp.svelte";
 import TimerButton from "./TimerButton.svelte";
@@ -203,6 +205,24 @@ describe("COMPONENT the lamp's tracker panel", () => {
         expect(document.activeElement).toBe(screen.getByTestId("time-lamp-slot-2"));
         await press("4", document.activeElement as HTMLElement);
         await vi.waitFor(() => expect(api.toggle).toHaveBeenCalledWith({slot: 4}));
+    });
+
+    it("slot 0 reads Other… with the account it remembers; a click opens the search on it, and Enter toggles it", async () => {
+        const {api} = await mount(withOther());
+        await press("T");
+        const other = screen.getByTestId("time-lamp-slot-0");
+        expect(other.textContent).toContain("Other…");
+        expect(screen.getByTestId("time-lamp-slot-0-remembered").textContent).toBe("Initech · discovery");
+        expect(screen.getByTestId("time-lamp-slot-0-today").textContent?.trim()).toBe("20m");
+        await fireEvent.click(other);
+        const picker = await screen.findByTestId("time-picker");
+        await vi.waitFor(() => expect(within(picker).getAllByTestId("time-picker-option").length).toBeGreaterThan(0));
+        const first = within(picker).getAllByRole("option")[0];
+        expect(first.getAttribute("aria-selected")).toBe("true");
+        expect(first.textContent).toContain("current");
+        expect(api.toggle).not.toHaveBeenCalled();
+        await fireEvent.keyDown(within(picker).getByTestId("time-picker-input"), {key: "Enter"});
+        await vi.waitFor(() => expect(api.toggle).toHaveBeenCalledWith({account: "clients:initech:discovery"}));
     });
 
     it("New → Start timer…'s request opens it on the account search, from slot 0, at the lamp", async () => {

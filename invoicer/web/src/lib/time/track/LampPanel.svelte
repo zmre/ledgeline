@@ -17,8 +17,10 @@
      it on the way in. Below, the ten slots as Track has them, each with its digit,
      name and today's total; a press does what it does on Track (stop the
      running one, switch to another), and j/k (or ↓/↑) move the focus
-     between them. Slot 0 picks another account here; an empty slot 1–9
-     opens Track with its picker (`onPick`), as the app-wide keys do. `search` (New → Start timer…) opens that account
+     between them. Slot 0 is Other… here: its key and a click open the
+     account search, the account it remembers shown beside it and first in
+     the search; an empty slot 1–9 opens Track with its picker (`onPick`), as
+     the app-wide keys do. `search` (New → Start timer…) opens that account
      search at once, from slot 0, so Escape there leaves the panel open on
      it. Before time tracking is set up, it points to Track's setup instead.
 
@@ -32,11 +34,10 @@
     import {PRIORITY, type Binding} from "#ui/keys/types.js";
     import {upDownBindings} from "#lib/keys/upDown.js";
     import {SLOT_KEYS} from "#lib/time/keys.js";
-    import type {Slot} from "#lib/time/types.js";
     import AccountPicker from "./AccountPicker.svelte";
     import NoteField from "./NoteField.svelte";
     import {durationText} from "../duration.js";
-    import {clockOf, elapsedText, slotAria, slotName, slotSeconds} from "./format.js";
+    import {clockOf, elapsedText, rememberedOf, slotAria, slotSeconds, slotTitle} from "./format.js";
     import type {MenuBarTimer} from "./menuBar.svelte.js";
     import {failureText, type Tracker} from "./tracker.svelte.js";
 
@@ -164,12 +165,6 @@
             onPick(key);
             onClose();
         } else void tracker.toggle(key);
-    }
-
-    /** A click on slot 0 toggles what it holds, as on Track; the `0` key always picks. */
-    function click(slot: Slot): void {
-        if (slot.key === 0 && slot.account !== null) void tracker.toggle(0);
-        else press(slot.key);
     }
 
     /** j/k (↓/↑): the focus to the slot below or above; from outside the slots, to the running one (else 1). */
@@ -391,14 +386,19 @@
                         class="flex w-full items-center gap-2 rounded-field px-2 py-1 text-left text-sm {slot.running ? 'bg-success/10' : 'hover:bg-base-200'}"
                         aria-pressed={slot.running}
                         aria-label={slotAria(slot, slotSeconds(slot, tracker.elapsed))}
-                        onclick={() => click(slot)}
+                        onclick={() => press(slot.key)}
                         data-testid="time-lamp-slot-{slot.key}"
                     >
                         <kbd class="kbd kbd-xs">{slot.key}</kbd>
                         <span class={slot.running ? "text-success" : "text-base-content/40"} aria-hidden="true">
                             {slot.running ? "▶" : slot.key === 0 ? "⋯" : "○"}
                         </span>
-                        <span class="min-w-0 flex-1 truncate {slot.account === null ? 'text-base-content/50' : ''}">{slotName(slot)}</span>
+                        <span class="min-w-0 flex-1 truncate {slot.account === null ? 'text-base-content/50' : ''}">
+                            {slotTitle(slot)}
+                            {#if rememberedOf(slot) !== null}
+                                <span class="ml-1 text-xs text-base-content/60" data-testid="time-lamp-slot-0-remembered">{rememberedOf(slot)}</span>
+                            {/if}
+                        </span>
                         <span
                             class="text-xs tabular-nums {slot.running ? 'font-semibold' : 'text-base-content/70'}"
                             data-testid="time-lamp-slot-{slot.key}-today"

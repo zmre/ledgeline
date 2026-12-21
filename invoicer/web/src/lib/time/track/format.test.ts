@@ -11,16 +11,18 @@ import {
     isRunningShows,
     optimisticStop,
     optimisticToggle,
+    rememberedOf,
     runningSeconds,
     slotAria,
     slotHint,
     slotName,
     slotSeconds,
+    slotTitle,
     stopHint,
     type RunningShows,
 } from "./format.js";
 import {durationText} from "../duration.js";
-import {running, trackState} from "./fixtures.js";
+import {running, trackState, withOther} from "./fixtures.js";
 
 describe("UNIT time durations", () => {
     it("counts a running timer in whole minutes, never seconds", () => {
@@ -194,5 +196,19 @@ describe("UNIT time slot names", () => {
         expect(slotAria(one, 0)).toBe("Slot 1: Acme Corp · tax return, stopped, nothing today");
         expect(slotAria(five, 0)).toBe("Slot 5: empty, choose an account to pin");
         expect(slotAria(other, 0)).toBe("Slot 0: choose an account");
+    });
+
+    it("titles slot 0 Other… always, the account it remembers beside it", () => {
+        const plain = trackState().slots;
+        const remembering = withOther().slots;
+        expect([slotTitle(plain[1]), slotTitle(plain[4]), slotTitle(plain[9]), slotTitle(remembering[9])]).toEqual([
+            "Acme Corp · advisory",
+            "Empty pin",
+            "Other…",
+            "Other…",
+        ]);
+        expect([rememberedOf(plain[1]), rememberedOf(plain[9]), rememberedOf(remembering[9])]).toEqual([null, null, "Initech · discovery"]);
+        expect(slotName(remembering[9])).toBe("Initech · discovery");
+        expect(slotAria(remembering[9], 1200)).toBe("Slot 0: choose an account (Initech · discovery, stopped, 20m today)");
     });
 });

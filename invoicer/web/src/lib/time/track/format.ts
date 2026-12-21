@@ -54,6 +54,16 @@ export function slotName(slot: Slot): string {
     return slot.kind === "pinned" ? "Empty pin" : "Empty";
 }
 
+/**
+ * What a slot's row reads. Slot 0 always reads Other…, since its key and a
+ * click on it open the account search; the account it remembers shows beside
+ * that (`rememberedOf`), first in the search. Every other slot reads its name.
+ */
+export const slotTitle = (slot: Slot): string => (slot.key === 0 ? "Other…" : slotName(slot));
+
+/** The account slot 0 remembers, as its row shows it beside Other…; null for any other slot. */
+export const rememberedOf = (slot: Slot): string | null => (slot.key === 0 ? slot.label : null);
+
 /** Banked seconds as a slot shows them: whole minutes, half up (`1m 29s` is `1m`, `1m 30s` is `2m`). */
 const bankedAsShown = (seconds: number): number => roundMinutes(Math.max(0, seconds)) * 60;
 
@@ -110,11 +120,16 @@ export function runningSeconds(shows: RunningShows, stretch: number, banked: {ac
     }
 }
 
-/** A slot button's accessible name: its key, name, state and today's total (`seconds`). */
+/**
+ * A slot button's accessible name: its key, name, state and today's total
+ * (`seconds`). Slot 0's says first that it chooses an account, then what it
+ * remembers.
+ */
 export function slotAria(slot: Slot, seconds: number): string {
     if (slot.account === null) return `Slot ${slot.key}: ${slot.key === 0 ? "choose an account" : "empty, choose an account to pin"}`;
     const total = durationText(seconds);
-    return `Slot ${slot.key}: ${slotName(slot)}, ${slot.running ? "running" : "stopped"}, ${total === "—" ? "nothing" : total} today`;
+    const shown = `${slotName(slot)}, ${slot.running ? "running" : "stopped"}, ${total === "—" ? "nothing" : total} today`;
+    return slot.key === 0 ? `Slot 0: choose an account (${shown})` : `Slot ${slot.key}: ${shown}`;
 }
 
 /** One account on the day card: its total and its notes. */
