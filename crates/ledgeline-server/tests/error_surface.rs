@@ -250,6 +250,12 @@ async fn an_unconvertible_choice_says_so_in_a_header() {
         "/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-06-30&valueIn=ZZZ",
         "/api/reports/networth?end=2026-06-30&valueIn=ZZZ",
         "/api/insights?end=2026-06-30&valueIn=ZZZ",
+        "/api/reports/cashflow?from=2026-01-01&to=2026-06-30&valueIn=ZZZ",
+        "/api/reports/accounts?from=2026-01-01&to=2026-06-30&valueIn=ZZZ",
+        "/api/balances/cash?valueIn=ZZZ",
+        "/api/journal/summary?valueIn=ZZZ",
+        "/api/subscriptions?end=2026-06-30&valueIn=ZZZ",
+        "/api/budget?from=2026-01-01&to=2026-06-30&valueIn=ZZZ",
     ] {
         assert_eq!(
             error_kind(uri).await,
