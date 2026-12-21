@@ -234,17 +234,20 @@ fn books() -> Journal {
 const INSIGHTS: &str = "/api/insights?start=2026-01-01&end=2026-06-30";
 
 /// As recorded: each box keeps its commodities, the lists are drawn in the
-/// most used one, and what they leave out is named.
+/// money most income and expense accounts hold, and what they leave out is
+/// named.
 #[tokio::test]
 async fn insights_default_to_as_recorded_and_name_what_they_leave_out() {
     let body = body_ok(&books(), INSIGHTS).await;
-    assert_eq!(body["base"], "$");
+    // Rupees: the salary and food accounts, ahead of travel in euros. No
+    // income or expense is in dollars, though dollars are posted most.
+    assert_eq!(body["base"], "₹");
     // hledger is -b 2026-01-01 -e 2026-04-01: 120,000 TOK, €80.00, ₹6,500.00
     let expenses = &body["expenses"]["previous"];
     assert_eq!(dec(&expenses["₹"]), (6500, 0));
     assert_eq!(dec(&expenses["€"]), (80, 0));
     assert_eq!(dec(&expenses["TOK"]), (120000, 0));
-    assert_eq!(body["notShown"], json!(["TOK", "€", "₹"]));
+    assert_eq!(body["notShown"], json!(["TOK", "€"]));
     assert_eq!(body["meta"]["unpriced"], json!(["POINTS"]));
     assert!(body["meta"]["fromCosts"].is_array());
     assert!(

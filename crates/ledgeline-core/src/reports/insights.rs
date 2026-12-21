@@ -1377,6 +1377,45 @@ struct Sweep {
 }
 
 impl Sweep {
+    /// The money most of the span's income and expense accounts hold, ties to
+    /// the one most amounts came out in, then the lexically first: a rupee
+    /// book that moves dollars between its own accounts more often than it
+    /// earns or spends anything still draws its dashboard in rupees. Money
+    /// only, so a vest paid in shares never wins. `None` when no income or
+    /// expense account holds money.
+    fn most_earned_or_spent_in(
+        &self,
+        declared: &BTreeMap<String, AccountType>,
+        prices: &ReportPrices,
+    ) -> Option<Commodity> {
+        let flows = |account: &str| {
+            is_account_type(account, declared, AccountType::Revenue)
+                || is_account_type(account, declared, AccountType::Expense)
+        };
+        self.previous
+            .iter()
+            .chain(&self.current)
+            .filter(|(account, _)| flows(account))
+            .flat_map(|(_, figure)| figure.iter())
+            .filter(|(commodity, quantity)| !quantity.is_zero() && prices.is_currency(commodity))
+            .fold(
+                BTreeMap::<&Commodity, usize>::new(),
+                |mut held_by, (commodity, _)| {
+                    *held_by.entry(commodity).or_default() += 1;
+                    held_by
+                },
+            )
+            .into_iter()
+            .max_by_key(|&(commodity, accounts)| {
+                (
+                    accounts,
+                    self.shown_in.get(commodity).copied().unwrap_or(0),
+                    std::cmp::Reverse(commodity),
+                )
+            })
+            .map(|(commodity, _)| commodity.clone())
+    }
+
     /// The commodity most of the span's converted amounts came out in, ties
     /// to the lexically first.
     fn most_shown_in(&self) -> Option<Commodity> {
@@ -1490,12 +1529,15 @@ pub fn insights_converted(
     // The holdings boxes' price set, built once and shared by both windows and
     // the movers probe.
     let db = all_prices(journal)?;
+    // Routed through the report's prices, as the Holdings page's Show in is,
+    // so a holding quoted in euros reaches a rupee dashboard through dollars.
     let holdings_inputs = HoldingsInputs::with_db(
         txns,
         Cow::Borrowed(&db),
         &journal.accounts,
         &journal.commodity_tags,
-    )?;
+    )?
+    .routed(prices);
     // Declared account types drive EVERY box's classification, so a cost booked
     // outside an `expenses:` root (or in another language) is still a cost.
     let decls = account_decls(journal);
@@ -1517,6 +1559,7 @@ pub fn insights_converted(
     let base = conversion
         .target()
         .cloned()
+        .or_else(|| swept.most_earned_or_spent_in(&declared, prices))
         .or_else(|| swept.most_shown_in())
         .unwrap_or_else(|| holdings_inputs.fallback_base().clone());
     let mut drawn = Drawn {

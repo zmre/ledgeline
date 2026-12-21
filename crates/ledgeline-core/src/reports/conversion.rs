@@ -371,7 +371,7 @@ impl ReportPrices {
 
     /// Whether `commodity` is money in this journal: [`Money`], or a currency
     /// code a `P` directive prices something in.
-    fn is_currency(&self, commodity: &Commodity) -> bool {
+    pub(crate) fn is_currency(&self, commodity: &Commodity) -> bool {
         self.money.is_money(commodity)
             || (is_iso_code(&commodity.0) && self.declared_targets.contains(commodity))
     }

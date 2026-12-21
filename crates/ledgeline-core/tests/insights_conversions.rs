@@ -101,8 +101,10 @@ fn dashboard(conversion: &Conversion) -> InsightsReport {
 fn as_recorded_the_figures_keep_their_commodities_and_draw_the_most_used() {
     let report = dashboard(&Conversion::default());
     // Dollars come out of the span's postings most often (cash, the card,
-    // the brokerage purchases), one more than rupees.
-    assert_eq!(report.base, "$");
+    // the brokerage purchases), but no income or expense is in dollars. The
+    // dashboard draws the money most income and expense accounts hold:
+    // rupees (salary and food), ahead of euros (travel).
+    assert_eq!(report.base, "₹");
     // hledger is -b 2026-01-01 -e 2026-04-01:
     //   Revenues ₹450,000.00; Expenses 120,000 TOK, €80.00, ₹6,500.00
     assert_eq!(report.revenue.previous, ma(&[("₹", "450000.00")]));
@@ -125,36 +127,44 @@ fn as_recorded_the_figures_keep_their_commodities_and_draw_the_most_used() {
 #[test]
 fn as_recorded_what_the_lists_leave_out_is_named() {
     let report = dashboard(&Conversion::default());
-    // Not one income or expense posting is in dollars, so the lists drawn in
-    // dollars are empty, and every commodity they leave out is named. POINTS
-    // is named once, as unpriced: net worth cannot value the reward points.
-    assert!(report.top_txns.is_empty());
+    // The lists are drawn in rupees. The current half spends none (only
+    // tokens), so its payees and transactions are empty, and every other
+    // commodity the lists leave out is named. POINTS is named once, as
+    // unpriced: net worth cannot value the reward points.
     assert!(report.top_payees.is_empty());
-    assert!(report.expense_changes.is_empty());
-    assert_eq!(report.not_shown, [c("TOK"), c("€"), c("₹")]);
+    assert!(report.top_txns.is_empty());
+    assert_eq!(report.not_shown, [c("TOK"), c("€")]);
     assert_eq!(report.meta.unpriced, [c("POINTS")]);
 }
 
 #[test]
 fn net_worth_is_always_valued_and_keeps_what_it_cannot_value() {
-    for conversion in [Conversion::default(), in_("$")] {
+    // Valued at each quarter's end in what the dashboard draws: rupees as
+    // recorded, dollars when shown in them. The reward points stay as
+    // themselves rather than dropping out. hledger reads the same figures
+    // in rupees (bal type:AL -X ₹ --infer-market-prices):
+    //   -e 2026-07-01: 500 POINTS, ₹1,384,916.90
+    //   -e 2026-04-01: ₹1,351,996.12
+    // and in dollars (-X $):
+    //   -e 2026-07-01: 500 POINTS, $16,293.14
+    //   -e 2026-04-01: $16,289.11
+    for (conversion, current, previous) in [
+        (
+            Conversion::default(),
+            ("₹", "1384916.90"),
+            ("₹", "1351996.12"),
+        ),
+        (in_("$"), ("$", "16293.14"), ("$", "16289.11")),
+    ] {
         let report = dashboard(&conversion);
-        // In dollars at each quarter's end; the reward points stay as
-        // themselves rather than dropping out. hledger reads the same figures
-        // in rupees (bal type:AL -X ₹ --infer-market-prices):
-        //   -e 2026-07-01: 500 POINTS, ₹1,384,916.90
-        //   -e 2026-04-01: ₹1,351,996.12
-        // and in dollars (-X $):
-        //   -e 2026-07-01: 500 POINTS, $16,293.14
-        //   -e 2026-04-01: $16,289.11
         assert_eq!(
             cents(&report.net_worth.current),
-            ma(&[("$", "16293.14"), ("POINTS", "500")]),
+            ma(&[current, ("POINTS", "500")]),
             "{conversion:?}"
         );
         assert_eq!(
             cents(&report.net_worth.previous),
-            ma(&[("$", "16289.11")]),
+            ma(&[previous]),
             "{conversion:?}"
         );
     }
@@ -182,12 +192,12 @@ fn shown_in_rupees_every_flow_is_valued_at_its_date() {
         cents(&report.net_worth.current),
         ma(&[("₹", "1384916.90"), ("POINTS", "500")])
     );
-    // Only the unconvertible is named, and as unpriced: the reward points,
-    // and SAP, which the holdings boxes cannot value in rupees (their price
-    // walk stops short of SAP → € → $ → ₹), so Investment Performance leaves
-    // it out and says so.
+    // Only the unconvertible is named, and as unpriced: the reward points.
+    // SAP reaches rupees through euros and dollars (SAP → € → $ → ₹), the
+    // route the Holdings page's Show in takes, so Investment Performance
+    // counts it.
     assert!(report.not_shown.is_empty());
-    assert_eq!(report.meta.unpriced, [c("POINTS"), c("SAP")]);
+    assert_eq!(report.meta.unpriced, [c("POINTS")]);
 }
 
 #[test]
