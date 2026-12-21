@@ -369,6 +369,42 @@ export interface ForecastDefaults {
 }
 
 /**
+ * How a projected flow departs from the account's own recent history:
+ * `high` is at least three times the usual monthly figure, `low` at most a
+ * third of it, and `reversed` moves the opposite way to everything the account
+ * did over those months.
+ */
+export type UnusualKind = "high" | "low" | "reversed";
+export const UNUSUAL_KINDS: readonly UnusualKind[] = ["high", "low", "reversed"];
+
+/**
+ * One account whose projected monthly flow is far from what the journal did
+ * over the months before the cutoff: the engine's catch for an extra zero, a
+ * dropped digit, a yearly amount on a monthly rule, or income written with the
+ * wrong sign. Recurring rules only; one-offs, asset rows and automatic postings
+ * are never checked, and an account with no history in the commodity is not
+ * flagged.
+ *
+ * Both figures are MONTHLY and carry the journal's own sign, in one direction:
+ * the positive or the negative postings, never their net, so a credit card's
+ * payments are compared with its past payments rather than with its net change.
+ */
+export interface UnusualAmount {
+    /** The account the check ran on: one a recurring line or explicit counter names, read with its subaccounts. */
+    account: string;
+    commodity: string;
+    kind: UnusualKind;
+    /** What the scenario's recurring lines move through `account` per month, at their nominal frequency. */
+    projected: Dec;
+    /** The account's monthly average over `months`, same direction as `projected`; the opposite direction for `reversed`. */
+    usual: Dec;
+    /** How many whole months of history before the cutoff were averaged. */
+    months: number;
+    /** The rules (`ScenarioLine.group`) whose lines make up `projected`. */
+    groups: readonly string[];
+}
+
+/**
  * The answer.
  *
  * Two kinds of column: `buckets`, `cash` and `runway` cover the FORECAST
@@ -396,6 +432,8 @@ export interface Projection {
     incomeStatement: IncomeStatementReport;
     cashFlow: CashFlowStatement;
     defaults: ForecastDefaults;
+    /** Accounts whose projected monthly flow is far from their recent history. `[]` when none; always sent. */
+    unusual: readonly UnusualAmount[];
     /** Every account per column, each section read its own way, when the run asked for it; null otherwise. */
     accounts: AccountReport | null;
     /** The generated transactions, when the run asked for them; null otherwise. */

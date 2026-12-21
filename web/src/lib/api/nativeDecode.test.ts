@@ -9,6 +9,7 @@ import {
     UNCOMPARED_INCOME_STATEMENT,
 } from "#lib/testing/incomeStatementFixture.js";
 import {ApiShapeError} from "./client";
+import {toNumber} from "#lib/domain/money.js";
 import {periodsOf} from "#lib/reports/test-helpers.js";
 import {
     decodeAccountReference,
@@ -2420,6 +2421,17 @@ const PROJECTION_RUN = {
         lines: {"rule:0": "assets:bank:checking"},
         events: {legal: "assets:bank:savings"},
     },
+    unusual: [
+        {
+            account: "liabilities:mortgage",
+            commodity: "$",
+            kind: "high",
+            projected: dec(1850000, 2),
+            usual: dec(185000, 2),
+            months: 12,
+            groups: ["rule:3"],
+        },
+    ],
     cash: {opening: {$: dec(500000, 2)}, values: [{$: dec(80000, 2)}, {$: dec(-340000, 2)}], history: [{$: dec(450000, 2)}]},
     runway: {bucket: 1, label: "Sep 2026", date: "2026-09-30", periods: 2},
     // The per-row asset attribution, which the Balance
@@ -2993,6 +3005,20 @@ describe("UNIT nativeDecode — a projection run", () => {
         expect(wrong({cashFlow: PROJECTION_RUN.cashFlow})).toThrow(ApiShapeError);
         expect(wrong({balanceSheet: PROJECTION_RUN.balanceSheet})).toThrow(ApiShapeError);
         expect(wrong({accounts: PROJECTION_RUN.accounts})).toThrow(ApiShapeError);
+    });
+
+    it("decodes the accounts whose projected flow is far from their history", () => {
+        const [mortgage] = decodeProjection(PROJECTION_RUN).unusual;
+        expect(mortgage.account).toBe("liabilities:mortgage");
+        expect(mortgage.kind).toBe("high");
+        expect(toNumber(mortgage.projected)).toBe(18500);
+        expect(toNumber(mortgage.usual)).toBe(1850);
+        expect(mortgage.months).toBe(12);
+        expect(mortgage.groups).toEqual(["rule:3"]);
+        expect(decodeProjection({...PROJECTION_RUN, unusual: []}).unusual).toEqual([]);
+        // Always sent: an absent key is a broken contract, not "nothing unusual".
+        expect(() => decodeProjection({...PROJECTION_RUN, unusual: undefined})).toThrow(ApiShapeError);
+        expect(() => decodeProjection({...PROJECTION_RUN, unusual: [{...PROJECTION_RUN.unusual[0], kind: "odd"}]})).toThrow(ApiShapeError);
     });
 
     it("decodes the inferred defaults the table greys out", () => {
