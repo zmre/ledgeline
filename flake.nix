@@ -1333,6 +1333,31 @@
           doCheck = false;
           postInstall = ''
             test -f "$out/lib/libinvoicer_ffi.a"
+
+            # crane vendors every crate as a symlink into the store, and
+            # uniffi_bindgen's askama templates find its `askama.toml` by a
+            # relative path worked out through that symlink but followed
+            # from its target: "couldn't read .../askama.toml". The
+            # generator is built from an overlay of the vendor directory in
+            # which uniffi_bindgen alone is a real folder, under the build
+            # folder's real path (no symlink anywhere above it).
+            for dir in $(sed -n 's/^directory = "\(.*\)"$/\1/p' "$CARGO_HOME/config.toml"); do
+              for crate in "$dir"/uniffi_bindgen-*; do
+                [ -e "$crate" ] || continue
+                overlay="$(realpath "$TMPDIR")/vendor-$(basename "$dir")"
+                mkdir -p "$overlay"
+                for entry in $(ls -A "$dir"); do
+                  ln -s "$dir/$entry" "$overlay/$entry"
+                done
+                name="$(basename "$crate")"
+                rm "$overlay/$name"
+                cp -R "$(realpath "$crate")" "$overlay/$name"
+                chmod -R u+w "$overlay/$name"
+                substituteInPlace "$CARGO_HOME/config.toml" \
+                  --replace-fail "directory = \"$dir\"" "directory = \"$overlay\""
+              done
+            done
+
             cargoWithProfile run --locked -p invoicer-ffi --no-default-features --features timer,bindgen \
               --bin uniffi-bindgen -- generate "$out/lib/libinvoicer_ffi.a" \
               --language swift --no-format --metadata-no-deps --out-dir "$out/swift"
