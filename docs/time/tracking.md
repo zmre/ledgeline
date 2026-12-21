@@ -58,6 +58,8 @@ While a clock runs, the tracker file holds a comment line under today's date tha
 
 hledger ignores the comment. Because the running state is in the file, the clock keeps running if the app quits or crashes, or the computer restarts. A second computer reading the same folder shows the clock running too. Stopping replaces the comment with the minutes.
 
+On one computer, the Invoicer, the [menu bar Timer](menu-bar-timer.md) and the `time` command take turns at saving. If one is still saving after 5 seconds, the others say "another app is still saving time on this computer; try again in a moment" and change nothing.
+
 A clock running past midnight is split at 00:00 when it stops: the minutes before midnight go to the first day, the rest to the next, in next month's file if the month changed.
 
 ## Adjusting and noting
