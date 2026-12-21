@@ -20,6 +20,7 @@
     import {listenForChanges} from "#ui/events/live.js";
     import type {BooksInfo} from "#lib/invoices.js";
     import {appLayer} from "#lib/keys/appKeys.js";
+    import {radioStep} from "#lib/keys/upDown.js";
     import {INVOICER_KEY_GROUPS} from "#lib/keys/groups.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
     import {updates} from "#lib/update.svelte.js";
@@ -301,7 +302,9 @@
     <link rel="icon" type="image/svg+xml" href={asset("ledgeline-invoicer-icon-small.svg")} />
 </svelte:head>
 
-<svelte:window onkeydown={keymap.handle} onblur={keymap.disarm} />
+<!-- Every key goes through the keymap. A radio group's j/k go first, in the
+     capture phase: they choose the next or previous choice, as ↓/↑ do. -->
+<svelte:window onkeydowncapture={radioStep} onkeydown={keymap.handle} onblur={keymap.disarm} />
 
 <!-- `app-shell` and `app-main` are native mode's hooks in app.css. In the
      iOS app the sidebar (and the narrow top bar it becomes) is not drawn at

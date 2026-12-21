@@ -16,19 +16,21 @@
      dialog's description is the card's question, so a screen reader reads
      it on the way in. Below, the ten slots as Track has them, each with its digit,
      name and today's total; a press does what it does on Track (stop the
-     running one, switch to another). Slot 0 picks another account here;
-     an empty slot 1–9 opens Track with its picker (`onPick`), as the
-     app-wide keys do. `search` (New → Start timer…) opens that account
+     running one, switch to another), and j/k (or ↓/↑) move the focus
+     between them. Slot 0 picks another account here; an empty slot 1–9
+     opens Track with its picker (`onPick`), as the app-wide keys do. `search` (New → Start timer…) opens that account
      search at once, from slot 0, so Escape there leaves the panel open on
      it. Before time tracking is set up, it points to Track's setup instead.
 
-     Its keys, while it is open and over any page's: the digits, `+`/`-`,
-     `n` and `.` (and the card's three); they are a transient layer, so they
-     beat Track's own. The state and every write are the shared tracker's. -->
+     Its keys, while it is open and over any page's: the digits, j/k and
+     ↓/↑, `+`/`-`, `n` and `.` (and the card's three); they are a transient
+     layer, so they beat Track's own and a list's j/k. The state and every
+     write are the shared tracker's. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY, type Binding} from "#ui/keys/types.js";
+    import {upDownBindings} from "#lib/keys/upDown.js";
     import {SLOT_KEYS} from "#lib/time/keys.js";
     import type {Slot} from "#lib/time/types.js";
     import AccountPicker from "./AccountPicker.svelte";
@@ -170,6 +172,15 @@
         else press(slot.key);
     }
 
+    /** j/k (↓/↑): the focus to the slot below or above; from outside the slots, to the running one (else 1). */
+    function moveFocus(by: 1 | -1): void {
+        const keys = slots.map((s) => s.key);
+        const at = keys.findIndex((key) => buttons[key] !== undefined && buttons[key] === document.activeElement);
+        if (at === -1) return focusSlots();
+        const next = keys[Math.min(keys.length - 1, Math.max(0, at + by))];
+        if (next !== undefined) buttons[next]?.focus();
+    }
+
     async function chosen(account: string, created: boolean): Promise<void> {
         pickBusy = true;
         pickError = null;
@@ -221,6 +232,13 @@
         priority: PRIORITY.transient,
         bindings: [
             ...digits,
+            ...upDownBindings({
+                group: "Time",
+                next: "Next slot in the tracker",
+                previous: "Previous slot in the tracker",
+                enabled: () => configured,
+                move: moveFocus,
+            }),
             {keys: "+", label: "Start the running timer a step earlier", group: "Time", enabled: isRunning, run: () => adjust(1)},
             {keys: "=", label: "Start the running timer a step earlier", group: "Time", help: false, enabled: isRunning, run: () => adjust(1)},
             {keys: "-", label: "Start the running timer a step later", group: "Time", enabled: isRunning, run: () => adjust(-1)},

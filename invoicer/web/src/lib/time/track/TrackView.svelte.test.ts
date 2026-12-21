@@ -82,6 +82,24 @@ describe("COMPONENT Track", () => {
         await vi.waitFor(() => expect(api.adjust).toHaveBeenLastCalledWith({account: "clients:acme:advisory"}, 5));
     });
 
+    it("j and k select as ↓ and ↑ do, and type in a field", async () => {
+        const {api} = await mount();
+        await press("j");
+        expect(document.activeElement).toBe(screen.getByTestId("time-slot-2"));
+        await press("+", document.activeElement as HTMLElement);
+        await vi.waitFor(() => expect(api.adjust).toHaveBeenLastCalledWith({account: "clients:acme:advisory"}, 5));
+        await press("j", document.activeElement as HTMLElement);
+        await press("j", document.activeElement as HTMLElement);
+        await press("k", document.activeElement as HTMLElement);
+        expect(document.activeElement).toBe(screen.getByTestId("time-slot-3"));
+        expect(screen.getByTestId("time-slot-3").dataset.selected).toBe("");
+
+        await press("n", document.activeElement as HTMLElement);
+        const input = (await screen.findByTestId("time-note-input")) as HTMLInputElement;
+        expect(await press("j", input)).toBe(true);
+        expect(document.activeElement).toBe(input);
+    });
+
     it("Shift+- snaps and . stops the running timer", async () => {
         const {api} = await mount(running(trackState(), 2, 600));
         await press("_");
@@ -147,6 +165,6 @@ describe("COMPONENT Track", () => {
         await mount(running(trackState(), 2, 60));
         const track = keymap.help.find((section) => section.group === "Track");
         const keys = track?.rows.map((r) => r.keys) ?? [];
-        expect(keys).toEqual(["1", "ArrowDown", "ArrowUp", "+", "-", "_", "n", ".", "e", "c"]);
+        expect(keys).toEqual(["1", "j", "k", "+", "-", "_", "n", ".", "e", "c"]);
     });
 });

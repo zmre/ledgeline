@@ -95,6 +95,16 @@ describe("COMPONENT Sidebar", () => {
         await fireEvent.keyDown(menu, {key: "End"});
         expect(document.activeElement).toBe(items[2]);
 
+        // j and k move as the arrows do, wrapping too; with a modifier they're left alone.
+        await fireEvent.keyDown(menu, {key: "j"});
+        expect(document.activeElement).toBe(items[0]);
+        await fireEvent.keyDown(menu, {key: "j"});
+        expect(document.activeElement).toBe(items[1]);
+        await fireEvent.keyDown(menu, {key: "k"});
+        expect(document.activeElement).toBe(items[0]);
+        expect(await fireEvent.keyDown(menu, {key: "j", metaKey: true})).toBe(true);
+        expect(document.activeElement).toBe(items[0]);
+
         // Escape closes it, focus back on the arrow.
         await fireEvent.keyDown(menu, {key: "Escape"});
         expect(screen.queryByRole("menu")).toBeNull();

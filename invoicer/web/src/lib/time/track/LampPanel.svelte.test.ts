@@ -185,6 +185,26 @@ describe("COMPONENT the lamp's tracker panel", () => {
         expect(screen.queryByTestId("time-picker")).toBeNull();
     });
 
+    it("j/k and ↓/↑ move the focus between the slots, and a digit still toggles", async () => {
+        const {api} = await mount(running(trackState(), 2, 600));
+        await press("T");
+        expect(document.activeElement).toBe(screen.getByTestId("time-lamp-slot-2"));
+        await press("j", document.activeElement as HTMLElement);
+        expect(document.activeElement).toBe(screen.getByTestId("time-lamp-slot-3"));
+        await press("ArrowDown", document.activeElement as HTMLElement);
+        await press("k", document.activeElement as HTMLElement);
+        await press("k", document.activeElement as HTMLElement);
+        expect(document.activeElement).toBe(screen.getByTestId("time-lamp-slot-2"));
+        await press("ArrowUp", document.activeElement as HTMLElement);
+        await press("k", document.activeElement as HTMLElement);
+        expect(document.activeElement).toBe(screen.getByTestId("time-lamp-slot-1"));
+        // From a button outside the slots, back to the running one.
+        await press("j", screen.getByTestId("time-lamp-stop"));
+        expect(document.activeElement).toBe(screen.getByTestId("time-lamp-slot-2"));
+        await press("4", document.activeElement as HTMLElement);
+        await vi.waitFor(() => expect(api.toggle).toHaveBeenCalledWith({slot: 4}));
+    });
+
     it("New → Start timer…'s request opens it on the account search, from slot 0, at the lamp", async () => {
         const api = fakeApi(() => trackState());
         const tracker = new Tracker(api, () => 1_000_000);
