@@ -97,15 +97,14 @@ export class Tracker {
     /**
      * A running timer's figure, live, in seconds (whole minutes), as
      * `runningShows` counts it (`runningSeconds` in ./format.ts): with
-     * `account`, the running account's banked time today as its slot shows
-     * it, plus `elapsed`. 0 while nothing runs.
+     * `account`, the running account's banked time today (the server's
+     * `banked_today`, slot or not), plus `elapsed`. 0 while nothing runs.
      */
     get runningFigure(): number {
         const state = this.state;
         const running = state?.running ?? null;
         if (state === null || running === null) return 0;
-        const slot = state.slots.find((s) => s.account === running.account);
-        return runningSeconds(this.runningShows, this.elapsed, {account: slot?.today.seconds ?? null, day: state.banked_today.seconds});
+        return runningSeconds(this.runningShows, this.elapsed, {account: running.banked_today.seconds, day: state.banked_today.seconds});
     }
 
     /** `runningFigure` as people read it: `0m`, `12m`, `1h 22m`. */

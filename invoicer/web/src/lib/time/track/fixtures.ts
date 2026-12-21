@@ -67,6 +67,8 @@ export function running(state: TrackState, key: number, seconds = 0, since = "20
         slot: key,
         since,
         elapsed: qty(seconds),
+        banked_today: held?.today ?? qty(0),
+        note: null,
         person: state.person,
         file: "time/pat/2026-11.timedot",
         format: "timedot",

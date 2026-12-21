@@ -235,6 +235,8 @@ export function optimisticToggle(
         slot: slot?.key ?? null,
         since: stamp(new Date(nowMs)),
         elapsed: zero(),
+        banked_today: (slot === undefined ? undefined : after.slots.find((s) => s.key === slot.key)?.today) ?? zero(),
+        note: slot?.last_note ?? null,
         person: state.person,
         file: state.running?.file ?? state.track_file ?? "",
         format: state.record,

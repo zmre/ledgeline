@@ -5,7 +5,7 @@
 // ui-prefs.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {EditorApiError} from "#lib/editorApi.js";
-import {answer, fakeApi, running, trackState} from "./fixtures.js";
+import {answer, fakeApi, qty, running, trackState} from "./fixtures.js";
 import {Tracker} from "./tracker.svelte.js";
 
 /** A promise and its resolvers, to hold a request open. */
@@ -111,11 +111,16 @@ describe("COMPONENT the tracker store", () => {
         expect(tracker.runningText).toBe("10m");
     });
 
-    it("counts a slotless running account's stretch alone, and nothing while nothing runs", async () => {
+    it("counts a slotless running account from the server's banked time, and nothing while nothing runs", async () => {
         const state = running(trackState(), 2, 630);
-        const slotless = {...state, running: state.running && {...state.running, account: "internal:training", slot: null}, slots: trackState().slots};
+        const slotless = {
+            ...state,
+            running: state.running && {...state.running, account: "internal:training", slot: null, banked_today: qty(25 * 60)},
+            slots: trackState().slots,
+        };
         const tracker = await loaded(fakeApi(() => slotless));
-        expect(tracker.runningText).toBe("10m");
+        // 25m banked today on an account no slot holds, plus a 10m 30s stretch.
+        expect(tracker.runningText).toBe("35m");
         const idle = await loaded(fakeApi(() => trackState()));
         expect(idle.runningFigure).toBe(0);
     });
