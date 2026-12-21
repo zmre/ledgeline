@@ -38,9 +38,8 @@ use super::conversion::{
 };
 use super::mixed_amount::MixedAmount;
 use super::periods::{Interval, add_days, range_buckets};
-use super::prices::{PriceDb, ValuationMeta, value_at};
 use super::types::ReportMeta;
-use crate::model::{Commodity, Transaction};
+use crate::model::Transaction;
 
 /// Which kind of account a section holds, in the order sections are shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -435,166 +434,11 @@ fn value_balance(
     Ok(())
 }
 
-impl AccountReport {
-    /// Every commodity the report mentions, most-used first (ties lexical):
-    /// a count of the amounts that hold it, over every cell, summary and
-    /// total. The web's `rankCommodities` tally, so a picker fed from here
-    /// opens on the same commodity as one fed from the cells.
-    #[must_use]
-    pub fn commodities(&self) -> Vec<Commodity> {
-        let mut counts: BTreeMap<&Commodity, usize> = BTreeMap::new();
-        let amounts = self.sections.iter().flat_map(|section| {
-            std::iter::once(&section.summary)
-                .chain(&section.totals)
-                .chain(
-                    section
-                        .rows
-                        .iter()
-                        .flat_map(|row| std::iter::once(&row.summary).chain(&row.values)),
-                )
-        });
-        for amount in amounts {
-            for (commodity, _) in amount.iter() {
-                *counts.entry(commodity).or_insert(0) += 1;
-            }
-        }
-        let mut ranked: Vec<(&Commodity, usize)> = counts.into_iter().collect();
-        ranked.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-        ranked
-            .into_iter()
-            .map(|(commodity, _)| commodity.clone())
-            .collect()
-    }
-}
-
-/// How [`value_account_report`] converts a report.
-#[derive(Debug, Clone, Copy)]
-pub struct AccountValuation<'a> {
-    /// Narrow every figure to this commodity first; `None` values the whole
-    /// of each figure.
-    pub only: Option<&'a Commodity>,
-    /// The commodity every figure is shown in.
-    pub target: &'a Commodity,
-    /// The prices it is valued through.
-    pub prices: &'a PriceDb,
-}
-
-/// `report` (built by [`account_report`] with `opts`) with every figure
-/// valued in `valuation.target` at its period's END — hledger's
-/// `--value=end,COMMODITY`, the rule the income statement and balance sheet
-/// already value by. Optionally narrowed to one commodity first, so "AAPL
-/// shown as $" is the AAPL holdings' market value, not the account's whole
-/// value.
-///
-/// - A column is valued at its bucket's last day.
-/// - A balance section's Δ is the valued closing balance minus the valued
-///   opening balance (the day before `opts.from`), so it includes the change
-///   in price — what the holding's value did over the window.
-/// - A change section's Total is the sum of its valued columns, so the row
-///   still adds up on screen.
-///
-/// Commodities no price reaches the target from at some date are left out of
-/// that figure and named in `meta`.
-///
-/// # Errors
-/// Returns [`ReportError`] on decimal overflow or bad bucket math.
-pub fn value_account_report(
-    report: &AccountReport,
-    opts: &AccountReportOpts<'_>,
-    valuation: &AccountValuation<'_>,
-    meta: &mut ValuationMeta,
-) -> Result<AccountReport, ReportError> {
-    let ends: Vec<String> = range_buckets(opts.from, opts.to, opts.interval)?
-        .into_iter()
-        .map(|span| span.to)
-        .collect();
-    let opened = add_days(opts.from, -1);
-    let narrow = |amount: &MixedAmount| match valuation.only {
-        None => amount.clone(),
-        Some(commodity) => amount.get(commodity).map_or_else(MixedAmount::new, |qty| {
-            MixedAmount::single(commodity.clone(), qty)
-        }),
-    };
-    let mut value = |amount: &MixedAmount, as_of: &str| -> Result<MixedAmount, ReportError> {
-        let qty = value_at(
-            &narrow(amount),
-            valuation.target,
-            valuation.prices,
-            as_of,
-            Some(&mut *meta),
-        )?;
-        Ok(if qty.is_zero() {
-            MixedAmount::new()
-        } else {
-            MixedAmount::single(valuation.target.clone(), qty)
-        })
-    };
-    // One row's (or one total row's) columns and last column, valued.
-    let mut line = |reading: Reading,
-                    values: &[MixedAmount],
-                    summary: &MixedAmount|
-     -> Result<(Vec<MixedAmount>, MixedAmount), ReportError> {
-        let valued = values
-            .iter()
-            .zip(&ends)
-            .map(|(amount, end)| value(amount, end))
-            .collect::<Result<Vec<_>, _>>()?;
-        let summary = match reading {
-            Reading::Change => sum(&valued)?,
-            Reading::Balance => {
-                let closing = values.last().cloned().unwrap_or_default();
-                let opening = closing.ma_add(&summary.ma_neg()?)?;
-                let valued_opening = value(&opening, &opened)?;
-                let mut delta = valued
-                    .last()
-                    .cloned()
-                    .unwrap_or_default()
-                    .ma_add(&valued_opening.ma_neg()?)?;
-                delta.drop_zeros();
-                delta
-            }
-        };
-        Ok((valued, summary))
-    };
-    let sections = report
-        .sections
-        .iter()
-        .map(|section| {
-            let rows = section
-                .rows
-                .iter()
-                .map(|row| {
-                    let (values, summary) = line(section.reading, &row.values, &row.summary)?;
-                    Ok(AccountReportRow {
-                        account: row.account.clone(),
-                        depth: row.depth,
-                        values,
-                        summary,
-                    })
-                })
-                .collect::<Result<Vec<_>, ReportError>>()?;
-            let (totals, summary) = line(section.reading, &section.totals, &section.summary)?;
-            Ok(AccountReportSection {
-                section: section.section,
-                reading: section.reading,
-                rows,
-                totals,
-                summary,
-            })
-        })
-        .collect::<Result<Vec<_>, ReportError>>()?;
-    Ok(AccountReport {
-        buckets: report.buckets.clone(),
-        sections,
-        meta: ReportMeta::default(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::test_support::{mixed, txn, usd};
     use super::*;
-    use crate::model::PriceDirective;
+    use crate::model::{Commodity, PriceDirective};
     use crate::reports::account_types::AccountType;
 
     fn usd_ma(cents: i128) -> MixedAmount {

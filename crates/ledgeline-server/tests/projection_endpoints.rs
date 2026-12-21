@@ -876,7 +876,7 @@ async fn lookback_sets_the_actual_columns_and_where_projection_starts() {
 }
 
 /// The ACTUAL columns are the Reports tab's own statements for those periods
-/// — the same code, the same groups, the same valuation — and a real
+/// — the same groups and the same market-valued boxes — and a real
 /// transaction dated on or after the cutoff is in no column at all.
 #[tokio::test]
 async fn the_actual_columns_are_the_reports_tabs_statements() {
@@ -889,7 +889,8 @@ async fn the_actual_columns_are_the_reports_tabs_statements() {
     assert_eq!(projection["lookback"], json!(["2026-05", "2026-06"]));
 
     // The balance sheet at the end of June, column for column.
-    let (status, text) = get("/api/reports/balancesheet/grouped?asOf=2026-06-30").await;
+    let (status, text) =
+        get("/api/reports/balancesheet/grouped?asOf=2026-06-30&value=market").await;
     assert_eq!(status, StatusCode::OK, "{text}");
     let june: Value = serde_json::from_str(&text).expect("JSON");
     let sheet = &projection["balanceSheet"];
@@ -902,7 +903,16 @@ async fn the_actual_columns_are_the_reports_tabs_statements() {
     {
         assert_eq!(section["kind"], reports["kind"]);
         assert_eq!(section["total"][1], reports["total"], "{}", section["kind"]);
-        for group in reports["groups"].as_array().expect("groups") {
+        // Projections still split equity's computed lines the older way
+        // (retained earnings as recorded, the valuation adjustment the rest);
+        // the Reports tab values retained earnings per posting, as its income
+        // statement does. The box totals above agree either way.
+        for group in reports["groups"]
+            .as_array()
+            .expect("groups")
+            .iter()
+            .filter(|group| group["source"] != "computed")
+        {
             let pivoted = section["groups"]
                 .as_array()
                 .expect("groups")
@@ -914,16 +924,15 @@ async fn the_actual_columns_are_the_reports_tabs_statements() {
     }
     assert_eq!(sheet["netWorth"][1], june["netWorth"]);
 
-    // The income statement's two actual months.
-    let (status, text) = get(
-        "/api/reports/incomestatement/grouped?from=2026-05-01&to=2026-06-30&interval=monthly&compare=none",
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{text}");
-    let months: Value = serde_json::from_str(&text).expect("JSON");
+    // The income statement's two actual months, valued at each month's end
+    // as Projections values them: `hledger -f fixtures/sample.journal is -V
+    // -M -b 2026-05-01 -e 2026-07-01 -c '$1000.0000'` says `$1899.9300` and
+    // `$-1950.3700`. (The Reports tab values each posting at its own date,
+    // `--value=then`, so its June differs by what the euro did in June.)
     let actual = &projection["incomeStatement"]["netIncome"]["values"];
-    assert_eq!(actual[0], months["netIncome"]["values"][0]);
-    assert_eq!(actual[1], months["netIncome"]["values"][1]);
+    let cents = 10_i128.pow(10);
+    assert_eq!(exact(&actual[0]), 189_993 * cents);
+    assert_eq!(exact(&actual[1]), -195_037 * cents);
 
     // July is projected: sample.journal's real July 1–3 postings are left
     // out, so July's net income is the scenario's rent alone.

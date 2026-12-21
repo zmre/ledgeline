@@ -68,7 +68,7 @@ pub use account_groups::{
 pub use account_periods::{AccountPeriodsOpts, BalanceMode, account_periods};
 pub use account_report::{
     AccountReport, AccountReportOpts, AccountReportRow, AccountReportSection, AccountSection,
-    AccountValuation, Reading, account_report, account_report_converted, value_account_report,
+    Reading, account_report, account_report_converted,
 };
 pub use account_types::{
     ACCOUNT_TYPE_TAG, AccountDecl, AccountType, AccountTypes, accepted_type_tags, account_decls,
@@ -81,7 +81,7 @@ pub use balance_sheet::{
     BalanceSheetColumns, BalanceSheetReport, BsColumnGroup, BsColumnRow, BsColumnSection,
     BsColumnSubsection, BsGroup, BsOpts, BsRow, BsSection, BsSectionKind, BsSubsection, Valuation,
     balance_sheet, balance_sheet_columns, balance_sheet_columns_converted, balance_sheet_converted,
-    balance_sheet_grouped, pivot_balance_sheets, prices_any_on_sheet, prices_any_on_sheets,
+    balance_sheet_grouped, pivot_balance_sheets,
 };
 pub use budget::{
     BudgetCell, BudgetGaps, BudgetOpts, BudgetReport, BudgetRow, GapRow, UNBUDGETED, budget_gaps,
@@ -110,7 +110,7 @@ pub use income_statement::{
     IsSection, IsSectionKind, IsSubtotal, IsSubtotalKind, UnplacedBudget, account_sections,
     account_sections_from, compared_windows, income_statement, income_statement_columns,
     income_statement_columns_converted, income_statement_converted, income_statement_grouped,
-    interval_windows, parse_is_section_tag, prices_any_on_statement,
+    parse_is_section_tag,
 };
 pub use insights::{
     ChangeKind, ChangeRow, CostOfLiving, InsightsOpts, InsightsPeriod, InsightsReport,

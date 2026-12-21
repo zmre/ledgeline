@@ -11,7 +11,7 @@ use super::aggregate::{PostingFilter, account_totals, add_posting, at_depth, rol
 use super::conversion::{CommodityTally, Conversion, Converted, Converter, ReportPrices, admit};
 use super::mixed_amount::MixedAmount;
 use super::outline::{OutlineKind, clip, outline};
-use super::prices::{PriceDb, ValuationMeta, priced_count, value_at};
+use super::prices::{PriceDb, ValuationMeta, value_at};
 use super::sections::build_section;
 use super::types::{FromCost, ReportMeta, SectionedReport};
 use crate::decimal::Dec;
@@ -1028,96 +1028,6 @@ fn is_earnings(types: &AccountTypes, account: &str) -> bool {
     types.is_type(account, AccountType::Revenue) || types.is_type(account, AccountType::Expense)
 }
 
-/// True when valuing this balance sheet in `target` prices at least one of the
-/// commodities it would display (vacuously true for an empty sheet).
-///
-/// The HTTP layer's admission test for an explicit `valueIn` on
-/// `/api/reports/balancesheet/grouped` — the question
-/// `holdings::prices_any_held` answers for the Holdings tabs, measured over
-/// THIS report's own rows: the as-written balances, as of `as_of`, of every
-/// account the three boxes display (the same [`SECTIONS`] narrowing
-/// [`balance_sheet_grouped`] applies before valuing). The price set is the
-/// explicit-`P`-only [`PriceDb`] the report itself values with — never
-/// cost-inferred directives, see the valuation notes on
-/// [`balance_sheet_grouped`] — so admission can never disagree with the report
-/// it admits.
-///
-/// # Errors
-/// Returns [`ReportError`] on decimal overflow.
-pub fn prices_any_on_sheet(
-    txns: &[Transaction],
-    explicit_prices: &(impl PriceSet + ?Sized),
-    as_of: &str,
-    declared: &BTreeMap<String, AccountType>,
-    target: &Commodity,
-) -> Result<bool, ReportError> {
-    prices_any_on_sheets(
-        txns,
-        explicit_prices,
-        &[as_of.to_string()],
-        declared,
-        target,
-    )
-}
-
-/// [`prices_any_on_sheet`] for a multi-column sheet
-/// ([`balance_sheet_columns`]): true when valuing it in `target` prices at
-/// least one commodity it would display in ANY column, each column measured
-/// at its own end through the same explicit-`P`-only [`PriceDb`] — the way the
-/// columns themselves are valued. Vacuously true when no column displays
-/// anything.
-///
-/// Any column rather than every column, as [`super::prices_any_on_statement`]
-/// admits over its windows: a `valueIn` that prices the newest column but not
-/// an old one before the holding existed is a real answer, not a typo. With
-/// ONE end this is exactly [`prices_any_on_sheet`], which delegates here.
-///
-/// One pass over the postings, as [`balance_sheet_columns`] makes, so admission
-/// costs no more than the report it admits.
-///
-/// # Errors
-/// Returns [`ReportError`] on decimal overflow.
-pub fn prices_any_on_sheets(
-    txns: &[Transaction],
-    explicit_prices: &(impl PriceSet + ?Sized),
-    ends: &[String],
-    declared: &BTreeMap<String, AccountType>,
-    target: &Commodity,
-) -> Result<bool, ReportError> {
-    let types = AccountTypes::from_declared(declared.clone());
-    let on_sheet = |account: &str| {
-        SECTIONS
-            .iter()
-            .any(|(_, _, category, _)| types.is_type(account, *category))
-    };
-    let db = PriceDb::from_source(explicit_prices);
-    let dates = column_dates(ends);
-    let mut written: BTreeMap<String, MixedAmount> = BTreeMap::new();
-    let mut held_any = false;
-    for (end, postings) in dates.iter().zip(arrivals(txns, &dates)) {
-        for (_, posting) in postings {
-            add_posting(&mut written, posting, false)?;
-        }
-        let held: BTreeSet<Commodity> = pruned(&written)
-            .into_iter()
-            .filter(|(account, _)| on_sheet(account))
-            .flat_map(|(_, ma)| {
-                ma.iter()
-                    .map(|(commodity, _)| commodity.clone())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        if held.is_empty() {
-            continue;
-        }
-        held_any = true;
-        if priced_count(&held, target, &db, end)? > 0 {
-            return Ok(true);
-        }
-    }
-    Ok(!held_any)
-}
-
 // ---------------------------------------------------------------------------
 // The balanced/not-balanced verdict
 // ---------------------------------------------------------------------------
@@ -1975,99 +1885,6 @@ mod tests {
         );
         assert_eq!(report.as_of, "2026-07-01");
         assert_eq!(report.base, Some(c("$")));
-    }
-
-    /// The HTTP layer's admission question, measured over THIS report's rows:
-    /// commodities the sheet holds admit themselves, a typo prices nothing and
-    /// is refused, and an empty sheet admits vacuously.
-    #[test]
-    fn prices_any_on_sheet_answers_the_valuation_admission_question() {
-        let txns = grouped_sample();
-        let prices = stk_prices();
-        let admits = |target: &str| {
-            prices_any_on_sheet(&txns, &prices, "2026-07-01", &BTreeMap::new(), &c(target))
-                .expect("no overflow")
-        };
-        assert!(admits("$"), "the sheet holds dollars themselves");
-        assert!(admits("STK"), "the sheet holds STK themselves");
-        assert!(!admits("USDD"), "a typo prices nothing on the sheet");
-        assert!(
-            prices_any_on_sheet(&[], &prices, "2026-07-01", &BTreeMap::new(), &c("USDD"))
-                .expect("no overflow"),
-            "an empty sheet admits vacuously — there is nothing to misvalue"
-        );
-    }
-
-    /// The multi-column admission is the single-date one asked of every column
-    /// and OR-ed: a target admitted at any column's end admits the sheet, one
-    /// admitted at none is refused, and a sheet empty in every column admits
-    /// vacuously. Before February only dollars are held, so some column sets
-    /// below hold STK in a later column only.
-    #[test]
-    fn prices_any_on_sheets_is_any_column_admitting() {
-        let txns = grouped_sample();
-        let prices = stk_prices();
-        let ends = |dates: &[&str]| dates.iter().map(|d| (*d).to_string()).collect::<Vec<_>>();
-        let admits = |set: &[String], target: &str| {
-            prices_any_on_sheets(&txns, &prices, set, &BTreeMap::new(), &c(target))
-                .expect("no overflow")
-        };
-        let sets = [
-            ends(&["2026-01-15"]),
-            ends(&["2026-01-15", "2026-03-15"]),
-            ends(&["2026-03-15", "2026-01-15", "2026-03-15"]),
-            ends(&["2026-01-31", "2026-02-28", "2026-07-01"]),
-        ];
-        for set in &sets {
-            for target in ["$", "STK", "USDD", "EUR"] {
-                let single = set.iter().any(|end| {
-                    prices_any_on_sheet(&txns, &prices, end, &BTreeMap::new(), &c(target))
-                        .expect("no overflow")
-                });
-                assert_eq!(admits(set, target), single, "{target} over {set:?}");
-            }
-        }
-        assert!(
-            admits(&ends(&["2026-01-15", "2026-03-15"]), "STK"),
-            "STK is held at the March column only, and that admits it"
-        );
-        assert!(
-            !admits(&ends(&["2026-01-15", "2026-07-01"]), "USDD"),
-            "a typo prices nothing in any column"
-        );
-        assert!(
-            admits(&ends(&["2025-06-30", "2025-12-31"]), "USDD"),
-            "every column is empty, so there is nothing to misvalue"
-        );
-        assert!(
-            admits(&[], "USDD"),
-            "no columns at all admits vacuously too"
-        );
-    }
-
-    /// The set is the SHEET's, not the whole journal's: a commodity that
-    /// appears only on an income-statement account cannot admit a `valueIn`
-    /// the three boxes will never value — the wrong-set failure the holdings
-    /// tabs' split admission exists to prevent, measured for this report.
-    #[test]
-    fn prices_any_on_sheet_ignores_off_sheet_commodities() {
-        let txns = vec![txn(
-            1,
-            "2026-01-01",
-            vec![
-                ("expenses:fx-fees", vec![amount("EUR", 500, 2)]),
-                ("assets:bank:checking", vec![usd(-600)]),
-            ],
-        )];
-        let admits = |target: &str| {
-            prices_any_on_sheet(&txns, &[], "2026-07-01", &BTreeMap::new(), &c(target))
-                .expect("no overflow")
-        };
-        assert!(
-            !admits("EUR"),
-            "EUR lives only on an expense account, which the sheet never values"
-        );
-        assert!(admits("$"), "the bank balance itself admits the dollar");
     }
 
     /// Every clamp the report can be asked for, `None` (unclamped) included.

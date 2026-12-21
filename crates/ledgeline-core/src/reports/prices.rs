@@ -332,23 +332,6 @@ impl PriceDb {
         )
     }
 
-    /// `explicit`'s prices over one fixed price per unit alias
-    /// (`commodity TOK ; alias: 1e-3 kTOK` prices `TOK` at `0.001 kTOK` from
-    /// the earliest date), as hledger 2's `-X kTOK` converts through the
-    /// alias. The alias prices are the lowest layer. Kept to valuations that
-    /// offer "show as": nothing here is a directive of the journal's.
-    #[must_use]
-    pub fn with_unit_aliases(
-        aliases: &[crate::model::CommodityAlias],
-        explicit: &(impl PriceSet + ?Sized),
-    ) -> PriceDb {
-        let directives = unit_alias_directives(aliases);
-        PriceDb::layered(
-            std::iter::once(PriceLayer::all(PriceTable::from(directives.as_slice())))
-                .chain(explicit.price_layers()),
-        )
-    }
-
     /// A [`PriceDb`] over `layers`, later layers winning same-date ties.
     #[must_use]
     pub fn layered(layers: impl IntoIterator<Item = PriceLayer>) -> PriceDb {
@@ -1541,9 +1524,8 @@ pub fn value_at(
 }
 
 /// How many of `held` a valuation into `target` at `as_of` actually converts —
-/// the numerator of the grouped reports' `valueIn` admission tests
-/// (`balance_sheet::prices_any_on_sheet`,
-/// `income_statement::prices_any_on_statement`). One unit of each commodity is
+/// the numerator of the reports' `valueIn` admission test
+/// ([`super::conversion::CommodityTally::admits`]). One unit of each commodity is
 /// pushed through [`value_at`] itself — the same routes, at the same date — so
 /// the count can never disagree with the valuation it admits.
 ///
@@ -1865,7 +1847,13 @@ mod tests {
             "t.journal",
         )
         .expect("parses");
-        let db = PriceDb::with_unit_aliases(&journal.commodity_aliases, &journal.prices);
+        let prices = crate::reports::ReportPrices::new(
+            &journal.transactions,
+            &journal.prices,
+            &journal.commodity_aliases,
+        )
+        .expect("prices");
+        let db = prices.db();
         let targets = db.value_targets([&c("TOK"), &c("MIN")]);
         assert!(targets[&c("TOK")].contains(&c("kTOK")) && targets[&c("TOK")].contains(&c("$")));
         assert!(
@@ -1875,11 +1863,11 @@ mod tests {
         let mut ma = MixedAmount::new();
         ma.accumulate(&c("TOK"), Dec::new(2000, 0)).unwrap();
         assert_eq!(
-            value_at(&ma, &c("kTOK"), &db, "2026-01-15", None).unwrap(),
+            value_at(&ma, &c("kTOK"), db, "2026-01-15", None).unwrap(),
             Dec::new(2, 0)
         );
         assert_eq!(
-            value_at(&ma, &c("$"), &db, "2026-01-15", None).unwrap(),
+            value_at(&ma, &c("$"), db, "2026-01-15", None).unwrap(),
             Dec::new(2, 2)
         );
     }
