@@ -276,9 +276,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         perform(closingPanel: true) { try $0.stop() }
     }
 
-    func adjust(by direction: Int64) {
-        let step = max(1, state?.step ?? 5)
-        perform(closingPanel: false) { try $0.adjust(minutes: direction * step) }
+    func adjust(minutes: Int64) {
+        perform(closingPanel: false) { try $0.adjust(minutes: minutes) }
     }
 
     func snap() {

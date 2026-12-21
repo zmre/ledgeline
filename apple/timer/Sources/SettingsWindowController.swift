@@ -35,6 +35,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var popover: NSPopover?
     private var pinRows: [(picker: PinButton, clear: PinButton)] = []
 
+    /// The pins: slots 1 to this (the core's `PINS`); the rest fill with
+    /// recent accounts.
+    private static let pins: UInt8 = 5
+
     /// The Invoicer's words for the same choice (its Settings → Appearance).
     private static let runningShowsChoices: [(RunningShows, String)] = [
         (.account, "That account's time today"),
@@ -153,7 +157,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         let grid = NSGridView(views: [
             [Self.heading("Books:"), Self.column([booksRow, booksStatus])],
-            [Self.heading("Slots:"), Self.column([pinsStack, UI.label("Slots 6–9 fill with recent accounts, as in the Invoicer.", size: 11, color: .secondaryLabelColor)])],
+            [Self.heading("Slots:"), Self.column([pinsStack, UI.label("Slots \(Self.pins + 1)–9 fill with recent accounts, as in the Invoicer.", size: 11, color: .secondaryLabelColor)])],
             [Self.heading("Activation key:"), Self.column([keyRow, UI.label("Opens the panel from any app.", size: 11, color: .secondaryLabelColor), keyWarning])],
             [Self.heading("Direct keys:"), Self.column([directKeys, UI.label("From any app, without the panel.", size: 11, color: .secondaryLabelColor)])],
             [Self.heading("Confirmation:"), Self.column([toast, UI.label("After each start, switch or stop, under the menu bar.", size: 11, color: .secondaryLabelColor)])],
@@ -180,10 +184,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.contentView = content
     }
 
-    /// The five pin rows, made once (a pin popover stays anchored to its
-    /// button) and updated in place.
+    /// The pin rows, made once (a pin popover stays anchored to its button)
+    /// and updated in place.
     private func buildPins() {
-        for key in UInt8(1)...5 {
+        for key in 1...Self.pins {
             let number = UI.figure(String(key), size: 13, weight: .medium)
             number.widthAnchor.constraint(equalToConstant: 14).isActive = true
             let picker = PinButton(slot: key, title: "None", wide: true)

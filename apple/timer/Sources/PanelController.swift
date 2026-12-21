@@ -9,8 +9,8 @@ protocol PanelActions: AnyObject {
     func toggleSlot(_ key: UInt8)
     func toggleAccount(_ account: TimerAccount)
     func stop()
-    /// +1 or −1: one step (the books' `step` minutes) on the running account.
-    func adjust(by direction: Int64)
+    /// Moves the running account's start by `minutes` (one step, ±).
+    func adjust(minutes: Int64)
     func snap()
     func saveNote(_ note: String)
     func searchAccounts(_ query: String) -> [TimerAccount]
@@ -272,7 +272,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
             }
         case .stop: actions.stop()
         case .plus, .minus:
-            if running { actions.adjust(by: key == .plus ? 1 : -1) } else { NSSound.beep() }
+            step(key == .plus ? 1 : -1)
         case .note:
             if running { panel.makeFirstResponder(noteField) } else { NSSound.beep() }
         case .snap: actions.snap()
@@ -377,7 +377,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     private func renderList(_ state: TimerState) {
         add(runningLine(state, clickable: true), fullWidth: true)
         if let running = state.running {
-            let step = max(1, state.step)
+            let step = Self.stepMinutes(state)
             let minus = UI.button("−\(step)m", target: self, action: #selector(minusClicked))
             minus.toolTip = "−"
             let plus = UI.button("+\(step)m", target: self, action: #selector(plusClicked))
@@ -499,8 +499,23 @@ final class PanelController: NSObject, NSTextFieldDelegate {
 
     // MARK: Buttons
 
-    @objc private func minusClicked() { actions?.adjust(by: -1) }
-    @objc private func plusClicked() { actions?.adjust(by: 1) }
+    @objc private func minusClicked() { step(-1) }
+    @objc private func plusClicked() { step(1) }
+
+    /// One `+`/`−` step (`direction` ±1) on the running account, of the
+    /// minutes the buttons show.
+    private func step(_ direction: Int64) {
+        guard let state, state.running != nil else {
+            NSSound.beep()
+            return
+        }
+        actions?.adjust(minutes: direction * Self.stepMinutes(state))
+    }
+
+    /// The books' `step`, at least a minute.
+    private static func stepMinutes(_ state: TimerState) -> Int64 {
+        max(1, state.step)
+    }
     @objc private func stopClicked() { actions?.stop() }
     @objc private func openInvoicerClicked() { actions?.openInvoicer() }
     @objc private func settingsClicked() { actions?.openSettings() }
