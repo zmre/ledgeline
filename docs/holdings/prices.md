@@ -1,6 +1,6 @@
 ---
 title: Prices and valuation
-description: "Where Holdings gets its prices, how they differ from the balance sheet, how Update prices writes P directives from Yahoo Finance, and how to keep them up to date automatically."
+description: "Where Holdings gets its prices, how they differ from the reports', how Update prices writes P directives from Yahoo Finance, and how to keep them up to date automatically."
 order: 20
 tags: [holdings, prices]
 ---
@@ -9,16 +9,20 @@ tags: [holdings, prices]
 
 ## Valuation sources, and why the three reports differ
 
-| Report            | Prices used                                                |
-|-------------------|------------------------------------------------------------|
-| Balance sheet     | Explicit `P` directives only (matches `hledger bs -V`)      |
-| Other holdings    | Explicit `P` **plus** prices inferred from `@`/`@@` costs   |
-| Stocks holdings   | `P` first, then a cost annotation as a per-symbol fallback  |
+| Report                  | Prices used                                                 |
+|-------------------------|-------------------------------------------------------------|
+| Reports, Show in        | Explicit `P` **plus** prices inferred from `@`/`@@` costs   |
+| Reports, Market value   | `P` first, then a holding's own purchase price              |
+| Other holdings          | Explicit `P` **plus** prices inferred from `@`/`@@` costs   |
+| Stocks holdings         | `P` first, then a cost annotation as a per-symbol fallback  |
 
 The Other tab infers prices from cost annotations because the common case is a
 single `1 HOME @ $420,000.00` and no `P` directive at all. Reading only explicit
-directives would report that house as unpriced, which helps nobody. The balance
-sheet stays strict because it promises to match `hledger bs -V`.
+directives would report that house as unpriced, which helps nobody. Show in
+matches `hledger bal -X --infer-market-prices`. Market value, Net Worth's
+default, matches `hledger bal -V` wherever a holding has a `P` price, and
+otherwise names the purchase price it used (see
+[Valuation](../reports/net-worth.md#valuation)).
 
 ## Updating prices from Yahoo Finance
 
