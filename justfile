@@ -532,6 +532,15 @@ ios-install:
 ios-test:
     ./apple/ios/build.sh test
 
+# Ledgeline Timer (apple/timer/README.md), the Invoicer's macOS menu bar
+# timer: the Rust staticlib with only invoicer-ffi's `timer` feature, its
+# UniFFI bindings, then the Swift app, signed ad-hoc and run in the
+# foreground (Ctrl-C quits). macOS only, and not part of pre-push. The
+# release build is `nix build .#invoicerMacApp`, which nests it.
+# Build and run Ledgeline Timer for development
+timer:
+    ./apple/timer/dev.sh
+
 # Run the local engine server: `just serve-engine ~/finance/2026.journal`
 serve-engine file="fixtures/sample.journal":
     cargo run -p ledgeline -- {{file}}

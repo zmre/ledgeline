@@ -1127,11 +1127,22 @@
         # Ledgeline (imports) and Reporter (its blocks) run hledger; the
         # invoicer runs none.
         bundleHledger,
-      }:
+        # Helper apps nested at Contents/Library/LoginItems/, each a
+        # derivation holding one signed `<name>.app` at its root (the
+        # invoicer's `invoicerTimerApp`). Apple's place for login-item
+        # helpers: Spotlight doesn't list them, and the parent launches them
+        # by path. An app with none is assembled exactly as before.
+        loginItems ? [],
+      }: let
+        hasLoginItems = loginItems != [];
+      in
         pkgs.runCommand drvName {
           # A bare darwin `runCommand` has NONE of these: cctools supplies
           # install_name_tool + otool + nm, sigtool supplies codesign.
-          nativeBuildInputs = [pkgs.darwin.cctools pkgs.darwin.sigtool];
+          # rcodesign seals a bundle that has nested apps (see the end).
+          nativeBuildInputs =
+            [pkgs.darwin.cctools pkgs.darwin.sigtool]
+            ++ lib.optional hasLoginItems pkgs.rcodesign;
         } ''
           app="$out/Applications/${appName}.app"
           bin="$app/Contents/MacOS/${exe}"
@@ -1224,20 +1235,49 @@
           # install_name_tool just broke the ad-hoc signature the linker gave it.
           codesign -f -s - "$bin"
 
+          # The nested helpers, copied as their derivations sealed them. Never
+          # modified here: a byte changed inside one breaks its signature.
+          ${lib.optionalString hasLoginItems ''
+            mkdir -p "$app/Contents/Library/LoginItems"
+            ${lib.concatMapStrings (item: ''
+                cp -R ${item}/*.app "$app/Contents/Library/LoginItems/"
+              '')
+              loginItems}
+            # The store is read-only; the seal below writes beside them.
+            chmod -R u+w "$app/Contents/Library"
+          ''}
+
           # The guarantee, asserted rather than assumed. Covers every Mach-O in
           # Contents/MacOS/ and Contents/Frameworks/ (the bundled hledger and
           # its dylibs, where there are any): `bundledHledger` already made the
           # same assertion, but this is the check that speaks for the ARTIFACT
           # rather than for one of its inputs, so it keeps holding if the bundle
           # later grows another Mach-O.
+          # The nested helpers' executables are covered too: each build checks
+          # its own, and this is the artifact speaking for all of them.
           shopt -s nullglob
-          for macho in "$app"/Contents/MacOS/* "$app"/Contents/Frameworks/*; do
+          for macho in "$app"/Contents/MacOS/* "$app"/Contents/Frameworks/* \
+                       "$app"/Contents/Library/LoginItems/*.app/Contents/MacOS/*; do
             if otool -L "$macho" | tail -n +2 | grep -q /nix/store; then
               echo "ERROR: Nix store paths survived de-nixing in $macho:" >&2
               otool -L "$macho" >&2
               exit 1
             fi
           done
+
+          # A bundle with nested apps is SEALED, ad-hoc, inside-out: each helper
+          # arrived signed by its own derivation, and the parent is signed last
+          # with `--exclude '**'` (codesign without `--deep`), so the helper
+          # keeps its own signature and the parent's seal records it. sigtool's
+          # `codesign` (above) signs a Mach-O only: it binds no Info.plist and
+          # seals no resources, so `codesign --verify --strict` refuses such a
+          # bundle ("code has no resources but signature indicates they must
+          # be present"), and the nested app is no part of the parent's
+          # signature. rcodesign does what Apple's codesign does, purely.
+          # Apps without nested code keep the Mach-O signature they always had.
+          ${lib.optionalString hasLoginItems ''
+            rcodesign sign --exclude '**' "$app"
+          ''}
         '';
 
       macApp = mkMacApp {
@@ -1252,10 +1292,120 @@
         bundleHledger = true;
       };
 
+      # --- Ledgeline Timer: the invoicer's menu bar timer (macOS) ------------
+      # A separate app, Swift and AppKit with no web view, nested in Ledgeline
+      # Invoicer.app at Contents/Library/LoginItems/Ledgeline Timer.app with
+      # its own bundle id (`com.zmre.ledgeline.invoicer.timer`, LSUIElement).
+      # The logic is Rust: the `TimerCore` object of `invoicer-ffi`'s `timer`
+      # feature, linked as a staticlib. apple/timer/build.sh compiles the Swift
+      # (it is also what `just timer` runs); these two derivations feed it.
+
+      # 1. The Rust half: libinvoicer_ffi.a with ONLY the `timer` feature (no
+      #    web server, MBR or invoices: `--no-default-features` drops the iOS
+      #    app's surface), and the UniFFI Swift bindings generated from that
+      #    very library, in `$out/swift`.
+      #
+      #    Generated here rather than committed as apple/ios/Generated is.
+      #    The iOS bindings are committed because an Xcode project compiles
+      #    them, outside any script, so they must be in the tree; the Timer has
+      #    no Xcode project, and both of its builds (this one and `just timer`)
+      #    build the library immediately before compiling the Swift. A stale
+      #    committed copy would still compile and then stop the app at its
+      #    first call (UniFFI's checksum check); generated bindings cannot
+      #    drift. And the `timer` build writes an `invoicer_ffi.swift` of
+      #    its own, unlike the iOS one of the same name: a second committed
+      #    file would invite copying the wrong one.
+      #
+      #    The generator is invoicer-ffi's own `uniffi-bindgen` (its `bindgen`
+      #    feature). Building that bin rebuilds the crate's lib with the extra
+      #    feature, which is why the generator reads the copy already installed
+      #    in `$out/lib`. `--metadata-no-deps`: `cargo metadata` without
+      #    resolving dependencies (no network here); `--no-format`: the same
+      #    bytes whether or not swiftformat happens to be on PATH.
+      #
+      #    Chained on the invoicer's release layer, which already holds most of
+      #    what `invoicer-core` needs.
+      invoicerTimerFfi = craneLib.buildPackage (commonArgs
+        // {
+          pname = "invoicer-timer-ffi";
+          cargoArtifacts = cargoArtifactsInvoicer;
+          cargoExtraArgs = "--locked -p invoicer-ffi --no-default-features --features timer --lib";
+          doCheck = false;
+          postInstall = ''
+            test -f "$out/lib/libinvoicer_ffi.a"
+
+            # crane vendors every crate as a symlink into the store, and
+            # uniffi_bindgen's askama templates find its `askama.toml` by a
+            # relative path worked out through that symlink but followed
+            # from its target: "couldn't read .../askama.toml". The
+            # generator is built from an overlay of the vendor directory in
+            # which uniffi_bindgen alone is a real folder, under the build
+            # folder's real path (no symlink anywhere above it).
+            for dir in $(sed -n 's/^directory = "\(.*\)"$/\1/p' "$CARGO_HOME/config.toml"); do
+              for crate in "$dir"/uniffi_bindgen-*; do
+                [ -e "$crate" ] || continue
+                overlay="$(realpath "$TMPDIR")/vendor-$(basename "$dir")"
+                mkdir -p "$overlay"
+                for entry in $(ls -A "$dir"); do
+                  ln -s "$dir/$entry" "$overlay/$entry"
+                done
+                name="$(basename "$crate")"
+                rm "$overlay/$name"
+                cp -R "$(realpath "$crate")" "$overlay/$name"
+                chmod -R u+w "$overlay/$name"
+                substituteInPlace "$CARGO_HOME/config.toml" \
+                  --replace-fail "directory = \"$dir\"" "directory = \"$overlay\""
+              done
+            done
+
+            cargoWithProfile run --locked -p invoicer-ffi --no-default-features --features timer,bindgen \
+              --bin uniffi-bindgen -- generate "$out/lib/libinvoicer_ffi.a" \
+              --language swift --no-format --metadata-no-deps --out-dir "$out/swift"
+            for file in invoicer_ffi.swift invoicer_ffiFFI.h invoicer_ffiFFI.modulemap; do
+              test -f "$out/swift/$file" || { echo "ERROR: uniffi-bindgen wrote no $file" >&2; exit 1; }
+            done
+          '';
+        });
+
+      # 2. The app, compiled by nixpkgs' swiftc against the SDK it ships with
+      #    (`apple-sdk_27`: swift 6.4 propagates exactly that one), for macOS
+      #    14 on Apple Silicon. build.sh sets every SDK variable itself, so the
+      #    linker's cc-wrapper cannot fall back to its own SDK 14.4 and record
+      #    that in LC_BUILD_VERSION; it fails the build if it did, and if the
+      #    binary names any /nix/store path. A `runCommand`, so no fixup phase
+      #    strips the binary after signing or points its rpath at nixpkgs'
+      #    Swift runtime instead of /usr/lib/swift.
+      #
+      #    Signed ad-hoc and SEALED (Info.plist bound, resources sealed), with
+      #    the hardened runtime: macOS knows a login item by its bundle's
+      #    signature. sigtool can't seal a bundle; rcodesign can, purely.
+      #    The Invoicer's icon, so Login Items and macOS's "background item
+      #    added" notice show it beside "Ledgeline Timer".
+      invoicerTimerSrc = lib.fileset.toSource {
+        root = ./apple/timer;
+        fileset = lib.fileset.unions [
+          ./apple/timer/build.sh
+          ./apple/timer/Info.plist.in
+          ./apple/timer/Sources
+        ];
+      };
+      invoicerTimerApp =
+        pkgs.runCommand "ledgeline-timer-app-${version}" {
+          nativeBuildInputs = [pkgs.swift pkgs.darwin.cctools pkgs.rcodesign];
+          TIMER_SDK = pkgs.apple-sdk_27;
+        } ''
+          bash ${invoicerTimerSrc}/build.sh \
+            --out "$TMPDIR/timer" --ffi ${invoicerTimerFfi} --version ${version} \
+            --icns ${invoicerIcns} --assets-car ${./assets/invoicer/Assets.car}
+          mkdir -p "$out"
+          cp -R "$TMPDIR/timer/Ledgeline Timer.app" "$out/"
+          rcodesign sign --code-signature-flags runtime "$out/Ledgeline Timer.app"
+        '';
+
       # `Ledgeline Invoicer.app` (invoicer ARCHITECTURE §6.1, bundle id
       # `com.zmre.ledgeline.invoicer`), Apple Silicon only in releases.
       # No bundled hledger: the invoicer runs none, so it would only add
-      # ~150 MiB to the DMG.
+      # ~150 MiB to the DMG. Ledgeline Timer.app rides inside it (above).
       invoicerMacApp = mkMacApp {
         drvName = "ledgeline-invoicer-app";
         appName = "Ledgeline Invoicer";
@@ -1266,6 +1416,7 @@
         icnsFile = "ledgeline-invoicer.icns";
         assetsCar = ./assets/invoicer/Assets.car;
         bundleHledger = false;
+        loginItems = [invoicerTimerApp];
       };
 
       # MERGE SEAM (packaging): `Ledgeline Reporter.app` (bundle
@@ -1666,6 +1817,11 @@
           # (`result/Applications/Ledgeline Reporter.app`), likewise.
           inherit reporterMacApp reporterWithSpa reporterSpaBuild reporterIcns;
           default = macDist;
+        }
+        # Ledgeline Timer.app alone (`result/Ledgeline Timer.app`) and its Rust
+        # half; `invoicerMacApp` nests the app. No SPA, so no `hasRealSpa`.
+        // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+          inherit invoicerTimerFfi invoicerTimerApp;
         };
 
       # `nix flake check` runs all of these; CI invokes them individually
