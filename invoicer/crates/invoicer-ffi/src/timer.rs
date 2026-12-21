@@ -52,7 +52,7 @@ use invoicer_core::time::tracking::{Target, Tracked, Tracking};
 use invoicer_core::time::{TimeBooks, TimeOpError, TimePrefs, moment_at, parse_moment};
 use ledgeline_core::time::model::TimeBook;
 use ledgeline_core::ui_prefs::{self as ui_prefs, Patch, UiPrefsSession};
-use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
+use ledgeline_core::vault::{LocalVault, Vault};
 use ledgeline_shell::AppDirs;
 use serde_json::{Value, json};
 
@@ -703,8 +703,6 @@ struct Open {
     /// The main journal as chosen.
     path: String,
     time: TimeBooks,
-    vault: Arc<dyn Vault>,
-    main: VaultPath,
 }
 
 /// One read of the tracker: the state, the books (when they opened) and the
@@ -781,8 +779,8 @@ impl Shared {
         let ctx = invoicer_prefs::books_context(
             &self.session,
             self.global_file(),
-            &open.vault,
-            &open.main,
+            open.time.vault(),
+            open.time.main(),
         );
         ui_prefs::apply(&ctx, &patch)
             .map(drop)
@@ -794,8 +792,8 @@ impl Shared {
         let ctx = invoicer_prefs::books_context(
             &self.session,
             self.global_file(),
-            &open.vault,
-            &open.main,
+            open.time.vault(),
+            open.time.main(),
         );
         TimePrefs::from_prefs(ui_prefs::current(&ctx).prefs())
     }
@@ -1395,13 +1393,11 @@ fn open_books(path: &str) -> Result<Open, String> {
     let (vault, main) = LocalVault::for_journal(file)
         .map_err(|error| format!("The books at {path} can't be opened: {error}"))?;
     let vault: Arc<dyn Vault> = Arc::new(vault);
-    let time = TimeBooks::open(Arc::clone(&vault), main.clone())
+    let time = TimeBooks::open(vault, main)
         .map_err(|error| format!("The books at {path} can't be read: {error}"))?;
     Ok(Open {
         path: path.to_string(),
         time,
-        vault,
-        main,
     })
 }
 

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use invoicer_core::time::tracking::Target;
 use invoicer_core::time::{TimeBooks, TimePrefs, parse_moment};
+use ledgeline_core::vault::VaultPath;
 
 use super::*;
 
