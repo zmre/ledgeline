@@ -52,4 +52,27 @@ describe("COMPONENT HoldingsStats", () => {
         expect(note.textContent).toBe("incl. 1 sold out");
         expect(note.parentElement?.getAttribute("data-tip")).toContain("Bravo $5.00");
     });
+
+    it("names what the price and the exchange rate each made of a converted gain", () => {
+        render(HoldingsStats, {totals: {...totals, priceGain: dec(7000n, 2), currencyGain: dec(3000n, 2)}, holdings: [], format, gainPeriod: "all"});
+        const note = screen.getByTestId("gain-split-note");
+        expect(note.textContent).toBe("price +$70.00 · FX +$30.00");
+        expect(note.parentElement?.getAttribute("data-tip")).toContain("purchase date");
+    });
+
+    it("says nothing of a split as recorded", () => {
+        render(HoldingsStats, {totals, holdings: [], format, gainPeriod: "all"});
+        expect(screen.queryByTestId("gain-split-note")).toBeNull();
+    });
+
+    it("formats a sold-out position in its own currency", () => {
+        render(HoldingsStats, {
+            totals: {...totals, realised: dec(500n, 2)},
+            holdings: [],
+            closed: [{symbol: "B", name: "Bravo", currency: "€", realised: dec(500n, 2)}],
+            format: (qty: Dec, commodity = "$") => `${commodity}${(Number(qty.m) / 10 ** qty.p).toFixed(2)}`,
+            gainPeriod: "all",
+        });
+        expect(screen.getByTestId("realised-note").parentElement?.getAttribute("data-tip")).toContain("Bravo €5.00");
+    });
 });

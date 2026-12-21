@@ -25,7 +25,14 @@
     // every row and highlight the chosen ones. On a 1wk/1mo window ending today
     // the page also asks the engine for intraday quotes once the normal load has
     // landed, and reloads when any arrived (`intraday`).
+    //
+    // Money is shown as the Commodities control says (`c`, in the scope bar):
+    // as recorded, each holding in the currency it is quoted in, with a
+    // totals row per currency; or everything in one currency. The tiles, pie
+    // and chart are in the report's own currency, and a note names what else
+    // is held. The choice is remembered per ledger, like the reports'.
     import {onMount, untrack} from "svelte";
+    import type {CommodityChoice} from "#lib/components/commodityChoice.js";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import ErrorToast from "#ui/components/ErrorToast.svelte";
     import {formatAmount, toNumber, type Dec} from "#lib/domain/money.js";
@@ -43,7 +50,7 @@
     import type {HoldingOption} from "#lib/holdings/ui/selection.js";
     import UpdatePricesButton from "#lib/holdings/ui/UpdatePricesButton.svelte";
     import {startHoldingsUrlSync} from "#lib/holdings/ui/urlSync.js";
-    import {formatUnitsWith, partitionShortPositions, shortPositionNote} from "#lib/holdings/ui/view.js";
+    import {formatUnitsWith, fromCostsNote, otherCurrenciesNote, partitionShortPositions, shortPositionNote, unconvertedNote} from "#lib/holdings/ui/view.js";
     import {formatChartValue, formatCompactChartValue} from "#lib/insights/series.js";
     import ExportButton from "#ui/components/ExportButton.svelte";
     import {holdingsData, holdingsScope, holdingsTab, liveFor, otherHoldingsData} from "#lib/stores/holdings.svelte.js";
@@ -161,6 +168,25 @@
     const trend = $derived(holdingsData.trend);
     const otherReport = $derived(otherHoldingsData.report);
     const otherTrend = $derived(otherHoldingsData.trend);
+
+    // The Commodities control offers what the open tab's report holds.
+    const commoditiesOffer = $derived((holdingsTab.value === "stocks" ? report : otherReport)?.commodities ?? null);
+    // Remember a choice made in the control, per ledger. A choice a link
+    // carried is not remembered (the URL sync reads it into the scope only).
+    let rememberedCommodities = untrack(() => settings.reportCommodities.holdings);
+    function chooseCommodities(choice: CommodityChoice): void {
+        settings.setReportCommodities("holdings", choice);
+        rememberedCommodities = settings.reportCommodities.holdings;
+        holdingsScope.setCommodities(choice);
+    }
+    // Another ledger's choice when the book changes under the page. A plain
+    // `let` latch: the effect must not depend on it.
+    $effect(() => {
+        const now = settings.reportCommodities.holdings;
+        if (now === rememberedCommodities) return;
+        rememberedCommodities = now;
+        untrack(() => holdingsScope.setCommodities(now));
+    });
     // Readiness (`holdingsData.view`) is the ENGINE's report, nothing else. It
     // used to also require `journal.txns.length > 0` — a row count from the
     // separate hledger-web feed — so a working engine plus a failing feed spun
@@ -204,10 +230,24 @@
     const positions = $derived(partitionShortPositions(report?.holdings ?? []));
     const hiddenNote = $derived(shortPositionNote(positions.hidden, format));
 
+    // The tiles, pie and chart are in the report's own currency, so they get
+    // that currency's rows only; the note says what else is held.
+    const inBase = <T extends {currency?: string}>(rows: readonly T[]): T[] => rows.filter((row) => row.currency === undefined || row.currency === base);
+    const baseShown = $derived(inBase(positions.shown));
+    const otherCurrencies = $derived(report === null ? null : otherCurrenciesNote(report.totalsByCurrency, report.base, format));
+    // Banners about the conversion the loaded report was asked for.
+    const unconverted = $derived(unconvertedNote(report?.meta?.unpriced, holdingsData.scope?.commodities.showIn ?? null));
+    const ratesFromCosts = $derived(fromCostsNote(report?.meta?.fromCosts));
+    const otherOtherCurrencies = $derived(
+        otherReport === null ? null : otherCurrenciesNote(otherReport.totalsByCurrency, otherReport.base, format, "The chart counts")
+    );
+    const otherUnconverted = $derived(unconvertedNote(otherReport?.meta?.unpriced, otherHoldingsData.scope?.commodities.showIn ?? null));
+    const otherRatesFromCosts = $derived(fromCostsNote(otherReport?.meta?.fromCosts));
+
     // The stat tiles read the FILTERED report while a holdings filter is set:
     // the engine's own totals over just those holdings, never a sum taken here.
     const filtered = $derived(holdingsData.filtered);
-    const filteredShown = $derived(filtered === null ? null : partitionShortPositions(filtered.holdings).shown);
+    const filteredShown = $derived(filtered === null ? null : inBase(partitionShortPositions(filtered.holdings).shown));
     // The Value chart's colour is the sign of the period's gain,
     // read from the same report the tiles read. Since basis parity
     // the tiles split it into unrealized and realized, as hledger does; "did
@@ -299,7 +339,14 @@
 <svelte:head><title>Ledgeline — Holdings</title></svelte:head>
 
 <div class="flex flex-col gap-3">
-    <ScopeBar {accountNames} {holdingOptions} holdingNoun={holdingsTab.value === "stocks" ? "holdings" : "assets"} onIntradayToggle={intradayToggled} />
+    <ScopeBar
+        {accountNames}
+        {holdingOptions}
+        holdingNoun={holdingsTab.value === "stocks" ? "holdings" : "assets"}
+        commodities={commoditiesOffer}
+        onCommodities={chooseCommodities}
+        onIntradayToggle={intradayToggled}
+    />
     <div class="flex flex-wrap items-center justify-between gap-2">
         <HoldingsTabs bind:tab={holdingsTab.value} />
         {#if holdingsTab.value === "stocks"}
@@ -339,21 +386,19 @@
                                 </span>
                             </div>
                             <div class="collapse-content flex flex-col gap-4">
+                                {#if otherCurrencies !== null}
+                                    <p class="px-1 text-xs text-muted" data-testid="holdings-other-currencies">{otherCurrencies}</p>
+                                {/if}
                                 <HoldingsStats
                                     totals={(filtered ?? report).totals}
-                                    holdings={filteredShown ?? positions.shown}
-                                    closed={(filtered ?? report).closed}
+                                    holdings={filteredShown ?? baseShown}
+                                    closed={inBase((filtered ?? report).closed)}
                                     {format}
                                     {gainPeriod}
                                 />
                                 <div class="grid grid-cols-1 items-center gap-4 lg:grid-cols-2">
                                     <div>
-                                        <HoldingsPie
-                                            holdings={positions.shown}
-                                            {format}
-                                            {selected}
-                                            onSelect={(symbols) => holdingsScope.selectHoldings(symbols)}
-                                        />
+                                        <HoldingsPie holdings={baseShown} {format} {selected} onSelect={(symbols) => holdingsScope.selectHoldings(symbols)} />
                                     </div>
                                     <GainersLosers {report} {format} {selected} onSelect={selectOne} />
                                 </div>
@@ -371,6 +416,17 @@
                                 {/if}
                             </div>
                         </section>
+                    {/if}
+
+                    {#if unconverted !== null}
+                        <div class="alert rounded-box px-3 py-2 text-sm alert-warning" role="alert" data-testid="holdings-unconverted">
+                            <span>{unconverted}</span>
+                        </div>
+                    {/if}
+                    {#if ratesFromCosts !== null}
+                        <div class="alert rounded-box px-3 py-2 text-sm alert-info" role="status" data-testid="holdings-from-costs">
+                            <span>{ratesFromCosts}</span>
+                        </div>
                     {/if}
 
                     {#if report.warnings.length > 0}
@@ -450,6 +506,7 @@
                         <HoldingsTable
                             holdings={positions.shown}
                             totals={report.totals}
+                            byCurrency={report.totalsByCurrency}
                             {format}
                             {gainPeriod}
                             {selected}
@@ -483,6 +540,9 @@
                          order. HoldingsTrend itself is unchanged: the Other series is
                          the stock series' wire shape byte for byte, which is exactly
                          why the engine reuses it. -->
+                        {#if otherOtherCurrencies !== null}
+                            <p class="px-1 text-xs text-muted" data-testid="other-holdings-other-currencies">{otherOtherCurrencies}</p>
+                        {/if}
                         {#if otherTrend !== null}
                             <!-- Coloured by its direction, like Stocks. -->
                             <HoldingsTrend
@@ -497,6 +557,7 @@
                         <OtherHoldingsTable
                             holdings={report.holdings}
                             totals={report.totals}
+                            byCurrency={report.totalsByCurrency}
                             base={report.base}
                             {format}
                             {formatUnits}
@@ -509,6 +570,16 @@
                     <!-- Below the table, not above it: an unpriced asset is a row that
                      contributes to no total, so the warning explains the em-dashes
                      the reader has just looked at. -->
+                    {#if otherUnconverted !== null}
+                        <div class="alert rounded-box px-3 py-2 text-sm alert-warning" role="alert" data-testid="other-holdings-unconverted">
+                            <span>{otherUnconverted}</span>
+                        </div>
+                    {/if}
+                    {#if otherRatesFromCosts !== null}
+                        <div class="alert rounded-box px-3 py-2 text-sm alert-info" role="status" data-testid="other-holdings-from-costs">
+                            <span>{otherRatesFromCosts}</span>
+                        </div>
+                    {/if}
                     {#if report.warnings.length > 0}
                         <div class="alert items-start rounded-box px-3 py-2 text-sm alert-warning" role="alert" data-testid="other-holdings-warnings">
                             <ul class="list-inside list-disc">

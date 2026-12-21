@@ -2,9 +2,11 @@
 // unit-tested under node; the .svelte components stay thin.
 import {add, cmp, dec, formatAmount, formatDec, MAX_QUANTITY_DECIMALS, toNumber, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
-import {DEFAULT_AMOUNT_STYLE, fmtSignedPct} from "#lib/format/amounts.js";
+import {choiceLabel, isAsRecorded, showsChoice} from "#lib/components/commodityChoice.js";
+import {commodityName, DEFAULT_AMOUNT_STYLE, fmtSignedPct} from "#lib/format/amounts.js";
 import {OTHER_LABEL} from "#lib/format/palette.js";
-import type {Holding, HoldingsScope, OtherHolding} from "#lib/holdings/types.js";
+import type {CurrencyTotals, Holding, HoldingsScope, OtherHolding} from "#lib/holdings/types.js";
+import type {PriceFromCost, ReportCommodities} from "#lib/reports/types.js";
 
 /** Null cells render as an em-dash everywhere on the holdings page. */
 export {EM_DASH} from "#lib/format/amounts.js";
@@ -58,7 +60,7 @@ export function partitionShortPositions(holdings: readonly Holding[]): {shown: H
  * totals either, so with no priced row at all the value clause is dropped rather
  * than claiming a $0 contribution.
  */
-export function shortPositionNote(hidden: readonly Holding[], format: (v: Dec) => string): string | null {
+export function shortPositionNote(hidden: readonly Holding[], format: (v: Dec, commodity?: string) => string): string | null {
     if (hidden.length === 0) return null;
     const one = hidden.length === 1;
     const symbols = hidden.map((h) => h.symbol).join(", ");
@@ -68,8 +70,11 @@ export function shortPositionNote(hidden: readonly Holding[], format: (v: Dec) =
 
     const priced = hidden.filter((h): h is Holding & {marketValue: Dec} => h.marketValue !== null);
     if (priced.length === 0) return `${head} No price is known for ${one ? "it" : "them"}, so ${one ? "it adds" : "they add"} nothing to the totals.`;
-    const value = priced.reduce((acc, h) => add(acc, h.marketValue), dec(0n, 0));
-    return `${head} ${one ? "Its" : "Their"} market value (${format(value)}) is still counted in the totals above.`;
+    // One sum per currency: a short in € adds to the € total, not the $ one.
+    const byCurrency = new Map<string | undefined, Dec>();
+    for (const h of priced) byCurrency.set(h.currency, add(byCurrency.get(h.currency) ?? dec(0n, 0), h.marketValue));
+    const value = [...byCurrency].map(([currency, sum]) => format(sum, currency)).join(", ");
+    return `${head} ${one ? "Its" : "Their"} market value (${value}) is still counted in the totals above.`;
 }
 
 export interface PieSlice {
@@ -303,17 +308,108 @@ export function sortOtherHoldings(holdings: readonly OtherHolding[], key: OtherS
 
 /**
  * The scope bar's line when it is folded below `sm` (`FoldedControls`): which
- * accounts, the holdings filter when one is set, the gain window, and the
- * as-of date. One account (or holding) is named; more are counted.
+ * accounts, the holdings filter when one is set, the Commodities choice when
+ * it is not As recorded, the gain window, and the as-of date. One account (or
+ * holding) is named; more are counted.
  */
-export function scopeSummary(scope: HoldingsScope, periodLabel: string): string {
+export function scopeSummary(scope: HoldingsScope, periodLabel: string, offer: ReportCommodities | null = null): string {
     const accounts = [...scope.accounts].sort();
     const which =
         accounts.length === 0
             ? "All accounts"
             : `${scope.mode === "include" ? "Only" : "All except"} ${accounts.length === 1 ? accounts[0] : `${accounts.length} accounts`}`;
     const charting = scope.holdings.size === 0 ? [] : [`charting ${scope.holdings.size === 1 ? [...scope.holdings][0] : `${scope.holdings.size} holdings`}`];
-    return [which, ...charting, periodLabel, `as of ${scope.asOf}`].join(" · ");
+    const shownIn = showsChoice(offer, scope.commodities) && !isAsRecorded(scope.commodities) ? [choiceLabel(scope.commodities, offer.present)] : [];
+    return [which, ...charting, ...shownIn, periodLabel, `as of ${scope.asOf}`].join(" · ");
+}
+
+// --- Currencies ------------------------------------------------------------
+
+/** The Stocks table's money columns: their figures compare only within one currency. */
+export const MONEY_SORT_KEYS: ReadonlySet<SortKey> = new Set(["basis", "price", "marketValue", "gain", "realised"]);
+
+/** The Other table's money columns. */
+export const OTHER_MONEY_SORT_KEYS: ReadonlySet<OtherSortKey> = new Set(["value", "cost", "change"]);
+
+/**
+ * `rows` with each currency's rows kept together, the currencies in the order
+ * they first appear in `engineOrder` (the engine lists the report's own
+ * currency first). For a sort on a money column, where ₹178,500 is not more
+ * than $300 in any sense the order could show. Stable, so the sort holds
+ * within each currency. Rows all in one currency come back as they are.
+ */
+export function keepCurrenciesTogether<T extends {currency?: string}>(rows: readonly T[], engineOrder: readonly T[]): T[] {
+    const order = [...new Set(engineOrder.map((row) => row.currency ?? ""))];
+    if (order.length < 2) return [...rows];
+    const rank = (row: T): number => order.indexOf(row.currency ?? "");
+    return [...rows].sort((a, b) => rank(a) - rank(b));
+}
+
+/** Whether `rows` are in more than one currency: the table then totals each one. */
+export function mixesCurrencies(rows: readonly {currency?: string}[]): boolean {
+    return new Set(rows.map((row) => row.currency ?? "")).size > 1;
+}
+
+/**
+ * A converted gain's two parts, "price +$22.00 · FX +$3.40", with the
+ * explanation for its tooltip. Null when there is no split: as recorded, or a
+ * holding shown in the currency it was bought in.
+ */
+export function gainSplit(
+    priceGain: Dec | null | undefined,
+    currencyGain: Dec | null | undefined,
+    format: (v: Dec) => string
+): {text: string; tip: string} | null {
+    if (priceGain === null || priceGain === undefined || currencyGain === null || currencyGain === undefined) return null;
+    const signed = (v: Dec): string => `${toNumber(v) > 0 ? "+" : ""}${format(v)}`;
+    return {
+        text: `price ${signed(priceGain)} · FX ${signed(currencyGain)}`,
+        tip:
+            `${signed(priceGain)} came from the price moving and ${signed(currencyGain)} from the exchange rate. ` +
+            "The cost is converted at the rate on each purchase date.",
+    };
+}
+
+/**
+ * What the one-currency parts of the page (`counted`: the Stocks tab's
+ * tiles, pie and chart, or the Other tab's chart) leave out: the holdings in
+ * currencies other than `base` (as recorded, or ones no price converts), with
+ * what each currency's holdings are worth. Null when everything is in `base`.
+ */
+export function otherCurrenciesNote<T extends {marketValue: Dec} | {value: Dec}>(
+    byCurrency: readonly CurrencyTotals<T>[] | undefined,
+    base: string,
+    format: (v: Dec, commodity: string) => string,
+    counted = "The tiles, pie and chart count"
+): string | null {
+    const others = (byCurrency ?? []).filter((group) => group.currency !== base);
+    if (others.length === 0) return null;
+    const worth = (totals: T): Dec => ("marketValue" in totals ? totals.marketValue : totals.value);
+    const held = others.map((group) => format(worth(group.totals), group.currency)).join(", ");
+    return `${counted} only the holdings in ${commodityName(base)}. Also held: ${held}.`;
+}
+
+/**
+ * The banner for a Show in that could not convert everything: which
+ * currencies stayed as they are. Null when nothing was left unconverted.
+ */
+export function unconvertedNote(unpriced: readonly string[] | undefined, showIn: string | null): string | null {
+    if (showIn === null || unpriced === undefined || unpriced.length === 0) return null;
+    const target = commodityName(showIn);
+    if (unpriced.length === 1) {
+        const name = commodityName(unpriced[0]);
+        return `No price converts ${name} to ${target}, so holdings in ${name} stay in ${name}, outside the ${target} totals.`;
+    }
+    const names = unpriced.map(commodityName);
+    const listed = `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
+    return `No price converts ${listed} to ${target}, so holdings in them stay as they are, outside the ${target} totals.`;
+}
+
+/** The notice for rates read off a purchase, for want of a price: "€ in $, paid 2026-03-02". Null when none was. */
+export function fromCostsNote(fromCosts: readonly PriceFromCost[] | undefined): string | null {
+    if (fromCosts === undefined || fromCosts.length === 0) return null;
+    const rates = fromCosts.map((entry) => `${commodityName(entry.commodity)} in ${commodityName(entry.target)}, paid ${entry.date}`).join("; ");
+    return `Some amounts are converted at the rate a purchase implies, for want of a price: ${rates}.`;
 }
 
 /**
