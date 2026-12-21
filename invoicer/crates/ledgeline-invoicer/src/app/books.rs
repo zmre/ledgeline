@@ -22,7 +22,6 @@ use invoicer_core::time::{TimeBooks, TimeOpError};
 use ledgeline_core::accrual::books_config;
 use ledgeline_core::time::book::TimePaths;
 use ledgeline_core::time::model::TimeBook;
-use ledgeline_core::time::timeclock::Moment;
 use ledgeline_core::vault::{Vault, VaultPath};
 use mbr_core::Config as MbrConfig;
 use mbr_core::raw_html::RawHtmlPolicy;
@@ -102,8 +101,8 @@ pub(crate) struct OpenBooks {
     /// The editor's unsaved previews.
     drafts: DraftPreviews,
     /// The time book, read on first use and again after any
-    /// change to a time file ([`Self::forget_time`]); and the tracker's last
-    /// stop, which a timedot file doesn't record (snap).
+    /// change to a time file ([`Self::forget_time`]). The tracker's last
+    /// stop is the app state's, kept per machine (`AppState::last_stops`).
     time: Mutex<TimeCache>,
     /// Serializes this app's time writes: each re-reads and re-applies on a
     /// change on disk, but two of ours needn't race.
@@ -115,9 +114,6 @@ pub(crate) struct OpenBooks {
 pub(crate) struct TimeCache {
     /// The book as last read, with the settings it was read under.
     book: Option<(Arc<TimeBook>, TimePaths)>,
-    /// When this app last stopped a timer, and which, per person (`""`:
-    /// none).
-    pub(crate) last_stop: std::collections::BTreeMap<String, (Moment, String)>,
 }
 
 impl std::fmt::Debug for OpenBooks {
@@ -355,11 +351,6 @@ impl OpenBooks {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .book = None;
-    }
-
-    /// The time state, locked (the tracker's last stop).
-    pub(crate) fn time_state(&self) -> MutexGuard<'_, TimeCache> {
-        self.time.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Hold while writing time files.

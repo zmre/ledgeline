@@ -56,6 +56,7 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
+use invoicer_core::time::last_stop::LastStops;
 use ledgeline_core::ui_prefs::UiPrefsSession;
 use ledgeline_shell::security::{self, AccessToken, Security};
 use ledgeline_shell::update_check::UpdateChecker;
@@ -164,6 +165,10 @@ struct Shared {
     unopened: ArcSwapOption<Unopened>,
     app_dirs: AppDirs,
     prefs: UiPrefsSession,
+    /// Where each person's timer last stopped, per books: the file in the
+    /// app's data folder that the command line and Ledgeline Timer share;
+    /// this process's memory in browser mode (e2e) or with no data folder.
+    last_stops: LastStops,
     /// The desktop (PDF, Share…, Copy file, the browser), when this
     /// process has an event loop to serve it ([`native`]).
     native: Option<Arc<dyn Native>>,
@@ -194,12 +199,18 @@ impl AppState {
         native: Option<Arc<dyn Native>>,
         prefs: UiPrefsSession,
     ) -> Self {
+        let last_stops = if prefs.is_browser() {
+            LastStops::in_memory()
+        } else {
+            LastStops::in_dir(app_dirs.data_dir.as_deref())
+        };
         Self {
             inner: Arc::new(Shared {
                 books: ArcSwapOption::from(books),
                 unopened: ArcSwapOption::empty(),
                 app_dirs,
                 prefs,
+                last_stops,
                 native,
             }),
             update: Arc::new(UpdateChecker::unavailable(env!("CARGO_PKG_VERSION"))),
@@ -264,6 +275,11 @@ impl AppState {
 
     pub(crate) fn ui_prefs(&self) -> &UiPrefsSession {
         &self.inner.prefs
+    }
+
+    /// Where each person's timer last stopped ([`LastStops`]).
+    pub(crate) fn last_stops(&self) -> &LastStops {
+        &self.inner.last_stops
     }
 }
 

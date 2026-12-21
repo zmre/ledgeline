@@ -10,6 +10,10 @@
 //!   the customer note's time keys, and timekeeper notes.
 //! - [`track`]: the slot tracker: state, toggle,
 //!   stop, adjust, snap, note.
+//! - [`tracking`]: the tracker as every app drives it — a slot or an
+//!   account, slot 0's memory, and the last stop ([`last_stop`]) — so the
+//!   Invoicer, its command line and Ledgeline Timer behave the same; and
+//!   [`shows`], what a running timer's figure counts.
 //! - [`entries`]: Entries: list, add, edit, delete, bulk.
 //! - [`accounts`]: the Accounts page.
 //! - [`report`]: summaries, unbilled and unpaid time.
@@ -23,11 +27,14 @@
 pub mod accounts;
 pub mod bill;
 pub mod entries;
+pub mod last_stop;
 pub mod link;
 pub mod pay;
 pub mod report;
 pub mod round;
+pub mod shows;
 pub mod track;
+pub mod tracking;
 
 use crate::books::BooksError;
 use crate::draft::DraftError;
@@ -81,6 +88,10 @@ pub enum TimeOpError {
     /// The request reads, but the time isn't in a state for it.
     #[error("{0}")]
     Conflict(String),
+    /// A slot with no account in it: an empty pin, or Other… with nothing
+    /// chosen yet. A conflict, as the app and the command line answer it.
+    #[error("slot {0} is empty: pin an account, or choose one through Other…")]
+    SlotEmpty(u8),
     /// Releasing an invoice's time by hand while the invoice still exists
     /// (a draft, or sent and not void): the same hours would bill twice.
     #[error("{0}")]
@@ -116,7 +127,7 @@ impl TimeOpError {
             Self::Locked(_) => "locked",
             Self::NotFound(_) => "not-found",
             Self::BadRequest(_) => "bad-request",
-            Self::Conflict(_) => "conflict",
+            Self::Conflict(_) | Self::SlotEmpty(_) => "conflict",
             Self::InvoiceExists(_) => "invoice-exists",
             Self::Books(error) => error.code(),
             Self::Draft(DraftError::Exists(_) | DraftError::DuplicateNumber { .. }) => "exists",
@@ -519,6 +530,13 @@ impl TimeBooks {
     #[must_use]
     pub fn main(&self) -> &VaultPath {
         &self.main
+    }
+
+    /// What `ui-prefs.toml` keys these books' pins by, and the last stop:
+    /// the main journal's key in the vault ([`crate::prefs::ledger_id`]).
+    #[must_use]
+    pub fn ledger_id(&self) -> String {
+        crate::prefs::ledger_id(&*self.vault, &self.main)
     }
 
     /// Whether the roll-up exists.
