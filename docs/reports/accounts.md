@@ -75,3 +75,22 @@ closing balance). The other columns, and every row's last column, are
 
 The same report over a projection is the [Accounts reading on
 Projections](../projections/index.md#accounts).
+
+## API
+
+```
+GET /api/reports/accounts
+      ?from=YYYY-MM-DD&to=YYYY-MM-DD   (a range; or end=YYYY-MM-DD&count=N, trailing)
+      &interval=total|monthly|quarterly|yearly   (default: monthly)
+      &depth=N, &empty=1
+      &value, &valueIn, &atCost, &only, &except   (default: as recorded)
+```
+
+`value`, `valueIn`, `atCost`, `only` and `except` are the [commodities and
+valuation parameters](balance-sheet.md#commodities-and-valuation-parameters)
+the statements take. Asset and liability sections are valued at each period's
+end, and their Δ is the valued closing balance less the valued opening one.
+The change sections are valued at each posting's date. The older
+`commodity=X` reads as `only=X`; sending it with `only` or `except` is a `400`.
+The response always carries `meta` and `commodities`, and has no `value` or
+`base`.
