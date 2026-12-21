@@ -82,7 +82,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
     // reports the /reports page actually renders, and their decoders are the ones
     // carrying the `Amounts`/`prior` present-vs-absent convention that no type
     // system checks across the language boundary.
-    it("grouped balance sheet ties out and names its unpriced commodities", async () => {
+    it("grouped balance sheet ties out, and market value names the purchase prices it read", async () => {
         const api = new LedgelineApi(url);
         const report = decodeBalanceSheetReport(await api.balanceSheetGrouped({asOf: AS_OF}));
         expect(report.asOf).toBe(AS_OF);
@@ -90,11 +90,15 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         expect(report.balanced).toBe(true);
         // As recorded (the default) nothing is converted, so nothing is unpriced.
         expect(report.meta?.unpriced).toEqual([]);
-        // GLD and TSLA have no `P` directive at any date: under market value
-        // (hledger `bs -V`) they are the genuinely unpriced path.
+        // GLD and TSLA have no `P` directive at any date. Market value reads a
+        // purchase price where there is none: GLD's from the dollars its gift
+        // was written against, TSLA's from its sale. So nothing is unpriced,
+        // and both prices are named.
         const market = decodeBalanceSheetReport(await api.balanceSheetGrouped({asOf: AS_OF, value: "market"}));
         expect(market.balanced).toBe(true);
-        expect(market.meta?.unpriced).toEqual(["GLD", "TSLA"]);
+        expect(market.meta?.unpriced).toEqual([]);
+        const fromCosts = (market.meta?.fromCosts ?? []).map((entry) => [entry.commodity, entry.target].join("→"));
+        expect(fromCosts).toEqual(expect.arrayContaining(["GLD→$", "TSLA→$"]));
     });
 
     it("multi-period balance sheet ends a column at each quarter's end and the last at As of", async () => {
@@ -149,21 +153,23 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
     });
 
     // Net worth always values, so it always says how: `meta` is always there.
-    // Market value is hledger's -V: the gifted GLD and the TSLA short have no `P`
-    // line, so they are left out and named (`hledger -f fixtures/sample.journal bal
-    // type:AL -V --infer-market-prices` leaves them share counts). In $, as `-X $`,
-    // their costs value them, and each cost is named the way it was read: GLD in $,
-    // though the gift's cost is written on the dollar leg. `report_endpoints.rs`
-    // asserts the same on the Rust side; keep the two in step.
-    it("net worth leaves out what has no market price, and in $ names the costs it valued from", async () => {
+    // The gifted GLD and the TSLA short have no `P` line, so market value reads
+    // their purchase prices, and names each the way it was read: GLD in $, though
+    // the gift's cost is written on the dollar leg. Everything on the sample
+    // lands in dollars, so market value is Show in $ (`hledger -f
+    // fixtures/sample.journal bal type:AL -X $ --infer-market-prices`).
+    // `report_endpoints.rs` asserts the same on the Rust side; keep the two in step.
+    it("net worth values what has no market price from its cost, and names each cost", async () => {
         const market = decodePeriodReport(await new LedgelineApi(url).netWorth({end: AS_OF, interval: "monthly", count: 3}));
         expect(market.buckets[market.buckets.length - 1]).toBe("2026-07");
-        expect(market.meta?.unpriced).toEqual(["GLD", "TSLA"]);
         const dollars = decodePeriodReport(await new LedgelineApi(url).netWorth({end: AS_OF, interval: "monthly", count: 3, valueIn: "$"}));
-        expect(dollars.meta?.unpriced).toEqual([]);
-        const fromCosts = (dollars.meta?.fromCosts ?? []).map((entry) => [entry.commodity, entry.target].join("→"));
-        expect(fromCosts).toEqual(expect.arrayContaining(["GLD→$", "TSLA→$"]));
-        expect(fromCosts).not.toContain("$→GLD");
+        expect(market.totals).toEqual(dollars.totals);
+        for (const report of [market, dollars]) {
+            expect(report.meta?.unpriced).toEqual([]);
+            const fromCosts = (report.meta?.fromCosts ?? []).map((entry) => [entry.commodity, entry.target].join("→"));
+            expect(fromCosts).toEqual(expect.arrayContaining(["GLD→$", "TSLA→$"]));
+            expect(fromCosts).not.toContain("$→GLD");
+        }
     });
 
     it("cash flow buckets end at the as-of month, and the statement reconciles", async () => {

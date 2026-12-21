@@ -354,14 +354,14 @@ pub(crate) fn net_worth_with_db(
 ///
 /// Net worth always values ([`Converter::worth`]): as recorded reads as market
 /// value, each commodity in the commodity of its own latest price (hledger's
-/// `-V`, a cost counting as a price for what has no `P` line); a target is
-/// hledger's `-X`; at cost is `-B`. An amount no price reaches a currency
-/// from is left out of the figures, so a row never shows a stock symbol.
+/// `-V`, a purchase price standing in for a missing `P` price); a target is
+/// hledger's `-X`; at cost is `-B`. What isn't money and has no price or cost
+/// is left out of the figures, so a row never shows a stock symbol.
 ///
 /// Balances accumulate as written (filtered, at cost when asked) and are
-/// valued at each bucket's end. As in [`net_worth`], `meta` speaks for the
-/// latest bucket only: what it left out, and the cost-implied prices it used.
-/// `opts.value_in` is not read; the conversion says what to show.
+/// valued at each bucket's end. `meta` covers every bucket: what any of them
+/// left out, and the cost-implied prices they used. `opts.value_in` is not
+/// read; the conversion says what to show.
 ///
 /// # Errors
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing in

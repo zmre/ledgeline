@@ -713,21 +713,24 @@ describe("UNIT nativeDecode — PeriodReport over the networth golden", () => {
         // 4 decimal places: a computed value, not a parsed one.
         // 2026-05-31: the stock portfolio plus the home at its then-current
         // $445,000 price and the car at $24,000 — the Other tab's first trend point.
-        // 795,50 EUR at `P 2026-05-31 EUR $1.15`. Market value is hledger's -V,
-        // which leaves the gifted GLD (no `P` line) a share count:
-        // `hledger -f fixtures/sample.journal bal assets -V --infer-market-prices
-        // -e 2026-06-01 -c '$1,000.0000'` prints $527,111.4650 and 5.0 GLD.
-        expect(report.rows[0].values[0].get("$")).toEqual({m: 5271114650n, p: 4});
-        // `hledger -f fixtures/sample.journal bal type:AL -V --infer-market-prices
-        // -e 2026-07-09 -c '$1,000.0000'` prints $209,941.6950, 5.0 GLD and -2.0 TSLA.
-        expect(report.totals[2].get("$")).toEqual({m: 2099416950n, p: 4});
+        // 795,50 EUR at `P 2026-05-31 EUR $1.15`. The gifted GLD has no `P`
+        // line, so market value reads it from the dollars its gift was written
+        // against ($200 a share), and the TSLA short from its sale, which puts
+        // everything in dollars:
+        // `hledger -f fixtures/sample.journal bal assets -X $ --infer-market-prices
+        // -e 2026-06-01 -c '$1,000.0000'` prints $528,111.4650.
+        expect(report.rows[0].values[0].get("$")).toEqual({m: 5281114650n, p: 4});
+        // `hledger -f fixtures/sample.journal bal type:AL -X $ --infer-market-prices
+        // -e 2026-07-09 -c '$1,000.0000'` prints $210,311.6950.
+        expect(report.totals[2].get("$")).toEqual({m: 2103116950n, p: 4});
     });
 
-    // Net worth leaves out what market value can't price, and names it: on
-    // sample.journal, the GLD and TSLA that have no `P` line.
-    it("decodes the net-worth meta.unpriced list", () => {
+    // Market value reads a purchase price for what has no `P` line, so on
+    // sample.journal nothing is left out, and each purchase price is named.
+    it("decodes the net-worth meta lists", () => {
         const report = decodePeriodReport(golden("networth"));
-        expect(report.meta?.unpriced).toEqual(["GLD", "TSLA"]);
+        expect(report.meta?.unpriced).toEqual([]);
+        expect(report.meta?.fromCosts.map((entry) => `${entry.commodity}→${entry.target}`)).toEqual(expect.arrayContaining(["GLD→$", "TSLA→$"]));
     });
 
     it("throws ApiShapeError when totals is missing", () => {

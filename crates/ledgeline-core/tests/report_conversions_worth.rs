@@ -38,12 +38,7 @@ fn journal() -> Journal {
 }
 
 fn prices(journal: &Journal) -> ReportPrices {
-    ReportPrices::new(
-        &journal.transactions,
-        &journal.prices,
-        &journal.commodity_aliases,
-    )
-    .expect("prices")
+    ReportPrices::of(journal).expect("prices")
 }
 
 fn declared(journal: &Journal) -> BTreeMap<String, AccountType> {
@@ -128,25 +123,36 @@ fn market_value_reads_each_commodity_in_its_own_price() {
     //   ₹943,500.00 hdfc, ₹61,296.90 chase, $2,100.00 + 5 VTI brokerage:us,
     //   €360.00 brokerage:de, $726.00 cash:eur, 500 POINTS rewards.
     // VTI has a cost but no `P` line, in a journal with `P` lines, so -V
-    // leaves it a share count, as it does POINTS: net worth leaves both out,
-    // and a row holding nothing else (rewards) is not shown.
+    // leaves it a share count; market value reads its purchase price, as
+    // hledger bal assets:brokerage:us assets:cash:eur -X $ --infer-market-prices -e 2026-07-01
+    //   $3,350.00 brokerage:us, $726.00 cash:eur, $4,076.00 in all
+    // POINTS have neither, so net worth leaves them out, and a row holding
+    // nothing else (rewards) is not shown.
     let Converted {
         report,
         commodities,
     } = worth(&market());
     assert_eq!(row(&report, "assets:bank:hdfc"), ma(&[("₹", "943500")]));
     assert_eq!(row(&report, "assets:bank:chase"), ma(&[("₹", "61296.90")]));
-    assert_eq!(row(&report, "assets:brokerage:us"), ma(&[("$", "2100")]));
+    assert_eq!(row(&report, "assets:brokerage:us"), ma(&[("$", "3350")]));
     assert_eq!(row(&report, "assets:brokerage:de"), ma(&[("€", "360")]));
     assert_eq!(row(&report, "assets:cash:eur"), ma(&[("$", "726")]));
     assert!(!has_row(&report, "assets:rewards"));
     assert_eq!(
         report.totals,
-        [ma(&[("₹", "1004796.90"), ("$", "2826"), ("€", "360")])]
+        [ma(&[("₹", "1004796.90"), ("$", "4076"), ("€", "360")])]
     );
     let meta = report.meta.expect("meta");
-    assert_eq!(meta.unpriced, [c("POINTS"), c("VTI")]);
-    assert!(meta.from_costs.is_empty(), "{:?}", meta.from_costs);
+    assert_eq!(meta.unpriced, [c("POINTS")]);
+    assert_eq!(
+        meta.from_costs,
+        [FromCost {
+            commodity: c("VTI"),
+            target: c("$"),
+            date: "2026-05-01".to_string(),
+            price: Dec::parse("250.00", '.').expect("decimal"),
+        }]
+    );
     assert!(commodities.present.contains(&c("POINTS")));
     for target in ["₹", "$", "€"] {
         assert!(commodities.show_in.contains(&c(target)), "{target}");
@@ -159,29 +165,32 @@ fn meta_names_what_any_column_leaves_out_and_every_cost_it_priced_from() {
     // hledger bal type:AL -M -H -V --infer-market-prices -b 2026-01-01 -e 2026-07-01
     //   brokerage:de: 0, 0, 2 SAP, 2 SAP, 2 SAP, €360.00
     //   cash:eur: 0, $1,090.00, $726.00, $726.00, $726.00, $726.00
-    // SAP's one `P` line is dated 2026-06-30, so March to May leave it out;
-    // the euros are valued from the 2026-02-10 and 2026-03-05 conversions
-    // until the euro's 2026-06-30 `P` line.
+    // SAP's one `P` line is dated 2026-06-30, so from March to May market
+    // value reads its purchase price, as
+    // hledger bal assets:brokerage:de -M -H -X € --infer-market-prices -b 2026-01-01 -e 2026-07-01
+    //   0, 0, €340.00, €340.00, €340.00, €360.00
+    // The euros are valued from the 2026-02-10 and 2026-03-05 conversions
+    // until the euro's 2026-06-30 `P` line, and VTI from its purchase.
     let Converted { report, .. } =
         worth_of(&journal(), &market(), Interval::Monthly, 6).expect("net worth");
     let de = report
         .rows
         .iter()
         .find(|row| row.account == "assets:brokerage:de")
-        .expect("partly valued, so shown");
+        .expect("valued, so shown");
     assert_eq!(
         de.values,
         [
             MixedAmount::new(),
             MixedAmount::new(),
-            MixedAmount::new(),
-            MixedAmount::new(),
-            MixedAmount::new(),
+            ma(&[("€", "340")]),
+            ma(&[("€", "340")]),
+            ma(&[("€", "340")]),
             ma(&[("€", "360")])
         ]
     );
     let meta = report.meta.expect("meta");
-    assert_eq!(meta.unpriced, [c("POINTS"), c("SAP"), c("VTI")]);
+    assert_eq!(meta.unpriced, [c("POINTS")]);
     let dates: Vec<(&str, &str, &str)> = meta
         .from_costs
         .iter()
@@ -193,7 +202,15 @@ fn meta_names_what_any_column_leaves_out_and_every_cost_it_priced_from() {
             )
         })
         .collect();
-    assert_eq!(dates, [("€", "$", "2026-02-10"), ("€", "$", "2026-03-05")]);
+    assert_eq!(
+        dates,
+        [
+            ("SAP", "€", "2026-03-01"),
+            ("VTI", "$", "2026-05-01"),
+            ("€", "$", "2026-02-10"),
+            ("€", "$", "2026-03-05")
+        ]
+    );
 }
 
 #[test]
@@ -289,42 +306,50 @@ fn a_target_nothing_converts_into_is_refused() {
     assert!(matches!(err, ReportError::Unconvertible(target) if target == c("GBP")));
 }
 
-/// Market value on the sample is `hledger bal -V`'s: the gifted GLD and the
-/// TSLA short have no `P` line, so they are left out and named, not valued
-/// from their costs. Show in $ values them from their costs, as `-X $` does.
+/// Market value on the sample values everything in dollars: the gifted GLD
+/// from the dollars its gift was written against, read backwards, the TSLA
+/// short from its sale, and the NVDA held over 2025's year end from its
+/// purchase. hledger's `-V` leaves those three as share counts; `-X $` reads
+/// the same prices, so it is the oracle here.
 #[test]
-fn market_value_on_the_sample_leaves_out_what_only_a_cost_prices() {
+fn market_value_on_the_sample_reads_purchase_prices_where_there_is_no_p_line() {
     // hledger -f fixtures/sample.journal bal type:AL -V --infer-market-prices -e 2026-07-01
-    //   $212,301.22, 5.0 GLD, -2.0 TSLA (with -c '$1,000.0000': $212,301.2250)
-    // The earlier columns leave out the NVDA held over 2025's year end:
-    // hledger -f fixtures/sample.journal bal type:AL -Y -H -V --infer-market-prices -b 2022-01-01 -e 2026-07-01
-    //   assets:broker:taxable:nvda  0  0  0  12.0 NVDA  0
+    //   $212,301.22, 5.0 GLD, -2.0 TSLA
+    // hledger -f fixtures/sample.journal bal type:AL -X $ --infer-market-prices -e 2026-07-01 -c '$1,000.0000'
+    //   $212,671.2250
+    // hledger -f fixtures/sample.journal bal assets:broker:taxable:nvda -Y -H -X $ --infer-market-prices -b 2022-01-01 -e 2026-07-01
+    //   0  0  0  $2,283.00  0
     let sample = load("sample.journal");
     let Converted { report, .. } =
         worth_of(&sample, &market(), Interval::Yearly, 5).expect("net worth");
     assert_eq!(
         report.totals.last().expect("a column"),
-        &ma(&[("$", "212301.2250")])
+        &ma(&[("$", "212671.2250")])
     );
     let meta = report.meta.expect("meta");
-    assert_eq!(meta.unpriced, [c("GLD"), c("NVDA"), c("TSLA")]);
-    assert!(
-        meta.from_costs
-            .iter()
-            .all(|cost| cost.commodity != c("GLD") && cost.target != c("GLD")),
-        "{:?}",
-        meta.from_costs
-    );
+    assert!(meta.unpriced.is_empty(), "{:?}", meta.unpriced);
+    for (commodity, date) in [
+        ("GLD", "2025-08-20"),
+        ("TSLA", "2026-06-22"),
+        ("NVDA", "2025-11-05"),
+    ] {
+        assert!(
+            meta.from_costs
+                .iter()
+                .any(|cost| cost.commodity == c(commodity) && cost.date == date),
+            "{commodity} {date} in {:?}",
+            meta.from_costs
+        );
+    }
 }
 
 /// A cost written on the other leg (`$-1,000.00 @ 0.005 GLD`) prices the
-/// dollars, never the GLD, so market value never reads it backwards. Show in $
-/// does, as `-X $` does, and names it the way it read it: GLD in $, at $200.
+/// dollars in GLD. Market value reads it backwards for the GLD, as `-X $`
+/// does, and names it the way it read it: GLD in $, at $200.
 #[test]
-fn a_cost_on_the_other_leg_values_only_under_show_in() {
+fn a_cost_on_the_other_leg_values_the_gift_backwards() {
     // hledger -f fixtures/sample.journal bal assets:broker -V --infer-market-prices -e 2026-07-01
     //   $6,609.75 cash, $5,269.88 aapl, $5,282.75 vti, 5.0 GLD gld, -2.0 TSLA tsla
-    //   (with -c '$1,000.0000', aapl is $5,269.8750: $17,162.375 in dollars)
     // hledger -f fixtures/sample.journal bal assets:broker -X $ --infer-market-prices -e 2026-07-01
     //   $1,000.00 gld, $-630.00 tsla, $17,532.38 in all (with -c '$1,000.0000': $17,532.3750)
     let sample = load("sample.journal");
@@ -345,47 +370,77 @@ fn a_cost_on_the_other_leg_values_only_under_show_in() {
         .expect("net worth")
         .report
     };
-    let market_value = deep(&market());
-    assert!(!has_row(&market_value, "assets:broker:taxable:gld"));
-    assert!(!has_row(&market_value, "assets:broker:taxable:tsla"));
-    assert_eq!(
-        row(&market_value, "assets:broker:taxable"),
-        ma(&[("$", "17162.375")])
-    );
-
-    let dollars = deep(&in_("$"));
-    assert_eq!(
-        row(&dollars, "assets:broker:taxable:gld"),
-        ma(&[("$", "1000")])
-    );
-    assert_eq!(
-        row(&dollars, "assets:broker:taxable:tsla"),
-        ma(&[("$", "-630")])
-    );
-    assert_eq!(
-        row(&dollars, "assets:broker:taxable"),
-        ma(&[("$", "17532.375")])
-    );
-    let from_costs = dollars.meta.expect("meta").from_costs;
-    for expected in [
-        FromCost {
-            commodity: c("GLD"),
-            target: c("$"),
-            date: "2025-08-20".to_string(),
-            price: Dec::parse("200", '.').expect("decimal"),
-        },
-        FromCost {
-            commodity: c("TSLA"),
-            target: c("$"),
-            date: "2026-06-22".to_string(),
-            price: Dec::parse("315.00", '.').expect("decimal"),
-        },
-    ] {
-        assert!(
-            from_costs.contains(&expected),
-            "{expected:?} in {from_costs:?}"
+    for (label, report) in [("market", deep(&market())), ("in $", deep(&in_("$")))] {
+        assert_eq!(
+            row(&report, "assets:broker:taxable:gld"),
+            ma(&[("$", "1000")]),
+            "{label}"
         );
+        assert_eq!(
+            row(&report, "assets:broker:taxable:tsla"),
+            ma(&[("$", "-630")]),
+            "{label}"
+        );
+        assert_eq!(
+            row(&report, "assets:broker:taxable"),
+            ma(&[("$", "17532.375")]),
+            "{label}"
+        );
+        let from_costs = report.meta.expect("meta").from_costs;
+        for expected in [
+            FromCost {
+                commodity: c("GLD"),
+                target: c("$"),
+                date: "2025-08-20".to_string(),
+                price: Dec::parse("200", '.').expect("decimal"),
+            },
+            FromCost {
+                commodity: c("TSLA"),
+                target: c("$"),
+                date: "2026-06-22".to_string(),
+                price: Dec::parse("315.00", '.').expect("decimal"),
+            },
+        ] {
+            assert!(
+                from_costs.contains(&expected),
+                "{label}: {expected:?} in {from_costs:?}"
+            );
+        }
     }
+}
+
+/// Money is never valued in something that isn't money. With no `P` line at
+/// all, hledger's `-V --infer-market-prices` reads `$-1,000.00 @ 0.005 GLD`
+/// as a price of the dollars and shows them in GLD; market value keeps the
+/// dollars and values the GLD from them.
+#[test]
+fn money_is_never_valued_in_what_is_not_money() {
+    // hledger -f <this book> bal type:AL -V --infer-market-prices -e 2026-07-01
+    //   $1,000.00 aapl, -5 GLD cash, 5 GLD gld
+    // hledger -f <this book> bal type:AL -X $ --infer-market-prices -e 2026-07-01
+    //   $1,000.00 aapl, $-1,000.00 cash, $1,000.00 gld, $1,000.00 in all
+    let text = "\
+account assets:cash   ; type: C
+account assets:aapl   ; type: A
+account assets:gld    ; type: A
+account equity:gift   ; type: E
+
+2026-01-01 buy
+    assets:aapl    10 AAPL @ $100
+    assets:cash
+
+2026-01-02 gift
+    assets:gld     5 GLD
+    equity:gift    $-1,000.00 @ 0.005 GLD
+";
+    let book = parse_journal(text, "inline.journal").expect("parses");
+    let Converted { report, .. } =
+        worth_of(&book, &market(), Interval::Yearly, 1).expect("net worth");
+    assert_eq!(row(&report, "assets:aapl"), ma(&[("$", "1000")]));
+    assert_eq!(row(&report, "assets:cash"), ma(&[("$", "-1000")]));
+    assert_eq!(row(&report, "assets:gld"), ma(&[("$", "1000")]));
+    assert_eq!(report.totals, [ma(&[("$", "1000")])]);
+    assert!(report.meta.expect("meta").unpriced.is_empty());
 }
 
 /// Before any `P` line is in effect, hledger's -V values each commodity by
@@ -690,13 +745,34 @@ const HLEDGER_FIGURES: &[(&[&str], &[&str])] = &[
         &[
             "bal",
             "assets:brokerage:us",
+            "assets:cash:eur",
             "-X",
             "$",
             "--infer-market-prices",
             "-e",
             "2026-07-01",
         ],
-        &["$3,350.00  assets:brokerage:us"],
+        &[
+            "$3,350.00  assets:brokerage:us",
+            "$726.00  assets:cash:eur",
+            "$4,076.00",
+        ],
+    ),
+    (
+        &[
+            "bal",
+            "assets:brokerage:de",
+            "-M",
+            "-H",
+            "-X",
+            "€",
+            "--infer-market-prices",
+            "-b",
+            "2026-01-01",
+            "-e",
+            "2026-07-01",
+        ],
+        &["assets:brokerage:de || 0 0 €340.00 €340.00 €340.00 €360.00"],
     ),
     (
         &["bal", "type:AL", "-B", "-e", "2026-07-01"],
@@ -782,16 +858,31 @@ const HLEDGER_SAMPLE_FIGURES: &[(&[&str], &[&str])] = &[
         &[
             "bal",
             "type:AL",
+            "-X",
+            "$",
+            "--infer-market-prices",
+            "-e",
+            "2026-07-01",
+            "-c",
+            "$1,000.0000",
+        ],
+        &["$212,671.2250"],
+    ),
+    (
+        &[
+            "bal",
+            "assets:broker:taxable:nvda",
             "-Y",
             "-H",
-            "-V",
+            "-X",
+            "$",
             "--infer-market-prices",
             "-b",
             "2022-01-01",
             "-e",
             "2026-07-01",
         ],
-        &["12.0 NVDA"],
+        &["assets:broker:taxable:nvda || 0 0 0 $2,283.00 0"],
     ),
     (
         &[

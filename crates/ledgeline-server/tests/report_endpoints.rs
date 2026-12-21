@@ -299,9 +299,12 @@ async fn balancesheet_matches_bs_d1_golden() {
 /// `$32,814.08`. The whole point of the report is that those reconcile, so
 /// `check` must be `{}`.
 ///
-/// The `$` figures here are the UNROUNDED ones; hledger's CLI displays them to
-/// two places, and `bs -V -c '$1000.0000'` prints the `$547488.6150` /
-/// `$209941.6950` asserted below.
+/// GLD and TSLA have no `P` line, so `-V` leaves them share counts; market
+/// value reads their purchase prices instead (GLD at $200, TSLA at $315.00),
+/// which puts everything in dollars, as
+/// `hledger -f fixtures/sample.journal bs -X $ --infer-market-prices -e 2026-07-09 -c '$1000.0000'`
+/// does: `$547858.6150` of assets, `$337546.9200` of liabilities, Net
+/// `$210311.6950`. Those UNROUNDED figures are the ones asserted below.
 #[tokio::test]
 async fn balancesheet_grouped_matches_the_hledger_cli() {
     let journal = sample_journal();
@@ -319,7 +322,7 @@ async fn balancesheet_grouped_matches_the_hledger_cli() {
         serde_json::json!({}),
         "a balanced journal must report an EMPTY check"
     );
-    assert_eq!(body["meta"]["unpriced"], serde_json::json!(["GLD", "TSLA"]));
+    assert_eq!(body["meta"]["unpriced"], serde_json::json!([]));
 
     let sections = body["sections"].as_array().expect("three sections");
     assert_eq!(
@@ -337,34 +340,26 @@ async fn balancesheet_grouped_matches_the_hledger_cli() {
         ]
     );
 
-    // `bs -V`: assets, then liabilities.
+    // `bs -X $`: assets, then liabilities.
     assert_eq!(
         wire_ma(&sections[0]["total"]),
-        Canon::from([
-            ("$".to_string(), canon(5_474_886_150, 4)),
-            ("GLD".to_string(), canon(5, 0)),
-            ("TSLA".to_string(), canon(-2, 0)),
-        ])
+        Canon::from([("$".to_string(), canon(5_478_586_150, 4))])
     );
     assert_eq!(
         wire_ma(&sections[1]["total"]),
         Canon::from([("$".to_string(), canon(33_754_692, 2))])
     );
-    // `bs -V` Net: assets − liabilities.
+    // `bs -X $` Net: assets − liabilities.
     assert_eq!(
         wire_ma(&body["netWorth"]),
-        Canon::from([
-            ("$".to_string(), canon(2_099_416_950, 4)),
-            ("GLD".to_string(), canon(5, 0)),
-            ("TSLA".to_string(), canon(-2, 0)),
-        ])
+        Canon::from([("$".to_string(), canon(2_103_116_950, 4))])
     );
     // A == L + E, from exact values rather than displayed ones. Note the
-    // displayed group subtotals need NOT visibly add up. hledger's own figures
-    // for the four asset groups are $48,435.99 + $10,552.62 + $468,000.00 +
-    // $20,500.00, which reads as $547,488.61 — while the exact total is
-    // $547,488.6150 and displays as $547,488.62. The half-cent lives in
-    // Investments, whose true value is $10,552.6250.
+    // displayed group subtotals need NOT visibly add up. hledger's own `-V`
+    // figures for the four asset groups are $48,435.99 + $10,552.62 +
+    // $468,000.00 + $20,500.00, which reads as $547,488.61 — while the exact
+    // total is $547,488.6150 and displays as $547,488.62. The half-cent lives
+    // in Investments, whose true value is $10,552.6250.
     assert_eq!(
         wire_ma(&sections[0]["total"]),
         add_wire_ma(&sections[1]["total"], &sections[2]["total"]),
@@ -2173,12 +2168,15 @@ async fn networth_matches_networth_spot_golden() {
     );
 }
 
-/// Market value, the default, is `hledger -f fixtures/sample.journal bal
-/// type:AL -V --infer-market-prices -e 2026-07-01`: `$212,301.22`, with
-/// `5.0 GLD` and `-2.0 TSLA` left as share counts, because neither has a `P`
-/// line. Net worth leaves them out and names them.
+/// Market value, the default, reads a holding's purchase price where it has
+/// no `P` line. `hledger -f fixtures/sample.journal bal type:AL -V
+/// --infer-market-prices -e 2026-07-01` leaves the gifted `5.0 GLD` and the
+/// `-2.0 TSLA` short as share counts; market value values them from their
+/// costs, which on the sample puts everything in dollars, as `hledger -f
+/// fixtures/sample.journal bal type:AL -X $ --infer-market-prices -e
+/// 2026-07-01 -c '$1,000.0000'` does: `$212,671.2250`. Each cost is named.
 #[tokio::test]
-async fn networth_market_value_leaves_out_what_has_no_market_price() {
+async fn networth_market_value_reads_purchase_prices_where_there_is_no_p_line() {
     let journal = sample_journal();
     let body = body_ok(
         &journal,
@@ -2187,9 +2185,23 @@ async fn networth_market_value_leaves_out_what_has_no_market_price() {
     .await;
     assert_eq!(
         wire_ma(&body["totals"][0]),
-        Canon::from([("$".to_string(), canon(212_301_225, 3))])
+        Canon::from([("$".to_string(), canon(212_671_225, 3))])
     );
-    assert_eq!(body["meta"]["unpriced"], serde_json::json!(["GLD", "TSLA"]));
+    assert_eq!(body["meta"]["unpriced"], serde_json::json!([]));
+    let named: Vec<(&str, &str)> = body["meta"]["fromCosts"]
+        .as_array()
+        .expect("fromCosts")
+        .iter()
+        .map(|cost| {
+            (
+                cost["commodity"].as_str().expect("commodity"),
+                cost["target"].as_str().expect("target"),
+            )
+        })
+        .collect();
+    for expected in [("GLD", "$"), ("TSLA", "$")] {
+        assert!(named.contains(&expected), "{expected:?} in {named:?}");
+    }
 }
 
 /// The `depth` query param surfaces valued sub-account rows (e.g. cost-priced
@@ -2587,6 +2599,19 @@ async fn insights_reconciles_with_income_statement_and_networth() {
         wire_ma(&ins["netWorth"]["current"]),
         wire_ma(&nw["totals"][0]),
         "net worth current == net-worth report total at end"
+    );
+    // Market value, net worth's default, reads a purchase price for what has
+    // no `P` line, which on the sample puts everything in dollars: the same
+    // figure again.
+    let market = body_ok(
+        &journal,
+        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1",
+    )
+    .await;
+    assert_eq!(
+        wire_ma(&ins["netWorth"]["current"]),
+        wire_ma(&market["totals"][0]),
+        "net worth current == net-worth report's market value at end"
     );
 
     // Structural checks on the remaining boxes.
@@ -3934,11 +3959,14 @@ async fn incomestatement_in_dollars_values_each_posting_at_its_date() {
     );
 }
 
-/// Net worth always values. With no choice it is market value, `hledger -f
+/// Net worth always values. With no choice it is market value: `hledger -f
 /// fixtures/conversions/multi-currency.journal bal type:AL -V
-/// --infer-market-prices -e 2026-07-01`: `₹1,004,796.90`, `$2,826.00` and
-/// `€360.00`, with `5 VTI` (a cost but no `P` line) and `500 POINTS` left as
-/// they are. Net worth leaves those two out and names them. As recorded is
+/// --infer-market-prices -e 2026-07-01` gives `₹1,004,796.90`, `$2,826.00`
+/// and `€360.00`, with `5 VTI` (a cost but no `P` line) and `500 POINTS` left
+/// as they are. Market value reads VTI's purchase price, as `hledger bal
+/// assets:brokerage:us assets:cash:eur -X $ --infer-market-prices -e
+/// 2026-07-01` does (`$4,076.00`, where `-V` has `$2,826.00` and 5 VTI), and
+/// leaves out the points, which have neither, and names them. As recorded is
 /// refused rather than quietly valued.
 #[tokio::test]
 async fn networth_is_always_valued_and_names_what_it_leaves_out() {
@@ -3953,14 +3981,11 @@ async fn networth_is_always_valued_and_names_what_it_leaves_out() {
         wire_ma(&market["totals"][0]),
         Canon::from([
             ("₹".to_string(), canon(100_479_690, 2)),
-            ("$".to_string(), canon(2_826, 0)),
+            ("$".to_string(), canon(4_076, 0)),
             ("€".to_string(), canon(360, 0)),
         ])
     );
-    assert_eq!(
-        market["meta"]["unpriced"],
-        serde_json::json!(["POINTS", "VTI"])
-    );
+    assert_eq!(market["meta"]["unpriced"], serde_json::json!(["POINTS"]));
     // POINTS is all the rewards account holds, so it has no row.
     assert!(
         market["rows"]

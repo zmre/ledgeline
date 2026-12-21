@@ -42,12 +42,7 @@ fn journal() -> Journal {
 }
 
 fn prices(journal: &Journal) -> ReportPrices {
-    ReportPrices::new(
-        &journal.transactions,
-        &journal.prices,
-        &journal.commodity_aliases,
-    )
-    .expect("prices")
+    ReportPrices::of(journal).expect("prices")
 }
 
 fn declared(journal: &Journal) -> BTreeMap<String, AccountType> {
@@ -213,20 +208,25 @@ fn a_figure_from_a_cost_implied_price_names_it() {
 
 #[test]
 fn market_values_each_commodity_in_its_own_price_as_hledger_bal_v() {
-    // hledger bs -V -e 2026-07-01 (identical with --infer-market-prices).
+    // hledger bs -V --infer-market-prices -e 2026-07-01, but for VTI: -V
+    // leaves its 5 shares a share count, where market value reads its
+    // purchase price, as
+    // hledger bal assets:brokerage:us -X $ --infer-market-prices -e 2026-07-01
+    //   $3,350.00
     let Converted { report, .. } = sheet(&Conversion {
         show_in: ShowIn::Market,
         ..Conversion::default()
     });
     for (account, expected) in [
         ("assets:bank:chase", ma(&[("₹", "61296.90")])),
-        ("assets:brokerage:us", ma(&[("$", "2100.00"), ("VTI", "5")])),
+        ("assets:brokerage:us", ma(&[("$", "3350.00")])),
         ("assets:brokerage:de", ma(&[("€", "360.00")])),
         ("assets:cash:eur", ma(&[("$", "726.00")])),
         ("assets:rewards", ma(&[("POINTS", "500")])),
     ] {
         assert_eq!(member(&report, account), expected, "{account}");
     }
+    assert_eq!(report.meta.unpriced, [c("POINTS")]);
     assert_eq!(
         report.base,
         Some(c("₹")),
@@ -471,22 +471,24 @@ fn each_posting_is_valued_at_its_own_date_as_hledger_value_then() {
 
 #[test]
 fn market_without_a_target_matches_hledger_value_then() {
-    // hledger is --value=then --infer-market-prices
+    // hledger is --value=then --infer-market-prices -e 2026-07-01
+    //   $88.00 travel, 320,000 TOK ai
+    //   Net: $-88.00, 500 POINTS, -320,000 TOK, ₹443,500.00
+    // but for the tokens, which -V leaves as tokens and market value reads
+    // at the price each purchase paid:
+    // hledger is expenses:ai --value=then,$ --infer-market-prices -e 2026-07-01
+    //   $0.86
     let Converted { report, .. } = statement(&Conversion {
         show_in: ShowIn::Market,
         ..Conversion::default()
     });
     assert_eq!(is_row(&report, "expenses:travel"), ma(&[("$", "88.00")]));
-    assert_eq!(is_row(&report, "expenses:ai"), ma(&[("TOK", "320000")]));
+    assert_eq!(is_row(&report, "expenses:ai"), ma(&[("$", "0.86")]));
     assert_eq!(
         report.net_income.current,
-        ma(&[
-            ("$", "-88.00"),
-            ("POINTS", "500"),
-            ("TOK", "-320000"),
-            ("₹", "443500.00")
-        ])
+        ma(&[("$", "-88.86"), ("POINTS", "500"), ("₹", "443500.00")])
     );
+    assert_eq!(report.meta.unpriced, vec![c("POINTS")]);
     assert_eq!(report.base, Some(c("₹")), "where most of it lands");
 }
 
@@ -913,6 +915,43 @@ const HLEDGER_FIGURES: &[(&[&str], &[&str])] = &[
             "assets:brokerage:de || €360.00",
             "assets:cash:eur || $726.00",
         ],
+    ),
+    (
+        &[
+            "bal",
+            "assets:brokerage:us",
+            "-X",
+            "$",
+            "--infer-market-prices",
+            "-e",
+            "2026-07-01",
+        ],
+        &["$3,350.00  assets:brokerage:us"],
+    ),
+    (
+        &[
+            "is",
+            "--value=then",
+            "--infer-market-prices",
+            "-e",
+            "2026-07-01",
+        ],
+        &[
+            "expenses:travel || $88.00",
+            "expenses:ai || 320,000 TOK",
+            "Net: || $-88.00, 500 POINTS, -320,000 TOK, ₹443,500.00",
+        ],
+    ),
+    (
+        &[
+            "is",
+            "expenses:ai",
+            "--value=then,$",
+            "--infer-market-prices",
+            "-e",
+            "2026-07-01",
+        ],
+        &["expenses:ai || $0.86"],
     ),
     (
         &[

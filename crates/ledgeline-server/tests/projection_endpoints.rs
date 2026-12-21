@@ -875,9 +875,51 @@ async fn lookback_sets_the_actual_columns_and_where_projection_starts() {
     }
 }
 
+/// `mixed` in dollars, at 10^-12, with the GLD and TSLA it holds valued at
+/// the purchase prices the Reports tab's market value reads for them: GLD at
+/// $200 (its gift's cost, read backwards) and TSLA at $315.00 (its sale).
+fn dollars_at_purchase_prices(mixed: &Value) -> i128 {
+    mixed
+        .as_object()
+        .expect("an amount")
+        .iter()
+        .map(|(commodity, dec)| {
+            let mantissa: i128 = dec["mantissa"]
+                .as_str()
+                .expect("mantissa")
+                .parse()
+                .expect("parses");
+            let places = dec["places"].as_u64().expect("places") as u32;
+            let scaled = mantissa * 10_i128.pow(12 - places);
+            match commodity.as_str() {
+                "$" => scaled,
+                "GLD" => scaled * 200,
+                "TSLA" => scaled * 315,
+                other => panic!("{other} in {mixed}"),
+            }
+        })
+        .sum()
+}
+
+/// `mixed`, which the Reports tab's market value puts all in dollars, at
+/// 10^-12.
+fn reports_dollars(mixed: &Value) -> i128 {
+    let object = mixed.as_object().expect("an amount");
+    assert!(
+        object.keys().all(|commodity| commodity == "$"),
+        "all in dollars: {mixed}"
+    );
+    exact(mixed)
+}
+
 /// The ACTUAL columns are the Reports tab's own statements for those periods
 /// — the same groups and the same market-valued boxes — and a real
 /// transaction dated on or after the cutoff is in no column at all.
+///
+/// Projections value with `P` directives alone, as `hledger bs -V` does, so
+/// the gifted GLD and the TSLA short stay share counts there, where the
+/// Reports tab's market value reads their purchase prices. Valued at those,
+/// every box agrees.
 #[tokio::test]
 async fn the_actual_columns_are_the_reports_tabs_statements() {
     let projection = run(json!({
@@ -902,7 +944,12 @@ async fn the_actual_columns_are_the_reports_tabs_statements() {
         .zip(june["sections"].as_array().expect("sections"))
     {
         assert_eq!(section["kind"], reports["kind"]);
-        assert_eq!(section["total"][1], reports["total"], "{}", section["kind"]);
+        assert_eq!(
+            dollars_at_purchase_prices(&section["total"][1]),
+            reports_dollars(&reports["total"]),
+            "{}",
+            section["kind"]
+        );
         // Projections still split equity's computed lines the older way
         // (retained earnings as recorded, the valuation adjustment the rest);
         // the Reports tab values retained earnings per posting, as its income
@@ -919,10 +966,18 @@ async fn the_actual_columns_are_the_reports_tabs_statements() {
                 .iter()
                 .find(|g| g["name"] == group["name"] && g["term"] == group["term"])
                 .unwrap_or_else(|| panic!("{} is in the pivot", group["name"]));
-            assert_eq!(pivoted["total"][1], group["total"], "{}", group["name"]);
+            assert_eq!(
+                dollars_at_purchase_prices(&pivoted["total"][1]),
+                reports_dollars(&group["total"]),
+                "{}",
+                group["name"]
+            );
         }
     }
-    assert_eq!(sheet["netWorth"][1], june["netWorth"]);
+    assert_eq!(
+        dollars_at_purchase_prices(&sheet["netWorth"][1]),
+        reports_dollars(&june["netWorth"])
+    );
 
     // The income statement's two actual months, valued at each month's end
     // as Projections values them: `hledger -f fixtures/sample.journal is -V

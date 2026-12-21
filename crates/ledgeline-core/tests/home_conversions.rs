@@ -42,12 +42,7 @@ impl Books {
         let classes = Classes::of(&journal);
         let signs = sign_table(&journal, &classes);
         let declared = DeclaredStyles::of(&journal);
-        let prices = ReportPrices::new(
-            &journal.transactions,
-            &journal.prices,
-            &journal.commodity_aliases,
-        )
-        .expect("prices");
+        let prices = ReportPrices::of(&journal).expect("prices");
         let order = display_order(&journal);
         Self {
             journal,

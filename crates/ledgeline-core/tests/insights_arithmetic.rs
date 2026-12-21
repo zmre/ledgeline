@@ -383,6 +383,8 @@ fn insights_net_worth_matches_the_net_worth_report_at_the_period_end() {
     // and −630 + 1000 = +370. That divergence predates this fixture change and is
     // the same one `sample_unpriced_commodities_are_kept_and_named` documents from
     // the balance sheet's side, where we deliberately follow hledger instead.
+    // Net Worth's market value reads the same two purchase prices, so it shows
+    // this figure too.
     let journal = fixture_journal();
     let report = insights(
         &journal,

@@ -3028,9 +3028,10 @@ pub(crate) struct ConversionQuery<'a> {
 /// Parse a convertible report's [`ConversionQuery`] into a [`Conversion`],
 /// with the `value` spelling the response echoes.
 ///
-/// - `value`: `none` (as recorded, the default), `market` (each commodity in
-///   its own latest `P` price's commodity, hledger's `-V`), or `cost` (the
-///   older spelling of `atCost=1` with nothing converted).
+/// - `value`: `none` (as recorded, the default), `market` (market value:
+///   each commodity in its own latest `P` price's commodity, as hledger's
+///   `-V`, or else its purchase price's, see [`ShowIn::Market`]), or `cost`
+///   (the older spelling of `atCost=1` with nothing converted).
 /// - `valueIn`, trimmed: show everything in it, hledger's `-X`. It implies
 ///   `market` whatever `value` says, and composes with `cost`/`atCost=1` as
 ///   `-B -X` does. Admission (does it convert anything here?) is the report's
@@ -3116,13 +3117,10 @@ fn parse_commodity_list(raw: Option<&str>) -> Option<BTreeSet<Commodity>> {
 }
 
 /// The price source every convertible report reads: the journal's `P`
-/// directives, the prices its costs imply, and its unit aliases' rates.
+/// directives, the prices its costs imply, and its unit aliases' rates, with
+/// which commodities the journal uses as money.
 pub(crate) fn report_prices(journal: &Journal) -> Result<ReportPrices, ReportError> {
-    Ok(ReportPrices::new(
-        &journal.transactions,
-        &journal.prices,
-        &journal.commodity_aliases,
-    )?)
+    Ok(ReportPrices::of(journal)?)
 }
 
 /// Parse the grouped income statement's `compare` mode, defaulting to the
@@ -4808,18 +4806,18 @@ impl From<&CashFlowStatement> for WireCashFlow {
 /// `--infer-market-prices`) and its unit aliases; `depth` clamps the account
 /// rows.
 ///
-/// - `value`: `market` (the default) is market value, each commodity in the
-///   commodity of its own latest `P` price, or before the first `P` line of
-///   the price its cost implies (hledger `-V --infer-market-prices`); `cost`
-///   is the older spelling of `atCost=1`. `none` is a `400`: net worth always
-///   values.
+/// - `value`: `market` (the default) is market value, as on every report
+///   ([`parse_conversion`]): each commodity in the commodity of its own latest
+///   `P` price, or else of its purchase price; `cost` is the older spelling of
+///   `atCost=1`. `none` is a `400`: net worth always values.
 /// - `valueIn`, `atCost`, `only`, `except`: as on the balance sheet
 ///   ([`parse_conversion`]): `-X`, `-B`, and the commodity filter.
 ///
-/// What isn't valued and isn't a currency is left out of the figures and
+/// What isn't money and has no price or cost is left out of the figures and
 /// named in `meta.unpriced`, over every bucket, so a row never shows a stock
-/// symbol; an account left out entirely, in every bucket, has no row. A
-/// `valueIn` nothing in net worth converts into is a `400`.
+/// symbol; an account left out entirely, in every bucket, has no row. Each
+/// price taken from a cost is named in `meta.fromCosts`. A `valueIn` nothing
+/// in net worth converts into is a `400`.
 pub(crate) async fn networth(
     State(state): State<AppState>,
     Query(query): Query<NetWorthQuery>,
