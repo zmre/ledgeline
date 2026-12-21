@@ -1355,11 +1355,7 @@ pub fn split_period(start: &str, end: &str) -> Result<InsightsPeriod, ReportErro
 /// Returns [`ReportError`] on decimal overflow or bad bucket math (both
 /// unreachable for realistic journals, but never unwrapped).
 pub fn insights(journal: &Journal, opts: &InsightsOpts) -> Result<InsightsReport, ReportError> {
-    let prices = ReportPrices::new(
-        &journal.transactions,
-        &journal.prices,
-        &journal.commodity_aliases,
-    )?;
+    let prices = ReportPrices::of(journal)?;
     Ok(insights_converted(journal, &prices, &Conversion::default(), opts)?.report)
 }
 

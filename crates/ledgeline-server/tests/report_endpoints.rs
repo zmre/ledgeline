@@ -3345,10 +3345,12 @@ async fn reports_accounts_shows_one_commodity_as_another() {
     assert_eq!(status, StatusCode::OK, "{plain}");
     // Most-used first, over the postings the report reads: both EUR legs of
     // the trip, but only the AAPL holding (the opening equity before the
-    // window is a change the report never shows).
+    // window is a change the report never shows). Show in offers the dollars
+    // AAPL is priced in and the euros the report holds, which AAPL reaches
+    // through the euro price backwards.
     assert_eq!(
         plain["commodities"],
-        serde_json::json!({"present": ["EUR", "AAPL"], "showIn": ["$"], "hasCosts": false})
+        serde_json::json!({"present": ["EUR", "AAPL"], "showIn": ["EUR", "$"], "hasCosts": false})
     );
     assert_eq!(
         plain["meta"],

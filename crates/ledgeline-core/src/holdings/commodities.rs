@@ -629,7 +629,7 @@ pub fn quote_currency(code: &str) -> Option<QuoteCurrency<'_>> {
 /// Every code is three ASCII capitals, so anything else is rejected before the
 /// table: the table is a chain of string comparisons, and this runs for every
 /// amount in the journal, most of them `$`.
-fn is_iso_code(commodity: &str) -> bool {
+pub(crate) fn is_iso_code(commodity: &str) -> bool {
     commodity.len() == 3
         && matches!(
             commodity,

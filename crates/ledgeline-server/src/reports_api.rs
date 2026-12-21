@@ -51,9 +51,9 @@ use ledgeline_core::reports::{
     FlowNode, FlowOpts, FlowReport, FlowSide, FromCost, GapRow, GroupSource, IS_GROUP_TAG,
     IncomeStatementReport, InsightsOpts, InsightsPeriod, InsightsReport, Interval, InvestmentPerf,
     IsGroup, IsOpts, IsRow, IsSection, IsSectionKind, IsSubtotal, IsSubtotalKind, LabelKind,
-    MetricDelta, MixedAmount, MoverRow, NetWorthOpts, PayeeRow, PerfPoint, PeriodReport, PeriodRow,
-    ReportCommodities, ReportError, ReportMeta, ReportPrices, ReportRow, RowKind, Section,
-    SectionedReport, ShowIn, Subscription, SubscriptionOpts, SubscriptionsReport, TopTxn,
+    MetricDelta, MixedAmount, Money, MoverRow, NetWorthOpts, PayeeRow, PerfPoint, PeriodReport,
+    PeriodRow, ReportCommodities, ReportError, ReportMeta, ReportPrices, ReportRow, RowKind,
+    Section, SectionedReport, ShowIn, Subscription, SubscriptionOpts, SubscriptionsReport, TopTxn,
     Valuation, account_decls, account_report_converted, account_sections, balance_sheet,
     balance_sheet_columns_converted, balance_sheet_converted, budget_gaps_converted,
     budget_report_converted, budget_summary, declared_groups, declared_types,
@@ -5720,7 +5720,8 @@ pub(crate) fn live_report_prices(
 ) -> Result<ReportPrices, AppError> {
     Ok(
         ReportPrices::new(&journal.transactions, prices, &journal.commodity_aliases)
-            .map_err(ReportError::from)?,
+            .map_err(ReportError::from)?
+            .with_money(Money::of(journal)),
     )
 }
 

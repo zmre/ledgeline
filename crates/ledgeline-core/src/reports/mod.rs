@@ -99,7 +99,7 @@ pub use cash_flow_statement::{
     parse_cf_section_tag,
 };
 pub use conversion::{
-    CommodityFilter, CommodityTally, Conversion, Converted, Converter, NetWorthFigure,
+    CommodityFilter, CommodityTally, Conversion, Converted, Converter, Money, NetWorthFigure,
     ReportCommodities, ReportPrices, ShowIn,
 };
 pub use flows::{

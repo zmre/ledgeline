@@ -75,6 +75,7 @@ use super::prices::{
 use super::types::{FromCost, ReportMeta};
 use super::{ReportError, account_decls, declared_types};
 use crate::decimal::{Dec, DecError};
+use crate::holdings::commodities::is_iso_code;
 use crate::holdings::{Currencies, CurrencyCodes};
 use crate::model::{Commodity, CommodityAlias, Journal, Posting, PriceDirective, Transaction};
 use crate::price_table::{PriceSet, PriceTable};
@@ -177,9 +178,47 @@ pub struct ReportPrices {
     /// Each unit alias symbol, with the commodity it is a unit of.
     aliases: BTreeMap<Commodity, Commodity>,
     /// Which commodities the journal uses as money.
+    money: Money,
+    /// Every commodity a `P` directive prices something in. A currency code
+    /// here is money even when no posting moves it: `P USD INR83` is a rate.
+    declared_targets: BTreeSet<Commodity>,
+}
+
+/// Which commodities a journal uses as money: a currency by [`Currencies`]
+/// (glyphs, bare numbers, ISO codes the journal uses as money) or one a
+/// `currency:` tag declares. Market value never values money into anything
+/// else, and Show in offers only money when there is money to offer.
+#[derive(Debug, Clone, Default)]
+pub struct Money {
     currencies: Currencies,
-    /// The `currency:` tags, which declare a commodity money outright.
     codes: CurrencyCodes,
+}
+
+impl Money {
+    /// The money `journal` uses, by its declared account types and its
+    /// `currency:` tags.
+    #[must_use]
+    pub fn of(journal: &Journal) -> Self {
+        let declared = declared_types(&account_decls(journal));
+        Self {
+            currencies: Currencies::from_declared(&journal.transactions, &declared),
+            codes: CurrencyCodes::from_tags(&journal.commodity_tags),
+        }
+    }
+
+    /// The money `txns` use, with account types told from names alone.
+    fn from_names(txns: &[Transaction]) -> Self {
+        Self {
+            currencies: Currencies::from_declared(txns, &BTreeMap::new()),
+            codes: CurrencyCodes::default(),
+        }
+    }
+
+    /// Whether `commodity` is money.
+    #[must_use]
+    pub fn is_money(&self, commodity: &Commodity) -> bool {
+        self.currencies.is_currency(&commodity.0) || self.codes.is_tagged(&commodity.0)
+    }
 }
 
 impl ReportPrices {
@@ -195,19 +234,14 @@ impl ReportPrices {
             &journal.prices,
             &journal.commodity_aliases,
         )?
-        .with_money_of(journal))
+        .with_money(Money::of(journal)))
     }
 
-    /// These prices, with `journal`'s declared account types and `currency:`
-    /// tags saying which commodities are money (see [`ReportPrices::of`]).
+    /// These prices, with `money` saying which commodities are money (see
+    /// [`ReportPrices::of`]).
     #[must_use]
-    pub fn with_money_of(self, journal: &Journal) -> Self {
-        let declared = declared_types(&account_decls(journal));
-        Self {
-            currencies: Currencies::from_declared(&journal.transactions, &declared),
-            codes: CurrencyCodes::from_tags(&journal.commodity_tags),
-            ..self
-        }
+    pub fn with_money(self, money: Money) -> Self {
+        Self { money, ..self }
     }
 
     /// The prices of a journal with these transactions, `P` directives and
@@ -222,10 +256,10 @@ impl ReportPrices {
         explicit: &(impl PriceSet + ?Sized),
         aliases: &[CommodityAlias],
     ) -> Result<Self, DecError> {
-        Ok(Self {
-            currencies: Currencies::from_declared(txns, &BTreeMap::new()),
-            ..Self::with_inferred(&infer_cost_prices(txns)?, explicit, aliases)
-        })
+        Ok(
+            Self::with_inferred(&infer_cost_prices(txns)?, explicit, aliases)
+                .with_money(Money::from_names(txns)),
+        )
     }
 
     /// [`Self::new`] from the cost-implied prices already gathered, as
@@ -268,10 +302,10 @@ impl ReportPrices {
             .collect();
         Self {
             targets: db.targets_from(INFERRED_LAYER),
+            declared_targets: db.targets_from(DECLARED_LAYER),
             db,
             aliases,
-            currencies: Currencies::default(),
-            codes: CurrencyCodes::default(),
+            money: Money::default(),
         }
     }
 
@@ -282,9 +316,9 @@ impl ReportPrices {
         Self {
             db: PriceDb::layered(std::iter::empty()),
             targets: BTreeSet::new(),
+            declared_targets: BTreeSet::new(),
             aliases: BTreeMap::new(),
-            currencies: Currencies::default(),
-            codes: CurrencyCodes::default(),
+            money: Money::default(),
         }
     }
 
@@ -335,10 +369,11 @@ impl ReportPrices {
         &self.targets
     }
 
-    /// Whether `commodity` is money in this journal: a currency by
-    /// [`Currencies`], or one a `currency:` tag declares.
+    /// Whether `commodity` is money in this journal: [`Money`], or a currency
+    /// code a `P` directive prices something in.
     fn is_currency(&self, commodity: &Commodity) -> bool {
-        self.currencies.is_currency(&commodity.0) || self.codes.is_tagged(&commodity.0)
+        self.money.is_money(commodity)
+            || (is_iso_code(&commodity.0) && self.declared_targets.contains(commodity))
     }
 }
 
@@ -956,7 +991,17 @@ impl CommodityTally {
         dates: &[&str],
     ) -> Result<ReportCommodities, DecError> {
         let present = self.present();
-        let mut candidates = prices.db.connected_targets(&self.held, &prices.targets);
+        // Whatever something is priced in, and the money the report holds
+        // before any filter: a dollar book with euro cash and `P EUR $1.10`
+        // lines can be shown in euros, read through those rates backwards,
+        // whichever commodities Include keeps.
+        let reachable: BTreeSet<Commodity> = prices
+            .targets
+            .iter()
+            .chain(present.iter().filter(|held| prices.is_currency(held)))
+            .cloned()
+            .collect();
+        let mut candidates = prices.db.connected_targets(&self.held, &reachable);
         if let [only] = self.held.iter().collect::<Vec<_>>().as_slice() {
             candidates.extend(
                 prices
@@ -971,6 +1016,18 @@ impl CommodityTally {
             if self.admits(&candidate, prices, dates)? {
                 show_in.push(candidate);
             }
+        }
+        // Showing a portfolio in GLD or AAPL means nothing, even when a cost
+        // written in shares makes it reachable. So when money is on offer,
+        // offer only money, and a unit of what the report holds; a book with
+        // no money at all keeps whatever its prices reach.
+        if show_in
+            .iter()
+            .any(|candidate| prices.is_currency(candidate))
+        {
+            show_in.retain(|candidate| {
+                prices.is_currency(candidate) || prices.aliases.contains_key(candidate)
+            });
         }
         let rank = |commodity: &Commodity| {
             (
@@ -999,10 +1056,12 @@ pub struct ReportCommodities {
     /// used first (ties lexical).
     pub present: Vec<Commodity>,
     /// The commodities it can be shown in: each priced-in by some market
-    /// price, reachable from a commodity the report keeps, and converting
-    /// something at a date the report values at. A unit alias is offered only
-    /// when the report keeps exactly the one commodity it is a unit of.
-    /// Most used first, then most priced-in.
+    /// price or money the report holds, reachable from another commodity the
+    /// report keeps, and converting something at a date the report values
+    /// at. When any of those is money
+    /// ([`Money`]), only money is offered, never a security. A unit alias is
+    /// offered only when the report keeps exactly the one commodity it is a
+    /// unit of. Most used first, then most priced-in.
     pub show_in: Vec<Commodity>,
     /// Whether a kept amount carries a cost, so at cost means something.
     pub has_costs: bool,
@@ -1347,8 +1406,9 @@ mod tests {
         let block = tally.commodities(&prices, &["2026-07-01"]).expect("block");
         assert_eq!(block.present, vec![c("PTS"), c("EUR"), c("USD")]);
         assert!(block.has_costs);
-        // Nothing is priced in euros, so they are no target; rupees are.
-        assert_eq!(block.show_in, vec![c("USD"), c("INR")]);
+        // Rupees are a price target. Nothing is priced in euros, but they are
+        // money the report holds, reached through the euro price backwards.
+        assert_eq!(block.show_in, vec![c("USD"), c("EUR"), c("INR")]);
         assert!(
             tally
                 .admits(&c("INR"), &prices, &["2026-07-01"])
@@ -1359,6 +1419,46 @@ mod tests {
                 .admits(&c("GBP"), &prices, &["2026-07-01"])
                 .expect("ok")
         );
+    }
+
+    /// The Show in list of `text`'s postings, read as recorded on 2026-07-01.
+    fn offered(text: &str) -> Vec<Commodity> {
+        let journal = crate::parse_journal(text, "offer.journal").expect("parses");
+        let prices = ReportPrices::of(&journal).expect("prices");
+        let mut tally = CommodityTally::default();
+        for posting in journal.transactions.iter().flat_map(|txn| &txn.postings) {
+            tally.note(posting, &Conversion::default()).expect("noted");
+        }
+        tally
+            .commodities(&prices, &["2026-07-01"])
+            .expect("block")
+            .show_in
+    }
+
+    /// A share swap writes a cost in shares, which makes GOOG a price target
+    /// AAPL reaches. Shown in GOOG means nothing next to dollars, so only the
+    /// money is offered; a book with no money keeps the shares on offer.
+    #[test]
+    fn show_in_offers_money_and_never_a_security_beside_it() {
+        let swap = "\
+2026-02-01 buy
+    assets:broker      10 AAPL @ $150.00
+    assets:bank
+
+2026-03-01 merger
+    assets:broker      -10 AAPL @@ 5 GOOG
+    assets:broker      5 GOOG
+";
+        let with_money =
+            format!("account assets:bank ; type: C\naccount assets:broker ; type: A\n\n{swap}");
+        assert_eq!(offered(&with_money), vec![c("$")]);
+
+        let shares_only = "\
+2026-03-01 merger
+    assets:broker      -10 AAPL @@ 5 GOOG
+    assets:broker      5 GOOG
+";
+        assert_eq!(offered(shares_only), vec![c("GOOG")]);
     }
 
     #[test]

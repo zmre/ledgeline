@@ -446,9 +446,11 @@ pub fn reference_compared_income_statement(
 ) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
     let full = FullScan::new(journal, main_key, forecast)?;
     let aliases = &journal.commodity_aliases;
-    let actual_prices = ReportPrices::new(&full.actual_txns, &full.actual_prices, aliases)?;
+    let actual_prices = ReportPrices::new(&full.actual_txns, &full.actual_prices, aliases)?
+        .with_money(facts.money().clone());
     let projected_prices =
-        ReportPrices::new(&full.projected_txns, &full.projected_prices, aliases)?;
+        ReportPrices::new(&full.projected_txns, &full.projected_prices, aliases)?
+            .with_money(facts.money().clone());
     blocks_statement(
         [
             ConvertedBlock {

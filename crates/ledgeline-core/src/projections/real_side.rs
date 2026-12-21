@@ -39,7 +39,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::model::{Commodity, CommodityAlias, Journal, PriceDirective, Transaction};
 use crate::price_table::PriceTable;
-use crate::reports::ReportError;
 use crate::reports::account_report::{
     AccountReport, AccountReportOpts, account_report, account_report_from,
 };
@@ -59,6 +58,7 @@ use crate::reports::income_statement::{
 };
 use crate::reports::periods::{BucketSpan, Interval, add_days, range_buckets};
 use crate::reports::prices::{PriceDb, PriceLayer, PriceStack, infer_cost_prices};
+use crate::reports::{Money, ReportError};
 use crate::reports::{
     StatementShape, balance_sheet_columns, cash_flow_statement, income_statement_columns,
 };
@@ -95,6 +95,9 @@ pub struct JournalFacts {
     known: BTreeSet<String>,
     shape: StatementShape,
     cf_tags: CfTags,
+    /// Which commodities the journal uses as money, for each run's
+    /// [`ReportPrices`].
+    money: Money,
 }
 
 impl JournalFacts {
@@ -122,7 +125,14 @@ impl JournalFacts {
                 .collect(),
             shape: StatementShape::of(journal),
             cf_tags: CfTags::from_journal(journal),
+            money: Money::of(journal),
         })
+    }
+
+    /// Which commodities the journal uses as money.
+    #[must_use]
+    pub fn money(&self) -> &Money {
+        &self.money
     }
 
     /// Every declared account and every account a real transaction posts to —
@@ -419,9 +429,10 @@ impl RealSide {
             Some(forecast) => Cow::Owned(self.explicit.with_directives(&self.grown(forecast))),
             None => Cow::Borrowed(&self.explicit),
         };
-        Ok(ReportPrices::with_inferred_layer(
-            inferred, &*explicit, aliases,
-        ))
+        Ok(
+            ReportPrices::with_inferred_layer(inferred, &*explicit, aliases)
+                .with_money(facts.money.clone()),
+        )
     }
 
     /// The real transactions this side reads, `journal`'s dated before the
@@ -773,7 +784,8 @@ pub fn reference_income_statement(
         &txns,
         &merged_prices(&journal.prices, forecast),
         &journal.commodity_aliases,
-    )?;
+    )?
+    .with_money(facts.money.clone());
     converted_projection(&txns, &prices, facts, forecast, conversion, is_depth)
 }
 
