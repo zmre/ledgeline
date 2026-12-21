@@ -1,22 +1,51 @@
 <!-- Per-report controls, driven by the active tab's ControlsConfig.
      Mutates fields of the bound params object; date edits are ignored until
-     the input holds a full valid ISO date (type=date emits "" while clearing). -->
+     the input holds a full valid ISO date (type=date emits "" while clearing).
+
+     The Balance sheet, P&L and Accounts also get the Commodities control,
+     fed the shown report's `commodities` block; `onCommodities` hears each
+     choice, for the page to remember. -->
 <script lang="ts">
     import FoldedControls from "#ui/components/FoldedControls.svelte";
+    import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
+    import {showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import DepthSlider from "#lib/insights/DepthSlider.svelte";
+    import type {ReportCommodities} from "#lib/reports/types.js";
     import {
         bsMultiPeriod,
         controlsSummary,
+        hasCommodityChoice,
         intervalLabel,
         isDepthFromSlider,
         isDepthShown,
         MAX_COUNT,
         rangeKeys,
         TAB_CONTROLS,
+        type CommodityTab,
         type ReportParams,
     } from "./params";
 
-    let {params = $bindable(), maxDepth}: {params: ReportParams; maxDepth: number} = $props();
+    let {
+        params = $bindable(),
+        maxDepth,
+        commodities = null,
+        onCommodities,
+    }: {
+        params: ReportParams;
+        maxDepth: number;
+        /** The shown report's `commodities` block, when it is the active tab's. */
+        commodities?: ReportCommodities | null;
+        /** Hears each Commodities choice, after `params` holds it. */
+        onCommodities?: (tab: CommodityTab, choice: CommodityChoice) => void;
+    } = $props();
+
+    // Unfolded below `sm` when the Commodities key opens its panel.
+    let unfolded = $state(false);
+
+    function chooseCommodities(tab: CommodityTab, choice: CommodityChoice): void {
+        params.commodities = {...params.commodities, [tab]: choice};
+        onCommodities?.(tab, choice);
+    }
 
     const config = $derived(TAB_CONTROLS[params.tab]);
     // The P&L and cash flow each edit their own range (see `rangeKeys`).
@@ -43,9 +72,10 @@
 <!-- Below `sm` the bar folds behind a line saying what it is set to. -->
 <FoldedControls
     id="report-controls"
-    summary={controlsSummary(params)}
+    summary={controlsSummary(params, commodities)}
     testid="report-controls"
-    class="flex-wrap items-end gap-x-4 gap-y-2 rounded-box bg-base-200 px-3 py-2"
+    bind:open={unfolded}
+    class="relative flex-wrap items-end gap-x-4 gap-y-2 rounded-box bg-base-200 px-3 py-2"
 >
     <!-- The balance sheet's multi-period mode: From, then As of, the last
          column's end. Single date (Total) shows As of alone, as it always did. -->
@@ -111,5 +141,20 @@
             <input type="checkbox" class="checkbox checkbox-sm" bind:checked={params.isBudget} data-testid="is-budget-toggle" />
             Budget
         </label>
+    {/if}
+    {#if hasCommodityChoice(params.tab) && showsChoice(commodities, params.commodities[params.tab])}
+        {@const tab = params.tab}
+        <!-- One control for the three tabs, so the key and the panel are the
+             same wherever they are; each tab keeps its own choice. -->
+        <div class="form-control min-w-0">
+            <span class="label-text mb-1 block text-xs text-muted" aria-hidden="true">Commodities</span>
+            <CommoditiesControl
+                offer={commodities}
+                choice={params.commodities[tab]}
+                onChoose={(choice) => chooseCommodities(tab, choice)}
+                openKey="c"
+                onReveal={() => (unfolded = true)}
+            />
+        </div>
     {/if}
 </FoldedControls>

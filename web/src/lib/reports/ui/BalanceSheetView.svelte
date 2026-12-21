@@ -232,7 +232,7 @@
     const check = $derived(cell(sheet.check[Math.max(unbalanced, 0)]));
 
     const valuationLabel = $derived(
-        sheet.value === "market" ? `Market value${sheet.base === null ? "" : ` in ${sheet.base}`}` : sheet.value === "cost" ? "At cost" : "Unvalued"
+        sheet.value === "market" ? `Market value${sheet.base === null ? "" : ` in ${sheet.base}`}` : sheet.value === "cost" ? "At cost" : "As recorded"
     );
     const asOfLabel = $derived(report.kind === "balanceSheet" ? `as of ${report.asOf}` : "at the end of each period");
 </script>

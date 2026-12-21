@@ -13,7 +13,9 @@
 // Plain TypeScript (no runes), so nativeDecode.ts can name these types and
 // node-only tests can exercise every helper.
 
+import {cleanCommodityChoice} from "#lib/components/commodityChoice.js";
 import {LOOKUP_PREFS, PIE_DIMENSIONS, type LookupPref, type PieDimension} from "#lib/holdings/profileTypes.js";
+import {asRecordedChoices, COMMODITY_TABS, type CommodityChoices} from "#lib/reports/ui/params.js";
 import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 
 /** Journal table column toggles (defaults: Date, Status, Description, Accounts, Amount). */
@@ -335,6 +337,13 @@ export interface UiPrefs {
      * name means nothing beside another journal), never in the journal.
      */
     dismissedSuggestions: string[];
+    /**
+     * Each Reports tab's Commodities choice (balance sheet, P&L, Accounts):
+     * what it shows its amounts in and which commodities it keeps. Per
+     * ledger: a commodity means nothing beside another journal. A link's own
+     * choice wins over this one.
+     */
+    reportCommodities: CommodityChoices;
 }
 
 export type UiPrefKey = keyof UiPrefs;
@@ -389,6 +398,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "journalAutoRunning",
     "lotsNoticeSeen",
     "dismissedSuggestions",
+    "reportCommodities",
 ];
 
 /** A partial update, as `PATCH /api/ui-prefs` takes it: `columns` may name only some members. */
@@ -529,7 +539,14 @@ export const defaultUiPrefs = (): UiPrefs => ({
     journalAutoRunning: false,
     lotsNoticeSeen: false,
     dismissedSuggestions: [],
+    reportCommodities: asRecordedChoices(),
 });
+
+/** Every tab's choice from whatever `raw` holds; a tab missing or unusable reads as recorded. */
+export function cleanReportCommodities(raw: unknown): CommodityChoices {
+    const record = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    return Object.fromEntries(COMMODITY_TABS.map((tab) => [tab, cleanCommodityChoice(record[tab])])) as unknown as CommodityChoices;
+}
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
 
@@ -608,6 +625,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         journalAutoRunning: flag(parsed.journalAutoRunning, base.journalAutoRunning),
         lotsNoticeSeen: flag(parsed.lotsNoticeSeen, base.lotsNoticeSeen),
         dismissedSuggestions: cleanDismissed(parsed.dismissedSuggestions),
+        reportCommodities: cleanReportCommodities(parsed.reportCommodities),
     };
 }
 

@@ -120,7 +120,7 @@ export const FLOW_REPORT: unknown = {
     base: "$",
     inflows: INFLOWS,
     outflows: OUTFLOWS,
-    meta: {unpriced: []},
+    meta: {unpriced: [], fromCosts: []},
 };
 
 /**
@@ -134,7 +134,7 @@ export const UNPRICEABLE_FLOW_REPORT: unknown = {
     base: null,
     inflows: {nodes: [], links: [], total: d("0", 0), sectionTotal: d("0", 0)},
     outflows: {nodes: [], links: [], total: d("0", 0), sectionTotal: d("0", 0)},
-    meta: {unpriced: ["BTC", "GLD"]},
+    meta: {unpriced: ["BTC", "GLD"], fromCosts: []},
 };
 
 /** A base commodity, but nothing in the window: the OTHER empty state. */
@@ -144,5 +144,5 @@ export const EMPTY_FLOW_REPORT: unknown = {
     base: "$",
     inflows: {nodes: [], links: [], total: usd("0"), sectionTotal: usd("0")},
     outflows: {nodes: [], links: [], total: usd("0"), sectionTotal: usd("0")},
-    meta: {unpriced: []},
+    meta: {unpriced: [], fromCosts: []},
 };

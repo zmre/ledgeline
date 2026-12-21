@@ -224,7 +224,7 @@
     const trailing = $derived((versus ? 2 : 1) + (budgeted ? 1 : 0));
 
     const valuationLabel = $derived(
-        report.value === "market" ? `Market value${report.base === null ? "" : ` in ${report.base}`}` : report.value === "cost" ? "At cost" : "Unvalued"
+        report.value === "market" ? `Market value${report.base === null ? "" : ` in ${report.base}`}` : report.value === "cost" ? "At cost" : "As recorded"
     );
 
     /**

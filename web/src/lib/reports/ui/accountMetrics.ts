@@ -1,15 +1,14 @@
-// The Accounts report read in one commodity (2026-12-06): the commodity
-// filter, and the line chart above the table once a single commodity is
-// chosen. For journals that count things other than money — commits, km,
-// reps, stars — where a cell reading "110 commit / 258752 line / 22 pr" is
-// hard to follow, and for money alike ($ only, EUR only).
+// The Accounts report read in one commodity (2026-12-06): the line chart
+// above the table once the report is in a single commodity. For journals that
+// count things other than money — commits, km, reps, stars — where a cell
+// reading "110 commit / 258752 line / 22 pr" is hard to follow, and for money
+// alike ($ only, EUR only).
 //
-// All of it is client-side: the report already carries every cell as a
-// MixedAmount, so narrowing to one commodity is picking one key, and the
-// chart plots exactly the numbers the narrowed table shows.
+// The engine narrows and converts the report (the Commodities control); the
+// chart plots exactly the numbers the table shows.
 
 import type {PeriodSeries} from "#lib/components/periodSeries.js";
-import {isZero, maIsZero, rankCommodities, toNumber, type MixedAmount} from "#lib/domain/money.js";
+import {rankCommodities, toNumber, type MixedAmount} from "#lib/domain/money.js";
 import type {AccountReading, AccountReport} from "#lib/reports/types.js";
 import {accountDisplaySections, visibleAccountRows} from "./accountReportRows";
 import type {ReportInterval} from "./params";
@@ -35,37 +34,15 @@ export function reportCommodities(report: AccountReport): string[] {
     return rankCommodities(amounts());
 }
 
-/** `amount` in `commodity` alone; nothing when it holds none of it. */
-function only(amount: MixedAmount, commodity: string): MixedAmount {
-    const qty = amount.get(commodity);
-    return qty === undefined || isZero(qty) ? new Map() : new Map([[commodity, qty]]);
-}
-
 /**
- * The report with every cell, row summary, section total and summary narrowed
- * to `commodity`; null is the whole report. A row left with nothing in any
- * column goes, and a section left with no rows, unless `keepEmpty` (the
- * "Show empty accounts" box) asks for empty rows. The totals stay the
- * engine's own, restricted: they are over the unclamped accounts, and one
- * commodity of a sum is the sum of that commodity.
+ * The one commodity the chart draws in: what the report was shown in, else
+ * the report's only commodity (a choice of "AAPL only", or a journal that
+ * counts one thing); null while it holds several.
  */
-export function restrictAccountReport(report: AccountReport, commodity: string | null, keepEmpty: boolean): AccountReport {
-    if (commodity === null) return report;
-    const sections = report.sections.flatMap((section) => {
-        const rows = section.rows
-            .map((row) => ({...row, values: row.values.map((value) => only(value, commodity)), summary: only(row.summary, commodity)}))
-            .filter((row) => keepEmpty || !(maIsZero(row.summary) && row.values.every(maIsZero)));
-        if (rows.length === 0 && !keepEmpty) return [];
-        return [
-            {
-                ...section,
-                rows,
-                totals: section.totals.map((total) => only(total, commodity)),
-                summary: only(section.summary, commodity),
-            },
-        ];
-    });
-    return {...report, sections};
+export function chartCommodity(report: AccountReport, showIn: string | null): string | null {
+    if (showIn !== null) return showIn;
+    const present = reportCommodities(report);
+    return present.length === 1 ? present[0]! : null;
 }
 
 /** One chart: the lines of every section read one way. */

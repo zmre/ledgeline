@@ -169,15 +169,16 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
             await new LedgelineApi(url).accounts({from: "2026-01-01", to: "2026-06-30", interval: "monthly", depth: 3, empty: true})
         );
         expect(empty.sections.flatMap((s) => s.rows).some((row) => row.account === "expenses:shopping")).toBe(true);
-        // The engine lists what each commodity can be shown as: AAPL has $ prices.
-        expect(report.commodities.find((entry) => entry.commodity === "AAPL")?.valueTargets).toContain("$");
+        // The engine lists the commodities present and what they can be shown in: AAPL has $ prices.
+        expect(report.commodities?.present).toContain("AAPL");
+        expect(report.commodities?.showIn).toContain("$");
         expect(report.meta).toBeUndefined();
     });
 
-    it("Reports › Accounts shows AAPL as $: every figure in dollars, the picker's list unchanged", async () => {
+    it("Reports › Accounts shows only AAPL, in $: every figure in dollars, the Commodities list unchanged", async () => {
         const window = {from: "2026-01-01", to: "2026-06-30", interval: "monthly", depth: 3} as const;
         const plain = decodeAccountReport(await new LedgelineApi(url).accounts(window));
-        const shown = decodeAccountReport(await new LedgelineApi(url).accounts({...window, commodity: "AAPL", valueIn: "$"}));
+        const shown = decodeAccountReport(await new LedgelineApi(url).accounts({...window, only: ["AAPL"], valueIn: "$"}));
         const cells = shown.sections.flatMap((s) => s.rows.flatMap((row) => [...row.values, row.summary]));
         for (const cell of cells) expect([...cell.keys()].every((commodity) => commodity === "$")).toBe(true);
         expect(cells.some((cell) => cell.has("$"))).toBe(true);
