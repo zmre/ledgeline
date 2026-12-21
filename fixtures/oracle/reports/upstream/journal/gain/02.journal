@@ -1,0 +1,9 @@
+P 2023-12-31 AAPL 15 USD
+
+2023-01-01 buy
+    assets:cash             -100 USD
+    assets:stock              10 AAPL @ 10 USD
+
+2023-03-01 sell half
+    assets:cash               60 USD
+    assets:stock              -5 AAPL @ 12 USD

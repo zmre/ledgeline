@@ -19,7 +19,10 @@ use super::super::CommandError;
 /// hledger's JSON writes a quantity with at most this many decimal places,
 /// rounding half to even (an average of `0.0000000001` over two columns is
 /// `0`, and of `0.0000000003` is `0.0000000002`; checked on 2.0.99,
-/// 2026-12-19). A quotient that ends sooner is written as it is.
+/// 2026-12-19). A quotient that ends sooner is written as it is. Every
+/// quantity written is rounded so: a sum of amounts worked out from a basis
+/// that doesn't end (`{{$500}}` for 3 units) can leave a residue far below
+/// it, which hledger, working to 255 places, writes as zero.
 const JSON_PLACES: u32 = 10;
 
 /// `-%` divides by this and multiplies by a hundred.
@@ -44,7 +47,7 @@ pub(crate) struct Styles {
 }
 
 /// hledger's default amount style (`amountstyle`), a count's.
-fn plain_style(precision: u32) -> AmountStyle {
+pub(crate) fn plain_style(precision: u32) -> AmountStyle {
     AmountStyle {
         side: CommoditySide::Left,
         spaced: false,
@@ -78,15 +81,10 @@ pub(crate) fn kept(
     let query = &options.query;
     let filters = query.filters_amounts();
     let Some(mode) = options.cost else {
-        let kept: Vec<&crate::model::Amount> = posting
-            .amounts
-            .iter()
-            .filter(|amount| !filters || query.keeps_amount(amount))
-            .collect();
-        if filters && kept.is_empty() {
-            return Ok(None);
-        }
-        return Ok(Some((of(kept.iter().copied())?, Precisions::of(kept))));
+        return match as_written(posting, options) {
+            Some(kept) => Ok(Some((of(kept.iter().copied())?, Precisions::of(kept)))),
+            None => Ok(None),
+        };
     };
     let keeps = |amount: &crate::model::Amount| query.keeps_amount(amount);
     let keeps: Option<&dyn Fn(&crate::model::Amount) -> bool> = filters.then_some(&keeps);
@@ -94,6 +92,72 @@ pub(crate) fn kept(
         Some(converted) => Ok(Some((of(&converted)?, Precisions::of(&converted)))),
         None => Ok(None),
     }
+}
+
+/// The amounts of `posting` that positive `cur:` and `amt:` terms keep, as
+/// written; `None` when the terms keep none.
+fn as_written<'a>(
+    posting: &'a crate::model::Posting,
+    options: &ReportOptions,
+) -> Option<Vec<&'a crate::model::Amount>> {
+    let query = &options.query;
+    let filters = query.filters_amounts();
+    let kept: Vec<&crate::model::Amount> = posting
+        .amounts
+        .iter()
+        .filter(|amount| !filters || query.keeps_amount(amount))
+        .collect();
+    (!filters || !kept.is_empty()).then_some(kept)
+}
+
+/// What `posting` adds to a `--gain` report: each amount positive `cur:`
+/// and `amt:` terms keep, less its cost basis (hledger's
+/// `mixedAmountApplyGain`; see [`less_basis`]). `None` when the terms keep
+/// no amount.
+pub(super) fn gain(
+    posting: &crate::model::Posting,
+    options: &ReportOptions,
+) -> Result<Option<(MixedAmount, Precisions)>, CommandError> {
+    match as_written(posting, options) {
+        Some(kept) => less_basis(posting, &kept).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// `kept`, amounts of `posting`, less their cost basis, as one cell with
+/// its precisions: a lot's basis, else the `@` cost (hledger's
+/// `amountCostBasis`). A posting lot tracking split across several lots
+/// counts each lot's part at its own basis (hledger sets each part's cost
+/// to its basis before joining them, `journalPrepareLotDetail`). An amount
+/// with neither is its own basis, so it leaves a zero in its commodity.
+/// The basis keeps its price's precision, as in hledger.
+pub(crate) fn less_basis(
+    posting: &crate::model::Posting,
+    kept: &[&crate::model::Amount],
+) -> Result<(MixedAmount, Precisions), CommandError> {
+    let split = posting
+        .lot
+        .as_deref()
+        .is_some_and(|lot| lot.fragments.len() > 1);
+    let bases: Vec<&crate::model::Amount> = if split && !kept.is_empty() {
+        posting.amounts_at_cost().collect()
+    } else {
+        kept.to_vec()
+    };
+    let mut cell = of(kept.iter().copied())?;
+    let mut precisions = Precisions::of(kept.iter().copied());
+    for amount in bases {
+        let (commodity, basis) = amount.at_cost_basis().map_err(overflow)?;
+        let price = match (amount.lot_cost(), amount.cost.as_deref()) {
+            (Some(lot), _) => &lot.basis,
+            (None, Some(cost)) => &cost.amount,
+            (None, None) => amount,
+        };
+        cell.accumulate(commodity, basis.neg().map_err(overflow)?)
+            .map_err(overflow)?;
+        precisions.raise(commodity, price.style.precision);
+    }
+    Ok((cell, precisions))
 }
 
 /// The display precision hledger carries with a sum, per commodity: the
@@ -112,6 +176,11 @@ impl Precisions {
             precisions.raise(&amount.commodity, amount.style.precision);
         }
         precisions
+    }
+
+    /// The precision of `commodity`, if any amount of it was counted.
+    pub(crate) fn get(&self, commodity: &Commodity) -> Option<u32> {
+        self.0.get(commodity).copied()
     }
 
     /// `other`'s merged in: a sum's precision is its parts' largest.
@@ -215,13 +284,14 @@ impl Styles {
         self.styles.get(commodity).cloned()
     }
 
-    /// `amount` in the shape of hledger's JSON, each commodity in its style.
+    /// `amount` in the shape of hledger's JSON, each commodity in its style,
+    /// each quantity at most [`JSON_PLACES`] places.
     pub(crate) fn json(&self, amount: &MixedAmount) -> json::MixedAmount {
         amount
             .iter()
             .map(|(commodity, quantity)| json::Amount {
                 commodity: commodity.0.clone(),
-                quantity: *quantity,
+                quantity: quantity.rounded_even(JSON_PLACES),
                 style: self.get(&commodity.0),
                 cost: None,
             })
@@ -244,7 +314,7 @@ impl Styles {
             .iter()
             .map(|(commodity, quantity)| json::Amount {
                 commodity: commodity.0.clone(),
-                quantity: *quantity,
+                quantity: quantity.rounded_even(JSON_PLACES),
                 style: self.get(&commodity.0).or_else(|| {
                     fallback.get(&commodity.0).map(|style| AmountStyle {
                         precision: precisions

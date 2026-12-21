@@ -52,7 +52,7 @@ use crate::report_options::{
 use crate::reports::mixed_amount::MixedAmount;
 use crate::reports::periods::add_days;
 
-use super::value::{Periods, Valuer, values_after_sum};
+use super::value::{Periods, Valuer, changes_in_value, from_the_start, values_after_sum};
 use super::{Answer, CommandError};
 use amounts::Precisions;
 pub(super) use amounts::Styles;
@@ -111,7 +111,8 @@ pub(super) fn valuer<'a>(
 
 /// `root`'s column balances valued on each column's last day, when
 /// `valuer` values amounts and the report values after adding up
-/// ([`values_after_sum`]); call it once they are accumulated.
+/// ([`values_after_sum`]), and for a change in value the balance before
+/// the report too; call it once they are accumulated.
 fn value_after_sum(
     root: &mut Node,
     columns: &[DateSpan],
@@ -128,7 +129,16 @@ fn value_after_sum(
     root.value_columns(&|amount, precisions, k| match last_days.get(k) {
         Some(day) => valuer.cell(amount, precisions, day),
         None => Ok((amount.clone(), precisions.clone())),
-    })
+    })?;
+    // A change in value starts from the balance before the report, valued
+    // the day before it (hledger's `pdpre`).
+    match columns.first() {
+        Some(first) if changes_in_value(options) => {
+            let day_before = add_days(&first.start, -1);
+            root.value_pre(&|amount, precisions| valuer.cell(amount, precisions, &day_before))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// A posting's `kept` amounts (see [`amounts::kept`]) valued as it is read,
@@ -188,8 +198,20 @@ pub(super) fn report<'a>(
         balances.postings += 1;
     }
     root.sum_inclusive()?;
-    root.accumulate(options.accumulation)?;
-    value_after_sum(&mut root, columns, options, valuer)?;
+    if changes_in_value(options) {
+        // hledger's `calculateReportAccount`: the valued balances, then
+        // (unless -H shows them) each column's change from the one before,
+        // made cumulative from the report's start with --cumulative.
+        root.accumulate(Accumulation::Historical)?;
+        value_after_sum(&mut root, columns, options, valuer)?;
+        if options.accumulation != Accumulation::Historical {
+            root.period_changes()?;
+            root.accumulate(options.accumulation)?;
+        }
+    } else {
+        root.accumulate(options.accumulation)?;
+        value_after_sum(&mut root, columns, options, valuer)?;
+    }
     if options.invert != negate {
         root.invert()?;
     }
@@ -242,9 +264,7 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
             budget::refuse_options(options)?;
             None
         }
-        Calculation::Count => None,
-        Calculation::ValueChange => Some("balance --valuechange"),
-        Calculation::Gain => Some("balance --gain"),
+        Calculation::Count | Calculation::ValueChange | Calculation::Gain => None,
     };
     let pivot = options
         .pivot
@@ -305,7 +325,7 @@ pub(super) fn select(
     let (Some(first), Some(last)) = (columns.first(), columns.last()) else {
         return Ok(Vec::new());
     };
-    let start = (options.accumulation != Accumulation::Historical).then_some(first.start.as_str());
+    let start = (!from_the_start(options)).then_some(first.start.as_str());
     let account_tags = crate::wire::account_tag_map(&journal.accounts);
     let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
     let tags_of = |posting: &Posting| {
@@ -357,7 +377,12 @@ pub(super) fn select(
             if !matched {
                 continue;
             }
-            let Some(kept) = amounts::kept(posting, options)? else {
+            let kept = if options.calculation == Calculation::Gain {
+                amounts::gain(posting, options)?
+            } else {
+                amounts::kept(posting, options)?
+            };
+            let Some(kept) = kept else {
                 continue;
             };
             let (amount, precisions) = if options.calculation == Calculation::Count {

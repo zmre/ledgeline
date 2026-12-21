@@ -253,7 +253,6 @@ Today that is `balance`, `register`, `aregister`, `balancesheet`, `balancesheete
 
 These still need hledger:
 
-- market valuation of `balancesheetequity`;
 - pivoting on `amt`, `cost` or the `type` tag, and pivoting `balancesheetequity`;
 - the `expr:`, `any:`, `all:`, `find:` (`::`), `change:`, `balance:` and `date2:` queries, and `status:` or `real:` in an `aregister` query;
 - periods on a custom day, such as `every tue` or `every 15th day`;

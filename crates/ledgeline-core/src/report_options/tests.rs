@@ -439,6 +439,58 @@ fn calculation_is_the_last_of_sum_budget_count_valuechange_gain() {
 }
 
 #[test]
+fn valuechange_and_gain_value_at_period_end_unless_told_otherwise() {
+    use Accumulation::{Change, Historical};
+    let at = |date: ValuationDate, commodity: Option<&str>| {
+        Some(Valuation {
+            date,
+            commodity: commodity.map(str::to_string),
+        })
+    };
+    let change = bal(&["--valuechange"], &[]);
+    assert_eq!(change.valuation, at(ValuationDate::End, None));
+    assert_eq!(change.accumulation, Change);
+    assert_eq!(
+        bal(&["--valuechange", "--exchange=€"], &[]).valuation,
+        at(ValuationDate::End, Some("€"))
+    );
+    assert_eq!(
+        bal(&["--gain"], &[]).valuation,
+        at(ValuationDate::End, None)
+    );
+    assert_eq!(
+        bal(&["--gain", "--value=then"], &[]).valuation,
+        at(ValuationDate::Then, None)
+    );
+    // hledger 2.0.99: `bs --valuechange` shows changes ("Period-End Value
+    // Changes"), unless -H keeps the balances.
+    let bs = |flags: &[&str]| {
+        opts(Command::BalanceSheet, flags, &[])
+            .expect("reads")
+            .accumulation
+    };
+    assert_eq!(bs(&["--valuechange"]), Change);
+    assert_eq!(bs(&["--valuechange", "--historical"]), Historical);
+    // hledger: "--valuechange only produces sensible results with
+    // --value=end", "--gain cannot be combined with --cost".
+    for refused in [
+        &["--valuechange", "--value=now"][..],
+        &["--value=then", "--valuechange"],
+        &["--gain", "--cost"],
+        &["--cost", "--gain"],
+        &["--gain", "--value=transacted"],
+    ] {
+        assert!(
+            matches!(
+                opts(Command::Balance, refused, &[]),
+                Err(OptionsError::Invalid(_))
+            ),
+            "{refused:?}"
+        );
+    }
+}
+
+#[test]
 fn cost_and_valuation_are_separate_axes() {
     // `bal assets:broker` on F: 10 ACME bought @ 50 USD, priced 60 USD
     // later. Cost is 500 USD, end value 600 USD; cost-then-value is 500 USD.

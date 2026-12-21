@@ -462,17 +462,6 @@ fn what_this_engine_cannot_match_is_refused_by_name() {
         Err(CommandError::Unsupported(what)) => what,
         other => panic!("{words:?}: {other:?}"),
     };
-    // Valued, the equity section adds unrealised gains; at posting dates
-    // it doesn't.
-    assert_eq!(
-        refused(Command::BalanceSheetEquity, &["--market"]),
-        "balancesheetequity with market values (-V, -X, --value)"
-    );
-    assert!(run(BOOKS, Command::BalanceSheetEquity, &["--value=then"]).is_ok());
-    assert_eq!(
-        refused(Command::Cashflow, &["--valuechange"]),
-        "cashflow --valuechange"
-    );
     assert_eq!(
         refused(Command::BalanceSheetEquity, &["--pivot=payee"]),
         "balancesheetequity --pivot"
@@ -488,4 +477,63 @@ fn what_this_engine_cannot_match_is_refused_by_name() {
         Err(CommandError::Unsupported(_))
     ));
     assert!(run(&books, Command::BalanceSheetEquity, &["revenues"]).is_ok());
+}
+
+/// Shares bought at a cost, then priced higher.
+const PRICED: &str = "\
+P 2026-03-31 ACME $12
+
+2026-01-02 opening
+    assets:checking  $1000
+    equity:opening
+
+2026-02-10 buy
+    assets:broker  10 ACME @ $10
+    assets:checking
+";
+
+#[test]
+fn a_valued_bse_offsets_what_valuation_adds_with_unrealised_gains() {
+    assert_eq!(
+        lines(PRICED, Command::BalanceSheetEquity, &["--market"]),
+        [
+            "# Balance Sheet With Equity 2026-03-31, valued at period ends",
+            "== Assets",
+            "assets:broker: $120 ; $120 ; $120",
+            "assets:checking: $900 ; $900 ; $900",
+            "=: $1020 ; $1020 ; $1020",
+            "== Liabilities",
+            "=: 0 ; 0 ; 0",
+            "== Equity",
+            "equity:opening: $1000 ; $1000 ; $1000",
+            "equity:unrealised gain: $20 ; $20 ; $20",
+            "=: $1020 ; $1020 ; $1020",
+            "Net: $0 ; $0 ; $0",
+        ]
+    );
+}
+
+#[test]
+fn titles_say_what_valuechange_and_gain_compute() {
+    let title = |command, words: &[&str]| lines(PRICED, command, words).remove(0);
+    assert_eq!(
+        title(Command::BalanceSheet, &["--gain"]),
+        "# Balance Sheet 2026-03-31 (Historical Gain), valued at period ends"
+    );
+    assert_eq!(
+        title(
+            Command::BalanceSheet,
+            &["--gain", "--cumulative", "--monthly"]
+        ),
+        "# Monthly Balance Sheet 2026Q1 (Cumulative Gain), valued at period ends"
+    );
+    // A change in value's own words say it is at period ends.
+    assert_eq!(
+        title(Command::IncomeStatement, &["--valuechange"]),
+        "# Income Statement 2026-01-02..2026-03-31 (Period-End Value Changes)"
+    );
+    assert_eq!(
+        title(Command::BalanceSheet, &["--valuechange", "--historical"]),
+        "# Balance Sheet 2026-03-31 (Historical Ending Balances), valued at period ends"
+    );
 }

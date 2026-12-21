@@ -80,7 +80,7 @@ Argument syntax (attached values, combined short flags, `-NUM`, `--budget=`/`--f
 | Interval | The last of `-D/-W/-M/-Q/-Y` and an interval in `-p`; a `-p` without one keeps it. A `date:` interval beats every flag, and the last such term wins. |
 | `--today` | Applies wherever written; the last wins. |
 | `-H`, `--cumulative`, `--change` | The last wins; `bs` and `bse` default to historical. |
-| `--sum`, `--budget`, `--count`, `--valuechange`, `--gain` | The last wins. |
+| `--sum`, `--budget`, `--count`, `--valuechange`, `--gain` | The last wins. `--valuechange` and `--gain` value at period end unless told otherwise; `--valuechange` refuses any other valuation and shows changes unless `-H` or `--cumulative` is given (in `bs` too); `--gain` refuses `-B` and `--value=cost|transacted`. |
 | Cost and value | Two axes. `-B`, `--value=cost|transacted` convert to cost, and a later `-V` doesn't undo it (`-B -V` = `-V -B`). Of `-V`, `-X`, `--value=then|end|now|DATE[,COMM]` the last wins. `--value` words are case-sensitive, with `c t e n` abbreviations and exact dates only. |
 | Depth | Flags: the last wins. `depth:` terms: the smallest. Together: the smaller. A `REGEX=N` rule beats the flat depth where it matches; of several, the one whose first match is the deepest prefix of the account wins, then the later one. `aregister` ignores depth entirely and lists the other accounts in full. |
 | `--flat`, `--tree` | The last wins; flat by default. |

@@ -40,7 +40,8 @@ use std::collections::BTreeMap;
 use crate::Dec;
 use crate::model::{Amount, AmountStyle, Commodity, CommoditySide, Journal, Transaction};
 use crate::report_options::{
-    Accumulation, DataRange, DateSpan, JournalDates, ReportOptions, Valuation, ValuationDate,
+    Accumulation, Calculation, DataRange, DateSpan, JournalDates, ReportOptions, Valuation,
+    ValuationDate,
 };
 use crate::reports::mixed_amount::MixedAmount;
 use crate::reports::periods::add_days;
@@ -62,9 +63,27 @@ const MAX_DISPLAY_PLACES: u32 = 8;
 
 /// Whether a report with `options` values its balances after adding them
 /// up, each column on its last day, rather than each posting as it is
-/// read (hledger's `valuationAfterSum`): `-H` valued at period end.
+/// read (hledger's `valuationAfterSum`): valued at period end, and adding
+/// up from the journal's start ([`from_the_start`]).
 pub(super) fn values_after_sum(options: &ReportOptions) -> bool {
-    options.values_at_period_end() && options.accumulation == Accumulation::Historical
+    options.values_at_period_end() && from_the_start(options)
+}
+
+/// Whether a balance report with `options` adds up everything before its
+/// start too (hledger's `requiresHistorical`): `-H`, or a change in value
+/// (`--valuechange`, `--gain`), which is worked out from balances.
+pub(super) fn from_the_start(options: &ReportOptions) -> bool {
+    options.accumulation == Accumulation::Historical || changes_in_value(options)
+}
+
+/// Whether each column of a balance report with `options` is a change in
+/// value, worked out from the balances at each column's end
+/// (`--valuechange`, `--gain`), rather than a sum of postings.
+pub(super) fn changes_in_value(options: &ReportOptions) -> bool {
+    matches!(
+        options.calculation,
+        Calculation::ValueChange | Calculation::Gain
+    )
 }
 
 /// The periods whose last days `end` values postings on (hledger's

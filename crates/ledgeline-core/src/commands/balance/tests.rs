@@ -555,3 +555,54 @@ fn what_balance_does_not_compute_yet_is_refused_by_name() {
         assert_eq!(error.unsupported(), Some(why), "{words:?}");
     }
 }
+
+/// Shares priced each month end, bought in two lots and mostly sold from
+/// both.
+const LOTS: &str = "\
+P 2026-01-31 ACME $11
+P 2026-02-28 ACME $13
+P 2026-03-31 ACME $12
+
+2026-01-10 buy
+    assets:broker  10 ACME {$10}
+    assets:checking
+
+2026-02-10 buy more
+    assets:broker  2 ACME {{$25}}
+    assets:checking
+
+2026-03-15 sell from both lots
+    assets:broker  -11 ACME {} @ $14
+    assets:checking  $154
+    revenue:gains
+";
+
+#[test]
+fn valuechange_starts_from_the_balance_before_the_report_valued_the_day_before() {
+    // February: 12 ACME at $13 less 10 ACME at January's $11.
+    assert_eq!(
+        rows(
+            LOTS,
+            &[
+                "--valuechange",
+                "--monthly",
+                "--begin=2026-02-01",
+                "assets:broker"
+            ]
+        ),
+        [
+            "assets:broker: $46 | $-144 ; $-98 ; $-49",
+            "=: $46 | $-144 ; $-98 ; $-49",
+        ]
+    );
+}
+
+#[test]
+fn gain_counts_a_sale_from_several_lots_at_their_basis() {
+    // The share left, from the second lot ($12.50), at $12; at the sale's
+    // @ price instead of its lots' basis it would be $41.
+    assert_eq!(
+        rows(LOTS, &["--gain", "assets:broker"]),
+        ["assets:broker $-0.5", "= $-0.5"]
+    );
+}

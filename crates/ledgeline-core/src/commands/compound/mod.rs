@@ -36,6 +36,11 @@
 //!   A copy keeps its posting's date, status, amounts and tags (those it
 //!   inherits from its account too), and the query sees it as a posting to
 //!   `equity:retained earnings`.
+//! - **Unrealised gains:** `bse` valued at anything but posting dates
+//!   (adding amounts) gives each posting with a cost a copy in the
+//!   unrealised gain account, of its cost basis less its amount
+//!   ([`add_unrealised_gains`]). Valued with the rest, the copies offset what
+//!   valuation adds, so the sheet still balances.
 //! - **The title** ([`title`]) names the interval and the dates, and the
 //!   accumulation when a flag chose it.
 //! - `-T`, `-A`, `-N` and `--summary-only` only change hledger's text
@@ -46,7 +51,7 @@ use std::collections::HashMap;
 
 use crate::hledger::json;
 use crate::lots::config::{AcctType, Config};
-use crate::model::{AccountName, Journal, Posting};
+use crate::model::{AccountName, Amount, Commodity, Journal, Posting};
 use crate::report_options::{
     Accumulation, Calculation, Command, CostMode, DateSpan, JournalDates, PivotField,
     ReportInterval, ReportOptions, ValuationDate,
@@ -59,6 +64,10 @@ use super::{Answer, CommandError};
 /// Where `bse` closes revenues and expenses to (hledger's
 /// `defaultRetainedEarningsAccount`, not configurable).
 const RETAINED_EARNINGS: &str = "equity:retained earnings";
+
+/// Where a valued `bse` shows unrealised gains when no account has the
+/// `U` (UnrealisedGain) type (hledger's `defaultUnrealisedGainAccount`).
+const UNREALISED_GAIN: &str = "equity:unrealised gain";
 
 /// The account types a section takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,6 +184,13 @@ pub fn compound(files: &[&Journal], options: &ReportOptions) -> Result<Answer, C
     let types = super::load::account_types(&journal);
     if sections.iter().any(|s| s.kind == Kind::Equity) && options.calculation == Calculation::Sum {
         add_retained_earnings(&mut journal, &types, options)?;
+        if options
+            .valuation
+            .as_ref()
+            .is_some_and(|valuation| valuation.date != ValuationDate::Then)
+        {
+            add_unrealised_gains(&mut journal, &types, sections, options)?;
+        }
     }
     let valuer = balance::valuer(&journal, options, columns);
     let selected = balance::select(&journal, options, columns, valuer.as_ref())?;
@@ -259,24 +275,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
             _ => None,
         });
     let refused = [
-        (
-            options.calculation == Calculation::ValueChange,
-            format!("{command} --valuechange"),
-        ),
-        (
-            options.calculation == Calculation::Gain,
-            format!("{command} --gain"),
-        ),
-        // Valued at anything but posting dates, hledger's equity section
-        // adds unrealised gains (`journalAddUnrealisedGainPostings`).
-        (
-            options.command == Command::BalanceSheetEquity
-                && options
-                    .valuation
-                    .as_ref()
-                    .is_some_and(|valuation| valuation.date != ValuationDate::Then),
-            format!("{command} with market values (-V, -X, --value)"),
-        ),
         (options.infer_costs, "--infer-costs".to_string()),
         (options.infer_equity, "--infer-equity".to_string()),
         (options.lots, format!("{command} --lots")),
@@ -388,9 +386,159 @@ fn add_retained_earnings(
     Ok(())
 }
 
+/// `journal` with a copy of each posting with a cost, in a `sections`
+/// account, in the unrealised gain account ([`unrealised_gain_account`]),
+/// after its transaction's postings (hledger's
+/// `journalAddUnrealisedGainPostings`, which runs after the retained
+/// earnings are added, so their copies get one too). A copy's amounts are
+/// the posting's cost basis less its amounts ([`balance::amounts::less_basis`],
+/// negated), plain; it has no balance assertion and keeps the posting's
+/// tags, those its account gives it included, as a retained earnings copy
+/// does. A posting whose cost equity conversion postings stand for needs
+/// none (its transaction balances in each commodity), nor does one whose
+/// copy would be zero.
+///
+/// # Errors
+/// [`CommandError::Unsupported`] for a `tag:` query when the unrealised gain
+/// account declares or inherits tags, as for [`add_retained_earnings`].
+fn add_unrealised_gains(
+    journal: &mut Journal,
+    types: &Config,
+    sections: &[Section],
+    options: &ReportOptions,
+) -> Result<(), CommandError> {
+    let account_tags = crate::wire::account_tag_map(&journal.accounts);
+    let gain = AccountName(unrealised_gain_account(journal, types));
+    if options.query.has_tag()
+        && !crate::wire::inherited_account_tags(&gain, &account_tags).is_empty()
+    {
+        return Err(CommandError::Unsupported(format!(
+            "balancesheetequity with a tag: query, when {} declares tags",
+            gain.0
+        )));
+    }
+    let in_report = |posting: &Posting| {
+        types
+            .account_type(&posting.account.0)
+            .is_some_and(|ty| sections.iter().any(|section| section.kind.admits(ty)))
+    };
+    for txn in &mut journal.transactions {
+        let mut copies = Vec::new();
+        for posting in &txn.postings {
+            if crate::lots::is_assertion_carrier(posting)
+                || posting.lot_marks.cost_posting
+                || !in_report(posting)
+            {
+                continue;
+            }
+            let Some(amounts) = unrealised_gain(posting)? else {
+                continue;
+            };
+            let mut copy = posting.clone();
+            copy.tags.extend(crate::wire::inherited_account_tags(
+                &posting.account,
+                &account_tags,
+            ));
+            copy.account = gain.clone();
+            copy.account_as_written = None;
+            copy.balance_assertion = None;
+            copy.amounts = amounts;
+            copy.lot = None;
+            copy.lot_marks = crate::model::LotMarks::default();
+            copies.push(copy);
+        }
+        txn.postings.extend(copies);
+    }
+    Ok(())
+}
+
+/// `posting`'s cost basis less its amounts, as plain amounts, each in the
+/// style of the amount or price it came from; `None` when that is zero.
+fn unrealised_gain(posting: &Posting) -> Result<Option<Vec<Amount>>, CommandError> {
+    let all: Vec<&Amount> = posting.amounts.iter().collect();
+    let (less, precisions) = balance::amounts::less_basis(posting, &all)?;
+    let offset = balance::amounts::negate(&less)?;
+    if offset.is_zero() {
+        return Ok(None);
+    }
+    let sources: Vec<&Amount> = posting
+        .amounts
+        .iter()
+        .chain(posting.amounts_at_cost())
+        .flat_map(|amount| {
+            [
+                Some(amount),
+                amount.cost.as_deref().map(|cost| &cost.amount),
+                amount.lot_cost().map(|lot| &lot.basis),
+            ]
+        })
+        .flatten()
+        .collect();
+    let style_of = |commodity: &Commodity, precision: u32| {
+        sources
+            .iter()
+            .find(|source| &source.commodity == commodity)
+            .map_or_else(
+                || balance::amounts::plain_style(precision),
+                |source| crate::model::AmountStyle {
+                    precision,
+                    ..source.style.clone()
+                },
+            )
+    };
+    Ok(Some(
+        offset
+            .iter()
+            .filter(|(_, quantity)| !quantity.is_zero())
+            .map(|(commodity, quantity)| {
+                let precision = precisions.get(commodity).unwrap_or_default();
+                Amount {
+                    commodity: commodity.clone(),
+                    quantity: *quantity,
+                    style: style_of(commodity, precision),
+                    cost: None,
+                    lot: None,
+                    commodity_as_written: None,
+                }
+            })
+            .collect(),
+    ))
+}
+
+/// The account a valued `bse` shows unrealised gains in (hledger's
+/// `journalUnrealisedGainAccount`): the first account declared with the
+/// `U` (UnrealisedGain) type, else the first by name whose type is that
+/// (named like `equity:unrealised gains`), else [`UNREALISED_GAIN`].
+fn unrealised_gain_account(journal: &Journal, types: &Config) -> String {
+    let declared = journal.accounts.iter().find(|declaration| {
+        declaration
+            .tags
+            .iter()
+            .find(|(name, _)| name == "type")
+            .and_then(|(_, value)| AcctType::parse(value))
+            == Some(AcctType::UnrealisedGain)
+    });
+    if let Some(declaration) = declared {
+        return declaration.name.0.clone();
+    }
+    journal
+        .accounts
+        .iter()
+        .map(|declaration| declaration.name.0.as_str())
+        .chain(journal.transactions.iter().flat_map(|txn| {
+            txn.postings
+                .iter()
+                .map(|posting| posting.account.0.as_str())
+        }))
+        .filter(|name| types.account_type(name) == Some(AcctType::UnrealisedGain))
+        .min()
+        .map_or_else(|| UNREALISED_GAIN.to_string(), str::to_string)
+}
+
 /// The report's title (hledger's `compoundBalanceReportTitle`): `name`
 /// after the interval's word ("Monthly", "Quarterly", …), then the dates,
-/// then the accumulation when a flag chose it.
+/// then the accumulation when a flag chose it, or what `--valuechange` and
+/// `--gain` compute (`(Period-End Value Changes)`, `(Historical Gain)`, …).
 ///
 /// The dates, checked on hledger 2.0.99, 2026-12-20: with balances (`-H`,
 /// the default of `bs` and `bse`), the last day of the first and last
@@ -399,7 +547,8 @@ fn add_retained_earnings(
 /// report with no columns has none (`Balance Sheet `, `Income Statement
 /// ..`). `-B` adds `, converted to cost`; `--value=transacted` nothing.
 /// Market values add `, valued at posting date` (`then`), `, valued at
-/// period ends` (`end`), `, current value` (`now`) or `, valued at DATE`.
+/// period ends` (`end`, but not on a change in value, which says so),
+/// `, current value` (`now`) or `, valued at DATE`.
 fn title(name: &str, options: &ReportOptions, columns: &[DateSpan]) -> String {
     let report = match interval_word(options.interval) {
         Some(word) => format!("{word} {name}"),
@@ -414,12 +563,26 @@ fn title(name: &str, options: &ReportOptions, columns: &[DateSpan]) -> String {
         (_, Some(first), Some(last)) => shown_period(&first.start, &last.end),
         (_, _, _) => "..".to_string(),
     };
-    let clarification = match (options.accumulation_given, options.accumulation) {
-        (false, _) => "",
-        (true, Accumulation::Change) => " (Balance Changes)",
-        (true, Accumulation::Cumulative) => " (Cumulative Ending Balances)",
-        (true, Accumulation::Historical) => " (Historical Ending Balances)",
+    let clarification = match (
+        &options.calculation,
+        options.accumulation,
+        options.accumulation_given,
+    ) {
+        (Calculation::ValueChange, Accumulation::Change, _) => " (Period-End Value Changes)",
+        (Calculation::ValueChange, Accumulation::Cumulative, _) => {
+            " (Cumulative Period-End Value Changes)"
+        }
+        (Calculation::Gain, Accumulation::Change, _) => " (Incremental Gain)",
+        (Calculation::Gain, Accumulation::Cumulative, _) => " (Cumulative Gain)",
+        (Calculation::Gain, Accumulation::Historical, _) => " (Historical Gain)",
+        (_, _, false) => "",
+        (_, Accumulation::Change, true) => " (Balance Changes)",
+        (_, Accumulation::Cumulative, true) => " (Cumulative Ending Balances)",
+        (_, Accumulation::Historical, true) => " (Historical Ending Balances)",
     };
+    // A change in value's own title says it is at period ends.
+    let changing_value = options.calculation == Calculation::ValueChange
+        && options.accumulation != Accumulation::Historical;
     let conversion = if options.cost == Some(CostMode::Cost) {
         ", converted to cost"
     } else {
@@ -428,6 +591,7 @@ fn title(name: &str, options: &ReportOptions, columns: &[DateSpan]) -> String {
     let valuation = match options.valuation.as_ref().map(|valuation| &valuation.date) {
         None => String::new(),
         Some(ValuationDate::Then) => ", valued at posting date".to_string(),
+        Some(ValuationDate::End) if changing_value => String::new(),
         Some(ValuationDate::End) => ", valued at period ends".to_string(),
         Some(ValuationDate::Now) => ", current value".to_string(),
         Some(ValuationDate::At(date)) => format!(", valued at {date}"),

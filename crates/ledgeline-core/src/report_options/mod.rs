@@ -371,8 +371,48 @@ pub fn interpret<S: AsRef<str>>(
     for used in flags {
         apply_flag(&mut o, used, &mut flag_rules)?;
     }
+    settle_calculation(&mut o)?;
     apply_query(&mut o, query, flag_rules)?;
     Ok(o)
+}
+
+/// What `--valuechange` and `--gain` imply, once every flag is read
+/// (hledger's `valuationTypeFromRawOpts`, `conversionOpFromRawOpts` and
+/// `balanceAccumulationOverride`): both value at period end unless a
+/// valuation is given; `--valuechange` takes no other valuation and shows
+/// each period's change unless `-H` or `--cumulative` says otherwise;
+/// `--gain` refuses a conversion to cost.
+fn settle_calculation(o: &mut ReportOptions) -> Result<(), OptionsError> {
+    let at_end = Valuation {
+        date: ValuationDate::End,
+        commodity: None,
+    };
+    match o.calculation {
+        Calculation::ValueChange => {
+            match &o.valuation {
+                None => o.valuation = Some(at_end),
+                Some(valuation) if valuation.date == ValuationDate::End => {}
+                Some(_) => {
+                    return Err(OptionsError::Invalid(
+                        "--valuechange only produces sensible results with --value=end".to_string(),
+                    ));
+                }
+            }
+            if !o.accumulation_given {
+                o.accumulation = Accumulation::Change;
+            }
+        }
+        Calculation::Gain => {
+            if o.cost.is_some() {
+                return Err(OptionsError::Invalid(
+                    "--gain cannot be combined with --cost".to_string(),
+                ));
+            }
+            o.valuation.get_or_insert(at_end);
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn set_status(o: &mut ReportOptions, status: Status) {

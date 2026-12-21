@@ -71,6 +71,7 @@ else
             incomestatement.test cashflow.test forecast.test pivot.test \
             query-*.test \
             journal/valuation.test journal/valuation2.test \
+            journal/valuechange.test journal/gain.test \
             journal/auto-postings.test journal/account-types.test \
             journal/virtual-postings.test journal/status.test \
             print/print.test print/explicit.test 2>/dev/null

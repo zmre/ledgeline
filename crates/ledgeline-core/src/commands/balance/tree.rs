@@ -199,6 +199,37 @@ impl Node {
             .try_for_each(|child| child.value_columns(value))
     }
 
+    /// The balance before the first column, with and without subaccounts,
+    /// replaced by what `value` makes of it and its precisions.
+    pub(super) fn value_pre(
+        &mut self,
+        value: &dyn Fn(&MixedAmount, &Precisions) -> Valued,
+    ) -> Result<(), CommandError> {
+        let pre = &mut self.pre;
+        (pre.excl, pre.excl_precisions) = value(&pre.excl, &pre.excl_precisions)?;
+        (pre.incl, pre.incl_precisions) = value(&pre.incl, &pre.incl_precisions)?;
+        self.children
+            .iter_mut()
+            .try_for_each(|child| child.value_pre(value))
+    }
+
+    /// Each column's balance replaced by how much it changed since the
+    /// column before, the first column's since the balance before the
+    /// report (hledger's `periodChanges`). Posting counts stay, as in
+    /// hledger, which subtracts amounts only.
+    pub(super) fn period_changes(&mut self) -> Result<(), CommandError> {
+        let mut before = self.pre.clone();
+        for col in &mut self.cols {
+            let balance = col.clone();
+            amounts::add(&mut col.excl, &amounts::negate(&before.excl)?)?;
+            amounts::add(&mut col.incl, &amounts::negate(&before.incl)?)?;
+            col.excl_precisions.merge(&before.excl_precisions);
+            col.incl_precisions.merge(&before.incl_precisions);
+            before = balance;
+        }
+        self.children.iter_mut().try_for_each(Node::period_changes)
+    }
+
     /// Every amount negated (`--invert`).
     pub(super) fn invert(&mut self) -> Result<(), CommandError> {
         for col in &mut self.cols {

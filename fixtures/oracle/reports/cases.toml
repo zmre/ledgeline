@@ -686,6 +686,271 @@ name = "statements-is-time-pivot"
 journals = ["fixtures/oracle/reports/reading/time/main.journal"]
 source = "is --pivot client"
 
+
+[[case]]
+name = "costs-bal"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal -B"
+notes = "Lots at their basis, a sale from two lots, conversion postings left out; the exchange with no rate written leaves the total unbalanced, as hledger does."
+
+[[case]]
+name = "costs-bal-transacted"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal --value=transacted"
+notes = "A sale at its price, a lot bought with no price at its basis."
+
+[[case]]
+name = "costs-bal-monthly-historical"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal -B -M -H assets"
+notes = "Balances at cost carried across months."
+
+[[case]]
+name = "costs-reg-broker"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg -B assets:broker"
+notes = "A sale from two lots at the sum of their bases."
+
+[[case]]
+name = "costs-reg-cur"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg -B cur:AAPL"
+notes = "With -B a sale from several lots is matched by its cost, so cur:AAPL leaves it out."
+
+[[case]]
+name = "costs-reg-cur-dollar"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg -B cur:[$] assets:broker"
+notes = "And cur:$ selects it."
+
+[[case]]
+name = "costs-reg-transacted-cur"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg --value=transacted cur:AAPL"
+notes = "With --value=transacted the sale is matched as written."
+
+[[case]]
+name = "costs-areg-eur"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "areg assets:eur -B"
+notes = "aregister at cost: the conversion postings are left out of each transaction."
+
+[[case]]
+name = "costs-areg-broker"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "areg assets:broker --value=transacted"
+notes = "aregister at the transacted cost."
+
+[[case]]
+name = "costs-print"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "print -B"
+notes = "Each amount at cost, at its cost's precision; conversion postings left out."
+
+[[case]]
+name = "costs-print-transacted"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "print --value=transacted"
+notes = "Each amount at its transacted cost."
+
+[[case]]
+name = "costs-bs"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bs -B"
+notes = "The balance sheet title says converted to cost."
+
+[[case]]
+name = "costs-is-monthly"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "is -B -M"
+notes = "Income statement at cost, monthly."
+
+[[case]]
+name = "costs-cf"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "cf --value=transacted"
+notes = "--value=transacted adds nothing to the title."
+
+[[case]]
+name = "values-bs"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bs -V"
+notes = "Balances added up, then valued on the report's last day, which the latest P date before today sets; the future price is ignored. Titled valued at period ends."
+
+[[case]]
+name = "values-bs-monthly"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bs -V -M"
+notes = "Each month's balance valued on its own last day."
+
+[[case]]
+name = "values-bs-dated"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bs --value=2026-03-15"
+notes = "Every balance valued on one date, before the second euro price."
+
+[[case]]
+name = "values-is-monthly"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "is -V -M"
+notes = "Changes valued posting by posting at their month's end."
+
+[[case]]
+name = "values-cf-now"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "cf --value=now"
+notes = "Valued on today; titled current value."
+
+[[case]]
+name = "values-bse-then"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bse --value=then"
+notes = "Valued at posting dates, bse adds no unrealised gains."
+
+[[case]]
+name = "values-bal-monthly"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal -V -M"
+notes = "The columns end with the latest P date before today, not the future one."
+
+[[case]]
+name = "values-bal-cumulative"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal -V -M --cumulative assets"
+notes = "Cumulative sums of changes each valued at its own month's end, not revalued."
+
+[[case]]
+name = "values-bal-cost-then-value"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal -B -V"
+notes = "Converted to cost first: the shares become dollars and stay so."
+
+[[case]]
+name = "values-reg-exchange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "reg assets -X €"
+notes = "Dollars into euros by reading the euro's price backwards; after May at a rate that doesn't end."
+
+[[case]]
+name = "values-reg-monthly-unaligned"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "reg assets:broker -V -M -b 2026-01-25"
+notes = "Columns start on the 25th, but hledger values each posting at the end of its calendar month, from the journal's first date; the earlier posting counts in the running total."
+
+[[case]]
+name = "values-reg-historical"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "reg assets:broker -V -H -b 2026-03-01"
+notes = "The posting before the start is valued too, as it adds to the running total."
+
+[[case]]
+name = "values-areg-broker"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "areg assets:broker -V"
+notes = "Each change valued on the span's last day."
+
+[[case]]
+name = "values-areg-then"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "areg assets:eur --value=then,$"
+notes = "Euros valued in dollars on each posting's date: the first euro price is before them."
+
+[[case]]
+name = "values-print-exchange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "print -X € date:2026-05"
+notes = "A dollar posting valued in euros at a rate that doesn't end."
+
+[[case]]
+name = "values-bal-gain-monthly"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal --gain -M"
+notes = "Each month's change in gain: shares at their @ cost, euros at theirs; accounts with no cost add nothing."
+
+[[case]]
+name = "values-bal-gain-historical"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal --gain -H -M assets"
+notes = "Gain on the balance at each month end."
+
+[[case]]
+name = "values-bal-gain-then"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal --gain --value=then"
+notes = "Gain valued at posting dates: shares bought before any price stay in shares."
+
+[[case]]
+name = "values-bal-valuechange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal --valuechange -M assets"
+notes = "Each month's change in the month-end value, from the balance the month before."
+
+[[case]]
+name = "values-bal-valuechange-cumulative"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal --valuechange --cumulative -M -X €"
+notes = "Changes in value added up from the start, in euros through a price read backwards; January has no price yet."
+
+[[case]]
+name = "values-bs-gain"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bs --gain -M"
+notes = "A balance sheet's gain is historical: (Historical Gain) in the title."
+
+[[case]]
+name = "values-is-valuechange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "is --valuechange -Q"
+notes = "--valuechange shows changes even where the command shows changes anyway; the title says Period-End Value Changes and no valuation."
+
+[[case]]
+name = "costs-bal-gain"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal --gain"
+notes = "Gain after a sale split across lots: each lot at its own basis."
+
+[[case]]
+name = "costs-bal-gain-monthly"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal --gain -M -b 2026-02"
+notes = "Gain by month from a start inside the books, with months that have no price."
+
+[[case]]
+name = "values-bse"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bse -V"
+notes = "Valued, the equity section gains an unrealised gain row that keeps the sheet balanced."
+
+[[case]]
+name = "values-bse-monthly-exchange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bse -M -X €"
+notes = "Unrealised gains by month in euros, with January not yet priced."
+
+[[case]]
+name = "values-bse-now"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bse --value=now"
+notes = "Valued today, unrealised gains too."
+
+[[case]]
+name = "costs-bse"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bse -V"
+notes = "A sale from two lots is offset at its lots' basis; conversion postings need no offset; a retained earnings copy with a cost gets one."
+
+[[case]]
+name = "values-bse-declared-gain-account"
+journals = ["fixtures/oracle/reports/values/declared-gain.journal"]
+source = "bse -V"
+notes = "An account declared with type U takes the unrealised gains, before one named like it."
+
+[[case]]
+name = "values-bse-named-gain-account"
+journals = ["fixtures/oracle/reports/values/named-gain.journal"]
+source = "bse -V"
+notes = "With no account typed U, the one named like unrealised gains takes them."
+
 # --- upstream: hledger/test (generated by scripts/extract-upstream-report-tests.sh; do not edit) ---
 
 [[case]]
@@ -776,6 +1041,13 @@ notes = "18. With -H, -A also includes the transactions before the report start 
 name = "upstream-balance-1148-01"
 journals = ["fixtures/oracle/reports/upstream/balance/1148/01.journal"]
 source = "balance --flat --no-total assets"
+upstream = "hledger/test/balance/1148.test"
+notes = "balance: long commodity names widen the default amount column (#1148)"
+
+[[case]]
+name = "upstream-balance-1148-02"
+journals = ["fixtures/oracle/reports/upstream/balance/1148/02.journal"]
+source = "balance --no-total"
 upstream = "hledger/test/balance/1148.test"
 notes = "balance: long commodity names widen the default amount column (#1148)"
 
@@ -2320,6 +2592,69 @@ upstream = "hledger/test/journal/auto-postings.test"
 notes = "21. Redundant costs are still detected properly with --auto. (#2110)"
 
 [[case]]
+name = "upstream-journal-gain-01"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --no-total"
+upstream = "hledger/test/journal/gain.test"
+notes = "1. multicolumn balance report showing changes in gain"
+
+[[case]]
+name = "upstream-journal-gain-02"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --begin=2000 --no-total"
+upstream = "hledger/test/journal/gain.test"
+notes = "2. multibalance report showing changes in gain including some historical postings"
+
+[[case]]
+name = "upstream-journal-gain-03"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --begin=2000 --no-total --historical"
+upstream = "hledger/test/journal/gain.test"
+notes = "3. historical gain report"
+
+[[case]]
+name = "upstream-journal-gain-04"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --begin=2000 --no-total --cumulative"
+upstream = "hledger/test/journal/gain.test"
+notes = "4. cumulative gain report"
+
+[[case]]
+name = "upstream-journal-gain-05"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --no-total --value=2000-02-01"
+upstream = "hledger/test/journal/gain.test"
+notes = "5. use a different valuation strategy"
+
+[[case]]
+name = "upstream-journal-gain-06"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --no-total --value=2000-02-01 --begin=2000 --historical"
+upstream = "hledger/test/journal/gain.test"
+notes = "6. use a different valuation strategy for historical"
+
+[[case]]
+name = "upstream-journal-gain-07"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balancesheet --monthly --gain --no-total"
+upstream = "hledger/test/journal/gain.test"
+notes = "7. also works in balancesheet"
+
+[[case]]
+name = "upstream-journal-gain-08"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/02.journal"]
+source = "balance --gain --end=2024 assets:stock"
+upstream = "hledger/test/journal/gain.test"
+notes = "8. With bare @ (no lot notation), --gain accumulates realised gain"
+
+[[case]]
+name = "upstream-journal-gain-09"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/03.journal"]
+source = "balance --gain --end=2024 assets:stock"
+upstream = "hledger/test/journal/gain.test"
+notes = "9. Once the position is fully disposed, --gain reports realised gain only."
+
+[[case]]
 name = "upstream-journal-status-01"
 journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
 source = "print"
@@ -2906,6 +3241,34 @@ journals = ["fixtures/oracle/reports/upstream/journal/valuation2/18.journal"]
 source = "balance --no-total --exchange=XYZ"
 upstream = "hledger/test/journal/valuation2.test"
 notes = "35. A valuation commodity that is known but has no conversion prices"
+
+[[case]]
+name = "upstream-journal-valuechange-01"
+journals = ["fixtures/oracle/reports/upstream/journal/valuechange/01.journal"]
+source = "balance --monthly --valuechange --begin=2000"
+upstream = "hledger/test/journal/valuechange.test"
+notes = "1. multicolumn balance report showing changes in period-end values"
+
+[[case]]
+name = "upstream-journal-valuechange-02"
+journals = ["fixtures/oracle/reports/upstream/journal/valuechange/01.journal"]
+source = "balance --monthly --valuechange --cumulative --begin=2000"
+upstream = "hledger/test/journal/valuechange.test"
+notes = "2. Cumulative multicolumn balance report showing changes in period-end values"
+
+[[case]]
+name = "upstream-journal-valuechange-03"
+journals = ["fixtures/oracle/reports/upstream/journal/valuechange/01.journal"]
+source = "balance --monthly --valuechange --historical --begin=2000"
+upstream = "hledger/test/journal/valuechange.test"
+notes = "3. Historical multicolumn balance report showing changes in period-end values is"
+
+[[case]]
+name = "upstream-journal-valuechange-04"
+journals = ["fixtures/oracle/reports/upstream/journal/valuechange/01.journal"]
+source = "balancesheet --monthly --no-total --valuechange --begin=2000"
+upstream = "hledger/test/journal/valuechange.test"
+notes = "4. Balance sheet also reports on value change, and --valuechange overrides"
 
 [[case]]
 name = "upstream-journal-virtual-postings-01"
@@ -4206,177 +4569,3 @@ source = "register date:2014/4"
 upstream = "hledger/test/register/unordered-dates.test"
 
 # --- end of upstream: hledger/test ---
-
-[[case]]
-name = "costs-bal"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "bal -B"
-notes = "Lots at their basis, a sale from two lots, conversion postings left out; the exchange with no rate written leaves the total unbalanced, as hledger does."
-
-[[case]]
-name = "costs-bal-transacted"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "bal --value=transacted"
-notes = "A sale at its price, a lot bought with no price at its basis."
-
-[[case]]
-name = "costs-bal-monthly-historical"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "bal -B -M -H assets"
-notes = "Balances at cost carried across months."
-
-[[case]]
-name = "costs-reg-broker"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "reg -B assets:broker"
-notes = "A sale from two lots at the sum of their bases."
-
-[[case]]
-name = "costs-reg-cur"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "reg -B cur:AAPL"
-notes = "With -B a sale from several lots is matched by its cost, so cur:AAPL leaves it out."
-
-[[case]]
-name = "costs-reg-cur-dollar"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "reg -B cur:[$] assets:broker"
-notes = "And cur:$ selects it."
-
-[[case]]
-name = "costs-reg-transacted-cur"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "reg --value=transacted cur:AAPL"
-notes = "With --value=transacted the sale is matched as written."
-
-[[case]]
-name = "costs-areg-eur"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "areg assets:eur -B"
-notes = "aregister at cost: the conversion postings are left out of each transaction."
-
-[[case]]
-name = "costs-areg-broker"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "areg assets:broker --value=transacted"
-notes = "aregister at the transacted cost."
-
-[[case]]
-name = "costs-print"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "print -B"
-notes = "Each amount at cost, at its cost's precision; conversion postings left out."
-
-[[case]]
-name = "costs-print-transacted"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "print --value=transacted"
-notes = "Each amount at its transacted cost."
-
-[[case]]
-name = "costs-bs"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "bs -B"
-notes = "The balance sheet title says converted to cost."
-
-[[case]]
-name = "costs-is-monthly"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "is -B -M"
-notes = "Income statement at cost, monthly."
-
-[[case]]
-name = "costs-cf"
-journals = ["fixtures/oracle/reports/costs/books.journal"]
-source = "cf --value=transacted"
-notes = "--value=transacted adds nothing to the title."
-
-[[case]]
-name = "values-bs"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "bs -V"
-notes = "Balances added up, then valued on the report's last day, which the latest P date before today sets; the future price is ignored. Titled valued at period ends."
-
-[[case]]
-name = "values-bs-monthly"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "bs -V -M"
-notes = "Each month's balance valued on its own last day."
-
-[[case]]
-name = "values-bs-dated"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "bs --value=2026-03-15"
-notes = "Every balance valued on one date, before the second euro price."
-
-[[case]]
-name = "values-is-monthly"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "is -V -M"
-notes = "Changes valued posting by posting at their month's end."
-
-[[case]]
-name = "values-cf-now"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "cf --value=now"
-notes = "Valued on today; titled current value."
-
-[[case]]
-name = "values-bse-then"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "bse --value=then"
-notes = "Valued at posting dates, bse adds no unrealised gains."
-
-[[case]]
-name = "values-bal-monthly"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "bal -V -M"
-notes = "The columns end with the latest P date before today, not the future one."
-
-[[case]]
-name = "values-bal-cumulative"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "bal -V -M --cumulative assets"
-notes = "Cumulative sums of changes each valued at its own month's end, not revalued."
-
-[[case]]
-name = "values-bal-cost-then-value"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "bal -B -V"
-notes = "Converted to cost first: the shares become dollars and stay so."
-
-[[case]]
-name = "values-reg-exchange"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "reg assets -X €"
-notes = "Dollars into euros by reading the euro's price backwards; after May at a rate that doesn't end."
-
-[[case]]
-name = "values-reg-monthly-unaligned"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "reg assets:broker -V -M -b 2026-01-25"
-notes = "Columns start on the 25th, but hledger values each posting at the end of its calendar month, from the journal's first date; the earlier posting counts in the running total."
-
-[[case]]
-name = "values-reg-historical"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "reg assets:broker -V -H -b 2026-03-01"
-notes = "The posting before the start is valued too, as it adds to the running total."
-
-[[case]]
-name = "values-areg-broker"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "areg assets:broker -V"
-notes = "Each change valued on the span's last day."
-
-[[case]]
-name = "values-areg-then"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "areg assets:eur --value=then,$"
-notes = "Euros valued in dollars on each posting's date: the first euro price is before them."
-
-[[case]]
-name = "values-print-exchange"
-journals = ["fixtures/oracle/reports/values/books.journal"]
-source = "print -X € date:2026-05"
-notes = "A dollar posting valued in euros at a rate that doesn't end."
