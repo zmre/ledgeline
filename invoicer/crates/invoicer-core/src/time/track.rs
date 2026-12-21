@@ -827,9 +827,11 @@ fn move_start(
 }
 
 /// `⇧−`: snap my running timer's start back to `to`, the end of
-/// the previous entry. In timeclock mode `to` defaults to the end of my
-/// latest session; a timedot file records no end times, so there the
-/// caller says when (the app remembers its last stop).
+/// the previous entry. Without `to`, the later of `stopped` (where the
+/// caller last stopped a timer: the app remembers it) and, in timeclock
+/// mode, the end of my latest session in the files (one synced in from
+/// another machine can be later), of those before the timer's start; a
+/// timedot file records no end times.
 ///
 /// # Errors
 /// [`TimeOpError::Conflict`] when nothing runs or no earlier end is known.
@@ -838,12 +840,25 @@ pub fn snap(
     book: Option<&TimeBook>,
     person: Option<&str>,
     to: Option<&Moment>,
+    stopped: Option<&Moment>,
 ) -> Result<Written<TrackOutcome>, TimeOpError> {
     books.write(book, |book, files| {
         let running = my_running(book, person).ok_or_else(nothing_runs)?;
+        let ends: Vec<Moment> = [
+            stopped.cloned(),
+            last_clock_out(book, person, &running.since),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let before_start = ends
+            .iter()
+            .filter(|end| end.epoch_seconds() < running.since.epoch_seconds())
+            .max_by_key(|end| end.epoch_seconds());
         let to = to
+            .or(before_start)
+            .or(ends.first())
             .cloned()
-            .or_else(|| last_clock_out(book, person, &running.since))
             .ok_or_else(|| {
                 TimeOpError::Conflict(
                     "no earlier entry's end is known (a timedot file records no times); say when \

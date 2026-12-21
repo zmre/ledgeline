@@ -201,9 +201,9 @@ impl Tracking<'_> {
         self.exclusive(|locked| locked.adjust(target, minutes, now))
     }
 
-    /// Snap my running timer's start back to `to`; else to the last stop
-    /// when it was today (`now`'s date); else (timeclock) to the end of my
-    /// latest session ([`track::snap`]).
+    /// Snap my running timer's start back to `to`; else to the later of the
+    /// last stop, when it was today (`now`'s date), and (timeclock) the end
+    /// of my latest session ([`track::snap`]).
     ///
     /// # Errors
     /// [`TimeOpError::Conflict`] when nothing runs or no earlier end is
@@ -403,17 +403,17 @@ impl Locked<'_> {
     /// # Errors
     /// As [`Tracking::snap`].
     pub fn snap(&self, to: Option<&Moment>, now: &Moment) -> Result<Tracked, TimeOpError> {
-        let to = to.cloned().or_else(|| {
-            self.tracking
-                .last_stop()
-                .map(|stop| stop.at)
-                .filter(|at| at.date == now.date)
-        });
+        let stopped = self
+            .tracking
+            .last_stop()
+            .map(|stop| stop.at)
+            .filter(|at| at.date == now.date);
         let written = track::snap(
             self.tracking.books,
             Some(self.book),
             self.person(),
-            to.as_ref(),
+            to,
+            stopped.as_ref(),
         )?;
         Ok(self.tracking.tracked(self.book, None, written))
     }

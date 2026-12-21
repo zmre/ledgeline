@@ -508,3 +508,58 @@ fn the_resume_hint_outlives_a_last_stop_with_no_line() {
         Some(("internal:admin", TODAY))
     );
 }
+
+#[test]
+fn a_timeclock_snap_takes_the_later_end_a_sync_brought_in() {
+    let books = books();
+    let settings = books.read("ledgeline.toml");
+    std::fs::write(
+        books.root.join("ledgeline.toml"),
+        format!(
+            "{settings}\n[time]\ntrack-file = \"clock/{{person}}.timeclock\"\nrecord = \"timeclock\"\n"
+        ),
+    )
+    .expect("settings");
+    let (time, prefs, stops) = (books.open(), pat(), books.stops());
+    let here = Tracking {
+        books: &time,
+        book: None,
+        prefs: &prefs,
+        stops: &stops,
+    };
+    here.start(&account("internal:admin"), &at("2026-11-26T09:00:00"))
+        .expect("start");
+    here.stop(&at("2026-11-26T10:00:00"), false).expect("stop");
+    // Another machine, its own last stops, works 10:30–11:00 in the same
+    // file (synced in).
+    {
+        let (time, stops) = (
+            books.open(),
+            LastStops::in_dir(Some(&books.dir.path().join("other-machine"))),
+        );
+        let there = Tracking {
+            books: &time,
+            book: None,
+            prefs: &prefs,
+            stops: &stops,
+        };
+        there
+            .start(
+                &account("clients:acme:advisory"),
+                &at("2026-11-26T10:30:00"),
+            )
+            .expect("start there");
+        there
+            .stop(&at("2026-11-26T11:00:00"), false)
+            .expect("stop there");
+    }
+    // This machine remembers its own 10:00 stop, but the file's 11:00 end
+    // is later: snap goes there.
+    here.start(&Target::Slot(2), &at("2026-11-26T11:10:00"))
+        .expect("start");
+    let snapped = here.snap(None, &at("2026-11-26T11:11:00")).expect("snap");
+    assert_eq!(
+        snapped.written.done.since.as_deref(),
+        Some("2026-11-26T11:00:00")
+    );
+}

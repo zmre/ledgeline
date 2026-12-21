@@ -257,9 +257,10 @@ fn snap_discard_and_notes() {
     )
     .expect("start");
     // A timedot file records no end times: snapping needs one.
-    let unknown = track::snap(&time, None, person, None).expect_err("no end known");
+    let unknown = track::snap(&time, None, person, None, None).expect_err("no end known");
     assert_eq!(unknown.code(), "conflict");
-    let snapped = track::snap(&time, None, person, Some(&at("2026-11-26T10:00:00"))).expect("snap");
+    let snapped =
+        track::snap(&time, None, person, Some(&at("2026-11-26T10:00:00")), None).expect("snap");
     assert_eq!(snapped.done.since.as_deref(), Some("2026-11-26T10:00:00"));
     let refused = track::note(
         &time,
