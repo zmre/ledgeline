@@ -156,9 +156,11 @@ cost, as in hledger, so the card in the first example is charged $-46.00.
 The editor doesn't show or change costs and lots. It keeps each one on its
 amount, also when you type a new figure or duplicate the entry. The page's
 figures, **Show in** and the **Writes:** preview all use the cost, and a save
-writes it back as it was. An `@@` total stays the same total when you change
-the amount, so use `@` for a price per unit. To change or remove a cost or lot,
-edit the file. An opening balance on an asset row can't have either.
+writes it back as it was. When you type a new figure, a total keeps its price
+per unit, as it does when a rule grows: `€20.00 @@ $23.50` typed as 25 is
+saved as `€25.00 @@ $29.38`, and a `{{…}}` total lot changes the same way. A
+`@` or `{…}` price per unit stays as written. To change or remove a cost or
+lot, edit the file. An opening balance on an asset row can't have either.
 
 ## A rule that balances needs no counter-account
 

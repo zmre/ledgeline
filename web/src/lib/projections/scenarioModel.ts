@@ -89,11 +89,19 @@ export function parseSignedInput(raw: string): Dec | null {
  * cosmetic edit.
  */
 export function withQuantity(line: ScenarioLine, quantity: Dec): ScenarioLine {
-    return {
-        ...line,
-        served: line.served ?? line.amount.quantity,
-        amount: {...line.amount, quantity, precision: Math.max(line.amount.precision, quantity.p)},
-    };
+    return {...line, served: line.served ?? line.amount.quantity, amount: amountWithQuantity(line.amount, quantity)};
+}
+
+/**
+ * The amount at `quantity`, its precision raised to fit and never lowered (see
+ * `withQuantity`). A cost or lot stays on it, and the quantity it was served on
+ * is remembered once (`annotatedQuantity`), so the engine keeps a total's unit
+ * price: `€20.00 @@ $23.50` retyped as 25 is written `€25.00 @@ $29.38`,
+ * not €25 bought for the $23.50 that €20 cost.
+ */
+export function amountWithQuantity(amount: ScenarioAmount, quantity: Dec): ScenarioAmount {
+    const moved = {...amount, quantity, precision: Math.max(amount.precision, quantity.p)};
+    return amount.annotation === undefined || amount.annotatedQuantity !== undefined ? moved : {...moved, annotatedQuantity: amount.quantity};
 }
 
 // ---------------------------------------------------------------------------
@@ -633,7 +641,9 @@ function layoutId(kind: ItemKind, key: string): string {
 
 function cloneAmount(amount: ScenarioAmount): ScenarioAmount {
     const bare = {commodity: amount.commodity, quantity: {m: amount.quantity.m, p: amount.quantity.p}, precision: amount.precision};
-    return amount.annotation === undefined ? bare : {...bare, annotation: amount.annotation};
+    if (amount.annotation === undefined) return bare;
+    const on = amount.annotatedQuantity;
+    return {...bare, annotation: amount.annotation, ...(on === undefined ? {} : {annotatedQuantity: {m: on.m, p: on.p}})};
 }
 
 /** An opening balance on the way out: a balance, so never a cost or lot (the engine refuses one). */
@@ -643,11 +653,14 @@ function balanceToWire(amount: ScenarioAmount): WireAmountIn {
 
 /**
  * An amount on the way out, its cost and lot (`annotation`) sent back exactly
- * as served: the run and the preview then price it as the file does.
+ * as served, with the quantity they were served on once that has been edited:
+ * the run and the preview then price it as the file does.
  */
 function amountToWire(amount: ScenarioAmount): WireAmountIn {
     const bare = balanceToWire(amount);
-    return amount.annotation === undefined ? bare : {...bare, annotation: amount.annotation};
+    if (amount.annotation === undefined) return bare;
+    const on = amount.annotatedQuantity;
+    return {...bare, annotation: amount.annotation, ...(on === undefined ? {} : {annotatedQuantity: encodeDec(on)})};
 }
 
 /**

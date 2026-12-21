@@ -42,7 +42,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use crate::decimal::Dec;
+use crate::decimal::{Dec, DecError};
 use crate::model::{
     AccountName, Amount, AmountStyle, Commodity, CommoditySide, Cost, CostKind, PeriodKind,
     Posting, PostingType, PriceDirective, SourcePos, Status, Tindex, Transaction,
@@ -1880,22 +1880,10 @@ fn priced_leg(
     };
     let quantity = amount.get(&written.commodity).unwrap_or_else(Dec::zero);
     let cost = match cost.kind {
-        CostKind::Total if quantity != written.quantity => {
-            let places = cost.amount.style.precision.max(cost.amount.quantity.places);
-            let (total, _) = cost
-                .amount
-                .quantity
-                .mul(quantity.abs()?)?
-                .div(written.quantity.abs()?, places)?;
-            Cost {
-                amount: Amount {
-                    // An exact quotient comes back trimmed: `$50.6` is `$50.60`.
-                    quantity: total.rounded(places)?,
-                    ..cost.amount.clone()
-                },
-                ..cost.clone()
-            }
-        }
+        CostKind::Total if quantity != written.quantity => Cost {
+            amount: scaled_total(&cost.amount, written.quantity, quantity)?,
+            ..cost.clone()
+        },
         _ => cost.clone(),
     };
     let placed = Amount {
@@ -1906,6 +1894,24 @@ fn priced_leg(
     };
     let (commodity, value) = balance_value(&placed)?;
     Ok((placed.cost, MixedAmount::single(commodity, value)))
+}
+
+/// `total`, a total cost (`@@`) or total lot (`{{…}}`) written for `from`
+/// units, for `to` units at the same unit price: `total × |to| / |from|`,
+/// rounded half-even to the total's own places. The editor moves a total
+/// onto an edited quantity by the same rule (`serialize::annotated_on`).
+///
+/// # Errors
+/// [`DecError::DivideByZero`] for a zero `from`; [`DecError::Overflow`] past
+/// `Dec`'s range.
+pub(crate) fn scaled_total(total: &Amount, from: Dec, to: Dec) -> Result<Amount, DecError> {
+    let places = total.style.precision.max(total.quantity.places);
+    let (scaled, _) = total.quantity.mul(to.abs()?)?.div(from.abs()?, places)?;
+    Ok(Amount {
+        // An exact quotient comes back trimmed: `$50.6` is `$50.60`.
+        quantity: scaled.rounded(places)?,
+        ..total.clone()
+    })
 }
 
 /// What `amount` balances at in a transaction: its `@`/`@@` cost when it has

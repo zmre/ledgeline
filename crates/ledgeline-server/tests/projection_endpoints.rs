@@ -5248,7 +5248,16 @@ fn with_line_quantity(scenario: &mut Value, group: &str, mantissa: &str) {
         .iter_mut()
         .find(|line| line["group"] == group)
         .unwrap_or_else(|| panic!("no line in {group}"));
-    line["amount"]["quantity"]["mantissa"] = json!(mantissa);
+    with_quantity(&mut line["amount"], mantissa);
+}
+
+/// `amount` (as served) at `mantissa`, as the editor sends it: an amount
+/// with a cost or lot says which quantity that was written on.
+fn with_quantity(amount: &mut Value, mantissa: &str) {
+    if amount.get("annotation").is_some() && amount.get("annotatedQuantity").is_none() {
+        amount["annotatedQuantity"] = amount["quantity"].clone();
+    }
+    amount["quantity"]["mantissa"] = json!(mantissa);
 }
 
 /// `scenario` without any amount's `annotation`: what a client from before
@@ -5382,18 +5391,108 @@ async fn a_save_keeps_every_cost_and_lot_as(shape: fn(Value) -> Value) {
     with_line_quantity(&mut scenario, "rule:1", "2500");
     with_line_quantity(&mut scenario, "rule:2", "3");
     with_line_quantity(&mut scenario, "off:0", "1500");
-    scenario["events"][0]["postings"][0]["amount"]["quantity"]["mantissa"] = json!("50000");
+    with_quantity(&mut scenario["events"][0]["postings"][0]["amount"], "50000");
     let (status, saved) = put(&tree.state, PRICED_URI, &saved["revision"], scenario).await;
     assert_eq!(status, StatusCode::OK, "{saved}");
     let after = tree.read(PRICED_FILE);
+    // A unit cost and a unit lot stay as written; the `@@` total moves with
+    // the euros at the same $1.175 a euro, to the cent.
     for written in [
         "    expenses:travel  €50.00 @ $1.15\n",
-        "    expenses:travel  €25.00 @@ $23.50\n",
+        "    expenses:travel  €25.00 @@ $29.38\n",
         "    assets:brokerage  3 VTI {$250.00}\n",
         ";     expenses:travel  €15.00 @ $1.15\n",
         "    expenses:travel  €500.00 @ $1.15\n",
     ] {
         assert!(after.contains(written), "no {written:?} in:\n{after}");
+    }
+}
+
+/// Rules whose amounts carry a total: a `@@` cost and a `{{…}}` lot.
+const TOTALS: &str = "\
+; Ledgeline projection
+; projection: Totals
+; created: 2026-01-01
+; updated: 2026-01-01
+
+~ monthly  dinner at the card's total
+    expenses:travel      €20.00 @@ $23.50
+    assets:cash
+
+~ monthly  index fund
+    assets:brokerage      4 VTI {{$1000.00}}
+    assets:cash
+";
+
+const TOTALS_FILE: &str = "plans/projection-totals.journal";
+const TOTALS_URI: &str = "/api/projections/plans/projection-totals.journal";
+
+/// **An edited quantity keeps a total's unit price.** `€20.00 @@ $23.50`
+/// edited to `€25.00` is `@@ $29.38` ($1.175 a euro, to the cent, as the
+/// forecast rounds a total that growth moves), and `4 VTI {{$1000.00}}`
+/// edited to 6 is `{{$1500.00}}`: in the run, the preview and the save, and
+/// in a save from a client that sends no annotation. Sent without the
+/// quantity it was served on, an annotation is the file's as written.
+#[tokio::test]
+async fn an_edited_quantity_keeps_a_totals_unit_price() {
+    let tree = Tree::new(&[(TOTALS_FILE, TOTALS)]);
+    let (status, doc) = file_json(&tree.state, "GET", TOTALS_URI, None).await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    let served = handed_back(&doc["scenario"]);
+    let mut edited = served.clone();
+    with_line_quantity(&mut edited, "rule:0", "2500");
+    with_line_quantity(&mut edited, "rule:1", "6");
+
+    // The run: the card pays the moved total.
+    let card = |projection: &Value| {
+        let entries = projection["journal"]["entries"]
+            .as_array()
+            .expect("entries");
+        let dinner = entries
+            .iter()
+            .find(|entry| entry["txn"]["postings"][0]["account"] == "expenses:travel")
+            .unwrap_or_else(|| panic!("no dinner in {entries:?}"));
+        posting_qty(&dinner["txn"]["postings"][1])
+    };
+    let body = |scenario: &Value| json!({"scenario": scenario, "asOf": "2026-07-08", "count": 1, "journal": true});
+    assert_eq!(card(&run(body(&edited)).await), (-2938, 2));
+    let mut unanchored = served.clone();
+    unanchored["lines"][0]["amount"]["quantity"]["mantissa"] = json!("2500");
+    assert_eq!(card(&run(body(&unanchored)).await), (-2350, 2));
+
+    // The preview.
+    let item = edited["layout"]
+        .as_array()
+        .expect("a layout")
+        .iter()
+        .find(|item| item["key"] == "rule:0")
+        .expect("the dinner's item");
+    let (status, rendered) = render(&tree.state, rendering(&edited, &[item]), "rule:0").await;
+    assert_eq!(status, StatusCode::OK, "{rendered}");
+    assert!(
+        rendered["text"]
+            .as_str()
+            .expect("text")
+            .contains("€25.00 @@ $29.38"),
+        "{rendered}"
+    );
+
+    // The save, as sent and from a client that sends no annotation.
+    let mut legacy = without_annotations(served.clone());
+    with_line_quantity(&mut legacy, "rule:0", "2500");
+    with_line_quantity(&mut legacy, "rule:1", "6");
+    for scenario in [edited, legacy] {
+        let tree = Tree::new(&[(TOTALS_FILE, TOTALS)]);
+        let (_, doc) = file_json(&tree.state, "GET", TOTALS_URI, None).await;
+        let (status, saved) = put(&tree.state, TOTALS_URI, &doc["revision"], scenario).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let after = tree.read(TOTALS_FILE);
+        for written in [
+            "    expenses:travel  €25.00 @@ $29.38\n",
+            "    assets:brokerage  6 VTI {{$1500.00}}\n",
+        ] {
+            assert!(after.contains(written), "no {written:?} in:\n{after}");
+        }
     }
 }
 
