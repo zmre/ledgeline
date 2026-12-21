@@ -117,10 +117,14 @@ export interface PricesStatus {
     rates: PriceRate[];
 }
 
-/** What happened to one symbol during an update — the structured equivalent of what the bash scripts printed per symbol. */
 /**
- * `refused`: Yahoo answered a coin-tagged commodity's ticker with something
- * that is not a coin, so nothing was written; `warning` says why.
+ * What happened to one symbol during an update — the structured equivalent of
+ * what the bash scripts printed per symbol.
+ *
+ * `refused`: Yahoo answered, but nothing was written because the answer can't
+ * be recorded as asked: a coin-tagged commodity's ticker that is not a coin, a
+ * rate that is not the pair asked for, or a price Yahoo names no currency for
+ * (Ledgeline won't guess one). `warning` says which.
  */
 export type PriceOutcome = "updated" | "duplicate" | "not-found" | "fetch-error" | "refused";
 
