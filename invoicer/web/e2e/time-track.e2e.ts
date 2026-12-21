@@ -162,7 +162,7 @@ test("the lamp on another page: the app-wide chord resumes and stops, the title 
 
     await page.keyboard.press(await chord(page, "Digit3"));
     await expect(page.getByTestId("time-lamp-running")).toHaveAttribute("aria-label", /^Time tracking running: Globex · audit/);
-    await expect(page).toHaveTitle(/^▶ \d+s · /);
+    await expect(page).toHaveTitle(/^▶ \d+m · /);
     await expect(page).toHaveURL(/\/app\/invoices$/);
 
     // Switch from here: slot 4.
