@@ -17,6 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ledgeline_core::model::Commodity;
 use ledgeline_core::reports::{
+    AccountReport, AccountReportOpts, AccountTypes, account_report_converted,
+};
+use ledgeline_core::reports::{
     AccountType, BalanceSheetReport, BsSectionKind, CommodityFilter, Conversion, Converted,
     IncomeStatementReport, Interval, IsOpts, MixedAmount, RETAINED_EARNINGS_GROUP, ReportError,
     ReportPrices, ShowIn, StatementShape, VALUATION_ADJUSTMENT_GROUP, Valuation, account_decls,
@@ -705,4 +708,88 @@ fn flows_as_recorded_on_a_one_currency_book_are_the_plain_diagrams() {
     let Converted { report, .. } =
         flows_of(&journal, &Conversion::default(), "2026-01-01", "2026-12-31");
     assert_eq!(report, legacy);
+}
+
+// ---------------------------------------------------------------------------
+// Accounts
+// ---------------------------------------------------------------------------
+
+fn accounts(conversion: &Conversion) -> Converted<AccountReport> {
+    let journal = journal();
+    let types = AccountTypes::from_declared(declared(&journal));
+    account_report_converted(
+        &journal.transactions,
+        &prices(&journal),
+        conversion,
+        &AccountReportOpts {
+            from: "2026-01-01",
+            to: "2026-06-30",
+            interval: Some(Interval::Quarterly),
+            depth: 3,
+            known: None,
+            types: &types,
+        },
+    )
+    .expect("accounts")
+}
+
+fn account_row(report: &AccountReport, account: &str) -> Vec<MixedAmount> {
+    report
+        .sections
+        .iter()
+        .flat_map(|section| &section.rows)
+        .find(|row| row.account == account)
+        .map(|row| row.values.clone())
+        .unwrap_or_else(|| panic!("a row for {account}"))
+}
+
+#[test]
+fn accounts_value_balances_at_each_end_and_changes_then() {
+    let Converted {
+        report,
+        commodities,
+    } = accounts(&Conversion {
+        show_in: in_("₹"),
+        ..Conversion::default()
+    });
+    // hledger bal -H -Q -X ₹ --infer-market-prices -b 2026-01-01 -e 2026-07-01
+    for (account, q1, q2) in [
+        ("assets:brokerage:us", "153550.00", "284750.00"),
+        ("assets:brokerage:de", "31042.00", "33660.00"),
+        ("assets:cash:eur", "60258.00", "61710.00"),
+    ] {
+        assert_eq!(
+            account_row(&report, account),
+            [ma(&[("₹", q1)]), ma(&[("₹", q2)])],
+            "{account}"
+        );
+    }
+    // hledger bal -Q --value=then,₹ --infer-market-prices -b 2026-01-01 -e 2026-07-01
+    assert_eq!(
+        account_row(&report, "expenses:ai"),
+        [ma(&[("₹", "29.88")]), ma(&[("₹", "42.00")])]
+    );
+    assert_eq!(
+        account_row(&report, "expenses:travel"),
+        [ma(&[("₹", "7304.00")]), MixedAmount::new()]
+    );
+    assert_eq!(report.meta.unpriced, vec![c("POINTS")]);
+    assert!(!report.meta.from_costs.is_empty());
+    assert_eq!(commodities.present.first(), Some(&c("$")));
+    assert!(commodities.show_in.contains(&c("₹")));
+}
+
+#[test]
+fn accounts_narrowed_to_one_commodity_value_only_it() {
+    // hledger bal -H -Q cur:AAPL -X \$ --infer-market-prices -b 2026-01-01 -e 2026-07-01:
+    // 10 AAPL at $185, then at $210.
+    let Converted { report, .. } = accounts(&Conversion {
+        filter: only(&["AAPL"]),
+        show_in: in_("$"),
+        ..Conversion::default()
+    });
+    assert_eq!(
+        account_row(&report, "assets:brokerage:us"),
+        [ma(&[("$", "1850.00")]), ma(&[("$", "2100.00")])]
+    );
 }

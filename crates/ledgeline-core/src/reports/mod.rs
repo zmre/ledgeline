@@ -68,7 +68,7 @@ pub use account_groups::{
 pub use account_periods::{AccountPeriodsOpts, BalanceMode, account_periods};
 pub use account_report::{
     AccountReport, AccountReportOpts, AccountReportRow, AccountReportSection, AccountSection,
-    AccountValuation, Reading, account_report, value_account_report,
+    AccountValuation, Reading, account_report, account_report_converted, value_account_report,
 };
 pub use account_types::{
     ACCOUNT_TYPE_TAG, AccountDecl, AccountType, AccountTypes, accepted_type_tags, account_decls,
