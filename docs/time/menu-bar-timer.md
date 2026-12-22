@@ -55,7 +55,19 @@ Until you answer, the Invoicer doesn't start the Timer. You can also answer in S
 
 ## Quitting it and getting it back
 
-To quit the Timer, right-click (or Control-click) the stopwatch in the menu bar and choose **Quit Ledgeline Timer**. While it isn't running, <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd> does nothing, because the Timer is what listens for it.
+To quit the Timer, choose **Quit Ledgeline Timer** at the foot of its panel, or right-click (or Control-click) the stopwatch in the menu bar and choose it there. There's no <kbd>Command</kbd>+<kbd>Q</kbd>: the panel takes keys while you're in another app, so that key could quit the Timer when you meant that app.
+
+If one of your timers is running, the Timer asks **Stop the timer before quitting?** first, showing what's running and its time:
+
+| Button                       | Does                                                                                     |
+|------------------------------|------------------------------------------------------------------------------------------|
+| **Stop and Quit** (Return)   | Stops the timer, then quits. If the stop fails, it says why and stays open.              |
+| **Quit and Keep It Running** | Quits. The timer keeps counting in the time file, and the Invoicer still shows it.       |
+| **Cancel** (Esc)             | Stays open.                                                                              |
+
+It doesn't ask when you log out, restart or shut down. The timer keeps running then, as with **Quit and Keep It Running**.
+
+While it isn't running, <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd> does nothing, because the Timer is what listens for it.
 
 To get it back, open it from any of the [places above](#opening-it). It also comes back the next time you start the Invoicer, if **Open it when the Invoicer starts** is ticked, and the next time you log in, if **Start at login** is.
 
@@ -85,7 +97,7 @@ Click the stopwatch, or press <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command<
 - the books' name and today's total;
 - the running line: the account, when it started and the running time, with **−5m**, **+5m** and **Stop** under it (your step, if it isn't 5 minutes), and a field for its note;
 - the ten slots, each with its digit, its name and today's total. Slot 0 reads **Other…**, for any other account. Once you've chosen one there, it shows beside **Other…** with its time today, and ▶ while it runs;
-- **Open Invoicer** and **Settings…** (<kbd>Command</kbd>+<kbd>,</kbd>) as menu lines at the foot.
+- **Open Invoicer**, **Settings…** (<kbd>Command</kbd>+<kbd>,</kbd>) and **Quit Ledgeline Timer** as menu lines at the foot.
 
 The panel takes your keys without pulling you out of the app you're in. <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd> then <kbd>2</kbd> starts slot 2: two key presses from anywhere.
 
