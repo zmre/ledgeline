@@ -408,15 +408,16 @@ fn other_adjust_snap_and_note() {
     core.toggle_slot(1).expect("start");
     fixture.set_clock("2026-11-26T14:20:00");
     core.stop().expect("stop");
-    // Other…: an account in no slot starts, and becomes slot 0, for the
-    // Invoicer too.
+    // Other…: an account in no slot starts and is slot 0's, for the
+    // Invoicer too. Running with no time yet, it is the first recent as
+    // well (slot 1, an empty pin here), and the toast names that key.
     fixture.set_clock("2026-11-26T14:30:00");
     let other = core
         .toggle_account("clients:initech:roadmap".to_string())
         .expect("other");
     assert_eq!(other.change.kind, TimerChangeKind::Started);
-    assert_eq!(other.change.slot, Some(0));
-    assert!(other.change.text.ends_with(" (0)"), "{}", other.change.text);
+    assert_eq!(other.change.slot, Some(1));
+    assert!(other.change.text.ends_with(" (1)"), "{}", other.change.text);
     // The state after shows it in slot 0 at once.
     assert_eq!(
         other.state.slots[9].account.as_deref(),

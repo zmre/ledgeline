@@ -238,6 +238,11 @@ fn my_recents(book: &TimeBook, person: Option<&str>, exclude: &[&str]) -> Vec<(S
 
 /// The accounts in slots 1–9 and 0: the pins, empty pins filled from
 /// recents, recents in 6–9, and slot 0 the last *Other…* choice.
+///
+/// The recents are my accounts by last use, with the running one first
+/// while it has no line yet (just chosen, or new), so the account being
+/// timed always has a slot. Slot 0's account is among them: `0` opens the
+/// search, so it isn't one key away there.
 #[must_use]
 pub fn slot_accounts(book: &TimeBook, prefs: &TimePrefs) -> Vec<(u8, SlotKind, Option<String>)> {
     let pins: Vec<Option<String>> = (0..PINNED)
@@ -249,11 +254,19 @@ pub fn slot_accounts(book: &TimeBook, prefs: &TimePrefs) -> Vec<(u8, SlotKind, O
                 .filter(|p| !p.is_empty())
         })
         .collect();
-    let mut exclude: Vec<&str> = pins.iter().flatten().map(String::as_str).collect();
-    exclude.extend(prefs.other.as_deref());
-    let mut recents = my_recents(book, prefs.person.as_deref(), &exclude)
+    let exclude: Vec<&str> = pins.iter().flatten().map(String::as_str).collect();
+    let person = prefs.person.as_deref();
+    let used = my_recents(book, person, &exclude);
+    let fresh = my_running(book, person)
+        .map(|running| running.account.clone())
+        .filter(|account| {
+            !exclude.contains(&account.as_str())
+                && !used.iter().any(|(seen, _)| seen == account)
+                && !book.account(account).is_some_and(|a| a.is_archived())
+        });
+    let mut recents = fresh
         .into_iter()
-        .map(|(account, _)| account);
+        .chain(used.into_iter().map(|(account, _)| account));
     let mut slots = Vec::with_capacity(SLOTS);
     for (at, pin) in pins.into_iter().enumerate() {
         let key = u8::try_from(at + 1).unwrap_or(0);

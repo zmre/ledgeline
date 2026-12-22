@@ -18,7 +18,7 @@ Open it from the sidebar (**Time → Track**) or with <kbd>g</kbd> <kbd>r</kbd>.
 | Slot          | What's in it                                                                                     |
 |---------------|--------------------------------------------------------------------------------------------------|
 | <kbd>1</kbd>–<kbd>5</kbd> | Your pins: the accounts you choose.                                                  |
-| <kbd>6</kbd>–<kbd>9</kbd> | The accounts you used most recently that aren't pinned, under a **recent** divider.  |
+| <kbd>6</kbd>–<kbd>9</kbd> | The accounts you used most recently that aren't pinned, under a **recent** divider. They include the one in slot 0, and a running account with no time yet comes first. |
 | <kbd>0</kbd>  | **Other…**: a search over every time account, with **Create account…** at the bottom. The account you choose there stays in slot 0 until you choose another. The slot always reads **Other…**, with that account beside it, its time today, and ▶ while it runs. |
 
 Each slot shows its account, its time today, and either when it started (if it's running), its latest note, or the day you last used it.

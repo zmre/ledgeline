@@ -136,6 +136,13 @@ async fn the_tracker_toggles_adjusts_notes_and_stops() {
     assert_eq!(state["slots"].as_array().map(Vec::len), Some(10));
     assert_eq!(state["slots"][1]["account"], "clients:acme:advisory");
     assert_eq!(state["today_total"]["text"], "1h 15m");
+    // An empty slot says so: 0, before anything was chosen there.
+    let (status, empty) = json_of(
+        &app,
+        post_json("/api/time/toggle", &json!({"slot": 0, "now": NOW})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{empty}");
     // Slot 2 starts.
     let started = ok(
         &app,
@@ -222,7 +229,9 @@ async fn the_tracker_toggles_adjusts_notes_and_stops() {
     assert_eq!(stopped["done"]["stopped"]["days"][0][1], 30);
     assert_eq!(stopped["state"]["running"], Value::Null);
     assert_eq!(stopped["state"]["last"]["account"], "internal:sales");
-    assert_eq!(stopped["state"]["last"]["slot"], 0);
+    // Slot 0 remembers it, and as the latest used it is the first recent
+    // too (slot 1, an empty pin here): a digit away.
+    assert_eq!(stopped["state"]["last"]["slot"], 1);
     // Started late: snap back to this app's last stop today.
     ok(
         &app,
@@ -247,13 +256,6 @@ async fn the_tracker_toggles_adjusts_notes_and_stops() {
     let (status, nothing) = json_of(&app, post_json("/api/time/stop", &json!({"now": NOW}))).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(nothing["code"], "conflict");
-    // An empty slot says so.
-    let (status, empty) = json_of(
-        &app,
-        post_json("/api/time/toggle", &json!({"slot": 9, "now": NOW})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{empty}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

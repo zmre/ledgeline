@@ -146,6 +146,36 @@ fn slots_pin_fill_from_recents_and_show_today() {
 }
 
 #[test]
+fn slot_zeros_account_and_a_new_running_one_are_recent() {
+    let books = books();
+    let time = books.time();
+    let now = at("2026-11-26T12:00:00");
+    let slot_of = |prefs: &TimePrefs, account: &str| {
+        let book = time.require().expect("book");
+        track::state(&time, Some(&book), prefs, &now, None)
+            .slots
+            .iter()
+            .filter(|s| s.key != 0 && s.account.as_deref() == Some(account))
+            .map(|s| s.key)
+            .collect::<Vec<_>>()
+    };
+    // Chosen with 0 last time: still one of 1–9, where a digit starts it.
+    let prefs = TimePrefs {
+        other: Some("clients:acme:tax-return".into()),
+        ..pat()
+    };
+    assert_eq!(slot_of(&prefs, "clients:acme:tax-return"), [3]);
+    // Just started, with no line yet: the first recent while it runs.
+    track::toggle(&time, None, Some("pat"), "clients:initech:rollout", &now).expect("start");
+    let prefs = TimePrefs {
+        other: Some("clients:initech:rollout".into()),
+        ..pat()
+    };
+    assert_eq!(slot_of(&prefs, "clients:initech:rollout"), [1]);
+    assert_eq!(slot_of(&prefs, "internal:admin"), [2]);
+}
+
+#[test]
 fn toggling_switches_in_one_save_and_adjusts_the_start() {
     let books = books();
     let time = books.time();
