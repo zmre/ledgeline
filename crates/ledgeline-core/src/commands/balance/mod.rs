@@ -263,15 +263,10 @@ pub(super) fn report<'a>(
 
 /// What `balance` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    let refused = [
-        (options.related, "balance --related (-r)"),
-        (
-            options.depth.rules.iter().any(|rule| rule.depth == 0),
-            "a per-account depth of 0",
-        ),
-    ];
-    if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
-        return Err(CommandError::Unsupported((*what).to_string()));
+    if options.related {
+        return Err(CommandError::Unsupported(
+            "balance --related (-r)".to_string(),
+        ));
     }
     match options.query.unsupported() {
         Some(why) => Err(CommandError::Unsupported(why.to_string())),

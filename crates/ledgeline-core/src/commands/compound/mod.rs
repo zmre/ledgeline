@@ -273,10 +273,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
                 && options.calculation == Calculation::Sum,
             format!("{command} --pivot"),
         ),
-        (
-            options.depth.rules.iter().any(|rule| rule.depth == 0),
-            "a per-account depth of 0".to_string(),
-        ),
     ];
     if let Some((_, what)) = refused.into_iter().find(|(set, _)| *set) {
         return Err(CommandError::Unsupported(what));

@@ -735,11 +735,16 @@ fn apply_query<S: AsRef<str>>(
         let negated = positive.len() != term.len();
         let (prefix, value) = positive.split_once(':').unwrap_or(("", positive));
         match prefix {
-            "date" | "depth" if negated => {
-                return Err(OptionsError::Unsupported(format!(
-                    "the query term `{}` (a negated {prefix}:)",
-                    term.escape_debug()
-                )));
+            // hledger reads a negated depth as no limit at all (its depth
+            // comes from the positive terms only), in every command.
+            "depth" if negated => {}
+            // A negated period narrows the postings, not the report span.
+            "date" if negated => {
+                let parts = dates::period_expression(value, &o.today)?;
+                if let Some(bounds) = Bounds::of(parts.begin, parts.end) {
+                    let not = &term[..term.len() - positive.len()];
+                    filters.push(format!("{not}date:{}", bounds.as_period()));
+                }
             }
             "date" => {
                 let parts = dates::period_expression(value, &o.today)?;
@@ -802,7 +807,7 @@ fn apply_query<S: AsRef<str>>(
         // other accounts at full depth (hledger #1448).
         o.depth = DepthSpec::default();
     } else {
-        apply_depth_rules(o, flag_rules, query_rules)?;
+        apply_depth_rules(o, flag_rules, query_rules);
     }
     let query = Query::from_terms(&filters);
     if let Some(reason) = query.unsupported() {
@@ -812,28 +817,15 @@ fn apply_query<S: AsRef<str>>(
     Ok(())
 }
 
-/// Set the per-account depth rules, from the flags or the query terms.
+/// Set the per-account depth rules: the flags', then the query's, as
+/// hledger puts its flags' query before the arguments', so of two equally
+/// specific rules the query's wins (as the later of two flags does).
 fn apply_depth_rules(
     o: &mut ReportOptions,
     flag_rules: Vec<DepthRule>,
     query_rules: Vec<DepthRule>,
-) -> Result<(), OptionsError> {
-    if !flag_rules.is_empty() && !query_rules.is_empty() {
-        return Err(OptionsError::Unsupported(
-            "per-account depths given both as --depth REGEX=N and as depth:REGEX=N".to_string(),
-        ));
-    }
-    o.depth.rules = if flag_rules.is_empty() {
-        query_rules
-    } else {
-        flag_rules
-    };
-    if o.depth.flat == Some(0) && !o.depth.rules.is_empty() {
-        return Err(OptionsError::Unsupported(
-            "depth 0 together with per-account depths".to_string(),
-        ));
-    }
-    Ok(())
+) {
+    o.depth.rules = flag_rules.into_iter().chain(query_rules).collect();
 }
 
 fn max_opt(a: Option<String>, b: Option<String>) -> Option<String> {

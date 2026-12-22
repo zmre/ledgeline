@@ -784,19 +784,45 @@ fn depth_combines_as_hledger_combines_it() {
         depth(&["--depth=2"], &["depth:assets=1"], "assets:bank"),
         Some(1)
     );
-    // hledger drops every other row for `--depth 0 --depth expenses=1`.
-    for (flags, query) in [
-        (&["--depth=0", "--depth=expenses=1"][..], &[][..]),
-        (&["--depth=assets=1"], &["depth:food=2"]),
-    ] {
-        assert!(
-            matches!(
-                opts(Command::Balance, flags, query),
-                Err(OptionsError::Unsupported(_))
-            ),
-            "{flags:?} {query:?}"
-        );
-    }
+    // `--depth 0 --depth expenses=1`: expenses at 1, every other account at
+    // 0 (folded into the total, no row).
+    let zero_and_rule = |account| depth(&["--depth=0", "--depth=expenses=1"], &[], account);
+    assert_eq!(zero_and_rule("expenses:food"), Some(1));
+    assert_eq!(zero_and_rule("assets:bank"), Some(0));
+    // Flag and query rules together, the query's after the flags': of two
+    // equally specific rules the query's wins (hledger 2.0.99,
+    // `bal --depth expenses=2 depth:expenses=1` shows `expenses`).
+    let both = |flags: &[&str], query: &[&str], account| depth(flags, query, account);
+    assert_eq!(
+        both(
+            &["--depth=assets=1"],
+            &["depth:food=2"],
+            "expenses:food:dining"
+        ),
+        Some(2)
+    );
+    assert_eq!(
+        both(&["--depth=assets=1"], &["depth:food=2"], "assets:bank"),
+        Some(1)
+    );
+    assert_eq!(
+        both(
+            &["--depth=expenses=2"],
+            &["depth:expenses=1"],
+            "expenses:food"
+        ),
+        Some(1)
+    );
+    assert_eq!(
+        both(
+            &["--depth=expenses=1"],
+            &["depth:expenses=2"],
+            "expenses:food"
+        ),
+        Some(2)
+    );
+    // A negated depth limits nothing.
+    assert_eq!(both(&[], &["not:depth:1"], "expenses:food:dining"), None);
 }
 
 #[test]
@@ -908,7 +934,7 @@ fn query_terms_become_a_core_query_and_aregister_takes_its_account() {
         ("change:>100", true),
         ("::amazon", true),
         ("find:amazon", true),
-        ("not:date:2026", true),
+        ("not:date:2026", false),
     ] {
         let result = opts(Command::Balance, &[], &[term]);
         assert_eq!(result.is_err(), refused, "{term}: {result:?}");
