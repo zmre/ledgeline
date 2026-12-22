@@ -86,7 +86,6 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     private var state: TimerState?
     private var welcome = false
     private var mode = Mode.list
-    private var pendingRender = false
     /// The layout of what is drawn; nil before the first build.
     private var drawnLayout: Layout?
     /// The figures drawn, each with how it reads from a state.
@@ -240,8 +239,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         self.state = state
         guard panel.isVisible else { return }
         if mode == .search || noteField.currentEditor() != nil, layout(of: state) != drawnLayout {
-            pendingRender = true
-            return
+            return // leaving the search or the field renders it
         }
         render()
     }
@@ -365,7 +363,6 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     /// its highlight, which a new row only gets once the pointer moves.
     /// Anything else builds the content anew, as does `anew`.
     private func render(anew: Bool = false) {
-        pendingRender = false
         guard let state else { return }
         if let refusal = noteRefusal, refusal.account != state.running?.account {
             noteRefusal = nil // its timer has stopped or switched

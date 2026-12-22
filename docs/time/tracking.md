@@ -101,7 +101,7 @@ At the top of the sidebar, on every screen:
 | Running | A green ▶, the account, the running time, and its key (<kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>2</kbd>) |
 | Stopped | A grey ■, the last account, and the key that resumes it                                         |
 
-The last account is the one you last stopped. If that stop recorded nothing, because it lasted under 30 seconds, the light names the account of your latest line instead.
+The last account is the one you last stopped. If that account has no time recorded at all, because its only stop lasted under 30 seconds, the light names the account of your latest line instead.
 
 The running time is in hours and minutes, never seconds: `0m` in the first minute, then `12m`, then `1h 05m`. It moves on as each minute is reached, and today's totals move with it. The same goes for the tracker beside the light and Track. The timer button shows no time itself: its tooltip and the name a screen reader reads carry it.
 

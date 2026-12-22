@@ -84,10 +84,11 @@ Timer alone.
   the item has no place.
 - The panel needs the hidden Edit menu for ⌘C/⌘V/⌘A in its fields.
 - Every quit reaches `applicationShouldTerminate`, which asks before quitting
-  while my timer runs. A logout, restart or shutdown posts
-  `NSWorkspace.willPowerOffNotification` before it asks the app to quit, and
-  from then on the Timer quits without asking, so it never holds those up.
-  The running timer stays in the time file.
+  while my timer runs, except at a logout, restart or shutdown, so it never
+  holds those up: their quit Apple event carries a `kAEQuitReason`, and
+  `NSWorkspace.willPowerOffNotification` comes first, counting for 60
+  seconds (a cancelled logout doesn't silence the question for good). The
+  running timer stays in the time file.
 - Only an installed copy (its Invoicer in `/Applications` or
   `/Applications/Nix Apps`) touches `SMAppService`: reading the status from a
   development build re-points macOS's login item record at it.

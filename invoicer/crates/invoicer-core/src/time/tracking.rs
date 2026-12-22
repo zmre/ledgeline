@@ -140,10 +140,12 @@ impl Tracking<'_> {
     }
 
     /// Run `f` holding the tracker's write lock ([`LastStops::exclusive`]),
-    /// over the book as read under it (the book given first, as every write
-    /// here): what `f` reads of [`Locked::book`] is what its writes start
-    /// from, and what it reads after them is what they left, with no other
-    /// app on this machine writing in between. The lock isn't re-entrant:
+    /// over the book given (the app's cache, read before the lock), else as
+    /// read under it. A write that finds a file changed since the book was
+    /// read reads it again under the lock and runs again
+    /// ([`TimeBooks::write`]), so what it writes starts from the files as
+    /// they are, and what `f` reads after its writes is what they left, with
+    /// no other app on this machine writing in between. The lock isn't re-entrant:
     /// inside `f`, write through `Locked`, never through `self`.
     ///
     /// # Errors
@@ -300,7 +302,8 @@ pub struct Locked<'a> {
 }
 
 impl Locked<'_> {
-    /// The book as read under the lock: what the next write starts from.
+    /// The book given, else as read under the lock: what the next write
+    /// starts from (one stale by then is read again by the write itself).
     #[must_use]
     pub fn book(&self) -> &TimeBook {
         self.book
