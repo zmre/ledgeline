@@ -6,6 +6,7 @@ import type {Problem} from "#lib/checks/engine.js";
 import type {RootCategory} from "#lib/domain/accounts.js";
 import type {Dec} from "#lib/domain/money.js";
 import type {Amount, AmountStyle, ISODate, Transaction} from "#lib/domain/types.js";
+import type {ReportCommodities, ReportMeta} from "#lib/reports/types.js";
 import type {ReviewCounts} from "#lib/review/types.js";
 
 /** One row of the Balances view: one account, one commodity. */
@@ -44,6 +45,10 @@ export interface CashBalancesView {
     summaries: BalanceSummary[];
     /** Accounts left out because a word in their NAME looked long-term (never a tag), sorted. */
     guessedLongTerm: string[];
+    /** The Commodities control's block (Home's choice), absent from an engine that predates it. */
+    commodityOptions?: ReportCommodities;
+    /** What no price reached under Home's choice, and the costs that stood in for prices. */
+    meta?: ReportMeta;
 }
 
 /** One row of the windowed journal: the domain transaction plus its check findings. */
@@ -307,6 +312,7 @@ export interface JournalSummary {
     perCommodity: CommoditySummary[];
     /** Deepest account under the account selection; at least 1. */
     maxDepth: number;
+    /** The commodity the insights panel leads with: most income and expenses, then most used. Null for an empty view. */
     primary: string | null;
     /** The footer's debit and credit totals, most-used commodity first. Empty for an empty view, or from an older engine. */
     debitCredit: DebitCreditTotal[];
@@ -320,6 +326,10 @@ export interface JournalSummary {
      * from an engine that predates it.
      */
     recognitionGrouped: number;
+    /** The Commodities control's block (Home's choice), absent from an engine that predates it. */
+    commodityOptions?: ReportCommodities;
+    /** What no price reached under Home's choice, and the costs that stood in for prices. */
+    meta?: ReportMeta;
 }
 
 /** One pie slice: a display-boundary number and the exact amount, formatted. */
@@ -343,6 +353,8 @@ export interface ChartData {
     groups: string[];
     pie: PieDatum[] | null;
     line: LineSeries[] | null;
+    /** What no price reached under Home's choice, and the costs that stood in for prices. */
+    meta?: ReportMeta;
 }
 
 /** `GET /api/journal/position` — where a transaction sits in the filtered view. */

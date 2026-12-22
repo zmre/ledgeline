@@ -52,7 +52,9 @@ impl FromRef<AppState> for Host {
 /// Ledgeline's error as the assistant's: same class, same sentence.
 fn to_ai(error: AppError) -> AiError {
     match error {
-        AppError::BadRequest(message) => AiError::BadRequest(message),
+        AppError::BadRequest(message) | AppError::Unconvertible(message) => {
+            AiError::BadRequest(message)
+        }
         AppError::NotFound(message) => AiError::NotFound(message),
         AppError::Conflict(message) => AiError::Conflict(message),
         AppError::EditingDisabled(message) => AiError::EditingDisabled(message),

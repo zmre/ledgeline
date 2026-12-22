@@ -164,6 +164,31 @@ pub(crate) fn header(symbol: &str) -> String {
     )
 }
 
+/// What a new prices file for exchange rates starts with: `from`'s rates in
+/// each of `to` (`$` in `€` and `£`), one or more.
+pub(crate) fn rate_header(from: &str, to: &[&str]) -> String {
+    let named = |symbol: &str| {
+        if symbol.chars().any(char::is_control) {
+            format!("{symbol:?}")
+        } else if symbol.is_empty() {
+            "amounts with no symbol".to_string()
+        } else {
+            symbol.to_string()
+        }
+    };
+    let targets: Vec<String> = to.iter().map(|symbol| named(symbol)).collect();
+    let targets = match targets.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => targets.concat(),
+    };
+    format!(
+        "; Exchange rates for {} in {targets}, one `P` line per date.\n\
+         ; Ledgeline adds to this file from Holdings → Update prices; hledger reads it\n\
+         ; for valuation.\n",
+        named(from)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,5 +322,27 @@ mod tests {
         assert!(text.lines().all(|line| line.starts_with(';')), "{text}");
         assert!(text.contains("\"x\\ny\""), "{text}");
         assert!(header("AAPL").contains("Market prices for AAPL,"));
+    }
+
+    #[test]
+    fn a_rate_header_names_every_currency_its_symbol_is_priced_in() {
+        let first = |to: &[&str]| rate_header("$", to).lines().next().map(str::to_string);
+        assert_eq!(
+            first(&["€"]).as_deref(),
+            Some("; Exchange rates for $ in €, one `P` line per date.")
+        );
+        assert_eq!(
+            first(&["€", "£"]).as_deref(),
+            Some("; Exchange rates for $ in € and £, one `P` line per date.")
+        );
+        assert_eq!(
+            first(&["€", "£", "₹"]).as_deref(),
+            Some("; Exchange rates for $ in €, £ and ₹, one `P` line per date.")
+        );
+        assert!(
+            rate_header("", &["\n"])
+                .lines()
+                .all(|line| line.starts_with(';'))
+        );
     }
 }

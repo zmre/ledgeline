@@ -18,9 +18,10 @@ use crate::reports::account_class::account_classes_among;
 use crate::reports::account_types::{declared_descendant_types, infer_account_type, root_type};
 use crate::reports::{
     ACCOUNT_TYPE_TAG, AccountClass, AccountType, AccountTypes, BS_GROUP_TAG, BS_TERM_TAG, BsTerm,
-    CF_GROUP_TAG, CF_SECTION_TAG, IS_GROUP_TAG, IS_SECTION_TAG, KPI_TAG, KpiRole, account_decls,
-    declared_kpi_roles, declared_types, expected_type, kpi_resolver, parse_account_type_tag,
-    parse_bs_term_tag, parse_cf_section_tag, parse_is_section_tag, parse_kpi_tag,
+    CF_GROUP_TAG, CF_SECTION_TAG, IS_GROUP_TAG, IS_SECTION_TAG, KPI_TAG, KpiRole, Money,
+    account_decls, declared_kpi_roles, declared_types, expected_type, kpi_resolver,
+    parse_account_type_tag, parse_bs_term_tag, parse_cf_section_tag, parse_is_section_tag,
+    parse_kpi_tag,
 };
 use crate::title::{journal_title, main_file_name};
 use crate::view::suppress::Suppression;
@@ -603,7 +604,9 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// ([`journal_to_parse_diagnostics`]); `auto-rule` is an `=` rule hledger `--auto`
 /// would refuse the journal over and `auto-account` one posting to an account
 /// nothing else names ([`journal_to_auto_diagnostics`]); `account-tag` is the
-/// journal's own `account` directives; `kpi-type-mismatch` is a `kpi:` role on
+/// journal's own `account` directives and `commodity-tag` a `commodity`
+/// directive's Ledgeline-only tag (a `currency:` that isn't a code,
+/// [`journal_to_parse_diagnostics`]); `kpi-type-mismatch` is a `kpi:` role on
 /// an account of the wrong type; `recurring-billing-clearing` and
 /// `customer-name-variants` are the startup-metrics findings
 /// ([`journal_to_saas_diagnostics`]); the last three are the stock findings from
@@ -612,7 +615,7 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// `/api/diagnostics` follows these with the five local check rules
 /// (`crate::view::checks`). The SPA no longer allow-lists rule ids:
 /// the engine is the only producer of every rule.
-pub const DIAGNOSTIC_RULES: [&str; 16] = [
+pub const DIAGNOSTIC_RULES: [&str; 17] = [
     "unbalanced",
     "assertion",
     "assert-rule",
@@ -622,6 +625,7 @@ pub const DIAGNOSTIC_RULES: [&str; 16] = [
     "auto-rule",
     "auto-account",
     "account-tag",
+    "commodity-tag",
     "duplicate-account-declaration",
     "kpi-type-mismatch",
     "recurring-billing-clearing",
@@ -705,10 +709,12 @@ pub fn journal_to_assert_diagnostics(journal: &Journal, today: &str) -> Vec<Wire
 
 /// The parser's own findings ([`Journal::findings`]) as diagnostics: syntax
 /// hledger 1 read and hledger 2 refuses (`strict-syntax`, an error, since
-/// hledger 2 will not open the book), and CSV data included into the journal
+/// hledger 2 will not open the book), CSV data included into the journal
 /// that Ledgeline does not convert (`csv-include`, a warning: hledger accepts
-/// it, and Ledgeline's numbers are missing its transactions). Neither ever
-/// refuses the journal.
+/// it, and Ledgeline's numbers are missing its transactions), and a
+/// `commodity` directive's Ledgeline-only tag with a value Ledgeline can't use
+/// (`commodity-tag`, a warning: the tag is ignored). None ever refuses the
+/// journal.
 #[must_use]
 pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
     let source_names = SourceNames::new(journal);
@@ -720,6 +726,7 @@ pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
                 FindingKind::Strict => ("strict-syntax", DIAGNOSTIC_ERROR),
                 FindingKind::CsvInclude => ("csv-include", DIAGNOSTIC_WARNING),
                 FindingKind::Lots => ("lots", DIAGNOSTIC_ERROR),
+                FindingKind::CommodityTag => ("commodity-tag", DIAGNOSTIC_WARNING),
             };
             WireDiagnostic {
                 txn_index: finding.transaction,
@@ -1969,6 +1976,9 @@ pub struct WireJournalInfo {
     /// [`journal_meta::dominant_commodity`]. Never empty; `$` for an empty
     /// journal.
     dominant_commodity: String,
+    /// The posted commodities that are money ([`Money::among`]), ascending:
+    /// what a chart of one commodity leads with, as Home and Insights do.
+    money: Vec<String>,
     /// How many transactions the journal holds (periodic `~` rules excluded).
     txn_count: usize,
     /// Earliest primary transaction date, `null` for an empty journal.
@@ -2021,6 +2031,8 @@ impl From<&AccountClass> for WireAccountClass {
 #[must_use]
 pub fn journal_to_info(journal: &Journal) -> WireJournalInfo {
     let span = journal_meta::date_span(journal);
+    // Every posted commodity's style, and so the commodities `money` picks from.
+    let report_styles = journal_meta::report_styles(journal);
     // One `/accountnames` pass shared by `accounts` and `closedAccounts`.
     let names = journal_to_accountnames(journal);
     WireJournalInfo {
@@ -2031,11 +2043,15 @@ pub fn journal_to_info(journal: &Journal) -> WireJournalInfo {
             .iter()
             .map(|(commodity, style)| (commodity.0.clone(), style_to_wire(style)))
             .collect(),
-        report_styles: journal_meta::report_styles(journal)
+        report_styles: report_styles
             .iter()
             .map(|(commodity, style)| (commodity.0.clone(), style_to_wire(style)))
             .collect(),
         dominant_commodity: journal_meta::dominant_commodity(journal),
+        money: Money::among(journal, report_styles.keys())
+            .into_iter()
+            .map(|commodity| commodity.0)
+            .collect(),
         txn_count: journal.transactions.len(),
         first_date: span.map(|(first, _)| first.to_string()),
         last_date: span.map(|(_, last)| last.to_string()),

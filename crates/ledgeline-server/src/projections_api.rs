@@ -61,29 +61,34 @@ use ledgeline_core::model::{
 };
 use ledgeline_core::parse::{JournalStyles, parse_period_spec};
 use ledgeline_core::projections::serialize::{
-    ProjectionDoc, ScenarioRead, SerializeError, attached_raw, check_layout, comment_raw,
-    comment_style, comment_text, is_default_marked, legacy_layout, new_file_with_styles,
-    read_scenario_file, render_entry, scenario_account_types, set_default_marker, write_scenario,
+    ProjectionDoc, ScenarioRead, SerializeError, amount_annotation, annotated_on, attached_raw,
+    check_layout, comment_raw, comment_style, comment_text, is_default_marked, legacy_layout,
+    new_file_with_styles, read_scenario_file, render_entry, scenario_account_types,
+    set_default_marker, write_scenario,
 };
 use ledgeline_core::projections::{
     AccountsOpts, AssetRow, BalanceSeries, CommentStyle, CounterDefaults, CreateRefusal,
     DEFAULT_LOOKBACK, DiscoveredProjection, Discovery, FixedPiece, ForecastDefaults,
-    ForecastOrigin, Growth, GrowthUnit, History, ItemKind, LayoutItem, LineRole, LineSection,
-    LineSource, ProjectedStatements, Projection, ProjectionPath, Runway, Scenario,
+    ForecastOrigin, Growth, GrowthUnit, History, ItemKind, LayoutItem, LineRate, LineRole,
+    LineSection, LineSource, ProjectedStatements, Projection, ProjectionPath, Runway, Scenario,
     ScenarioAutoRule, ScenarioComment, ScenarioEvent, ScenarioLine, SeedOpts, StatementOpts,
-    auto_rule_account_warnings, default_conflict, discover_in, forecast_cutoff, is_journal_name,
-    label_for, latest_real_date, line_section, project_cached, projected_accounts,
-    projected_statements, seed_scenario, upgrade_legacy_counters, virtual_posting,
+    Unusual, auto_rule_account_warnings, default_conflict, discover_in, forecast_cutoff,
+    is_journal_name, label_for, latest_real_date, line_section, project_cached, projected_accounts,
+    projected_income_statement, projected_statements, seed_scenario, upgrade_legacy_counters,
+    virtual_posting,
 };
 // MERGE SEAM: Compare vs actuals imports, kept in their own block.
 use ledgeline_core::projections::{
-    ComparedStatements, backtest_warnings, compared_accounts, compared_statements, project_backtest,
+    ComparedStatements, backtest_warnings, compared_accounts, compared_income_statement,
+    compared_statements, project_backtest,
 };
 use ledgeline_core::reports::account_types::{AccountType, AccountTypes, parse_account_type_tag};
+use ledgeline_core::reports::income_statement::{Columns, IncomeStatementReport};
 use ledgeline_core::reports::periods::MAX_BUCKETS;
 use ledgeline_core::reports::{
-    BudgetOpts, Interval, ReportError, Valuation, account_decls, declared_types,
-    outline::account_names, periods::bucket_label, pivot_balance_sheets, signed_entry,
+    BudgetOpts, Conversion, Converted, Interval, ReportError, Valuation, account_decls,
+    declared_types, outline::account_names, periods::bucket_label, pivot_balance_sheets,
+    signed_entry,
 };
 use ledgeline_core::vault::{Revision, VaultError};
 use ledgeline_core::view::rows::{Row, RowContext, haystack};
@@ -95,8 +100,9 @@ use crate::auto_wire::{AutoRuleFormIn, WireAutoRuleForm, form_from_wire, rule_fr
 use crate::edit_api::{WireDecIn, dec_from_wire, json_body};
 use crate::error::{AppError, editing_disabled};
 use crate::reports_api::{
-    Window, WireAccountReport, WireBalanceSheetColumns, WireCashFlow, WireDec,
-    WireIncomeStatementReport, WireMixed, checked_date, compute, today_utc, wire_mixed,
+    ConversionQuery, Window, WireAccountReport, WireBalanceSheetColumns, WireCashFlow, WireDec,
+    WireIncomeStatementReport, WireMixed, checked_date, compute, parse_conversion, today_utc,
+    wire_mixed,
 };
 use crate::security::no_store_json as no_store;
 use crate::{AppState, JournalLocation, Snapshot};
@@ -159,12 +165,19 @@ pub(crate) const MAX_JOURNAL_ENTRIES: usize = 5000;
 /// written without cents has precision 0 and places 0; one written `$1,000.00`
 /// has both at 2, and one computed as an average may have places 2 and
 /// precision 0).
+///
+/// `annotation` is the amount's `{…}` lot and `@`/`@@` cost as the file writes
+/// them (`{$250.00} @ $1.15`), absent when it has neither. A client keeps it
+/// as it was given, opaque, and sends it back on the same amount: the run
+/// projects the cost, the preview and a save write it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireAmount {
     commodity: String,
     quantity: WireDec,
     precision: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    annotation: Option<String>,
 }
 
 impl From<&Amount> for WireAmount {
@@ -173,6 +186,7 @@ impl From<&Amount> for WireAmount {
             commodity: amount.commodity.0.clone(),
             quantity: WireDec::from(amount.quantity),
             precision: amount.style.precision,
+            annotation: amount_annotation(amount),
         }
     }
 }
@@ -736,6 +750,75 @@ impl From<&ForecastDefaults> for WireForecastDefaults {
     }
 }
 
+/// One account whose projected monthly flow is far from its recent history:
+/// the engine's catch for an extra zero, a dropped digit, a yearly amount on a
+/// monthly rule, income with an expense's sign, or a rule written twice.
+///
+/// Both figures are monthly, in the journal's own sign and in one direction of
+/// the account's flows (never their net), rounded to the commodity's display
+/// precision.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireUnusual {
+    /// The account checked, read with its subaccounts.
+    account: String,
+    commodity: String,
+    /// `high` | `low` | `reversed` | `doubled`.
+    kind: &'static str,
+    /// What the scenario's recurring lines move through `account` a month.
+    projected: WireDec,
+    /// The account's monthly average over `months`, in `projected`'s
+    /// direction; the opposite direction for `reversed`.
+    usual: WireDec,
+    /// The whole months of history averaged.
+    months: u32,
+    /// The rules (`ScenarioLine.group`) whose lines make up `projected`, all
+    /// of them, sorted.
+    groups: Vec<String>,
+}
+
+impl From<&Unusual> for WireUnusual {
+    fn from(unusual: &Unusual) -> Self {
+        Self {
+            account: unusual.account.clone(),
+            commodity: unusual.commodity.0.clone(),
+            kind: unusual.kind.as_str(),
+            projected: WireDec::from(unusual.projected),
+            usual: WireDec::from(unusual.usual),
+            months: unusual.months,
+            groups: unusual.groups.clone(),
+        }
+    }
+}
+
+/// One recurring line's nominal rate: how many times its period fires in a
+/// year and what that comes to a month, which the list shows beside a rule
+/// that is not monthly. Only the engine expands `every 2 weeks`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireLineRate {
+    /// The line's rule (`ScenarioLine.group`).
+    group: String,
+    /// The line (`ScenarioLine.id`).
+    line: String,
+    /// `weekly` 52, `every 2 weeks` 26, `monthly` 12, `yearly` 1.
+    fires_per_year: u32,
+    /// The base amount × `firesPerYear` / 12, growth ignored, in the line's
+    /// own commodity and sign, at the commodity's display precision.
+    per_month: WireDec,
+}
+
+impl From<&LineRate> for WireLineRate {
+    fn from(rate: &LineRate) -> Self {
+        Self {
+            group: rate.group.clone(),
+            line: rate.line.clone(),
+            fires_per_year: rate.fires_per_year,
+            per_month: WireDec::from(rate.per_month),
+        }
+    }
+}
+
 /// Which part of the scenario produced a generated transaction.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -831,6 +914,14 @@ pub(crate) struct WireProjection {
     /// The statement of cash flows over the same columns.
     cash_flow: WireCashFlow,
     defaults: WireForecastDefaults,
+    /// Accounts whose projected monthly flow is far from their recent
+    /// history, sorted by account, commodity and kind. `[]` when nothing looks
+    /// out of line, and always present.
+    unusual: Vec<WireUnusual>,
+    /// Every recurring flow line's rate, in scenario order: never a one-off,
+    /// an asset row, an `=` rule or a disabled entry. `[]` when there are
+    /// none, and always present.
+    rates: Vec<WireLineRate>,
     /// Every account per column (`hledger balance`), when the request asked
     /// for it with `accounts`; `null` otherwise.
     accounts: Option<WireAccountReport>,
@@ -905,6 +996,8 @@ struct WireCompareCash {
 /// labels.
 fn wire_statements(
     statements: &ProjectedStatements,
+    income_statement: &Converted<IncomeStatementReport<Columns>>,
+    value: &'static str,
     names: &BTreeMap<String, String>,
 ) -> Result<
     (
@@ -920,7 +1013,7 @@ fn wire_statements(
             &statements.spans,
             "market",
         ),
-        WireIncomeStatementReport::columns(&statements.income_statement, "market"),
+        WireIncomeStatementReport::columns(income_statement, value),
         WireCashFlow::from(&statements.cash_flow),
     ))
 }
@@ -976,6 +1069,8 @@ impl WireProjection {
             income_statement,
             cash_flow,
             defaults: WireForecastDefaults::from(&projection.forecast.defaults),
+            unusual: projection.unusual.iter().map(WireUnusual::from).collect(),
+            rates: projection.rates.iter().map(WireLineRate::from).collect(),
             accounts: None,
             journal: None,
             compare: None,
@@ -1017,6 +1112,19 @@ struct AmountIn {
     /// which is what an amount typed straight into the table means.
     #[serde(default)]
     precision: Option<u32>,
+    /// The amount's lot and cost, exactly as [`WireAmount::annotation`] served
+    /// them. Read by the journal parser under the main journal's styles.
+    #[serde(default)]
+    annotation: Option<String>,
+    // MERGE SEAM: added for the projection editor's quantity edits; the
+    // scenario body only, no query parameter.
+    /// The quantity `annotation` was served on, once an edit has moved the
+    /// amount off it: a total cost (`@@`) or lot (`{{…}}`) then moves with
+    /// the quantity at the same unit price ([`annotated_on`]). Absent: the
+    /// annotation is on this amount's own quantity. Read only beside an
+    /// `annotation`.
+    #[serde(default)]
+    annotated_quantity: Option<WireDecIn>,
 }
 
 /// A recurrence on the way in: `{"raw": "monthly from 2027-04-01"}`.
@@ -1284,8 +1392,21 @@ pub(crate) struct RunRequest {
     lookback: Option<usize>,
     #[serde(default)]
     depth: Option<usize>,
+    /// The Show in commodity: the balance sheet and cash are valued into it,
+    /// and the income statement converts into it.
     #[serde(default)]
     value_in: Option<String>,
+    /// The income statement's Commodities choice, as the Reports P&L reads it
+    /// (`value`, `atCost`, `only`, `except` beside `valueIn`). A client sends
+    /// only what differs from as recorded.
+    #[serde(default)]
+    value: Option<String>,
+    #[serde(default)]
+    at_cost: bool,
+    #[serde(default)]
+    only: Option<Vec<String>>,
+    #[serde(default)]
+    except: Option<Vec<String>>,
     /// Ask for the Accounts reading. Absent, `accounts` answers `null`: a
     /// reading only one tab shows is computed only while that tab is open.
     #[serde(default)]
@@ -1300,6 +1421,31 @@ pub(crate) struct RunRequest {
     /// first actual day and answer `compare`. Needs `lookback >= 1`.
     #[serde(default)]
     compare: bool,
+}
+
+impl RunRequest {
+    /// The income statement's [`Conversion`], with the `value` spelling its
+    /// statement echoes: the Reports P&L's own parse, so the two refuse the
+    /// same things.
+    fn conversion(&self) -> Result<(Conversion, &'static str), AppError> {
+        // Each list as the query string spells it. `[""]` is the
+        // bare-number commodity, which that spelling writes as `only=`; an
+        // empty list names nothing, so it filters nothing.
+        let comma_list = |symbols: &Option<Vec<String>>| {
+            symbols
+                .as_ref()
+                .filter(|symbols| !symbols.is_empty())
+                .map(|symbols| symbols.join(","))
+        };
+        let (only, except) = (comma_list(&self.only), comma_list(&self.except));
+        parse_conversion(ConversionQuery {
+            value: self.value.as_deref(),
+            value_in: self.value_in.as_deref(),
+            at_cost: self.at_cost.then_some("1"),
+            only: only.as_deref(),
+            except: except.as_deref(),
+        })
+    }
 }
 
 /// `accounts` in a run request: which reading of the columns, and whether
@@ -1402,6 +1548,33 @@ fn amount_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
         cost: None,
         lot: None,
     })
+}
+
+/// [`amount_from_wire`] plus the lot and cost its `annotation` states, read
+/// under `styles` as the file will read them.
+fn annotated_from_wire(amount: &AmountIn, styles: &JournalStyles<'_>) -> Result<Amount, AppError> {
+    let decoded = amount_from_wire(amount)?;
+    match amount.annotation.as_deref() {
+        None => Ok(decoded),
+        Some(annotation) => {
+            let written_on = amount
+                .annotated_quantity
+                .as_ref()
+                .map(dec_from_wire)
+                .transpose()?;
+            annotated_on(&decoded, annotation, written_on, styles).map_err(refused)
+        }
+    }
+}
+
+/// An opening balance: an amount, never a cost or a lot.
+fn opening_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
+    if amount.annotation.is_some() {
+        return Err(AppError::BadRequest(
+            "an opening balance is a balance, so it carries no cost or lot".to_string(),
+        ));
+    }
+    amount_from_wire(amount)
 }
 
 fn account_from_wire(account: &str) -> Result<AccountName, AppError> {
@@ -1607,11 +1780,11 @@ fn scenario_from_wire(
                 group: line.group.clone(),
                 role,
                 account: account_from_wire(&line.account)?,
-                amount: amount_from_wire(&line.amount)?,
+                amount: annotated_from_wire(&line.amount, styles)?,
                 // `simple`/`base`/`from`/`to` are echoes; `raw` is the fact.
                 period: parse_period_spec(&line.period.raw),
                 growth: line.growth.as_ref().map(growth_from_wire).transpose()?,
-                opening: line.opening.as_ref().map(amount_from_wire).transpose()?,
+                opening: line.opening.as_ref().map(opening_from_wire).transpose()?,
                 note: line.note.clone(),
                 source: source_from_wire(line.source.as_deref())?,
             })
@@ -1636,7 +1809,7 @@ fn scenario_from_wire(
                 .map(|posting| {
                     Ok(virtual_posting(
                         account_from_wire(&posting.account)?,
-                        amount_from_wire(&posting.amount)?,
+                        annotated_from_wire(&posting.amount, styles)?,
                     ))
                 })
                 .collect::<Result<_, AppError>>()?;
@@ -1947,7 +2120,12 @@ fn checked_layout(scenario: Scenario) -> Result<Scenario, AppError> {
 ///   the forecast; `lookback + count` is held to `MAX_BUCKETS`.
 /// - `valueIn=$` — the commodity balances are valued into. The cash series
 ///   adds generated flows unvalued, and warns about a scenario in another
-///   commodity; the statements value every column as the Reports tab does.
+///   commodity; the balance sheet values every column as the Reports tab does.
+/// - `value`, `atCost`, `only`, `except` (with `valueIn`) — the income
+///   statement's Commodities choice, read exactly as the Reports P&L reads
+///   it: as recorded by default, each posting valued at its own date when
+///   shown in a commodity, and the same `400`s. Its actual columns are the
+///   Reports P&L over the same periods.
 /// - `compare: true` — also answer `compare`: the `lookback` actual
 ///   periods beside the scenario as projected on their first day (its own
 ///   cached real side), `2 × lookback` columns per statement. `400` at
@@ -1958,6 +2136,8 @@ pub(crate) async fn run(
     payload: Result<Json<RunRequest>, JsonRejection>,
 ) -> Result<Json<WireProjection>, AppError> {
     let request = json_body(payload)?;
+    // Parsed first, so a choice the Reports P&L would refuse is a 400 here too.
+    let (conversion, value_label) = request.conversion()?;
     let snapshot = state.snapshot();
     let window = Window::resolve_named(
         "asOf",
@@ -1968,11 +2148,9 @@ pub(crate) async fn run(
     )?;
     let lookback = checked_lookback(request.lookback, window.count)?;
     checked_compare(request.compare, lookback)?; // MERGE SEAM: Compare vs actuals
-    let value_in = request
-        .value_in
-        .map(|symbol| symbol.trim().to_string())
-        .filter(|symbol| !symbol.is_empty())
-        .map(Commodity);
+    // The statements' own target, so `valueIn: ""` (bare numbers) values the
+    // balance sheet and cash in it too.
+    let value_in = conversion.target().cloned();
     // Decoded (and bounded) BEFORE a `compute` slot is claimed: a scenario we
     // are going to refuse must not first wait for a core.
     let decoded = scenario_from_wire(
@@ -2015,7 +2193,20 @@ pub(crate) async fn run(
                 // The page's depth slider: `hledger is --depth N`.
                 is_depth: Some(window.depth),
                 cf_depth: window.depth,
+                // The page shows `projected_income_statement` instead.
+                income_statement: false,
             },
+        )?;
+        // The income statement the page shows: the Reports P&L's converted
+        // path under the Commodities choice. `projected_statements` above
+        // builds only the balance sheet and the cash flow statement.
+        let income_statement = projected_income_statement(
+            journal,
+            &real,
+            &facts,
+            &projection.forecast,
+            &conversion,
+            Some(window.depth),
         )?;
         // MERGE SEAM: Compare vs actuals reads `scenario` again below for the backtest.
         // The Accounts reading: every account per column over `lookback ++
@@ -2031,6 +2222,8 @@ pub(crate) async fn run(
             bs_depth: None,
             is_depth: Some(window.depth),
             cf_depth: window.depth,
+            // The page shows `projected_income_statement` instead.
+            income_statement: false,
         };
         // MERGE SEAM: Compare vs actuals. With `compare`, the Accounts and Journal
         // readings are the comparison's, so the forward ones are not built.
@@ -2071,14 +2264,27 @@ pub(crate) async fn run(
                     &as_projected.forecast,
                     &statement_opts,
                 )?;
+                let compared_income = compared_income_statement(
+                    journal,
+                    &real,
+                    &backtest,
+                    &facts,
+                    &as_projected.forecast,
+                    &conversion,
+                    Some(window.depth),
+                )?;
                 let accounts = accounts_opts
                     .map(|opts| {
                         compared_accounts(&real, &backtest, &facts, &as_projected.forecast, &opts)
                             .map(|report| WireAccountReport::from(&report))
                     })
                     .transpose()?;
-                let (balance_sheet, income_statement, cash_flow) =
-                    wire_statements(&compared_as_projected(compared), &names)?;
+                let (balance_sheet, income_statement, cash_flow) = wire_statements(
+                    &compared_as_projected(compared),
+                    &compared_income,
+                    value_label,
+                    &names,
+                )?;
                 Some(WireComparison {
                     from: backtest_key.cutoff.clone(),
                     actuals_end: projection.start.clone(),
@@ -2101,7 +2307,10 @@ pub(crate) async fn run(
             accounts,
             journal: generated,
             compare,
-            ..WireProjection::new(&projection, wire_statements(&statements, &names)?)
+            ..WireProjection::new(
+                &projection,
+                wire_statements(&statements, &income_statement, value_label, &names)?,
+            )
         })
     })
     .await
@@ -2940,6 +3149,15 @@ fn update_scenario(
     let doc = ProjectionDoc::parse_with_styles(&text, &name, declared, inherited)
         .map_err(|error| serialize_failed(id, &error))?;
     let mut scenario = with_file_text(&doc, scenario);
+    // An amount sent without its `annotation` (a client from before the wire
+    // carried one, or one that rebuilt the amount) takes its cost and lot back
+    // from the file, so a save never drops a rule's `@`, `@@` or `{…}`. One
+    // sent with an annotation keeps its own. A client therefore cannot REMOVE
+    // a cost by leaving it out, which is fine while the editor cannot edit
+    // costs; once it can, a removal has to be stated on the wire.
+    if let Some(restored) = doc.with_written_amounts(&scenario) {
+        scenario = std::borrow::Cow::Owned(restored);
+    }
     // The default marker is the FILE's, not the client's: read
     // from the bytes the revision was just checked against, so a save keeps a
     // star set from anywhere — and one from an older client keeps it too.

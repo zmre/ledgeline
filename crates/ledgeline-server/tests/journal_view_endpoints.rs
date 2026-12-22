@@ -983,3 +983,205 @@ async fn series_etag_is_dated_by_today() {
     let (later, _, _) = get_with(&state, &tomorrow, &[(header::IF_NONE_MATCH, &etag)]).await;
     assert_eq!(later, StatusCode::OK);
 }
+
+// ===========================================================================
+// Home's commodity choice: the summary, its chart and the cash balances
+// ===========================================================================
+
+/// `fixtures/conversions/multi-currency.journal`: rupees, dollars, euros,
+/// shares, reward points and AI tokens, with costs and `P` prices.
+fn multi_currency_state() -> AppState {
+    let path = fixtures_dir().join("conversions/multi-currency.journal");
+    let text = std::fs::read_to_string(&path).expect("fixture readable");
+    AppState::from_journal(&parse_journal(&text, &path.to_string_lossy()).expect("parses"))
+}
+
+/// `₹`, percent-encoded for a URI.
+const RUPEE: &str = "%E2%82%B9";
+
+/// A wire decimal (`{m, p}`) as `(mantissa, places)` with trailing zeros
+/// dropped, so `450000.00` and `450000.0000` compare equal.
+fn canon(value: &Value) -> (i128, u32) {
+    let mut mantissa: i128 = value["m"]
+        .as_str()
+        .expect("mantissa")
+        .parse()
+        .expect("number");
+    let mut places = u32::try_from(value["p"].as_u64().expect("places")).expect("fits");
+    while places > 0 && mantissa % 10 == 0 {
+        mantissa /= 10;
+        places -= 1;
+    }
+    (mantissa, places)
+}
+
+/// The summary's entry for `commodity`.
+fn per_commodity<'a>(body: &'a Value, commodity: &str) -> &'a Value {
+    body["perCommodity"]
+        .as_array()
+        .expect("perCommodity")
+        .iter()
+        .find(|entry| entry["commodity"] == commodity)
+        .unwrap_or_else(|| panic!("no {commodity} in {body}"))
+}
+
+/// As recorded is the default on all three routes: `value=none` is the same
+/// request, nothing is unpriced, and the Commodities control's block
+/// (`commodityOptions`, beside the selector lists the routes already had)
+/// offers every currency the prices reach.
+#[tokio::test]
+async fn home_routes_default_to_as_recorded_and_offer_the_choice() {
+    let state = multi_currency_state();
+    for (uri, joiner) in [
+        ("/api/journal/summary", "?"),
+        ("/api/balances/cash?asOf=2026-06-30", "&"),
+    ] {
+        let defaulted = json(&state, uri).await;
+        assert_eq!(
+            defaulted,
+            json(&state, &format!("{uri}{joiner}value=none")).await,
+            "{uri}"
+        );
+        assert_eq!(
+            defaulted["meta"],
+            serde_json::json!({"unpriced": [], "fromCosts": []}),
+            "{uri}"
+        );
+        let options = &defaulted["commodityOptions"];
+        assert!(
+            options["present"].as_array().expect("present").len() >= 2,
+            "{uri}: {options}"
+        );
+        assert!(
+            options["showIn"]
+                .as_array()
+                .expect("showIn")
+                .contains(&serde_json::json!("₹")),
+            "{uri}: {options}"
+        );
+    }
+    let chart = json(
+        &state,
+        "/api/journal/chart?commodity=%E2%82%B9&category=expense",
+    )
+    .await;
+    assert_eq!(
+        chart["meta"],
+        serde_json::json!({"unpriced": [], "fromCosts": []})
+    );
+}
+
+/// Shown in rupees, each posting is valued at its own date: `hledger -f
+/// fixtures/conversions/multi-currency.journal is --value=then,₹
+/// --infer-market-prices` says Revenues `500 POINTS, ₹450,000.00`, Expenses
+/// `₹13,875.88`. POINTS has no price, so it stays itself and is named. The
+/// debit and credit totals and the row count stay as recorded.
+#[tokio::test]
+async fn home_summary_in_rupees_values_each_posting_at_its_date() {
+    let state = multi_currency_state();
+    let recorded = json(&state, "/api/journal/summary").await;
+    let body = json(&state, &format!("/api/journal/summary?valueIn={RUPEE}")).await;
+    assert_eq!(body["primary"], "₹");
+    assert_eq!(body["commodities"][0], "₹");
+    let rupees = per_commodity(&body, "₹");
+    assert_eq!(canon(&rupees["income"]), (450_000, 0));
+    assert_eq!(canon(&rupees["expenses"]), (1_387_588, 2));
+    assert_eq!(canon(&per_commodity(&body, "POINTS")["income"]), (500, 0));
+    assert_eq!(body["meta"]["unpriced"], serde_json::json!(["POINTS"]));
+    assert_eq!(body["debitCredit"], recorded["debitCredit"]);
+    assert_eq!(body["total"], recorded["total"]);
+    assert_eq!(body["commodityOptions"], recorded["commodityOptions"]);
+}
+
+/// The chart reads each posting as the summary does: `hledger -f
+/// fixtures/conversions/multi-currency.journal bal type:X --value=then,₹
+/// --infer-market-prices` is `₹7,304.00` travel, `₹6,500.00` food, `₹71.88`
+/// ai.
+#[tokio::test]
+async fn home_chart_in_rupees_draws_every_expense() {
+    let state = multi_currency_state();
+    let pie = json(
+        &state,
+        &format!("/api/journal/chart?commodity={RUPEE}&category=expense&valueIn={RUPEE}"),
+    )
+    .await;
+    let formatted: Vec<&str> = pie["pie"]
+        .as_array()
+        .expect("pie")
+        .iter()
+        .map(|slice| slice["formatted"].as_str().expect("formatted"))
+        .collect();
+    assert_eq!(formatted, ["₹7,304.00", "₹6,500.00", "₹71.88"]);
+    assert_eq!(pie["meta"]["unpriced"], serde_json::json!(["POINTS"]));
+}
+
+/// The Balances view values each balance at its as-of date: `hledger -f
+/// fixtures/conversions/multi-currency.journal bal type:CL -X ₹
+/// --infer-market-prices -e 2026-07-01` totals `₹1,066,506.90`.
+#[tokio::test]
+async fn home_cash_in_rupees_values_each_balance_at_its_date() {
+    let state = multi_currency_state();
+    let body = json(
+        &state,
+        &format!("/api/balances/cash?asOf=2026-06-30&valueIn={RUPEE}"),
+    )
+    .await;
+    assert_eq!(body["commodities"], serde_json::json!(["₹"]));
+    assert_eq!(canon(&body["summaries"][0]["totalCash"]), (10_665_069, 1));
+    assert_eq!(body["meta"]["unpriced"], serde_json::json!([]));
+}
+
+/// Every bad choice is a `400` naming what was wrong, on all three routes.
+#[tokio::test]
+async fn home_routes_refuse_what_they_cannot_answer() {
+    let state = multi_currency_state();
+    for uri in [
+        "/api/journal/summary?today=2026-07-08",
+        "/api/journal/chart?commodity=%E2%82%B9",
+        "/api/balances/cash?asOf=2026-06-30",
+    ] {
+        for query in [
+            "only=$&except=POINTS",
+            "atCost=yes",
+            "value=fair",
+            "valueIn=GBP",
+        ] {
+            let (status, _, body) = get_with(&state, &format!("{uri}&{query}"), &[]).await;
+            assert_eq!(
+                status,
+                StatusCode::BAD_REQUEST,
+                "{uri}&{query}: {}",
+                String::from_utf8_lossy(&body)
+            );
+        }
+    }
+}
+
+/// A book in one commodity is offered no choice: its block names that
+/// commodity alone, and nothing is priced to say so.
+#[tokio::test]
+async fn a_one_commodity_book_offers_no_choice() {
+    let text = "\
+account assets:checking  ; type: C
+account income:salary    ; type: R
+account expenses:food    ; type: X
+
+2026-01-01 Pay
+    assets:checking     $100.00
+    income:salary
+
+2026-01-02 Groceries
+    expenses:food        $20.00
+    assets:checking
+";
+    let state = AppState::from_journal(&parse_journal(text, "one.journal").expect("parses"));
+    for uri in ["/api/journal/summary", "/api/balances/cash?asOf=2026-06-30"] {
+        let body = json(&state, uri).await;
+        assert_eq!(
+            body["commodityOptions"],
+            serde_json::json!({"present": ["$"], "showIn": [], "hasCosts": false}),
+            "{uri}"
+        );
+        assert_eq!(body["meta"]["unpriced"], serde_json::json!([]), "{uri}");
+    }
+}

@@ -9,7 +9,7 @@ tags: [reports, accounts]
 
 The Accounts report shows every account in your journal, one row per account
 and one column per period. These are the raw figures the statements are built
-from, before any grouping, sections or valuation.
+from, before any grouping or sections.
 
 Accounts are grouped by type, and each type shows different figures:
 
@@ -24,8 +24,9 @@ because adding balances to movements means nothing. Accounts with no type
 declared and none that can be inferred are listed under **Other accounts** and
 read as movements.
 
-Amounts are shown as written, one line per commodity, and are not valued into
-one currency. Signs are hledger's: revenue and liabilities are negative.
+Amounts are shown as recorded, one line per commodity, unless you pick a
+commodity to show them in. Signs are hledger's: revenue and liabilities are
+negative.
 
 ## Controls
 
@@ -46,11 +47,18 @@ groceries and restaurants. Sections with nothing ticked drop out, and each
 total becomes **Total selected …**, summed over the ticked accounts alone. The
 export holds what the table shows.
 
-The commodity menu next to it starts on **All commodities**. Pick one, such as
-`$`, `EUR`, or a unit you count like `km` or `commit`, and every cell and total
-shows only that commodity. Rows with none of it drop out unless **Show empty
-accounts** is ticked. With one commodity picked and more than one period, a
-line chart sits above the table, with one line for each account row that has
+When the report holds more than one commodity, the **Commodities** button in the
+controls bar starts on **As recorded**. It's the same control as on the Balance Sheet
+and P&L (see [Commodities and valuation](index.md#commodities-and-valuation)).
+**Show in** converts every cell into one commodity: balances at each period's
+end, and the change columns at each transaction's date. **only** beside `$`,
+`EUR`, or a unit you count like `km` or `commit` shows only that commodity in
+every cell and total. Rows with nothing left drop out unless **Show empty
+accounts** is ticked.
+
+When every figure is in one commodity and there is more than one period, a
+line chart sits above the table. That's after Show in, after **only** one
+commodity, or in a journal that holds one. It has one line for each account row that has
 no rows showing under it, so folding a parent draws it as one line. Each line
 plots the same figures as its row. Balance sections (assets and liabilities)
 get their own chart of end-of-period balances. Every other section goes on a
@@ -58,8 +66,10 @@ chart of each period's change. Tick **Running total** on that chart to add the
 changes up as they go, which suits counters such as stars or lines of code. The
 sum starts at zero at the first period shown. To chart a counter's true total
 from the start of the journal, declare its account as an asset. A chart draws the 10 largest accounts at most
-and says how many it left out. The commodity is saved in the page address with
-the other controls, and the export holds only that commodity too.
+and says how many it left out. The choice is remembered for the ledger and saved
+in the page address with the other controls, and the export holds what the
+table shows, with the choice in its parameters line. A link saved with the older
+`commodity` and `as` opens on the same figures.
 
 Any row with accounts under it has an arrow. Click the arrow to fold those
 rows away, and click it again to bring them back. **Collapse all** and
@@ -71,7 +81,30 @@ the depth.
 
 The asset and liability columns are `hledger balance -H -M` (each period's
 closing balance). The other columns, and every row's last column, are
-`hledger balance -M -T`. Both use the same `--tree --depth` and no `--value`.
+`hledger balance -M -T`. Both use the same `--tree --depth` and, as recorded,
+no `--value`. A Commodities choice adds hledger's options for it: a `cur:`
+query for the commodities it keeps, `-B` for At cost, and for Show in ₹,
+`-X ₹ --infer-market-prices` on the balance columns and
+`--value=then,₹ --infer-market-prices` on the others.
 
 The same report over a projection is the [Accounts reading on
 Projections](../projections/index.md#accounts).
+
+## API
+
+```
+GET /api/reports/accounts
+      ?from=YYYY-MM-DD&to=YYYY-MM-DD   (a range; or end=YYYY-MM-DD&count=N, trailing)
+      &interval=total|monthly|quarterly|yearly   (default: monthly)
+      &depth=N, &empty=1
+      &value, &valueIn, &atCost, &only, &except   (default: as recorded)
+```
+
+`value`, `valueIn`, `atCost`, `only` and `except` are the [commodities and
+valuation parameters](balance-sheet.md#commodities-and-valuation-parameters)
+the statements take. Asset and liability sections are valued at each period's
+end, and their Δ is the valued closing balance less the valued opening one.
+The change sections are valued at each posting's date. The older
+`commodity=X` reads as `only=X`; sending it with `only` or `except` is a `400`.
+The response always carries `meta` and `commodities`, and has no `value` or
+`base`.

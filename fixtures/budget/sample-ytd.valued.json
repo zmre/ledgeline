@@ -21,9 +21,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 2882479,
-                "decimalPlaces": 2,
-                "floatingPoint": 28824.79
+                "decimalMantissa": 288225025,
+                "decimalPlaces": 4,
+                "floatingPoint": 28822.5025
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -74,9 +74,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 2882479,
-              "decimalPlaces": 2,
-              "floatingPoint": 28824.79
+              "decimalMantissa": 288225025,
+              "decimalPlaces": 4,
+              "floatingPoint": 28822.5025
             },
             "astyle": {
               "ascommodityside": "L",
@@ -127,9 +127,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 2882479,
-              "decimalPlaces": 2,
-              "floatingPoint": 28824.79
+              "decimalMantissa": 288225025,
+              "decimalPlaces": 4,
+              "floatingPoint": 28822.5025
             },
             "astyle": {
               "ascommodityside": "L",
@@ -504,9 +504,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 38188,
-                "decimalPlaces": 2,
-                "floatingPoint": 381.88
+                "decimalMantissa": 3816925,
+                "decimalPlaces": 4,
+                "floatingPoint": 381.6925
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -557,9 +557,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 38188,
-              "decimalPlaces": 2,
-              "floatingPoint": 381.88
+              "decimalMantissa": 3816925,
+              "decimalPlaces": 4,
+              "floatingPoint": 381.6925
             },
             "astyle": {
               "ascommodityside": "L",
@@ -610,9 +610,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 38188,
-              "decimalPlaces": 2,
-              "floatingPoint": 381.88
+              "decimalMantissa": 3816925,
+              "decimalPlaces": 4,
+              "floatingPoint": 381.6925
             },
             "astyle": {
               "ascommodityside": "L",
@@ -826,9 +826,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 65640,
+                "decimalMantissa": 65430,
                 "decimalPlaces": 2,
-                "floatingPoint": 656.4
+                "floatingPoint": 654.3
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -879,9 +879,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 6564,
+              "decimalMantissa": 6543,
               "decimalPlaces": 1,
-              "floatingPoint": 656.4
+              "floatingPoint": 654.3
             },
             "astyle": {
               "ascommodityside": "L",
@@ -932,9 +932,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 65640,
+              "decimalMantissa": 65430,
               "decimalPlaces": 2,
-              "floatingPoint": 656.4
+              "floatingPoint": 654.3
             },
             "astyle": {
               "ascommodityside": "L",
@@ -1148,9 +1148,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": -25693415,
-                "decimalPlaces": 3,
-                "floatingPoint": -25693.415
+                "decimalMantissa": -288225025,
+                "decimalPlaces": 4,
+                "floatingPoint": -28822.5025
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -1165,92 +1165,6 @@
                 "asprecision": 2,
                 "asrounding": "HardRounding"
               }
-            },
-            {
-              "acommodity": "NVDA",
-              "acost": {
-                "contents": {
-                  "acommodity": "$",
-                  "acost": null,
-                  "acostbasis": null,
-                  "aquantity": {
-                    "decimalMantissa": 20560,
-                    "decimalPlaces": 2,
-                    "floatingPoint": 205.6
-                  },
-                  "astyle": {
-                    "ascommodityside": "L",
-                    "ascommodityspaced": false,
-                    "asdecimalmark": ".",
-                    "asdigitgroups": [
-                      ",",
-                      [
-                        3
-                      ]
-                    ],
-                    "asprecision": 2,
-                    "asrounding": "HardRounding"
-                  }
-                },
-                "tag": "UnitCost"
-              },
-              "acostbasis": null,
-              "aquantity": {
-                "decimalMantissa": -12,
-                "decimalPlaces": 0,
-                "floatingPoint": -12
-              },
-              "astyle": {
-                "ascommodityside": "R",
-                "ascommodityspaced": true,
-                "asdecimalmark": ".",
-                "asdigitgroups": null,
-                "asprecision": 1,
-                "asrounding": "HardRounding"
-              }
-            },
-            {
-              "acommodity": "TSLA",
-              "acost": {
-                "contents": {
-                  "acommodity": "$",
-                  "acost": null,
-                  "acostbasis": null,
-                  "aquantity": {
-                    "decimalMantissa": 31500,
-                    "decimalPlaces": 2,
-                    "floatingPoint": 315
-                  },
-                  "astyle": {
-                    "ascommodityside": "L",
-                    "ascommodityspaced": false,
-                    "asdecimalmark": ".",
-                    "asdigitgroups": [
-                      ",",
-                      [
-                        3
-                      ]
-                    ],
-                    "asprecision": 2,
-                    "asrounding": "HardRounding"
-                  }
-                },
-                "tag": "UnitCost"
-              },
-              "acostbasis": null,
-              "aquantity": {
-                "decimalMantissa": -2,
-                "decimalPlaces": 0,
-                "floatingPoint": -2
-              },
-              "astyle": {
-                "ascommodityside": "R",
-                "ascommodityspaced": true,
-                "asdecimalmark": ".",
-                "asdigitgroups": null,
-                "asprecision": 1,
-                "asrounding": "HardRounding"
-              }
             }
           ],
           null
@@ -1263,9 +1177,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": -25693415,
-              "decimalPlaces": 3,
-              "floatingPoint": -25693.415
+              "decimalMantissa": -288225025,
+              "decimalPlaces": 4,
+              "floatingPoint": -28822.5025
             },
             "astyle": {
               "ascommodityside": "L",
@@ -1278,92 +1192,6 @@
                 ]
               ],
               "asprecision": 2,
-              "asrounding": "HardRounding"
-            }
-          },
-          {
-            "acommodity": "NVDA",
-            "acost": {
-              "contents": {
-                "acommodity": "$",
-                "acost": null,
-                "acostbasis": null,
-                "aquantity": {
-                  "decimalMantissa": 20560,
-                  "decimalPlaces": 2,
-                  "floatingPoint": 205.6
-                },
-                "astyle": {
-                  "ascommodityside": "L",
-                  "ascommodityspaced": false,
-                  "asdecimalmark": ".",
-                  "asdigitgroups": [
-                    ",",
-                    [
-                      3
-                    ]
-                  ],
-                  "asprecision": 2,
-                  "asrounding": "HardRounding"
-                }
-              },
-              "tag": "UnitCost"
-            },
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": -12,
-              "decimalPlaces": 0,
-              "floatingPoint": -12
-            },
-            "astyle": {
-              "ascommodityside": "R",
-              "ascommodityspaced": true,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 1,
-              "asrounding": "HardRounding"
-            }
-          },
-          {
-            "acommodity": "TSLA",
-            "acost": {
-              "contents": {
-                "acommodity": "$",
-                "acost": null,
-                "acostbasis": null,
-                "aquantity": {
-                  "decimalMantissa": 31500,
-                  "decimalPlaces": 2,
-                  "floatingPoint": 315
-                },
-                "astyle": {
-                  "ascommodityside": "L",
-                  "ascommodityspaced": false,
-                  "asdecimalmark": ".",
-                  "asdigitgroups": [
-                    ",",
-                    [
-                      3
-                    ]
-                  ],
-                  "asprecision": 2,
-                  "asrounding": "HardRounding"
-                }
-              },
-              "tag": "UnitCost"
-            },
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": -2,
-              "decimalPlaces": 0,
-              "floatingPoint": -2
-            },
-            "astyle": {
-              "ascommodityside": "R",
-              "ascommodityspaced": true,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 1,
               "asrounding": "HardRounding"
             }
           }
@@ -1378,9 +1206,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": -25693415,
-              "decimalPlaces": 3,
-              "floatingPoint": -25693.415
+              "decimalMantissa": -288225025,
+              "decimalPlaces": 4,
+              "floatingPoint": -28822.5025
             },
             "astyle": {
               "ascommodityside": "L",
@@ -1393,92 +1221,6 @@
                 ]
               ],
               "asprecision": 2,
-              "asrounding": "HardRounding"
-            }
-          },
-          {
-            "acommodity": "NVDA",
-            "acost": {
-              "contents": {
-                "acommodity": "$",
-                "acost": null,
-                "acostbasis": null,
-                "aquantity": {
-                  "decimalMantissa": 20560,
-                  "decimalPlaces": 2,
-                  "floatingPoint": 205.6
-                },
-                "astyle": {
-                  "ascommodityside": "L",
-                  "ascommodityspaced": false,
-                  "asdecimalmark": ".",
-                  "asdigitgroups": [
-                    ",",
-                    [
-                      3
-                    ]
-                  ],
-                  "asprecision": 2,
-                  "asrounding": "HardRounding"
-                }
-              },
-              "tag": "UnitCost"
-            },
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": -12,
-              "decimalPlaces": 0,
-              "floatingPoint": -12
-            },
-            "astyle": {
-              "ascommodityside": "R",
-              "ascommodityspaced": true,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 1,
-              "asrounding": "HardRounding"
-            }
-          },
-          {
-            "acommodity": "TSLA",
-            "acost": {
-              "contents": {
-                "acommodity": "$",
-                "acost": null,
-                "acostbasis": null,
-                "aquantity": {
-                  "decimalMantissa": 31500,
-                  "decimalPlaces": 2,
-                  "floatingPoint": 315
-                },
-                "astyle": {
-                  "ascommodityside": "L",
-                  "ascommodityspaced": false,
-                  "asdecimalmark": ".",
-                  "asdigitgroups": [
-                    ",",
-                    [
-                      3
-                    ]
-                  ],
-                  "asprecision": 2,
-                  "asrounding": "HardRounding"
-                }
-              },
-              "tag": "UnitCost"
-            },
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": -2,
-              "decimalPlaces": 0,
-              "floatingPoint": -2
-            },
-            "astyle": {
-              "ascommodityside": "R",
-              "ascommodityspaced": true,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 1,
               "asrounding": "HardRounding"
             }
           }
@@ -1496,9 +1238,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 3131375,
-              "decimalPlaces": 3,
-              "floatingPoint": 3131.375
+              "decimalMantissa": 0,
+              "decimalPlaces": 4,
+              "floatingPoint": 0
             },
             "astyle": {
               "ascommodityside": "L",
@@ -1511,92 +1253,6 @@
                 ]
               ],
               "asprecision": 2,
-              "asrounding": "HardRounding"
-            }
-          },
-          {
-            "acommodity": "NVDA",
-            "acost": {
-              "contents": {
-                "acommodity": "$",
-                "acost": null,
-                "acostbasis": null,
-                "aquantity": {
-                  "decimalMantissa": 20560,
-                  "decimalPlaces": 2,
-                  "floatingPoint": 205.6
-                },
-                "astyle": {
-                  "ascommodityside": "L",
-                  "ascommodityspaced": false,
-                  "asdecimalmark": ".",
-                  "asdigitgroups": [
-                    ",",
-                    [
-                      3
-                    ]
-                  ],
-                  "asprecision": 2,
-                  "asrounding": "HardRounding"
-                }
-              },
-              "tag": "UnitCost"
-            },
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": -12,
-              "decimalPlaces": 0,
-              "floatingPoint": -12
-            },
-            "astyle": {
-              "ascommodityside": "R",
-              "ascommodityspaced": true,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 1,
-              "asrounding": "HardRounding"
-            }
-          },
-          {
-            "acommodity": "TSLA",
-            "acost": {
-              "contents": {
-                "acommodity": "$",
-                "acost": null,
-                "acostbasis": null,
-                "aquantity": {
-                  "decimalMantissa": 31500,
-                  "decimalPlaces": 2,
-                  "floatingPoint": 315
-                },
-                "astyle": {
-                  "ascommodityside": "L",
-                  "ascommodityspaced": false,
-                  "asdecimalmark": ".",
-                  "asdigitgroups": [
-                    ",",
-                    [
-                      3
-                    ]
-                  ],
-                  "asprecision": 2,
-                  "asrounding": "HardRounding"
-                }
-              },
-              "tag": "UnitCost"
-            },
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": -2,
-              "decimalPlaces": 0,
-              "floatingPoint": -2
-            },
-            "astyle": {
-              "ascommodityside": "R",
-              "ascommodityspaced": true,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 1,
               "asrounding": "HardRounding"
             }
           }
@@ -1635,9 +1291,9 @@
           "acost": null,
           "acostbasis": null,
           "aquantity": {
-            "decimalMantissa": 3131375,
-            "decimalPlaces": 3,
-            "floatingPoint": 3131.375
+            "decimalMantissa": 0,
+            "decimalPlaces": 0,
+            "floatingPoint": 0
           },
           "astyle": {
             "ascommodityside": "L",
@@ -1650,92 +1306,6 @@
               ]
             ],
             "asprecision": 2,
-            "asrounding": "HardRounding"
-          }
-        },
-        {
-          "acommodity": "NVDA",
-          "acost": {
-            "contents": {
-              "acommodity": "$",
-              "acost": null,
-              "acostbasis": null,
-              "aquantity": {
-                "decimalMantissa": 20560,
-                "decimalPlaces": 2,
-                "floatingPoint": 205.6
-              },
-              "astyle": {
-                "ascommodityside": "L",
-                "ascommodityspaced": false,
-                "asdecimalmark": ".",
-                "asdigitgroups": [
-                  ",",
-                  [
-                    3
-                  ]
-                ],
-                "asprecision": 2,
-                "asrounding": "HardRounding"
-              }
-            },
-            "tag": "UnitCost"
-          },
-          "acostbasis": null,
-          "aquantity": {
-            "decimalMantissa": -12,
-            "decimalPlaces": 0,
-            "floatingPoint": -12
-          },
-          "astyle": {
-            "ascommodityside": "R",
-            "ascommodityspaced": true,
-            "asdecimalmark": ".",
-            "asdigitgroups": null,
-            "asprecision": 1,
-            "asrounding": "HardRounding"
-          }
-        },
-        {
-          "acommodity": "TSLA",
-          "acost": {
-            "contents": {
-              "acommodity": "$",
-              "acost": null,
-              "acostbasis": null,
-              "aquantity": {
-                "decimalMantissa": 31500,
-                "decimalPlaces": 2,
-                "floatingPoint": 315
-              },
-              "astyle": {
-                "ascommodityside": "L",
-                "ascommodityspaced": false,
-                "asdecimalmark": ".",
-                "asdigitgroups": [
-                  ",",
-                  [
-                    3
-                  ]
-                ],
-                "asprecision": 2,
-                "asrounding": "HardRounding"
-              }
-            },
-            "tag": "UnitCost"
-          },
-          "acostbasis": null,
-          "aquantity": {
-            "decimalMantissa": -2,
-            "decimalPlaces": 0,
-            "floatingPoint": -2
-          },
-          "astyle": {
-            "ascommodityside": "R",
-            "ascommodityspaced": true,
-            "asdecimalmark": ".",
-            "asdigitgroups": null,
-            "asprecision": 1,
             "asrounding": "HardRounding"
           }
         }
@@ -1774,9 +1344,9 @@
           "acost": null,
           "acostbasis": null,
           "aquantity": {
-            "decimalMantissa": 3131375,
-            "decimalPlaces": 3,
-            "floatingPoint": 3131.375
+            "decimalMantissa": 0,
+            "decimalPlaces": 4,
+            "floatingPoint": 0
           },
           "astyle": {
             "ascommodityside": "L",
@@ -1789,92 +1359,6 @@
               ]
             ],
             "asprecision": 2,
-            "asrounding": "HardRounding"
-          }
-        },
-        {
-          "acommodity": "NVDA",
-          "acost": {
-            "contents": {
-              "acommodity": "$",
-              "acost": null,
-              "acostbasis": null,
-              "aquantity": {
-                "decimalMantissa": 20560,
-                "decimalPlaces": 2,
-                "floatingPoint": 205.6
-              },
-              "astyle": {
-                "ascommodityside": "L",
-                "ascommodityspaced": false,
-                "asdecimalmark": ".",
-                "asdigitgroups": [
-                  ",",
-                  [
-                    3
-                  ]
-                ],
-                "asprecision": 2,
-                "asrounding": "HardRounding"
-              }
-            },
-            "tag": "UnitCost"
-          },
-          "acostbasis": null,
-          "aquantity": {
-            "decimalMantissa": -12,
-            "decimalPlaces": 0,
-            "floatingPoint": -12
-          },
-          "astyle": {
-            "ascommodityside": "R",
-            "ascommodityspaced": true,
-            "asdecimalmark": ".",
-            "asdigitgroups": null,
-            "asprecision": 1,
-            "asrounding": "HardRounding"
-          }
-        },
-        {
-          "acommodity": "TSLA",
-          "acost": {
-            "contents": {
-              "acommodity": "$",
-              "acost": null,
-              "acostbasis": null,
-              "aquantity": {
-                "decimalMantissa": 31500,
-                "decimalPlaces": 2,
-                "floatingPoint": 315
-              },
-              "astyle": {
-                "ascommodityside": "L",
-                "ascommodityspaced": false,
-                "asdecimalmark": ".",
-                "asdigitgroups": [
-                  ",",
-                  [
-                    3
-                  ]
-                ],
-                "asprecision": 2,
-                "asrounding": "HardRounding"
-              }
-            },
-            "tag": "UnitCost"
-          },
-          "acostbasis": null,
-          "aquantity": {
-            "decimalMantissa": -2,
-            "decimalPlaces": 0,
-            "floatingPoint": -2
-          },
-          "astyle": {
-            "ascommodityside": "R",
-            "ascommodityspaced": true,
-            "asdecimalmark": ".",
-            "asdigitgroups": null,
-            "asprecision": 1,
             "asrounding": "HardRounding"
           }
         }

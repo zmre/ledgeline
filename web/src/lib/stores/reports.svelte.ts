@@ -5,7 +5,8 @@
 // network answers; the last good report stays visible across a refetch (only
 // the very first load shows a spinner).
 
-import {LedgelineApi} from "#lib/api/native.js";
+import {LedgelineApi, type CommodityParams} from "#lib/api/native.js";
+import {commodityQuery, parseList, type CommodityChoice, type CommodityQuery} from "#lib/components/commodityChoice.js";
 import {
     decodeAccountReport,
     decodeBalanceSheetColumns,
@@ -37,30 +38,33 @@ import {createResource} from "./resource.svelte";
  */
 export type AnyReport = SectionedReport | PeriodReport | BalanceSheetReport | BalanceSheetColumns | IncomeStatementReport | CashFlowStatement | AccountReport;
 
-/** The exact query for one tab — only the fields that endpoint honors, so the fetch effect refires minimally. */
+/**
+ * The exact query for one tab — only the fields that endpoint honors, so the fetch effect refires minimally.
+ *
+ * The balance sheet, P&L and Accounts carry their tab's Commodities choice as
+ * flat `CommodityQuery` fields, so `sameReportQuery` still compares primitives.
+ */
 export type ReportQuery =
     // Insights and Subscriptions are served by their own stores
     // (insights.svelte.ts / subscriptions.svelte.ts); these inert variants only
     // keep the tab switches exhaustive — neither is ever fetched here.
     | {tab: "insights"}
     | {tab: "subs"}
-    | {tab: "bs"; asOf: string}
+    | ({tab: "bs"; asOf: string} & CommodityQuery)
     // The multi-period sheet: one column per period end from `from`, the last
     // at `asOf`. A separate variant, not optional keys, so a single-date query
     // never changes identity when the (inert) start moves.
-    | {tab: "bs"; asOf: string; from: string; interval: PeriodInterval}
+    | ({tab: "bs"; asOf: string; from: string; interval: PeriodInterval} & CommodityQuery)
     // `depth` null = unlimited, which the endpoint spells by omitting it;
     // a number clips each group's outline rows.
     // `budget`: the Budget column, so toggling it refetches.
-    | {tab: "is"; from: string; to: string; interval: ReportInterval; depth: number | null; budget: boolean}
+    | ({tab: "is"; from: string; to: string; interval: ReportInterval; depth: number | null; budget: boolean} & CommodityQuery)
     // From/To, not End + Periods: only the range and its grain.
-    | {tab: "cf"; from: string; to: string; interval: ReportInterval; depth: number}
-    | {tab: "nw"; end: string; interval: ReportInterval; count: number; depth: number}
-    // Cash flow's window, plus whether empty accounts are rows. `valueIn`
-    // (with the `commodity` it converts) only when "Show as" is chosen: picking
-    // a commodity alone narrows on the client, with no refetch.
-    | {tab: "accounts"; from: string; to: string; interval: ReportInterval; depth: number; empty: boolean}
-    | {tab: "accounts"; from: string; to: string; interval: ReportInterval; depth: number; empty: boolean; commodity: string; valueIn: string};
+    | ({tab: "cf"; from: string; to: string; interval: ReportInterval; depth: number} & CommodityQuery)
+    // Net worth always values: its `value` is never "none" (see `netWorthQuery`).
+    | ({tab: "nw"; end: string; interval: ReportInterval; count: number; depth: number} & CommodityQuery)
+    // Cash flow's window, plus whether empty accounts are rows.
+    | ({tab: "accounts"; from: string; to: string; interval: ReportInterval; depth: number; empty: boolean} & CommodityQuery);
 
 /** Map ReportParams → the active tab's endpoint query (drives both the fetch and the refetch key). */
 export function buildReportQuery(params: ReportParams): ReportQuery {
@@ -69,28 +73,63 @@ export function buildReportQuery(params: ReportParams): ReportQuery {
             return {tab: "insights"};
         case "subs":
             return {tab: "subs"};
-        case "bs":
+        case "bs": {
+            const choice = commodityQuery(params.commodities.bs);
             return isPeriodInterval(params.interval)
-                ? {tab: "bs", asOf: params.asOf, from: params.bsFrom, interval: params.interval}
-                : {tab: "bs", asOf: params.asOf};
+                ? {tab: "bs", asOf: params.asOf, from: params.bsFrom, interval: params.interval, ...choice}
+                : {tab: "bs", asOf: params.asOf, ...choice};
+        }
         case "is":
-            return {tab: "is", from: params.from, to: params.to, interval: params.interval, depth: params.isDepth, budget: params.isBudget};
+            return {
+                tab: "is",
+                from: params.from,
+                to: params.to,
+                interval: params.interval,
+                depth: params.isDepth,
+                budget: params.isBudget,
+                ...commodityQuery(params.commodities.is),
+            };
         case "cf":
-            return {tab: "cf", from: params.cfFrom, to: params.cfTo, interval: params.interval, depth: params.depth};
+            return {
+                tab: "cf",
+                from: params.cfFrom,
+                to: params.cfTo,
+                interval: params.interval,
+                depth: params.depth,
+                ...commodityQuery(params.commodities.cf),
+            };
         case "nw":
-            return {tab: "nw", end: params.end, interval: params.interval, count: params.count, depth: params.depth};
-        case "accounts": {
-            const window = {
-                tab: "accounts" as const,
+            return {tab: "nw", end: params.end, interval: params.interval, count: params.count, depth: params.depth, ...netWorthQuery(params.commodities.nw)};
+        case "accounts":
+            return {
+                tab: "accounts",
                 from: params.cfFrom,
                 to: params.cfTo,
                 interval: params.interval,
                 depth: params.depth,
                 empty: params.empty,
+                ...commodityQuery(params.commodities.accounts),
             };
-            return params.commodity !== null && params.showAs !== null ? {...window, commodity: params.commodity, valueIn: params.showAs} : window;
-        }
     }
+}
+
+/**
+ * Net worth's query for `choice`. Its `showIn: null` is market value, the
+ * endpoint's default, so nothing says "as recorded": `value` stays unset.
+ */
+export function netWorthQuery(choice: CommodityChoice): CommodityQuery {
+    return {...commodityQuery(choice), value: null};
+}
+
+/** A `CommodityQuery`'s fields as the API client takes them: `value=none` or `valueIn`, `atCost`, and the two lists. */
+export function commodityApiParams(query: CommodityQuery): CommodityParams {
+    return {
+        value: query.value ?? undefined,
+        valueIn: query.valueIn ?? undefined,
+        atCost: query.atCost,
+        only: query.only === null ? undefined : parseList(query.only),
+        except: query.except === null ? undefined : parseList(query.except),
+    };
 }
 
 /**
@@ -117,9 +156,10 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
             // never calls this one for those tabs.
             throw new Error(`${query.tab} is served by its own store`);
         case "bs":
-            // The GROUPED endpoint: three boxes, market-valued, one
-            // number per line. `/api/reports/balancesheet` still exists and is
-            // still golden-tested — it is just no longer what the tab renders.
+            // The GROUPED endpoint: three boxes, as recorded unless the
+            // Commodities choice converts. `/api/reports/balancesheet` still
+            // exists and is still golden-tested — it is just no longer what the
+            // tab renders.
             //
             // No `depth`: absent means UNCLAMPED on this endpoint, which is what
             // expanding a group has to show. It cannot be spelled as a number —
@@ -128,12 +168,14 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
             // Multi-period: the same sheet at each period end, pivoted by the
             // engine into one tree with a figure per column.
             if ("interval" in query) {
-                return decodeBalanceSheetColumns(await api.balanceSheetColumns({from: query.from, to: query.asOf, interval: query.interval}));
+                return decodeBalanceSheetColumns(
+                    await api.balanceSheetColumns({from: query.from, to: query.asOf, interval: query.interval, ...commodityApiParams(query)})
+                );
             }
-            return decodeBalanceSheetReport(await api.balanceSheetGrouped({asOf: query.asOf}));
+            return decodeBalanceSheetReport(await api.balanceSheetGrouped({asOf: query.asOf, ...commodityApiParams(query)}));
         case "is":
-            // The GROUPED endpoint: ladder-ordered boxes, market-valued,
-            // one number per line beside the prior period's.
+            // The GROUPED endpoint: ladder-ordered boxes beside the prior
+            // period's, as recorded unless the Commodities choice converts.
             // `/api/reports/incomestatement` still exists and is still
             // golden-tested — it is just no longer what the tab renders.
             //
@@ -148,14 +190,22 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
                     compare: query.interval === "total" ? undefined : "none",
                     depth: query.depth ?? undefined,
                     budget: query.budget,
+                    ...commodityApiParams(query),
                 })
             );
         case "cf":
             // The statement of cash flows: net income, adjusted by every
             // non-cash balance-sheet change, reconciled to cash.
-            return decodeCashFlowStatement(await api.cashFlow({from: query.from, to: query.to, interval: query.interval, depth: query.depth}));
-        case "nw":
-            return decodePeriodReport(await api.netWorth({end: query.end, interval: query.interval, count: query.count, depth: query.depth}));
+            return decodeCashFlowStatement(
+                await api.cashFlow({from: query.from, to: query.to, interval: query.interval, depth: query.depth, ...commodityApiParams(query)})
+            );
+        case "nw": {
+            // No `value`: net worth's default is market value, and it refuses "none".
+            const {valueIn, atCost, only, except} = commodityApiParams(query);
+            return decodePeriodReport(
+                await api.netWorth({end: query.end, interval: query.interval, count: query.count, depth: query.depth, valueIn, atCost, only, except})
+            );
+        }
         case "accounts":
             return decodeAccountReport(
                 await api.accounts({
@@ -164,7 +214,7 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
                     interval: query.interval,
                     depth: query.depth,
                     empty: query.empty,
-                    ...("valueIn" in query ? {commodity: query.commodity, valueIn: query.valueIn} : {}),
+                    ...commodityApiParams(query),
                 })
             );
     }

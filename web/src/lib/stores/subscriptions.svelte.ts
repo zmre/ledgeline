@@ -9,10 +9,17 @@
 
 import {LedgelineApi} from "#lib/api/native.js";
 import {decodeSubscriptionsReport} from "#lib/api/nativeDecode.js";
+import type {CommodityQuery} from "#lib/components/commodityChoice.js";
 import type {SubscriptionsReport} from "#lib/reports/insightsTypes.js";
+import {commodityApiParams} from "./reports.svelte";
 import {createResource} from "./resource.svelte";
 
-/** `load(serverUrl, asOf)` — the query is the trailing window's end date. */
-export const subscriptions = createResource<string, SubscriptionsReport>(async (serverUrl, asOf) =>
-    decodeSubscriptionsReport(await new LedgelineApi(serverUrl).subscriptions({asOf}))
+/** The trailing window's end date, and the tab's Commodities choice. */
+export interface SubscriptionsQuery extends CommodityQuery {
+    readonly asOf: string;
+}
+
+/** `load(serverUrl, query)`. */
+export const subscriptions = createResource<SubscriptionsQuery, SubscriptionsReport>(async (serverUrl, query) =>
+    decodeSubscriptionsReport(await new LedgelineApi(serverUrl).subscriptions({asOf: query.asOf, ...commodityApiParams(query)}))
 );

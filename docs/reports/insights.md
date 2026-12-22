@@ -13,7 +13,7 @@ Insights is the first tab on the Reports page. It compares a current period with
 
 ## Picking the comparison
 
-The bar at the top has a **Compare** dropdown and **Start** and **End** dates. The dates cover the whole span, and the engine splits it at its midpoint: the first half is the previous period and the second half is the current one.
+The bar at the top has a **Compare** dropdown and **Start** and **End** dates, and a **Commodities** button when the journal holds several commodities (see [Commodities](#commodities)). The dates cover the whole span, and the engine splits it at its midpoint: the first half is the previous period and the second half is the current one.
 
 | Preset | Span | Each half |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ Expenses is the total of expenses over the current period.
 
 ### Net Worth
 
-Net Worth is assets minus liabilities at the end of the current period, valued in your base currency.
+Net Worth is assets minus liabilities at the end of the current period. It is always valued at market in the dashboard's commodity, even as recorded, because a net worth spread over several commodities isn't one figure. See [Commodities](#commodities).
 
 ### Avg Monthly Costs
 
@@ -58,7 +58,7 @@ Investment Performance is the change in market value of your holdings over the c
 
 Cash Balance is the total of your cash accounts at the end of the current period.
 
-Figures are in the base currency, which is the commodity your price directives most often price things in. With no price directives, it is the currency your transactions use most, and bare numbers with no symbol count as one, shown without a sign. When a box also holds other commodities, they appear on a smaller line under the big figure.
+Each figure is drawn in one commodity, the dashboard's commodity (see [Commodities](#commodities)). When Revenue, Expenses or Cash Balance also holds other commodities, they appear on a smaller line under the big figure. Avg Monthly Costs is one average, so it counts the dashboard's commodity only.
 
 ## The five lists
 
@@ -66,7 +66,7 @@ Each list shows up to five rows from the current period, except Top Payees, whic
 
 ### Biggest Expense Changes and Biggest Revenue Changes
 
-These lists show the accounts whose totals moved the most compared with the previous period, ranked by the size of the move in money. Swings under 10 in the base currency are ignored. An account that had no activity in the previous period has nothing to compare against, so it isn't listed. An account that stopped entirely shows an **ended** badge. When a parent account has postings of its own as well as subaccounts, its own postings appear as a separate row labelled `(own)`.
+These lists show the accounts whose totals moved the most compared with the previous period, ranked by the size of the move in money. Swings under 10 in the dashboard's commodity are ignored. An account that had no activity in the previous period has nothing to compare against, so it isn't listed. An account that stopped entirely shows an **ended** badge. When a parent account has postings of its own as well as subaccounts, its own postings appear as a separate row labelled `(own)`.
 
 ### Biggest Movers
 
@@ -74,7 +74,7 @@ This list ranks your stocks by their percent move over the current period, with 
 
 ### Top Transactions
 
-This list shows the transactions in the current period with the biggest effect on income and expenses. Each transaction is scored by its revenue and expense postings only, valued in your base currency: add up those postings' debits, add up their credits, and take the larger of the two. The amount shown is that score.
+This list shows the transactions in the current period with the biggest effect on income and expenses. Each transaction is scored by its revenue and expense postings only, in the dashboard's commodity: add up those postings' debits, add up their credits, and take the larger of the two. The amount shown is that score.
 
 A transaction that touches no revenue or expense account scores zero and drops out. So do closing entries. That leaves out the entries that only move money you have already counted:
 
@@ -109,7 +109,7 @@ Only expense postings count, and only in a transaction where money actually move
 
 Cash accounts are found the same way as for Cash Balance: an account's declared `type: C`, else its nearest declared parent's type, else its name (an account under `assets` with a segment such as `bank`, `checking`, `savings` or `cash`). If you declare `account assets ; type: A` but not your bank accounts, they count as plain assets and bank purchases won't show here. Declare them `type: C` to fix that.
 
-Accounts under `expenses:tax` and `expenses:taxes` are left out, as in Avg Monthly Costs. Amounts in other commodities are valued in your base currency at the posting's date. Click a payee, or tab to it and press Enter, to open the journal filtered to that payee and the current period.
+Accounts under `expenses:tax` and `expenses:taxes` are left out, as in Avg Monthly Costs. Spending in another commodity than the dashboard's isn't counted unless **Show in** converts it, at the posting's date. Click a payee, or tab to it and press Enter, to open the journal filtered to that payee and the current period.
 
 ## When boxes hide
 
@@ -146,6 +146,23 @@ An annual prepayment raises cash and deferred revenue by the same amount, so it 
 The big figure is the runway in months, such as **117 months**. The small line gives the month the cash would run out at that rate and the burn used. On cash burn it reads like `cash-out ~2031-12 · burn $7,000/mo (3-mo avg)`. On adjusted burn it gives both burns, like `cash-out ~2036-03 · burn $3,693.33/mo adjusted for prepayments · $6,543.33/mo cash (3-mo avg)`. When the burn the runway uses averages zero or less, the box says **Not burning** and shows cash on the small line instead.
 
 The three-month average smooths out a one-off month, but it doesn't forecast. A planned hire or a price rise isn't in it. For that, use [Projections](../projections/index.md).
+
+## Commodities
+
+Insights opens **as recorded**, as the statements do: every posting is read in the commodity it was written in. A box or a list row shows one figure, so the dashboard draws its figures in one commodity, the **dashboard's commodity**: the currency most of the span's income and expense accounts hold, or, on a tie, the one most of its amounts are in. A book kept in dollars with a trip in euros draws in dollars, and a rupee book that moves dollars between its own accounts more often than it earns or spends them draws in rupees. Shares, tokens and reward points never lead. Bare numbers with no symbol count as one commodity, shown without a sign.
+
+Nothing the figures leave out is dropped silently:
+
+- Revenue, Expenses and Cash Balance add up each commodity on its own and show the others on a smaller line.
+- Avg Monthly Costs and the lists (the two change lists, Top Transactions and Top Payees) count the dashboard's commodity only. A line under the period names the rest, such as "Single figures and lists count $ only. Not shown: EUR."
+- Net Worth is always valued at market in the dashboard's commodity, at each period's end.
+- Investment Performance and Biggest Movers value your holdings in the dashboard's commodity. A position with no price in it is named on that line too.
+
+When the journal holds two or more commodities, the bar has the same **Commodities** button as the Balance Sheet and the P&L. Press <kbd>c</kbd> to open it. **Show in** makes its commodity the dashboard's commodity and converts everything into it, using `P` directives and the prices implied by `@` and `@@` costs. Money that moved (revenue, expenses and the lists) is converted at each posting's date, and balances (cash and net worth) at each period's end. **At cost** and **Include** work as they do on the statements, and a commodity left out is left out of every box, holdings included. Insights remembers its choice for each ledger, and a link carries it. See [Commodities and valuation](index.md#commodities-and-valuation).
+
+A commodity that can't be converted, because it has no price on or before the date it's needed, stays as it is and is named in a yellow banner. A value taken from a purchase price because no market price existed is named in a blue one. Net worth is always valued, so these banners can appear even as recorded.
+
+A journal in one commodity has no button, and its dashboard reads as before.
 
 ## How accounts are classified
 

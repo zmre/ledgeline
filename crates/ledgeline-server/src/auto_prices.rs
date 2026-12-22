@@ -14,7 +14,7 @@
 //!
 //! Each question is only asked of a symbol that NEEDS a price on that date:
 //! one held at some point between that date and today
-//! (`ledgeline_core::holdings::last_held_dates`). So a position bought last
+//! (`ledgeline_core::holdings::last_held_dates_with`). So a position bought last
 //! week still gets its six weeks of history — what it did before you bought it
 //! is what a chart of it shows — while one sold in September gets nothing after
 //! the week it was sold, and one sold yesterday does not want today's close.
@@ -23,7 +23,7 @@
 //! covering all N weeks plus a week of slack. The latest close is recorded,
 //! and so is each missing week's last trading day (its Friday close, or
 //! Thursday's when Friday was a holiday). Lines are written through the same
-//! pipeline the button writes through ([`prices_api::plan_update`] /
+//! pipeline the button writes through ([`prices_api::plan_update_with`] /
 //! [`prices_api::apply_update`]): each symbol to the file its prices already
 //! live in, the journal write mutex, a pinned read per file, a
 //! reparse-and-verify, and `line_exists` dedupe.
@@ -93,7 +93,7 @@ use std::time::Duration;
 
 use axum::Json;
 use futures::stream::{self, StreamExt};
-use ledgeline_core::holdings::{HoldingsScope, ScopeMode, last_held_dates};
+use ledgeline_core::holdings::{HoldingsScope, ScopeMode, last_held_dates_with};
 use ledgeline_core::model::Journal;
 use ledgeline_core::reports::periods::{days_from_iso, iso_from_days, weekday_on_or_before};
 use serde::Serialize;
@@ -102,6 +102,7 @@ use tokio::time::Instant;
 
 use crate::AppState;
 use crate::error::AppError;
+use crate::fx_rates::book_rates;
 use crate::intraday::QuoteCache;
 use crate::prices_api::{self, FetchOutcome, Outcome, WirePriceSymbol};
 use crate::reports_api::{compute, unix_now};
@@ -219,9 +220,17 @@ pub(crate) struct MemoKey {
 }
 
 impl MemoKey {
-    fn new(symbol: &str, close: &str, weeks: u32) -> Self {
+    /// `symbol` asked about for `close`: a security by its commodity, an
+    /// exchange rate by its ticker, since two rates can price one commodity
+    /// (`P $ ₹…` and `P $ €…`).
+    fn new(symbol: &WirePriceSymbol, close: &str, weeks: u32) -> Self {
+        let name = if symbol.rate.is_some() {
+            &symbol.yahoo_ticker
+        } else {
+            &symbol.symbol
+        };
         Self {
-            symbol: symbol.to_string(),
+            symbol: name.clone(),
             close: close.to_string(),
             weeks,
         }
@@ -283,18 +292,22 @@ pub(crate) fn plan_auto(
     }
     let close = latest_completed_close(now);
     let coin_close = latest_coin_close(now);
+    let rate_close = latest_rate_close(now);
     let weeks = backfill_weeks(&close, prefs.weeks);
     let coin_weeks = backfill_weeks(&coin_close, prefs.weeks);
+    let rate_weeks = backfill_weeks(&rate_close, prefs.weeks);
     let wants: Vec<Want> = facts
         .symbols
         .iter()
         .filter_map(|held| {
             let (close, weeks) = if held.coin {
                 (&coin_close, &coin_weeks)
+            } else if held.symbol.rate.is_some() {
+                (&rate_close, &rate_weeks)
             } else {
                 (&close, &weeks)
             };
-            let asked = memo.contains(&MemoKey::new(&held.symbol.symbol, close, prefs.weeks));
+            let asked = memo.contains(&MemoKey::new(&held.symbol, close, prefs.weeks));
             (!asked).then(|| want_for(held, close, weeks)).flatten()
         })
         .collect();
@@ -339,6 +352,15 @@ pub(crate) fn latest_completed_close(now: i64) -> String {
 /// dropped by `yahoo::parse_chart_closes` until its session ends.
 pub(crate) fn latest_coin_close(now: i64) -> String {
     iso_from_days(now.div_euclid(SECONDS_PER_DAY) - 1)
+}
+
+/// An exchange rate's latest completed close at `now`: the weekday before
+/// today, UTC. Yahoo's currency feed has a candle per weekday, dated by
+/// London's day, which ends at or before midnight UTC; so yesterday's is
+/// certainly closed, a weekend's latest is Friday's, and today's is still
+/// forming (and dropped by `yahoo::parse_chart_closes` until it closes).
+pub(crate) fn latest_rate_close(now: i64) -> String {
+    weekday_on_or_before(&iso_from_days(now.div_euclid(SECONDS_PER_DAY) - 1))
 }
 
 /// The Monday of `date`'s week, as a day number.
@@ -655,9 +677,30 @@ fn journal_facts(state: &AppState, now: i64) -> Result<(String, JournalFacts), A
         selection: Default::default(),
         return_income: Default::default(),
     };
-    let last_held = last_held_dates(&journal.transactions, &journal.accounts, &scope)?;
+    let last_held = last_held_dates_with(
+        &journal.transactions,
+        &journal.accounts,
+        &journal.commodity_tags,
+        &scope,
+    )?;
     let today = scope.as_of.clone();
-    let symbols = held_symbols(journal, &today, last_held, state.quotes());
+    let mut symbols = held_symbols(journal, &today, last_held, state.quotes());
+    // The ticked exchange rates, asked about exactly as a stock is: wanted on
+    // a date only when held or used at some point between it and today.
+    let ticked = ui_prefs::exchange_rates(state);
+    if !ticked.is_empty() {
+        let rates = book_rates(journal, &today)?;
+        symbols.extend(
+            rates
+                .fetchable(&ticked)
+                .map(|(candidate, symbol, last_held)| HeldSymbol {
+                    symbol: symbol.clone(),
+                    priced_on: candidate.priced_on.clone(),
+                    last_held: last_held.to_string(),
+                    coin: false,
+                }),
+        );
+    }
     let wanted: Vec<WirePriceSymbol> = symbols.iter().map(|held| held.symbol.clone()).collect();
     let has_home = snapshot
         .storage()
@@ -827,24 +870,26 @@ async fn fetch_all(state: &AppState, plan: &FetchPlan, now: i64) -> Fetched {
             None | Some(Err(YahooError::RateLimited(_))) => {}
             Some(Err(_)) => fetched.failed += 1,
             Some(Ok(reply)) => {
-                state.quotes().record_reply(
-                    &want.held.symbol,
-                    reply.quote,
-                    reply.instrument.clone(),
-                    now,
-                );
+                // A rate values nothing held, so its quote is not kept.
+                if want.held.symbol.rate.is_none() {
+                    state.quotes().record_reply(
+                        &want.held.symbol,
+                        reply.quote,
+                        reply.instrument.clone(),
+                        now,
+                    );
+                }
                 let closes = reply.data;
-                fetched.asked.push(MemoKey::new(
-                    &want.held.symbol.symbol,
-                    &want.close,
-                    plan.weeks,
-                ));
+                fetched
+                    .asked
+                    .push(MemoKey::new(&want.held.symbol, &want.close, plan.weeks));
                 let picked = pick_prices(&want, &closes);
                 if !picked.is_empty() {
                     fetched.outcomes.push(FetchOutcome {
                         symbol: want.held.symbol.clone(),
                         result: Ok(picked),
                         instrument: reply.instrument,
+                        currency: reply.currency,
                     });
                 }
             }
@@ -1336,7 +1381,11 @@ mod tests {
             weeks: 0,
         };
         let friday = at("2026-11-13", 22, 0);
-        let memo = HashSet::from([MemoKey::new("AAPL", "2026-11-13", 0)]);
+        let memo = HashSet::from([MemoKey::new(
+            &WirePriceSymbol::plain("AAPL"),
+            "2026-11-13",
+            0,
+        )]);
         assert_eq!(
             plan_auto(friday, &facts(symbols.clone()), prefs, &memo, None),
             AutoPlan::UpToDate
@@ -1476,7 +1525,11 @@ mod tests {
             auto.plan(now, "a.journal", &symbols, prefs),
             AutoPlan::Fetch(_)
         ));
-        auto.remember([MemoKey::new("AAPL", "2026-11-13", 0)]);
+        auto.remember([MemoKey::new(
+            &WirePriceSymbol::plain("AAPL"),
+            "2026-11-13",
+            0,
+        )]);
         auto.record(now, RunOutcome::NothingNew, 0);
         assert_eq!(
             auto.plan(now, "a.journal", &symbols, prefs),

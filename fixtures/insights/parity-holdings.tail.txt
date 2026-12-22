@@ -83,6 +83,18 @@ InsightsReport {
                     mantissa: 310000,
                     places: 2,
                 },
+                Commodity(
+                    "GRANT",
+                ): Dec {
+                    mantissa: 5,
+                    places: 0,
+                },
+                Commodity(
+                    "VEST",
+                ): Dec {
+                    mantissa: 10,
+                    places: 0,
+                },
             },
         ),
         delta: MixedAmount(
@@ -92,6 +104,18 @@ InsightsReport {
                 ): Dec {
                     mantissa: -24000,
                     places: 2,
+                },
+                Commodity(
+                    "GRANT",
+                ): Dec {
+                    mantissa: -5,
+                    places: 0,
+                },
+                Commodity(
+                    "VEST",
+                ): Dec {
+                    mantissa: -10,
+                    places: 0,
                 },
             },
         ),
@@ -222,5 +246,16 @@ InsightsReport {
     top_txns: [],
     top_payees: [],
     has_holdings: true,
-    meta: None,
+    not_shown: [
+        Commodity(
+            "GRANT",
+        ),
+        Commodity(
+            "VEST",
+        ),
+    ],
+    meta: ReportMeta {
+        unpriced: [],
+        from_costs: [],
+    },
 }

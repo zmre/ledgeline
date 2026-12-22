@@ -19,21 +19,27 @@
 //! read as a flow. Each section is rolled up and clamped on its own, so a
 //! parent never folds two kinds of figure into one row.
 //!
-//! Amounts are as written, in natural signs (revenue negative), with no
-//! valuation — the raw ledger, as `hledger balance` shows it. Each column's
-//! figures come from [`super::account_periods`]' own pass ([`pivot`],
-//! [`cumulative`], [`shown`]), so this report and that one cannot disagree.
+//! [`account_report`] shows amounts as written, in natural signs (revenue
+//! negative), with no valuation — the raw ledger, as `hledger balance` shows
+//! it. [`account_report_converted`] filters and converts them as a
+//! [`Conversion`] says. Each column's figures come from
+//! [`super::account_periods`]' own pass ([`pivot`], [`cumulative`],
+//! [`shown`]), so this report and that one cannot disagree.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::ReportError;
 use super::account_periods::{before, cumulative, shown};
 use super::account_types::{AccountType, AccountTypes};
+use super::aggregate::{effective_date, slot_mut};
 use super::cash_flow::{bucket_totals, pivot, sum};
+use super::conversion::{
+    CommodityTally, Conversion, Converted, Converter, ReportPrices, ShowIn, admit,
+};
 use super::mixed_amount::MixedAmount;
 use super::periods::{Interval, add_days, range_buckets};
-use super::prices::{PriceDb, ValuationMeta, value_at};
-use crate::model::{Commodity, Transaction};
+use super::types::ReportMeta;
+use crate::model::Transaction;
 
 /// Which kind of account a section holds, in the order sections are shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -144,6 +150,9 @@ pub struct AccountReport {
     /// Bucket keys, oldest → newest.
     pub buckets: Vec<String>,
     pub sections: Vec<AccountReportSection>,
+    /// What a conversion could not convert, and the cost-implied prices it
+    /// used ([`account_report_converted`]); empty as written.
+    pub meta: ReportMeta,
 }
 
 /// Options for [`account_report`].
@@ -290,167 +299,146 @@ pub(crate) fn account_report_restarting(
             summary,
         });
     }
-    Ok(AccountReport { buckets, sections })
+    Ok(AccountReport {
+        buckets,
+        sections,
+        meta: ReportMeta::default(),
+    })
 }
 
-impl AccountReport {
-    /// Every commodity the report mentions, most-used first (ties lexical):
-    /// a count of the amounts that hold it, over every cell, summary and
-    /// total. The web's `rankCommodities` tally, so a picker fed from here
-    /// opens on the same commodity as one fed from the cells.
-    #[must_use]
-    pub fn commodities(&self) -> Vec<Commodity> {
-        let mut counts: BTreeMap<&Commodity, usize> = BTreeMap::new();
-        let amounts = self.sections.iter().flat_map(|section| {
-            std::iter::once(&section.summary)
-                .chain(&section.totals)
-                .chain(
-                    section
-                        .rows
-                        .iter()
-                        .flat_map(|row| std::iter::once(&row.summary).chain(&row.values)),
-                )
-        });
-        for amount in amounts {
-            for (commodity, _) in amount.iter() {
-                *counts.entry(commodity).or_insert(0) += 1;
-            }
-        }
-        let mut ranked: Vec<(&Commodity, usize)> = counts.into_iter().collect();
-        ranked.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-        ranked
-            .into_iter()
-            .map(|(commodity, _)| commodity.clone())
-            .collect()
-    }
-}
-
-/// How [`value_account_report`] converts a report.
-#[derive(Debug, Clone, Copy)]
-pub struct AccountValuation<'a> {
-    /// Narrow every figure to this commodity first; `None` values the whole
-    /// of each figure.
-    pub only: Option<&'a Commodity>,
-    /// The commodity every figure is shown in.
-    pub target: &'a Commodity,
-    /// The prices it is valued through.
-    pub prices: &'a PriceDb,
-}
-
-/// `report` (built by [`account_report`] with `opts`) with every figure
-/// valued in `valuation.target` at its period's END — hledger's
-/// `--value=end,COMMODITY`, the rule the income statement and balance sheet
-/// already value by. Optionally narrowed to one commodity first, so "AAPL
-/// shown as $" is the AAPL holdings' market value, not the account's whole
-/// value.
+/// [`account_report`] with its amounts filtered and shown as `conversion`
+/// says, through `prices`, and the commodities block over every posting it
+/// reads (through `opts.to`: a balance section's history included).
 ///
-/// - A column is valued at its bucket's last day.
-/// - A balance section's Δ is the valued closing balance minus the valued
-///   opening balance (the day before `opts.from`), so it includes the change
-///   in price — what the holding's value did over the window.
-/// - A change section's Total is the sum of its valued columns, so the row
-///   still adds up on screen.
+/// - A **change** (equity, revenue, expenses, other) values each kept posting
+///   at its own date, hledger's `--value=then`, so a row's Total is still the
+///   sum of its columns.
+/// - A **balance** (assets, liabilities) is the kept amounts through each
+///   period's end, valued at that end (hledger's `--value=end`), and its Δ is
+///   the valued closing balance less the opening one valued the day before
+///   `opts.from`, so the price move is in it.
 ///
-/// Commodities no price reaches the target from at some date are left out of
-/// that figure and named in `meta`.
+/// What no price reaches stays as itself and is named in the report's `meta`,
+/// and a figure valued through a cost-implied price names that price there.
 ///
 /// # Errors
-/// Returns [`ReportError`] on decimal overflow or bad bucket math.
-pub fn value_account_report(
-    report: &AccountReport,
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing in
+/// the report converts into; [`ReportError`] on decimal overflow or bad bucket
+/// math.
+pub fn account_report_converted(
+    txns: &[Transaction],
+    prices: &ReportPrices,
+    conversion: &Conversion,
     opts: &AccountReportOpts<'_>,
-    valuation: &AccountValuation<'_>,
-    meta: &mut ValuationMeta,
-) -> Result<AccountReport, ReportError> {
-    let ends: Vec<String> = range_buckets(opts.from, opts.to, opts.interval)?
-        .into_iter()
-        .map(|span| span.to)
-        .collect();
-    let opened = add_days(opts.from, -1);
-    let narrow = |amount: &MixedAmount| match valuation.only {
-        None => amount.clone(),
-        Some(commodity) => amount.get(commodity).map_or_else(MixedAmount::new, |qty| {
-            MixedAmount::single(commodity.clone(), qty)
-        }),
-    };
-    let mut value = |amount: &MixedAmount, as_of: &str| -> Result<MixedAmount, ReportError> {
-        let qty = value_at(
-            &narrow(amount),
-            valuation.target,
-            valuation.prices,
-            as_of,
-            Some(&mut *meta),
-        )?;
-        Ok(if qty.is_zero() {
-            MixedAmount::new()
-        } else {
-            MixedAmount::single(valuation.target.clone(), qty)
-        })
-    };
-    // One row's (or one total row's) columns and last column, valued.
-    let mut line = |reading: Reading,
-                    values: &[MixedAmount],
-                    summary: &MixedAmount|
-     -> Result<(Vec<MixedAmount>, MixedAmount), ReportError> {
-        let valued = values
-            .iter()
-            .zip(&ends)
-            .map(|(amount, end)| value(amount, end))
-            .collect::<Result<Vec<_>, _>>()?;
-        let summary = match reading {
-            Reading::Change => sum(&valued)?,
-            Reading::Balance => {
-                let closing = values.last().cloned().unwrap_or_default();
-                let opening = closing.ma_add(&summary.ma_neg()?)?;
-                let valued_opening = value(&opening, &opened)?;
-                let mut delta = valued
-                    .last()
-                    .cloned()
-                    .unwrap_or_default()
-                    .ma_add(&valued_opening.ma_neg()?)?;
-                delta.drop_zeros();
-                delta
+) -> Result<Converted<AccountReport>, ReportError> {
+    let spans = range_buckets(opts.from, opts.to, opts.interval)?;
+    let ends: Vec<&str> = spans.iter().map(|span| span.to.as_str()).collect();
+    let mut tally = CommodityTally::default();
+    let mut converter = Converter::new(conversion, prices);
+    let mut direct: Vec<BTreeMap<String, MixedAmount>> = vec![BTreeMap::new(); spans.len()];
+    let mut opening: BTreeMap<String, MixedAmount> = BTreeMap::new();
+    let mut readings: HashMap<&str, Reading> = HashMap::new();
+    for txn in txns {
+        for posting in &txn.postings {
+            let date = effective_date(txn, posting);
+            if date > opts.to {
+                continue;
             }
-        };
-        Ok((valued, summary))
-    };
-    let sections = report
-        .sections
-        .iter()
-        .map(|section| {
-            let rows = section
-                .rows
-                .iter()
-                .map(|row| {
-                    let (values, summary) = line(section.reading, &row.values, &row.summary)?;
-                    Ok(AccountReportRow {
-                        account: row.account.clone(),
-                        depth: row.depth,
-                        values,
-                        summary,
-                    })
-                })
-                .collect::<Result<Vec<_>, ReportError>>()?;
-            let (totals, summary) = line(section.reading, &section.totals, &section.summary)?;
-            Ok(AccountReportSection {
-                section: section.section,
-                reading: section.reading,
-                rows,
-                totals,
-                summary,
-            })
-        })
-        .collect::<Result<Vec<_>, ReportError>>()?;
-    Ok(AccountReport {
-        buckets: report.buckets.clone(),
-        sections,
+            let account = posting.account.0.as_str();
+            let reading = *readings
+                .entry(account)
+                .or_insert_with(|| AccountSection::of(account, opts.types).reading());
+            let column = if date < opts.from {
+                // Before the window only a balance has anything to carry.
+                if reading == Reading::Change {
+                    continue;
+                }
+                &mut opening
+            } else {
+                let index = spans.partition_point(|span| span.to.as_str() < date);
+                match direct.get_mut(index) {
+                    Some(column) => column,
+                    None => continue,
+                }
+            };
+            tally.note(posting, conversion)?;
+            if !converter.keeps(posting) {
+                continue;
+            }
+            let slot = slot_mut(column, account, MixedAmount::new);
+            match reading {
+                Reading::Balance => converter.recorded(posting, slot)?,
+                Reading::Change => converter.flow(posting, date, slot)?,
+            }
+        }
+    }
+    admit(&tally, conversion, prices, &ends)?;
+    for column in direct.iter_mut().chain(std::iter::once(&mut opening)) {
+        column.values_mut().for_each(MixedAmount::drop_zeros);
+    }
+
+    let mut report = account_report_from(direct, || Ok(opening), opts)?;
+    if conversion.show_in != ShowIn::AsRecorded {
+        let opened = add_days(opts.from, -1);
+        for section in &mut report.sections {
+            if section.reading != Reading::Balance {
+                continue;
+            }
+            for row in &mut section.rows {
+                value_balance(
+                    &mut row.values,
+                    &mut row.summary,
+                    &ends,
+                    &opened,
+                    &mut converter,
+                )?;
+            }
+            value_balance(
+                &mut section.totals,
+                &mut section.summary,
+                &ends,
+                &opened,
+                &mut converter,
+            )?;
+        }
+    }
+    report.meta = converter.meta();
+    Ok(Converted {
+        report,
+        commodities: tally.commodities(prices, &ends)?,
     })
+}
+
+/// One balance row's columns valued at their ends, and its Δ re-read as the
+/// valued closing balance less the opening one valued on `opened`.
+fn value_balance(
+    values: &mut [MixedAmount],
+    summary: &mut MixedAmount,
+    ends: &[&str],
+    opened: &str,
+    converter: &mut Converter<'_>,
+) -> Result<(), ReportError> {
+    let closing = values.last().cloned().unwrap_or_default();
+    let opening = closing.ma_add(&summary.ma_neg()?)?;
+    for (value, end) in values.iter_mut().zip(ends) {
+        *value = converter.balance(value, end)?;
+    }
+    let valued_opening = converter.balance(&opening, opened)?;
+    let mut delta = values
+        .last()
+        .cloned()
+        .unwrap_or_default()
+        .ma_add(&valued_opening.ma_neg()?)?;
+    delta.drop_zeros();
+    *summary = delta;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::test_support::{mixed, txn, usd};
     use super::*;
+    use crate::model::{Commodity, PriceDirective};
     use crate::reports::account_types::AccountType;
 
     fn usd_ma(cents: i128) -> MixedAmount {
@@ -607,7 +595,7 @@ mod tests {
 
     /// A brokerage holding AAPL bought before the window and topped up in it,
     /// a euro expense, and prices for both: the "Show as" cases.
-    fn valued_journal() -> (Vec<Transaction>, PriceDb) {
+    fn valued_journal() -> (Vec<Transaction>, ReportPrices) {
         use super::super::test_support::{amount, price};
         let txns = vec![
             txn(
@@ -635,16 +623,18 @@ mod tests {
                 ],
             ),
         ];
-        let prices = PriceDb::build(&[
+        let directives = vec![
             price("2026-05-31", "AAPL", usd(10_000)),
             price("2026-06-30", "AAPL", usd(11_000)),
             price("2026-07-31", "AAPL", usd(12_000)),
             price("2026-06-01", "EUR", usd(110)),
-        ]);
+        ];
+        let prices = ReportPrices::new(&txns, &directives, &[]).expect("prices");
         (txns, prices)
     }
 
-    fn valued(only: &str, target: &str) -> (AccountReport, ValuationMeta) {
+    fn valued(only: &str, target: &str) -> AccountReport {
+        use super::super::conversion::CommodityFilter;
         let (txns, prices) = valued_journal();
         let types = types();
         let opts = AccountReportOpts {
@@ -655,79 +645,75 @@ mod tests {
             known: None,
             types: &types,
         };
-        let raw = account_report(&txns, &opts).expect("report");
-        let (only, target) = (Commodity(only.to_string()), Commodity(target.to_string()));
-        let mut meta = ValuationMeta::default();
-        let report = value_account_report(
-            &raw,
-            &opts,
-            &AccountValuation {
-                only: Some(&only),
-                target: &target,
-                prices: &prices,
-            },
-            &mut meta,
-        )
-        .expect("valued");
-        (report, meta)
+        let conversion = Conversion {
+            filter: CommodityFilter::Only([Commodity(only.to_string())].into()),
+            at_cost: false,
+            show_in: ShowIn::In(Commodity(target.to_string())),
+        };
+        account_report_converted(&txns, &prices, &conversion, &opts)
+            .expect("valued")
+            .report
     }
 
     /// A balance is valued at each period's end, and its Δ is closing value
     /// minus opening value — the price move included.
     #[test]
     fn a_holding_shown_as_dollars_is_its_market_value_at_each_period_end() {
-        let (report, meta) = valued("AAPL", "$");
+        let report = valued("AAPL", "$");
         let brokerage = row(&report, "assets:brokerage");
         // 15 × $110 at June's end, 15 × $120 at July's.
         assert_eq!(brokerage.values, [usd_ma(165_000), usd_ma(180_000)]);
         // $1,800 − 10 × $100 on May 31.
         assert_eq!(brokerage.summary, usd_ma(80_000));
-        // Nothing else holds AAPL: the euro rows are empty, not converted.
+        // Nothing else holds AAPL: the euro account has no row at all.
         assert!(
-            row(&report, "assets:cash")
-                .values
+            report
+                .sections
                 .iter()
-                .all(MixedAmount::is_empty)
+                .flat_map(|section| &section.rows)
+                .all(|row| row.account != "assets:cash")
         );
-        assert!(meta.unpriced.is_empty());
+        assert!(report.meta.unpriced.is_empty());
     }
 
-    /// A change is valued at its period's end and its Total adds up the row.
+    /// A change is valued at its own date and its Total adds up the row.
     #[test]
-    fn euros_shown_as_dollars_convert_each_period_and_total_the_row() {
-        let (report, _) = valued("EUR", "$");
+    fn euros_shown_as_dollars_convert_each_posting_and_total_the_row() {
+        let report = valued("EUR", "$");
         let travel = row(&report, "expenses:travel");
         assert_eq!(travel.values, [usd_ma(11_000), MixedAmount::new()]);
         assert_eq!(travel.summary, usd_ma(11_000));
-        // The equity row holds only AAPL, so it is empty in EUR terms.
-        assert!(row(&report, "equity:opening").summary.is_empty());
     }
 
-    /// A price read backwards values the other way, as hledger's reversed
-    /// edges do; a date before any price is reported, never guessed.
+    /// A date before any price reaching the target is reported, never
+    /// guessed: the opening balance stays in AAPL, and AAPL is named.
     #[test]
-    fn dollars_value_in_euros_and_a_missing_price_is_reported() {
-        let (_, prices) = valued_journal();
-        let targets = prices.value_targets([
-            &Commodity("$".into()),
-            &Commodity("AAPL".into()),
-            &Commodity("X".into()),
-        ]);
-        assert_eq!(
-            targets[&Commodity("$".into())],
-            [Commodity("AAPL".into()), Commodity("EUR".into())]
-        );
-        assert_eq!(
-            targets[&Commodity("AAPL".into())],
-            [Commodity("$".into()), Commodity("EUR".into())]
-        );
-        assert!(targets[&Commodity("X".into())].is_empty());
-
-        // AAPL's balance before June is valued on May 31, when no price
-        // reaches EUR yet: the Δ's opening is skipped and AAPL named.
-        let (report, meta) = valued("AAPL", "EUR");
-        assert_eq!(meta.unpriced, [Commodity("AAPL".into())]);
+    fn a_missing_price_is_reported() {
+        let report = valued("AAPL", "EUR");
+        assert_eq!(report.meta.unpriced, [Commodity("AAPL".into())]);
         assert!(!row(&report, "assets:brokerage").values[0].is_empty());
+    }
+
+    /// As recorded, the converted report is the plain one.
+    #[test]
+    fn as_recorded_is_the_plain_report() {
+        let types = types();
+        let opts = AccountReportOpts {
+            from: "2026-06-01",
+            to: "2026-07-31",
+            interval: Some(Interval::Monthly),
+            depth: 3,
+            known: None,
+            types: &types,
+        };
+        let prices =
+            ReportPrices::new(&journal(), &Vec::<PriceDirective>::new(), &[]).expect("prices");
+        let converted =
+            account_report_converted(&journal(), &prices, &Conversion::default(), &opts)
+                .expect("converted");
+        assert_eq!(converted.report, report(3));
+        assert_eq!(converted.commodities.present, [Commodity("$".into())]);
+        assert!(converted.commodities.show_in.is_empty());
     }
 
     /// The depth clamp rolls up within a section and never moves its totals.

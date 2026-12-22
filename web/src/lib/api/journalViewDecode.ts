@@ -5,7 +5,7 @@
 // and decoded objects are frozen. Exact decimals travel as `{m: "<mantissa>",
 // p: places}` — the mantissa a STRING, so no digit is lost past 2^53.
 
-import type {Problem, Severity} from "#lib/checks/engine.js";
+import {anchorKey, type Problem, type Severity} from "#lib/checks/engine.js";
 import type {RootCategory} from "#lib/domain/accounts.js";
 import type {Dec} from "#lib/domain/money.js";
 import type {Amount, AmountLot, AmountStyle, LotFragment, LotRole, Posting, PostingLot, PostingType, Transaction, TxnStatus} from "#lib/domain/types.js";
@@ -39,6 +39,7 @@ import type {
 } from "#lib/journalView/types.js";
 import type {ReviewCounts} from "#lib/review/types.js";
 import {ApiShapeError} from "./client";
+import {decodeCommodityBlocks} from "./nativeDecode";
 
 // The shape primitives are shared (`#ui/api/decode`); re-exported under the
 // names this module always had.
@@ -101,6 +102,7 @@ export function decodeCashBalances(raw: unknown): CashBalancesView {
         commodities,
         summaries: Object.freeze(summaries) as BalanceSummary[],
         guessedLongTerm: strings(view.guessedLongTerm, "cash balances guessedLongTerm"),
+        ...decodeCommodityBlocks(view.meta, view.commodityOptions, "cash balances"),
     });
 }
 
@@ -158,12 +160,16 @@ const SEVERITIES: ReadonlySet<string> = new Set<Severity>(["error", "warning", "
  * Deliberately does NOT throw, unlike the decoders above: these are advisory
  * findings about a journal the engine opened, so a junk entry must cost that
  * ONE finding, never the badge. An entry needs a known severity, a non-blank
- * message, and exactly one usable anchor — a positive integer `tindex`, or a
- * non-blank `account`. A junk `tindex` is refused outright rather than quietly
- * demoted to an account anchor.
+ * message, and at most one anchor, usable when present — a positive integer
+ * `tindex`, or a non-blank `account`. With neither it is a finding about a file
+ * line (its message starts `file:line:`) and is kept. A junk anchor is refused
+ * outright rather than quietly demoted to a weaker one: a junk `tindex` never
+ * becomes an account or file finding, a blank `account` never a file finding.
  *
  * There is no RULE allow-list any more: the engine is the only producer of
  * every rule, and the drawer labels an unknown one by its id.
+ *
+ * `view/checks.rs` `clean` is the engine's copy of these rules; keep the two alike.
  */
 function decodeProblem(raw: unknown): Problem | null {
     if (typeof raw !== "object" || raw === null) return null;
@@ -181,8 +187,14 @@ function decodeProblem(raw: unknown): Problem | null {
         if (hidden !== undefined) problem.hidden = hidden;
         return Object.freeze(problem);
     }
-    if (typeof entry.account !== "string" || entry.account.trim() === "") return null;
-    const problem: Problem = {txnIndex: null, account: entry.account, rule: entry.rule, severity, message: entry.message};
+    // A transaction's finding always carries its `tindex`: one with only the
+    // legacy 0-based `txnIndex` is junk, not a finding about a file line.
+    if (entry.txnIndex !== undefined) return null;
+    const problem: Problem = {txnIndex: null, rule: entry.rule, severity, message: entry.message};
+    if (entry.account !== undefined) {
+        if (typeof entry.account !== "string" || entry.account.trim() === "") return null;
+        problem.account = entry.account;
+    }
     if (hidden !== undefined) problem.hidden = hidden;
     return Object.freeze(problem);
 }
@@ -190,8 +202,9 @@ function decodeProblem(raw: unknown): Problem | null {
 /**
  * `GET /api/diagnostics` → the problem list. The envelope is checked strictly
  * (a missing `count` means this is not the engine answering); entries are
- * decoded leniently (see `decodeProblem`), and exact duplicates — same anchor,
- * rule and message — collapse, because the drawer keys its rows on them.
+ * decoded leniently (see `decodeProblem`), and exact duplicates — same anchor
+ * (`anchorKey`, so a file finding never collides with an account), rule and
+ * message — collapse, because the drawer keys its rows on them.
  */
 export function decodeDiagnostics(raw: unknown): DiagnosticsPayload {
     const body = obj(raw, "diagnostics");
@@ -204,7 +217,7 @@ export function decodeDiagnostics(raw: unknown): DiagnosticsPayload {
     for (const item of arr(body.diagnostics, "diagnostics entries")) {
         const problem = decodeProblem(item);
         if (problem === null) continue;
-        const key = `${problem.txnIndex ?? problem.account}\u0000${problem.rule}\u0000${problem.message}`;
+        const key = `${anchorKey(problem)}\u0000${problem.rule}\u0000${problem.message}`;
         if (seen.has(key)) continue;
         seen.add(key);
         problems.push(problem);
@@ -665,6 +678,7 @@ export function decodeJournalSummary(raw: unknown): JournalSummary {
         review,
         recognitionHidden: hiddenCount(body.recognitionHidden, "journal summary recognitionHidden"),
         recognitionGrouped: hiddenCount(body.recognitionGrouped, "journal summary recognitionGrouped"),
+        ...decodeCommodityBlocks(body.meta, body.commodityOptions, "journal summary"),
     });
 }
 
@@ -722,6 +736,7 @@ export function decodeChart(raw: unknown): ChartData {
         groups: strings(body.groups, "journal chart groups"),
         pie,
         line,
+        ...(body.meta === undefined ? {} : {meta: decodeCommodityBlocks(body.meta, undefined, "journal chart").meta}),
     });
 }
 

@@ -6,10 +6,13 @@ mod common;
 
 use chrono::NaiveDate;
 use ledgeline_apple_email_import::error::ReceiptError;
-use ledgeline_apple_email_import::parse::parse_email;
-use ledgeline_apple_email_import::receipt::{Cents, Layout, LineItem, Period, Receipt};
+use ledgeline_apple_email_import::parse::{parse_email, parse_email_in};
+use ledgeline_apple_email_import::receipt::{
+    Cents, Currency, Layout, LineItem, Period, Receipt, Symbols,
+};
+use ledgeline_apple_email_import::source::RawMessage;
 use ledgeline_apple_email_import::source::dir::read_inputs;
-use ledgeline_apple_email_import::{csv, process};
+use ledgeline_apple_email_import::{csv, process, process_in};
 
 use common::fixture;
 
@@ -323,4 +326,97 @@ fn rows_are_sorted_by_date_order_and_line() {
             .sum();
         assert_eq!(Cents(sum), a.receipt.total, "{}", a.receipt.order_id);
     });
+}
+
+/// `good/<rel>` with `header` added above its other headers and `html`
+/// just before `</body>`: the same receipt from another storefront.
+fn variant(rel: &str, header: Option<&str>, html: &str) -> Vec<u8> {
+    let text = std::fs::read_to_string(fixture(rel)).expect("fixture");
+    let text = text.replacen("</body>", &format!("{html}</body>"), 1);
+    match header {
+        Some(header) => format!("{header}\r\n{text}"),
+        None => text,
+    }
+    .into_bytes()
+}
+
+fn in_storefront(bytes: &[u8], symbols: &Symbols) -> (String, Option<String>) {
+    let receipt = parse_email_in(bytes, symbols)
+        .expect("parses")
+        .expect("is a receipt");
+    (
+        receipt.currency.as_str().to_string(),
+        receipt.storefront.map(|c| c.as_str().to_string()),
+    )
+}
+
+const CA_TERMS: &str =
+    r#"<a href="https://www.apple.com/legal/itunes/ca/sales.html">Terms of Sale</a>"#;
+
+#[test]
+fn a_canadian_storefront_reads_dollars_as_cad_on_both_layouts() {
+    let canadian = ("CAD".to_string(), Some("CA".to_string()));
+    // Renewal: the Terms of Sale link.
+    let renewal = variant("good/renewal-single-iap.eml", None, CA_TERMS);
+    assert_eq!(in_storefront(&renewal, &Symbols::default()), canadian);
+    // Itemized: its report-a-problem links' `cc=` (quoted-printable here).
+    let itemized = std::fs::read_to_string(fixture("good/itemized-mixed.eml"))
+        .expect("fixture")
+        .replace("cc=3Dus", "cc=3Dca");
+    assert_eq!(
+        in_storefront(itemized.as_bytes(), &Symbols::default()),
+        canadian
+    );
+    // As it is, the fixture names the US.
+    assert_eq!(
+        receipt("good/itemized-mixed.eml")
+            .storefront
+            .map(|c| c.to_string()),
+        Some("US".to_string())
+    );
+}
+
+#[test]
+fn the_x_country_header_names_the_storefront_too() {
+    let bytes = variant("good/renewal-single-iap.eml", Some("X-Country: AU"), "");
+    assert_eq!(
+        in_storefront(&bytes, &Symbols::default()),
+        ("AUD".to_string(), Some("AU".to_string()))
+    );
+}
+
+#[test]
+fn storefronts_that_disagree_read_by_the_default_and_say_so() {
+    let bytes = variant(
+        "good/renewal-single-iap.eml",
+        Some("X-Country: US"),
+        CA_TERMS,
+    );
+    assert_eq!(
+        in_storefront(&bytes, &Symbols::default()),
+        ("USD".to_string(), None)
+    );
+    let outcome = process_in(
+        vec![RawMessage {
+            origin: "x.eml".to_string(),
+            bytes,
+        }],
+        &Symbols::default(),
+    );
+    assert_eq!(outcome.assumed_currency, 1);
+}
+
+#[test]
+fn a_set_storefront_currency_wins_over_what_the_receipt_names() {
+    let bytes = variant("good/renewal-single-iap.eml", None, CA_TERMS);
+    let aud = Symbols::storefront(Some(Currency::from_code("AUD").expect("code")));
+    assert_eq!(in_storefront(&bytes, &aud).0, "AUD");
+    let outcome = process_in(
+        vec![RawMessage {
+            origin: "x.eml".to_string(),
+            bytes: variant("good/renewal-single-iap.eml", None, ""),
+        }],
+        &aud,
+    );
+    assert_eq!(outcome.assumed_currency, 0, "the user said what $ is");
 }

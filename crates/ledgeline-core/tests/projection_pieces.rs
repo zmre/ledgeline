@@ -751,6 +751,7 @@ proptest! {
             lookback: 2,
             depth: usize::MAX,
             declared: &facts.shape().declared,
+            styles: &journal.commodity_styles,
             value_in: None,
         };
         let run = |scenario: &Scenario| {

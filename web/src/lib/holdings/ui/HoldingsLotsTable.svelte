@@ -2,8 +2,10 @@
      hledger-ui): one row per lot held on the scope's date, from
      `/api/holdings/lots`. Columns: Account, Symbol, Acquired (the lot's date
      and label), Units, Cost each, Cost, Value, Unrealized, and Realized (what
-     disposals from the lot have made so far). Below it, the gains realised per
-     account and commodity. Same keys as the holdings table: j/k (arrows) move,
+     disposals from the lot have made so far). Value and Unrealized are in the
+     lot's own currency (its holding's, as the Stocks tab shows it); a lot
+     bought in another currency shows its cost in that one under Cost, at the
+     rate on its date. Below it, the gains realised per account and commodity. Same keys as the holdings table: j/k (arrows) move,
      Enter opens the journal on the lot's account, `T` tracks the cursor
      lot's commodity. Below `md` the account rides under the symbol. -->
 <script lang="ts">
@@ -35,6 +37,8 @@
     const each = (commodity: string, qty: Dec): string =>
         formatAmount({commodity, qty, style: {...styleOf(commodity), precision: Math.max(styleOf(commodity).precision, qty.p)}}, 10);
     const key = (lot: HeldLot): string => lot.lotAccount;
+    /** The cost the gain is measured from differs from the written one: bought in another currency. */
+    const converted = (lot: HeldLot): boolean => lot.currency !== lot.costCommodity;
 
     const cursor = listCursor(
         () => report.lots,
@@ -135,11 +139,22 @@
                         </td>
                         <td class="text-right font-mono whitespace-nowrap tabular-nums">{formatShares(lot.units)}</td>
                         <td class="text-right font-mono whitespace-nowrap tabular-nums">{each(lot.costCommodity, lot.unitCost)}</td>
-                        <td class="text-right font-mono whitespace-nowrap tabular-nums">{money(lot.costCommodity, lot.cost)}</td>
                         <td class="text-right font-mono whitespace-nowrap tabular-nums">
-                            {#if lot.value === null}<span class="text-muted">{EM_DASH}</span>{:else}{money(report.base, lot.value)}{/if}
+                            {money(lot.costCommodity, lot.cost)}
+                            {#if converted(lot)}
+                                <span
+                                    class="block text-xs text-muted"
+                                    data-testid="holdings-lot-basis"
+                                    title={lot.basis === null ? `No ${lot.currency} rate on ${lot.date}` : `In ${lot.currency} at the rate on ${lot.date}`}
+                                >
+                                    {lot.basis === null ? EM_DASH : money(lot.currency, lot.basis)}
+                                </span>
+                            {/if}
                         </td>
-                        <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render signed(report.base, lot.unrealised)}</td>
+                        <td class="text-right font-mono whitespace-nowrap tabular-nums">
+                            {#if lot.value === null}<span class="text-muted">{EM_DASH}</span>{:else}{money(lot.currency, lot.value)}{/if}
+                        </td>
+                        <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render signed(lot.currency, lot.unrealised)}</td>
                         <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render signed(lot.costCommodity, lot.realised)}</td>
                     </tr>
                 {/each}

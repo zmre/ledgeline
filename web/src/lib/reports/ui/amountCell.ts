@@ -28,17 +28,23 @@ export interface AmountCell {
 }
 
 /**
- * `base` may be null: the engine reports no base commodity for a journal that
- * has none, and there is then no figure to promote. Rather than invent one, the
- * first commodity (in sort order) becomes the headline and the rest stay extras
- * — deterministic, and honest that nothing was converted.
+ * `base` may be null: a report as recorded in several commodities has no one
+ * base, and there is then no figure to promote. Rather than invent one, the
+ * commodity that comes first in `order` (the report's `commodities.present`,
+ * most used first) becomes the headline, then the rest in that order, then any
+ * it doesn't list in sort order — deterministic, and honest that nothing was
+ * converted. Rupees lead a rupee book's net income, not its 500 reward points.
  */
-export function amountCell(ma: MixedAmount, base: string | null, styles: ReadonlyMap<string, AmountStyle>): AmountCell {
+export function amountCell(ma: MixedAmount, base: string | null, styles: ReadonlyMap<string, AmountStyle>, order: readonly string[] = []): AmountCell {
     if (base !== null) {
         const qty = ma.get(base);
         return {text: fmtBase(ma, base, styles), negative: qty !== undefined && qty.m < 0n, extras: nonBaseLines(ma, base, styles)};
     }
-    const sorted = [...ma.entries()].filter(([, qty]) => qty.m !== 0n).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const rank = (commodity: string): number => {
+        const at = order.indexOf(commodity);
+        return at === -1 ? order.length : at;
+    };
+    const sorted = [...ma.entries()].filter(([, qty]) => qty.m !== 0n).sort(([a], [b]) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
     if (sorted.length === 0) return {text: "0", negative: false, extras: []};
     const [commodity, qty] = sorted[0];
     return {

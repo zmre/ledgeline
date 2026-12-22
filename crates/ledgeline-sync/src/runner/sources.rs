@@ -1035,9 +1035,18 @@ async fn run_ready<H: SyncHost>(
             let worker = state.clone();
             let entries = entries.clone();
             let kind = ready.source.kind;
+            let currency = ready.source.currency.clone();
             let reading = id.clone();
             let read = state
-                .blocking(move || Ok(read_files(&worker, &entries, kind, &reading)))
+                .blocking(move || {
+                    Ok(read_files(
+                        &worker,
+                        &entries,
+                        kind,
+                        currency.as_deref(),
+                        &reading,
+                    ))
+                })
                 .await;
             match read {
                 Ok((read, count, notes)) => {
@@ -1182,6 +1191,7 @@ fn read_files<H: SyncHost>(
     state: &H,
     entries: &[Entry],
     kind: SourceKind,
+    currency: Option<&str>,
     id: &str,
 ) -> (Vec<Csv>, usize, Vec<String>) {
     let mut warnings = Vec::new();
@@ -1234,9 +1244,21 @@ fn read_files<H: SyncHost>(
                     },
                 )
                 .collect();
-            let outcome = ledgeline_apple_email_import::process(messages);
+            let symbols =
+                ledgeline_apple_email_import::receipt::Symbols::storefront(currency.and_then(
+                    |code| ledgeline_apple_email_import::receipt::Currency::from_code(code).ok(),
+                ));
+            let outcome = ledgeline_apple_email_import::process_in(messages, &symbols);
             for rejected in &outcome.rejected {
                 warnings.push(SkippedReceipt::from(rejected).to_string());
+            }
+            if outcome.assumed_currency > 0 {
+                warnings.push(format!(
+                    "{} receipt(s) named no storefront, so $ was read as USD and ¥ as JPY. If \
+                     that's wrong, add currency = \"CAD\" (or your storefront's code) to this \
+                     source in ledgeline.toml.",
+                    outcome.assumed_currency
+                ));
             }
             let rows = ledgeline_apple_email_import::csv::rows(
                 outcome.accepted.iter().map(|accepted| &accepted.receipt),

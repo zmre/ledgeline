@@ -495,6 +495,18 @@ describe("UNIT reports/ui/balanceSheetRows — amountCell", () => {
             expect(amountCell(mixed, null, STYLES)).toEqual({text: "566,75 EUR", negative: false, extras: ["5.0 GLD"]});
         });
 
+        it("leads with the report's most used commodity when it names them", () => {
+            // As recorded, a rupee book's net income leads with its rupees,
+            // not with the 500 reward points that sort first.
+            const mixed: MixedAmount = new Map([
+                ["GLD", dec(5, 0)],
+                ["EUR", dec(56675, 2)],
+            ]);
+            expect(amountCell(mixed, null, STYLES, ["GLD", "EUR"])).toEqual({text: "5.0 GLD", negative: false, extras: ["566,75 EUR"]});
+            // A commodity the order doesn't list comes after those it does.
+            expect(amountCell(mixed, null, STYLES, ["EUR"]).text).toBe("566,75 EUR");
+        });
+
         it("renders a bare 0 for an empty amount rather than a currency it does not have", () => {
             expect(amountCell(new Map(), null, STYLES)).toEqual({text: "0", negative: false, extras: []});
         });

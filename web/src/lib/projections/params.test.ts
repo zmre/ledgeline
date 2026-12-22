@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest";
+import {AS_RECORDED} from "#lib/components/commodityChoice.js";
 import {MAX_COUNT} from "#lib/reports/ui/params.js";
 import {
     compareActive,
@@ -14,7 +15,7 @@ import {
 describe("UNIT projections params — the URL codec", () => {
     const dflt = defaultProjectionParams();
 
-    it("opens on the runway, monthly, over two years with two periods of actuals", () => {
+    it("opens on the runway, monthly, over two years with two periods of actuals, as recorded", () => {
         expect(dflt).toEqual({
             tab: "cash",
             interval: "monthly",
@@ -24,6 +25,7 @@ describe("UNIT projections params — the URL codec", () => {
             empty: false,
             show: "all",
             compare: false,
+            commodities: AS_RECORDED,
         });
         // The horizon a runway question is asked over, and inside MAX_COUNT.
         expect(DEFAULT_PROJECTION_COUNT).toBe(24);
@@ -32,13 +34,33 @@ describe("UNIT projections params — the URL codec", () => {
 
     it("round-trips every tab", () => {
         for (const tab of PROJECTION_TABS) {
-            const params: ProjectionParams = {tab, interval: "quarterly", count: 8, lookback: 3, depth: 4, empty: true, show: "off", compare: true};
+            const params: ProjectionParams = {
+                tab,
+                interval: "quarterly",
+                count: 8,
+                lookback: 3,
+                depth: 4,
+                empty: true,
+                show: "off",
+                compare: true,
+                commodities: {showIn: "₹", atCost: true, except: ["POINTS"]},
+            };
             expect(searchToProjectionParams(projectionParamsToSearch(params), dflt)).toEqual(params);
         }
     });
 
     it("round-trips through a search string with a leading ?", () => {
-        const params: ProjectionParams = {tab: "cash", interval: "yearly", count: 5, lookback: 0, depth: 1, empty: false, show: "notes", compare: false};
+        const params: ProjectionParams = {
+            tab: "cash",
+            interval: "yearly",
+            count: 5,
+            lookback: 0,
+            depth: 1,
+            empty: false,
+            show: "notes",
+            compare: false,
+            commodities: {showIn: null, atCost: false, only: ["EUR"]},
+        };
         expect(searchToProjectionParams(`?${projectionParamsToSearch(params)}`, dflt)).toEqual(params);
     });
 
@@ -52,7 +74,15 @@ describe("UNIT projections params — the URL codec", () => {
     it("writes every param in full, so a shared link reproduces the same charts", () => {
         // Not only the non-defaults: the defaults are relative to a codebase that
         // can change them, and a link saved today must still open the same page.
+        // As recorded writes nothing, as on every view with the Commodities control.
         expect(projectionParamsToSearch(dflt)).toBe("tab=cash&interval=monthly&count=24&lookback=2&depth=2&empty=0&show=all&compare=0");
+    });
+
+    it("a link's Commodities choice wins over the remembered one, and no choice keeps it", () => {
+        const remembered = defaultProjectionParams({showIn: "$", atCost: false, except: []});
+        expect(searchToProjectionParams("tab=is", remembered).commodities).toEqual(remembered.commodities);
+        expect(searchToProjectionParams("tab=is&in=EUR&cost=1", remembered).commodities).toEqual({showIn: "EUR", atCost: true, except: []});
+        expect(searchToProjectionParams("only=EUR", remembered).commodities).toEqual({showIn: null, atCost: false, only: ["EUR"]});
     });
 
     it("falls back per field rather than wholesale, so one bad param does not discard the rest", () => {
@@ -67,6 +97,7 @@ describe("UNIT projections params — the URL codec", () => {
             empty: false,
             show: "all",
             compare: false,
+            commodities: AS_RECORDED,
         });
     });
 

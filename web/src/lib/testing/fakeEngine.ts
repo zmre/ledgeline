@@ -31,6 +31,7 @@ export function journalInfoBody(overrides: Record<string, unknown> = {}): Record
         commodityStyles: {},
         reportStyles: {},
         dominantCommodity: "$",
+        money: [],
         txnCount: 0,
         firstDate: null,
         lastDate: null,

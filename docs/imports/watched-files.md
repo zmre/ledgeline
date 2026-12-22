@@ -61,6 +61,24 @@ When every charge has its receipt, `assets:clearing:apple` is back to zero. [Tra
 
 A receipt whose items don't add up to its total is rejected rather than imported. Refunds, hardware orders and receipts paid partly with store credit aren't supported yet.
 
+### Receipts from other storefronts
+
+A `$` on a receipt is the dollar of the storefront it came from: CAD on a Canadian receipt, AUD on an Australian one. `¥` is JPY in Japan and CNY in China. Receipts name their storefront in their links and in the email's headers. A receipt that names no storefront, or two that disagree, reads `$` as USD and `¥` as JPY, and the sync says how many receipts were read that way. Other symbols, such as `€`, `£`, `HK$` and `₹`, are always one currency.
+
+When the guess is wrong, say which currency `$` and `¥` are with `currency` on the source in `ledgeline.toml`. Ledgeline never writes this key, so add it by hand:
+
+```toml
+[[sync.source]]
+id = "apple"
+kind = "apple-email"
+currency = "CAD"
+# … the rest as Ledgeline wrote it
+```
+
+The code is three capital letters. It wins over what the receipts say.
+
+The bundled rules file writes every amount as `$`, the dollar your journal already uses. A receipt in another currency still imports as `$` unless you change the `currency` line in the rules file. The CSV's own `currency` column has the receipt's code.
+
 ## When something is wrong
 
 The source's row in Imports → Accounts says what stopped it:

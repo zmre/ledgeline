@@ -11,9 +11,10 @@
 //! 1. `yahoo: X` → `X`. Always wins.
 //! 2. A commodity tagged `type: crypto` or `assetclass: crypto` → Yahoo's own
 //!    pair in the base currency, `<SYMBOL>-<ISO>`: `BTC-USD` in a `$` ledger,
-//!    `BTC-EUR` in a `€` one. Never converted through the journal's FX prices.
-//!    A base with no single ISO code (`¥`) gets no pair: the bare symbol, and a
-//!    note saying so.
+//!    `BTC-EUR` in a `€` one, `BTC-CAD` in one whose `$` is tagged
+//!    `currency: CAD` ([`CurrencyCodes`]). Never converted through the
+//!    journal's FX prices. A base with no single ISO code (`¥` untagged) gets
+//!    no pair: the bare symbol, and a note saying so.
 //! 3. Anything else → the symbol itself. An untagged symbol never gets a
 //!    suffix: `BTC` may be a deliberate holding of the Grayscale ETF.
 //!
@@ -29,7 +30,7 @@
 //!   priced as before — it may really be the ETF — and WARNED about, naming
 //!   what it was priced as and how to say "the coin".
 
-use ledgeline_core::holdings::{HoldingsScope, ScopeMode, currency_iso_code, valuation_base};
+use ledgeline_core::holdings::{CurrencyCodes, HoldingsScope, ScopeMode, valuation_base};
 use ledgeline_core::model::{Commodity, Journal};
 use std::collections::BTreeSet;
 
@@ -87,6 +88,8 @@ fn tags_of<'a>(
 /// base currency.
 pub(crate) struct Tickers<'a> {
     commodity_tags: &'a [(Commodity, Vec<(String, String)>)],
+    /// The journal's currency identity: which ISO code the base stands for.
+    codes: CurrencyCodes,
     /// The valuation base, when known. Only a coin-tagged commodity with no
     /// `yahoo:` tag ever reads it.
     base: Option<String>,
@@ -98,6 +101,7 @@ impl<'a> Tickers<'a> {
     pub(crate) fn with_base(journal: &'a Journal, base: &str) -> Self {
         Self {
             commodity_tags: &journal.commodity_tags,
+            codes: CurrencyCodes::from_tags(&journal.commodity_tags),
             base: Some(base.to_string()),
         }
     }
@@ -135,6 +139,7 @@ impl<'a> Tickers<'a> {
             .map(|base| base.0);
         Self {
             commodity_tags: &journal.commodity_tags,
+            codes: CurrencyCodes::from_tags(&journal.commodity_tags),
             base,
         }
     }
@@ -146,7 +151,10 @@ impl<'a> Tickers<'a> {
             .cloned()
             .collect();
         let crypto = is_crypto_tagged(&tags);
-        let iso = self.base.as_deref().and_then(currency_iso_code);
+        let iso = self
+            .base
+            .as_deref()
+            .and_then(|base| self.codes.iso_code(base));
         let pair = iso.map(|iso| format!("{symbol}-{iso}"));
         let explicit = tag(&tags, YAHOO_TAG).map(str::to_string);
         let (yahoo_ticker, note) = match (explicit.clone(), crypto, pair.clone()) {
@@ -155,10 +163,12 @@ impl<'a> Tickers<'a> {
             (None, true, None) => (
                 symbol.to_string(),
                 Some(format!(
-                    "{symbol} is tagged as a coin, but the base currency {} has no Yahoo \
-                     pair Ledgeline can name, so it was looked up as {symbol}. Add a \
-                     yahoo: tag naming the pair, for example yahoo: {symbol}-USD.",
-                    self.base.as_deref().unwrap_or("(none)")
+                    "{symbol} is tagged as a coin, but the base currency {base} has no Yahoo \
+                     pair Ledgeline can name, so it was looked up as {symbol}. Say which \
+                     currency {base} is with a currency: tag on its commodity directive (for \
+                     example currency: JPY), or add a yahoo: tag naming the pair, for example \
+                     yahoo: {symbol}-USD.",
+                    base = self.base.as_deref().unwrap_or("(none)")
                 )),
             ),
             (None, false, _) => (symbol.to_string(), None),
@@ -170,6 +180,7 @@ impl<'a> Tickers<'a> {
             explicit: explicit.is_some(),
             coin_pair: pair.unwrap_or_else(|| format!("{symbol}-USD")),
             note,
+            rate: None,
         }
     }
 }
@@ -292,10 +303,41 @@ commodity 1.0000 ETH
         let journal = journal(COINS);
         let btc = Tickers::with_base(&journal, "¥").resolve("BTC");
         assert_eq!(btc.yahoo_ticker, "BTC");
-        assert!(
-            btc.note
-                .as_deref()
-                .is_some_and(|note| note.contains("yahoo: BTC-USD"))
+        assert!(btc.note.as_deref().is_some_and(|note| {
+            note.contains("yahoo: BTC-USD") && note.contains("currency: tag")
+        }));
+    }
+
+    /// A coin in books whose `$` is tagged `currency: CAD` is the coin's
+    /// Canadian-dollar pair, whichever way the base is found.
+    #[test]
+    fn a_currency_tag_picks_the_coins_pair() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/conversions/dollar-is-cad.journal");
+        let fixture = std::fs::read_to_string(path).expect("the fixture reads");
+        let text = format!(
+            "{fixture}\ncommodity 1.00000000 BTC  ; type: crypto\n\n\
+             2026-03-01 Buy bitcoin\n    assets:brokerage    0.1 BTC @ $90000.00\n    \
+             assets:bank:td\n"
+        );
+        let journal = journal(&text);
+        assert_eq!(
+            Tickers::for_journal(&journal, "2026-07-01")
+                .resolve("BTC")
+                .yahoo_ticker,
+            "BTC-CAD"
+        );
+        assert_eq!(
+            Tickers::with_base(&journal, "$")
+                .resolve("BTC")
+                .yahoo_ticker,
+            "BTC-CAD"
+        );
+        // A tag on `¥` gives it a pair too.
+        let yen = self::journal(&format!("{COINS}commodity ¥1,000  ; currency: JPY\n"));
+        assert_eq!(
+            Tickers::with_base(&yen, "¥").resolve("BTC").yahoo_ticker,
+            "BTC-JPY"
         );
     }
 

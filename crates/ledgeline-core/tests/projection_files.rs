@@ -3733,6 +3733,7 @@ impl Parity {
                 bs_depth: None,
                 is_depth: None,
                 cf_depth: 99,
+                income_statement: true,
             },
         )
         .expect("compared statements");
@@ -3745,7 +3746,7 @@ impl Parity {
             self.file
         );
         assert_eq!(
-            is_table(&compared.income_statement, n),
+            is_table(compared.income_statement.as_ref().expect("asked for"), n),
             self.ledgeline_is(),
             "{} ({forward:?}): the projected income statement",
             self.file
@@ -3901,6 +3902,7 @@ fn backtest_parity_actual_block_is_the_reports_command() {
                 bs_depth: None,
                 is_depth: None,
                 cf_depth: 99,
+                income_statement: true,
             },
         )
         .unwrap();
@@ -3935,7 +3937,7 @@ fn backtest_parity_actual_block_is_the_reports_command() {
             .into_iter()
             .filter(|(key, _)| flat.contains_key(key))
             .collect();
-        let actual_is: Table = is_table(&compared.income_statement, 0)
+        let actual_is: Table = is_table(compared.income_statement.as_ref().expect("asked for"), 0)
             .into_iter()
             .map(|(key, values)| (key, values[..n].to_vec()))
             .filter(|(_, values)| values.iter().any(|value| !value.is_zero()))

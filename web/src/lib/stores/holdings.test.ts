@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {AS_RECORDED} from "#lib/components/commodityChoice.js";
 import type {GainPeriod, HoldingsScope} from "#lib/holdings/types.js";
 import {localToday} from "./filters.svelte";
 import {defaultScope, holdingsData, holdingsScope, holdingsTab, intradayWindow, liveFor, otherHoldingsData, trendQuery} from "./holdings.svelte";
@@ -55,6 +56,17 @@ describe("UNIT holdings scope store (module state, reset between tests)", () => 
         expect([...holdingsScope.value.accounts]).toEqual(["assets:broker"]);
     });
 
+    it("setCommodities keeps the rest of the scope and drops at cost", () => {
+        holdingsScope.toggleAccount("assets:broker");
+        holdingsScope.selectHoldings(["VTI"]);
+        holdingsScope.setCommodities({showIn: "€", atCost: true, except: ["AUD"]});
+        expect(holdingsScope.value.commodities).toEqual({showIn: "€", atCost: false, except: ["AUD"]});
+        expect([...holdingsScope.value.accounts]).toEqual(["assets:broker"]);
+        expect([...holdingsScope.value.holdings]).toEqual(["VTI"]);
+        holdingsScope.setCommodities(AS_RECORDED);
+        expect(holdingsScope.value.commodities).toEqual(AS_RECORDED);
+    });
+
     it("clear drops the selection but keeps mode, asOf and gain window", () => {
         holdingsScope.toggleAccount("assets:broker");
         holdingsScope.setMode("exclude");
@@ -69,7 +81,7 @@ describe("UNIT holdings scope store (module state, reset between tests)", () => 
 
     it("replace swaps the whole scope and copies the account set", () => {
         const accounts = new Set(["assets:broker"]);
-        holdingsScope.replace({accounts, mode: "exclude", asOf: "2024-12-31", gainPeriod: "ytd", holdings: new Set(["VTI"])});
+        holdingsScope.replace({accounts, mode: "exclude", asOf: "2024-12-31", gainPeriod: "ytd", holdings: new Set(["VTI"]), commodities: AS_RECORDED});
         accounts.add("expenses"); // caller mutation must not leak in
         expect([...holdingsScope.value.accounts]).toEqual(["assets:broker"]);
         expect(holdingsScope.value.mode).toBe("exclude");
@@ -197,6 +209,35 @@ describe("UNIT holdings requests under a filter", () => {
         await otherHoldingsData.load("http://engine.test", today({gainPeriod: "all", holdings: new Set(["VTI"])}));
         expect(reportUrls("/api/holdings/other/series")[0].searchParams.get("rows")).toBeNull();
     });
+
+    it("sends the Commodities choice on every read, both tabs alike, and never at cost", async () => {
+        const commodities = {showIn: "€", atCost: true, only: ["$", "€"]} as const;
+        await holdingsData.load("http://engine.test", today({holdings: new Set(["VTI"]), commodities}));
+        holdingsTab.value = "other";
+        await otherHoldingsData.load("http://engine.test", today({commodities}));
+        holdingsTab.value = "stocks";
+
+        // Two stock reports (the table, the filtered tiles), the stock series, the Other report and series.
+        expect(urls).toHaveLength(5);
+        for (const url of urls) {
+            expect(url.searchParams.get("valueIn"), url.pathname).toBe("€");
+            expect(url.searchParams.get("only"), url.pathname).toBe("$,€");
+            expect(url.searchParams.has("except"), url.pathname).toBe(false);
+            expect(url.searchParams.has("atCost"), url.pathname).toBe(false);
+        }
+    });
+
+    it("sends nothing for As recorded, so a one-currency book asks what it always asked", async () => {
+        await holdingsData.load("http://engine.test", today({}));
+        for (const url of urls) {
+            for (const key of ["value", "valueIn", "only", "except", "atCost"]) expect(url.searchParams.has(key), `${url.pathname} ${key}`).toBe(false);
+        }
+    });
+
+    it("sends a bare-number exception as an empty except=, which still names it", async () => {
+        await holdingsData.load("http://engine.test", today({commodities: {showIn: null, atCost: false, except: [""]}}));
+        expect(urls.map((url) => url.searchParams.get("except"))).toEqual(["", ""]);
+    });
 });
 
 describe("UNIT holdings trend window follows the gain period", () => {
@@ -206,6 +247,7 @@ describe("UNIT holdings trend window follows the gain period", () => {
         asOf: "2026-09-28",
         gainPeriod,
         holdings: new Set(),
+        commodities: AS_RECORDED,
     });
 
     it("starts the twelve-month chart at the twelve-month gain's own reference date", () => {

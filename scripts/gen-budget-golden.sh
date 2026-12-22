@@ -38,12 +38,13 @@ for case in "${cases[@]}"; do
   hledger -f "$DIR/$name.journal" bal -M $args >"$DIR/$stem.budget.txt"
 done
 
-# Valued budgets (the Budget tab's bars): ONE column over the whole span with
-# `-V`, so every actual is valued at the span's last day, as the tab values its
-# span total. No -M: a monthly report would value each month at its own end,
-# and the tab's bar is the span, not a sum of months. The Rust test
-# (tests/budget_valued_golden.rs) runs budget_report + budget_summary over the
-# same span and compares each bar with its row.
+# Budgets shown in $ (the Budget tab's bars under Show in $): ONE column over
+# the whole span with `--value=then,$ --infer-market-prices`, so every actual is
+# valued at its own date, as the tab values each posting. No -M: the tab's bar
+# is the span, and a span of flows valued at their dates is the sum of its
+# months. The goals here are all in $, so valuing them changes nothing. The
+# Rust test (tests/budget_valued_golden.rs) runs budget_report_converted +
+# budget_summary over the same span and compares each bar with its row.
 # journal|args|out-stem
 valued=(
   "$DIR/valued.journal|-b 2026-01-01 -e 2026-03-01|valued-jan-feb"
@@ -58,9 +59,9 @@ valued=(
 for case in "${valued[@]}"; do
   IFS='|' read -r journal args stem <<<"$case"
   # shellcheck disable=SC2086
-  hledger -f "$journal" bal --budget -V $args -O json >"$DIR/$stem.valued.json"
+  hledger -f "$journal" bal --budget --value='then,$' --infer-market-prices $args -O json >"$DIR/$stem.valued.json"
   # shellcheck disable=SC2086
-  hledger -f "$journal" bal --budget -V $args >"$DIR/$stem.valued.txt"
+  hledger -f "$journal" bal --budget --value='then,$' --infer-market-prices $args >"$DIR/$stem.valued.txt"
 done
 
 hledger --version >"$DIR/HLEDGER_VERSION"

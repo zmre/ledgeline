@@ -52,3 +52,29 @@ describe("UNIT BigNumbers — the bare-number commodity", () => {
         expect(document.body.textContent).not.toContain("$");
     });
 });
+
+describe("UNIT BigNumbers — the lead commodity", () => {
+    it("leads with the engine's primary, not the most-used commodity", () => {
+        const RUPEE: AmountStyle = {...BARE};
+        render(BigNumbers, {
+            summary: {
+                ...summary(),
+                commodities: ["$", "₹"],
+                perCommodity: [
+                    {commodity: "$", style: BARE, income: dec(0, 0), expenses: dec(0, 0), net: dec(0, 0), categories: ["asset"]},
+                    {
+                        commodity: "₹",
+                        style: RUPEE,
+                        income: dec(45_000_000, 2),
+                        expenses: dec(650_000, 2),
+                        net: dec(44_350_000, 2),
+                        categories: ["expense", "revenue"],
+                    },
+                ],
+                primary: "₹",
+            },
+        });
+        expect(figure("Income")).toBe("₹450,000.00");
+        expect(document.body.textContent).not.toContain("$0.00");
+    });
+});

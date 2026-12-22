@@ -7,7 +7,7 @@
     // URL (parsed once on mount, mirrored back with debounced replaceState).
     // Display styles come from the engine's journal metadata (`/api/journal`
     // reportStyles), fetched in parallel with the report.
-    import {onMount} from "svelte";
+    import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
@@ -23,8 +23,9 @@
     import AccountReportControls from "#lib/reports/ui/AccountReportControls.svelte";
     import AccountReportView from "#lib/reports/ui/AccountReportView.svelte";
     import AccountMetricsChart from "#lib/reports/ui/AccountMetricsChart.svelte";
-    import {restrictAccountReport} from "#lib/reports/ui/accountMetrics.js";
+    import {chartCommodity} from "#lib/reports/ui/accountMetrics.js";
     import {filterAccountReport} from "#lib/reports/ui/accountReportRows.js";
+    import {choiceNote, choiceOffer, commodityQuery, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import {commodityName} from "#lib/format/amounts.js";
     import InsightsDashboard from "#lib/reports/ui/insights/InsightsDashboard.svelte";
     import BalanceSheetView from "#lib/reports/ui/BalanceSheetView.svelte";
@@ -44,22 +45,25 @@
         confDepthDefault,
         confIsDepth,
         defaultReportParams,
+        followRememberedChoices,
+        hasCommodityChoice,
         INTERVAL_LABELS,
         paramsToSearch,
         searchNamesDepth,
         searchToParams,
         TAB_DEFAULTS,
         TAB_LABELS,
+        type CommodityTab,
         type ReportParams,
         type ReportTab,
     } from "#lib/reports/ui/params.js";
-    import type {AccountReport} from "#lib/reports/types.js";
+    import type {AccountReport, ReportCommodities} from "#lib/reports/types.js";
     import type {FlowsPanel} from "#lib/reports/ui/sankeyModel.js";
     import {reportsEnd} from "#lib/stores/reportsEnd.js";
     import {fetchSaasDetail, saas} from "#lib/stores/saas.svelte.js";
     import {exportsStartup} from "#lib/reports/ui/insights/startup.js";
     import {today} from "#lib/reports/periods.js";
-    import {flows, loadFlowsWhenWatched} from "#lib/stores/flows.svelte.js";
+    import {flows, loadFlowsWhenWatched, sameFlowsQuery} from "#lib/stores/flows.svelte.js";
     import {dataView} from "#lib/stores/loadState.js";
     import {buildReportQuery, reports, sameReportQuery, type AnyReport} from "#lib/stores/reports.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
@@ -68,7 +72,14 @@
     import {searchMirror} from "#lib/url/searchSync.js";
     import {hledgerConf, hledgerConfStore} from "#lib/settings/hledgerConfStore.svelte.js";
 
-    let params = $state<ReportParams>(defaultReportParams());
+    /**
+     * The defaults, with each tab's remembered Commodities choice. The
+     * layout holds the page until the preferences are read, so they are
+     * this ledger's.
+     */
+    const startingParams = (): ReportParams => ({...defaultReportParams(), commodities: settings.reportCommodities});
+
+    let params = $state<ReportParams>(startingParams());
     let restored = $state(false);
     // The Accounts tab's chosen accounts and closed rows. Held here, not in the
     // view: AsyncSection unmounts the view on every refetch.
@@ -90,7 +101,9 @@
             void goto(`${resolve("budget")}${forward}`, {replace: true});
             return;
         }
-        if (search !== "") Object.assign(params, searchToParams(search, defaultReportParams()));
+        // A link's Commodities choice wins for its tab; the other tabs keep
+        // the remembered ones.
+        if (search !== "") Object.assign(params, searchToParams(search, startingParams()));
         urlDepth = searchNamesDepth(search);
         urlIsDepth = params.tab === "is" && urlDepth;
         activeTab = params.tab; // the restored/initial tab keeps its (URL or default) interval/count
@@ -182,6 +195,32 @@
         mirror.write(search);
     });
 
+    // Remember a Commodities choice, per tab and ledger. Only a choice made
+    // in the control is remembered, never one a link carried.
+    let rememberedCommodities = untrack(() => settings.reportCommodities);
+    function chooseCommodities(tab: CommodityTab, choice: CommodityChoice): void {
+        settings.setReportCommodities(tab, choice);
+        rememberedCommodities = settings.reportCommodities;
+    }
+    /** Insights' and Subscriptions' own controls: the choice into `params` (so the URL), then remembered. */
+    function chooseInPanel(tab: "insights" | "subs", choice: CommodityChoice): void {
+        params.commodities = {...params.commodities, [tab]: choice};
+        chooseCommodities(tab, choice);
+    }
+    // Another ledger's choices when the book changes under the page, view by
+    // view (`followRememberedChoices`): a reconnect re-reads the same choices,
+    // and must not take a link's choice off the tab it opened. A plain `let`
+    // latch: the effect must not depend on it.
+    $effect(() => {
+        const now = settings.reportCommodities;
+        if (now === rememberedCommodities) return;
+        const before = rememberedCommodities;
+        rememberedCommodities = now;
+        const shown = untrack(() => params.commodities);
+        const next = followRememberedChoices(shown, before, now);
+        if (next !== shown) params.commodities = next;
+    });
+
     // Load the journal once a server URL is configured (styles + max depth only — the report itself is native).
     loadJournalWhenReady();
 
@@ -223,30 +262,29 @@
     const report = $derived(reports.report);
 
     /**
-     * The commodity the Accounts table, chart and workbook read in: what the
-     * HELD report was shown as ("Show as"), else the chosen commodity. Read off
-     * the held query, not the controls, so while a "Show as" refetch is in
-     * flight the report on screen keeps being read in its own commodity.
+     * What the HELD Accounts report was shown in, read off the held query
+     * rather than the controls: while a refetch is in flight the report on
+     * screen keeps being read in its own commodity.
      */
-    const accountsCommodity = $derived.by(() => {
+    const accountsShownIn = $derived.by(() => {
         const held = reports.query;
-        return held?.tab === "accounts" && "valueIn" in held ? held.valueIn : params.commodity;
+        return held?.tab === "accounts" ? held.valueIn : null;
     });
 
     /**
      * The Accounts report as the table shows it: narrowed to the chosen
-     * accounts, then to the chosen commodity. The chart and the workbook read
-     * this too, so all three agree.
+     * accounts (the engine already applied the Commodities choice). The chart
+     * and the workbook read this too, so all three agree.
      */
     function accountsShown(current: AccountReport): AccountReport {
-        return restrictAccountReport(filterAccountReport(current, accountFilter), accountsCommodity, params.empty);
+        return filterAccountReport(current, accountFilter);
     }
 
-    /** The export's note on the commodity: "AAPL only", or "AAPL shown as $". */
+    /** The export's note on the Commodities choice: ", in $, without TOK"; nothing when As recorded. */
     function commodityNote(): string {
-        if (params.commodity === null) return "";
-        const shownAs = params.showAs === null ? " only" : ` shown as ${commodityName(params.showAs)}`;
-        return `, ${commodityName(params.commodity)}${shownAs}`;
+        if (!hasCommodityChoice(params.tab)) return "";
+        const note = choiceNote(params.commodities[params.tab]);
+        return note === "" ? "" : `, ${note}`;
     }
 
     // `bs`/`is` are both SectionedReport and `cf`/`nw` are both PeriodReport, so
@@ -261,6 +299,18 @@
     const shown = $derived(view === "data" ? report : null);
 
     /**
+     * What the Commodities control offers: the held report's block, when it
+     * is the active tab's. Held through a refetch, so the control stays put
+     * while a choice is being applied.
+     */
+    const offeredCommodities = $derived.by((): ReportCommodities | null => {
+        if (report === null || loadedTab !== params.tab || !("commodities" in report)) return null;
+        return report.commodities ?? null;
+    });
+    /** …and while the engine refuses the tab's choice, still offered, saying why, so it can be changed back. */
+    const commodityOffer = $derived(choiceOffer(offeredCommodities, reports.status, reports.error));
+
+    /**
      * The two Sankey diagrams above the P&L's boxes.
      *
      * Fetched only on the `is` tab, and shown only alongside a statement
@@ -269,7 +319,8 @@
      * figures in the boxes below them, so a diagram drawn for June under a
      * statement reading December is not stale, it is wrong.
      */
-    const flowsQuery = $derived({from: params.from, to: params.to});
+    // The P&L's Commodities choice applies to its diagrams too.
+    const flowsQuery = $derived({from: params.from, to: params.to, ...commodityQuery(params.commodities.is)});
     // The gate (a configured server, the P&L tab, and at least one panel
     // expanded) lives in `loadFlowsWhenWatched`. It reads the open flags and
     // the reconnect nonce itself, so expanding a panel after both were shut
@@ -278,7 +329,7 @@
     const flowsPanel = $derived.by((): FlowsPanel | null => {
         if (params.tab !== "is") return null;
         const held = flows.query;
-        const matches = held !== null && held.from === flowsQuery.from && held.to === flowsQuery.to;
+        const matches = held !== null && sameFlowsQuery(held, flowsQuery);
         return {
             view: dataView(flows.status, flows.value !== null, matches),
             report: flows.value,
@@ -320,6 +371,22 @@
      * existing rather than by someone remembering to add a case here.
      */
     const unpriced = $derived.by(() => (shown !== null && "meta" in shown ? (shown.meta?.unpriced ?? []) : []));
+    /** Net worth leaves out what it cannot value, where the other reports keep it as itself, so its banner says so. */
+    const unpricedLabel = $derived(
+        params.tab === "nw" ? "Left out of net worth — no price or cost for:" : "Some holdings are not valued — no market price for:"
+    );
+    /** Whether the Cash flow choice leaves commodities out, which can keep its statement from reconciling. */
+    const cfFiltered = $derived.by(() => {
+        const choice = params.commodities.cf;
+        return "only" in choice ? choice.only.length > 0 : choice.except.length > 0;
+    });
+
+    /**
+     * Commodities valued from a purchase price, for want of a market one —
+     * said beside the unpriced banner, since such a figure is an estimate the
+     * reader should know about.
+     */
+    const fromCosts = $derived.by(() => (shown !== null && "meta" in shown ? (shown.meta?.fromCosts ?? []) : []));
 
     const exportInfo = $derived.by(() => {
         const span = `last ${params.count} ${params.interval} periods ending ${params.end}`;
@@ -342,26 +409,26 @@
                 return bsMultiPeriod(params)
                     ? {
                           title: "Balance Sheet",
-                          params: `${params.bsFrom} to ${params.asOf}, ${grain}`,
+                          params: `${params.bsFrom} to ${params.asOf}, ${grain}${commodityNote()}`,
                           filename: `balance-sheet-${params.bsFrom}-to-${params.asOf}-${params.interval}.xlsx`,
                       }
-                    : {title: "Balance Sheet", params: `as of ${params.asOf}`, filename: `balance-sheet-${params.asOf}.xlsx`};
+                    : {title: "Balance Sheet", params: `as of ${params.asOf}${commodityNote()}`, filename: `balance-sheet-${params.asOf}.xlsx`};
             case "is":
                 // The depth only when one is set: the workbook
                 // follows the screen, and unlimited is the P&L's plain reading.
                 return {
                     title: "Income Statement",
-                    params: `${params.from} to ${params.to}, ${grain}${params.isDepth === null ? "" : `, depth ${params.isDepth}`}${params.isBudget ? ", with budget" : ""}`,
+                    params: `${params.from} to ${params.to}, ${grain}${params.isDepth === null ? "" : `, depth ${params.isDepth}`}${params.isBudget ? ", with budget" : ""}${commodityNote()}`,
                     filename: `income-statement-${params.from}-to-${params.to}-${params.interval}.xlsx`,
                 };
             case "cf":
                 return {
                     title: "Statement of Cash Flows",
-                    params: `${params.cfFrom} to ${params.cfTo}, ${grain}, depth ${params.depth}`,
+                    params: `${params.cfFrom} to ${params.cfTo}, ${grain}, depth ${params.depth}${commodityNote()}`,
                     filename: `cash-flow-${params.cfFrom}-to-${params.cfTo}-${params.interval}.xlsx`,
                 };
             case "nw":
-                return {title: "Net Worth", params: `${span}, depth ${params.depth}`, filename: `net-worth-${params.end}.xlsx`};
+                return {title: "Net Worth", params: `${span}, depth ${params.depth}${commodityNote()}`, filename: `net-worth-${params.end}.xlsx`};
             case "accounts":
                 return {
                     title: "Accounts",
@@ -399,7 +466,7 @@
             case "incomeStatement":
                 return exportIncomeStatementXlsx(current, meta, exportInfo.filename);
             case "cashFlow":
-                return exportCashFlowXlsx(current, meta, exportInfo.filename, journal.dominantCommodity);
+                return exportCashFlowXlsx(current, meta, exportInfo.filename, current.base ?? journal.dominantCommodity);
             case "accounts":
                 return exportAccountReportXlsx(accountsShown(current), meta, exportInfo.filename);
         }
@@ -420,12 +487,26 @@
     </div>
 
     {#if !selfHosted}
-        <ReportControls bind:params {maxDepth} />
+        <ReportControls
+            bind:params
+            {maxDepth}
+            commodities={commodityOffer.offer}
+            commoditiesRefusal={commodityOffer.refusal}
+            onCommodities={chooseCommodities}
+        />
     {/if}
 
     {#if unpriced.length > 0}
         <div class="alert rounded-box px-3 py-2 text-sm alert-warning" role="alert" data-testid="unpriced-warning">
-            <span>Some holdings are not valued — no market price for: {unpriced.join(", ")}</span>
+            <span>{unpricedLabel} {unpriced.map(commodityName).join(", ")}</span>
+        </div>
+    {/if}
+    {#if fromCosts.length > 0}
+        <div class="alert rounded-box px-3 py-2 text-sm alert-info" role="status" data-testid="from-costs-notice">
+            <span>
+                Some holdings are valued from a purchase price — no market price for:
+                {fromCosts.map((entry) => `${commodityName(entry.commodity)} in ${commodityName(entry.target)}, paid ${entry.date}`).join("; ")}
+            </span>
         </div>
     {/if}
 
@@ -436,9 +517,14 @@
          so a failed refetch just kept serving the previous answer under the new
          controls' label (FE-5). -->
     {#if params.tab === "insights"}
-        <InsightsDashboard bind:params serverUrl={settings.serverUrl} {styles} />
+        <InsightsDashboard bind:params serverUrl={settings.serverUrl} {styles} onCommodities={(choice) => chooseInPanel("insights", choice)} />
     {:else if params.tab === "subs"}
-        <SubscriptionsPanel serverUrl={settings.serverUrl} {styles} />
+        <SubscriptionsPanel
+            serverUrl={settings.serverUrl}
+            {styles}
+            choice={params.commodities.subs}
+            onCommodities={(choice) => chooseInPanel("subs", choice)}
+        />
     {:else}
         <AsyncSection
             {view}
@@ -456,18 +542,12 @@
                     {:else if current.kind === "accounts"}
                         {@const narrowed = accountsShown(current)}
                         <div class="mb-2">
-                            <AccountReportControls
-                                report={current}
-                                bind:selected={accountFilter}
-                                bind:empty={params.empty}
-                                bind:commodity={params.commodity}
-                                bind:showAs={params.showAs}
-                            />
+                            <AccountReportControls report={current} bind:selected={accountFilter} bind:empty={params.empty} />
                         </div>
                         <!-- The chart sits above the table it draws. -->
                         <AccountMetricsChart
                             report={narrowed}
-                            commodity={accountsCommodity}
+                            commodity={chartCommodity(narrowed, accountsShownIn)}
                             interval={params.interval}
                             {styles}
                             collapsed={accountsCollapsed}
@@ -478,7 +558,7 @@
                     {:else}
                         <!-- The chart sits above the statement it draws. -->
                         <CashFlowChart report={current} {styles} />
-                        <CashFlowStatementView report={current} {styles} base={journal.dominantCommodity} />
+                        <CashFlowStatementView report={current} {styles} base={current.base ?? journal.dominantCommodity} filtered={cfFiltered} />
                     {/if}
                 {:else}
                     <!-- The charts sit ABOVE the table they draw; the table is their

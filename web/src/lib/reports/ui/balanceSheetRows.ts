@@ -176,6 +176,7 @@ export function asColumns(report: BalanceSheetReport): BalanceSheetColumns {
         check: one(report.check),
         balanced: one(report.balanced),
         ...(report.meta === undefined ? {} : {meta: report.meta}),
+        ...(report.commodities === undefined ? {} : {commodities: report.commodities}),
     };
 }
 

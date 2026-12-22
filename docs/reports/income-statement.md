@@ -8,8 +8,9 @@ tags: [reports, account-tags]
 # The income statement, and the `issection:` / `isgroup:` tags
 
 The P&L is a stack of boxes, such as **Revenue** and **Expenses**. Each line in a
-box is a *group* of accounts rather than a raw account, and Ledgeline values it
-into a single currency so every line is one number. Net income is below the boxes.
+box is a *group* of accounts rather than a raw account. As recorded, a line lists
+each commodity it holds; pick one under **Commodities** and every line is one
+number in it (see [Valuation](#valuation)). Net income is below the boxes.
 
 By default the statement covers one date range and sets it beside the range of
 the same length just before it, with a % change for every line. Pick Monthly,
@@ -129,6 +130,11 @@ shown in section total only."
 Goals follow the same rules as the [Budget](../budget.md) page, including a
 parent goal collecting its children's spending. Goals on accounts that aren't
 on the P&L are ignored.
+
+With **Show in**, each goal is converted on the day its rule fires, as
+`hledger balance --budget --value=then,$ --infer-market-prices` does over the
+same From–To range. Two months of a ₹7,000.00 `~ monthly` goal shown in $ add
+the 1 March and the 1 April conversions, not ₹14,000.00 at the end of April.
 
 ## The two tags
 
@@ -273,9 +279,9 @@ With Interval set to **Total**, every box has three figure columns:
 - **Prior** is the same line over the window of equal length that ends the day
   before From. For a full calendar year that is the year before. For any other
   range it is the same number of days, and the line above the boxes names both
-  sets of dates. Each window is valued at its own end, matching `hledger is -V`
-  run over that range, so the Prior column agrees with the report you ran last
-  year. A currency move between the two ends shows up as part of the change.
+  sets of dates. With Show in, each transaction is converted at its own date,
+  matching `hledger is --value=then,'$' --infer-market-prices` run over that
+  range, so the Prior column agrees with the report you ran last year.
 - **% change** is `(Amount − Prior) / |Prior|`, to one decimal place. Ledgeline
   computes it from the exact decimal amounts, not from the rounded figures on
   screen. Dividing by the absolute value of Prior makes the sign give the
@@ -300,12 +306,11 @@ Interval mode has no Prior column and no % change. Net income becomes a row
 under the boxes with a figure for every period and for the Total.
 
 **The Total is the sum of the period columns**, which is what QuickBooks does.
-Under market valuation each period is valued at its own end date, so the Total
-can differ from what Total mode prints for the same range, where everything is
-valued once at To. That difference is expected. On `fixtures/sample.journal`,
-Yearly from 2025-01-01 to 2026-12-31 puts Travel at a Total of `$1,405.50`,
-while Total mode for the same two years shows `$1,446.36`. Cost is the same on
-every date, so `?value=cost` on the API makes the two agree.
+With Show in, every transaction is converted at its own date, whichever period
+it falls in, so the Total is also what Total mode prints for the same range. On
+`fixtures/sample.journal` in $, Yearly from 2025-01-01 to 2026-12-31 puts Travel
+at `$755.91` and `$654.30`, a Total of `$1,410.21`, and Total mode for the same
+two years shows `$1,410.21` too.
 
 Ledgeline decides which lines and groups exist from all the periods together.
 A line that only had activity in March still appears in every column, with
@@ -316,25 +321,32 @@ cover the whole From to To range.
 
 ## Valuation
 
-By default, Ledgeline **values lines at market in your base currency**, so
-foreign spending and dividends show as one amount instead of a column of
-currencies. Prices come only from the journal's `P` directives, matching
-`hledger is -V`.
+The P&L opens **as recorded**, as `hledger is` prints it without `-V`: foreign
+spending shows in its own currency beside the rest. Pick a commodity under
+**Show in** on the [Commodities button](index.md#commodities-and-valuation) and
+every line is one amount in it. Each transaction is converted at its own date,
+with the journal's `P` directives and the prices implied by `@` and `@@` costs,
+matching `hledger is --value=then,'$' --infer-market-prices`. January's euros
+use January's rate, so a past month's figures don't change when rates do.
+**At cost** converts what each amount cost instead, and **Include** leaves
+commodities out. The Money in and Money out diagrams follow the same choice,
+and the P&L remembers it for each ledger.
 
-Ledgeline does **not** drop a commodity that has no usable `P` directive. It stays
-on its line as a secondary figure, and a warning banner above the report names it.
+Ledgeline does **not** drop a commodity it can't convert. It stays on its line
+as a secondary figure, and a warning banner above the report names it.
 
 `?value=cost` and `?value=none` are available on the API for the cost basis and
 for raw, unvalued commodities.
 
-### Why net income here isn't Retained earnings there
+### Net income here and Retained earnings there
 
-The balance sheet computes its **Retained earnings** line at *cost*, and this
-statement values net income at *market*. On `fixtures/sample.journal` that is
-`$42,998.91` against `$41,916.34`. Both are right. The balance sheet's **Valuation
-adjustment** line holds the difference, so `assets = liabilities + equity` still
-balances. Ask for
-`?value=cost` and the two figures agree.
+The balance sheet's **Retained earnings** line is net income on this
+statement's basis: as recorded, at cost, or each posting valued at its own
+date in the Show in commodity. It covers everything up to the sheet's date,
+where this statement covers its own date range, so the two agree when the
+range starts at the beginning of your books. What a valuation adds on top,
+such as a stock's rise since you bought it, is the sheet's **Valuation
+adjustment** line. See [The equity box](balance-sheet.md#the-equity-box).
 
 ## The money-flow diagrams
 
@@ -366,6 +378,8 @@ Ledgeline doesn't draw links whose net over the window is zero or negative. A ca
 
 When anything is left out, a line under the diagram reads **`Showing $X of $Y`**. `$X` is what the ribbons carry, and `$Y` is the statement figure they break down. On an ordinary journal the two agree and the line doesn't appear. Ledgeline never hides the line when they differ, because it is the only place the missing amount shows.
 
+A ribbon's width is one number, so the diagrams draw one commodity. With **Show in** that is the commodity you picked. As recorded, it is the commodity most of the range's income and expenses are in, and a line under each diagram names the others, for example **Drawn in $. Not drawn: €.** Pick a commodity under **Show in** to draw everything, or use **Include** to draw another one alone.
+
 ### Reading the diagrams
 
 Colour identifies the **account**, and an account keeps its colour in *both* diagrams. For example, `assets:bank:checking` is the same blue wherever it appears. The default theme has fourteen colours, assigned to the biggest accounts first by their combined total across both diagrams. Accounts after the last colour fold into one grey `(other)` bar, with their links merged. Statement lines never fold and never take a colour, because folding them would hide the spending categories the diagram is meant to show. The panel grows taller instead. Every bar has its own label and figure, and a legend under each diagram names every account, so you never have to rely on colour alone.
@@ -382,8 +396,9 @@ A **collapsed** panel prints its graph total beside the title. An **open** panel
 
 The **Export .xlsx** button writes what the screen shows: filled section
 headers, bold group rows, indented accounts, ruled subtotals, then net income.
-Every line is valued into one commodity, so the amount cells hold real numbers
-with a number format rather than text, so you can calculate with them. The
+The amount cells hold the report's main commodity (the one chosen under Show
+in) as real numbers with a number format rather than text, so you can calculate
+with them, and any other commodity goes in a column of its own. The
 export writes groups expanded, whatever is collapsed on screen, laid
 out [as on screen](#how-accounts-inside-a-line-are-laid-out) at the screen's
 **Depth**, with each label's full account path as a cell note. With **Budget**
@@ -413,14 +428,22 @@ The two diagrams are **not** in the workbook. A picture has no numbers to calcul
 GET /api/reports/incomestatement/grouped
       ?from=YYYY-MM-DD        (default: Jan 1 of the current year)
       &to=YYYY-MM-DD          (default: today; both ends inclusive)
-      &value=market|cost|none (default: market)
-      &valueIn=$              (default: the journal's base commodity)
+      &value=none|market|cost (default: none, as recorded)
+      &valueIn=$, &atCost=1, &only=…, &except=…
+                              (optional; see below)
       &compare=previous|none  (default: previous)
       &interval=total|monthly|quarterly|yearly
                               (default: total; daily and weekly also work)
       &depth=N                (optional; omit for every level, 0 for totals only)
       &budget=1               (optional; adds the budget fields)
 ```
+
+`value`, `valueIn`, `atCost`, `only` and `except` are the [commodities and
+valuation parameters](balance-sheet.md#commodities-and-valuation-parameters)
+every statement takes. Each line is valued at each posting's date, as
+`hledger is --value=then` does, so the statement and the balance sheet's
+retained earnings agree. The response carries `value`, `base`, `meta` and
+`commodities` as described there.
 
 Each group's `rows` are outline rows: `{kind, label, level, account, depth,
 amounts}`, where `kind` is `heading`, `account`, `other` or (with a budget)
@@ -448,8 +471,8 @@ Interval mode refuses some requests with a `400`:
 - A range that needs more than 1,200 columns (a daily interval over four
   years, for example).
 
-`valueIn` is checked against each bucket's end date, so it has to price
-something in at least one of the windows the report values.
+A `valueIn` that converts nothing in any of the report's windows (the prior
+one included) is a `400`.
 
 The older `GET /api/reports/incomestatement` is unchanged. It returns the flat, unvalued, `hledger is`-shaped report, and the hledger parity golden test uses it.
 
@@ -457,8 +480,10 @@ The older `GET /api/reports/incomestatement` is unchanged. It returns the flat, 
 GET /api/reports/incomestatement/flows
       ?from=YYYY-MM-DD        (default: Jan 1 of the current year)
       &to=YYYY-MM-DD          (default: today; both ends inclusive)
-      &valueIn=$              (default: the journal's base commodity, else the
-                               single commodity the window is written in)
+      &value, &valueIn, &atCost, &only, &except
+                              (as on /grouped; default as recorded)
 ```
 
-This endpoint takes no `value=` and no `compare=`. A link's width is one number, so widths are always market-valued, and neither diagram has a comparison column. The response carries both graphs, each with its `nodes`, its `links`, the `total` they carry and the `sectionTotal` they decompose. `base` is `null` when the journal has several commodities and nothing prices them against each other, and both graphs are then empty.
+This endpoint takes no `compare=`, since neither diagram has a comparison column. The response carries both graphs, each with its `nodes`, its `links`, the `total` they carry and the `sectionTotal` they decompose, plus `meta` and `commodities` as on `/grouped`.
+
+A link's width is one number, so the diagrams draw one commodity, named in `base`: the `valueIn` commodity, else the one most of the window's income and expense postings come out in (ties to the first in sort order). Amounts in any other commodity are left out of the widths. Under a valuation they are named in `meta.unpriced`. As recorded nothing was converted, so `meta.unpriced` is empty, and `notDrawn` names the commodities the drawn transactions hold besides `base` (sorted; empty when there are none and whenever the report is valued); `only=EUR` draws the euros. `base` is `null` only when the window has no income or expenses, and both graphs are then empty.

@@ -768,38 +768,53 @@ export async function buildHoldingsWorkbook(report: HoldingsReport, meta: {title
 
     let rowIx = 5;
     for (const h of report.holdings) {
+        // Each row in its own currency, as the table shows it.
+        const currency = h.currency ?? report.base;
         ws.getCell(rowIx, 1).value = h.name;
         ws.getCell(rowIx, 2).value = h.symbol;
         // Shares are a unit count, not money — same non-money cap the table uses.
         setDec(ws.getCell(rowIx, 3), "", h.shares, MAX_QUANTITY_DECIMALS);
-        if (h.basis !== null) setDec(ws.getCell(rowIx, 4), report.base, h.basis);
+        if (h.basis !== null) setDec(ws.getCell(rowIx, 4), currency, h.basis);
         if (h.firstBasisDate !== null) ws.getCell(rowIx, 5).value = h.firstBasisDate;
         if (h.price !== null) {
-            setDec(ws.getCell(rowIx, 6), report.base, h.price.qty);
+            setDec(ws.getCell(rowIx, 6), currency, h.price.qty);
             ws.getCell(rowIx, 7).value = h.price.date;
         }
-        if (h.marketValue !== null) setDec(ws.getCell(rowIx, 8), report.base, h.marketValue);
-        if (h.gain !== null) setDec(ws.getCell(rowIx, 9), report.base, h.gain);
+        if (h.marketValue !== null) setDec(ws.getCell(rowIx, 8), currency, h.marketValue);
+        if (h.gain !== null) setDec(ws.getCell(rowIx, 9), currency, h.gain);
         if (h.gainPct !== null) {
             const cell = ws.getCell(rowIx, 10);
             cell.value = h.gainPct / 100; // Excel's % format multiplies by 100
             cell.numFmt = "+0.0%;-0.0%";
             cell.alignment = {...cell.alignment, horizontal: "right"};
         }
-        if (h.realised !== null) setDec(ws.getCell(rowIx, 11), report.base, h.realised);
+        if (h.realised !== null) setDec(ws.getCell(rowIx, 11), currency, h.realised);
         rowIx += 1;
     }
 
-    labelCell(ws, rowIx, `Total (${report.holdings.length} holdings)`, 0, true);
-    if (report.totals.basis !== null) {
-        setDec(ws.getCell(rowIx, 4), report.base, report.totals.basis);
-        ws.getCell(rowIx, 4).font = {bold: true};
-    }
-    setDec(ws.getCell(rowIx, 8), report.base, report.totals.marketValue);
-    ws.getCell(rowIx, 8).font = {bold: true};
-    if (report.totals.realised !== null) {
-        setDec(ws.getCell(rowIx, 11), report.base, report.totals.realised);
-        ws.getCell(rowIx, 11).font = {bold: true};
+    // A total per currency when the rows are in more than one, as on screen.
+    const byCurrency = report.totalsByCurrency ?? [];
+    const totalRows =
+        byCurrency.length >= 2
+            ? byCurrency.map((group) => ({
+                  label: `Total in ${group.currency} (${report.holdings.filter((h) => h.currency === group.currency).length} holdings)`,
+                  currency: group.currency,
+                  totals: group.totals,
+              }))
+            : [{label: `Total (${report.holdings.length} holdings)`, currency: report.base, totals: report.totals}];
+    for (const {label, currency, totals} of totalRows) {
+        labelCell(ws, rowIx, label, 0, true);
+        if (totals.basis !== null) {
+            setDec(ws.getCell(rowIx, 4), currency, totals.basis);
+            ws.getCell(rowIx, 4).font = {bold: true};
+        }
+        setDec(ws.getCell(rowIx, 8), currency, totals.marketValue);
+        ws.getCell(rowIx, 8).font = {bold: true};
+        if (totals.realised !== null) {
+            setDec(ws.getCell(rowIx, 11), currency, totals.realised);
+            ws.getCell(rowIx, 11).font = {bold: true};
+        }
+        rowIx += 1;
     }
     return workbook;
 }

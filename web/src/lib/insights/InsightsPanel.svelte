@@ -11,16 +11,28 @@
 
      Collapsed state persists in settings.insightsOpen and the active tab in
      settings.insightsTab; the header row stays visible with the active view's
-     headline figure even when collapsed. -->
+     headline figure even when collapsed.
+
+     The Commodities control (`C`) is Home's own choice, remembered like each
+     report's (`settings.reportCommodities.home`) and shared by both views. As
+     recorded, the default, Activity reads the journal view's summary as it
+     always did. Under a choice it reads Home's own (`homeSummary`), so the
+     journal's footer and rows stay as recorded; Balances asks for the choice
+     too. Either way, what no price reaches is named under the control. A book
+     in one commodity never sees the control. -->
 <script lang="ts">
+    import {untrack} from "svelte";
+    import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
+    import {choiceOffer, commodityQuery, isAsRecorded, type CommodityChoice, type CommodityQuery} from "#lib/components/commodityChoice.js";
     import {formatAmount, toNumber} from "#lib/domain/money.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
-    import {DEFAULT_AMOUNT_STYLE, ZERO} from "#lib/format/amounts.js";
+    import {commodityName, DEFAULT_AMOUNT_STYLE, ZERO} from "#lib/format/amounts.js";
     import {signClass} from "#lib/format/sign.js";
     import {today} from "#lib/reports/periods.js";
     import {cashBalances} from "#lib/stores/cashBalances.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {filters} from "#lib/stores/filters.svelte.js";
+    import {homeSummary, homeSummaryKey, type HomeSummaryQuery} from "#lib/stores/homeSummary.svelte.js";
     import {journalView} from "#lib/stores/journalView.svelte.js";
     import {running} from "#lib/stores/running.svelte.js";
     import {runningSeries} from "#lib/stores/runningSeries.svelte.js";
@@ -29,17 +41,44 @@
     import BigNumbers from "./BigNumbers.svelte";
     import ChartWidget from "./ChartWidget.svelte";
     import DepthSlider from "./DepthSlider.svelte";
+    import {leadOf} from "./series";
 
     const TABS: {id: InsightsTab; label: string}[] = [
         {id: "activity", label: "Activity"},
         {id: "balances", label: "Balances"},
     ];
 
+    // Home's Commodities choice, and what the engine is asked for under it:
+    // null as recorded, so those requests name none.
+    const choice = $derived(settings.reportCommodities.home);
+    const converting = $derived(!isAsRecorded(choice));
+    const commodity = $derived<CommodityQuery | null>(converting ? commodityQuery(choice) : null);
+    const choose = (next: CommodityChoice): void => settings.setReportCommodities("home", next);
+    const sameCommodity = (a: CommodityQuery | null | undefined, b: CommodityQuery | null): boolean => JSON.stringify(a ?? null) === JSON.stringify(b);
+
+    // Under a choice, Activity's own summary for the journal view's filter,
+    // asked again only when the question changes (not on a pin or a scroll),
+    // and read only for the question it answers.
+    const homeQuery = $derived.by<HomeSummaryQuery | null>(() => {
+        const target = journalView.query;
+        return target === null || commodity === null ? null : {generation: target.generation, filter: target.filter, commodity};
+    });
+    const homeKey = $derived(homeQuery === null ? null : homeSummaryKey(homeQuery));
+    $effect(() => {
+        const key = homeKey;
+        const serverUrl = settings.serverUrl;
+        if (key === null || serverUrl === null || settings.insightsTab !== "activity") return;
+        const query = untrack(() => homeQuery);
+        if (query !== null) void homeSummary.load(serverUrl, query);
+    });
+    const homeAnswer = $derived(homeKey !== null && homeSummary.query !== null && homeSummaryKey(homeSummary.query) === homeKey ? homeSummary.value : null);
+    const homeError = $derived(homeKey !== null && homeAnswer === null && homeSummary.status === "error" ? homeSummary.error : null);
+
     // The filtered view's figures; null while the first answer for a new
     // filter is in flight. Sign conventions are the engine's, detected over the
     // whole journal so they hold still as the filter moves.
-    const summary = $derived(journalView.summary);
-    const primary = $derived(summary?.perCommodity[0] ?? null);
+    const summary = $derived(converting ? homeAnswer : journalView.summary);
+    const primary = $derived(leadOf(summary));
 
     // The Balances view's data: the engine's answer for the whole journal as of
     // today, refetched whenever the journal generation moves (an edit, a file
@@ -49,9 +88,23 @@
         const serverUrl = settings.serverUrl;
         const generation = journal.generation;
         if (serverUrl === null || generation === null || settings.insightsTab !== "balances") return;
-        void cashBalances.load(serverUrl, {asOf: today(), generation});
+        void cashBalances.load(serverUrl, {asOf: today(), generation, commodity});
     });
-    const balancesView = $derived(cashBalances.value);
+    // The held answer, while it answers this choice: one for another choice
+    // would read under the wrong label (an older edit's is fine meanwhile).
+    const balancesView = $derived(sameCommodity(cashBalances.query?.commodity, commodity) ? cashBalances.value : null);
+
+    // What the control offers, and what no price reached: the active view's.
+    // While Activity's answer for a choice loads, its last block (or the
+    // journal view's) keeps the control up, so it never flickers away; on
+    // Balances, a refused choice keeps it up too (`choiceOffer`).
+    const balancesOffer = $derived(choiceOffer(cashBalances.value?.commodityOptions, cashBalances.status, cashBalances.error));
+    const offer = $derived(
+        settings.insightsTab === "balances"
+            ? balancesOffer.offer
+            : ((converting ? homeSummary.value?.commodityOptions : undefined) ?? journalView.summary?.commodityOptions ?? null)
+    );
+    const meta = $derived(converting ? (settings.insightsTab === "balances" ? balancesView?.meta : summary?.meta) : undefined);
 
     // The pinned account's balance line: the same rule, narrowed further — only
     // while the box is OPEN on Balances with a pin set, since nothing else (not
@@ -156,19 +209,41 @@
          panel instead of switching views. -->
     <div class="collapse-content flex flex-col gap-4">
         {#if settings.insightsOpen}
-            <div role="tablist" class="tabs-box tabs w-fit tabs-xs">
-                {#each TABS as tab (tab.id)}
-                    <button
-                        type="button"
-                        role="tab"
-                        class="tab {settings.insightsTab === tab.id ? 'tab-active' : ''}"
-                        aria-selected={settings.insightsTab === tab.id}
-                        onclick={() => (settings.insightsTab = tab.id)}
-                    >
-                        {tab.label}
-                    </button>
-                {/each}
+            <div class="flex flex-wrap items-center gap-2">
+                <div role="tablist" class="tabs-box tabs w-fit tabs-xs">
+                    {#each TABS as tab (tab.id)}
+                        <button
+                            type="button"
+                            role="tab"
+                            class="tab {settings.insightsTab === tab.id ? 'tab-active' : ''}"
+                            aria-selected={settings.insightsTab === tab.id}
+                            onclick={() => (settings.insightsTab = tab.id)}
+                        >
+                            {tab.label}
+                        </button>
+                    {/each}
+                </div>
+                <CommoditiesControl
+                    {offer}
+                    {choice}
+                    onChoose={choose}
+                    openKey="C"
+                    keyGroup="Journal"
+                    testid="insights-commodities"
+                    refusal={settings.insightsTab === "balances" ? balancesOffer.refusal : choiceOffer(null, "error", homeError).refusal}
+                />
             </div>
+            {#if meta !== undefined && meta.unpriced.length > 0}
+                <p class="text-xs text-muted" data-testid="insights-unpriced">
+                    No price reaches {meta.unpriced.map(commodityName).join(", ")}, so {meta.unpriced.length === 1 ? "it stays" : "they stay"} as recorded.
+                </p>
+            {/if}
+            {#if meta !== undefined && meta.fromCosts.length > 0}
+                <p class="text-xs text-muted" data-testid="insights-from-costs">
+                    Valued from a purchase price, for want of a market one:
+                    {meta.fromCosts.map((entry) => `${commodityName(entry.commodity)} in ${commodityName(entry.target)}, paid ${entry.date}`).join("; ")}.
+                </p>
+            {/if}
             {#if settings.insightsTab === "balances"}
                 {#if balancesView !== null}
                     <BalancesView view={balancesView} trend={runningSeries.value} {trendError} />
@@ -177,9 +252,13 @@
                 {:else}
                     <div class="flex justify-center py-6" aria-label="Loading balances"><span class="loading loading-spinner"></span></div>
                 {/if}
+            {:else if homeError !== null}
+                <p class="py-6 text-center text-sm text-error-text" data-testid="insights-commodities-error">
+                    Couldn't show this view that way: {homeError.message}
+                </p>
             {:else}
                 <BigNumbers {summary} />
-                <ChartWidget {summary} {depth} />
+                <ChartWidget {summary} {depth} conversion={commodity} drawHint={(offer?.showIn.length ?? 0) > 0} />
                 <!-- Keyed on max: the slider can mount while the summary is still loading (max=1),
                      and the browser clamps the input's value to that max without updating the
                      bound state; remounting once the real max arrives re-applies `depth`

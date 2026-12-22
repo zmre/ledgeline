@@ -106,6 +106,7 @@ pub(crate) async fn create_route(
             rules: body.rules.trim().to_string(),
             target: body.target.trim().to_string(),
             enabled: body.enabled.unwrap_or(true),
+            currency: None,
         };
         write_config(&worker, |text| feed_config::upsert_source(text, &source))?;
         approve_as_saved(&worker, &source)?;

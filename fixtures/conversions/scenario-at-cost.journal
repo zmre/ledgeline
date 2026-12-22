@@ -1,0 +1,7 @@
+; The lunch of scenario.journal, paid at the card's rate: a rule with a cost.
+; hledger's forecast keeps the `@` on each generated posting and balances
+; the card at it, $-46.00 a month.
+
+~ monthly  Lunch in Berlin, at the card's rate
+    expenses:travel      €40.00 @ $1.15
+    liabilities:card

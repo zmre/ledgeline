@@ -295,13 +295,16 @@ async fn balancesheet_matches_bs_d1_golden() {
 
 /// `hledger -f fixtures/sample.journal bs -V -e 2026-07-09` reports
 /// `$547,488.62, 5.0 GLD, -2.0 TSLA` of assets against `$337,546.92` of
-/// liabilities, and `bse -B` / `is -B` agree on a Net of `$33,859.14,
-/// -933,25 EUR`. The whole point of the report is that those reconcile, so
+/// liabilities, and `is --value=then` puts the Net (retained earnings) at
+/// `$32,814.08`. The whole point of the report is that those reconcile, so
 /// `check` must be `{}`.
 ///
-/// The `$` figures here are the UNROUNDED ones; hledger's CLI displays them to
-/// two places, and `bs -V -c '$1000.0000'` prints the `$547488.6150` /
-/// `$209941.6950` asserted below.
+/// GLD and TSLA have no `P` line, so `-V` leaves them share counts; market
+/// value reads their purchase prices instead (GLD at $200, TSLA at $315.00),
+/// which puts everything in dollars, as
+/// `hledger -f fixtures/sample.journal bs -X $ --infer-market-prices -e 2026-07-09 -c '$1000.0000'`
+/// does: `$547858.6150` of assets, `$337546.9200` of liabilities, Net
+/// `$210311.6950`. Those UNROUNDED figures are the ones asserted below.
 #[tokio::test]
 async fn balancesheet_grouped_matches_the_hledger_cli() {
     let journal = sample_journal();
@@ -319,7 +322,7 @@ async fn balancesheet_grouped_matches_the_hledger_cli() {
         serde_json::json!({}),
         "a balanced journal must report an EMPTY check"
     );
-    assert_eq!(body["meta"]["unpriced"], serde_json::json!(["GLD", "TSLA"]));
+    assert_eq!(body["meta"]["unpriced"], serde_json::json!([]));
 
     let sections = body["sections"].as_array().expect("three sections");
     assert_eq!(
@@ -337,34 +340,26 @@ async fn balancesheet_grouped_matches_the_hledger_cli() {
         ]
     );
 
-    // `bs -V`: assets, then liabilities.
+    // `bs -X $`: assets, then liabilities.
     assert_eq!(
         wire_ma(&sections[0]["total"]),
-        Canon::from([
-            ("$".to_string(), canon(5_474_886_150, 4)),
-            ("GLD".to_string(), canon(5, 0)),
-            ("TSLA".to_string(), canon(-2, 0)),
-        ])
+        Canon::from([("$".to_string(), canon(5_478_586_150, 4))])
     );
     assert_eq!(
         wire_ma(&sections[1]["total"]),
         Canon::from([("$".to_string(), canon(33_754_692, 2))])
     );
-    // `bs -V` Net: assets − liabilities.
+    // `bs -X $` Net: assets − liabilities.
     assert_eq!(
         wire_ma(&body["netWorth"]),
-        Canon::from([
-            ("$".to_string(), canon(2_099_416_950, 4)),
-            ("GLD".to_string(), canon(5, 0)),
-            ("TSLA".to_string(), canon(-2, 0)),
-        ])
+        Canon::from([("$".to_string(), canon(2_103_116_950, 4))])
     );
     // A == L + E, from exact values rather than displayed ones. Note the
-    // displayed group subtotals need NOT visibly add up. hledger's own figures
-    // for the four asset groups are $48,435.99 + $10,552.62 + $468,000.00 +
-    // $20,500.00, which reads as $547,488.61 — while the exact total is
-    // $547,488.6150 and displays as $547,488.62. The half-cent lives in
-    // Investments, whose true value is $10,552.6250.
+    // displayed group subtotals need NOT visibly add up. hledger's own `-V`
+    // figures for the four asset groups are $48,435.99 + $10,552.62 +
+    // $468,000.00 + $20,500.00, which reads as $547,488.61 — while the exact
+    // total is $547,488.6150 and displays as $547,488.62. The half-cent lives
+    // in Investments, whose true value is $10,552.6250.
     assert_eq!(
         wire_ma(&sections[0]["total"]),
         add_wire_ma(&sections[1]["total"], &sections[2]["total"]),
@@ -498,15 +493,14 @@ async fn balancesheet_grouped_reports_groups_and_their_provenance() {
         ]
     );
 
-    // `is -B` Net, on the retained-earnings line.
+    // The income statement's Net on the same basis, on the retained-earnings
+    // line: `hledger -f fixtures/sample.journal is --value=then -e 2026-07-09
+    // -c '$1000.0000'` says `$32814.0825`, each posting valued at its date.
     let equity = body["sections"][2]["groups"].as_array().unwrap();
     let retained = &equity[2];
     assert_eq!(
         wire_ma(&retained["total"]),
-        Canon::from([
-            ("$".to_string(), canon(3_385_914, 2)),
-            ("EUR".to_string(), canon(-93_325, 2)),
-        ])
+        Canon::from([("$".to_string(), canon(328_140_825, 4))])
     );
     assert!(
         retained["rows"].as_array().unwrap().is_empty(),
@@ -650,15 +644,15 @@ async fn balancesheet_grouped_unvalued_matches_hledger_bse() {
     );
 }
 
-/// Defaults: today's date, market, and NO depth clamp. Only `depth` and `value`
-/// are checkable without a clock, so those are what is pinned.
+/// Defaults: today's date, as recorded, and NO depth clamp. Only `depth` and
+/// `value` are checkable without a clock, so those are what is pinned.
 ///
 /// An omitted `depth` is unlimited rather than some default level, which is what
 /// the SPA relies on: it stopped sending the param when the balance sheet's
 /// depth slider was removed, and expanding a group has to show the whole group.
 /// `depth=0` already means totals-only, so unlimited cannot be a number at all.
 #[tokio::test]
-async fn balancesheet_grouped_defaults_to_no_clamp_and_market() {
+async fn balancesheet_grouped_defaults_to_no_clamp_and_as_recorded() {
     let journal = sample_journal();
     let defaulted = body_ok(
         &journal,
@@ -666,13 +660,18 @@ async fn balancesheet_grouped_defaults_to_no_clamp_and_market() {
     )
     .await;
     // `sample.journal`'s deepest account is 4 segments, so anything at or past
-    // that is already unclamped — and the basis defaults to market.
+    // that is already unclamped — and the basis defaults to as recorded.
     let explicit = body_ok(
         &journal,
-        "/api/reports/balancesheet/grouped?asOf=2026-07-08&depth=100&value=market",
+        "/api/reports/balancesheet/grouped?asOf=2026-07-08&depth=100&value=none",
     )
     .await;
     assert_eq!(defaulted, explicit);
+    assert_eq!(defaulted["value"], "none");
+    assert!(
+        defaulted["base"].is_null(),
+        "as recorded, no one commodity leads"
+    );
 
     // ... and it really is deeper than the 3 the slider used to ask for, so the
     // assertion above is not vacuous.
@@ -966,7 +965,13 @@ fn column_ends(body: &Value) -> Vec<(String, String)> {
 /// carries that the single-date sheet does not list must read `{}` there.
 fn assert_column_is_the_sheet(pivot: &Value, at: usize, single: &Value) {
     let ctx = |what: &str| format!("column {at}, {what}");
-    assert_eq!(pivot["base"], single["base"], "{}", ctx("base"));
+    // One base for every column: where most of the whole walk's figures land.
+    // A single-date sheet that holds nothing yet has none of its own, and as
+    // recorded an early sheet in one commodity names it where the whole walk,
+    // which meets more, names none.
+    if !single["base"].is_null() && !pivot["base"].is_null() {
+        assert_eq!(pivot["base"], single["base"], "{}", ctx("base"));
+    }
     assert_eq!(pivot["value"], single["value"], "{}", ctx("value"));
     assert_eq!(
         pivot["netWorth"][at],
@@ -1335,13 +1340,15 @@ fn cents(value: i128) -> Canon {
 /// is ABSENT, which is what `compare=none` must produce.
 #[track_caller]
 fn assert_amounts(amounts: &Value, current: i128, prior: Option<i128>, what: &str) {
-    assert_eq!(
-        wire_ma(&amounts["current"]),
-        cents(current),
-        "{what} (current)"
-    );
+    assert_amounts_in(amounts, &cents(current), prior.map(cents).as_ref(), what);
+}
+
+/// [`assert_amounts`] for figures that are not whole cents.
+#[track_caller]
+fn assert_amounts_in(amounts: &Value, current: &Canon, prior: Option<&Canon>, what: &str) {
+    assert_eq!(&wire_ma(&amounts["current"]), current, "{what} (current)");
     match prior {
-        Some(want) => assert_eq!(wire_ma(&amounts["prior"]), cents(want), "{what} (prior)"),
+        Some(want) => assert_eq!(&wire_ma(&amounts["prior"]), want, "{what} (prior)"),
         None => assert!(
             amounts.get("prior").is_none(),
             "{what}: `prior` must be ABSENT, not null — got {:?}",
@@ -1352,13 +1359,14 @@ fn assert_amounts(amounts: &Value, current: i128, prior: Option<i128>, what: &st
 
 /// The default shape on an UNTAGGED journal: two boxes, no ladder, no jargon.
 ///
-/// `hledger -f fixtures/sample.journal is -V -b 2026-01-01 -e 2026-07-09 --depth 2`
+/// `hledger -f fixtures/sample.journal is --value=then -b 2026-01-01 -e
+/// 2026-07-09 -c '$1000.0000'`, every posting valued at its own date:
 /// ```text
-///  Revenues  $34,010.00   Expenses  $28,824.79   Net:  $5,185.21
+///  Revenues  $34010.0000   Expenses  $28822.5025   Net:  $5187.4975
 /// ```
 /// and the prior window (`2025-06-26..2025-12-31`, the preceding 188 days):
 /// ```text
-///  Revenues  $39,397.50   Expenses  $28,994.53   Net:  $10,402.97
+///  Revenues  $39397.5000   Expenses  $29001.5750   Net:  $10395.9250
 /// ```
 /// The two windows take one `expenses:depreciation` entry each — `$3,500.00`
 /// (2026-06-30) current, `$4,000.00` (2025-06-30) prior — so a boundary
@@ -1368,14 +1376,14 @@ async fn incomestatement_grouped_matches_the_hledger_cli() {
     let journal = sample_journal();
     let body = body_ok(
         &journal,
-        "/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-07-08",
+        "/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-07-08&value=market",
     )
     .await;
 
     assert_eq!(body["from"], "2026-01-01");
     assert_eq!(body["to"], "2026-07-08");
-    assert_eq!(body["base"], "$");
-    assert_eq!(body["value"], "market", "the default basis, echoed back");
+    assert_eq!(body["base"], "$", "where every valued figure lands");
+    assert_eq!(body["value"], "market", "the basis, echoed back");
     assert_eq!(
         body["multiStep"], false,
         "an untagged journal asks for no ladder"
@@ -1404,21 +1412,29 @@ async fn incomestatement_grouped_matches_the_hledger_cli() {
         Some(3_939_750),
         "Revenue",
     );
-    assert_amounts(
+    let dollars =
+        |mantissa: i128, places: u32| Canon::from([("$".to_string(), canon(mantissa, places))]);
+    assert_amounts_in(
         &is_box(&body, "opex")["total"],
-        2_882_479,
-        Some(2_899_453),
+        &dollars(288_225_025, 4),
+        Some(&dollars(29_001_575, 3)),
         "Expenses",
     );
-    assert_amounts(&body["netIncome"], 518_521, Some(1_040_297), "Net income");
+    assert_amounts_in(
+        &body["netIncome"],
+        &dollars(51_874_975, 4),
+        Some(&dollars(10_395_925, 3)),
+        "Net income",
+    );
 }
 
 /// The group shape the SPA renders, with its pinned figures.
 ///
-/// `hledger … is -V -b 2026-01-01 -e 2026-07-09 --depth 2` per account:
-/// Salary `$33,960.00`, Dividends `$50.00`; Depreciation `$3,500.00`, Food
-/// `$1,654.38`, Housing `$13,125.00`, Taxes `$8,760.00`, Transport `$186.54`,
-/// Travel `$656.40`, Unknown `$75.00`, Utilities `$669.16`.
+/// `hledger … is --value=then -b 2026-01-01 -e 2026-07-09 --depth 2 -c
+/// '$1000.0000'` per account: Salary `$33960.0000`, Dividends `$50.0000`;
+/// Depreciation `$3500.0000`, Food `$1654.1925`, Housing `$13125.0000`, Taxes
+/// `$8760.0000`, Transport `$186.5400`, Travel `$654.3000`, Unknown `$75.0000`,
+/// Utilities `$669.1600`.
 ///
 /// `Depreciation` takes its line from the same untagged second-segment rule as
 /// every neighbour — `expenses:depreciation` declares nothing but `type: X` —
@@ -1428,7 +1444,7 @@ async fn incomestatement_grouped_reports_groups_and_their_provenance() {
     let journal = sample_journal();
     let body = body_ok(
         &journal,
-        "/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-07-08&compare=none",
+        "/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-07-08&compare=none&value=market",
     )
     .await;
 
@@ -1478,20 +1494,21 @@ async fn incomestatement_grouped_reports_groups_and_their_provenance() {
             .find(|group| group["name"] == name)
             .unwrap_or_else(|| panic!("group {name}"))
     };
-    for (kind, name, value) in [
-        ("revenue", "Salary", 3_396_000),
-        ("revenue", "Dividends", 5_000),
-        ("opex", "Depreciation", 350_000),
-        ("opex", "Food", 165_438),
-        ("opex", "Housing", 1_312_500),
-        ("opex", "Subscriptions", 19_831),
-        ("opex", "Taxes", 876_000),
-        ("opex", "Transport", 18_654),
-        ("opex", "Travel", 65_640),
-        ("opex", "Unknown", 7_500),
-        ("opex", "Utilities", 66_916),
+    for (kind, name, mantissa, places) in [
+        ("revenue", "Salary", 3_396_000, 2),
+        ("revenue", "Dividends", 5_000, 2),
+        ("opex", "Depreciation", 350_000, 2),
+        ("opex", "Food", 16_541_925, 4),
+        ("opex", "Housing", 1_312_500, 2),
+        ("opex", "Subscriptions", 19_831, 2),
+        ("opex", "Taxes", 876_000, 2),
+        ("opex", "Transport", 18_654, 2),
+        ("opex", "Travel", 65_430, 2),
+        ("opex", "Unknown", 7_500, 2),
+        ("opex", "Utilities", 66_916, 2),
     ] {
-        assert_amounts(&group(kind, name)["total"], value, None, name);
+        let want = Canon::from([("$".to_string(), canon(mantissa, places))]);
+        assert_amounts_in(&group(kind, name)["total"], &want, None, name);
     }
 
     // Rows are the group's accounts at full depth — there is no depth control on
@@ -1577,7 +1594,10 @@ async fn incomestatement_grouped_renders_the_full_ladder_when_tagged() {
     .await;
 
     assert_eq!(body["multiStep"], true);
-    assert_eq!(body["base"], Value::Null, "unvalued has no base commodity");
+    assert_eq!(
+        body["base"], "$",
+        "as recorded, a book kept in one commodity still names it"
+    );
     assert_eq!(
         is_boxes(&body),
         [
@@ -2069,12 +2089,15 @@ fn bucket_keys(body: &Value) -> Vec<String> {
 // Net worth — vs fixtures/golden/networth-spot.json (--infer-market-prices)
 // ===========================================================================
 
+/// The spot golden is `hledger bal --value=end,$ --infer-market-prices`, so
+/// it is net worth shown in $ (`valueIn=$`), which values the gifted GLD and
+/// the TSLA short from their costs, as `-X $` does.
 #[tokio::test]
 async fn networth_matches_networth_spot_golden() {
     let journal = sample_journal();
     let body = body_ok(
         &journal,
-        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1",
+        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1&valueIn=%24",
     )
     .await;
 
@@ -2086,8 +2109,23 @@ async fn networth_matches_networth_spot_golden() {
         .collect();
     assert_eq!(buckets, ["2026-06"]);
 
-    // Inference values every held commodity, so nothing is left unpriced.
-    assert!(body["meta"].is_null(), "meta should be absent");
+    // Net worth always values, so it always says how: in $, inference values
+    // every held commodity, so nothing is left unpriced, and TSLA's sale price
+    // is the cost the figures lean on.
+    assert_eq!(
+        body["meta"]["unpriced"],
+        serde_json::json!([]),
+        "nothing left out"
+    );
+    assert!(
+        body["meta"]["fromCosts"]
+            .as_array()
+            .expect("fromCosts list")
+            .iter()
+            .any(|used| used["commodity"] == "TSLA"),
+        "TSLA's sale price is named: {}",
+        body["meta"]
+    );
 
     let g = golden("golden", "networth-spot.json");
 
@@ -2128,6 +2166,42 @@ async fn networth_matches_networth_spot_golden() {
         sum_golden(&Value::Array(golden_total)),
         "net worth total"
     );
+}
+
+/// Market value, the default, reads a holding's purchase price where it has
+/// no `P` line. `hledger -f fixtures/sample.journal bal type:AL -V
+/// --infer-market-prices -e 2026-07-01` leaves the gifted `5.0 GLD` and the
+/// `-2.0 TSLA` short as share counts; market value values them from their
+/// costs, which on the sample puts everything in dollars, as `hledger -f
+/// fixtures/sample.journal bal type:AL -X $ --infer-market-prices -e
+/// 2026-07-01 -c '$1,000.0000'` does: `$212,671.2250`. Each cost is named.
+#[tokio::test]
+async fn networth_market_value_reads_purchase_prices_where_there_is_no_p_line() {
+    let journal = sample_journal();
+    let body = body_ok(
+        &journal,
+        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1",
+    )
+    .await;
+    assert_eq!(
+        wire_ma(&body["totals"][0]),
+        Canon::from([("$".to_string(), canon(212_671_225, 3))])
+    );
+    assert_eq!(body["meta"]["unpriced"], serde_json::json!([]));
+    let named: Vec<(&str, &str)> = body["meta"]["fromCosts"]
+        .as_array()
+        .expect("fromCosts")
+        .iter()
+        .map(|cost| {
+            (
+                cost["commodity"].as_str().expect("commodity"),
+                cost["target"].as_str().expect("target"),
+            )
+        })
+        .collect();
+    for expected in [("GLD", "$"), ("TSLA", "$")] {
+        assert!(named.contains(&expected), "{expected:?} in {named:?}");
+    }
 }
 
 /// The `depth` query param surfaces valued sub-account rows (e.g. cost-priced
@@ -2515,16 +2589,29 @@ async fn insights_reconciles_with_income_statement_and_networth() {
     );
 
     // Net worth at the current period end must equal the net-worth report's
-    // single-bucket total as of the same date.
+    // single-bucket total as of the same date, shown in the dashboard's base.
     let nw = body_ok(
         &journal,
-        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1",
+        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1&valueIn=%24",
     )
     .await;
     assert_eq!(
         wire_ma(&ins["netWorth"]["current"]),
         wire_ma(&nw["totals"][0]),
         "net worth current == net-worth report total at end"
+    );
+    // Market value, net worth's default, reads a purchase price for what has
+    // no `P` line, which on the sample puts everything in dollars: the same
+    // figure again.
+    let market = body_ok(
+        &journal,
+        "/api/reports/networth?end=2026-06-30&interval=monthly&count=1&depth=1",
+    )
+    .await;
+    assert_eq!(
+        wire_ma(&ins["netWorth"]["current"]),
+        wire_ma(&market["totals"][0]),
+        "net worth current == net-worth report's market value at end"
     );
 
     // Structural checks on the remaining boxes.
@@ -3247,47 +3334,55 @@ P 2026-02-01 EUR $1.10
     parse_journal(text, "priced-holdings.journal").expect("parses")
 }
 
-/// Every commodity comes with what its prices can show it in, both ways
-/// along a price; `commodity` + `valueIn` narrow, then value at period end.
+/// The commodities block lists what the report holds and what it can be shown
+/// in; `only` + `valueIn` narrow, then value balances at period end and
+/// changes at their dates. The older `commodity=` still reads as `only=`.
 #[tokio::test]
 async fn reports_accounts_shows_one_commodity_as_another() {
     let journal = priced_holdings_journal();
     let window = "/api/reports/accounts?from=2026-02-01&to=2026-02-28&interval=monthly&depth=3";
     let (status, _, plain) = get_on(&journal, window).await;
     assert_eq!(status, StatusCode::OK, "{plain}");
-    let targets = |commodity: &str| -> Value {
-        plain["commodities"]
-            .as_array()
-            .expect("commodities")
-            .iter()
-            .find(|entry| entry["commodity"] == commodity)
-            .unwrap_or_else(|| panic!("{commodity} listed"))["valueTargets"]
-            .clone()
-    };
-    assert_eq!(targets("AAPL"), serde_json::json!(["$", "EUR"]));
-    assert_eq!(targets("EUR"), serde_json::json!(["$", "AAPL"]));
-    assert!(
-        plain.get("meta").is_none(),
-        "an unvalued report has no meta"
+    // Most-used first, over the postings the report reads: both EUR legs of
+    // the trip, but only the AAPL holding (the opening equity before the
+    // window is a change the report never shows). Show in offers the dollars
+    // AAPL is priced in and the euros the report holds, which AAPL reaches
+    // through the euro price backwards.
+    assert_eq!(
+        plain["commodities"],
+        serde_json::json!({"present": ["EUR", "AAPL"], "showIn": ["EUR", "$"], "hasCosts": false})
+    );
+    assert_eq!(
+        plain["meta"],
+        serde_json::json!({"unpriced": [], "fromCosts": []}),
+        "as recorded nothing is converted, so nothing is unpriced"
     );
 
-    let (status, _, valued) = get_on(&journal, &format!("{window}&commodity=AAPL&valueIn=$")).await;
+    let (status, _, valued) = get_on(&journal, &format!("{window}&only=AAPL&valueIn=$")).await;
     assert_eq!(status, StatusCode::OK, "{valued}");
     let brokerage = account_row(account_section(&valued, "assets"), "assets:brokerage");
     // 10 × $110 at February's end; Δ is $1,100 − 10 × $100 on January 31.
     assert_eq!(usd_of(&brokerage["values"][0]), Dec::new(110_000, 2));
     assert_eq!(usd_of(&brokerage["summary"]), Dec::new(10_000, 2));
     assert_eq!(valued["meta"]["unpriced"], serde_json::json!([]));
-    // The picker's list is the UNVALUED report's, so AAPL stays choosable.
+    // `present` is the unfiltered report's, so EUR stays choosable.
     assert_eq!(valued["commodities"], plain["commodities"]);
+    let (_, _, older) = get_on(&journal, &format!("{window}&commodity=AAPL&valueIn=$")).await;
+    assert_eq!(older, valued, "commodity= is the older spelling of only=");
 
-    let (_, _, euros) = get_on(&journal, &format!("{window}&commodity=EUR&valueIn=$")).await;
+    let (_, _, euros) = get_on(&journal, &format!("{window}&only=EUR&valueIn=$")).await;
     let travel = account_row(account_section(&euros, "expenses"), "expenses:travel");
+    // A change, valued on the trip's date at February 1's $1.10.
     assert_eq!(usd_of(&travel["values"][0]), Dec::new(11_000, 2));
 
-    let (status, _, refused) =
-        get_on(&journal, &format!("{window}&commodity=AAPL&valueIn=GBP")).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    for refused in [
+        format!("{window}&only=AAPL&valueIn=GBP"),
+        format!("{window}&commodity=AAPL&only=EUR"),
+        format!("{window}&only=AAPL&except=EUR"),
+    ] {
+        let (status, _, body) = get_on(&journal, &refused).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}: {body}");
+    }
 }
 
 // ===========================================================================
@@ -3647,4 +3742,387 @@ account expenses:fees  ; isgroup: Services
     let (status, message) = get_error(&journal, &format!("{base}&budget=yes")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(message.contains("budget=yes"), "{message}");
+}
+
+// ===========================================================================
+// Commodity filters and conversions — every convertible report
+// ===========================================================================
+
+/// `fixtures/conversions/multi-currency.journal`: rupees, dollars, euros,
+/// shares, reward points and AI tokens, with costs and `P` prices.
+fn multi_currency_journal() -> Journal {
+    let path = fixtures_dir().join("conversions/multi-currency.journal");
+    let text = std::fs::read_to_string(&path).expect("fixture readable");
+    parse_journal(&text, &path.to_string_lossy()).expect("fixture parses")
+}
+
+/// `₹`, percent-encoded for a URI.
+const RUPEE: &str = "%E2%82%B9";
+
+/// The convertible endpoints, each over a window the fixture fills.
+const CONVERTIBLE: [&str; 5] = [
+    "/api/reports/balancesheet/grouped?asOf=2026-06-30",
+    "/api/reports/balancesheet/columns?from=2026-01-01&to=2026-06-30&interval=quarterly",
+    "/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-06-30",
+    "/api/reports/incomestatement/flows?from=2026-01-01&to=2026-06-30",
+    "/api/reports/accounts?from=2026-01-01&to=2026-06-30&interval=quarterly",
+];
+
+/// As recorded is the default everywhere, converts nothing (so nothing is
+/// unpriced), and the statements name no single base. `atCost=1` and the
+/// older `value=cost` are one request.
+#[tokio::test]
+async fn conversions_default_to_as_recorded_and_at_cost_has_two_spellings() {
+    let journal = multi_currency_journal();
+    for uri in CONVERTIBLE {
+        let defaulted = body_ok(&journal, uri).await;
+        assert_eq!(
+            defaulted,
+            body_ok(&journal, &format!("{uri}&value=none")).await,
+            "{uri}"
+        );
+        assert_eq!(
+            defaulted["meta"]["unpriced"],
+            serde_json::json!([]),
+            "{uri}"
+        );
+        assert_eq!(
+            defaulted["meta"]["fromCosts"],
+            serde_json::json!([]),
+            "{uri}"
+        );
+        assert!(defaulted["commodities"]["present"].is_array(), "{uri}");
+        // The statements echo their basis and name a base; the diagrams and
+        // Accounts do neither.
+        let statement = !uri.contains("/flows") && !uri.contains("/accounts");
+        if statement {
+            assert_eq!(defaulted["value"], "none", "{uri}");
+            assert!(defaulted["base"].is_null(), "{uri}: no one commodity leads");
+        }
+
+        let at_cost = body_ok(&journal, &format!("{uri}&atCost=1")).await;
+        assert_eq!(
+            at_cost,
+            body_ok(&journal, &format!("{uri}&value=cost")).await,
+            "{uri}"
+        );
+        assert_eq!(
+            at_cost,
+            body_ok(&journal, &format!("{uri}&atCost=true&value=none")).await,
+            "{uri}"
+        );
+        assert_eq!(at_cost["meta"]["unpriced"], serde_json::json!([]), "{uri}");
+        if statement {
+            assert_eq!(at_cost["value"], "cost", "{uri}");
+        }
+        assert_eq!(
+            body_ok(&journal, &format!("{uri}&atCost=1&valueIn={RUPEE}")).await,
+            body_ok(&journal, &format!("{uri}&value=cost&valueIn={RUPEE}")).await,
+            "{uri}: -B -X, both spellings"
+        );
+    }
+}
+
+/// Every bad combination is a `400` naming what was wrong.
+#[tokio::test]
+async fn conversions_refuse_what_they_cannot_answer() {
+    let journal = multi_currency_journal();
+    for uri in CONVERTIBLE {
+        for (query, says) in [
+            ("only=$&except=AAPL", "only and except cannot be combined"),
+            ("atCost=yes", "atCost=yes"),
+            ("value=fair", "market|cost|none"),
+            (
+                "valueIn=GBP",
+                "cannot show this report in 'GBP': no price directive or cost connects",
+            ),
+        ] {
+            let (status, message) = get_error(&journal, &format!("{uri}&{query}")).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}&{query}");
+            assert!(message.contains(says), "{uri}&{query}: {message}");
+        }
+    }
+}
+
+/// `valueIn=₹` on the balance sheet is `hledger bal -X ₹ --infer-market-prices
+/// -e 2026-07-01`: assets `₹1,384,916.90, 500 POINTS`. VTI has no `P` price,
+/// so its value comes through its purchase cost, and `meta.fromCosts` names
+/// that price, in the wire's exact decimal.
+#[tokio::test]
+async fn balancesheet_in_rupees_names_the_prices_its_costs_implied() {
+    let journal = multi_currency_journal();
+    let body = body_ok(
+        &journal,
+        &format!("/api/reports/balancesheet/grouped?asOf=2026-06-30&valueIn={RUPEE}"),
+    )
+    .await;
+    assert_eq!(body["value"], "market");
+    assert_eq!(body["base"], "₹");
+    assert_eq!(body["check"], serde_json::json!({}));
+    assert_eq!(
+        wire_ma(&body["sections"][0]["total"]),
+        Canon::from([
+            ("₹".to_string(), canon(138_491_690, 2)),
+            ("POINTS".to_string(), canon(500, 0)),
+        ])
+    );
+    assert_eq!(body["meta"]["unpriced"], serde_json::json!(["POINTS"]));
+    let from_costs = body["meta"]["fromCosts"].as_array().expect("fromCosts");
+    let vti = from_costs
+        .iter()
+        .find(|price| price["commodity"] == "VTI")
+        .unwrap_or_else(|| panic!("VTI's cost is a price here: {from_costs:?}"));
+    assert_eq!(vti["target"], "$");
+    assert!(vti["date"].is_string());
+    assert!(vti["price"]["mantissa"].is_string(), "{vti}");
+    assert!(vti["price"]["places"].is_u64(), "{vti}");
+    assert_eq!(body["commodities"]["hasCosts"], true);
+    assert_eq!(
+        body["commodities"]["showIn"],
+        serde_json::json!(["$", "₹", "€"])
+    );
+}
+
+/// As recorded, the flow diagrams draw the commodity most of the statement's
+/// postings are in and leave the rest to `only=`: nothing is unpriced, since
+/// nothing was priced.
+#[tokio::test]
+async fn flows_as_recorded_draw_one_commodity_and_price_nothing() {
+    let journal = multi_currency_journal();
+    let body = body_ok(
+        &journal,
+        "/api/reports/incomestatement/flows?from=2026-01-01&to=2026-06-30",
+    )
+    .await;
+    assert_eq!(body["base"], "₹");
+    assert_eq!(body["meta"]["unpriced"], serde_json::json!([]));
+    assert_eq!(
+        body["commodities"]["present"],
+        serde_json::json!(["₹", "TOK", "POINTS", "€"])
+    );
+    let tokens = body_ok(
+        &journal,
+        "/api/reports/incomestatement/flows?from=2026-01-01&to=2026-06-30&only=TOK",
+    )
+    .await;
+    assert_eq!(tokens["base"], "TOK", "only= picks what the diagram draws");
+}
+
+/// The sample journal's year in dollars, each posting valued at its date —
+/// the figures the SPA's end-to-end tests read. `hledger -f
+/// fixtures/sample.journal is --value=then,'$' -b 2026 -e 2027 -c
+/// '$1000.0000'` says expenses `$28822.5025` and Net `$5187.4975`; over 2025,
+/// `$49349.2250` and `$17079.5250`. As recorded, food is `$1,632.63, 18,75
+/// EUR`.
+#[tokio::test]
+async fn incomestatement_in_dollars_values_each_posting_at_its_date() {
+    let journal = sample_journal();
+    let body = body_ok(
+        &journal,
+        "/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-12-31&valueIn=$",
+    )
+    .await;
+    assert_eq!(
+        body["prior"],
+        serde_json::json!({"from": "2025-01-01", "to": "2025-12-31"})
+    );
+    let dollars =
+        |mantissa: i128, places: u32| Canon::from([("$".to_string(), canon(mantissa, places))]);
+    assert_amounts_in(
+        &is_box(&body, "opex")["total"],
+        &dollars(288_225_025, 4),
+        Some(&dollars(493_492_250, 4)),
+        "Expenses",
+    );
+    assert_amounts_in(
+        &body["netIncome"],
+        &dollars(51_874_975, 4),
+        Some(&dollars(170_795_250, 4)),
+        "Net income",
+    );
+
+    let recorded = body_ok(
+        &journal,
+        "/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-12-31",
+    )
+    .await;
+    let food = is_box(&recorded, "opex")["groups"]
+        .as_array()
+        .expect("groups")
+        .iter()
+        .find(|group| group["name"] == "Food")
+        .expect("Food");
+    assert_eq!(
+        wire_ma(&food["total"]["current"]),
+        Canon::from([
+            ("$".to_string(), canon(163_263, 2)),
+            ("EUR".to_string(), canon(1_875, 2)),
+        ])
+    );
+}
+
+/// Net worth always values. With no choice it is market value: `hledger -f
+/// fixtures/conversions/multi-currency.journal bal type:AL -V
+/// --infer-market-prices -e 2026-07-01` gives `₹1,004,796.90`, `$2,826.00`
+/// and `€360.00`, with `5 VTI` (a cost but no `P` line) and `500 POINTS` left
+/// as they are. Market value reads VTI's purchase price, as `hledger bal
+/// assets:brokerage:us assets:cash:eur -X $ --infer-market-prices -e
+/// 2026-07-01` does (`$4,076.00`, where `-V` has `$2,826.00` and 5 VTI), and
+/// leaves out the points, which have neither, and names them. As recorded is
+/// refused rather than quietly valued.
+#[tokio::test]
+async fn networth_is_always_valued_and_names_what_it_leaves_out() {
+    let journal = multi_currency_journal();
+    let uri = "/api/reports/networth?end=2026-06-30&interval=yearly&count=1&depth=3";
+    let market = body_ok(&journal, uri).await;
+    assert_eq!(
+        market,
+        body_ok(&journal, &format!("{uri}&value=market")).await
+    );
+    assert_eq!(
+        wire_ma(&market["totals"][0]),
+        Canon::from([
+            ("₹".to_string(), canon(100_479_690, 2)),
+            ("$".to_string(), canon(4_076, 0)),
+            ("€".to_string(), canon(360, 0)),
+        ])
+    );
+    assert_eq!(market["meta"]["unpriced"], serde_json::json!(["POINTS"]));
+    // POINTS is all the rewards account holds, so it has no row.
+    assert!(
+        market["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .all(|row| row["account"] != "assets:rewards"),
+        "{}",
+        market["rows"]
+    );
+    for target in ["₹", "$", "€"] {
+        assert!(
+            market["commodities"]["showIn"]
+                .as_array()
+                .expect("showIn")
+                .iter()
+                .any(|shown| shown == target),
+            "{target}: {}",
+            market["commodities"]
+        );
+    }
+
+    let (status, message) = get_error(&journal, &format!("{uri}&value=none")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(message.contains("net worth is always valued"), "{message}");
+}
+
+/// `valueIn`, `atCost` and the filters reach net worth:
+/// `hledger -f fixtures/conversions/multi-currency.journal bal type:AL -X ₹
+/// --infer-market-prices -e 2026-07-01` is `₹1,384,916.90`; `… -B` is
+/// `$4,911.14, ₹943,500.00`; `… -B -X ₹ --infer-market-prices` is
+/// `₹1,360,946.90`; `… cur:\$ -V` is `₹61,296.90`. Each leaves POINTS out.
+#[tokio::test]
+async fn networth_takes_the_commodity_choices() {
+    let journal = multi_currency_journal();
+    let uri = "/api/reports/networth?end=2026-06-30&interval=yearly&count=1&depth=3";
+    let total = |body: &Value| wire_ma(&body["totals"][0]);
+    let rupees = |mantissa: i128| Canon::from([("₹".to_string(), canon(mantissa, 2))]);
+
+    let in_rupees = body_ok(&journal, &format!("{uri}&valueIn={RUPEE}")).await;
+    assert_eq!(total(&in_rupees), rupees(138_491_690));
+    assert_eq!(in_rupees["meta"]["unpriced"], serde_json::json!(["POINTS"]));
+
+    let at_cost = body_ok(&journal, &format!("{uri}&atCost=1")).await;
+    assert_eq!(
+        at_cost,
+        body_ok(&journal, &format!("{uri}&value=cost")).await
+    );
+    assert_eq!(
+        total(&at_cost),
+        Canon::from([
+            ("$".to_string(), canon(491_114, 2)),
+            ("₹".to_string(), canon(94_350_000, 2)),
+        ])
+    );
+    assert_eq!(
+        total(&body_ok(&journal, &format!("{uri}&atCost=1&valueIn={RUPEE}")).await),
+        rupees(136_094_690)
+    );
+    assert_eq!(
+        total(&body_ok(&journal, &format!("{uri}&only=$")).await),
+        rupees(6_129_690)
+    );
+
+    for (query, says) in [
+        ("only=$&except=AAPL", "only and except cannot be combined"),
+        ("atCost=yes", "atCost=yes"),
+        (
+            "valueIn=GBP",
+            "cannot show this report in 'GBP': no price directive or cost connects",
+        ),
+    ] {
+        let (status, message) = get_error(&journal, &format!("{uri}&{query}")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+        assert!(message.contains(says), "{query}: {message}");
+    }
+}
+
+/// Cash flow is as recorded by default, like the statements. Shown in rupees,
+/// activities are valued at each posting's date and the cash balances at
+/// theirs, and the statement still reconciles: `hledger -f
+/// fixtures/conversions/multi-currency.journal bal type:C -X ₹
+/// --infer-market-prices -e 2026-07-01` is the `₹1,066,506.90` it ends with,
+/// and `… -B --value=then,₹` is `₹1,061,725.96`, so rates moved the cash by
+/// `₹4,780.94`.
+#[tokio::test]
+async fn cashflow_converts_and_still_reconciles() {
+    let journal = multi_currency_journal();
+    let uri = "/api/reports/cashflow?from=2026-01-01&to=2026-06-30";
+    let recorded = body_ok(&journal, uri).await;
+    assert_eq!(
+        recorded,
+        body_ok(&journal, &format!("{uri}&value=none")).await
+    );
+    assert!(recorded["base"].is_null(), "no one commodity leads");
+    assert_eq!(recorded["meta"]["unpriced"], serde_json::json!([]));
+    assert!(recorded["commodities"]["present"].is_array());
+    assert_eq!(recorded["reconciles"], true);
+
+    let in_rupees = body_ok(&journal, &format!("{uri}&valueIn={RUPEE}")).await;
+    assert_eq!(in_rupees["base"], "₹");
+    assert_eq!(in_rupees["reconciles"], true);
+    assert_eq!(
+        wire_ma(&in_rupees["endingCash"]["total"]),
+        Canon::from([("₹".to_string(), canon(106_650_690, 2))])
+    );
+    assert_eq!(
+        wire_ma(&in_rupees["exchange"]["total"]),
+        Canon::from([("₹".to_string(), canon(478_094, 2))])
+    );
+    assert_eq!(in_rupees["meta"]["unpriced"], serde_json::json!(["POINTS"]));
+
+    let at_cost = body_ok(&journal, &format!("{uri}&atCost=1")).await;
+    assert_eq!(
+        at_cost,
+        body_ok(&journal, &format!("{uri}&value=cost")).await
+    );
+    assert_eq!(at_cost["exchange"]["total"], serde_json::json!({}));
+    assert_eq!(at_cost["reconciles"], true);
+
+    // Euros alone lose the dollars that bought them, and the statement says so.
+    let euros = body_ok(&journal, &format!("{uri}&only=%E2%82%AC")).await;
+    assert_eq!(euros["reconciles"], false);
+
+    for (query, says) in [
+        ("only=$&except=AAPL", "only and except cannot be combined"),
+        ("atCost=yes", "atCost=yes"),
+        ("value=fair", "market|cost|none"),
+        (
+            "valueIn=GBP",
+            "cannot show this report in 'GBP': no price directive or cost connects",
+        ),
+    ] {
+        let (status, message) = get_error(&journal, &format!("{uri}&{query}")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+        assert!(message.contains(says), "{query}: {message}");
+    }
 }

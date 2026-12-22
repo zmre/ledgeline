@@ -9,6 +9,7 @@
     import {commodityName, styleOf} from "#lib/format/amounts.js";
     import {chartColors} from "#lib/format/chartColors.svelte.js";
     import {formatChartValue, formatCompactChartValue} from "#lib/insights/series.js";
+    import {journal} from "#lib/stores/journal.svelte.js";
     import type {PeriodReport} from "../types";
     import {periodStack} from "./periodStack";
 
@@ -31,7 +32,8 @@
         testid: string;
     } = $props();
 
-    const stack = $derived(periodStack(report, chartColors.current, ""));
+    // Leads with the money most accounts hold (`journal.money`, the engine's).
+    const stack = $derived(periodStack(report, chartColors.current, "", journal.money));
     const style = $derived<AmountStyle>(styleOf(styles, stack.commodity));
     const format = $derived((n: number) => formatChartValue(n, stack.commodity, style));
     const formatAxis = $derived((n: number) => formatCompactChartValue(n, stack.commodity, style));

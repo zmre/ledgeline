@@ -228,7 +228,7 @@ export const GROUPED_INCOME_STATEMENT: unknown = {
         },
     ],
     netIncome: both("518521", "1040297"),
-    meta: {unpriced: []},
+    meta: {unpriced: [], fromCosts: []},
 };
 
 /** Recursively delete every `prior` key — the top-level window and each `Amounts`. */
@@ -427,7 +427,7 @@ export const MULTI_STEP_INCOME_STATEMENT: unknown = {
         },
     ],
     netIncome: {current: usd("8650000")},
-    meta: {unpriced: []},
+    meta: {unpriced: [], fromCosts: []},
 };
 
 /**

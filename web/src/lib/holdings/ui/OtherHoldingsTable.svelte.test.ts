@@ -51,6 +51,7 @@ const REPORT = decodeOtherHoldingsReport({
             cost: dec(15000000, 2),
             change: dec(2500000, 2),
             changePct: 16.67,
+            currency: "$",
         },
         {
             // Dollar-booked: its Holding cell would only repeat the Value column.
@@ -61,6 +62,7 @@ const REPORT = decodeOtherHoldingsReport({
             cost: dec(1800000, 2),
             change: dec(0, 2),
             changePct: 0,
+            currency: "$",
         },
         {
             // Unpriced: contributes to no total, raises the warning on the page.
@@ -71,6 +73,7 @@ const REPORT = decodeOtherHoldingsReport({
             cost: null,
             change: null,
             changePct: null,
+            currency: "$",
         },
     ],
     // The scope chooser's options, not this table's rows — wider than `holdings`
@@ -81,6 +84,9 @@ const REPORT = decodeOtherHoldingsReport({
     totals: {value: dec(19300000, 2), cost: dec(16800000, 2), change: dec(2500000, 2), changePct: 14.88},
     warnings: [],
     liveAt: null,
+    totalsByCurrency: [],
+    commodities: {present: ["$"], showIn: [], hasCosts: false},
+    meta: {unpriced: [], fromCosts: []},
 });
 
 const mount = (gainPeriod: "all" | "ytd" | "12mo" = "all") =>
@@ -268,5 +274,75 @@ describe("COMPONENT OtherHoldingsTable", () => {
 
             expect(onSelect).not.toHaveBeenCalled();
         });
+    });
+});
+
+// fixtures/conversions/unconnected-quote.journal's Other tab: a flat booked in
+// € and a car in $. As recorded, each in its own currency with a total each;
+// shown in $, the flat's € balance is what its Holding cell then names.
+describe("COMPONENT OtherHoldingsTable — currencies", () => {
+    const formatIn = (v: Dec, commodity = "$"): string => `${commodity}${formatDec(v, MONEY)}`;
+    const raw = (cents: number) => ({mantissa: String(cents), places: 2});
+    const row = (account: string, currency: string, held: string, cents: number) => ({
+        account,
+        name: account.split(":").pop(),
+        commodities: {[held]: raw(cents)},
+        value: raw(cents),
+        cost: raw(cents),
+        change: raw(0),
+        changePct: 0,
+        currency,
+    });
+    const report = (rows: ReturnType<typeof row>[], byCurrency: [string, number][]) =>
+        decodeOtherHoldingsReport({
+            asOf: "2026-07-08",
+            base: byCurrency[0][0],
+            holdings: rows,
+            accounts: rows.map((r) => r.account),
+            totals: {value: raw(byCurrency[0][1]), cost: null, change: null, changePct: null},
+            warnings: [],
+            liveAt: null,
+            totalsByCurrency: byCurrency.map(([currency, cents]) => ({currency, totals: {value: raw(cents), cost: null, change: null, changePct: null}})),
+            commodities: {present: ["€", "$"], showIn: ["$", "€"], hasCosts: false},
+            meta: {unpriced: [], fromCosts: []},
+        });
+
+    it("as recorded: each row in its own currency, a totals row each, no Holding cell repeating the value", () => {
+        const shown = report(
+            [row("assets:flat", "€", "€", 20000000), row("assets:car", "$", "$", 2000000)],
+            [
+                ["€", 20000000],
+                ["$", 2000000],
+            ]
+        );
+        render(OtherHoldingsTable, {
+            holdings: [...shown.holdings],
+            totals: shown.totals,
+            byCurrency: shown.totalsByCurrency,
+            base: shown.base,
+            format: formatIn,
+            formatUnits,
+        });
+        expect(screen.getByTestId("other-holding-assets:flat").textContent).toContain("€200,000.00");
+        expect(screen.getByTestId("held-assets:flat").textContent?.trim()).toBe("");
+        expect(screen.getByTestId("held-assets:car").textContent?.trim()).toBe("");
+        expect(screen.getByTestId("other-holdings-totals-€").textContent).toMatch(/Total in € \(1 holding\):.*€200,000\.00/);
+        expect(screen.getByTestId("other-holdings-totals-$").textContent).toMatch(/Total in \$ \(1 holding\):.*\$20,000\.00/);
+    });
+
+    it("shown in $: the flat's value converted, its € balance in the Holding cell", () => {
+        const flat = {...row("assets:flat", "$", "€", 20000000), value: raw(22000000)};
+        const shown = report([flat, row("assets:car", "$", "$", 2000000)], [["$", 24000000]]);
+        render(OtherHoldingsTable, {
+            holdings: [...shown.holdings],
+            totals: shown.totals,
+            byCurrency: shown.totalsByCurrency,
+            base: shown.base,
+            format: formatIn,
+            formatUnits,
+        });
+        expect(screen.getByTestId("other-holding-assets:flat").textContent).toContain("$220,000.00");
+        expect(screen.getByTestId("held-assets:flat").textContent?.trim()).not.toBe("");
+        expect(screen.getByTestId("other-holdings-totals").textContent).toContain("$240,000.00");
     });
 });

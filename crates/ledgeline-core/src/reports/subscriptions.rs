@@ -4,9 +4,12 @@
 //! Nothing in a plain-text journal marks a charge as a subscription, so this
 //! infers them from the shape of the spending. The pipeline is:
 //!
-//! 1. **Group by payee.** The payee is the part of a transaction's description
-//!    before `|` (hledger's `payee | note` convention). Only the expense side of
-//!    each transaction counts, valued in the base commodity.
+//! 1. **Group by payee and commodity.** The payee is the part of a
+//!    transaction's description before `|` (hledger's `payee | note`
+//!    convention). Only the expense side of each transaction counts, in each
+//!    commodity it was charged in: as recorded by default, or as the
+//!    Commodities choice converts it ([`detect_subscriptions_converted`]). A
+//!    payee billing in two currencies is two candidates, never one summed.
 //! 2. **Cluster by amount within each payee.** This is what separates a real
 //!    subscription from ordinary shopping at the same merchant. Apple is the
 //!    motivating case: a steady $9.99/month iCloud charge and a scatter of
@@ -32,11 +35,13 @@
 use super::ReportError;
 use super::account_types::{AccountType, account_decls, declared_types, is_account_type};
 use super::aggregate::slot_mut;
+use super::conversion::{
+    CommodityTally, Conversion, Converted, Converter, ReportPrices, ShowIn, admit,
+};
+use super::mixed_amount::MixedAmount;
 use super::periods::{add_months, days_between, parts};
-use super::prices::base_target;
+use super::types::ReportMeta;
 use crate::decimal::Dec;
-use crate::holdings::Currencies;
-use crate::holdings::engine::fallback_base;
 use crate::model::{Commodity, Journal, Posting, Transaction};
 use std::collections::BTreeMap;
 
@@ -103,9 +108,12 @@ fn subscription_override(txn: &Transaction) -> Option<Override> {
 pub struct Subscription {
     /// Payee as written in the journal (description before `|`).
     pub payee: String,
+    /// The commodity every amount of this entry is in: the one it was charged
+    /// in, or the Show in commodity it was converted to.
+    pub commodity: Commodity,
     /// Detected recurrence.
     pub cadence: Cadence,
-    /// The representative charge (median of the cluster), in the base commodity.
+    /// The representative charge (median of the cluster), in `commodity`.
     pub typical_amount: Dec,
     /// Cost per year at this cadence: `typical × 12` monthly, `typical` annual.
     pub annualized_cost: Dec,
@@ -128,21 +136,35 @@ pub struct Subscription {
     pub manual: bool,
 }
 
-/// Detected subscriptions, split by cadence and sorted by annual cost desc.
+/// One commodity's yearly cost over a list of subscriptions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommodityCost {
+    /// The commodity.
+    pub commodity: Commodity,
+    /// The summed [`Subscription::annualized_cost`] of the entries in it.
+    pub per_year: Dec,
+}
+
+/// Detected subscriptions, split by cadence. Each list is grouped by
+/// commodity (the most charged-in first; the Show in commodity first when
+/// converting), most expensive per year first within each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubscriptionsReport {
-    /// The commodity every amount below is in: the one detection counted
-    /// charges in. Served so the screen labels them with it rather than
-    /// guessing (`""` for a book in bare numbers).
-    pub base: Commodity,
     /// Inclusive end of the scanned window.
     pub as_of: String,
     /// Inclusive start of the scanned window.
     pub lookback_start: String,
-    /// Monthly charges, most expensive per year first.
+    /// Monthly charges.
     pub monthly: Vec<Subscription>,
-    /// Annual charges, most expensive first.
+    /// Annual charges.
     pub annual: Vec<Subscription>,
+    /// The monthly list's yearly cost, one entry per commodity, in list order.
+    pub monthly_totals: Vec<CommodityCost>,
+    /// The annual list's yearly cost, one entry per commodity, in list order.
+    pub annual_totals: Vec<CommodityCost>,
+    /// What a conversion could not convert, and the cost-implied prices it
+    /// used. Empty as recorded.
+    pub meta: ReportMeta,
 }
 
 /// Tunables for [`detect_subscriptions`]. Defaults come from [`Default`].
@@ -237,6 +259,8 @@ pub(crate) fn payee_of(description: &str) -> &str {
 #[derive(Debug, Clone)]
 struct Charge {
     date: String,
+    /// The commodity `amount` is in.
+    commodity: Commodity,
     amount: Dec,
     /// Expense accounts the charge hit (reported to the caller).
     accounts: Vec<String>,
@@ -249,7 +273,11 @@ struct Charge {
     verdict: Option<Override>,
 }
 
-/// The expense-side total of `txn` in `base`, with the accounts it hit.
+/// The expense-side totals of `txn`, one charge per commodity, with the
+/// accounts it hit. Each kept expense posting goes through `converter`, so
+/// the totals are as recorded, at cost, or valued at the transaction's date
+/// as the Commodities choice says; whatever nothing converts stays in its
+/// own commodity, as its own charge.
 ///
 /// Accounts are classified by their EFFECTIVE type — an `account … ; type: X`
 /// declaration, else the nearest declared ancestor's, else the name — never by
@@ -259,27 +287,29 @@ struct Charge {
 /// which means the transaction is skipped entirely and even an explicit
 /// `subscription:true` on it does nothing.
 ///
-/// Returns `None` when the transaction spends nothing (a refund or transfer) or
-/// when it is really INCOME. The income guard matters more than it looks: a
-/// paycheck carries payroll-tax withholding as expense postings, so without it
-/// every employer is "detected" as a large monthly subscription. A subscription
-/// is money you pay out, not a deduction from money coming in.
-fn expense_charge(
+/// Empty when the transaction spends nothing (a refund or transfer) or when it
+/// is really INCOME. The income guard matters more than it looks: a paycheck
+/// carries payroll-tax withholding as expense postings, so without it every
+/// employer is "detected" as a large monthly subscription. A subscription is
+/// money you pay out, not a deduction from money coming in.
+fn expense_charges(
     txn: &Transaction,
-    base: &Commodity,
     declared: &BTreeMap<String, AccountType>,
-) -> Result<Option<Charge>, ReportError> {
+    converter: &mut Converter<'_>,
+    tally: &mut CommodityTally,
+) -> Result<Vec<Charge>, ReportError> {
     // A posted recognition entry (prepaid insurance amortizing into
     // `expenses:insurance` every month, say) is not a subscription.
     if crate::accrual::is_recognition_entry(txn) {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     // Subtypes fold in: a `type: G` gain leg is revenue too.
     let is = |account: &str, category| is_account_type(account, declared, category);
     if written(txn).any(|posting| is(&posting.account.0, AccountType::Revenue)) {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    let mut total = Dec::zero();
+    let conversion = converter.conversion();
+    let mut total = MixedAmount::new();
     let mut accounts: Vec<String> = Vec::new();
     let mut funding: Vec<String> = Vec::new();
     for posting in written(txn) {
@@ -287,28 +317,30 @@ fn expense_charge(
             funding.push(posting.account.0.clone());
             continue;
         }
-        for amount in &posting.amounts {
-            if amount.commodity != *base {
-                continue;
-            }
-            total = total.add(amount.quantity)?;
+        tally.note(posting, conversion)?;
+        if converter.keeps(posting) {
+            let date = posting.date.as_deref().unwrap_or(&txn.date);
+            converter.flow(posting, date, &mut total)?;
         }
         accounts.push(posting.account.0.clone());
-    }
-    if total.mantissa <= 0 {
-        return Ok(None);
     }
     accounts.sort();
     accounts.dedup();
     funding.sort();
     funding.dedup();
-    Ok(Some(Charge {
-        date: txn.date.clone(),
-        amount: total,
-        accounts,
-        funding,
-        verdict: subscription_override(txn),
-    }))
+    let verdict = subscription_override(txn);
+    Ok(total
+        .iter()
+        .filter(|(_, quantity)| quantity.mantissa > 0)
+        .map(|(commodity, quantity)| Charge {
+            date: txn.date.clone(),
+            commodity: commodity.clone(),
+            amount: *quantity,
+            accounts: accounts.clone(),
+            funding: funding.clone(),
+            verdict,
+        })
+        .collect())
 }
 
 /// Split a payee's charges into groups of similar amount.
@@ -458,7 +490,8 @@ fn sorted_funding<'a>(charges: impl Iterator<Item = &'a Charge>) -> Vec<String> 
     funding
 }
 
-/// Find recurring monthly and annual charges in the journal's expense history.
+/// Find recurring monthly and annual charges in the journal's expense history,
+/// each in the commodity it was charged in.
 ///
 /// A detected charge is dropped when it has not been seen recently enough to
 /// still look live. "Recently" is measured against the latest activity on the
@@ -476,28 +509,64 @@ pub fn detect_subscriptions(
     journal: &Journal,
     opts: &SubscriptionOpts,
 ) -> Result<SubscriptionsReport, ReportError> {
-    // The most frequent price target — the same commodity
-    // `insights::base_commodity` used to hand back, but COUNTED rather than
-    // derived from a freshly built price database. Detection reads one string
-    // off it and nothing else, while `infer_market_prices` + `PriceDb::build`
-    // charged a sort of the whole journal plus a deep clone of every directive
-    // to produce it (11.5 ms + 1.7 ms on the 200k corpus).
-    //
-    // When the journal prices nothing, the book's own money (bare numbers' `""`
-    // included), as Insights and holdings value in: a hard `$` found no
-    // subscriptions at all in a book kept in `EUR` or in bare numbers.
+    let prices = ReportPrices::none();
+    let conversion = Conversion::default();
+    let mut converter = Converter::new(&conversion, &prices);
+    detect_with(
+        journal,
+        opts,
+        &mut converter,
+        &mut CommodityTally::default(),
+    )
+}
+
+/// [`detect_subscriptions`] with every charge filtered and shown as
+/// `conversion` says, through `prices`, and the commodities block over the
+/// charges it read.
+///
+/// Show in X values each charge at its own date (hledger's `--value=then,X`),
+/// so a subscription billed in euros lists the dollars each bill cost when it
+/// was paid, and the amount tolerance absorbs the exchange rate's drift. A
+/// charge nothing converts stays in its own commodity, on its own row, and is
+/// named in [`SubscriptionsReport::meta`].
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target no charge
+/// converts into; [`ReportError`] on decimal overflow.
+pub fn detect_subscriptions_converted(
+    journal: &Journal,
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &SubscriptionOpts,
+) -> Result<Converted<SubscriptionsReport>, ReportError> {
+    let mut converter = Converter::new(conversion, prices);
+    let mut tally = CommodityTally::default();
+    let built = detect_with(journal, opts, &mut converter, &mut tally)?;
+    let dates = [opts.as_of];
+    admit(&tally, conversion, prices, &dates)?;
+    Ok(Converted {
+        report: SubscriptionsReport {
+            meta: converter.meta(),
+            ..built
+        },
+        commodities: tally.commodities(prices, &dates)?,
+    })
+}
+
+/// The one detection pass behind [`detect_subscriptions`] and
+/// [`detect_subscriptions_converted`]: every expense posting in the window
+/// counted into `tally`, and every kept one read through `converter`.
+fn detect_with(
+    journal: &Journal,
+    opts: &SubscriptionOpts,
+    converter: &mut Converter<'_>,
+    tally: &mut CommodityTally,
+) -> Result<SubscriptionsReport, ReportError> {
     let lookback_start = add_months(opts.as_of, -opts.lookback_months);
     let horizons = account_horizons(&journal.transactions, opts.as_of);
     // Effective account types, so costs booked outside an `expenses:` root still
-    // count (see [`expense_charge`]).
+    // count (see [`expense_charges`]).
     let declared = declared_types(&account_decls(journal));
-    let base = match base_target(&journal.transactions, &journal.prices)? {
-        Some(base) => base,
-        None => fallback_base(
-            &journal.transactions,
-            &Currencies::from_declared(&journal.transactions, &declared),
-        ),
-    };
 
     // Lowercased once; the descriptions are compared case-insensitively.
     let excluded: Vec<String> = opts
@@ -507,10 +576,10 @@ pub fn detect_subscriptions(
         .filter(|pattern| !pattern.is_empty())
         .collect();
 
-    // Payee → its charges inside the window, plus the subset each payee has
-    // explicitly tagged onto the list.
-    let mut by_payee: BTreeMap<String, Vec<Charge>> = BTreeMap::new();
-    let mut tagged_in: BTreeMap<String, Vec<Charge>> = BTreeMap::new();
+    // (Payee, commodity) → its charges inside the window, plus the subset each
+    // has explicitly tagged onto the list.
+    let mut by_payee: BTreeMap<(String, Commodity), Vec<Charge>> = BTreeMap::new();
+    let mut tagged_in: BTreeMap<(String, Commodity), Vec<Charge>> = BTreeMap::new();
     for txn in &journal.transactions {
         if txn.date.as_str() < lookback_start.as_str() || txn.date.as_str() > opts.as_of {
             continue;
@@ -528,21 +597,42 @@ pub fn detect_subscriptions(
         if payee.is_empty() {
             continue;
         }
-        if let Some(charge) = expense_charge(txn, &base, &declared)? {
+        for charge in expense_charges(txn, &declared, converter, tally)? {
+            let key = (payee.to_string(), charge.commodity.clone());
             if matches!(charge.verdict, Some(Override::Include(_))) {
                 tagged_in
-                    .entry(payee.to_string())
+                    .entry(key.clone())
                     .or_default()
                     .push(charge.clone());
             }
-            by_payee.entry(payee.to_string()).or_default().push(charge);
+            by_payee.entry(key).or_default().push(charge);
         }
     }
+    // Lists group by commodity, the one most charges are in first (the Show
+    // in commodity, when there is one, ahead of all).
+    let mut charged_in: BTreeMap<&Commodity, usize> = BTreeMap::new();
+    for ((_, commodity), charges) in &by_payee {
+        *charged_in.entry(commodity).or_default() += charges.len();
+    }
+    let shown_in = match &converter.conversion().show_in {
+        ShowIn::In(target) => Some(target.clone()),
+        ShowIn::AsRecorded | ShowIn::Market => None,
+    };
+    let rank: BTreeMap<Commodity, (bool, std::cmp::Reverse<usize>)> = charged_in
+        .into_iter()
+        .map(|(commodity, count)| {
+            let key = (
+                shown_in.as_ref() != Some(commodity),
+                std::cmp::Reverse(count),
+            );
+            (commodity.clone(), key)
+        })
+        .collect();
 
     let mut monthly: Vec<Subscription> = Vec::new();
     let mut annual: Vec<Subscription> = Vec::new();
 
-    for (payee, charges) in by_payee {
+    for ((payee, commodity), charges) in by_payee {
         let payee_charges = charges.len();
         for cluster in cluster_by_amount(charges, opts.amount_tolerance_pct)? {
             // One charge per date: a repeated same-day, same-price purchase is
@@ -615,6 +705,7 @@ pub fn detect_subscriptions(
 
             let subscription = Subscription {
                 payee: payee.clone(),
+                commodity: commodity.clone(),
                 cadence,
                 typical_amount,
                 annualized_cost,
@@ -637,8 +728,12 @@ pub fn detect_subscriptions(
     // whose amount swings too much to cluster, so `subscription:true` puts it on
     // the list regardless — one entry per payee however many transactions carry
     // the tag, and never a duplicate of something already found.
-    for (payee, charges) in &tagged_in {
-        if monthly.iter().chain(&annual).any(|row| row.payee == *payee) {
+    for ((payee, commodity), charges) in &tagged_in {
+        if monthly
+            .iter()
+            .chain(&annual)
+            .any(|row| row.payee == *payee && row.commodity == *commodity)
+        {
             continue;
         }
         let cadence = charges
@@ -666,6 +761,7 @@ pub fn detect_subscriptions(
         accounts.dedup();
         let subscription = Subscription {
             payee: payee.clone(),
+            commodity: commodity.clone(),
             cadence,
             typical_amount,
             annualized_cost,
@@ -686,20 +782,45 @@ pub fn detect_subscriptions(
         }
     }
 
-    // Biggest annual bite first, so the most valuable thing to cancel leads.
+    // Grouped by commodity, since costs in two commodities do not compare;
+    // within one, the biggest annual bite first, so the most valuable thing to
+    // cancel leads.
+    let order = |row: &Subscription| rank.get(&row.commodity).copied();
     let by_cost = |a: &Subscription, b: &Subscription| {
-        b.annualized_cost
-            .cmp(&a.annualized_cost)
+        order(a)
+            .cmp(&order(b))
+            .then_with(|| a.commodity.cmp(&b.commodity))
+            .then_with(|| b.annualized_cost.cmp(&a.annualized_cost))
             .then_with(|| a.payee.cmp(&b.payee))
     };
     monthly.sort_by(by_cost);
     annual.sort_by(by_cost);
 
     Ok(SubscriptionsReport {
-        base,
         as_of: opts.as_of.to_string(),
         lookback_start,
+        monthly_totals: totals_of(&monthly)?,
+        annual_totals: totals_of(&annual)?,
         monthly,
         annual,
+        meta: ReportMeta::default(),
     })
+}
+
+/// The yearly cost of `rows` per commodity, in the order the rows list them.
+fn totals_of(rows: &[Subscription]) -> Result<Vec<CommodityCost>, ReportError> {
+    let mut totals: Vec<CommodityCost> = Vec::new();
+    for row in rows {
+        match totals
+            .iter_mut()
+            .find(|total| total.commodity == row.commodity)
+        {
+            Some(total) => total.per_year = total.per_year.add(row.annualized_cost)?,
+            None => totals.push(CommodityCost {
+                commodity: row.commodity.clone(),
+                per_year: row.annualized_cost,
+            }),
+        }
+    }
+    Ok(totals)
 }

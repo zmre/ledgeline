@@ -505,16 +505,6 @@ InsightsReport {
             pct: None,
         },
         PayeeRow {
-            payee: "Hotel Laimer Hof",
-            current: Dec {
-                mantissa: 2415000,
-                places: 4,
-            },
-            previous: None,
-            delta: None,
-            pct: None,
-        },
-        PayeeRow {
             payee: "Safeway",
             current: Dec {
                 mantissa: 24039,
@@ -589,16 +579,6 @@ InsightsReport {
             ),
         },
         PayeeRow {
-            payee: "Bäckerei Rischart",
-            current: Dec {
-                mantissa: 215625,
-                places: 4,
-            },
-            previous: None,
-            delta: None,
-            pct: None,
-        },
-        PayeeRow {
             payee: "Spotify",
             current: Dec {
                 mantissa: 1199,
@@ -620,7 +600,64 @@ InsightsReport {
                 -50.0,
             ),
         },
+        PayeeRow {
+            payee: "Apple",
+            current: Dec {
+                mantissa: 299,
+                places: 2,
+            },
+            previous: Some(
+                Dec {
+                    mantissa: 598,
+                    places: 2,
+                },
+            ),
+            delta: Some(
+                Dec {
+                    mantissa: -299,
+                    places: 2,
+                },
+            ),
+            pct: Some(
+                -50.0,
+            ),
+        },
     ],
     has_holdings: true,
-    meta: None,
+    not_shown: [
+        Commodity(
+            "EUR",
+        ),
+    ],
+    meta: ReportMeta {
+        unpriced: [],
+        from_costs: [
+            FromCost {
+                commodity: Commodity(
+                    "GLD",
+                ),
+                target: Commodity(
+                    "$",
+                ),
+                date: "2025-08-20",
+                price: Dec {
+                    mantissa: 200,
+                    places: 0,
+                },
+            },
+            FromCost {
+                commodity: Commodity(
+                    "TSLA",
+                ),
+                target: Commodity(
+                    "$",
+                ),
+                date: "2026-06-22",
+                price: Dec {
+                    mantissa: 31500,
+                    places: 2,
+                },
+            },
+        ],
+    },
 }

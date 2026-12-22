@@ -2,7 +2,9 @@
 // replaceState pattern: the store is the source of truth; the URL is a debounced
 // projection. Unlike the journal filters, the scope is ALWAYS reset from the URL
 // on mount — absent params mean today/empty/include/Stocks, never a
-// scope remembered from a previous visit in the same session.
+// scope remembered from a previous visit in the same session. The one
+// exception is the Commodities choice: absent, it is the one remembered for
+// this ledger (`settings.reportCommodities.holdings`), as on Reports.
 //
 // One `startSearchSync` covers BOTH the scope and the tab. That is the point:
 // two writers over one query string would race on their debounces, and the later
@@ -11,6 +13,7 @@ import {browser} from "$app/env";
 import {afterNavigate} from "$app/navigation";
 import {localToday} from "#lib/stores/filters.svelte.js";
 import {holdingsChartView, holdingsScope, holdingsTab, subscribeHoldingsUrlState} from "#lib/stores/holdings.svelte.js";
+import {settings} from "#lib/stores/settings.svelte.js";
 import {startSearchSync} from "#lib/url/searchSync.js";
 import {searchToState, stateToSearch} from "./urlCodec";
 
@@ -44,7 +47,7 @@ export function startHoldingsUrlSync(): () => void {
     const today = localToday();
 
     const restore = (): void => {
-        const restored = searchToState(window.location.search, today);
+        const restored = searchToState(window.location.search, today, settings.reportCommodities.holdings);
         // Idempotence via the codec, not field-by-field: when the store already
         // serializes to what the URL parses to, skip the writes entirely — no
         // replaced scope object, no re-fired subscription, no mirror debounce.

@@ -116,11 +116,12 @@ fn insights_values_a_bare_number_book_in_its_own_commodity() {
             "{name}: top transactions are ranked in \"\""
         );
         assert!(
-            report
-                .meta
-                .as_ref()
-                .is_none_or(|meta| meta.unpriced.is_empty()),
+            report.meta.unpriced.is_empty(),
             "{name}: the book's own money is not an unpriced commodity"
+        );
+        assert!(
+            report.not_shown.is_empty(),
+            "{name}: a book in one commodity leaves nothing out"
         );
     }
 }
@@ -175,13 +176,13 @@ fn subscriptions_are_detected_and_labelled_in_the_empty_commodity() {
         },
     )
     .expect("detection succeeds");
-    assert_eq!(report.base, bare());
-    let payees: Vec<&str> = report
+    let streaming = report
         .monthly
         .iter()
-        .map(|row| row.payee.as_str())
-        .collect();
-    assert!(payees.contains(&"Streaming"), "{payees:?}");
+        .find(|row| row.payee == "Streaming")
+        .unwrap_or_else(|| panic!("{:?}", report.monthly));
+    assert_eq!(streaming.commodity, bare());
+    assert_eq!(report.monthly_totals[0].commodity, bare());
 }
 
 #[test]

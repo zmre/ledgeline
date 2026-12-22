@@ -80,6 +80,7 @@ pub(super) fn parse(doc: &Html, symbols: &Symbols) -> Result<Receipt, ReceiptErr
         apple_account,
         payment: payment.method,
         currency,
+        storefront: None,
         items,
         subtotal: payment.subtotal.cents,
         tax: payment.tax.map_or_else(Default::default, |m| m.cents),

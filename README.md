@@ -257,4 +257,17 @@ The Svelte app only presents what the API computes. All assets are built into th
 
 Copyright (c) 2026 Patrick Walsh. Licensed under the
 [GNU Affero General Public License v3.0 or later](LICENSE)
-(AGPL-3.0-or-later).
+(AGPL-3.0-or-later), with an
+[additional permission for app stores](APP_STORE_PERMISSION.md): anyone,
+forks included, may distribute Ledgeline through an app store, as long as
+the source of each version they ship stays available under the AGPL outside
+the store. Contributions come in under the same terms; see
+[Contributing](CONTRIBUTING.md).
+
+### Name and icons
+
+The license covers the code, not the Ledgeline, Ledgeline Invoicer and
+Ledgeline Reporter names and icons. Unofficial builds and forks need their
+own app ID (bundle identifier), so they never collide with an official
+release. An unmodified build must say "unofficial" in its name; a modified
+one needs a different name and icon.

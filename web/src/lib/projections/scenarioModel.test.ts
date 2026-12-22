@@ -11,6 +11,7 @@ import {
     renderBody,
     ruleSample,
     accountOrNull,
+    amountWithQuantity,
     blankAssetLine,
     blankLine,
     boundsLockedReason,
@@ -419,6 +420,82 @@ describe("UNIT scenarioModel — putting a scenario on the wire", () => {
         });
         expect(asked.accounts).toEqual({empty: true});
         expect(asked.journal).toBe(true);
+    });
+});
+
+describe("UNIT scenarioModel — a cost or lot rides along, unread", () => {
+    const priced = {commodity: "EUR", quantity: dec(4000, 2), precision: 2, annotation: "@ $1.15"};
+
+    it("sends a line's and a one-off posting's annotation exactly as served, and none for an amount without one", () => {
+        const wire = scenarioToWire({
+            ...scenario([line({amount: priced}), line({id: "b", group: "rule:1"})]),
+            events: [
+                {
+                    ...blankEvent("e", "2027-01-01", "$"),
+                    postings: [
+                        {account: "assets:brokerage", amount: {commodity: "VTI", quantity: dec(3, 0), precision: 0, annotation: "{$250.00}"}, comment: ""},
+                    ],
+                },
+            ],
+        });
+        expect(wire.lines[0].amount).toEqual({commodity: "EUR", quantity: {mantissa: "4000", places: 2}, precision: 2, annotation: "@ $1.15"});
+        expect("annotation" in wire.lines[1].amount).toBe(false);
+        expect(wire.events[0].postings[0].amount.annotation).toBe("{$250.00}");
+    });
+
+    it("never sends one on an opening balance, which the engine refuses", () => {
+        const wire = scenarioToWire(scenario([line({role: "asset", account: "assets:brokerage", amount: priced, opening: {...priced, quantity: dec(9, 0)}})]));
+        expect(wire.lines[0].opening).toEqual({commodity: "EUR", quantity: {mantissa: "9", places: 0}, precision: 2});
+    });
+
+    it("a new quantity keeps the cost and lot it was written with, and the quantity they were served on", () => {
+        const edited = withQuantity(line({amount: priced}), dec(5000, 2));
+        expect(edited.amount).toEqual({...priced, quantity: dec(5000, 2), annotatedQuantity: dec(4000, 2)});
+        // Only the first edit sets it: the file's annotation is on the served figure.
+        expect(withQuantity(edited, dec(6000, 2)).amount.annotatedQuantity).toEqual(dec(4000, 2));
+    });
+
+    it("a one-off's posting remembers it the same way, and an amount without one never does", () => {
+        const posting = amountWithQuantity({commodity: "VTI", quantity: dec(4, 0), precision: 0, annotation: "{{$1000.00}}"}, dec(6, 0));
+        expect(posting).toEqual({commodity: "VTI", quantity: dec(6, 0), precision: 0, annotation: "{{$1000.00}}", annotatedQuantity: dec(4, 0)});
+        const plain = amountWithQuantity({commodity: "$", quantity: dec(4000, 2), precision: 2}, dec(5, 0));
+        expect(plain).toEqual({commodity: "$", quantity: dec(5, 0), precision: 2});
+    });
+
+    it("sends the quantity an edited annotation was served on, and nothing extra for an unedited one", () => {
+        const edited = withQuantity(line({amount: {...priced, annotation: "@@ $46.00"}}), dec(5000, 2));
+        const wire = scenarioToWire(scenario([edited, line({id: "b", group: "rule:1", amount: priced})]));
+        expect(wire.lines[0].amount).toEqual({
+            commodity: "EUR",
+            quantity: {mantissa: "5000", places: 2},
+            precision: 2,
+            annotation: "@@ $46.00",
+            annotatedQuantity: {mantissa: "4000", places: 2},
+        });
+        expect("annotatedQuantity" in wire.lines[1].amount).toBe(false);
+    });
+
+    it("a clone keeps it, on a line and on a one-off's posting", () => {
+        const served: Scenario = {
+            ...scenario([line({amount: Object.freeze({...priced})})]),
+            events: [{...blankEvent("e", "2027-01-01", "$"), postings: [{account: "assets:brokerage", amount: Object.freeze({...priced}), comment: ""}]}],
+        };
+        const clone = cloneScenario(served);
+        expect(clone.lines[0].amount).toEqual(priced);
+        expect(clone.events[0].postings[0].amount).toEqual(priced);
+        expect(Object.isFrozen(clone.lines[0].amount)).toBe(false);
+    });
+
+    it("a clone keeps the quantity an edited annotation was served on, as its own copy", () => {
+        const on = Object.freeze(dec(4000, 2));
+        const edited = Object.freeze({...priced, quantity: dec(5000, 2), annotatedQuantity: on});
+        const clone = cloneScenario({
+            ...scenario([line({amount: edited})]),
+            events: [{...blankEvent("e", "2027-01-01", "$"), postings: [{account: "assets:brokerage", amount: edited, comment: ""}]}],
+        });
+        expect(clone.lines[0].amount).toEqual(edited);
+        expect(clone.events[0].postings[0].amount).toEqual(edited);
+        expect(clone.lines[0].amount.annotatedQuantity).not.toBe(on);
     });
 });
 

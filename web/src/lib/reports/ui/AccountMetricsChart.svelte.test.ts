@@ -1,13 +1,12 @@
-// The Accounts report's commodity picker and chart, mounted over a literal
+// The Accounts report's chart and its own controls, mounted over a literal
 // report. Structure only (jsdom draws into a 0×0 box): whether the chart is
-// there, its heading and legend, and the picker's options.
+// there, its heading and legend.
 
 import {fireEvent, render} from "@testing-library/svelte";
 import {describe, expect, it} from "vitest";
 import {dec, type MixedAmount} from "#lib/domain/money.js";
-import {periodsOf} from "#lib/reports/test-helpers.js";
+import {accountsInOnly, periodsOf} from "#lib/reports/test-helpers.js";
 import type {AccountReport, AccountReportRow} from "#lib/reports/types.js";
-import {restrictAccountReport} from "./accountMetrics";
 import AccountMetricsChart from "./AccountMetricsChart.svelte";
 import AccountReportControls from "./AccountReportControls.svelte";
 
@@ -26,7 +25,6 @@ const row = (account: string, values: MixedAmount[]): AccountReportRow => ({
 const BUCKETS = ["2026-01", "2026-02", "2026-03"];
 const REPORT: AccountReport = {
     kind: "accounts",
-    commodities: [],
     buckets: BUCKETS,
     periods: periodsOf(BUCKETS),
     sections: [
@@ -45,9 +43,16 @@ const REPORT: AccountReport = {
     ],
 };
 
+/** The chart over `report` as the engine narrows it to `commodity` ("only"); null is the whole report. */
 function mountChart(commodity: string | null, report: AccountReport = REPORT) {
     return render(AccountMetricsChart, {
-        props: {report: restrictAccountReport(report, commodity, false), commodity, interval: "monthly", styles: new Map(), collapsed: new Set<string>()},
+        props: {
+            report: commodity === null ? report : accountsInOnly(report, commodity),
+            commodity,
+            interval: "monthly",
+            styles: new Map(),
+            collapsed: new Set<string>(),
+        },
     });
 }
 
@@ -88,61 +93,11 @@ describe("COMPONENT reports/ui/AccountMetricsChart", () => {
     });
 });
 
-describe("COMPONENT reports/ui/AccountReportControls — the commodity picker", () => {
-    const options = (): string[] => [...document.querySelectorAll('[data-testid="accounts-commodity"] option')].map((o) => o.textContent?.trim() ?? "");
-
-    it("offers All and every commodity in the report when the caller binds one", () => {
-        render(AccountReportControls, {props: {report: REPORT, selected: new Set<string>(), empty: false, commodity: null}});
-        expect(options()).toEqual(["All commodities", "line", "commit"]);
-    });
-
-    it("keeps a chosen commodity the report lacks, so it can be moved off", () => {
-        render(AccountReportControls, {props: {report: REPORT, selected: new Set<string>(), empty: false, commodity: "km"}});
-        expect(options()).toEqual(["All commodities", "line", "commit", "km"]);
-    });
-
-    it("offers no picker when the caller does not bind one (Projections)", () => {
-        const {queryByTestId} = render(AccountReportControls, {props: {report: REPORT, selected: new Set<string>(), empty: false}});
+describe("COMPONENT reports/ui/AccountReportControls", () => {
+    it("offers the accounts and empty rows, and leaves commodities to the Commodities control", () => {
+        const {getByTestId, queryByTestId} = render(AccountReportControls, {props: {report: REPORT, selected: new Set<string>(), empty: false}});
+        expect(getByTestId("accounts-empty")).toBeTruthy();
         expect(queryByTestId("accounts-commodity")).toBeNull();
-    });
-});
-
-describe("COMPONENT reports/ui/AccountReportControls — Show as", () => {
-    // The engine's list: AAPL priced in $ (and EUR through $), MSFT in EUR only, lines in nothing.
-    const PRICED: AccountReport = {
-        ...REPORT,
-        commodities: [
-            {commodity: "AAPL", valueTargets: ["$", "EUR"]},
-            {commodity: "MSFT", valueTargets: ["EUR"]},
-            {commodity: "line", valueTargets: []},
-        ],
-    };
-    const props = (commodity: string | null, showAs: string | null) => ({report: PRICED, selected: new Set<string>(), empty: false, commodity, showAs});
-    const showAs = (): HTMLSelectElement | null => document.querySelector('[data-testid="accounts-show-as"]');
-
-    it("lists the engine's commodities, and what a chosen one can be shown as", () => {
-        render(AccountReportControls, {props: props("AAPL", null)});
-        const commodities = [...document.querySelectorAll('[data-testid="accounts-commodity"] option')].map((o) => o.textContent?.trim());
-        expect(commodities).toEqual(["All commodities", "AAPL", "MSFT", "line"]);
-        expect([...showAs()!.options].map((o) => o.textContent?.trim())).toEqual(["AAPL", "$", "EUR"]);
-    });
-
-    it("is not offered for All, or for a commodity nothing prices", () => {
-        render(AccountReportControls, {props: props(null, null)});
-        expect(showAs()).toBeNull();
-        document.body.innerHTML = "";
-        render(AccountReportControls, {props: props("line", null)});
-        expect(showAs()).toBeNull();
-    });
-
-    it("lets go of a Show as the newly picked commodity cannot be shown as", async () => {
-        render(AccountReportControls, {props: props("AAPL", "$")});
-        expect(showAs()!.selectedOptions[0]!.textContent?.trim()).toBe("$");
-        const picker = document.querySelector<HTMLSelectElement>('[data-testid="accounts-commodity"]')!;
-        picker.value = [...picker.options].find((o) => o.textContent?.trim() === "MSFT")!.value;
-        await fireEvent.change(picker);
-        // MSFT has no $ price: back to MSFT as itself, and $ is no longer listed.
-        expect(showAs()!.selectedOptions[0]!.textContent?.trim()).toBe("MSFT");
-        expect([...showAs()!.options].map((o) => o.textContent?.trim())).toEqual(["MSFT", "EUR"]);
+        expect(queryByTestId("accounts-show-as")).toBeNull();
     });
 });

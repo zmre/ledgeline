@@ -154,9 +154,26 @@ export function isGroupKey(sectionKind: string, groupName: string): string {
 // it; re-exported so every caller here is unchanged.
 export {pctChange} from "./percent";
 
-/** `pctChange` of one `Amounts` — the figure the % change column prints for it. */
+/**
+ * `pctChange` of one `Amounts` — the figure the % change column prints for it.
+ *
+ * With no base (a statement as recorded in several commodities), a line whose
+ * figures are all in one commodity still has a change: euros against euros.
+ * A line holding two has none, since no one ratio describes it.
+ */
 export function amountsPct(amounts: Amounts, base: string | null): number | null {
-    return pctChange(amounts.current, amounts.prior, base);
+    return pctChange(amounts.current, amounts.prior, base ?? soleCommodity(amounts));
+}
+
+/** The one commodity both of `amounts`' figures are in, ignoring zeros, or null. */
+function soleCommodity(amounts: Amounts): string | null {
+    const held = new Set<string>();
+    for (const figure of [amounts.current, amounts.prior]) {
+        for (const [commodity, quantity] of figure?.entries() ?? []) {
+            if (quantity.m !== 0n) held.add(commodity);
+        }
+    }
+    return held.size === 1 ? (held.values().next().value ?? null) : null;
 }
 
 /**

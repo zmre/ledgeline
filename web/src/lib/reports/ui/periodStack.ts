@@ -12,10 +12,11 @@
 // # The rule
 //
 //   1. PICK ONE COMMODITY. A `MixedAmount` has no single number, and cash flow
-//      is not valued, so the chart plots the commodity the report carries most
-//      figures in and names the rest (`omitted`) rather than quietly plotting a
-//      fraction of the answer — the projections tab's rule, reused. A segment
-//      with nothing in that commodity has nothing to draw and is left out.
+//      is not valued, so the chart plots one commodity and names the rest
+//      (`omitted`) rather than quietly plotting a fraction of the answer: the
+//      money most of the report's accounts hold (`leadCommodity`, the rule Home,
+//      Insights and the projections tab lead with). A segment with nothing in
+//      that commodity has nothing to draw and is left out.
 //   2. SEGMENTS ARE THE DISPLAYED TREE'S PARTS. Every displayed row with no
 //      displayed child is a segment carrying that row's values. A displayed
 //      parent's figure is its children's plus its own postings, so it is drawn
@@ -60,7 +61,7 @@
 //      on it is a positive segment above it.
 //   7. THE NET is the table's Net row (`report.totals`) in the charted commodity.
 
-import {maAdd, maIsZero, maNeg, rankCommodities, type MixedAmount} from "#lib/domain/money.js";
+import {leadCommodity, maAdd, maIsZero, maNeg, rankCommodities, type MixedAmount} from "#lib/domain/money.js";
 import {colorAt, pinColor, type ChartPalette} from "#lib/format/palette.js";
 import {amountIn} from "#lib/projections/projectionView.js";
 import type {PeriodReport, PeriodRow, PeriodRowKind} from "../types";
@@ -122,14 +123,22 @@ export interface PeriodStack {
 /**
  * The commodity to chart and what that leaves out.
  *
- * Counted over every figure the chart could draw (rows and totals), ties broken
- * lexicographically by `rankCommodities`, so the pick is stable across reloads.
+ * `leadCommodity`: the money most of the report's accounts hold (its rows with
+ * no row beneath them, so a parent does not count its children's money again),
+ * ties to the one most figures are in (rows and totals, ties lexical), so the
+ * pick is stable across reloads.
  */
-export function stackCommodity(report: PeriodReport, fallback: string): {commodity: string; omitted: string[]} {
+export function stackCommodity(report: PeriodReport, fallback: string, money: ReadonlySet<string>): {commodity: string; omitted: string[]} {
     const amounts = [...report.totals, ...report.rows.flatMap((row) => row.values)];
-    const ranked = rankCommodities(amounts);
-    const commodity = ranked[0] ?? fallback;
-    return {commodity, omitted: ranked.filter((c) => c !== commodity).sort()};
+    const parents = new Set(report.rows.flatMap((row) => row.account.split(":").map((_, i, parts) => parts.slice(0, i).join(":"))));
+    const accounts = report.rows.filter((row) => !parents.has(row.account)).map((row) => row.values);
+    const commodity = leadCommodity(accounts, amounts, money) ?? fallback;
+    return {
+        commodity,
+        omitted: rankCommodities(amounts)
+            .filter((c) => c !== commodity)
+            .sort(),
+    };
 }
 
 const difference = (a: MixedAmount, b: MixedAmount): MixedAmount => maAdd(a, maNeg(b));
@@ -226,8 +235,8 @@ export function slotsBySize(entities: readonly (readonly number[])[]): number[] 
  * `fallback` names the commodity when the report holds none at all (an empty
  * journal); `palette` is the resolved theme palette (`chartColors.current`).
  */
-export function periodStack(report: PeriodReport, palette: ChartPalette, fallback: string): PeriodStack {
-    const {commodity, omitted} = stackCommodity(report, fallback);
+export function periodStack(report: PeriodReport, palette: ChartPalette, fallback: string, money: ReadonlySet<string>): PeriodStack {
+    const {commodity, omitted} = stackCommodity(report, fallback, money);
     const drawn = stackSegments(compressPeriodRows(report.rows))
         .map((segment) => ({segment, values: segment.values.map((value) => amountIn(value, commodity))}))
         .filter(({values}) => values.some((v) => v !== 0));

@@ -7,6 +7,11 @@
 #
 # Format: <name>\t<uri>. Blank lines and `#` comments are ignored.
 #
+# The reports open as recorded. balancesheet-grouped and incomestatement-flows
+# pin that default; balancesheet-columns and both incomestatement-grouped
+# entries ask for `valueIn=$`, so the valued path (mixed precision, a base
+# column) stays pinned too.
+#
 # EVERY date is pinned. fixtures/sample.journal ends 2026-07-04, so 2026-07-08
 # is "today" for it — the same as-of the e2e clock and nativeLive.integration.
 # test.ts already pin. Nothing here may fall back to the server's system clock,
@@ -15,13 +20,13 @@ balancesheet	/api/reports/balancesheet?asOf=2026-07-08&depth=2
 balancesheet-grouped	/api/reports/balancesheet/grouped?asOf=2026-07-08
 # The multi-period sheet the Reports tab draws: one column per period end, the
 # last at `to`, in the pivoted shape the projection run also returns.
-balancesheet-columns	/api/reports/balancesheet/columns?from=2026-04-15&to=2026-07-08&interval=monthly
+balancesheet-columns	/api/reports/balancesheet/columns?from=2026-04-15&to=2026-07-08&interval=monthly&valueIn=%24
 incomestatement	/api/reports/incomestatement?from=2026-01-01&to=2026-07-08&depth=2
-incomestatement-grouped	/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-07-08
+incomestatement-grouped	/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-07-08&valueIn=%24
 incomestatement-flows	/api/reports/incomestatement/flows?from=2026-01-01&to=2026-07-08
 # Interval mode: one column per month plus their Total, no prior.
 # `compare=none` is what the SPA sends beside an interval.
-incomestatement-grouped-monthly	/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-07-08&interval=monthly&compare=none
+incomestatement-grouped-monthly	/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-07-08&interval=monthly&compare=none&valueIn=%24
 # The legacy end/count window, still served.
 cashflow	/api/reports/cashflow?end=2026-07-08&interval=monthly&count=3&depth=2
 # The from/to window the SPA now sends: first bucket clamped to `from`.

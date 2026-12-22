@@ -81,8 +81,8 @@ comparing, because nothing restates its balance.
 
 ## Valuation: the prices you would have had
 
-Both blocks are valued at market in the same commodity the statements use,
-each column at its own end:
+The balance sheet and the cash flow statement are valued at market in the
+same commodity the statements use, each column at its own end:
 
 - the **actual** columns at the real `P` directives up to that column's end,
   exactly as on the Reports tab;
@@ -93,6 +93,13 @@ So a stock that rose faster or slower than its `growth:` rate shows up as a
 difference on the balance sheet. The **Accounts** reading is not valued, so it
 shows quantities only: a difference there is a difference in what was held or
 moved, never in price.
+
+The income statement follows the **Commodities** choice (see
+[Commodities](index.md#commodities)). As recorded, nothing on it is valued, and
+each block keeps every commodity on its own line. With **Show in**, each
+posting is converted at its own date: the actual block's at the prices the
+Reports P&L uses, and the as-projected block's at the prices known before F,
+plus the ones a `growth:` rate grows from them.
 
 ## Reading Δ and Δ%
 
@@ -130,9 +137,9 @@ $50 reads Δ +$150, **+150.0%**.
 
 - nothing was projected, or the projected figure rounds to zero at the
   commodity's display precision (`$0.004` reads `$0.00`);
-- either figure holds a commodity the statements could not value into the
-  base, such as a holding with no `P` directive. A percentage of the part that
-  converted would mislead;
+- either figure holds a commodity other than the base, such as a holding
+  with no `P` directive, or an income statement line read as recorded that
+  holds another currency. A percentage of one part would mislead;
 - the journal has no base commodity.
 
 A percentage of 1000% or more is shown as **>999%** (or **<-999%**). Hover
@@ -211,6 +218,9 @@ range:
 ```console
 $ hledger -f main.journal bs -M -b 2026-08-01 -e 2026-10-01 --value=end,$
 ```
+
+For the income statement, use `is` with no `--value` as recorded, or with
+`--value=then,$ --infer-market-prices` for Show in $.
 
 ### One caveat about prices
 

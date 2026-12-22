@@ -2,7 +2,8 @@
     // Problems drawer: the drawer-side panel of the layout's daisyUI
     // drawer, listing problems grouped by rule. Clicking one closes the drawer,
     // widens the date filter if needed, navigates to the journal, and asks the
-    // table (via problems.requestFocus) to scroll to and pulse the row.
+    // table (via problems.requestFocus) to scroll to and pulse the row. A
+    // finding about an account or a file line has no row, so it is plain text.
     //
     // Transfer matching's findings carry a fix
     // beside the jump, on an editable journal: "in transit" offers Find match
@@ -12,13 +13,15 @@
     //
     // Any warning or info on a transaction can be hidden with "Ignore…": this
     // check there, or every check on that entry, written as a `problems:` tag
-    // on its header (merged server-side). Errors can't be hidden. Hidden
+    // on its header (merged server-side). Errors can't be hidden, and nor can a
+    // finding about an account or a file line from here: it has no entry
+    // header to carry the tag, and no date for the cutoff. Hidden
     // findings are counted in the footer ("N hidden · Show"), beside the
     // cutoff that hides everything dated through a day (ProblemsCutoff).
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
-    import type {Problem, Severity} from "#lib/checks/engine.js";
+    import {anchorKey, maxSeverity, type Problem, type Severity} from "#lib/checks/engine.js";
     import {widenRange} from "#lib/journal/runningBalance.js";
     import {editing} from "#lib/stores/editing.svelte.js";
     import {filters} from "#lib/stores/filters.svelte.js";
@@ -62,6 +65,9 @@
         // holdings:/valuation: value is outside its closed vocabulary. The tag
         // is ignored and the report falls back, so this is a warning.
         "account-tag": "Unknown account tag value",
+        // A `commodity` directive's `currency:` tag that names no currency
+        // code, or disagrees with another declaration of it; the tag is ignored.
+        "commodity-tag": "Unknown commodity tag value",
         // The same account declared by two `account` directives (legal in
         // hledger, merged as hledger merges them); account-anchored too.
         "duplicate-account-declaration": "Account declared more than once",
@@ -191,25 +197,28 @@
 
     /**
      * Svelte `{#each}` key. Two findings can share a message only if they share
-     * an anchor, and Svelte throws on a duplicate key, so both halves are in it.
+     * an anchor, and Svelte throws on a duplicate key, so both halves are in it
+     * (`anchorKey`, so a file finding's empty anchor matches no account's).
      *
      * `\u0000` as the separator, written as the ESCAPE and not as a literal NUL
      * byte: a raw one makes git treat the whole file as binary, which silently
      * costs every future reviewer the diff. It cannot occur in an account name
      * or a message, which is why it is the separator.
      */
-    const problemKey = (problem: Problem): string => `${problem.account ?? problem.txnIndex}\u0000${problem.message}`;
+    const problemKey = (problem: Problem): string => `${anchorKey(problem)}\u0000${problem.message}`;
 </script>
 
 <!-- Engine diagnostics are hledger-style: several lines whose numbers are
      column-aligned. `whitespace-pre` + mono keeps that alignment (a wrap would
      destroy it) and the narrow drawer scrolls sideways instead of truncating.
-     Single-line messages keep the original wrapping treatment. -->
+     Single-line messages keep the original wrapping treatment, and break inside
+     a word only when one would overflow: a file finding starts with its path,
+     which has no space to wrap at. -->
 {#snippet messageBody(problem: Problem)}
     {#if problem.message.includes("\n")}
         <span class="block overflow-x-auto font-mono text-xs whitespace-pre text-muted">{problem.message}</span>
     {:else}
-        <span class="block text-xs text-muted">{problem.message}</span>
+        <span class="block text-xs break-words text-muted">{problem.message}</span>
     {/if}
 {/snippet}
 
@@ -348,25 +357,32 @@
                 </p>
             {:else}
                 {#each groups as [rule, list] (rule)}
+                    {@const worst = maxSeverity(list) ?? list[0].severity}
+                    <!-- The badge shows the group's WORST severity, not its first: one rule
+                         can be both (an `assert` directive that failed is an error, one
+                         Ledgeline can't check a warning). -->
                     <section>
                         <h3 class="flex items-center gap-2 pb-1 text-sm font-medium">
-                            <span class="badge badge-sm {SEVERITY_BADGE[list[0].severity]}">{list.length}</span>
+                            <span class="badge badge-sm {SEVERITY_BADGE[worst]}" data-testid="problem-group-count">{list.length}</span>
                             {RULE_LABELS[rule] ?? rule}
                         </h3>
                         <ul class="flex flex-col gap-1">
                             {#each list as problem (problemKey(problem))}
                                 <li>
                                     {#if problem.txnIndex === null}
-                                        <!-- Unanchored: a finding about an `account` DIRECTIVE. Rendered as
-                                         plain text, deliberately NOT a button — there is no transaction to
-                                         scroll to, and a click target that did nothing (or jumped somewhere
-                                         arbitrary) would be worse than none. The account name takes the slot
-                                         the date/description occupies for a transaction finding, so the
-                                         column still answers "what is this about?". -->
+                                        <!-- Unanchored: a finding about an `account` DIRECTIVE, or about a FILE
+                                         LINE. Rendered as plain text, deliberately NOT a button — there is no
+                                         transaction to scroll to, and a click target that did nothing (or
+                                         jumped somewhere arbitrary) would be worse than none. The account
+                                         name takes the slot the date/description occupies for a transaction
+                                         finding, so the column still answers "what is this about?"; a file
+                                         finding's message answers it itself, starting `file:line:`. -->
                                         <div class={["w-full rounded-lg p-2 text-left", problem.hidden !== undefined && "opacity-70"]}>
-                                            <span class="flex items-baseline gap-2">
-                                                <span class="truncate font-mono text-xs text-muted" title={problem.account}>{problem.account ?? "—"}</span>
-                                            </span>
+                                            {#if problem.account !== undefined}
+                                                <span class="flex items-baseline gap-2">
+                                                    <span class="truncate font-mono text-xs text-muted" title={problem.account}>{problem.account}</span>
+                                                </span>
+                                            {/if}
                                             {@render messageBody(problem)}
                                             {@render hiddenMark(problem)}
                                         </div>

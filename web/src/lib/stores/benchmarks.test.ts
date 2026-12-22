@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {AS_RECORDED} from "#lib/components/commodityChoice.js";
 import type {HoldingsScope} from "#lib/holdings/types.js";
 import {benchmarkLines, catalogOrder} from "./benchmarks.svelte";
 import {settings} from "./settings.svelte";
@@ -10,6 +11,7 @@ const scope = (gainPeriod: HoldingsScope["gainPeriod"]): HoldingsScope => ({
     asOf: "2026-09-28",
     gainPeriod,
     holdings: new Set(),
+    commodities: AS_RECORDED,
 });
 
 const line = (symbol: string, error: string | null = null) => ({

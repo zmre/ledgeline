@@ -113,12 +113,13 @@ use std::ops::Range;
 use crate::decimal::Dec;
 use crate::edit::render_amount;
 use crate::model::{
-    AccountName, Amount, AutoPostingRule, PeriodKind, PeriodicTransaction, Posting,
+    AccountName, Amount, AutoPostingRule, Commodity, Cost, CostKind, Lot, LotCost, PeriodKind,
+    PeriodicTransaction, Posting,
 };
 use crate::parse::{self, ParseError};
 use crate::periodic::{MAX_ACCOUNT_BYTES, MAX_DESCRIPTION_BYTES};
 use crate::projections::discovery::{DEFAULT_SCENARIO_KEY, DEFAULT_SCENARIO_ON, parse_header};
-use crate::projections::forecast::{event_balances, lines_balance};
+use crate::projections::forecast::{event_balances, lines_balance, scaled_total};
 use crate::projections::layout::{self, Confirmed, RawKind};
 use crate::projections::{
     CommentStyle, DEFAULT_GAINS_ACCOUNT, FixedPiece, Growth, GrowthUnit, ItemKind, LayoutItem,
@@ -1116,6 +1117,89 @@ impl ProjectionDoc {
     #[must_use]
     pub fn fixed(&self) -> &[FixedPiece] {
         &self.read.fixed
+    }
+
+    /// `scenario` with what a client cannot send put back from this file: each
+    /// amount's `@`/`@@` cost, its `{…}` lot annotation and the way the file
+    /// writes it, on the rule line or one-off posting it was read from. `None`
+    /// when there is nothing to put back.
+    ///
+    /// A client that sends an amount without its annotation (one from before
+    /// the wire carried [`amount_annotation`], or one that rebuilt the amount)
+    /// sends neither, and without this a save rewrote every priced rule
+    /// without its `@` and every lot without its `{…}`, moving the file's
+    /// numbers under the user. An amount takes these back only while it is in
+    /// the same commodity as the file's; its quantity and precision stay the
+    /// client's, and an amount that already carries a cost or a lot keeps its
+    /// own. So leaving a cost out never removes it. A rule line
+    /// is matched by its rule and row (`group`, `id`), then by its row alone
+    /// (the second segment of a step change is a new rule of the same row); a
+    /// one-off's posting by its account, then by its place.
+    #[must_use]
+    pub fn with_written_amounts(&self, scenario: &Scenario) -> Option<Scenario> {
+        // The styles this file's amounts were read under.
+        let styles = parse::JournalStyles {
+            declared: &self.inherited,
+            ..parse::JournalStyles::default()
+        };
+        // The file's amounts per (rule, row, commodity), consumed in order so a
+        // posting with two amounts in one commodity pairs one for one.
+        let mut by_rule: BTreeMap<(&str, &str, &str), VecDeque<&Amount>> = BTreeMap::new();
+        let mut by_row: BTreeMap<(&str, &str), &Amount> = BTreeMap::new();
+        for line in &self.read.lines {
+            let commodity = line.amount.commodity.0.as_str();
+            by_rule
+                .entry((line.group.as_str(), line.id.as_str(), commodity))
+                .or_default()
+                .push_back(&line.amount);
+            by_row
+                .entry((line.id.as_str(), commodity))
+                .or_insert(&line.amount);
+        }
+        let lines: Vec<Option<Amount>> = scenario
+            .lines
+            .iter()
+            .map(|line| {
+                let commodity = line.amount.commodity.0.as_str();
+                by_rule
+                    .get_mut(&(line.group.as_str(), line.id.as_str(), commodity))
+                    .and_then(VecDeque::pop_front)
+                    .or_else(|| by_row.get(&(line.id.as_str(), commodity)).copied())
+                    .and_then(|written| as_written(written, &line.amount, &styles))
+            })
+            .collect();
+
+        let read_events: BTreeMap<&str, &ScenarioEvent> = self
+            .read
+            .events
+            .iter()
+            .map(|event| (event.id.as_str(), event))
+            .collect();
+        let events: Vec<Vec<((usize, usize), Amount)>> = scenario
+            .events
+            .iter()
+            .map(|event| {
+                read_events
+                    .get(event.id.as_str())
+                    .map_or_else(Vec::new, |read| event_as_written(read, event, &styles))
+            })
+            .collect();
+
+        if lines.iter().all(Option::is_none) && events.iter().all(Vec::is_empty) {
+            return None;
+        }
+        let mut out = scenario.clone();
+        for (line, restored) in out.lines.iter_mut().zip(lines) {
+            if let Some(restored) = restored {
+                line.amount = restored;
+            }
+        }
+        for (event, restored) in out.events.iter_mut().zip(events) {
+            for ((at, i), amount) in restored {
+                event.postings[at].amounts[i] = amount;
+            }
+        }
+        Some(out)
     }
 
     /// Every piece of the file, in order: what it is and where its bytes are.
@@ -2993,6 +3077,283 @@ fn render_dec_plain(value: Dec) -> String {
     })
 }
 
+/// The most bytes [`annotated`] reads: far past any lot and cost a person
+/// writes (`{2026-01-15, "L1", $1,234.5678} @ $1,234.5678` is 44).
+pub const MAX_ANNOTATION_BYTES: usize = 256;
+
+/// What follows `amount`'s number on a posting line: its `{…}` lot, then its
+/// `@`/`@@` cost, as the file writes them (`{$250.00}`, `@ $1.15`,
+/// `{$250.00} @ $1.15`). `None` when it has neither; a cost hledger inferred
+/// from a two-commodity entry is not the file's, so it has none either.
+///
+/// The projection wire carries this text as it is, and [`annotated`] reads it
+/// back, so a client keeps an amount's cost and lot without modelling them.
+#[must_use]
+pub fn amount_annotation(amount: &Amount) -> Option<String> {
+    if !amount.is_annotated() {
+        return None;
+    }
+    let full = render_amount(amount);
+    let bare = render_amount(&Amount {
+        cost: None,
+        lot: None,
+        ..amount.clone()
+    });
+    full.strip_prefix(&bare)
+        .map(str::trim)
+        .filter(|annotation| !annotation.is_empty())
+        .map(str::to_string)
+}
+
+/// `amount` with the lot and cost `annotation` states ([`amount_annotation`]'s
+/// text), read by the journal parser under `styles` as it would read that text
+/// after `amount` on a posting line. A `{{…}}` total lot's per-unit basis is
+/// therefore `amount`'s own quantity's.
+///
+/// # Errors
+/// [`SerializeError::Invalid`] for an annotation longer than
+/// [`MAX_ANNOTATION_BYTES`], one holding a line break, a control character or
+/// a comment, one that does not read, states no cost or lot, or changes the
+/// amount it is written on.
+pub fn annotated(
+    amount: &Amount,
+    annotation: &str,
+    styles: &parse::JournalStyles<'_>,
+) -> Result<Amount, SerializeError> {
+    if annotation.len() > MAX_ANNOTATION_BYTES {
+        return Err(invalid(&format!(
+            "an amount's cost or lot is {} bytes; the limit is {MAX_ANNOTATION_BYTES}",
+            annotation.len()
+        )));
+    }
+    check_inline(annotation, "an amount's cost or lot")?;
+    // Written in the journal's own style for the commodity, so its number
+    // reads back as this quantity whatever decimal mark the journal uses.
+    let precision = amount.style.precision.max(amount.quantity.places);
+    let style = styles.declared_style(&amount.commodity).map_or_else(
+        || amount.style.clone(),
+        |declared| crate::model::AmountStyle {
+            digit_groups: None,
+            ..declared.clone()
+        },
+    );
+    let bare = Amount {
+        cost: None,
+        lot: None,
+        style: crate::model::AmountStyle { precision, ..style },
+        ..amount.clone()
+    };
+    let text = format!(
+        "~ monthly\n{INDENT}(a)  {} {}\n",
+        render_amount(&bare),
+        annotation.trim()
+    );
+    let refused = |why: &str| invalid(&format!("the cost or lot `{annotation}` {why}"));
+    let journal = parse::parse_journal_under(&text, "amount.journal", styles)
+        .map_err(|error| refused(&format!("does not read: {error}")))?;
+    let read = match journal.periodic_transactions.as_slice() {
+        [rule] => match rule.postings.as_slice() {
+            [posting] => match posting.amounts.as_slice() {
+                [read] => read,
+                _ => return Err(refused("is not one amount's")),
+            },
+            _ => return Err(refused("is not one amount's")),
+        },
+        _ => return Err(refused("is not one amount's")),
+    };
+    if read.commodity != amount.commodity || read.quantity.cmp(&amount.quantity).is_ne() {
+        return Err(refused("changes the amount it is written on"));
+    }
+    if !read.is_annotated() {
+        return Err(refused("states no cost or lot"));
+    }
+    Ok(Amount {
+        cost: read.cost.clone(),
+        lot: read.lot.clone(),
+        ..amount.clone()
+    })
+}
+
+/// [`annotated`], for an annotation written on `written_on` units of the
+/// amount and sent back on `amount`'s quantity after an edit moved it: read
+/// on the quantity it was written on, then moved onto the new one at the same
+/// unit price ([`moved_annotation`]), so `10 AAPL @@ $1500` edited to 20 is
+/// `20 AAPL @@ $3000`, as the forecast scales a total cost with growth.
+/// `None`, or the amount's own quantity, is plain [`annotated`].
+///
+/// # Errors
+/// As [`annotated`].
+pub fn annotated_on(
+    amount: &Amount,
+    annotation: &str,
+    written_on: Option<Dec>,
+    styles: &parse::JournalStyles<'_>,
+) -> Result<Amount, SerializeError> {
+    match written_on {
+        Some(on) if on.cmp(&amount.quantity).is_ne() => {
+            let read = annotated(
+                &Amount {
+                    quantity: on,
+                    ..amount.clone()
+                },
+                annotation,
+                styles,
+            )?;
+            moved_annotation(&read, amount.quantity, styles)
+        }
+        _ => annotated(amount, annotation, styles),
+    }
+}
+
+/// `written`, its cost and lot included, at `quantity` instead: a total cost
+/// (`@@`) or total lot (`{{…}}`) moves with the quantity at the same unit
+/// price ([`scaled_total`]), and a unit one stays as written. Read back
+/// through [`annotated`], so a total lot's per-unit basis is the parser's. On
+/// a zero quantity there is no unit price to keep, so the totals stay.
+fn moved_annotation(
+    written: &Amount,
+    quantity: Dec,
+    styles: &parse::JournalStyles<'_>,
+) -> Result<Amount, SerializeError> {
+    let out_of_range = |error| invalid(&format!("an amount's cost is out of range: {error}"));
+    let scale = |total: &Amount| -> Result<Amount, SerializeError> {
+        if written.quantity.is_zero() {
+            return Ok(total.clone());
+        }
+        scaled_total(total, written.quantity, quantity).map_err(out_of_range)
+    };
+    let cost = match written.cost.as_deref() {
+        Some(cost) if cost.kind == CostKind::Total => Some(Box::new(Cost {
+            amount: scale(&cost.amount)?,
+            ..cost.clone()
+        })),
+        other => other.cloned().map(Box::new),
+    };
+    let lot = match written.lot.as_deref() {
+        Some(lot) => Some(Box::new(Lot {
+            cost: match &lot.cost {
+                Some(basis) if basis.kind == CostKind::Total => Some(LotCost {
+                    amount: scale(&basis.amount)?,
+                    ..basis.clone()
+                }),
+                other => other.clone(),
+            },
+            ..lot.clone()
+        })),
+        None => None,
+    };
+    let bare = Amount {
+        quantity,
+        cost: None,
+        lot: None,
+        ..written.clone()
+    };
+    let moved = Amount {
+        cost,
+        lot,
+        ..bare.clone()
+    };
+    match amount_annotation(&moved) {
+        Some(annotation) => annotated(&bare, &annotation, styles),
+        None => Ok(moved),
+    }
+}
+
+/// The amounts of one-off `sent` that take back what `read`, the same one-off
+/// in the file, writes ([`as_written`]), by (posting, amount) place. A sent
+/// amount pairs with the file's in the same account and commodity, in order,
+/// else with the file's at the same place in the same commodity (its account
+/// was edited).
+fn event_as_written(
+    read: &ScenarioEvent,
+    sent: &ScenarioEvent,
+    styles: &parse::JournalStyles<'_>,
+) -> Vec<((usize, usize), Amount)> {
+    let flat = |postings: &[Posting]| -> Vec<(usize, usize)> {
+        postings
+            .iter()
+            .enumerate()
+            .flat_map(|(at, posting)| (0..posting.amounts.len()).map(move |i| (at, i)))
+            .collect()
+    };
+    let key = |postings: &[Posting], (at, i): (usize, usize)| {
+        (
+            postings[at].account.0.clone(),
+            postings[at].amounts[i].commodity.clone(),
+        )
+    };
+    let written = flat(&read.postings);
+    let mut by_account: BTreeMap<(String, Commodity), VecDeque<usize>> = BTreeMap::new();
+    for (index, &place) in written.iter().enumerate() {
+        by_account
+            .entry(key(&read.postings, place))
+            .or_default()
+            .push_back(index);
+    }
+    let mut claimed = vec![false; written.len()];
+    let mut out = Vec::new();
+    for (place, &(at, i)) in flat(&sent.postings).iter().enumerate() {
+        let wanted = key(&sent.postings, (at, i));
+        let by_name = by_account.get_mut(&wanted).and_then(|queue| {
+            std::iter::from_fn(|| queue.pop_front()).find(|&index| !claimed[index])
+        });
+        let by_place = written.get(place).and_then(|&(w_at, w_i)| {
+            (!claimed[place] && read.postings[w_at].amounts[w_i].commodity == wanted.1)
+                .then_some(place)
+        });
+        let Some(index) = by_name.or(by_place) else {
+            continue;
+        };
+        claimed[index] = true;
+        let (w_at, w_i) = written[index];
+        if let Some(restored) = as_written(
+            &read.postings[w_at].amounts[w_i],
+            &sent.postings[at].amounts[i],
+            styles,
+        ) {
+            out.push(((at, i), restored));
+        }
+    }
+    out
+}
+
+/// `sent` with `written`'s style, keeping `sent`'s quantity and precision,
+/// and with `written`'s cost and lot annotation unless `sent` states its own:
+/// what [`ProjectionDoc::with_written_amounts`] puts back. `written`'s moves
+/// onto `sent`'s quantity at the same unit price ([`moved_annotation`]), so a
+/// total cost follows an edited number as it does when sent. `None` when the
+/// two are in different commodities or nothing would change.
+fn as_written(
+    written: &Amount,
+    sent: &Amount,
+    styles: &parse::JournalStyles<'_>,
+) -> Option<Amount> {
+    if written.commodity != sent.commodity {
+        return None;
+    }
+    let moved;
+    let annotation = if sent.is_annotated() {
+        sent
+    } else if written.is_annotated() && written.quantity.cmp(&sent.quantity).is_ne() {
+        // Out of range, the file's own stays: a cost is never dropped.
+        moved =
+            moved_annotation(written, sent.quantity, styles).unwrap_or_else(|_| written.clone());
+        &moved
+    } else {
+        written
+    };
+    let restored = Amount {
+        cost: annotation.cost.clone(),
+        lot: annotation.lot.clone(),
+        style: crate::model::AmountStyle {
+            precision: sent.style.precision,
+            ..written.style.clone()
+        },
+        ..sent.clone()
+    };
+    (restored != *sent).then_some(restored)
+}
+
 /// An amount, laid out at its own display precision.
 ///
 /// The precision matters beyond looks: the engine rounds a growing amount back
@@ -3725,6 +4086,241 @@ mod tests {
     // -----------------------------------------------------------------------
     // The round trip
     // -----------------------------------------------------------------------
+
+    /// A scenario as a client sends it back: every amount bare, as the wire
+    /// carries it (commodity, number, precision).
+    fn bare(scenario: &Scenario) -> Scenario {
+        let strip = |amount: &mut Amount| {
+            amount.cost = None;
+            amount.lot = None;
+            amount.style = AmountStyle {
+                side: CommoditySide::Left,
+                spaced: false,
+                decimal_mark: Some('.'),
+                digit_groups: None,
+                precision: amount.style.precision,
+            };
+        };
+        let mut out = scenario.clone();
+        out.lines
+            .iter_mut()
+            .for_each(|line| strip(&mut line.amount));
+        out.events
+            .iter_mut()
+            .flat_map(|event| &mut event.postings)
+            .flat_map(|posting| &mut posting.amounts)
+            .for_each(strip);
+        out
+    }
+
+    /// The wire's annotation text round-trips each cost and lot exactly as
+    /// the file wrote it, and a `{{…}}` total's basis follows the quantity it
+    /// is read onto.
+    #[test]
+    fn an_annotation_round_trips_each_cost_and_lot() {
+        const ANNOTATED: &str = "\
+~ monthly  priced
+    expenses:travel      €40.00 @ $1.15
+    expenses:travel      €20.00 @@ $23.50
+    assets:brokerage      2 VTI {$250.00}
+    assets:brokerage      2 VTI {{$500.00}}
+    assets:brokerage      2 VTI {2026-01-15, \"L1\", $250.00} @ $260.00
+    assets:brokerage      2 VTI {$250.00} [2026-01-15] (L1)
+    assets:cash
+";
+        let read = read(ANNOTATED);
+        let styles = parse::JournalStyles::default();
+        let annotations: Vec<String> = read
+            .lines
+            .iter()
+            .map(|line| amount_annotation(&line.amount).expect("annotated"))
+            .collect();
+        assert_eq!(
+            annotations,
+            [
+                "@ $1.15",
+                "@@ $23.50",
+                "{$250.00}",
+                "{{$500.00}}",
+                "{2026-01-15, \"L1\", $250.00} @ $260.00",
+                "{$250.00} [2026-01-15] (L1)",
+            ]
+        );
+        for (line, annotation) in read.lines.iter().zip(&annotations) {
+            let bare = Amount {
+                cost: None,
+                lot: None,
+                ..line.amount.clone()
+            };
+            assert_eq!(
+                annotated(&bare, annotation, &styles).expect("reads"),
+                line.amount,
+                "{annotation}"
+            );
+        }
+        // A total lot on three units: a third of the total each.
+        let three = Amount {
+            quantity: Dec::new(3, 0),
+            cost: None,
+            lot: None,
+            ..read.lines[3].amount.clone()
+        };
+        let lot = annotated(&three, "{{$500.00}}", &styles).expect("reads");
+        let basis = &lot
+            .lot
+            .as_deref()
+            .and_then(|lot| lot.cost.as_ref())
+            .expect("a cost")
+            .basis;
+        assert_eq!(
+            basis.quantity.rounded(2).expect("rounds"),
+            Dec::new(16667, 2)
+        );
+        // A plain amount has none to carry.
+        assert_eq!(amount_annotation(&usd(Dec::new(150_000, 2), 2)), None);
+
+        let bare = Amount {
+            cost: None,
+            lot: None,
+            ..read.lines[0].amount.clone()
+        };
+        for (annotation, why) in [
+            ("@ $1.15\n    assets:cash  $1", "line break"),
+            ("@ $1.15 ; note", "`;`"),
+            ("", "states no cost or lot"),
+            ("@", "does not read"),
+            ("@ $1.15 @ $1.20", "does not read"),
+            (&"{$1}".repeat(100), "bytes"),
+        ] {
+            let error = annotated(&bare, annotation, &styles).expect_err(annotation);
+            assert!(error.to_string().contains(why), "{annotation}: {error}");
+        }
+    }
+
+    /// An annotation sent back on an edited quantity, with the quantity it
+    /// was written on, keeps its unit price: a `@@` total and a `{{…}}` total
+    /// lot move with the quantity (to their own cents, as the forecast moves
+    /// a growing total), a unit cost or lot stays, and the quantity it was
+    /// written on gives back the file's own exactly. With no quantity to go
+    /// by, or none on record, the annotation is read as written.
+    #[test]
+    fn an_annotation_on_an_edited_quantity_keeps_its_unit_price() {
+        const TOTALS: &str = "\
+~ monthly  priced
+    expenses:travel      €20.00 @@ $23.50
+    assets:brokerage      2 VTI {{$500.00}}
+    expenses:travel      €40.00 @ $1.15
+    assets:brokerage      2 VTI {$250.00} @@ $520.00
+    assets:cash
+";
+        let read = read(TOTALS);
+        let styles = parse::JournalStyles::default();
+        let on = |at: usize, quantity: Dec| {
+            let served = &read.lines[at].amount;
+            let edited = Amount {
+                quantity,
+                cost: None,
+                lot: None,
+                ..served.clone()
+            };
+            let annotation = amount_annotation(served).expect("annotated");
+            let moved =
+                annotated_on(&edited, &annotation, Some(served.quantity), &styles).expect("reads");
+            assert_eq!(moved.quantity, quantity);
+            amount_annotation(&moved).expect("annotated")
+        };
+        assert_eq!(on(0, Dec::new(2500, 2)), "@@ $29.38");
+        assert_eq!(on(0, Dec::new(-4000, 2)), "@@ $47.00");
+        assert_eq!(on(0, Dec::new(2000, 2)), "@@ $23.50");
+        assert_eq!(on(1, Dec::new(6, 0)), "{{$1500.00}}");
+        assert_eq!(on(2, Dec::new(5000, 2)), "@ $1.15");
+        assert_eq!(on(3, Dec::new(3, 0)), "{$250.00} @@ $780.00");
+
+        // The moved lot's basis is the parser's, from the moved total.
+        let lot = annotated_on(
+            &Amount {
+                quantity: Dec::new(6, 0),
+                ..read.lines[1].amount.clone()
+            },
+            "{{$500.00}}",
+            Some(Dec::new(2, 0)),
+            &styles,
+        )
+        .expect("reads");
+        let basis = &lot
+            .lot
+            .as_deref()
+            .and_then(|lot| lot.cost.as_ref())
+            .expect("a cost")
+            .basis;
+        assert_eq!(
+            basis.quantity.cmp(&Dec::new(250, 0)),
+            std::cmp::Ordering::Equal
+        );
+
+        // No quantity it was written on, or a zero one: as written.
+        let twenty = Amount {
+            quantity: Dec::new(2500, 2),
+            cost: None,
+            lot: None,
+            ..read.lines[0].amount.clone()
+        };
+        for written_on in [None, Some(Dec::zero())] {
+            let kept = annotated_on(&twenty, "@@ $23.50", written_on, &styles).expect("reads");
+            assert_eq!(amount_annotation(&kept).as_deref(), Some("@@ $23.50"));
+        }
+    }
+
+    /// What the wire drops comes back from the file: a line by its rule and
+    /// row, a one-off's posting by its account or, once its account is
+    /// edited, by its place. A changed commodity takes nothing back, and a
+    /// cost the client sent is its own.
+    #[test]
+    fn written_costs_and_lots_come_back_from_the_file() {
+        const PRICED: &str = "\
+~ monthly  lunch
+    expenses:travel      €40.00 @ $1.15
+    assets:cash
+
+~ monthly  fund
+    assets:brokerage      2 VTI {$250.00}
+    assets:cash
+
+~ 2026-09-01  flight
+    expenses:travel      €400.00 @@ $460.00
+    expenses:fees         €10.00 @ $1.15
+    assets:cash
+";
+        let doc = ProjectionDoc::parse(PRICED, "p.journal", &declared()).unwrap();
+        let read = read(PRICED);
+        // Sent back bare: everything the file wrote comes back.
+        assert_eq!(doc.with_written_amounts(&bare(&read)), Some(read.clone()));
+        // Sent back as read: nothing to do.
+        assert_eq!(doc.with_written_amounts(&read), None);
+
+        let mut sent = bare(&read);
+        // The fee's account edited: matched by its place.
+        sent.events[0].postings[1].account = AccountName("expenses:bank".to_string());
+        // The fund in dollars now: its lot does not apply.
+        sent.lines[1].amount.commodity = Commodity("$".to_string());
+        // The lunch at a cost the client chose.
+        let mut lunch = read.lines[0].amount.clone();
+        lunch.cost.as_mut().expect("a cost").amount.quantity = Dec::new(120, 2);
+        sent.lines[0].amount = lunch.clone();
+        let back = doc
+            .with_written_amounts(&sent)
+            .expect("something comes back");
+        assert_eq!(back.lines[0].amount, lunch);
+        assert_eq!(back.lines[1].amount.lot, None);
+        assert_eq!(
+            back.events[0].postings[1].amounts[0].cost,
+            read.events[0].postings[1].amounts[0].cost
+        );
+        assert_eq!(
+            back.events[0].postings[0].amounts[0],
+            read.events[0].postings[0].amounts[0]
+        );
+    }
 
     #[test]
     fn a_scenario_survives_text_and_back_unchanged() {

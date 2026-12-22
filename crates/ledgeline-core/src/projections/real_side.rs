@@ -37,9 +37,8 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::model::{Commodity, Journal, PriceDirective, Transaction};
+use crate::model::{Commodity, CommodityAlias, Journal, PriceDirective, Transaction};
 use crate::price_table::PriceTable;
-use crate::reports::ReportError;
 use crate::reports::account_report::{
     AccountReport, AccountReportOpts, account_report, account_report_from,
 };
@@ -52,18 +51,21 @@ use crate::reports::cash_flow::bucket_totals;
 use crate::reports::cash_flow_statement::{
     CashFlowStatement, CfAccumulator, CfClassifier, CfOpts, CfTags,
 };
+use crate::reports::conversion::{Conversion, Converted, ReportPrices};
 use crate::reports::income_statement::{
-    Columns, DateRange, IncomeStatementReport, IsOpts, Totals, income_statement_columns_from,
-    window_direct,
+    Columns, DateRange, IncomeStatementReport, IsOpts, Totals, income_statement_columns_converted,
+    income_statement_columns_from, window_direct,
 };
 use crate::reports::periods::{BucketSpan, Interval, add_days, range_buckets};
-use crate::reports::prices::{PriceDb, PriceLayer, PriceStack};
+use crate::reports::prices::{PriceDb, PriceLayer, PriceStack, infer_cost_prices};
+use crate::reports::{Money, ReportError};
 use crate::reports::{
     StatementShape, balance_sheet_columns, cash_flow_statement, income_statement_columns,
 };
 use crate::reports::{account_decls, declared_types};
 
 use super::forecast::{self, RealInputs};
+use super::unusual::{RecentFlows, line_rates, unusual_amounts};
 use super::{
     AccountBalances, CounterDefaults, Forecast, ForecastWindow, Openings, Projection, RealRead,
     Scenario, account_balances_at, forecast_cutoff, latest_real_date, merged_prices,
@@ -83,10 +85,20 @@ pub struct JournalFacts {
     /// `infer_market_prices` over every real transaction, undated-filtered:
     /// each [`RealSide`] keeps those before its cutoff.
     inferred: Vec<PriceDirective>,
+    /// `infer_cost_prices` over every real transaction, the cost-implied
+    /// layer of the converted income statement's [`ReportPrices`]: each run
+    /// keeps those before its cutoff.
+    cost_inferred: Vec<PriceDirective>,
+    /// `cost_inferred` as a table, built once: a run whose forecast implies
+    /// no price of its own cuts it at the cutoff instead of rebuilding it.
+    cost_inferred_table: PriceTable,
     /// Every declared account and every account a real transaction posts to.
     known: BTreeSet<String>,
     shape: StatementShape,
     cf_tags: CfTags,
+    /// Which commodities the journal uses as money, for each run's
+    /// [`ReportPrices`].
+    money: Money,
 }
 
 impl JournalFacts {
@@ -95,10 +107,13 @@ impl JournalFacts {
     /// # Errors
     /// [`ReportError`] on decimal overflow while inferring cost prices.
     pub fn new(journal: &Journal) -> Result<Self, ReportError> {
+        let cost_inferred = infer_cost_prices(&journal.transactions)?;
         Ok(Self {
             latest_real: latest_real_date(&journal.transactions).map(str::to_string),
             first_index: forecast::next_index(&journal.transactions),
             inferred: crate::reports::infer_market_prices(&journal.transactions)?,
+            cost_inferred_table: PriceTable::from(cost_inferred.as_slice()),
+            cost_inferred,
             known: journal
                 .accounts
                 .iter()
@@ -111,7 +126,14 @@ impl JournalFacts {
                 .collect(),
             shape: StatementShape::of(journal),
             cf_tags: CfTags::from_journal(journal),
+            money: Money::of(journal),
         })
+    }
+
+    /// Which commodities the journal uses as money.
+    #[must_use]
+    pub fn money(&self) -> &Money {
+        &self.money
     }
 
     /// Every declared account and every account a real transaction posts to —
@@ -200,6 +222,9 @@ pub struct RealSide {
     /// Built with no `; cash:` header; each run applies its scenario's.
     pub(super) defaults: CounterDefaults,
     openings: Openings,
+    /// The whole months before the cutoff, for the unusual-amount check, and
+    /// the journal's display places, for every line's rate.
+    recent: RecentFlows,
 
     // --- The statements (`merged_transactions`, `merged_prices`). ---
     /// The real EXPLICIT directives before the cutoff, and their table.
@@ -272,6 +297,7 @@ impl RealSide {
             &types,
             &declared,
         )?;
+        let recent = RecentFlows::scan(txns, cutoff, &types, &journal.commodity_styles)?;
 
         let explicit = PriceStack::new(vec![PriceLayer::before(journal.prices.clone(), cutoff)]);
         let explicit_db = explicit.db();
@@ -293,6 +319,7 @@ impl RealSide {
             balances,
             defaults,
             openings,
+            recent,
             explicit,
             explicit_db,
             priced,
@@ -350,17 +377,81 @@ impl RealSide {
     /// forecast's for commodities they price. Without any of the latter it is
     /// the real table as it stands, which is what building it again would give.
     pub(super) fn statement_prices(&self, forecast: &Forecast) -> Cow<'_, PriceDb> {
-        let extra: Vec<PriceDirective> = forecast
-            .prices
-            .iter()
-            .filter(|price| self.priced.contains(&price.commodity))
-            .cloned()
-            .collect();
+        let extra = self.grown(forecast);
         if extra.is_empty() {
             Cow::Borrowed(&self.explicit_db)
         } else {
             Cow::Owned(self.explicit.with_directives(&extra).db())
         }
+    }
+
+    /// The forecast's grown prices `merged_prices` keeps: those for a
+    /// commodity a real explicit directive prices.
+    fn grown(&self, forecast: &Forecast) -> Vec<PriceDirective> {
+        forecast
+            .prices
+            .iter()
+            .filter(|price| self.priced.contains(&price.commodity))
+            .cloned()
+            .collect()
+    }
+
+    /// [`ReportPrices`] over `real ++ forecast`, as the Reports tab builds
+    /// them over a journal: the real cost-implied prices before the cutoff
+    /// and the forecast's own, under `merged_prices`. With no forecast, the
+    /// real prices before the cutoff alone. `facts` and `aliases` are the
+    /// journal's this side was built from.
+    ///
+    /// # Errors
+    /// [`ReportError`] on decimal overflow while inferring a price.
+    pub(super) fn report_prices(
+        &self,
+        facts: &JournalFacts,
+        aliases: &[CommodityAlias],
+        forecast: Option<&Forecast>,
+    ) -> Result<ReportPrices, ReportError> {
+        let cutoff = self.key.cutoff.as_str();
+        let generated = match forecast {
+            Some(forecast) => infer_cost_prices(&forecast.txns)?,
+            None => Vec::new(),
+        };
+        // The real prices before the cutoff, then the forecast's, in ONE layer
+        // (a same-day forecast price wins, as the later declaration). With no
+        // forecast price, that is the journal's table cut at the cutoff.
+        let inferred = if generated.is_empty() {
+            PriceLayer::before(facts.cost_inferred_table.clone(), cutoff)
+        } else {
+            PriceLayer::all(
+                facts
+                    .cost_inferred
+                    .iter()
+                    .filter(|price| price.date.as_str() < cutoff)
+                    .cloned()
+                    .chain(generated)
+                    .collect(),
+            )
+        };
+        let explicit = match forecast {
+            Some(forecast) => Cow::Owned(self.explicit.with_directives(&self.grown(forecast))),
+            None => Cow::Borrowed(&self.explicit),
+        };
+        Ok(
+            ReportPrices::with_inferred_layer(inferred, &*explicit, aliases)
+                .with_money(facts.money.clone()),
+        )
+    }
+
+    /// The real transactions this side reads, `journal`'s dated before the
+    /// cutoff, whole: [`merged_transactions`]' real half, not cloned.
+    pub(super) fn real_transactions<'j>(
+        &self,
+        journal: &'j Journal,
+    ) -> impl Iterator<Item = &'j Transaction> + Clone {
+        let cutoff = self.key.cutoff.clone();
+        journal
+            .transactions
+            .iter()
+            .filter(move |txn| txn.date < cutoff)
     }
 }
 
@@ -494,7 +585,9 @@ pub fn project_cached(
 /// The one expansion and roll-forward behind [`project_cached`] and
 /// [`super::project_backtest`]: `scenario` against `real`, with `defaults` as
 /// the counter defaults (a backtest takes the forward run's) and
-/// [`RealInputs::backtest`] as given.
+/// [`RealInputs::backtest`] as given. A backtest checks no amounts
+/// ([`Projection::unusual`]): its history would be the periods it projects.
+/// It still has every line's rate ([`Projection::rates`]), which reads none.
 pub(super) fn run_with(
     scenario: &Scenario,
     real: &RealSide,
@@ -504,6 +597,12 @@ pub(super) fn run_with(
     backtest: bool,
 ) -> Result<Projection, ReportError> {
     let types = AccountTypes::from_declared(real.declared.clone());
+    let unusual = if backtest {
+        Vec::new()
+    } else {
+        unusual_amounts(scenario, &real.recent, &types, &real.key.cutoff)?
+    };
+    let rates = line_rates(scenario, &real.recent, &real.key.cutoff)?;
     let window = ForecastWindow::from_cutoff(
         real.key.cutoff.clone(),
         real.key.interval,
@@ -524,24 +623,28 @@ pub(super) fn run_with(
             backtest,
         },
     )?;
-    roll_forward(
-        forecast,
-        &RealRead {
-            openings: &real.openings,
-            balances: &real.balances,
-            prices: &real.prices,
-            db: &real.db,
-        },
-        &types,
-        depth,
-    )
+    Ok(Projection {
+        unusual,
+        rates,
+        ..roll_forward(
+            forecast,
+            &RealRead {
+                openings: &real.openings,
+                balances: &real.balances,
+                prices: &real.prices,
+                db: &real.db,
+            },
+            &types,
+            depth,
+        )?
+    })
 }
 
 /// How the projected statements are presented.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatementOpts {
     /// The basis of the balance sheet and the income statement. The run
-    /// endpoint uses [`Valuation::Market`].
+    /// endpoint uses [`Valuation::Market`] for the balance sheet.
     pub valuation: Valuation,
     /// The balance sheet's row depth (`None`: unclamped).
     pub bs_depth: Option<usize>,
@@ -550,6 +653,10 @@ pub struct StatementOpts {
     pub is_depth: Option<usize>,
     /// The cash flow statement's line depth.
     pub cf_depth: usize,
+    /// Also build the income statement under `valuation`. The run endpoint
+    /// asks for none: it shows [`projected_income_statement`], the Reports
+    /// P&L's converted path, instead.
+    pub income_statement: bool,
 }
 
 /// The three statements over `lookback ++ buckets`.
@@ -559,7 +666,8 @@ pub struct ProjectedStatements {
     pub spans: Vec<BucketSpan>,
     /// One balance sheet per column end.
     pub balance_sheet: Vec<BalanceSheetReport>,
-    pub income_statement: IncomeStatementReport<Columns>,
+    /// Built only when [`StatementOpts::income_statement`] asks for it.
+    pub income_statement: Option<IncomeStatementReport<Columns>>,
     pub cash_flow: CashFlowStatement,
 }
 
@@ -599,25 +707,29 @@ pub fn projected_statements(
         forecast.target.clone(),
         opts,
     )?;
-    let direct = seeded_direct(real, &spans, &tail, opts.valuation)?;
-    let income_statement = income_statement_columns_from(
-        direct,
-        &db,
-        &IsOpts {
-            from: &window.from,
-            to: &window.end,
-            value: opts.valuation,
-            value_in: forecast.target.clone(),
-            compare: false,
-            depth: opts.is_depth,
-            names: &shape.names,
-            budget: None,
-        },
-        window.interval,
-        &shape.declared,
-        &shape.is_sections,
-        &shape.is_groups,
-    )?;
+    let income_statement = opts
+        .income_statement
+        .then(|| {
+            income_statement_columns_from(
+                seeded_direct(real, &spans, &tail, opts.valuation)?,
+                &db,
+                &IsOpts {
+                    from: &window.from,
+                    to: &window.end,
+                    value: opts.valuation,
+                    value_in: forecast.target.clone(),
+                    compare: false,
+                    depth: opts.is_depth,
+                    names: &shape.names,
+                    budget: None,
+                },
+                window.interval,
+                &shape.declared,
+                &shape.is_sections,
+                &shape.is_groups,
+            )
+        })
+        .transpose()?;
 
     let cash_flow = cash_flow_pass(real, facts, spans.clone(), forecast)?.finish(
         &facts.cf_tags,
@@ -635,6 +747,96 @@ pub fn projected_statements(
         income_statement,
         cash_flow,
     })
+}
+
+/// The projection's income statement under `conversion`: the Reports tab's
+/// converted P&L ([`income_statement_columns_converted`]) over the real
+/// transactions dated before the cutoff and the forecast's, through
+/// [`RealSide::report_prices`]. Exactly [`reference_income_statement`], so an
+/// actual column reads as the Reports P&L over the same period under the same
+/// choice: as recorded by default, each posting valued at its own date when
+/// shown in a commodity.
+///
+/// A full pass over the real transactions, not a seed: a posting's value
+/// depends on its date and the choice, which no cached total holds.
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
+/// the statement converts into; [`ReportError::InvalidBucketKey`] for a
+/// forecast of another window; [`ReportError`] on decimal overflow.
+pub fn projected_income_statement(
+    journal: &Journal,
+    real: &RealSide,
+    facts: &JournalFacts,
+    forecast: &Forecast,
+    conversion: &Conversion,
+    is_depth: Option<usize>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    real.columns(forecast)?;
+    converted_projection(
+        real.real_transactions(journal).chain(&forecast.txns),
+        &real.report_prices(facts, &journal.commodity_aliases, Some(forecast))?,
+        facts,
+        forecast,
+        conversion,
+        is_depth,
+    )
+}
+
+/// The definition [`projected_income_statement`] must equal: the Reports
+/// tab's converted P&L over [`merged_transactions`], with [`ReportPrices`]
+/// built over them and [`merged_prices`] as the Reports tab builds them over
+/// a journal. For tests.
+///
+/// # Errors
+/// As [`projected_income_statement`].
+pub fn reference_income_statement(
+    journal: &Journal,
+    facts: &JournalFacts,
+    forecast: &Forecast,
+    conversion: &Conversion,
+    is_depth: Option<usize>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    let txns = merged_transactions(&journal.transactions, forecast);
+    let prices = ReportPrices::new(
+        &txns,
+        &merged_prices(&journal.prices, forecast),
+        &journal.commodity_aliases,
+    )?
+    .with_money(facts.money.clone());
+    converted_projection(&txns, &prices, facts, forecast, conversion, is_depth)
+}
+
+/// The converted P&L over `forecast`'s window.
+fn converted_projection<'t>(
+    txns: impl IntoIterator<Item = &'t Transaction>,
+    prices: &ReportPrices,
+    facts: &JournalFacts,
+    forecast: &Forecast,
+    conversion: &Conversion,
+    is_depth: Option<usize>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    let window = &forecast.window;
+    let shape = &facts.shape;
+    income_statement_columns_converted(
+        txns,
+        prices,
+        conversion,
+        &IsOpts {
+            from: &window.from,
+            to: &window.end,
+            value: Valuation::None,
+            value_in: None,
+            compare: false,
+            depth: is_depth,
+            names: &shape.names,
+            budget: None,
+        },
+        window.interval,
+        &shape.declared,
+        &shape.is_sections,
+        &shape.is_groups,
+    )
 }
 
 /// The balance sheet at each of `spans`' ends: `real`'s seeds, then `tail`,
@@ -816,24 +1018,29 @@ pub fn reference_statements(
         &shape.bs_groups,
         &shape.bs_terms,
     )?;
-    let income_statement = income_statement_columns(
-        &txns,
-        &prices,
-        &IsOpts {
-            from: &window.from,
-            to: &window.end,
-            value: opts.valuation,
-            value_in: forecast.target.clone(),
-            compare: false,
-            depth: opts.is_depth,
-            budget: None,
-            names: &shape.names,
-        },
-        window.interval,
-        &shape.declared,
-        &shape.is_sections,
-        &shape.is_groups,
-    )?;
+    let income_statement = opts
+        .income_statement
+        .then(|| {
+            income_statement_columns(
+                &txns,
+                &prices,
+                &IsOpts {
+                    from: &window.from,
+                    to: &window.end,
+                    value: opts.valuation,
+                    value_in: forecast.target.clone(),
+                    compare: false,
+                    depth: opts.is_depth,
+                    budget: None,
+                    names: &shape.names,
+                },
+                window.interval,
+                &shape.declared,
+                &shape.is_sections,
+                &shape.is_groups,
+            )
+        })
+        .transpose()?;
     let cash_flow = cash_flow_statement(
         &txns,
         &CfOpts {

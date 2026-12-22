@@ -144,8 +144,12 @@ describe("COMPONENT ProblemsDrawer — Ignore…", () => {
         expect((await screen.findByRole("alert")).textContent).toContain("the journal changed");
     });
 
-    it("never offers it for an error, an account finding, a hidden one or a read-only journal", () => {
-        show([UNBALANCED, NEGATIVE, {...PENDING, txnIndex: 14, hidden: "tag"}], {showHidden: true});
+    it("never offers it for an error, an account finding, a file finding, a hidden one or a read-only journal", () => {
+        // A file finding's warning is still not hideable here: there is no entry
+        // header to write its `problems:` tag on.
+        const csv: Problem = {txnIndex: null, rule: "csv-include", severity: "warning", message: "books.journal:3: This book includes CSV data"};
+        show([UNBALANCED, NEGATIVE, csv, {...PENDING, txnIndex: 14, hidden: "tag"}], {showHidden: true});
+        expect(screen.getByText(csv.message)).toBeDefined();
         expect(screen.queryByTestId("problem-ignore-open")).toBeNull();
         document.body.innerHTML = "";
         show([PENDING], {canEdit: false});

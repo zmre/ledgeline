@@ -73,6 +73,19 @@ fn canon(value: &Value) -> (i128, u64) {
     (mantissa, places)
 }
 
+/// A wire decimal rounded half-even to cents, as `(mantissa, 2)`.
+fn cents(value: &Value) -> (i128, u64) {
+    let mantissa: i128 = value["mantissa"]
+        .as_str()
+        .expect("mantissa string")
+        .parse()
+        .expect("mantissa");
+    let places = u32::try_from(value["places"].as_u64().expect("places")).expect("places fit");
+    let rounded = ledgeline_core::decimal::Dec::new(mantissa, places).rounded_even(2);
+    let scale = 10i128.pow(2 - rounded.places.min(2));
+    (rounded.mantissa * scale, 2)
+}
+
 fn holding<'a>(body: &'a Value, symbol: &str) -> &'a Value {
     body["holdings"]
         .as_array()
@@ -327,11 +340,11 @@ async fn holdings_default_base_prices_the_portfolio() {
     assert!(points.iter().all(|p| canon(&p["marketValue"]) == (1200, 0)));
 }
 
-/// An explicit `valueIn` overrides the automatic choice on both endpoints.
+/// An explicit `valueIn` shows everything in it, on both endpoints.
 #[tokio::test]
 async fn holdings_value_in_overrides_the_base() {
     let journal = reports_fixture("fx-cross-rates-declared.journal");
-    // Default for THIS journal is `$` (its `D` directive) — see below.
+    // As recorded, THIS journal reads in `$` — see below.
     let eur = body_ok(&journal, &format!("/api/holdings?{FX_AS_OF}&valueIn=EUR")).await;
     assert_eq!(eur["base"], "EUR");
     // hledger 1.52: `bal --value=end,EUR` → 1100.00 EUR assets:broker:vti.
@@ -346,9 +359,16 @@ async fn holdings_value_in_overrides_the_base() {
     assert_eq!(series["base"], "EUR");
     assert_eq!(canon(&series["points"][0]["marketValue"]), (1100, 0));
 
-    // An empty `valueIn` is not a request — it falls through to the default.
-    let empty = body_ok(&journal, &format!("/api/holdings?{FX_AS_OF}&valueIn=")).await;
-    assert_eq!(empty["base"], "$");
+    // No `valueIn` is the default; an empty one asks for the bare-number
+    // commodity `""`, which no price here reaches.
+    let absent = body_ok(&journal, &format!("/api/holdings?{FX_AS_OF}")).await;
+    assert_eq!(absent["base"], "$");
+    let (status, _, _) = get_on(&journal, &format!("/api/holdings?{FX_AS_OF}&valueIn=")).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "valueIn= is bare numbers, not the default"
+    );
 }
 
 /// A `valueIn` that prices nothing in scope is a `400`, not an all-zero
@@ -390,9 +410,11 @@ async fn holdings_value_in_that_prices_nothing_is_rejected() {
     assert_eq!(ok["base"], "$");
 }
 
-/// With no `valueIn`, the journal's own `D` directive decides — here it is the
-/// only thing that can, because both candidates price the portfolio equally
-/// well and frequency alone would answer EUR.
+/// With no `valueIn`, each holding is in the currency it is quoted in. VTI is
+/// priced in `$` and in EUR on the same day, so it reads in `$`, the currency
+/// it was bought in, and its basis needs no rate. (hledger's `-V` takes the
+/// later-declared price, EUR, and leaves the basis unconverted.) The `D`
+/// directive no longer chooses: the Holdings page has no main currency.
 #[tokio::test]
 async fn holdings_falls_back_to_the_d_directive() {
     let declared = reports_fixture("fx-cross-rates-declared.journal");
@@ -401,7 +423,7 @@ async fn holdings_falls_back_to_the_d_directive() {
         Some("$")
     );
     let body = body_ok(&declared, &format!("/api/holdings?{FX_AS_OF}")).await;
-    assert_eq!(body["base"], "$", "`D $1,000.00` settles the tie");
+    assert_eq!(body["base"], "$", "bought in `$`, so read in `$`");
     // hledger 1.52: `bal --value=end,'$'` → $1,200.00 assets:broker:vti.
     assert_eq!(canon(&body["totals"]["marketValue"]), (1200, 0));
     assert_eq!(canon(&body["totals"]["basis"]), (1200, 0));
@@ -414,8 +436,6 @@ async fn holdings_falls_back_to_the_d_directive() {
         "$"
     );
 
-    // Drop the `D` line and the same journal reports in EUR again — the fallback
-    // is doing the work, not some other difference between the two fixtures.
     let without_d = reports_fixture("fx-cross-rates.journal");
     assert_eq!(without_d.default_commodity, None);
     let sample = sample_journal();
@@ -425,9 +445,8 @@ async fn holdings_falls_back_to_the_d_directive() {
     );
 }
 
-/// A `D` commodity that cannot price the portfolio is DEMOTED, not obeyed: the
-/// caller did not ask for it on this request, so the engine's own choice wins
-/// rather than the report collapsing to zero.
+/// A `D` commodity that cannot price the portfolio changes nothing: as
+/// recorded, the holding reads in the currency it is quoted in.
 #[tokio::test]
 async fn an_unusable_d_directive_falls_through_to_the_engine() {
     let text = std::fs::read_to_string(
@@ -553,4 +572,171 @@ async fn other_series_since_inception_uses_the_other_tabs_first_activity() {
     )
     .await;
     assert_eq!(buckets(&body).first(), Some(&"2024-07"));
+}
+
+// ===========================================================================
+// The Holdings page's view: as recorded per currency, Show in, the filter
+// ===========================================================================
+
+/// `fixtures/conversions/multi-currency.journal`: AAPL and VTI quoted in `$`,
+/// SAP in `€`, among rupee, dollar and euro cash.
+fn multi_currency() -> Journal {
+    conversions_fixture("multi-currency.journal")
+}
+
+fn conversions_fixture(name: &str) -> Journal {
+    let path = common::fixtures_dir().join("conversions").join(name);
+    let text = std::fs::read_to_string(&path).expect("fixture readable");
+    ledgeline_core::parse_journal(&text, &path.to_string_lossy()).expect("journal parses")
+}
+
+const MULTI_AS_OF: &str = "asOf=2026-06-30";
+
+/// As recorded, each row says the currency it is in, the totals come per
+/// currency, and `commodities` offers what the control can show them in.
+#[tokio::test]
+async fn as_recorded_rows_carry_their_currency_and_totals_come_per_currency() {
+    let journal = multi_currency();
+    let body = body_ok(&journal, &format!("/api/holdings?{MULTI_AS_OF}")).await;
+    assert_eq!(body["base"], "$");
+    assert_eq!(holding(&body, "AAPL")["currency"], "$");
+    assert_eq!(holding(&body, "SAP")["currency"], "€");
+    let by_currency = body["totalsByCurrency"]
+        .as_array()
+        .expect("totalsByCurrency");
+    let currencies: Vec<&str> = by_currency
+        .iter()
+        .map(|entry| entry["currency"].as_str().expect("currency"))
+        .collect();
+    assert_eq!(currencies, vec!["$", "€"]);
+    // hledger -f fixtures/conversions/multi-currency.journal bal assets:brokerage:de -V -e 2026-07-01 -N
+    //   → €360.00
+    assert_eq!(canon(&by_currency[1]["totals"]["marketValue"]), (360, 0));
+    assert_eq!(
+        body["commodities"]["present"],
+        serde_json::json!(["$", "€"])
+    );
+    assert_eq!(body["commodities"]["hasCosts"], false);
+    assert!(holding(&body, "SAP").get("priceGain").is_none());
+    assert_eq!(body["meta"]["unpriced"], serde_json::json!([]));
+}
+
+/// `valueIn=₹` converts every row and splits a foreign-quoted gain:
+///
+/// ```text
+/// hledger -f fixtures/conversions/multi-currency.journal bal assets:brokerage:de -X ₹ --infer-market-prices -e 2026-07-01 -N
+///   ₹33,660.00
+/// hledger -f fixtures/conversions/multi-currency.journal bal assets:brokerage:de -B --value=then,₹ --infer-market-prices -e 2026-07-01 -N
+///   ₹30,759.80
+/// ```
+#[tokio::test]
+async fn show_in_converts_and_splits_the_gain_over_http() {
+    let journal = multi_currency();
+    let body = body_ok(
+        &journal,
+        &format!("/api/holdings?{MULTI_AS_OF}&valueIn=%E2%82%B9"),
+    )
+    .await;
+    assert_eq!(body["base"], "₹");
+    let sap = holding(&body, "SAP");
+    assert_eq!(sap["currency"], "₹");
+    assert_eq!(canon(&sap["marketValue"]), (33_660, 0));
+    assert_eq!(canon(&sap["basis"]), (307_598, 1));
+    assert_eq!(canon(&sap["priceGain"]), (1_870, 0));
+    assert_eq!(canon(&sap["currencyGain"]), (10_302, 1));
+    assert!(body["totals"].get("priceGain").is_some());
+    let series = body_ok(
+        &journal,
+        &format!("/api/holdings/series?{MULTI_AS_OF}&valueIn=%E2%82%B9&count=1"),
+    )
+    .await;
+    assert_eq!(series["base"], "₹");
+    assert!(series.get("notShown").is_none(), "everything converts");
+}
+
+/// The chart is drawn in one currency, and names the others.
+#[tokio::test]
+async fn the_series_names_the_currencies_it_leaves_out() {
+    let journal = multi_currency();
+    let series = body_ok(
+        &journal,
+        &format!("/api/holdings/series?{MULTI_AS_OF}&count=1"),
+    )
+    .await;
+    assert_eq!(series["base"], "$");
+    assert_eq!(series["notShown"], serde_json::json!(["€"]));
+}
+
+/// `only`/`except` keep holdings by the currency they are quoted in, matched
+/// by currency: `EUR` keeps the `€` row.
+#[tokio::test]
+async fn the_currency_filter_keeps_holdings_by_quote_currency() {
+    let journal = multi_currency();
+    let body = body_ok(&journal, &format!("/api/holdings?{MULTI_AS_OF}&only=EUR")).await;
+    let symbols: Vec<&str> = body["holdings"]
+        .as_array()
+        .expect("holdings")
+        .iter()
+        .map(|row| row["symbol"].as_str().expect("symbol"))
+        .collect();
+    assert_eq!(symbols, vec!["SAP"]);
+    assert_eq!(body["base"], "€");
+    let (status, _, _) = get_on(
+        &journal,
+        &format!("/api/holdings?{MULTI_AS_OF}&only=$&except=EUR"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// Books kept in euros whose only stock is quoted in dollars are offered
+/// their own money, and showing in it converts at the rate the dollars were
+/// bought at (`$1,850.00 @@ €1,700.00`, kept to enough places to give the
+/// total back):
+///
+/// ```text
+/// hledger -f fixtures/conversions/euro-book.journal bal assets:broker -V -X € --infer-market-prices -e 2026-07-01 -N
+///   €1,929.73
+/// hledger -f fixtures/conversions/euro-book.journal bal assets:broker --gain -X € --infer-market-prices -e 2026-07-01 -N
+///   €229.73
+/// ```
+#[tokio::test]
+async fn a_book_is_offered_its_own_money_over_http() {
+    let journal = conversions_fixture("euro-book.journal");
+    let recorded = body_ok(&journal, "/api/holdings?asOf=2026-06-30").await;
+    assert_eq!(recorded["commodities"]["present"], serde_json::json!(["$"]));
+    assert_eq!(recorded["commodities"]["showIn"], serde_json::json!(["€"]));
+    let euros = body_ok(&journal, "/api/holdings?asOf=2026-06-30&valueIn=%E2%82%AC").await;
+    assert_eq!(euros["base"], "€");
+    let aapl = holding(&euros, "AAPL");
+    assert_eq!(aapl["currency"], "€");
+    assert_eq!(cents(&aapl["marketValue"]), (192_973, 2));
+    assert_eq!(cents(&aapl["gain"]), (22_973, 2));
+    assert_eq!(euros["meta"]["fromCosts"].as_array().map(Vec::len), Some(1));
+}
+
+/// Holdings are always at market and their basis is their cost: an at-cost
+/// view is a `400`, not a silently ignored parameter.
+#[tokio::test]
+async fn an_at_cost_view_of_holdings_is_refused() {
+    let journal = multi_currency();
+    for query in ["atCost=1", "value=cost"] {
+        for route in [
+            "/api/holdings",
+            "/api/holdings/series",
+            "/api/holdings/other",
+        ] {
+            let (status, _, _) = get_on(&journal, &format!("{route}?{MULTI_AS_OF}&{query}")).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{route}?{query}");
+        }
+    }
+    // `value=market` and `value=none` both read as recorded.
+    for value in ["market", "none"] {
+        let body = body_ok(
+            &journal,
+            &format!("/api/holdings?{MULTI_AS_OF}&value={value}"),
+        )
+        .await;
+        assert_eq!(body["base"], "$");
+    }
 }

@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest";
+import {AS_RECORDED} from "#lib/components/commodityChoice.js";
 import type {HoldingsScope} from "#lib/holdings/types.js";
 import {filterParam, holdingOptions, sameMembers, sameScope, toggledSelection, type HoldingOption} from "./selection";
 
@@ -8,6 +9,7 @@ const scope = (overrides: Partial<HoldingsScope> = {}): HoldingsScope => ({
     asOf: "2026-11-26",
     gainPeriod: "1mo",
     holdings: new Set(["VTI"]),
+    commodities: AS_RECORDED,
     ...overrides,
 });
 
@@ -33,6 +35,13 @@ describe("UNIT holdings selection — click-to-filter", () => {
 describe("UNIT holdings selection — same request", () => {
     it("is the same scope when every field matches, sets by membership", () => {
         expect(sameScope(scope(), scope({accounts: new Set(["assets:broker"]), holdings: new Set(["VTI"])}))).toBe(true);
+        // A choice is compared by what it asks, not by identity or list order.
+        expect(
+            sameScope(
+                scope({commodities: {showIn: null, atCost: false, only: ["€", "$"]}}),
+                scope({commodities: {showIn: null, atCost: false, only: ["$", "€"]}})
+            )
+        ).toBe(true);
     });
 
     it.each<[string, Partial<HoldingsScope>]>([
@@ -41,6 +50,7 @@ describe("UNIT holdings selection — same request", () => {
         ["gain period", {gainPeriod: "1wk"}],
         ["accounts", {accounts: new Set()}],
         ["holdings", {holdings: new Set(["AAPL"])}],
+        ["the Commodities choice", {commodities: {showIn: "€", atCost: false, except: []}}],
     ])("differs when %s does", (_, change) => {
         expect(sameScope(scope(), scope(change))).toBe(false);
     });

@@ -38,9 +38,12 @@ commodity 1.00 USDC        ; type: crypto
   most ten decimals, so an ether quantity written to eighteen places (wei) is
   kept to ten.
 
-Ledgeline treats a `$` ledger as US dollars. A base currency without a single
-ISO code (`¥`) gets no pair; Update prices then looks the coin up under its own
-symbol with a message to the user. Give such a coin a `yahoo:` tag naming its pair.
+Ledgeline treats a `$` ledger as US dollars unless the `$` directive has a
+[`currency:` tag](prices.md#the-currency-tag) saying otherwise. With
+`currency: CAD`, `BTC` becomes `BTC-CAD`. A base currency with no single ISO
+code (`¥` with no tag) gets no pair, so Update prices looks the coin up under
+its own symbol and says so. Tag the currency, or give the coin a `yahoo:` tag
+naming its pair.
 
 > [!NOTE]
 > **Untagged coins are priced as whatever Yahoo calls that symbol.** On Yahoo

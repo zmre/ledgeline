@@ -52,6 +52,27 @@ export class EngineRefusalError extends Error {
     }
 }
 
+/** The response header naming an error's kind beside its plain-text sentence (the engine's `ERROR_KIND_HEADER`). */
+const ERROR_KIND_HEADER = "x-ledgeline-error";
+
+/**
+ * 400 for a view whose Commodities choice can't be shown: a Show in that
+ * nothing on it converts into, which the engine marks with
+ * `x-ledgeline-error: unconvertible`. A refusal like any other
+ * [`EngineRefusalError`], but its remedy is another choice, not the journal:
+ * the view keeps its Commodities control usable, with this sentence in it,
+ * so the user can switch back (`choiceOffer` in commodityChoice.ts).
+ */
+export class CommodityChoiceError extends EngineRefusalError {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "CommodityChoiceError";
+    }
+}
+
+/** Whether a 400 is the engine refusing a Commodities choice. */
+const refusesChoice = (response: Response): boolean => response.headers.get(ERROR_KIND_HEADER) === "unconvertible";
+
 /**
  * A 5xx the engine answered WITH a sentence: it was reachable, it tried, and
  * something on its side failed ("Internal error: …", "the import was undone
@@ -872,9 +893,25 @@ const proposalRoute = (sessionId: string, proposalId: string): string =>
 /** `live=1` when set, nothing otherwise (an absent flag is the engine's default). */
 const liveParam = (live: boolean | undefined): string | undefined => (live === true ? "1" : undefined);
 
-/** The window + scope every holdings series route (and the benchmark overlay drawn over one) shares. */
+/**
+ * The Commodities control's params on a holdings route. Never `atCost`: a
+ * holding's basis is its cost already, and the engine refuses the view.
+ */
+function holdingsViewParams(query: HoldingsQuery): Record<string, QueryValue> {
+    return commodityParams({...query, atCost: false});
+}
+
+/** The window + scope every holdings series route (and the benchmark overlay drawn over one) shares, the Commodities choice included. */
 function seriesParams(query: HoldingsSeriesQuery): Record<string, QueryValue> {
-    return {asOf: query.asOf, accounts: query.accounts, mode: query.mode, interval: query.interval, count: query.count, since: query.since};
+    return {
+        asOf: query.asOf,
+        accounts: query.accounts,
+        mode: query.mode,
+        interval: query.interval,
+        count: query.count,
+        since: query.since,
+        ...holdingsViewParams(query),
+    };
 }
 
 /**
@@ -937,13 +974,60 @@ export interface BalanceSheetQuery {
     asOf?: string;
     depth?: number;
 }
+
 /**
- * The grouped balance sheet's query. `value`/`valueIn` are optional
- * because the engine's defaults — market, valued in `prices.base_commodity()` —
- * are exactly what the screen wants, and there is no control for either; sending
- * them anyway would pin the SPA to a base commodity it had to guess.
+ * What the Commodities control asks of a report: which commodities to keep,
+ * and what to show them in. Taken by the grouped balance sheet, its columns,
+ * the grouped income statement, its flows and Accounts.
+ *
+ * - `value`: `none` is as recorded (the engine's default on these routes),
+ *   `market` with no `valueIn` is hledger's `-V`, `cost` the old spelling of
+ *   `atCost` with no conversion.
+ * - `valueIn`: convert to this commodity (hledger `-X`), which implies market.
+ * - `atCost`: amounts with a cost become that cost first (hledger `-B`), then
+ *   `valueIn` applies.
+ * - `only` / `except`: keep only, or drop, amounts in these commodities,
+ *   before any conversion. Never both.
  */
-export interface GroupedBalanceSheetQuery {
+export interface CommodityParams {
+    value?: "market" | "cost" | "none";
+    valueIn?: string;
+    atCost?: boolean;
+    only?: readonly string[];
+    except?: readonly string[];
+}
+
+/**
+ * The keys `commodityParams` may send empty, each naming the bare-number
+ * commodity `""`: `valueIn=` (show everything in bare numbers) and `only=` /
+ * `except=`. Only an absent `valueIn` converts nothing.
+ */
+const COMMODITY_LIST_KEYS = ["valueIn", "only", "except"] as const;
+
+/**
+ * `value`, `valueIn`, `atCost=1`, and the comma lists `only`/`except`, each
+ * left out when unset. An empty list is left out too (it narrows nothing),
+ * while a list holding only `""` is sent as `only=`, and a `valueIn` of `""`
+ * as `valueIn=` — see `queryString`'s `keepEmpty`, which the callers pass
+ * `COMMODITY_LIST_KEYS` for.
+ */
+export function commodityParams(query: CommodityParams): Record<string, QueryValue> {
+    const list = (commodities: readonly string[] | undefined): string | undefined =>
+        commodities === undefined || commodities.length === 0 ? undefined : commodities.join(",");
+    return {
+        value: query.value,
+        valueIn: query.valueIn,
+        atCost: query.atCost === true ? "1" : undefined,
+        only: list(query.only),
+        except: list(query.except),
+    };
+}
+
+/**
+ * The grouped balance sheet's query. The commodity params come from the
+ * Commodities control; with none the engine reads as recorded.
+ */
+export interface GroupedBalanceSheetQuery extends CommodityParams {
     asOf?: string;
     /**
      * Account-depth clamp for the rows inside an expanded group. OMIT IT for no
@@ -951,8 +1035,6 @@ export interface GroupedBalanceSheetQuery {
      * `depth=0` already means hledger's totals-only. The reports page omits it.
      */
     depth?: number;
-    value?: "market" | "cost" | "none";
-    valueIn?: string;
 }
 /**
  * The grouped balance sheet at the end of each period across `[from, to]`
@@ -971,21 +1053,14 @@ export interface IncomeStatementQuery {
     depth?: number;
 }
 /**
- * The grouped income statement's query. Note what is NOT here:
- * `depth`. This report has no depth control and the endpoint takes no such
- * param — groups are the reading, and the accounts inside one are a drill-down.
- *
- * `value`/`valueIn`/`compare` are optional for the same reason they are on the
- * grouped balance sheet: the engine's defaults (market, valued in
- * `prices.base_commodity()`, comparing against the previous equal-length window)
- * are exactly what the screen wants, and there is no control for any of them.
- * Sending them anyway would pin the SPA to a base commodity it had to guess.
+ * The grouped income statement's query. The commodity params are the
+ * Commodities control's, as on the balance sheet. `compare` is optional
+ * because the engine's default (the previous equal-length window) is what the
+ * Total statement shows.
  */
-export interface GroupedIncomeStatementQuery {
+export interface GroupedIncomeStatementQuery extends CommodityParams {
     from?: string;
     to?: string;
-    value?: "market" | "cost" | "none";
-    valueIn?: string;
     compare?: "previous" | "none";
     /**
      * `total` (the engine's default) is one column beside the prior window's;
@@ -999,18 +1074,14 @@ export interface GroupedIncomeStatementQuery {
     budget?: boolean;
 }
 /**
- * The flow graphs' query (the Sankey diagrams above the P&L's boxes). Note what
- * is NOT here: `value` and `compare`. A link's width is one number, so the
- * graphs are always market-valued, and neither has a comparison column.
- *
- * `valueIn` is optional for the reason it is on the statement: the engine
- * defaults to `prices.base_commodity()`, which is exactly what the screen wants,
- * and sending one would pin the SPA to a base commodity it had to guess.
+ * The flow graphs' query (the Sankey diagrams above the P&L's boxes): the
+ * statement's window and the statement's commodity choice, so the diagrams
+ * decompose the figures in the boxes below them. No `compare`: neither graph
+ * has a comparison column.
  */
-export interface IncomeStatementFlowsQuery {
+export interface IncomeStatementFlowsQuery extends CommodityParams {
     from?: string;
     to?: string;
-    valueIn?: string;
 }
 /**
  * Cash flow's window is EITHER `from`/`to` (what the tab sends; `interval:
@@ -1025,14 +1096,18 @@ export interface CashFlowQuery {
     count?: number;
     depth?: number;
 }
-export interface NetWorthQuery {
+/**
+ * Net worth's query. It always values: with no commodity params it is market
+ * value (hledger `-V`), and `value: "none"` is refused.
+ */
+export interface NetWorthQuery extends Omit<CommodityParams, "value"> {
     end?: string;
     interval?: string;
     count?: number;
     depth?: number;
-    valueIn?: string;
+    value?: "market" | "cost";
 }
-export interface BudgetQuery {
+export interface BudgetQuery extends CommodityParams {
     end?: string;
     interval?: string;
     count?: number;
@@ -1044,13 +1119,15 @@ export interface BudgetQuery {
 }
 
 /**
- * `?end=&interval=&count=&depth=` — the unbudgeted categories under the bars.
+ * `?end=&interval=&count=&depth=` plus the Commodities choice — the
+ * unbudgeted categories under the bars.
  *
- * Deliberately the same four params as {@link BudgetQuery} minus `budgetDesc`:
- * the gaps have to answer for the same window the bars do, and a description
- * filter over the rules cannot narrow "what does my budget not mention".
+ * Deliberately the same params as {@link BudgetQuery} minus `budgetDesc`:
+ * the gaps have to answer for the same window and commodity the bars do, and
+ * a description filter over the rules cannot narrow "what does my budget not
+ * mention".
  */
-export interface BudgetGapsQuery {
+export interface BudgetGapsQuery extends CommodityParams {
     end?: string;
     interval?: string;
     count?: number;
@@ -1079,6 +1156,18 @@ export interface WireAmountIn {
     commodity: string;
     quantity: WireDec;
     precision: number;
+    /**
+     * The cost and lot exactly as served, never on an opening balance. Left
+     * out, a save still keeps the file's own, but a run and a preview then
+     * price the amount without them.
+     */
+    annotation?: string;
+    /**
+     * The quantity `annotation` was served on, once the quantity has been
+     * edited: the engine moves a total cost or lot to the new quantity at the
+     * same unit price. Sent only beside an `annotation`.
+     */
+    annotatedQuantity?: WireDec;
 }
 
 /**
@@ -1239,7 +1328,16 @@ export interface RunProjectionBody {
     /** Full actual periods the statements show before the forecast (default 2, `0` allowed). */
     lookback?: number;
     depth?: number;
+    /** Show in: the balance sheet and cash are valued into it, and the income statement converts into it. */
     valueIn?: string;
+    /**
+     * The income statement's Commodities choice beside `valueIn`, read as the
+     * Reports P&L reads it. Sent only when it differs from as recorded.
+     */
+    value?: "market" | "cost" | "none";
+    atCost?: boolean;
+    only?: readonly string[];
+    except?: readonly string[];
     /** Ask for the Accounts reading (`accounts` is null in the answer otherwise). */
     accounts?: {empty: boolean};
     /** Ask for the generated transactions (`journal` is null in the answer otherwise). */
@@ -1273,7 +1371,7 @@ export interface BudgetReferenceQuery {
     count?: number;
     asOf?: string;
 }
-export interface InsightsQuery {
+export interface InsightsQuery extends CommodityParams {
     /** Inclusive comparison-span start (YYYY-MM-DD). */
     start?: string;
     /** Inclusive comparison-span end (YYYY-MM-DD). */
@@ -1297,7 +1395,7 @@ export interface SaasQuery {
      */
     asOf?: string;
 }
-export interface SubscriptionsQuery {
+export interface SubscriptionsQuery extends CommodityParams {
     asOf?: string;
     /** Months of history to scan (default 24). */
     lookback?: number;
@@ -1306,7 +1404,13 @@ export interface SubscriptionsQuery {
     /** Charges needed before an annual cadence is believed (default 2). */
     minAnnual?: number;
 }
-export interface HoldingsQuery {
+/**
+ * A holdings route's query. The Commodities params (`CommodityParams`) say
+ * what the money is shown in: as recorded (each holding in the currency it
+ * is quoted in) unless `valueIn` names one to convert everything to, and
+ * `only`/`except` keep holdings by that currency. `atCost` is never sent.
+ */
+export interface HoldingsQuery extends CommodityParams {
     asOf?: string;
     /** Comma-separated subtree roots; empty = all accounts. */
     accounts?: string;
@@ -1345,22 +1449,14 @@ export interface HoldingsSeriesQuery extends HoldingsQuery {
     anchor?: "1yr" | "5yr" | "all";
 }
 /**
- * The Other-holdings query: the stock query's params, verbatim, plus
- * `valueIn`.
+ * The Other-holdings query: the stock query's params, verbatim.
  *
- * Same scope, same `mode`, same `gainSince` window — deliberately, because the
- * scope bar drives both tabs and a window control that meant two things would be
- * a lie. `valueIn` is optional for the reason the grouped statements give: the
- * engine's default (value in `prices.base_commodity()`) is exactly what the
- * screen wants and there is no control for it, so sending one would pin the SPA
- * to a base commodity it had to guess.
+ * Same scope, same `mode`, same `gainSince` window and the same Commodities
+ * choice — deliberately, because the scope bar and the control drive both
+ * tabs and a control that meant two things would be a lie.
  */
-export interface OtherHoldingsQuery extends HoldingsQuery {
-    valueIn?: string;
-}
-export interface OtherHoldingsSeriesQuery extends HoldingsSeriesQuery {
-    valueIn?: string;
-}
+export type OtherHoldingsQuery = HoldingsQuery;
+export type OtherHoldingsSeriesQuery = HoldingsSeriesQuery;
 /** The benchmark overlay: the stock series' window params, plus which benchmarks. */
 export interface HoldingsBenchmarksQuery extends HoldingsSeriesQuery {
     /** Comma-separated catalog symbols, e.g. `SPY,QQQ`. */
@@ -1418,7 +1514,7 @@ export class LedgelineApi {
                 // 5xx) still does mean the engine cannot usefully be reached
                 // from here.
                 if (response.status === 400) {
-                    throw new EngineRefusalError(message);
+                    throw refusesChoice(response) ? new CommodityChoiceError(message) : new EngineRefusalError(message);
                 }
                 if (response.status >= 500 && message !== fallbackLine(response, `GET ${url}`)) {
                     throw new EngineError(message, response.status);
@@ -1483,8 +1579,8 @@ export class LedgelineApi {
      * date), every commodity at once (decode with `decodeCashBalances`). The
      * whole journal, ignoring the filter bar — a balance is cumulative.
      */
-    cashBalances(asOf: string): Promise<unknown> {
-        return this.getJson(`/api/balances/cash${queryString({asOf})}`);
+    cashBalances(asOf: string, commodity: CommodityParams = {}): Promise<unknown> {
+        return this.getJson(`/api/balances/cash${queryString({asOf, ...commodityParams(commodity)}, COMMODITY_LIST_KEYS)}`);
     }
 
     /**
@@ -1596,19 +1692,30 @@ export class LedgelineApi {
      * The filtered view's footer total, big numbers and chart selectors (decode
      * with `decodeJournalSummary`), plus the review queues' sizes for the
      * toolbar badges — as of `review.today` when given, which the counts
-     * depend on (they ignore the filter).
+     * depend on (they ignore the filter). `commodity` is Home's choice, which
+     * the figures are read through; the debit and credit totals ignore it.
      */
-    journalSummary(filter: JournalQueryFilter, review?: ReviewWindowQuery, recognition: RecognitionRowsQuery | null = null): Promise<unknown> {
+    journalSummary(
+        filter: JournalQueryFilter,
+        review?: ReviewWindowQuery,
+        recognition: RecognitionRowsQuery | null = null,
+        commodity: CommodityParams = {}
+    ): Promise<unknown> {
         const window = review === undefined ? {} : {today: review.today, reviewLimit: review.limit, reviewMaxDays: review.maxDays};
-        return this.getJson(`/api/journal/summary${queryString({...filterParams(filter), ...window, ...recognitionParams(recognition)})}`);
+        return this.getJson(
+            `/api/journal/summary${queryString({...filterParams(filter), ...window, ...recognitionParams(recognition), ...commodityParams(commodity)}, COMMODITY_LIST_KEYS)}`
+        );
     }
 
-    /** The insights pie or line for the filtered view (decode with `decodeChart`). */
+    /** The insights pie or line for the filtered view (decode with `decodeChart`), under Home's choice `commodity`. */
     journalChart(
         filter: JournalQueryFilter,
-        chart: {mode: "pie" | "line"; commodity: string; depth: number; category?: string; interval?: string; max?: number}
+        chart: {mode: "pie" | "line"; commodity: string; depth: number; category?: string; interval?: string; max?: number},
+        commodity: CommodityParams = {}
     ): Promise<unknown> {
-        return this.getJson(`/api/journal/chart${queryString({...filterParams(filter), ...chart}, ["commodity"])}`);
+        return this.getJson(
+            `/api/journal/chart${queryString({...filterParams(filter), ...chart, ...commodityParams(commodity)}, ["commodity", ...COMMODITY_LIST_KEYS])}`
+        );
     }
 
     /** Where the transaction with tindex `index` sits in the filtered view (decode with `decodeRowPosition`). */
@@ -1637,21 +1744,23 @@ export class LedgelineApi {
     /** The grouped, market-valued balance sheet the Balance Sheet tab renders (decode with `decodeBalanceSheetReport`). */
     balanceSheetGrouped(query: GroupedBalanceSheetQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/balancesheet/grouped${queryString({asOf: query.asOf, depth: query.depth, value: query.value, valueIn: query.valueIn})}`
+            `/api/reports/balancesheet/grouped${queryString({asOf: query.asOf, depth: query.depth, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
         );
     }
 
     /** The multi-period grouped balance sheet, pivoted (decode with `decodeBalanceSheetColumns`). */
     balanceSheetColumns(query: BalanceSheetColumnsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/balancesheet/columns${queryString({
-                from: query.from,
-                to: query.to,
-                interval: query.interval,
-                depth: query.depth,
-                value: query.value,
-                valueIn: query.valueIn,
-            })}`
+            `/api/reports/balancesheet/columns${queryString(
+                {
+                    from: query.from,
+                    to: query.to,
+                    interval: query.interval,
+                    depth: query.depth,
+                    ...commodityParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
@@ -1667,64 +1776,102 @@ export class LedgelineApi {
     /** The grouped, market-valued income statement the P&L tab renders (decode with `decodeIncomeStatementReport`). */
     incomeStatementGrouped(query: GroupedIncomeStatementQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/incomestatement/grouped${queryString({
-                from: query.from,
-                to: query.to,
-                value: query.value,
-                valueIn: query.valueIn,
-                compare: query.compare,
-                interval: query.interval,
-                depth: query.depth,
-                budget: query.budget === true ? "1" : undefined,
-            })}`
+            `/api/reports/incomestatement/grouped${queryString(
+                {
+                    from: query.from,
+                    to: query.to,
+                    ...commodityParams(query),
+                    compare: query.compare,
+                    interval: query.interval,
+                    depth: query.depth,
+                    budget: query.budget === true ? "1" : undefined,
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
     /** The two money-flow graphs the P&L tab draws above its boxes (decode with `decodeFlowReport`). */
     incomeStatementFlows(query: IncomeStatementFlowsQuery = {}): Promise<unknown> {
-        return this.getJson(`/api/reports/incomestatement/flows${queryString({from: query.from, to: query.to, valueIn: query.valueIn})}`);
+        return this.getJson(
+            `/api/reports/incomestatement/flows${queryString({from: query.from, to: query.to, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
+        );
     }
 
     /**
-     * `GET /api/reports/accounts` — every account per period, each section read its own way (2026-10-28). Cash flow's window, plus `empty`.
-     * `valueIn` shows every figure in that commodity, valued at each period's end; `commodity` narrows to one commodity first.
+     * `GET /api/reports/accounts` — every account per period, each section read its own way (2026-10-28). Cash flow's window, plus `empty`,
+     * plus the Commodities control's params (`only` replaces the old one-commodity `commodity`).
      */
-    accounts(query: CashFlowQuery & {empty?: boolean; commodity?: string; valueIn?: string} = {}): Promise<unknown> {
+    accounts(query: CashFlowQuery & {empty?: boolean} & CommodityParams = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/accounts${queryString({
-                from: query.from,
-                to: query.to,
-                interval: query.interval,
-                depth: query.depth,
-                empty: query.empty === true ? "1" : undefined,
-                commodity: query.commodity,
-                valueIn: query.valueIn,
-            })}`
+            `/api/reports/accounts${queryString(
+                {
+                    from: query.from,
+                    to: query.to,
+                    interval: query.interval,
+                    depth: query.depth,
+                    empty: query.empty === true ? "1" : undefined,
+                    ...commodityParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
-    cashFlow(query: CashFlowQuery = {}): Promise<unknown> {
+    /** The statement of cash flows (decode with `decodeCashFlowStatement`), with the Commodities control's params. */
+    cashFlow(query: CashFlowQuery & CommodityParams = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/cashflow${queryString({from: query.from, to: query.to, end: query.end, interval: query.interval, count: query.count, depth: query.depth})}`
+            `/api/reports/cashflow${queryString(
+                {
+                    from: query.from,
+                    to: query.to,
+                    end: query.end,
+                    interval: query.interval,
+                    count: query.count,
+                    depth: query.depth,
+                    ...commodityParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
+    /** Net worth per period (decode with `decodePeriodReport`), always valued; see `NetWorthQuery`. */
     netWorth(query: NetWorthQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/networth${queryString({end: query.end, interval: query.interval, count: query.count, depth: query.depth, valueIn: query.valueIn})}`
+            `/api/reports/networth${queryString(
+                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query)},
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
     /** Budget report (actuals vs. periodic-rule goals). Note: top-level /api/budget, NOT under /api/reports/. */
     budget(query: BudgetQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/budget${queryString({end: query.end, interval: query.interval, count: query.count, depth: query.depth, budgetDesc: query.budgetDesc, asOf: query.asOf})}`
+            `/api/budget${queryString(
+                {
+                    end: query.end,
+                    interval: query.interval,
+                    count: query.count,
+                    depth: query.depth,
+                    budgetDesc: query.budgetDesc,
+                    asOf: query.asOf,
+                    ...commodityParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
     /** The revenue and expense no `~` rule budgets, over the same window (decode with `decodeBudgetGaps`). */
     budgetGaps(query: BudgetGapsQuery = {}): Promise<unknown> {
-        return this.getJson(`/api/budget/gaps${queryString({end: query.end, interval: query.interval, count: query.count, depth: query.depth})}`);
+        return this.getJson(
+            `/api/budget/gaps${queryString(
+                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query)},
+                COMMODITY_LIST_KEYS
+            )}`
+        );
     }
 
     /**
@@ -1815,7 +1962,9 @@ export class LedgelineApi {
 
     /** Insights dashboard (period-over-period core metrics). */
     insights(query: InsightsQuery = {}): Promise<unknown> {
-        return this.getJson(`/api/insights${queryString({start: query.start, end: query.end, exclude: query.exclude})}`);
+        return this.getJson(
+            `/api/insights${queryString({start: query.start, end: query.end, exclude: query.exclude, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
+        );
     }
 
     /** Startup metrics for an Insights span (decode with `decodeSaasReport`). */
@@ -1826,23 +1975,40 @@ export class LedgelineApi {
     /** Recurring monthly/annual charges inferred from expense history. */
     subscriptions(query: SubscriptionsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/subscriptions${queryString({asOf: query.asOf, lookback: query.lookback, minMonthly: query.minMonthly, minAnnual: query.minAnnual})}`
+            `/api/subscriptions${queryString(
+                {asOf: query.asOf, lookback: query.lookback, minMonthly: query.minMonthly, minAnnual: query.minAnnual, ...commodityParams(query)},
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
     holdings(query: HoldingsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/holdings${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode, gainSince: query.gainSince, symbols: query.holdings, live: liveParam(query.live)})}`
+            `/api/holdings${queryString(
+                {
+                    asOf: query.asOf,
+                    accounts: query.accounts,
+                    mode: query.mode,
+                    gainSince: query.gainSince,
+                    symbols: query.holdings,
+                    live: liveParam(query.live),
+                    ...holdingsViewParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
     /**
      * `GET /api/holdings/lots`: each lot held on `asOf` in the
      * scope, with its cost, value and gains, and the gains realised per
-     * account. Decode with `decodeHoldingsLots` (`./lotsDecode.ts`).
+     * account, in the currencies the Commodities choice shows the Stocks tab
+     * in. Decode with `decodeHoldingsLots` (`./lotsDecode.ts`).
      */
-    holdingsLots(query: {asOf?: string; accounts?: string; mode?: string} = {}): Promise<unknown> {
-        return this.getJson(`/api/holdings/lots${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode})}`);
+    holdingsLots(query: Pick<HoldingsQuery, "asOf" | "accounts" | "mode" | "valueIn" | "only" | "except"> = {}): Promise<unknown> {
+        return this.getJson(
+            `/api/holdings/lots${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode, ...holdingsViewParams(query)}, COMMODITY_LIST_KEYS)}`
+        );
     }
 
     /** `GET /api/lots/status`: does the book use lots, what is tracked, and how the configured hledger reads them. */
@@ -1857,7 +2023,7 @@ export class LedgelineApi {
 
     holdingsSeries(query: HoldingsSeriesQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/holdings/series${queryString({...seriesParams(query), symbols: query.holdings, anchor: query.anchor, live: liveParam(query.live)})}`
+            `/api/holdings/series${queryString({...seriesParams(query), symbols: query.holdings, anchor: query.anchor, live: liveParam(query.live)}, COMMODITY_LIST_KEYS)}`
         );
     }
 
@@ -1873,14 +2039,25 @@ export class LedgelineApi {
 
     holdingsBenchmarks(query: HoldingsBenchmarksQuery): Promise<unknown> {
         return this.getJson(
-            `/api/holdings/benchmarks${queryString({symbols: query.symbols, ...seriesParams(query), [BENCHMARK_HOLDINGS_PARAM]: query.holdings})}`
+            `/api/holdings/benchmarks${queryString({symbols: query.symbols, ...seriesParams(query), [BENCHMARK_HOLDINGS_PARAM]: query.holdings}, COMMODITY_LIST_KEYS)}`
         );
     }
 
     /** Non-stock, non-cash assets — a house, a van, a partnership (decode with `decodeOtherHoldingsReport`). */
     otherHoldings(query: OtherHoldingsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/holdings/other${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode, gainSince: query.gainSince, valueIn: query.valueIn, rows: query.holdings, live: liveParam(query.live)})}`
+            `/api/holdings/other${queryString(
+                {
+                    asOf: query.asOf,
+                    accounts: query.accounts,
+                    mode: query.mode,
+                    gainSince: query.gainSince,
+                    rows: query.holdings,
+                    live: liveParam(query.live),
+                    ...holdingsViewParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
@@ -1896,7 +2073,7 @@ export class LedgelineApi {
      */
     otherHoldingsSeries(query: OtherHoldingsSeriesQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/holdings/other/series${queryString({...seriesParams(query), valueIn: query.valueIn, rows: query.holdings, anchor: query.anchor, live: liveParam(query.live)})}`
+            `/api/holdings/other/series${queryString({...seriesParams(query), rows: query.holdings, anchor: query.anchor, live: liveParam(query.live)}, COMMODITY_LIST_KEYS)}`
         );
     }
 
@@ -3040,6 +3217,9 @@ export class LedgelineApi {
             if (extra !== undefined) throw extra(message, text);
             switch (response.status) {
                 case 400:
+                    // A projection run's Commodities choice is refused the way
+                    // a report's is, and kept usable the same way.
+                    if (refusesChoice(response)) throw new CommodityChoiceError(message);
                     throw new ValidationError(message || "The transaction is invalid.");
                 case 404:
                     throw new NotFoundError(message || "That transaction no longer exists — refresh the journal.");

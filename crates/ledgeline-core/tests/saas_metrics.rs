@@ -1614,3 +1614,16 @@ account expenses:ops       ; type: X
     assert_eq!(c.burn_multiple, None);
     assert_eq!(c.burn_multiple_basis, None);
 }
+
+/// With no prices, the report counts in the book's own money, and a
+/// `currency:` tag says what that is: rupees written as `Rs`.
+#[test]
+fn a_currency_tag_names_the_money_a_book_without_prices_counts_in() {
+    let journal = parse(
+        "commodity Rs1,000.00 ; currency: INR\n\n\
+         2026-01-15 Acme\n    assets:bank  Rs10,000.00\n    revenue:subscriptions  ; customer: Acme\n\n\
+         2026-02-15 Acme\n    assets:bank  Rs10,000.00\n    revenue:subscriptions  ; customer: Acme\n",
+    );
+    let report = run(&journal, "2026-01-01", "2026-03-31", false);
+    assert_eq!(report.base, "Rs");
+}

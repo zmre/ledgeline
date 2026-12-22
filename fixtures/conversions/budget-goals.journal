@@ -1,0 +1,13 @@
+; Invented monthly goals for fixtures/conversions/multi-currency.journal, kept
+; in their own file so the books stay goal-free for every other report. Each
+; goal is in the commodity its spending mostly is: rupees for food and salary,
+; euros for travel (paid with a dollar card), dollars for AI tokens.
+;
+; hledger reads them beside the books, as Ledgeline's tests do:
+;   hledger -f multi-currency.journal -f budget-goals.journal bal --budget -M
+
+~ monthly from 2026-01-01  plan
+    (expenses:food)          ₹7,000.00
+    (expenses:travel)          €50.00
+    (expenses:ai)               $0.50
+    (income:salary)      ₹-150,000.00

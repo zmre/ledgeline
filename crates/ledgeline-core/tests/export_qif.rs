@@ -287,3 +287,27 @@ fn mirrored_placement_adds_the_other_side() {
     // Savings transfer, payroll's auto-save, card payment, loan payment.
     assert_eq!(mirrored.loss.records, once.loss.records + 4);
 }
+
+/// A `currency:` tag makes a symbol money for the export too: rupees written
+/// as `Rs` get a file of their own like any currency, and are never listed as
+/// a security bought or sold.
+#[test]
+fn a_currency_tag_keeps_a_plain_symbol_off_the_securities_list() {
+    let text = "commodity Rs1,000.00 ; currency: INR\n\n\
+                2026-01-02 salary\n    assets:bank  Rs50,000.00\n    income:salary\n\n\
+                2026-01-05 buy\n    assets:broker  10 TCS @ Rs3,000.00\n    assets:bank\n";
+    let journal = ledgeline_core::parse_journal(text, "tagged.journal").expect("parses");
+    let out = export_qif(
+        &journal,
+        &QifOptions {
+            name: "t".to_string(),
+            transfers: TransferPlacement::Once,
+        },
+    )
+    .expect("exports");
+    let commodities: Vec<&str> = out.files.iter().map(|f| f.commodity.0.as_str()).collect();
+    assert_eq!(commodities, ["Rs"]);
+    let text = &out.files[0].text;
+    assert!(text.contains("NTCS\n"), "{text}");
+    assert!(!text.contains("NRs\n"), "{text}");
+}

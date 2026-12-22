@@ -221,13 +221,7 @@
             {#if view.links.length === 0}
                 <!-- The two reasons read differently, and only one of them is
                          about this date range. -->
-                <p class="py-8 text-center text-sm text-muted" data-testid="sankey-empty-{slug}">
-                    {#if report.base === null}
-                        Several commodities here, with no prices between them, so there is no width to draw.
-                    {:else}
-                        Nothing in this range.
-                    {/if}
-                </p>
+                <p class="py-8 text-center text-sm text-muted" data-testid="sankey-empty-{slug}">Nothing in this range.</p>
             {:else}
                 {@const height = heightFor(view.nodes)}
                 <div class="relative w-full" style="height: {height}px" bind:clientWidth={width} bind:this={frame} data-testid="sankey-chart-{slug}">
@@ -390,6 +384,14 @@
                         Showing {view.total} of {view.sectionTotal}
                     </p>
                 {/if}
+            {/if}
+            {#if report.base !== null && report.notDrawn !== undefined && report.notDrawn.length > 0}
+                <!-- As recorded, a width is one number: what else these
+                         transactions hold is named here, never dropped silently. -->
+                <p class="text-xs text-muted" data-testid="sankey-not-drawn-{slug}">
+                    Drawn in {report.base}. Not drawn: {report.notDrawn.join(", ")}. To draw everything, pick a commodity under
+                    <strong>Show in</strong> on the Commodities button (<kbd class="kbd kbd-xs">c</kbd>).
+                </p>
             {/if}
         {/snippet}
     </AsyncSection>

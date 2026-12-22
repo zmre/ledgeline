@@ -48,6 +48,35 @@ export interface SectionedReport {
 export interface ReportMeta {
     /** Commodities skipped during valuation because no direct price to the target existed (sorted, deduped). */
     unpriced: string[];
+    /**
+     * The prices a figure was valued at that came from a cost (`@`/`@@`)
+     * rather than a `P` line: a purchase price that may be stale. Empty when
+     * nothing used one.
+     */
+    fromCosts: PriceFromCost[];
+}
+
+/** A price inferred from a cost: one `commodity` was worth `price` `target` on `date`, the transaction's date. */
+export interface PriceFromCost {
+    commodity: string;
+    target: string;
+    date: ISODate;
+    /** Per unit of `commodity`, in `target`. */
+    price: Dec;
+}
+
+/**
+ * The commodities a report holds and what they can be shown in: the
+ * Commodities control's choices. It sits beside `meta` on the balance sheet,
+ * its columns, the P&L, its flows and Accounts.
+ */
+export interface ReportCommodities {
+    /** Every commodity in the UNFILTERED, UNCONVERTED report, most used first. The control shows only with two or more. */
+    present: string[];
+    /** The commodities the included ones can be shown in (`valueIn` targets), most used first. */
+    showIn: string[];
+    /** Some included amount carries a cost, so "At cost" is offered. */
+    hasCosts: boolean;
 }
 
 // --- Grouped balance sheet --------------
@@ -230,6 +259,8 @@ export interface BalanceSheetReport {
     balanced: boolean;
     /** Present only when something noteworthy happened (commodities with no price to `base`). */
     meta?: ReportMeta;
+    /** What the Commodities control offers; absent from an engine that does not list it. */
+    commodities?: ReportCommodities;
 }
 
 // --- Multi-column balance sheet -----------
@@ -282,6 +313,7 @@ export interface BalanceSheetColumns {
     /** The engine's verdict per column — never re-derived from `check`. */
     balanced: boolean[];
     meta?: ReportMeta;
+    commodities?: ReportCommodities;
 }
 
 // --- Grouped income statement --------
@@ -501,6 +533,7 @@ export interface IncomeStatementReport {
     maxDepth: number;
     /** Present only when something noteworthy happened (commodities with no price to `base`). */
     meta?: ReportMeta;
+    commodities?: ReportCommodities;
 }
 
 // --- Income-statement money flows (the two Sankey diagrams) ------------------
@@ -556,7 +589,7 @@ export interface FlowGraph {
     sectionTotal: Dec;
 }
 
-/** Both graphs over one window. `base: null` means nothing prices the journal's commodities against each other, and both graphs are then empty. */
+/** Both graphs over one window. `base: null` means the window has no income or expense to draw, and both graphs are then empty. */
 export interface FlowReport {
     from: ISODate;
     to: ISODate;
@@ -564,6 +597,14 @@ export interface FlowReport {
     inflows: FlowGraph;
     outflows: FlowGraph;
     meta?: ReportMeta;
+    commodities?: ReportCommodities;
+    /**
+     * As recorded: the commodities the drawn transactions hold besides `base`.
+     * A width is one number, so they are left out of the diagrams, and the
+     * panel names them. Absent when there are none, and whenever the report is
+     * valued (what a valuation can't reach is `meta.unpriced`).
+     */
+    notDrawn?: readonly string[];
 }
 
 /**
@@ -628,20 +669,10 @@ export interface AccountReport {
     buckets: string[];
     periods: PeriodInfo[];
     sections: AccountReportSection[];
-    /**
-     * Reports › Accounts: every commodity of the UNVALUED report, most used
-     * first, each with what its prices can show it in (the "Show as"
-     * choices). Empty on Projections, which the engine does not list.
-     */
-    commodities: AccountCommodity[];
+    /** Reports › Accounts: what the Commodities control offers. Absent on Projections, which the engine does not list. */
+    commodities?: ReportCommodities;
     /** Present on a report shown in another commodity (`valueIn`). */
     meta?: ReportMeta;
-}
-
-/** One commodity the Accounts report holds, and the commodities it can be shown as. */
-export interface AccountCommodity {
-    commodity: string;
-    valueTargets: string[];
 }
 
 /** Net worth, projections, and the cash-flow chart's input: one column per bucket, oldest → newest. */
@@ -657,8 +688,13 @@ export interface PeriodReport {
      * snapshot columns mean nothing summed, so it never carries one.
      */
     grandTotal?: MixedAmount;
-    /** Present only when something noteworthy happened (e.g. unpriced commodities in netWorth). */
+    /**
+     * What a valuation left out or took from a cost. Net worth always sends
+     * it: the commodities no price reaches, which its figures leave out.
+     */
     meta?: ReportMeta;
+    /** Net worth: the Commodities control's choices. Absent on a projection's report. */
+    commodities?: ReportCommodities;
 }
 
 // Budget report (actuals vs. `~` periodic-rule goals). Structurally a period
@@ -692,6 +728,10 @@ export interface BudgetReport {
     totals: BudgetCell[];
     /** The Budget tab's reading: one bar per leaf budget over the whole span. */
     summary: BudgetSummary;
+    /** What the Commodities choice could not convert. Absent from an engine that predates it. */
+    meta?: ReportMeta;
+    /** The Commodities control's choices. Absent from an engine that predates it. */
+    commodities?: ReportCommodities;
 }
 
 /** How a bar is doing. `behind` is the unhealthy side of pace in either column; `over` is an expense past its whole goal. */
@@ -699,10 +739,11 @@ export type BudgetHealth = "healthy" | "behind" | "over";
 
 /**
  * Which sentence goes under a bar; the amount it quotes travels beside it.
- * `unpriced` is a line whose actual still holds a commodity the journal has no
- * price for in the goal's commodity: its amount is that unconverted part.
+ * `unconverted` is a line whose actual holds a commodity other than the
+ * goal's, left as recorded; `unpriced` one the chosen conversion found no
+ * price for. Either way its amount is that other-commodity part.
  */
-export type BudgetLabelKind = "onPlan" | "behindPace" | "aboveTarget" | "toGo" | "over" | "aheadOfPace" | "left" | "unpriced";
+export type BudgetLabelKind = "onPlan" | "behindPace" | "aboveTarget" | "toGo" | "over" | "aheadOfPace" | "left" | "unpriced" | "unconverted";
 
 /**
  * One bullet bar, computed by the engine (`reports/budget_summary.rs`). Every
@@ -723,7 +764,8 @@ export interface BudgetBar {
     remaining: MixedAmount;
     /**
      * null for a line with no single comparison: an actual holding a commodity
-     * with no price in the goal's, or a goal in several commodities.
+     * other than the goal's (as recorded, or with no price), or a goal in
+     * several commodities.
      */
     health: BudgetHealth | null;
     label: {kind: BudgetLabelKind; amount: MixedAmount | null};
@@ -781,6 +823,8 @@ export interface BudgetGaps {
     expenseTotal: MixedAmount;
     /** `|Σ revenue| + |Σ expense|` — summed separately, never netted against each other. */
     headline: MixedAmount;
+    /** What the Commodities choice could not convert. Absent from an engine that predates it. */
+    meta?: ReportMeta;
 }
 
 // ---------------------------------------------------------------------------
@@ -873,4 +917,10 @@ export interface CashFlowStatement {
     reconciles: boolean;
     /** Segments in the deepest account behind any line: the Depth control's max. */
     maxDepth: number;
+    /** Reports only: the commodity a Show in choice shows everything in; null as recorded. Absent on a projection's statement. */
+    base?: string | null;
+    /** Reports only: what a conversion left as it was, and the prices it took from costs. */
+    meta?: ReportMeta;
+    /** Reports only: the Commodities control's choices. */
+    commodities?: ReportCommodities;
 }
