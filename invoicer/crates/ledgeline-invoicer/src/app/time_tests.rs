@@ -6,7 +6,11 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 
-use super::tests::{App, HOST, TOKEN, app_on, app_on_browser_prefs, authed, json_of, post_json};
+use ledgeline_shell::AppDirs;
+
+use super::tests::{
+    App, HOST, TOKEN, app_on, app_on_browser_prefs, app_on_config, authed, json_of, post_json,
+};
 
 const NOW: &str = "2026-11-26T14:05:12";
 
@@ -132,6 +136,13 @@ async fn the_tracker_toggles_adjusts_notes_and_stops() {
     assert_eq!(state["slots"].as_array().map(Vec::len), Some(10));
     assert_eq!(state["slots"][1]["account"], "clients:acme:advisory");
     assert_eq!(state["today_total"]["text"], "1h 15m");
+    // An empty slot says so: 0, before anything was chosen there.
+    let (status, empty) = json_of(
+        &app,
+        post_json("/api/time/toggle", &json!({"slot": 0, "now": NOW})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{empty}");
     // Slot 2 starts.
     let started = ok(
         &app,
@@ -218,7 +229,9 @@ async fn the_tracker_toggles_adjusts_notes_and_stops() {
     assert_eq!(stopped["done"]["stopped"]["days"][0][1], 30);
     assert_eq!(stopped["state"]["running"], Value::Null);
     assert_eq!(stopped["state"]["last"]["account"], "internal:sales");
-    assert_eq!(stopped["state"]["last"]["slot"], 0);
+    // Slot 0 remembers it, and as the latest used it is the first recent
+    // too (slot 1, an empty pin here): a digit away.
+    assert_eq!(stopped["state"]["last"]["slot"], 1);
     // Started late: snap back to this app's last stop today.
     ok(
         &app,
@@ -243,13 +256,6 @@ async fn the_tracker_toggles_adjusts_notes_and_stops() {
     let (status, nothing) = json_of(&app, post_json("/api/time/stop", &json!({"now": NOW}))).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(nothing["code"], "conflict");
-    // An empty slot says so.
-    let (status, empty) = json_of(
-        &app,
-        post_json("/api/time/toggle", &json!({"slot": 9, "now": NOW})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{empty}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -614,6 +620,74 @@ async fn an_outside_edit_reaches_the_state_and_the_change_events() {
     assert_eq!(entries["total"]["text"], "1h 45m", "the cache was dropped");
 }
 
+/// Ledgeline Timer (another process) starts a timer: the real watcher
+/// sends the change event the SPA refreshes its tracker on, and the state
+/// shows it running, within the watcher's debounce.
+#[cfg(feature = "server")]
+#[tokio::test(flavor = "multi_thread")]
+async fn another_apps_tracker_write_reaches_the_watcher_and_the_state() {
+    use invoicer_core::time::last_stop::LastStops;
+    use invoicer_core::time::tracking::{Target, Tracking};
+    use invoicer_core::time::{TimeBooks, TimePrefs, parse_moment};
+    use ledgeline_core::vault::{LocalVault, Vault};
+    use std::sync::Arc;
+
+    let app = time_app();
+    let mut events = app.books.subscribe();
+    let _watcher = super::watch::spawn(Arc::clone(&app.books)).expect("watching");
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let (vault, main) = LocalVault::for_journal(&root(&app).join("books.journal")).expect("vault");
+    let vault: Arc<dyn Vault> = Arc::new(vault);
+    let time = TimeBooks::open(vault, main).expect("time");
+    let prefs = TimePrefs {
+        person: Some("pat".to_string()),
+        ..TimePrefs::default()
+    };
+    let stops = LastStops::in_memory();
+    let started = std::time::Instant::now();
+    Tracking {
+        books: &time,
+        book: None,
+        prefs: &prefs,
+        stops: &stops,
+    }
+    .start(
+        &Target::Account("clients:acme:tax-return".to_string()),
+        &parse_moment("2026-11-26T14:00:00").expect("moment"),
+    )
+    .expect("the Timer's start");
+    let changed = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv())
+        .await
+        .expect("an event in time")
+        .expect("an event");
+    eprintln!(
+        "the change event came {:?} after the write",
+        started.elapsed()
+    );
+    assert!(
+        changed
+            .paths
+            .iter()
+            .any(|path| path == "time/pat/2026-11.timedot"),
+        "{:?}",
+        changed.paths
+    );
+    // What the SPA reads next (pat being the person it tracks as).
+    let (status, _, body) = super::tests::send(
+        &app.router,
+        with_body(
+            "PATCH",
+            "/api/ui-prefs",
+            &json!({"time": {"person": "pat"}}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let state = ok(&app, authed(&format!("/api/time/state?now={NOW}"))).await;
+    assert_eq!(state["running"]["account"], "clients:acme:tax-return");
+    assert_eq!(state["running"]["banked_today"]["seconds"], 0);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn browser_storage_keeps_the_trackers_prefs_for_the_process() {
     // The e2e harness's mode: nothing is written, yet the time routes must
@@ -658,5 +732,103 @@ async fn browser_storage_keeps_the_trackers_prefs_for_the_process() {
             .expect("parent")
             .join("config/config/ui-prefs.toml")
             .exists()
+    );
+}
+
+/// The pins and slot 0 the app shows for `app`'s books.
+async fn shown_pins(app: &App) -> (Value, Value) {
+    let state = ok(app, authed(&format!("/api/time/state?now={NOW}"))).await;
+    assert_eq!(state["slots"][9]["key"], 0);
+    (
+        state["pinned"].clone(),
+        state["slots"][9]["account"].clone(),
+    )
+}
+
+/// The pins and slot 0 the `time` command line reads for `app`'s books.
+fn command_line_pins(app: &App, app_dirs: &AppDirs) -> (Value, Value) {
+    let prefs = crate::time_cli::time_prefs(app_dirs, &app.books.session());
+    (json!(prefs.pinned), json!(prefs.other))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pins_and_slot_0_are_each_books_own_in_the_app_and_the_command_line() {
+    // Two copies of the books over one config folder; the app and the
+    // command line agree on what each shows before anything is saved.
+    let config = tempfile::tempdir().expect("tempdir");
+    let app_dirs = AppDirs::under(config.path());
+    let a = app_on_config("time", app_dirs.clone());
+    let b = app_on_config("time", app_dirs.clone());
+    let fresh = shown_pins(&b).await;
+    assert_eq!(shown_pins(&a).await, fresh);
+    assert_eq!(command_line_pins(&a, &app_dirs), fresh);
+    assert_eq!(command_line_pins(&b, &app_dirs), fresh);
+
+    // A pin changed in one set of books (as Track saves it) is theirs only.
+    let (status, _, body) = super::tests::send(
+        &a.router,
+        with_body(
+            "PATCH",
+            "/api/ui-prefs",
+            &json!({"time": {"pinned": ["clients:acme:advisory", "internal:admin"]}}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let a_now = (
+        json!(["clients:acme:advisory", "internal:admin"]),
+        fresh.1.clone(),
+    );
+    assert_eq!(shown_pins(&a).await, a_now);
+    assert_eq!(command_line_pins(&a, &app_dirs), a_now);
+    assert_eq!(shown_pins(&b).await, fresh, "the other books keep theirs");
+    assert_eq!(command_line_pins(&b, &app_dirs), fresh);
+
+    // Slot 0 chosen from the command line in the other books is theirs only.
+    crate::time_cli::save_time_prefs(
+        &app_dirs,
+        &b.books.session(),
+        json!({"other": "clients:acme:tax-return"}),
+    )
+    .expect("saves");
+    let b_now = (fresh.0.clone(), json!("clients:acme:tax-return"));
+    assert_eq!(shown_pins(&b).await, b_now);
+    assert_eq!(command_line_pins(&b, &app_dirs), b_now);
+    assert_eq!(shown_pins(&a).await, a_now);
+
+    // Each books' own sit under their main journal, the key both sides
+    // use; nothing goes to the top of `[time]`.
+    let file = app_dirs
+        .config_file("ui-prefs.toml")
+        .expect("a config folder");
+    let saved: toml::Table =
+        toml::from_str(&std::fs::read_to_string(&file).expect("reads")).expect("TOML");
+    let top = saved.get("time");
+    assert_eq!(top.and_then(|t| t.get("pinned")), None, "{saved}");
+    assert_eq!(top.and_then(|t| t.get("other")), None, "{saved}");
+    let own = |app: &App| {
+        let key = app.books.vault().key(app.books.main());
+        saved["ledgers"][key.to_string_lossy().as_ref()]["time"].clone()
+    };
+    assert_eq!(
+        own(&a)
+            .get("pinned")
+            .and_then(toml::Value::as_array)
+            .map(Vec::len),
+        Some(2)
+    );
+    assert_eq!(
+        own(&a).get("other"),
+        None,
+        "nothing written for slot 0 in a"
+    );
+    assert_eq!(
+        own(&b).get("other").and_then(toml::Value::as_str),
+        Some("clients:acme:tax-return")
+    );
+    assert_eq!(
+        own(&b).get("pinned"),
+        None,
+        "nothing written for the pins in b"
     );
 }

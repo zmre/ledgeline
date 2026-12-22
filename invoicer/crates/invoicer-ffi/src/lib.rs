@@ -1,8 +1,21 @@
-//! invoicer-ffi — the UniFFI surface the Invoicer iOS app links.
+//! invoicer-ffi — the UniFFI surfaces of Ledgeline Invoicer, one per
+//! feature:
 //!
-//! Built as `libinvoicer_ffi.a`; the Swift bindings come from it with
-//! `uniffi-bindgen` in library mode (proc-macros, no UDL), which writes this
-//! crate's Swift and the ledgeline-ffi types it shares side by side.
+//! - **`app`** (the default): what the Invoicer iOS app links,
+//!   [`InvoicerApp`] and its host, below.
+//! - **`timer`**: what Ledgeline Timer, the macOS menu bar timer, links:
+//!   `TimerCore`, the tracker over `invoicer_core::time` with its own
+//!   watcher, and nothing of the web server, MBR or invoices. Built with
+//!   `--no-default-features --features timer`; see the `timer` module.
+//!
+//! Either way it is built as `libinvoicer_ffi.a`; the Swift bindings come
+//! from it with `uniffi-bindgen` in library mode (proc-macros, no UDL), which
+//! writes this crate's Swift and, for `app`, the ledgeline-ffi types it
+//! shares side by side. The app's surface stays at the crate root (UniFFI's
+//! checksums hash the module path, so moving it would change the iOS
+//! bindings for nothing).
+//!
+//! # `app`
 //!
 //! [`InvoicerApp`] is one open books folder, served in-process: the whole
 //! invoicer server (`ledgeline-invoicer`'s router: `/api`, the SPA under
@@ -42,35 +55,58 @@
 #[cfg(target_vendor = "apple")]
 uniffi::setup_scaffolding!();
 
+#[cfg(feature = "timer")]
+mod timer;
+
+#[cfg(feature = "timer")]
+pub use timer::{
+    RunningShows, TimerAccount, TimerChange, TimerChangeKind, TimerCore, TimerError, TimerListener,
+    TimerRunning, TimerSettings, TimerSlot, TimerSlotKind, TimerState,
+};
+
+// Everything below is the `app` feature's.
+
+#[cfg(feature = "app")]
 mod host;
 
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+#[cfg(feature = "app")]
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::Arc,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
 
+#[cfg(feature = "app")]
 use ledgeline_core::vault::{Vault, VaultPath};
-use ledgeline_ffi::mobile::runtime::{self, BackgroundRuntime};
-use ledgeline_ffi::mobile::tracking::TrackingVault;
-use ledgeline_ffi::mobile::{canonical_dir, internal, locate, mobile_dirs, open_error, transport};
+#[cfg(feature = "app")]
 use ledgeline_ffi::{
     CoordinatedVault, FileCoordinator, Header, LedgelineResponse, MobileError, RefreshOutcome,
+    mobile::runtime::{self, BackgroundRuntime},
+    mobile::tracking::TrackingVault,
+    mobile::{canonical_dir, internal, locate, mobile_dirs, open_error, transport},
 };
+#[cfg(feature = "app")]
 use ledgeline_invoicer::mobile::{MbrAvailability, MbrProbe, Native, RefreshKind, Served};
+#[cfg(feature = "app")]
 use ledgeline_shell::AppDirs;
 
+#[cfg(feature = "app")]
 pub use host::{
     HostCapabilities, HostError, InvoicerHost, PaperSize, PrintRequest, PrintResult, ShareAnchor,
 };
+#[cfg(feature = "app")]
 pub use ledgeline_invoicer::mobile::ORIGIN;
 
 /// How long after a write the app's own change is followed: long enough for
 /// the rest of a burst of writes (a save and its `paid:` mirror), as the
 /// desktop watcher's debounce.
+#[cfg(feature = "app")]
 const ECHO_DELAY: Duration = Duration::from_millis(250);
 
 /// The result of an [`InvoicerApp::refresh`].
+#[cfg(feature = "app")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(target_vendor = "apple", derive(uniffi::Record))]
 pub struct InvoicerRefreshSummary {
@@ -89,6 +125,7 @@ pub struct InvoicerRefreshSummary {
 }
 
 /// One open books folder. See the [crate docs](crate).
+#[cfg(feature = "app")]
 #[cfg_attr(target_vendor = "apple", derive(uniffi::Object))]
 pub struct InvoicerApp {
     served: Arc<Served>,
@@ -100,6 +137,7 @@ pub struct InvoicerApp {
     runtime: BackgroundRuntime,
 }
 
+#[cfg(feature = "app")]
 #[cfg_attr(target_vendor = "apple", uniffi::export)]
 impl InvoicerApp {
     /// Open the books whose main journal is `main_file` inside the folder at
@@ -257,6 +295,7 @@ impl InvoicerApp {
     }
 }
 
+#[cfg(feature = "app")]
 impl InvoicerApp {
     /// Open `main` in an arbitrary `vault`: the constructor [`Self::open`]
     /// funnels into, and how the tests drive the app. Not exported: Swift
@@ -358,6 +397,7 @@ impl InvoicerApp {
 
 /// MBR's probe for not-downloaded files, on Apple platforms (where dataless
 /// files exist); none elsewhere, so MBR's vault does no extra I/O.
+#[cfg(feature = "app")]
 fn mbr_probe() -> Option<MbrProbe> {
     fn probe(metadata: &std::fs::Metadata) -> MbrAvailability {
         if ledgeline_ffi::is_dataless(metadata) {
@@ -372,6 +412,7 @@ fn mbr_probe() -> Option<MbrProbe> {
 /// Follow the app's own write a moment later, as the desktop watcher sees
 /// it: the paid mirror, the problems, MBR's index and the SPA's change
 /// event. One pending at a time: a burst of writes is one refresh.
+#[cfg(feature = "app")]
 fn follow_own_write(served: Arc<Served>, pending: Arc<AtomicBool>) {
     if pending.swap(true, Ordering::AcqRel) {
         return;
@@ -384,6 +425,7 @@ fn follow_own_write(served: Arc<Served>, pending: Arc<AtomicBool>) {
 }
 
 /// The body of [`InvoicerApp::refresh`], on the runtime.
+#[cfg(feature = "app")]
 async fn refresh_now(served: Arc<Served>, vault: Arc<TrackingVault>) -> InvoicerRefreshSummary {
     let started = Instant::now();
     vault.reset();
@@ -428,13 +470,14 @@ async fn refresh_now(served: Arc<Served>, vault: Arc<TrackingVault>) -> Invoicer
 /// [`MobileError::InvalidRequest`] for a `today_iso` that isn't a date or a
 /// folder that holds other books; [`MobileError::Internal`] when a write
 /// fails.
+#[cfg(feature = "app")]
 #[cfg_attr(target_vendor = "apple", uniffi::export)]
 pub fn write_sample_books(folder: String, today_iso: String) -> Result<String, MobileError> {
     ledgeline_ffi::mobile::write_sample_books_into(&folder, &today_iso)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "app"))]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "app"))]
 mod dataless_tests;

@@ -148,7 +148,9 @@ rfd = { version = "0.18", optional = true }
 mbr-markdown-browser ={ version = "=0.10.0", default-features = false, features = ["gui"], optional = true }
 
 # Share… and Copy file (`gui`, macOS): `NSSharingServicePicker` and a file
-# URL on the general pasteboard. The same objc2 crates tao and MBR link.
+# URL on the general pasteboard. And whether Ledgeline Timer is running
+# (`NSRunningApplication`, safe off the main thread). The same objc2 crates
+# tao and MBR link.
 # The temporary PDF folder on a shared `/tmp` (SEC-7): a private, randomly
 # named folder (`pdf::private_temp_dir`, unix but not macOS, which has a
 # per-user temp folder). Already in Cargo.lock (a dev-dependency here, and
@@ -172,6 +174,7 @@ objc2-app-kit = { version = "0.3", optional = true, default-features = false, fe
     "objc2-core-foundation",
     "NSPasteboard",
     "NSResponder",
+    "NSRunningApplication",
     "NSSharingService",
     "NSView",
 ] }

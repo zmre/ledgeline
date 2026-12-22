@@ -17,6 +17,7 @@
 <script lang="ts">
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {editorBinding} from "#lib/externalEditor.svelte.js";
+    import {upDownBindings} from "#lib/keys/upDown.js";
     import {recentEventText, recentStatus, type RecentView} from "#lib/dashboard.js";
 
     let {
@@ -47,8 +48,13 @@
     registerKeys({
         id: "dashboard-recent",
         bindings: [
-            {keys: "j", label: "Next recent invoice", group: "Home", enabled: () => recent.some((r) => r.number !== null), run: () => step(1)},
-            {keys: "k", label: "Previous recent invoice", group: "Home", enabled: () => recent.some((r) => r.number !== null), run: () => step(-1)},
+            ...upDownBindings({
+                group: "Home",
+                next: "Next recent invoice",
+                previous: "Previous recent invoice",
+                enabled: () => recent.some((r) => r.number !== null),
+                move: step,
+            }),
             editorBinding("Home", () => {
                 const path = focusedPath();
                 return path === null ? null : {path};

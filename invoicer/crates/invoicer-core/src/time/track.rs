@@ -72,6 +72,13 @@ pub struct RunningView {
     pub since: String,
     /// How long it has run.
     pub elapsed: Qty,
+    /// Its person's time on this account today, banked (the running
+    /// stretch, [`Self::elapsed`], not included), whether or not a slot
+    /// holds the account: what `time.running-shows = account` counts from
+    /// ([`super::shows`]).
+    pub banked_today: Qty,
+    /// The latest note on this account's line today (what Note edits).
+    pub note: Option<String>,
     /// Whose it is.
     pub person: Option<String>,
     /// The file its marker (or `i` line) is in.
@@ -156,7 +163,8 @@ pub struct TrackState {
     pub track_file: Option<String>,
 }
 
-fn timestamp(at: &Moment) -> String {
+/// `YYYY-MM-DDTHH:MM:SS`.
+pub(crate) fn timestamp(at: &Moment) -> String {
     format!("{}T{}", at.date, format_clock(at.seconds))
 }
 
@@ -230,6 +238,11 @@ fn my_recents(book: &TimeBook, person: Option<&str>, exclude: &[&str]) -> Vec<(S
 
 /// The accounts in slots 1–9 and 0: the pins, empty pins filled from
 /// recents, recents in 6–9, and slot 0 the last *Other…* choice.
+///
+/// The recents are my accounts by last use, with the running one first
+/// while it has no line yet (just chosen, or new), so the account being
+/// timed always has a slot. Slot 0's account is among them: `0` opens the
+/// search, so it isn't one key away there.
 #[must_use]
 pub fn slot_accounts(book: &TimeBook, prefs: &TimePrefs) -> Vec<(u8, SlotKind, Option<String>)> {
     let pins: Vec<Option<String>> = (0..PINNED)
@@ -241,11 +254,19 @@ pub fn slot_accounts(book: &TimeBook, prefs: &TimePrefs) -> Vec<(u8, SlotKind, O
                 .filter(|p| !p.is_empty())
         })
         .collect();
-    let mut exclude: Vec<&str> = pins.iter().flatten().map(String::as_str).collect();
-    exclude.extend(prefs.other.as_deref());
-    let mut recents = my_recents(book, prefs.person.as_deref(), &exclude)
+    let exclude: Vec<&str> = pins.iter().flatten().map(String::as_str).collect();
+    let person = prefs.person.as_deref();
+    let used = my_recents(book, person, &exclude);
+    let fresh = my_running(book, person)
+        .map(|running| running.account.clone())
+        .filter(|account| {
+            !exclude.contains(&account.as_str())
+                && !used.iter().any(|(seen, _)| seen == account)
+                && !book.account(account).is_some_and(|a| a.is_archived())
+        });
+    let mut recents = fresh
         .into_iter()
-        .map(|(account, _)| account);
+        .chain(used.into_iter().map(|(account, _)| account));
     let mut slots = Vec::with_capacity(SLOTS);
     for (at, pin) in pins.into_iter().enumerate() {
         let key = u8::try_from(at + 1).unwrap_or(0);
@@ -270,6 +291,59 @@ pub fn slot_of(slots: &[(u8, SlotKind, Option<String>)], account: &str) -> Optio
         .map(|(key, _, _)| *key)
 }
 
+/// One person's day: their banked time per account, and the latest note on
+/// each account's lines.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DayTotals<'b> {
+    /// Banked time per account (a running timer not included).
+    pub by_account: BTreeMap<&'b str, TimeQty>,
+    /// The latest non-empty note per account, in file order.
+    pub notes: BTreeMap<&'b str, &'b str>,
+}
+
+/// `person`'s day `date` in `book` (with no person, time with none).
+#[must_use]
+pub fn day_totals<'b>(book: &'b TimeBook, person: Option<&str>, date: &str) -> DayTotals<'b> {
+    book.entries
+        .iter()
+        .filter(|entry| entry.date == date && is_mine(entry.person.as_deref(), person))
+        .fold(DayTotals::default(), |mut day, entry| {
+            let total = day.by_account.entry(&entry.account).or_default();
+            *total = total.plus(entry.quantity);
+            if !entry.note.is_empty() {
+                day.notes.insert(&entry.account, &entry.note);
+            }
+            day
+        })
+}
+
+/// `person`'s banked seconds on `account` per day, from `from` (an ISO date)
+/// on (with no person, time with none): what a stop banked, day by day, is
+/// the difference across it.
+#[must_use]
+pub fn banked_by_day(
+    book: &TimeBook,
+    person: Option<&str>,
+    account: &str,
+    from: &str,
+) -> BTreeMap<String, i64> {
+    book.entries
+        .iter()
+        .filter(|entry| {
+            entry.account == account
+                && entry.date.as_str() >= from
+                && is_mine(entry.person.as_deref(), person)
+        })
+        .fold(BTreeMap::new(), |mut days, entry| {
+            let day: &mut TimeQty = days.entry(entry.date.as_str()).or_default();
+            *day = day.plus(entry.quantity);
+            days
+        })
+        .into_iter()
+        .map(|(date, quantity)| (date.to_string(), super::seconds_of(quantity)))
+        .collect()
+}
+
 fn running_view(
     book: &TimeBook,
     running: &Running,
@@ -277,12 +351,21 @@ fn running_view(
     now: &Moment,
 ) -> RunningView {
     let elapsed = now.epoch_seconds() - running.since.epoch_seconds();
+    let day = day_totals(book, running.person.as_deref(), &now.date);
+    let account = running.account.as_str();
     RunningView {
         account: running.account.clone(),
         label: label(book, &running.account),
         slot: slot_of(slots, &running.account),
         since: timestamp(&running.since),
         elapsed: TimeQty::from_seconds(elapsed.max(0)).into(),
+        banked_today: day
+            .by_account
+            .get(account)
+            .copied()
+            .unwrap_or_default()
+            .into(),
+        note: day.notes.get(account).map(|note| (*note).to_string()),
         person: running.person.clone(),
         file: running.source.file.clone(),
         format: running.format.name(),
@@ -322,7 +405,8 @@ fn last_clock_out(book: &TimeBook, person: Option<&str>, before: &Moment) -> Opt
 /// What Track shows at `now`, for the person in `prefs`. `book` is `None`
 /// before setup: every slot empty, `configured: false`. `stopped_last` is
 /// the account the caller last stopped, when it knows (the app does; the
-/// files don't say), for the resume hint; else the latest line is used.
+/// files don't say), for the resume hint; else (or when that account has no
+/// line) the latest line is used.
 #[must_use]
 pub fn state(
     books: &TimeBooks,
@@ -378,18 +462,13 @@ pub fn state(
             .iter()
             .filter(|entry| is_mine(entry.person.as_deref(), person))
     };
-    let mut today_by_account: BTreeMap<&str, TimeQty> = BTreeMap::new();
-    let mut notes: BTreeMap<&str, &str> = BTreeMap::new();
+    let DayTotals {
+        by_account: today_by_account,
+        notes,
+    } = day_totals(book, person, &today);
     let mut by_day: BTreeMap<&str, TimeQty> = BTreeMap::new();
     let mut last_used: BTreeMap<&str, &str> = BTreeMap::new();
     for entry in mine() {
-        if entry.date == today {
-            let slot = today_by_account.entry(&entry.account).or_default();
-            *slot = slot.plus(entry.quantity);
-            if !entry.note.is_empty() {
-                notes.insert(&entry.account, &entry.note);
-            }
-        }
         if week_dates.contains(&entry.date) {
             let day = by_day.entry(&entry.date).or_default();
             *day = day.plus(entry.quantity);
@@ -436,10 +515,17 @@ pub fn state(
             last_activity: last_clock_out(book, person, &r.since).map(|m| timestamp(&m)),
         })
     });
-    let last = mine()
-        .enumerate()
-        .filter(|(_, entry)| stopped_last.is_none_or(|a| entry.account == a))
-        .max_by(|(ia, a), (ib, b)| (a.date.as_str(), ia).cmp(&(b.date.as_str(), ib)))
+    let latest = |named: Option<&str>| {
+        mine()
+            .enumerate()
+            .filter(|(_, entry)| named.is_none_or(|a| entry.account == a))
+            .max_by(|(ia, a), (ib, b)| (a.date.as_str(), ia).cmp(&(b.date.as_str(), ib)))
+    };
+    // The last stop's account may have no line (a stop under 30 s, its
+    // lines since removed): the latest line, rather than no hint.
+    let last = stopped_last
+        .and_then(|account| latest(Some(account)))
+        .or_else(|| latest(None))
         .map(|(_, entry)| Last {
             account: entry.account.clone(),
             label: label(book, &entry.account),
@@ -505,7 +591,8 @@ pub struct TrackOutcome {
     pub stopped: Option<Stopped>,
     /// The account started, if one was.
     pub started: Option<String>,
-    /// Minutes really added by an adjust (less than asked at zero).
+    /// Minutes really added by an adjust: less than asked at zero, or when a
+    /// running timer's start can't move past now (whole minutes, toward zero).
     pub applied: Option<i64>,
     /// A running timer's new start, after an adjust or snap.
     pub since: Option<String>,
@@ -646,8 +733,7 @@ pub fn stop(
     discard: bool,
 ) -> Result<Written<TrackOutcome>, TimeOpError> {
     books.write(book, |book, files| {
-        let running = my_running(book, person)
-            .ok_or_else(|| TimeOpError::Conflict("no timer is running".to_string()))?;
+        let running = my_running(book, person).ok_or_else(nothing_runs)?;
         let tracker = books.tracker(person);
         Ok(TrackOutcome {
             stopped: Some(stop_one(files, &tracker, running, at, discard)?),
@@ -700,14 +786,7 @@ pub fn adjust(
     books.write(book, |book, files| {
         let tracker = books.tracker(person);
         if let Some(running) = my_running(book, person).filter(|r| r.account == account) {
-            let since = (running.since.epoch_seconds() - minutes * 60).min(now.epoch_seconds());
-            let since = moment_from_epoch(since);
-            restart_at(files, &tracker, running, &since)?;
-            return Ok(TrackOutcome {
-                applied: Some(minutes),
-                since: Some(timestamp(&since)),
-                ..TrackOutcome::default()
-            });
+            return move_start(files, &tracker, running, minutes, now);
         }
         let applied = files.add_minutes(&tracker, &now.date, account, minutes)?;
         Ok(TrackOutcome {
@@ -717,10 +796,57 @@ pub fn adjust(
     })
 }
 
+/// `+`/`−` on my running timer, whichever it is in the book the write
+/// reads (and reads again on a change): its start moves by `minutes`, as
+/// [`adjust`] moves it. Never banked time: with nothing running, nothing is
+/// written.
+///
+/// # Errors
+/// [`TimeOpError::Conflict`] when nothing runs; as [`adjust`].
+pub fn adjust_running(
+    books: &TimeBooks,
+    book: Option<&TimeBook>,
+    person: Option<&str>,
+    minutes: i64,
+    now: &Moment,
+) -> Result<Written<TrackOutcome>, TimeOpError> {
+    books.write(book, |book, files| {
+        let running = my_running(book, person).ok_or_else(nothing_runs)?;
+        move_start(files, &books.tracker(person), running, minutes, now)
+    })
+}
+
+/// Why a write for the running timer wrote nothing.
+fn nothing_runs() -> TimeOpError {
+    TimeOpError::Conflict("no timer is running".to_string())
+}
+
+/// Move `running`'s start back by `minutes` (on, when negative), never
+/// past `now`: `applied` is what it really moved, in whole minutes.
+fn move_start(
+    files: &mut TimeFiles,
+    tracker: &Tracker<'_>,
+    running: &Running,
+    minutes: i64,
+    now: &Moment,
+) -> Result<TrackOutcome, TimeOpError> {
+    let since = (running.since.epoch_seconds() - minutes * 60).min(now.epoch_seconds());
+    let applied = (running.since.epoch_seconds() - since) / 60;
+    let since = moment_from_epoch(since);
+    restart_at(files, tracker, running, &since)?;
+    Ok(TrackOutcome {
+        applied: Some(applied),
+        since: Some(timestamp(&since)),
+        ..TrackOutcome::default()
+    })
+}
+
 /// `⇧−`: snap my running timer's start back to `to`, the end of
-/// the previous entry. In timeclock mode `to` defaults to the end of my
-/// latest session; a timedot file records no end times, so there the
-/// caller says when (the app remembers its last stop).
+/// the previous entry. Without `to`, the later of `stopped` (where the
+/// caller last stopped a timer: the app remembers it) and, in timeclock
+/// mode, the end of my latest session in the files (one synced in from
+/// another machine can be later), of those before the timer's start; a
+/// timedot file records no end times.
 ///
 /// # Errors
 /// [`TimeOpError::Conflict`] when nothing runs or no earlier end is known.
@@ -729,13 +855,25 @@ pub fn snap(
     book: Option<&TimeBook>,
     person: Option<&str>,
     to: Option<&Moment>,
+    stopped: Option<&Moment>,
 ) -> Result<Written<TrackOutcome>, TimeOpError> {
     books.write(book, |book, files| {
-        let running = my_running(book, person)
-            .ok_or_else(|| TimeOpError::Conflict("no timer is running".to_string()))?;
+        let running = my_running(book, person).ok_or_else(nothing_runs)?;
+        let ends: Vec<Moment> = [
+            stopped.cloned(),
+            last_clock_out(book, person, &running.since),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let before_start = ends
+            .iter()
+            .filter(|end| end.epoch_seconds() < running.since.epoch_seconds())
+            .max_by_key(|end| end.epoch_seconds());
         let to = to
+            .or(before_start)
+            .or(ends.first())
             .cloned()
-            .or_else(|| last_clock_out(book, person, &running.since))
             .ok_or_else(|| {
                 TimeOpError::Conflict(
                     "no earlier entry's end is known (a timedot file records no times); say when \
@@ -776,28 +914,65 @@ pub fn note(
     check_account(account)?;
     check_note(text)?;
     books.write(book, |_, files| {
-        let tracker = books.tracker(person);
-        let path = tracker.file_for(date)?;
-        if TimeFormat::of_path(path.as_str()) != Some(TimeFormat::Timedot) {
-            return Err(TimeOpError::Conflict(
-                "notes go on timedot lines; in timeclock mode write the session's comment by hand"
-                    .to_string(),
-            ));
-        }
-        let style = tracker.style();
-        let header = ledgeline_core::time::book::track_header(
-            person,
-            date,
-            TimeFormat::Timedot,
-            &books.config,
-        );
-        files.edit(&path, Some(&header), |old| {
-            let file = timedot::parse(old);
-            match write::open_line(&file, date, account, &style) {
-                Some(line) => write::set_note(old, line, text),
-                None => write::insert_entry(old, date, account, TimeQty::ZERO, text, &[], &style),
-            }
-        })?;
-        Ok(())
+        write_note(books, files, person, account, date, text)
     })
+}
+
+/// [`note`], only while `account` is `person`'s running timer: the check
+/// is made over the book the write reads (and again if it reads anew), so
+/// a timer another app stopped meanwhile is never given the note.
+///
+/// # Errors
+/// [`TimeOpError::Conflict`] (`… is no longer running`) when `account`
+/// isn't running; as [`note`].
+pub fn note_running(
+    books: &TimeBooks,
+    book: Option<&TimeBook>,
+    person: Option<&str>,
+    account: &str,
+    date: &str,
+    text: &str,
+) -> Result<Written<()>, TimeOpError> {
+    check_account(account)?;
+    check_note(text)?;
+    books.write(book, |book, files| {
+        if my_running(book, person).is_none_or(|running| running.account != account) {
+            return Err(TimeOpError::Conflict(format!(
+                "{} is no longer running",
+                label(book, account)
+            )));
+        }
+        write_note(books, files, person, account, date, text)
+    })
+}
+
+/// The note `text` on `account`'s open line on `date` in `person`'s
+/// tracker file, or a `0m` line holding it.
+fn write_note(
+    books: &TimeBooks,
+    files: &mut TimeFiles,
+    person: Option<&str>,
+    account: &str,
+    date: &str,
+    text: &str,
+) -> Result<(), TimeOpError> {
+    let tracker = books.tracker(person);
+    let path = tracker.file_for(date)?;
+    if TimeFormat::of_path(path.as_str()) != Some(TimeFormat::Timedot) {
+        return Err(TimeOpError::Conflict(
+            "notes go on timedot lines; in timeclock mode write the session's comment by hand"
+                .to_string(),
+        ));
+    }
+    let style = tracker.style();
+    let header =
+        ledgeline_core::time::book::track_header(person, date, TimeFormat::Timedot, &books.config);
+    files.edit(&path, Some(&header), |old| {
+        let file = timedot::parse(old);
+        match write::open_line(&file, date, account, &style) {
+            Some(line) => write::set_note(old, line, text),
+            None => write::insert_entry(old, date, account, TimeQty::ZERO, text, &[], &style),
+        }
+    })?;
+    Ok(())
 }

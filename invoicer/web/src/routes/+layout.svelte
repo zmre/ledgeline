@@ -16,9 +16,11 @@
     import {APP_NAME} from "#lib/app.js";
     import {ensureSession, fetchBooks} from "#lib/api.js";
     import {changes, noteChange} from "#lib/changes.svelte.js";
+    import {SETTINGS_FILE} from "#lib/settingsApi.js";
     import {listenForChanges} from "#ui/events/live.js";
     import type {BooksInfo} from "#lib/invoices.js";
     import {appLayer} from "#lib/keys/appKeys.js";
+    import {radioStep} from "#lib/keys/upDown.js";
     import {INVOICER_KEY_GROUPS} from "#lib/keys/groups.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
     import {updates} from "#lib/update.svelte.js";
@@ -32,9 +34,11 @@
     import {INVOICER_SECTION_IDS, NEW_ACTION_ORDER, RUNNING_TIMER_ORDER, nativeSections, nativeTitle, newMenuActions, trackerAction} from "#lib/native/menu.js";
     import {fetchUnbilled} from "#lib/time/api/billing.js";
     import {timeAppLayer} from "#lib/time/keys.js";
-    import {elapsedText} from "#lib/time/track/format.js";
     import GuardDialog from "#lib/time/track/GuardDialog.svelte";
+    import {menuBarTimer} from "#lib/time/track/menuBar.svelte.js";
     import TimeLamp from "#lib/time/track/TimeLamp.svelte";
+    import TimerButton from "#lib/time/track/TimerButton.svelte";
+    import {TrackerPanel} from "#lib/time/track/panel.svelte.js";
     import {TitlePrefix} from "#lib/time/track/titlePrefix.js";
     import {tracker} from "#lib/time/track/tracker.svelte.js";
 
@@ -54,13 +58,26 @@
     // listener; pages and widgets register layers while they are mounted.
     registerKeys(appLayer());
     // Time tracking's app-wide keys: ⌥⌘digit / Ctrl+Shift+digit
-    // toggle a slot from any screen; an empty one opens Track's picker.
+    // toggle a slot from any screen; an empty one, or 0, opens Track's picker.
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
     registerKeys(timeAppLayer(tracker, {pick: (key) => void goto(`${resolve("/time/track")}?pick=${key}`)}));
     keymap.setGroupOrder(INVOICER_KEY_GROUPS);
     /** The lamp's panel found a slot empty: Track, its picker open for it. */
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
     const pickOnTrack = (key: number): void => void goto(`${resolve("/time/track")}?pick=${key}`);
+
+    // The tracker's panel opens at the sidebar's lamp or at the round timer
+    // button, one at a time. The button is on by default (Settings →
+    // Appearance turns it off, `timerButton` in ui-prefs.toml), and waits for
+    // the saved prefs so a button turned off never flashes in.
+    const trackerPanel = new TrackerPanel();
+    const timerButton = $derived(uiPrefs.uiPrefsReady && uiPrefs.timerButton);
+    // What a running timer's figure counts follows Settings (`time.running-shows`),
+    // once the saved prefs are read: until then the figure waits, rather than
+    // count by the default and jump.
+    $effect(() => {
+        tracker.runningShows = uiPrefs.uiPrefsReady ? uiPrefs.runningShows : null;
+    });
 
     let books = $state<BooksInfo | null>(null);
     /** Customers with unbilled time: To bill's count; null before time is set up. */
@@ -92,12 +109,29 @@
         active: page.url.pathname.startsWith(resolve("/settings")),
     });
 
+    /** Track with its account search (`?pick=0`): Start timer… where no panel can open. */
+    const startTimerHref = `${resolve("/time/track")}?pick=0`;
+
+    /**
+     * New → Start timer…: the tracker's panel on the account search, at the
+     * lamp, or in the iOS app (no sidebar, so no lamp) at the timer button;
+     * with that turned off too, Track's own search.
+     */
+    function startTimer(): void {
+        if (!native) trackerPanel.open("lamp", {search: true});
+        else if (timerButton) trackerPanel.open("button", {search: true});
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
+        else void goto(startTimerHref);
+    }
+
     // The New button's choices (ARCHITECTURE §6.3): invoices and deposit
     // invoices only among the document types, since the app creates nothing
     // else yet (estimates and credit notes are DocType "later"). `?new=1` asks
     // the page to start one; `/new?deposit=1` starts a deposit invoice. Once
-    // time tracking is set up, Bill time… opens To bill on Bill all…
-    // (`?bill=all`).
+    // time tracking is set up, the time choices, together: Start timer…
+    // opens the tracker on its account search (`startTimer`), Log time…
+    // opens Entries on its Add form (`?add=1`), and Bill time… opens To bill
+    // on Bill all… (`?bill=all`).
     const newChoices = $derived<NewChoice[]>([
         {id: "invoice", label: "New invoice", href: resolve("/new")},
         {id: "deposit-invoice", label: "New deposit invoice", href: `${resolve("/new")}?deposit=1`},
@@ -105,7 +139,13 @@
         {id: "catalog-item", label: "New catalog item", href: `${resolve("/catalog")}?new=1`},
         {id: "snippet", label: "New snippet", href: `${resolve("/snippets")}?new=1`},
         {id: "template", label: "New template", href: `${resolve("/templates")}?new=1`},
-        ...(tracker.configured === true ? [{id: "bill-time", label: "Bill time…", href: `${resolve("/to-bill")}?bill=all`}] : []),
+        ...(tracker.configured === true
+            ? [
+                  {id: "start-timer", label: "Start timer…", href: startTimerHref, run: startTimer},
+                  {id: "log-time", label: "Log time…", href: `${resolve("/time/entries")}?add=1`},
+                  {id: "bill-time", label: "Bill time…", href: `${resolve("/to-bill")}?bill=all`},
+              ]
+            : []),
     ]);
 
     // ---- The iOS app's native chrome (as Ledgeline's) — inert elsewhere. ----
@@ -160,6 +200,9 @@
 
     onMount(() => {
         void uiPrefs.load();
+        // Whether the menu bar timer can be opened here (the macOS desktop
+        // app only), for the tracker's first-use card.
+        void menuBarTimer.refresh();
         // The cookie MBR's pages need before any is shown in a frame.
         ensureSession().catch((error: unknown) => console.warn("session:", error));
         // The tracker's state (the lamp), its clock, and a re-read when the
@@ -170,8 +213,11 @@
             if (document.visibilityState === "visible") void tracker.refresh();
         };
         document.addEventListener("visibilitychange", onVisible);
-        // Live reload: the pages re-fetch when a file changes on disk.
-        const stopListening = listenForChanges({onChange: noteChange});
+        // Live reload: the pages re-fetch when a file changes on disk, and the
+        // prefs (with the tracker's pins and slot 0) are read again when this
+        // computer's ui-prefs.toml does (Ledgeline Timer, Ledgeline, or this
+        // app's own save coming back: the store keeps an edit still saving).
+        const stopListening = listenForChanges({onChange: noteChange, onPrefs: prefsChanged});
         return () => {
             stopClock();
             document.removeEventListener("visibilitychange", onVisible);
@@ -179,17 +225,29 @@
         };
     });
 
-    // The time files are watched too: every change re-reads the tracker.
+    /** `ui-prefs.toml` changed on disk: the prefs, and the tracker's pins and slot 0, again. */
+    function prefsChanged(): void {
+        void uiPrefs.load();
+        void tracker.refresh();
+    }
+
+    // The time files are watched too: every change re-reads the tracker. A
+    // change to the books' ledgeline.toml (a pin), or to anything (`[]`: a
+    // reconnect, the iOS app's Refresh), re-reads the prefs too.
     $effect(() => {
         if (changes.seq === 0) return;
-        untrack(() => void tracker.refresh());
+        const paths = changes.paths;
+        untrack(() => {
+            void tracker.refresh();
+            if (paths.length === 0 || paths.includes(SETTINGS_FILE)) void uiPrefs.load();
+        });
     });
 
-    // The window title shows the running timer.
+    // The window title shows the running timer's figure.
     const titlePrefix = new TitlePrefix();
     $effect(() => {
         const running = tracker.state?.running ?? null;
-        titlePrefix.set(running === null ? null : elapsedText(tracker.elapsed));
+        titlePrefix.set(running === null ? null : tracker.runningText);
     });
     $effect(() => () => titlePrefix.stop());
 
@@ -244,7 +302,9 @@
     <link rel="icon" type="image/svg+xml" href={asset("ledgeline-invoicer-icon-small.svg")} />
 </svelte:head>
 
-<svelte:window onkeydown={keymap.handle} onblur={keymap.disarm} />
+<!-- Every key goes through the keymap. A radio group's j/k go first, in the
+     capture phase: they choose the next or previous choice, as ↓/↑ do. -->
+<svelte:window onkeydowncapture={radioStep} onkeydown={keymap.handle} onblur={keymap.disarm} />
 
 <!-- `app-shell` and `app-main` are native mode's hooks in app.css. In the
      iOS app the sidebar (and the narrow top bar it becomes) is not drawn at
@@ -255,7 +315,13 @@
 <div class="app-shell flex h-screen flex-col bg-base-100 text-base-content md:flex-row">
     {#if !native}
         <Sidebar {links} {books} {newChoices} settings={settingsLink} groups={[library]}>
-            {#snippet lamp()}<TimeLamp {tracker} trackHref={resolve("/time/track")} onPick={pickOnTrack} />{/snippet}
+            {#snippet lamp()}<TimeLamp
+                    {tracker}
+                    trackHref={resolve("/time/track")}
+                    onPick={pickOnTrack}
+                    panel={trackerPanel}
+                    menuBar={menuBarTimer}
+                />{/snippet}
         </Sidebar>
     {/if}
     <main class="app-main min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4 md:p-6">
@@ -266,6 +332,11 @@
         </ErrorBoundary>
     </main>
 </div>
+
+<!-- The round timer button, on every screen, the iOS app's too. -->
+{#if timerButton}
+    <TimerButton {tracker} trackHref={resolve("/time/track")} onPick={pickOnTrack} panel={trackerPanel} menuBar={menuBarTimer} />
+{/if}
 
 {#if tracker.guard !== null && tracker.state?.running}
     <GuardDialog

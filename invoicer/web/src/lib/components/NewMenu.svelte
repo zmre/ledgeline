@@ -1,10 +1,12 @@
 <!-- The sidebar's New split button: the main part
      makes the first choice (New invoice); the arrow opens a menu of every
-     choice. Links arrive resolved, as the sidebar's do.
+     choice. Links arrive resolved, as the sidebar's do. A choice that isn't
+     a page away (Start timer… opens the tracker's panel) runs instead of
+     following its link, and is still a link to where the same thing is.
 
      Keyboard (WAI-ARIA menu button): ArrowDown on either part, or Enter or
      Space on the arrow, opens the menu on its first item (ArrowUp on its
-     last); in the menu ArrowUp/ArrowDown move (wrapping), Home/End jump,
+     last); in the menu ArrowUp/ArrowDown (or k/j) move (wrapping), Home/End jump,
      Enter follows the item, Escape closes it and puts focus back on the
      arrow, Tab closes it and moves on. A click outside closes it too.
      Shift+N, anywhere, opens it on its first item. -->
@@ -14,6 +16,8 @@
         id: string;
         label: string;
         href: string;
+        /** Done instead of following `href`, which is where the same thing is a page away. */
+        run?: () => void;
     }
 </script>
 
@@ -50,6 +54,13 @@
         if (refocus) toggle?.focus();
     }
 
+    /** A click (or Enter, or Space) on a choice: one that runs, runs, rather than following its link. */
+    function choose(event: MouseEvent, choice: NewChoice): void {
+        if (choice.run === undefined) return;
+        event.preventDefault();
+        choice.run();
+    }
+
     function onTriggerKeydown(event: KeyboardEvent): void {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
@@ -74,12 +85,20 @@
             event.preventDefault();
             all[(index + all.length) % all.length]?.focus();
         };
+        // j and k as Ledgeline's lists have them, unless a modifier makes them a chord.
+        const bare = !(event.ctrlKey || event.metaKey || event.altKey);
         switch (event.key) {
             case "ArrowDown":
                 go(at + 1);
                 break;
             case "ArrowUp":
                 go(at < 0 ? all.length - 1 : at - 1);
+                break;
+            case "j":
+                if (bare) go(at + 1);
+                break;
+            case "k":
+                if (bare) go(at < 0 ? all.length - 1 : at - 1);
                 break;
             case "Home":
                 go(0);
@@ -114,7 +133,15 @@
     <div class="relative" bind:this={root} data-testid="new-menu">
         <div class="join flex w-full">
             <!-- eslint-disable svelte/no-navigation-without-resolve -- the sidebar's links arrive resolved -->
-            <a href={main.href} class="btn join-item grow btn-primary btn-sm" onkeydown={onTriggerKeydown} data-testid="new-main">{main.label}</a>
+            <a
+                href={main.href}
+                class="btn join-item grow btn-primary btn-sm"
+                onclick={(event) => choose(event, main)}
+                onkeydown={onTriggerKeydown}
+                data-testid="new-main"
+            >
+                {main.label}
+            </a>
             <button
                 bind:this={toggle}
                 type="button"
@@ -145,7 +172,18 @@
             >
                 {#each choices as choice (choice.id)}
                     <li role="none">
-                        <a role="menuitem" tabindex="-1" href={choice.href} onclick={() => close(false)} data-testid="new-menu-{choice.id}">{choice.label}</a>
+                        <a
+                            role="menuitem"
+                            tabindex="-1"
+                            href={choice.href}
+                            onclick={(event) => {
+                                close(false);
+                                choose(event, choice);
+                            }}
+                            data-testid="new-menu-{choice.id}"
+                        >
+                            {choice.label}
+                        </a>
                     </li>
                 {/each}
             </ul>

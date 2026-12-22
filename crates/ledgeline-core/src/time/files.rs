@@ -32,10 +32,19 @@ struct FileState {
 }
 
 /// Time files being edited.
+///
+/// Each file is kept under the first name it was read by. Another name for
+/// the same file (on a disk that ignores case, the tracker's
+/// `time/PJW/2026-12.timedot` and the roll-up's `time/pjw/2026-12.timedot`)
+/// is an alias of it, so the edits made through both land in one text. Kept
+/// apart, the second save would find the first one's write and refuse it as
+/// an outside change, every time.
 #[derive(Debug, Clone)]
 pub struct TimeFiles {
     vault: Arc<dyn Vault>,
     files: BTreeMap<VaultPath, FileState>,
+    /// Another name → the name its file is kept under in `files`.
+    aliases: BTreeMap<VaultPath, VaultPath>,
 }
 
 /// Who and where the tracker writes.
@@ -81,6 +90,7 @@ impl TimeFiles {
         Self {
             vault,
             files: BTreeMap::new(),
+            aliases: BTreeMap::new(),
         }
     }
 
@@ -88,44 +98,83 @@ impl TimeFiles {
     /// an edit lands only over what the book shows.
     #[must_use]
     pub fn with_book(vault: Arc<dyn Vault>, book: &TimeBook) -> Self {
-        let files = book
-            .sources
-            .iter()
-            .filter_map(|source| {
-                Some((
-                    source.path.clone(),
-                    FileState {
-                        text: source.text.clone(),
-                        revision: Some(source.revision.clone()?),
-                        dirty: false,
-                    },
-                ))
-            })
-            .collect();
-        Self { vault, files }
+        let mut files = Self::new(vault);
+        for source in &book.sources {
+            let Some(revision) = source.revision.clone() else {
+                continue;
+            };
+            let state = FileState {
+                text: source.text.clone(),
+                revision: Some(revision),
+                dirty: false,
+            };
+            files.keep(&source.path, state);
+        }
+        files
     }
 
     fn load(&mut self, path: &VaultPath) -> Result<&mut FileState, TimeError> {
-        if !self.files.contains_key(path) {
-            let state = match self.vault.read_pinned(path, None) {
-                Ok((bytes, revision)) => FileState {
-                    text: String::from_utf8(bytes)
-                        .map_err(|_| TimeError::Invalid(format!("{path} is not valid UTF-8")))?,
-                    revision: Some(revision),
-                    dirty: false,
-                },
-                Err(error) if error.is_not_found() => FileState {
-                    text: String::new(),
-                    revision: None,
-                    dirty: false,
-                },
-                Err(error) => return Err(storage(path, &error)),
-            };
-            self.files.insert(path.clone(), state);
-        }
+        let key = match self.aliases.get(path) {
+            Some(key) => key.clone(),
+            None if self.files.contains_key(path) => path.clone(),
+            None => {
+                let state = match self.vault.read_pinned(path, None) {
+                    Ok((bytes, revision)) => FileState {
+                        text: String::from_utf8(bytes).map_err(|_| {
+                            TimeError::Invalid(format!("{path} is not valid UTF-8"))
+                        })?,
+                        revision: Some(revision),
+                        dirty: false,
+                    },
+                    Err(error) if error.is_not_found() => FileState {
+                        text: String::new(),
+                        revision: None,
+                        dirty: false,
+                    },
+                    Err(error) => return Err(storage(path, &error)),
+                };
+                self.keep(path, state)
+            }
+        };
         self.files
-            .get_mut(path)
+            .get_mut(&key)
             .ok_or_else(|| TimeError::NotFound(path.to_string()))
+    }
+
+    /// Keep `state`, just read at `path`: as a file of its own, or as
+    /// another name for a file already kept. Returns the name it's kept
+    /// under.
+    fn keep(&mut self, path: &VaultPath, state: FileState) -> VaultPath {
+        match self.same_file(path, &state) {
+            Some(key) => {
+                self.aliases.insert(path.clone(), key.clone());
+                key
+            }
+            None => {
+                self.files.insert(path.clone(), state);
+                path.clone()
+            }
+        }
+    }
+
+    /// A file already kept that `state`, read at `path`, is: the same
+    /// `(dev, ino)`, or, where the disk reports none (Windows, whose disks
+    /// ignore case), a name differing only in case. A file not there is
+    /// nobody's other name.
+    fn same_file(&self, path: &VaultPath, state: &FileState) -> Option<VaultPath> {
+        let read = state.revision.as_ref()?;
+        self.files
+            .iter()
+            .find(|(key, kept)| {
+                kept.revision
+                    .as_ref()
+                    .is_some_and(|kept| match (kept.identity, read.identity) {
+                        (Some(kept), Some(read)) => kept == read,
+                        (None, None) => key.as_str().to_lowercase() == path.as_str().to_lowercase(),
+                        _ => false,
+                    })
+            })
+            .map(|(key, _)| key.clone())
     }
 
     /// The file's current text (as edited so far); empty for one not there.
@@ -612,6 +661,129 @@ mod tests {
                 .read_to_string(&VaultPath::new("time/pat/2026-11.timedot").expect("p"))
                 .expect("read"),
             "# someone else\n"
+        );
+    }
+
+    /// Books on a real disk, set up for `pat` (so `time/pat/`), as
+    /// [`setup`] does in memory.
+    fn on_disk(dir: &std::path::Path) -> (Arc<dyn Vault>, VaultPath, TimeConfig) {
+        std::fs::write(dir.join("books.journal"), "").expect("main");
+        let vault: Arc<dyn Vault> = Arc::new(crate::vault::LocalVault::new(dir));
+        let main = VaultPath::new("books.journal").expect("main");
+        let config = TimeConfig::default();
+        let plan = setup_plan(
+            &*vault,
+            &main,
+            &config,
+            Some("pat"),
+            "2026-11-30",
+            &default_seed(&[], &config),
+        )
+        .expect("plan");
+        book::create(&*vault, &plan).expect("create");
+        (vault, main, config)
+    }
+
+    /// Patrick's tracker: the person set as `PAT` over a `time/pat/`
+    /// folder, on a disk that ignores case (macOS's default). The tracker
+    /// names `time/PAT/2026-12.timedot`, the roll-up `time/pat/…`: one
+    /// file. Stopping (marker out of one, minutes into the other) and
+    /// switching (stop, then a start that must not find the old marker)
+    /// both refused before, every time. Skipped on a disk that minds case,
+    /// where they are two folders.
+    #[test]
+    fn a_person_in_another_case_than_the_folder_stops_and_switches() {
+        let dir = tempfile::tempdir().expect("dir");
+        std::fs::write(dir.path().join("probe"), "").expect("probe");
+        if !dir.path().join("PROBE").exists() {
+            eprintln!("skipped: this disk minds case");
+            return;
+        }
+        let (vault, main, config) = on_disk(dir.path());
+        let paths = book::paths(&main, &config).expect("paths");
+        let tracker = Tracker {
+            paths: &paths,
+            config: &config,
+            person: Some("PAT"),
+        };
+        let load = || {
+            book::load(&*vault, &main, &config, None)
+                .expect("load")
+                .expect("book")
+        };
+        // A day already in the folder's file, so the roll-up reads it there.
+        let mut files = TimeFiles::with_book(vault.clone(), &load());
+        files
+            .add_minutes(&tracker, "2026-12-01", "internal:admin", 20)
+            .expect("add");
+        files.save().expect("first day");
+
+        let mut files = TimeFiles::with_book(vault.clone(), &load());
+        files
+            .start(
+                &tracker,
+                "clients:acme",
+                &Moment::new("2026-12-21", 9 * 3600),
+            )
+            .expect("start");
+        files.save().expect("start saved");
+
+        // Switch: stop acme with 30 minutes, start beta, in one save.
+        let book = load();
+        assert_eq!(book.running.len(), 1);
+        let mut files = TimeFiles::with_book(vault.clone(), &book);
+        let at = Moment::new("2026-12-21", 9 * 3600 + 30 * 60);
+        files.stop(&tracker, &book.running[0], &at).expect("stop");
+        files.start(&tracker, "clients:beta", &at).expect("switch");
+        assert_eq!(files.pending().len(), 1, "one file, under one name");
+        files.save().expect("switch saved");
+
+        let book = load();
+        assert_eq!(book.running.len(), 1);
+        assert_eq!(book.running[0].account, "clients:beta");
+        let mut files = TimeFiles::with_book(vault.clone(), &book);
+        files
+            .stop(
+                &tracker,
+                &book.running[0],
+                &Moment::new("2026-12-21", 10 * 3600 + 15 * 60),
+            )
+            .expect("stop");
+        files.save().expect("stop saved");
+        assert!(load().running.is_empty());
+
+        let text =
+            std::fs::read_to_string(dir.path().join("time/pat/2026-12.timedot")).expect("read");
+        assert!(text.contains("clients:acme"), "{text}");
+        assert!(text.contains("clients:beta"), "{text}");
+        assert!(!text.contains("running"), "{text}");
+    }
+
+    /// The same file by a second name on any Unix disk: a folder linked
+    /// under another name. Both edits land in its one text.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_reached_by_two_names_is_edited_as_one() {
+        let dir = tempfile::tempdir().expect("dir");
+        std::fs::create_dir_all(dir.path().join("time/pat")).expect("mkdir");
+        let file = dir.path().join("time/pat/2026-12.timedot");
+        std::fs::write(&file, "2026-12-01\n    a  10m\n").expect("write");
+        std::os::unix::fs::symlink("pat", dir.path().join("time/linked")).expect("link");
+        let vault: Arc<dyn Vault> = Arc::new(crate::vault::LocalVault::new(dir.path()));
+        let first = VaultPath::new("time/pat/2026-12.timedot").expect("p");
+        let second = VaultPath::new("time/linked/2026-12.timedot").expect("p");
+        let mut files = TimeFiles::new(vault);
+        files
+            .edit(&first, None, |text| Ok(format!("{text}    b  5m\n")))
+            .expect("first");
+        files
+            .edit(&second, None, |text| Ok(format!("{text}    c  5m\n")))
+            .expect("second");
+        assert_eq!(files.pending().len(), 1);
+        assert_eq!(files.save().expect("save"), vec![first]);
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("read"),
+            "2026-12-01\n    a  10m\n    b  5m\n    c  5m\n"
         );
     }
 

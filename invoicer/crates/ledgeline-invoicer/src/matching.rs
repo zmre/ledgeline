@@ -16,87 +16,18 @@
 use invoicer_core::session::Session;
 use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::accrual::settle::SettleSettings;
-use ledgeline_core::ui_prefs::{
-    self as core, CHECK_FOR_UPDATES, EXTERNAL_EDITOR, EXTERNAL_EDITOR_COMMAND, LedgerSlot,
-    RECEIVABLE_MATCHING, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS, SETTLEMENT_TOLERANCE_BPS,
-    SKIPPED_UPDATE_VERSION, Schema, THEME, TIME_LONG_RUNNING, TIME_OTHER, TIME_PERSON, TIME_PINNED,
-    TIME_STEP, TIME_WEEKLY_TARGET, UI_SCALE, UiPrefsSession, flag,
-};
-use ledgeline_core::vault::{Vault, VaultPath};
+use ledgeline_core::ui_prefs::{self as core, UiPrefsSession};
 use ledgeline_shell::AppDirs;
-use std::sync::Arc;
 
-/// The invoicer's preferences: the theme and scale, the matcher's
-/// three keys and `receivableMatching`, all shared with Ledgeline and all
-/// pinnable; and the time
-/// tracker's `[time]`, the invoicer's own, whose pins and
-/// slot 0 are kept per ledger (account names belong to one ledger). And the
-/// SPA's own view state: whether the sidebar's Library section is open
-/// (`sidebarLibraryOpen`, closed by default). And the update check's two keys,
-/// shared with Ledgeline, so one answer covers both apps, and the external
-/// editor's two, shared with Ledgeline and Reporter.
-pub(crate) static SCHEMA: Schema = Schema {
-    specs: &[
-        THEME,
-        UI_SCALE,
-        SETTLEMENT_LOOKBACK_DAYS,
-        SETTLEMENT_TOLERANCE_BPS,
-        SETTLEMENT_LEAD_DAYS,
-        RECEIVABLE_MATCHING,
-        TIME_PERSON,
-        TIME_PINNED,
-        TIME_OTHER,
-        TIME_STEP,
-        TIME_LONG_RUNNING,
-        TIME_WEEKLY_TARGET,
-        flag("sidebarLibraryOpen", false),
-        CHECK_FOR_UPDATES,
-        SKIPPED_UPDATE_VERSION,
-        EXTERNAL_EDITOR,
-        EXTERNAL_EDITOR_COMMAND,
-    ],
-    pinnable: &[
-        "theme",
-        "uiScale",
-        "settlementLookbackDays",
-        "settlementToleranceBps",
-        "settlementLeadDays",
-        "receivableMatching",
-    ],
-    per_ledger: &["time.pinned", "time.other"],
-    // The time routes read these themselves, so they must hold in browser
-    // storage too (e2e, a browser on `--server`).
-    server_side: &[
-        "time.person",
-        "time.pinned",
-        "time.other",
-        "time.step",
-        "time.long-running",
-        "time.weekly-target",
-    ],
-};
-
-/// Where the books' `ledgeline.toml` is, and how `ui-prefs.toml` keys the
-/// books' own values: beside the main journal `main` in `vault`.
-pub(crate) fn ledger_of(vault: &Arc<dyn Vault>, main: &VaultPath) -> (LedgerSlot, String) {
-    (
-        LedgerSlot::beside(Arc::clone(vault), &main.parent().unwrap_or_default()),
-        vault.key(main).to_string_lossy().into_owned(),
-    )
-}
+/// The invoicer's preferences schema, shared with Ledgeline Timer:
+/// [`invoicer_core::prefs`].
+pub(crate) use invoicer_core::prefs::SCHEMA;
 
 /// The matcher's effective settings for the books `session` has open, read
 /// from the files (never browser mode: the CLI has no browser).
 pub(crate) fn settle_settings(app_dirs: &AppDirs, session: &Session) -> SettleSettings {
-    let (ledger, ledger_id) = ledger_of(&session.shared_vault(), session.main());
     let prefs = UiPrefsSession::default();
-    let ctx = core::Context {
-        schema: &SCHEMA,
-        session: &prefs,
-        global_file: app_dirs.config_file(core::GLOBAL_FILE),
-        ledger,
-        ledger_id: Some(ledger_id),
-    };
+    let ctx = books_context(app_dirs, session, &prefs);
     core::settle_settings(core::current(&ctx).prefs())
 }
 
@@ -114,13 +45,20 @@ pub(crate) fn receivable_matching_in(
     session: &Session,
     prefs: &UiPrefsSession,
 ) -> Matching {
-    let (ledger, ledger_id) = ledger_of(&session.shared_vault(), session.main());
-    let ctx = core::Context {
-        schema: &SCHEMA,
-        session: prefs,
-        global_file: app_dirs.config_file(core::GLOBAL_FILE),
-        ledger,
-        ledger_id: Some(ledger_id),
-    };
+    let ctx = books_context(app_dirs, session, prefs);
     core::receivable_matching(core::current(&ctx).prefs())
+}
+
+/// The preferences of the books `session` has open, through `prefs`.
+fn books_context<'a>(
+    app_dirs: &AppDirs,
+    session: &Session,
+    prefs: &'a UiPrefsSession,
+) -> core::Context<'a> {
+    invoicer_core::prefs::books_context(
+        prefs,
+        app_dirs.config_file(core::GLOBAL_FILE),
+        &session.shared_vault(),
+        session.main(),
+    )
 }

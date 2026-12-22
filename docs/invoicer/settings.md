@@ -7,7 +7,7 @@ tags: [invoicer]
 
 # Invoicer settings
 
-The **Settings** page holds everything you can change about how the invoicer works with your books. It has two tabs. **These books** holds the settings of the books you have open, and **Appearance** holds the theme and text size, which are shared with Ledgeline.
+The **Settings** page holds everything you can change about how the invoicer works with your books. It has two tabs. **These books** holds the settings of the books you have open, and **Appearance** holds the theme and text size, which are shared with Ledgeline, and the time tracker's choices for this computer.
 
 These books' settings are kept in `ledgeline.toml`, the file beside your main journal that Ledgeline also reads. You never have to open that file, but you can. [In the settings file](#in-the-settings-file) lists every setting as the file writes it.
 
@@ -239,12 +239,18 @@ They save with the rest of the form, when you press Save. They apply to every se
 
 ## Appearance
 
-The Appearance tab sets the [theme](../settings/themes.md) and the text size. They are shared with Ledgeline, so a change here changes it there too. Each applies the moment you choose it. There is no Save.
+The Appearance tab sets the [theme](../settings/themes.md) and the text size. They are shared with Ledgeline, so a change here changes it there too. Each applies the moment you choose it. There is no Save. In the desktop app, a change made in Ledgeline or in the menu bar timer shows here at once.
 
 - **Theme.** Click a theme's card to use it. On a card with **Auto**, **Light** and **Dark**, Auto follows your system's light or dark setting.
 - **Text size.** Choose from 70% to 200%, or use **−**, **+** and **Reset**. All text grows or shrinks together, and the layout around it follows. <kbd>Cmd</kbd>+<kbd>+</kbd>, <kbd>Cmd</kbd>+<kbd>−</kbd> and <kbd>Cmd</kbd>+<kbd>0</kbd> (<kbd>Ctrl</kbd> on Linux) do the same from anywhere in the app, as does the desktop app's View menu.
 
 Tick **Use for these books only** beside either one to keep it for the books you have open, as with the payment-matching settings. "These books have their own theme." then shows under Theme.
+
+**Time tracker** holds the time tracker's choices. Each applies at once, and only on this computer, so none can be kept for one set of books:
+
+- **Show the timer button**: the round button at the bottom right of every screen that opens the [time tracker](../time/tracking.md#the-timer-button). It's on until you turn it off.
+- **The running time counts**: what the running time counts in the light, in the timer button's tooltip, in the window title and in the menu bar timer. **That account's time today** (the default) carries on from where it was when you come back to an account. **All of today's time** counts every account, and **This stretch only** counts from the last start. See [Tracking time](../time/tracking.md#the-light-in-the-sidebar).
+- **Menu bar timer**, in the macOS app only: **Open the menu bar timer** opens [Ledgeline Timer](../time/menu-bar-timer.md), which keeps the tracker in the menu bar. If you quit the Timer, this brings it back. **Open it when the Invoicer starts** starts the Timer each time the Invoicer opens, unless it's already running. It's off until you tick it, or open the Timer while the tracker's question is still unanswered. The Timer's own settings, such as its keys and starting at login, are in the Timer. The text here names its activation key as you set it there.
 
 **Updates**, at the foot of the tab, turns the check for a newer version on or off and has **Check now**. The answer is shared with Ledgeline. See [Checking for updates](../settings/updates.md).
 

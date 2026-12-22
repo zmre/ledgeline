@@ -93,9 +93,49 @@ fn app_with_prefs(
 ) -> App {
     let (dir, journal) = fixture_named(name);
     prepare(&dir.path().join("books"));
-    let books = Arc::new(OpenBooks::open(&journal, false).expect("opens"));
     let app_dirs = AppDirs::under(dir.path().join("config"));
-    let state = AppState::with_prefs(Some(Arc::clone(&books)), app_dirs, native, prefs);
+    app_over(dir, &journal, app_dirs, native, prefs, |state| state)
+}
+
+/// [`app_on`] with its UI preferences in `app_dirs`, so two copies of the
+/// books can share one config folder.
+pub(super) fn app_on_config(name: &str, app_dirs: AppDirs) -> App {
+    app_on_config_with(name, app_dirs, |state| state)
+}
+
+/// [`app_on_config`], its state finished by `finish` (something only a few
+/// tests give it, such as Ledgeline Timer's launcher).
+pub(super) fn app_on_config_with(
+    name: &str,
+    app_dirs: AppDirs,
+    finish: impl FnOnce(AppState) -> AppState,
+) -> App {
+    let (dir, journal) = fixture_named(name);
+    app_over(
+        dir,
+        &journal,
+        app_dirs,
+        None,
+        UiPrefsSession::default(),
+        finish,
+    )
+}
+
+fn app_over(
+    dir: tempfile::TempDir,
+    journal: &Path,
+    app_dirs: AppDirs,
+    native: Option<Arc<dyn super::native::Native>>,
+    prefs: UiPrefsSession,
+    finish: impl FnOnce(AppState) -> AppState,
+) -> App {
+    let books = Arc::new(OpenBooks::open(journal, false).expect("opens"));
+    let state = finish(AppState::with_prefs(
+        Some(Arc::clone(&books)),
+        app_dirs,
+        native,
+        prefs,
+    ));
     let token = AccessToken::parse(TOKEN).expect("token");
     let security = Security::local(token.clone(), PORT);
     App {
@@ -214,6 +254,34 @@ async fn ui_prefs_are_the_shared_theme_and_scale() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let saved: serde_json::Value = serde_json::from_str(&body).expect("json");
     assert_eq!(saved["prefs"]["sidebarLibraryOpen"], true, "{body}");
+    // The round timer button: shown until it is turned off, then saved off.
+    assert_eq!(prefs["prefs"]["timerButton"], true);
+    let patch = Request::patch("/api/ui-prefs")
+        .header(header::HOST, HOST)
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"timerButton":false}"#))
+        .unwrap();
+    let (status, _, body) = send(&app.router, patch).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let saved: serde_json::Value = serde_json::from_str(&body).expect("json");
+    assert_eq!(saved["prefs"]["timerButton"], false, "{body}");
+    // Saved in this computer's ui-prefs.toml, never in the books' own file.
+    let config = AppDirs::under(books_root(&app).parent().unwrap().join("config"));
+    let global = std::fs::read_to_string(config.config_file("ui-prefs.toml").unwrap()).unwrap();
+    assert!(global.contains("timerButton = false"), "{global}");
+    let ledger =
+        std::fs::read_to_string(books_root(&app).join("ledgeline.toml")).unwrap_or_default();
+    assert!(!ledger.contains("timerButton"), "{ledger}");
+    // It can't be kept for one set of books: it is this computer's.
+    let pin = Request::post("/api/ui-prefs/pin")
+        .header(header::HOST, HOST)
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"key":"timerButton","pinned":true}"#))
+        .unwrap();
+    let (status, _, body) = send(&app.router, pin).await;
+    assert!(status.is_client_error(), "{status} {body}");
     // A key only Ledgeline knows is refused, not written.
     let patch = Request::patch("/api/ui-prefs")
         .header(header::HOST, HOST)

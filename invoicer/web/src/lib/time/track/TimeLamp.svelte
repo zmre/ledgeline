@@ -1,29 +1,34 @@
 <!-- The sidebar's lamp, above the section links on
-     every screen. Running: a green ▶, the account, the live elapsed time and
-     its key. Stopped: a grey ■, the last account and the key that resumes
-     it. No red anywhere, and colour is never the only signal: the shape, the
-     words in the accessible name ("running", "stopped") and the elapsed time
-     carry it too.
+     every screen. Running: a green ▶, the account, its live figure (what
+     Settings has it count: the account's time today, all of today's, or
+     this stretch) and its key. Stopped: a grey ■, the last account and the
+     key that resumes it. No red anywhere, and colour is never the only
+     signal: the shape, the words in the accessible name ("running",
+     "stopped") and the figure carry it too.
 
      The lamp is the tracker: a click, or `T` from any screen, opens the
      panel beside it (LampPanel: the slots, ±step, the note, Open Track);
      `T` again, Escape or a click outside closes it, and focus comes back to
      the lamp. The lamp's wrapper is the panel's dismissible node, so a click
-     on the lamp itself closes the panel rather than reopening it.
+     on the lamp itself closes the panel rather than reopening it. The panel
+     is one at a time (`TrackerPanel`, shared with the round timer button):
+     opening it here closes it there.
 
      Before time tracking is set up the lamp is one quiet "Set up time
      tracking", and its panel points to Track's setup. Nothing at all while
      the state is unknown (no books, a failed read). A write that didn't go
      through says so under the lamp, quietly. -->
 <script lang="ts">
-    import {tick} from "svelte";
+    import {tick, untrack} from "svelte";
     import {IS_MAC} from "#ui/keys/chord.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
-    import {elapsedText, slotHint} from "./format.js";
+    import {slotHint} from "./format.js";
     import LampPanel from "./LampPanel.svelte";
+    import type {MenuBarTimer} from "./menuBar.svelte.js";
+    import {TrackerPanel} from "./panel.svelte.js";
     import type {Tracker} from "./tracker.svelte.js";
 
     let {
@@ -31,35 +36,43 @@
         trackHref,
         onPick = () => {},
         mac = IS_MAC,
+        panel = new TrackerPanel(),
+        menuBar = null,
     }: {
         tracker: Tracker;
         trackHref: string;
         /** An empty slot 1–9 pressed in the panel: Track, its picker open for that slot. */
         onPick?: (key: number) => void;
         mac?: boolean;
+        /** Where the panel is open, shared with the timer button (the layout's); a lamp of its own otherwise. */
+        panel?: TrackerPanel;
+        /** The menu bar timer's first-use card, for the panel (the layout's). */
+        menuBar?: MenuBarTimer | null;
     } = $props();
 
     const uid = $props.id();
     const shown = $derived(tracker.state);
     const running = $derived(shown?.running ?? null);
     const last = $derived(shown?.last ?? null);
-    const elapsed = $derived(elapsedText(tracker.elapsed));
-    const runningHint = $derived(running?.slot != null ? slotHint(running.slot, mac) : null);
-    const resumeHint = $derived(last?.slot != null ? slotHint(last.slot, mac) : null);
+    const elapsed = $derived(tracker.runningText);
+    // No hint for slot 0: its key opens the account search, so it neither stops nor resumes.
+    const hintFor = (slot: number | null | undefined): string | null => (slot != null && slot !== 0 ? slotHint(slot, mac) : null);
+    const runningHint = $derived(hintFor(running?.slot));
+    const resumeHint = $derived(hintFor(last?.slot));
 
-    let open = $state(false);
+    const open = $derived(panel.at === "lamp");
     let lampButton = $state<HTMLButtonElement | null>(null);
 
     function show(): void {
         // The opener dismissible restores to, whichever way the panel opened.
         lampButton?.focus();
-        open = true;
+        panel.open("lamp");
     }
 
     /** Close, focus back on the lamp (a click elsewhere then takes it, as clicks do). */
     function close(): void {
         if (!open) return;
-        open = false;
+        panel.close("lamp");
         void tick().then(() => lampButton?.focus());
     }
 
@@ -70,7 +83,7 @@
 
     // The panel is gone with the state (the books closed).
     $effect(() => {
-        if (shown === null) open = false;
+        if (shown === null) untrack(() => panel.close("lamp"));
     });
 
     registerKeys({
@@ -130,11 +143,20 @@
                 </span>
             {:else}
                 <span class="text-base-content/50" aria-hidden="true">■</span>
-                <span>Not tracking</span>
+                <span>No active timer</span>
             {/if}
         </button>
         {#if open}
-            <LampPanel {tracker} {trackHref} id="{uid}-panel" {onPick} onClose={() => close()} />
+            <LampPanel
+                {tracker}
+                {trackHref}
+                id="{uid}-panel"
+                search={panel.search}
+                onSearched={() => (panel.search = false)}
+                {onPick}
+                onClose={() => close()}
+                {menuBar}
+            />
         {/if}
         {#if tracker.message !== null && !open}
             <p class="mt-1 px-1 text-xs text-base-content/70" role="status" data-testid="time-lamp-message">{tracker.message}</p>

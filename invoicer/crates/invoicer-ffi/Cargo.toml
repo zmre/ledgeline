@@ -1,6 +1,6 @@
 [package]
 name = "invoicer-ffi"
-description = "UniFFI surface of Ledgeline Invoicer for its iOS app. Internal crate, versioned in lockstep with the workspace; no API stability guarantees."
+description = "UniFFI surfaces of Ledgeline Invoicer: its iOS app, and Ledgeline Timer's tracker. Internal crate, versioned in lockstep with the workspace; no API stability guarantees."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,8 +11,9 @@ repository.workspace = true
 publish = false
 
 [lib]
-# `staticlib` is `libinvoicer_ffi.a`, what the Invoicer iOS target links (it
-# carries ledgeline-ffi's shared transport too); `lib` keeps it an ordinary
+# `staticlib` is `libinvoicer_ffi.a`: with the default `app` feature what the
+# Invoicer iOS target links (it carries ledgeline-ffi's shared transport too);
+# with `timer` alone what Ledgeline Timer links. `lib` keeps it an ordinary
 # Rust dependency for the tests.
 crate-type = ["lib", "staticlib"]
 name = "invoicer_ffi"
@@ -28,29 +29,59 @@ bench = false
 test = false
 
 [features]
+default = ["app"]
+# The Invoicer iOS app's surface (`InvoicerApp`, `InvoicerHost`,
+# `write_sample_books`): the whole invoicer server, in-process.
+app = [
+    "dep:ledgeline-ffi",
+    "dep:ledgeline-invoicer",
+    "dep:async-trait",
+    "dep:futures",
+    "dep:tokio",
+]
+# Ledgeline Timer's surface (`TimerCore`): the tracker over
+# `invoicer_core::time` and a watcher on the books' time files. No web
+# server, no MBR, no invoices: build it with `--no-default-features
+# --features timer`.
+timer = ["dep:ledgeline-invoicer-core", "dep:notify", "dep:chrono", "dep:serde_json", "dep:dunce"]
 # The `uniffi-bindgen` binary only. Apple hosts only, like the rest of UniFFI.
 bindgen = ["uniffi/cli"]
 
 [dependencies]
+ledgeline-core = { workspace = true }
+# `AppDirs`: the open takes it (`app`, built by ledgeline-ffi's
+# `mobile_dirs`); the Timer finds ui-prefs.toml and its data folder with it.
+ledgeline-shell = { workspace = true }
+thiserror = { workspace = true }
+
+# `app`.
 # The app-agnostic half of ledgeline-ffi: the runtime, the
 # transport (`LedgelineResponse`, `Header`, `MobileError`), the coordinated
 # vault and its `FileCoordinator`, the dataless-file policy. Not `mobile`:
 # Ledgeline's own server stays out of this staticlib.
-ledgeline-ffi = { path = "../../../crates/ledgeline-ffi", features = ["transport"] }
+ledgeline-ffi = { path = "../../../crates/ledgeline-ffi", features = ["transport"], optional = true }
 # The invoicer's server without a socket or a watcher.
-ledgeline-invoicer = { path = "../ledgeline-invoicer", default-features = false, features = ["mobile"] }
-ledgeline-core = { workspace = true }
-# `AppDirs`, which the open takes (built by ledgeline-ffi's `mobile_dirs`).
-ledgeline-shell = { workspace = true }
-thiserror = { workspace = true }
+ledgeline-invoicer = { path = "../ledgeline-invoicer", default-features = false, features = ["mobile"], optional = true }
 # `InvoicerHost`'s async methods (the PDF, the pickers) are foreign futures:
 # UniFFI's async callback interfaces are written with `#[async_trait]`, and
 # the code it generates names `::async_trait`. Already in Cargo.lock.
-async-trait = "0.1"
+async-trait = { version = "0.1", optional = true }
 # Waiting for a foreign future on a blocking thread (`Native::pick_file`).
 # Already a dependency of ledgeline-ffi's transport.
-futures = "0.3"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
+futures = { version = "0.3", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"], optional = true }
+
+# `timer`. Every one already in Cargo.lock, at the versions the invoicer's
+# server uses.
+ledgeline-invoicer-core = { workspace = true, optional = true }
+# The Timer's own watcher on the books' time files (each app has its own).
+notify = { version = "9", optional = true }
+# The local clock.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"], optional = true }
+# Preference patches (`ui_prefs::Patch` is built from JSON).
+serde_json = { workspace = true, optional = true }
+# The watched folders' canonical paths (no `\\?\` on Windows).
+dunce = { workspace = true, optional = true }
 
 # As ledgeline-ffi: UniFFI only on Apple targets (macOS included, where the
 # tests exercise the exported surface), so Linux builds never compile it.

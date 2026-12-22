@@ -102,7 +102,7 @@ The **Library** holds what invoices are made from. Click it to open or close it.
 
 **Settings**, at the foot of the sidebar, holds these books' settings and the appearance. <kbd>g</kbd> <kbd>,</kbd> or <kbd>Cmd</kbd>+<kbd>,</kbd> opens it too. See [Settings](settings.md).
 
-The **New** button at the top of the sidebar starts a new invoice. Its menu also offers a new customer, catalog item, snippet or template, and, once time tracking is set up, **Bill time…**, which opens To bill and starts **Bill all…**. Press <kbd>?</kbd> anywhere to see the [keyboard shortcuts](keyboard.md) for the page you are on.
+The **New** button at the top of the sidebar starts a new invoice. Its menu also offers a new customer, catalog item, snippet or template. Once time tracking is set up, it also has **Start timer…**, which opens the time tracker on its account search, **Log time…**, which opens Entries with the Add time form open, and **Bill time…**, which opens To bill and starts **Bill all…**. See [the New menu's time choices](../time/tracking.md#from-the-new-menu). Press <kbd>?</kbd> anywhere to see the [keyboard shortcuts](keyboard.md) for the page you are on.
 
 Web and email links in notes and invoices open in your browser and mail app.
 

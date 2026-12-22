@@ -22,7 +22,6 @@ use invoicer_core::time::{TimeBooks, TimeOpError};
 use ledgeline_core::accrual::books_config;
 use ledgeline_core::time::book::TimePaths;
 use ledgeline_core::time::model::TimeBook;
-use ledgeline_core::time::timeclock::Moment;
 use ledgeline_core::vault::{Vault, VaultPath};
 use mbr_core::Config as MbrConfig;
 use mbr_core::raw_html::RawHtmlPolicy;
@@ -42,6 +41,10 @@ pub(super) const SETTINGS_FILE: &str = "ledgeline.toml";
 /// paths are relative to the books folder (a journal outside it by its file
 /// name).
 pub(crate) use ledgeline_shell::events::Changed;
+
+/// This computer's `ui-prefs.toml` changed on disk: what `GET /api/events`
+/// sends the SPA as `prefs`, so it reads its preferences again.
+pub(crate) use ledgeline_shell::events::PrefsChanged;
 
 /// MBR over the books folder, one of two ways.
 pub(super) enum MbrServer {
@@ -99,11 +102,15 @@ pub(crate) struct OpenBooks {
     /// every listener's stream (File → Open: the SPA reconnects to the new
     /// books).
     changes: broadcast::Sender<Changed>,
+    /// `ui-prefs.toml` changed on disk ([`OpenBooks::prefs_changed`]): sent
+    /// by the desktop window's watcher, which follows that file while these
+    /// books are open. Dropped with the books, as [`Self::changes`] is.
+    prefs: broadcast::Sender<PrefsChanged>,
     /// The editor's unsaved previews.
     drafts: DraftPreviews,
     /// The time book, read on first use and again after any
-    /// change to a time file ([`Self::forget_time`]); and the tracker's last
-    /// stop, which a timedot file doesn't record (snap).
+    /// change to a time file ([`Self::forget_time`]). The tracker's last
+    /// stop is the app state's, kept per machine (`AppState::last_stops`).
     time: Mutex<TimeCache>,
     /// Serializes this app's time writes: each re-reads and re-applies on a
     /// change on disk, but two of ours needn't race.
@@ -115,9 +122,6 @@ pub(crate) struct OpenBooks {
 pub(crate) struct TimeCache {
     /// The book as last read, with the settings it was read under.
     book: Option<(Arc<TimeBook>, TimePaths)>,
-    /// When this app last stopped a timer, and which, per person (`""`:
-    /// none).
-    pub(crate) last_stop: std::collections::BTreeMap<String, (Moment, String)>,
 }
 
 impl std::fmt::Debug for OpenBooks {
@@ -206,6 +210,7 @@ impl OpenBooks {
             refresh: super::refresh::RefreshState::default(),
             renderer: Mutex::new(None),
             changes: ledgeline_shell::events::channel(),
+            prefs: ledgeline_shell::events::channel(),
             drafts: DraftPreviews::default(),
             time: Mutex::new(TimeCache::default()),
             time_writes: Mutex::new(()),
@@ -357,11 +362,6 @@ impl OpenBooks {
             .book = None;
     }
 
-    /// The time state, locked (the tracker's last stop).
-    pub(crate) fn time_state(&self) -> MutexGuard<'_, TimeCache> {
-        self.time.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// Hold while writing time files.
     pub(crate) fn time_writes(&self) -> MutexGuard<'_, ()> {
         self.time_writes
@@ -417,6 +417,25 @@ impl OpenBooks {
     /// Listen for change events ([`Changed`]).
     pub(crate) fn subscribe(&self) -> broadcast::Receiver<Changed> {
         self.changes.subscribe()
+    }
+
+    /// Listen for `ui-prefs.toml` changes ([`PrefsChanged`]).
+    pub(crate) fn subscribe_prefs(&self) -> broadcast::Receiver<PrefsChanged> {
+        self.prefs.subscribe()
+    }
+
+    /// `ui-prefs.toml` changed on disk (the watcher saw it): tell every
+    /// listener, so the SPA reads its preferences, and the tracker its pins,
+    /// again. Another app's save (Ledgeline Timer's, Ledgeline's) and this
+    /// app's own alike: the SPA keeps an edit of its own that is still being
+    /// saved (`invoicer/web/src/lib/uiPrefs.svelte.ts`).
+    #[cfg_attr(
+        not(feature = "server"),
+        allow(dead_code, reason = "the watcher's; the iOS app has none")
+    )]
+    pub(crate) fn prefs_changed(&self) {
+        // No listener is no error.
+        let _ = self.prefs.send(PrefsChanged);
     }
 
     /// React to the files `changed` on disk (a settled watcher burst):

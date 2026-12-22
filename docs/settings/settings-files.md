@@ -18,7 +18,30 @@ Ledgeline keeps its own settings in TOML files, and so does [Ledgeline Invoicer]
 
 View settings are the choices Ledgeline remembers as you work: the theme and interface scale, which journal columns show, which panels are open, the Review and Find Matches numbers, the benchmark lines on the Stocks chart, and the like.
 
-Ledgeline Invoicer reads and writes the same `ui-prefs.toml` for the settings it shares with Ledgeline: the theme, the interface scale and the three invoice matching settings. It also keeps a few of its own there, which Ledgeline leaves alone, such as `sidebarLibraryOpen`: whether its sidebar's Library is open.
+Ledgeline Invoicer reads and writes the same `ui-prefs.toml` for the settings it shares with Ledgeline: the theme, the interface scale and the three invoice matching settings. It also keeps a few of its own there, which Ledgeline leaves alone, such as `sidebarLibraryOpen`, whether its sidebar's Library is open, and `timerButton`, whether its round timer button shows (on unless set to `false`).
+
+On a Mac, `menuBarTimer` says whether the Invoicer starts [Ledgeline Timer](../time/menu-bar-timer.md) when it opens. With `on`, it starts the Timer unless the Timer is already running. With `off`, it doesn't. It's `ask` until you answer the tracker's **Keep the timer in the menu bar?** or set **Open it when the Invoicer starts** in the Invoicer's settings. `ask` doesn't start the Timer either. Opening the Timer by hand leaves an `on` or `off` as it is. The Timer keeps its own settings under `[timer]`, and shares `running-shows` under `[time]` with the Invoicer:
+
+| Key                    | Default            | Means                                                                                       |
+|------------------------|--------------------|---------------------------------------------------------------------------------------------|
+| `[timer] books`        | none               | The main journal the Timer tracks, as an absolute path. Set to the Invoicer's books the first time the Invoicer opens the Timer |
+| `[timer] hotkey`       | `"ctrl+alt+cmd+t"` | The key that opens the Timer's panel from any app                                           |
+| `[timer] direct-keys`  | `false`            | Whether Control+Option+Command+1 … 9, 0 and . act without the panel                         |
+| `[timer] toast`        | `true`             | Whether the Timer shows its confirmation for each start and stop                            |
+| `[time] running-shows` | `"account"`        | What a running time counts: `account` (that account's time today), `day` (all of today's) or `session` (this stretch) |
+
+```toml
+menuBarTimer = "on"
+
+[time]
+running-shows = "account"
+
+[timer]
+books = "/Users/pat/books/books.journal"
+direct-keys = true
+```
+
+`timerButton`, `menuBarTimer`, the `[timer]` keys and `[time] running-shows` belong to this computer, so they are only read from `ui-prefs.toml`. Books you share can't choose them for someone else. One of them in a books folder's `ledgeline.toml` is ignored, with a message saying so.
 
 The list of recently opened journals stays in `recent.json`, in the same config folder.
 
@@ -33,7 +56,7 @@ The list of recently opened journals stays in `recent.json`, in the same config 
 
 The portable zip uses its own folder because it ships with a `data` folder beside `ledgeline.exe`. Delete that folder and the portable copy uses `%APPDATA%` like the installed app. Ledgeline still reads your `hledger.conf` from your Windows profile in portable mode, because it belongs to hledger, not to Ledgeline.
 
-Set `LEDGELINE_CONFIG_DIR` to use a different folder. It moves all of these files at once.
+Set `LEDGELINE_CONFIG_DIR` to use a different folder. It moves all of these files at once. The Invoicer passes it on to the [menu bar timer](../time/menu-bar-timer.md) it opens, with `LEDGELINE_DATA_DIR` if you set that too. A Timer that's already running keeps the folders it started with until you quit it.
 
 ## Which value wins
 
@@ -198,7 +221,7 @@ Your comments, the order of the keys, `[ui]`, `[books]`, `[sync]` and keys it do
 
 ### `[time]`
 
-[Time tracking](../time/index.md) keeps the names and places of its files under `[time]`, with `[time.tags]` and `[time.words]` for tag names and the words it writes. Only you, or **Use existing…** in its setup, write there. [Time file settings](../time/formats.md#book-settings) lists the keys. Your own time choices, such as your name in the time files, go under `[time]` in `ui-prefs.toml`.
+[Time tracking](../time/index.md) keeps the names and places of its files under `[time]`, with `[time.tags]` and `[time.words]` for tag names and the words it writes. Only you, or **Use existing…** in its setup, write there. [Time file settings](../time/formats.md#book-settings) lists the keys. Your own time choices, such as your name in the time files and what a running time counts, go under `[time]` in `ui-prefs.toml`.
 
 ### Choosing the assistant for one ledger
 

@@ -10,6 +10,10 @@
 //!   the customer note's time keys, and timekeeper notes.
 //! - [`track`]: the slot tracker: state, toggle,
 //!   stop, adjust, snap, note.
+//! - [`tracking`]: the tracker as every app drives it — a slot or an
+//!   account, slot 0's memory, and the last stop ([`last_stop`]) — so the
+//!   Invoicer, its command line and Ledgeline Timer behave the same; and
+//!   [`shows`], what a running timer's figure counts.
 //! - [`entries`]: Entries: list, add, edit, delete, bulk.
 //! - [`accounts`]: the Accounts page.
 //! - [`report`]: summaries, unbilled and unpaid time.
@@ -23,11 +27,14 @@
 pub mod accounts;
 pub mod bill;
 pub mod entries;
+pub mod last_stop;
 pub mod link;
 pub mod pay;
 pub mod report;
 pub mod round;
+pub mod shows;
 pub mod track;
+pub mod tracking;
 
 use crate::books::BooksError;
 use crate::draft::DraftError;
@@ -81,6 +88,10 @@ pub enum TimeOpError {
     /// The request reads, but the time isn't in a state for it.
     #[error("{0}")]
     Conflict(String),
+    /// A slot with no account in it: an empty pin, or Other… with nothing
+    /// chosen yet. A conflict, as the app and the command line answer it.
+    #[error("slot {0} is empty: pin an account, or choose one through Other…")]
+    SlotEmpty(u8),
     /// Releasing an invoice's time by hand while the invoice still exists
     /// (a draft, or sent and not void): the same hours would bill twice.
     #[error("{0}")]
@@ -116,7 +127,7 @@ impl TimeOpError {
             Self::Locked(_) => "locked",
             Self::NotFound(_) => "not-found",
             Self::BadRequest(_) => "bad-request",
-            Self::Conflict(_) => "conflict",
+            Self::Conflict(_) | Self::SlotEmpty(_) => "conflict",
             Self::InvoiceExists(_) => "invoice-exists",
             Self::Books(error) => error.code(),
             Self::Draft(DraftError::Exists(_) | DraftError::DuplicateNumber { .. }) => "exists",
@@ -215,6 +226,17 @@ pub fn moment_from_epoch(seconds: i64) -> Moment {
     Moment::new(
         iso_from_days(seconds.div_euclid(86_400)),
         u32::try_from(seconds.rem_euclid(86_400)).unwrap_or(0),
+    )
+}
+
+/// A local clock reading (`chrono::Local::now().naive_local()`) as the time
+/// files write it: its date, and its whole seconds since midnight.
+#[must_use]
+pub fn moment_at(local: &chrono::NaiveDateTime) -> Moment {
+    use chrono::Timelike as _;
+    Moment::new(
+        local.date().format("%Y-%m-%d").to_string(),
+        local.num_seconds_from_midnight(),
     )
 }
 
@@ -521,6 +543,13 @@ impl TimeBooks {
         &self.main
     }
 
+    /// What `ui-prefs.toml` keys these books' pins by, and the last stop:
+    /// the main journal's key in the vault ([`crate::prefs::ledger_id`]).
+    #[must_use]
+    pub fn ledger_id(&self) -> String {
+        crate::prefs::ledger_id(&*self.vault, &self.main)
+    }
+
     /// Whether the roll-up exists.
     #[must_use]
     pub fn is_set_up(&self) -> bool {
@@ -810,6 +839,11 @@ mod tests {
             Some(Moment::new("2026-11-26", 50_700))
         );
         assert_eq!(parse_moment("2026-11-26"), None);
+        // A clock reading: the fraction of a second dropped.
+        let local = chrono::NaiveDate::from_ymd_opt(2026, 11, 26)
+            .and_then(|date| date.and_hms_milli_opt(14, 5, 12, 999))
+            .expect("a time");
+        assert_eq!(moment_at(&local), at);
         let prefs = TimePrefs::from_prefs(&serde_json::json!({
             "time": {"person": "pat", "pinned": ["a", "", "b"], "other": null, "step": 10}
         }));

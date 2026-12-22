@@ -183,6 +183,18 @@ const FORBIDDEN_LEDGER_KEYS: &[&str] = &[
     // Which engine imports run on: a cloned repository's file must not
     // choose to run hledger.
     ledgeline::ENGINE.key,
+    // Ledgeline Invoicer's menu bar timer, THIS computer's: whether it was
+    // offered, and Ledgeline Timer's own books, keys and toast. Books that
+    // travel can't choose which books another computer's Timer opens.
+    "menuBarTimer",
+    "timer.books",
+    "timer.hotkey",
+    "timer.direct-keys",
+    "timer.toast",
+    // How the running time is counted, and whether the round timer button
+    // shows: THIS computer's, as the Invoicer's settings page says.
+    "timerButton",
+    TIME_RUNNING_SHOWS.key,
 ];
 
 /// Theme ids. A family id (`github`) follows the OS light/dark
@@ -457,6 +469,19 @@ pub const TIME_LONG_RUNNING: Spec = whole("time.long-running", 0, 24 * 60, 240);
 
 /// The week strip's target, in hours; 0 is none.
 pub const TIME_WEEKLY_TARGET: Spec = whole("time.weekly-target", 0, 168, 0);
+
+/// What a running timer's figure counts, wherever it shows (the Invoicer's
+/// lamp and window title, Ledgeline Timer's menu bar): `account`, the running
+/// account's time today, so a timer stopped or switched away from picks up
+/// where it left off; `day`, everything tracked today; `session`, only the
+/// stretch since this start.
+pub const TIME_RUNNING_SHOWS: Spec = Spec {
+    key: "time.running-shows",
+    kind: Kind::Choice {
+        allowed: &["account", "day", "session"],
+        default: "account",
+    },
+};
 
 /// The matcher's settings from effective preferences ([`WireUiPrefs::prefs`]):
 /// the ledger's pinned value, else the global one, else the default, as
@@ -1485,9 +1510,11 @@ fn ledger_layer(schema: &Schema, document: &DocumentMut) -> Layer {
     });
     let ui = document.get(UI_TABLE).and_then(Item::as_table_like);
     for key in FORBIDDEN_LEDGER_KEYS {
+        // `lookup`, so a group member (`timer.books`) is found under its
+        // group's table as well.
         let (at_root, in_ui) = (
-            document.contains_key(key),
-            ui.is_some_and(|table| table.contains_key(key)),
+            lookup(document.as_table(), key).is_some(),
+            ui.is_some_and(|table| lookup(table, key).is_some()),
         );
         let spellings = [(at_root, (*key).to_string()), (in_ui, format!("ui.{key}"))];
         for (present, spelled) in spellings {
@@ -3279,6 +3306,67 @@ unknownKey = { deep = [1, 2] }
         let (prefs, issues) = effective("", global);
         assert!(issues.is_empty(), "{issues:?}");
         assert_eq!(prefs["externalEditor"], true);
+    }
+
+    /// The Invoicer's menu bar timer keys, its timer button and what the
+    /// running time counts are this computer's: a ledger file's are ignored
+    /// and named, group members included, and a save of one never goes
+    /// there.
+    #[test]
+    fn the_menu_bar_timer_keys_are_never_read_from_the_ledger_file() {
+        static TIMER: Schema = Schema {
+            specs: &[
+                THEME,
+                Spec {
+                    key: "menuBarTimer",
+                    kind: Kind::Choice {
+                        allowed: &["ask", "on", "off"],
+                        default: "ask",
+                    },
+                },
+                Spec {
+                    key: "timer.books",
+                    kind: Kind::FileId,
+                },
+                flag("timer.toast", true),
+                flag("timerButton", true),
+                TIME_RUNNING_SHOWS,
+            ],
+            pinnable: &[],
+            per_ledger: &[],
+            server_side: &[],
+        };
+        let ledger = concat!(
+            "[ui]\n",
+            "menuBarTimer = \"off\"\n",
+            "timerButton = false\n",
+            "[ui.timer]\n",
+            "books = \"/elsewhere/main.journal\"\n",
+            "toast = false\n",
+            "[ui.time]\n",
+            "running-shows = \"session\"\n",
+        );
+        let layer = ledger_layer(&TIMER, &parse(ledger));
+        assert!(layer.values.is_empty(), "{:?}", layer.values);
+        for key in [
+            "ui.menuBarTimer",
+            "ui.timer.books",
+            "ui.timer.toast",
+            "ui.timerButton",
+            "ui.time.running-shows",
+        ] {
+            let mine: Vec<&Issue> = layer
+                .issues
+                .iter()
+                .filter(|issue| issue.key.as_deref() == Some(key))
+                .collect();
+            assert_eq!(mine.len(), 1, "one issue for {key}: {:?}", layer.issues);
+            assert!(mine[0].message.contains("never read"), "{:?}", mine[0]);
+        }
+        assert!(
+            local_keys(&TIMER, &parse(ledger)).is_empty(),
+            "a save of any of them goes to the global file"
+        );
     }
 
     /// Neither consent to sending holdings to Yahoo can come from a cloned

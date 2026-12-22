@@ -1,25 +1,28 @@
 // Time tracking's keys. Two layers:
 //
 // - `timeAppLayer`, registered by the root layout, so they work on every
-//   screen: ⌥⌘1 … ⌥⌘0 on macOS and Ctrl+Shift+1 … 0 elsewhere toggle a slot
-//   (`macKeys` picks the platform; the engine reads the digit from the
-//   physical key), ⌥⌘. / Ctrl+Shift+. stop, and ⌥⌘↑ / ⌥⌘↓ (Ctrl+Shift+↑/↓)
-//   move the running timer by the step. None of them fire while typing in a
+//   screen: ⌥⌘1 … ⌥⌘9 on macOS and Ctrl+Shift+1 … 9 elsewhere toggle a slot
+//   and ⌥⌘0 / Ctrl+Shift+0 opens Track's account search, as `0` does on
+//   Track and in Ledgeline Timer (`macKeys` picks the platform; the engine
+//   reads the digit from the physical key), ⌥⌘. / Ctrl+Shift+. stop, and
+//   ⌥⌘↑ / ⌥⌘↓ (Ctrl+Shift+↑/↓) move the running timer by the step. None of them fire while typing in a
 //   field, where Ctrl+Shift+arrows extend the selection.
 // - `trackLayer`, Track's own bare keys: the digits, `+`/`-`, `_` (Shift+-),
-//   `n`, `.`, `e`, `c` and ↑/↓ (which focus the slot, so Enter and Space
-//   press it). They act through the page's handlers.
+//   `n`, `.`, `e`, `c`, `m` (the menu bar timer, where it can open) and j/k
+//   or ↓/↑ (which focus the slot, so Enter and Space press it). They act
+//   through the page's handlers.
 //
 // The help sheet lists slot 1 for each set of ten, saying the rest follow,
 // rather than ten rows that differ by a digit.
 import {PRIORITY, type Binding, type Layer} from "#ui/keys/types.js";
+import {upDownBindings} from "#lib/keys/upDown.js";
 import type {Tracker} from "./track/tracker.svelte.js";
 
 /** The slot keys in keyboard order: 1–9, then 0. */
 export const SLOT_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0] as const;
 
 export interface TimeAppActions {
-    /** Slot `key` holds nothing (an empty Other…): Track, its picker open. */
+    /** Slot `key` holds nothing, or it's 0 (Other…): Track, its picker open. */
     pick: (key: number) => void;
 }
 
@@ -36,12 +39,17 @@ export function timeAppLayer(tracker: Tracker, actions: TimeAppActions): Layer {
     const slots: Binding[] = SLOT_KEYS.map((key) => ({
         keys: `ctrl+shift+${key}`,
         macKeys: `meta+alt+${key}`,
-        label: key === 1 ? "Start or stop time slot 1 (2–9 and 0 likewise)" : `Start or stop time slot ${key}`,
+        label:
+            key === 1
+                ? "Start or stop time slot 1 (2–9 likewise; 0 picks another account)"
+                : key === 0
+                  ? "Pick another account to time"
+                  : `Start or stop time slot ${key}`,
         group: "Time",
         help: key === 1,
         enabled: ready,
         run: () => {
-            if (tracker.slot(key)?.account == null) actions.pick(key);
+            if (key === 0 || tracker.slot(key)?.account == null) actions.pick(key);
             else void tracker.toggle(key);
         },
     }));
@@ -82,7 +90,11 @@ export interface TrackActions {
     stop: () => void;
     editPin: () => void;
     card: () => void;
-    /** ↑/↓: select the slot above or below. */
+    /** `m`: open the menu bar timer. */
+    menuBar: () => void;
+    /** Whether `m` can open it (the macOS desktop app, no open under way). */
+    canOpenMenuBar: () => boolean;
+    /** j/k (↓/↑): select the slot below or above. */
     move: (by: 1 | -1) => void;
     /** Whether `e` has a pin to edit (slots 1–5 only). */
     canEditPin: () => boolean;
@@ -104,8 +116,7 @@ export function trackLayer(actions: TrackActions): Layer {
         priority: PRIORITY.page,
         bindings: [
             ...digits,
-            {keys: "ArrowDown", label: "Select the next slot", group: "Track", run: () => actions.move(1)},
-            {keys: "ArrowUp", label: "Select the previous slot", group: "Track", run: () => actions.move(-1)},
+            ...upDownBindings({group: "Track", next: "Select the next slot", previous: "Select the previous slot", move: actions.move}),
             {keys: "+", label: "Add a step to the selected slot (on the running one, start earlier)", group: "Track", run: () => actions.adjust(1)},
             {keys: "=", label: "Add a step", group: "Track", help: false, run: () => actions.adjust(1)},
             {keys: "-", label: "Take a step off the selected slot", group: "Track", run: () => actions.adjust(-1)},
@@ -114,6 +125,7 @@ export function trackLayer(actions: TrackActions): Layer {
             {keys: ".", label: "Stop the timer", group: "Track", enabled: actions.running, run: actions.stop},
             {keys: "e", label: "Change the selected pin", group: "Track", enabled: actions.canEditPin, run: actions.editPin},
             {keys: "c", label: "Show or hide today's card", group: "Track", run: actions.card},
+            {keys: "m", label: "Open the menu bar timer", group: "Track", enabled: actions.canOpenMenuBar, run: actions.menuBar},
         ],
     };
 }

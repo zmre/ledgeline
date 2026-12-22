@@ -1,5 +1,5 @@
 // The Entries and Accounts pages, mounted over mocked calls: a URL opened
-// directly asks the server for that view, `a` adds, a write is followed by
+// directly asks the server for that view, `a` (or `?add=1`) adds, a write is followed by
 // a fresh list, and books with no time files say so instead of failing.
 import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import {beforeEach, describe, expect, it, vi} from "vitest";
@@ -119,6 +119,16 @@ describe("COMPONENT time pages", () => {
         await waitFor(() => expect(api.add).toHaveBeenCalledWith({date: "2026-11-26", account: "internal:admin", duration: "45m", note: ""}));
         await waitFor(() => expect(api.entries).toHaveBeenCalledTimes(2));
         await waitFor(() => expect(screen.queryByTestId("entry-add")).toBeNull());
+    });
+
+    it("`?add=1` (New → Log time…) opens the Add form once, dropping the parameter and keeping the view's own", async () => {
+        nav.goto.mockResolvedValue(undefined);
+        nav.url = new URL("http://localhost/app/time/entries?customer=Globex&add=1");
+        render(EntriesPage);
+        expect(await screen.findByTestId("entry-add")).toBeDefined();
+        expect(nav.goto).toHaveBeenCalledTimes(1);
+        expect(nav.goto).toHaveBeenCalledWith("/app/time/entries?customer=Globex", {replace: true, reset: false});
+        await waitFor(() => expect(api.entries).toHaveBeenCalledWith(expect.stringContaining("customer=Globex")));
     });
 
     it("`b` bills the picked lines when they are one customer's unbilled time", async () => {

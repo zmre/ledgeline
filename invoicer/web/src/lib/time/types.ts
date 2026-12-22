@@ -36,6 +36,16 @@ export interface RunningView {
     /** `YYYY-MM-DDTHH:MM:SS`, local. */
     since: string;
     elapsed: Qty;
+    /**
+     * Its person's banked time on this account today, `elapsed` not
+     * included, whether or not a slot holds the account: what
+     * `time.running-shows = account` counts from. The server always sends
+     * it; null only in the tracker's own prediction for an account no slot
+     * holds (`optimisticToggle`), until the server's answer says.
+     */
+    banked_today: Qty | null;
+    /** The latest note on this account's line today. */
+    note: string | null;
     person: string | null;
     file: string;
     format: "timedot" | "timeclock";

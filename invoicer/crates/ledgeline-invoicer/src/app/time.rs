@@ -1,5 +1,6 @@
 //! Time tracking's routes. Every operation is one
-//! [`invoicer_core::time`] call, shared with the CLI's `time` commands.
+//! [`invoicer_core::time`] call, shared with the CLI's `time` commands; the
+//! tracker's through [`Tracking`], shared with Ledgeline Timer too.
 //!
 //! | Route                                   | Does                                                                     |
 //! |-----------------------------------------|--------------------------------------------------------------------------|
@@ -46,7 +47,7 @@ use invoicer_core::time::bill::{self, BillRequest, Release};
 use invoicer_core::time::entries::{self, BulkOp, EntryEdit, EntryQuery, NewEntry};
 use invoicer_core::time::pay::{self, PayRequest};
 use invoicer_core::time::report::{self, Group, SummaryQuery};
-use invoicer_core::time::track::{self, SlotKind};
+use invoicer_core::time::tracking::{Target, Tracked, Tracking};
 use invoicer_core::time::{Locks, TimeBooks, TimeOpError, TimePrefs, Written, parse_moment};
 use ledgeline_core::time::TagRole;
 use ledgeline_core::time::book;
@@ -131,15 +132,9 @@ fn now_of(given: Option<&str>) -> Result<Moment, ApiError> {
         Some(text) => parse_moment(text).ok_or_else(|| {
             ApiError::bad_request(format!("now={text}: not a moment (YYYY-MM-DDTHH:MM:SS)"))
         }),
-        None => {
-            let local = chrono::Local::now();
-            let date = local.format("%Y-%m-%d").to_string();
-            let seconds = local.format("%H:%M:%S").to_string();
-            Ok(Moment::new(
-                date,
-                invoicer_core::time::parse_time_of_day(&seconds).unwrap_or(0),
-            ))
-        }
+        None => Ok(invoicer_core::time::moment_at(
+            &chrono::Local::now().naive_local(),
+        )),
     }
 }
 
@@ -198,17 +193,32 @@ fn written<T: serde::Serialize>(
     }))
 }
 
+/// The tracker over `time` and its cached `book`, for `prefs`.
+fn tracking<'a>(
+    state: &'a AppState,
+    time: &'a TimeBooks,
+    book: Option<&'a TimeBook>,
+    prefs: &'a TimePrefs,
+) -> Tracking<'a> {
+    Tracking {
+        books: time,
+        book,
+        prefs,
+        stops: state.last_stops(),
+    }
+}
+
 /// The state at `now`, for `prefs`, with setup's suggestions when there is
 /// no roll-up.
-fn state_value(books: &OpenBooks, prefs: &TimePrefs, now: &Moment) -> Result<Value, ApiError> {
+fn state_value(
+    state: &AppState,
+    books: &OpenBooks,
+    prefs: &TimePrefs,
+    now: &Moment,
+) -> Result<Value, ApiError> {
     let (time, book) = time_of(books)?;
-    let stopped = books
-        .time_state()
-        .last_stop
-        .get(prefs.person.as_deref().unwrap_or(""))
-        .map(|(_, account)| account.clone());
-    let state = track::state(&time, book.as_deref(), prefs, now, stopped.as_deref());
-    let mut value = to_value(&state)?;
+    let track_state = tracking(state, &time, book.as_deref(), prefs).state(now)?;
+    let mut value = to_value(&track_state)?;
     if book.is_none() {
         value["setup"] = json!({
             "suggested_person": suggested_person(),
@@ -241,7 +251,7 @@ async fn state(State(state): State<AppState>, Query(params): Query<NowParams>) -
     let books = state.open_books()?;
     blocking(StatusCode::OK, move || {
         let prefs = time_prefs(&state);
-        state_value(&books, &prefs, &now)
+        state_value(&state, &books, &prefs, &now)
     })
     .await
 }
@@ -267,83 +277,43 @@ struct SlotBody {
     date: Option<String>,
 }
 
-/// The account `body` names: its `account`, or the account in its slot.
-fn slot_account(book: &TimeBook, prefs: &TimePrefs, body: &SlotBody) -> Result<String, ApiError> {
-    if let Some(account) = body
+/// What `body` names: its `account`, else its slot.
+fn target_of(body: &SlotBody) -> Result<Target, TimeOpError> {
+    match body
         .account
         .as_deref()
         .map(str::trim)
         .filter(|a| !a.is_empty())
     {
-        return Ok(account.to_string());
+        Some(account) => Ok(Target::Account(account.to_string())),
+        None => body
+            .slot
+            .map(Target::Slot)
+            .ok_or_else(|| TimeOpError::BadRequest("name a slot (0–9) or an account".to_string())),
     }
-    let slot = body
-        .slot
-        .ok_or_else(|| ApiError::bad_request("name a slot (0–9) or an account"))?;
-    if slot > 9 {
-        return Err(ApiError::bad_request("slot: 0–9"));
-    }
-    track::slot_accounts(book, prefs)
-        .into_iter()
-        .find(|(key, _, _)| *key == slot)
-        .and_then(|(_, _, account)| account)
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "conflict",
-                format!("slot {slot} is empty: pin an account, or choose one through Other…"),
-            )
-        })
 }
 
-/// A tracker write: the account resolved, `op` run under the write lock,
-/// slot 0 remembered when the account came through Other…, and the outcome
+/// A tracker write: `op` run under the write lock over the cached book,
+/// slot 0 saved when [`Tracked::remember_other`] says so, and the outcome
 /// with the new state.
-async fn tracker_write<F>(state: AppState, body: SlotBody, needs_account: bool, op: F) -> ApiResult
+async fn tracker_write<F>(state: AppState, now: Option<String>, op: F) -> ApiResult
 where
-    F: FnOnce(
-            &TimeBooks,
-            &TimeBook,
-            &TimePrefs,
-            Option<String>,
-            &Moment,
-        ) -> Result<Written<track::TrackOutcome>, TimeOpError>
-        + Send
-        + 'static,
+    F: FnOnce(&Tracking<'_>, &Moment) -> Result<Tracked, TimeOpError> + Send + 'static,
 {
-    let now = now_of(body.now.as_deref())?;
+    let now = now_of(now.as_deref())?;
     let books = state.open_books()?;
     blocking(StatusCode::OK, move || {
         let prefs = time_prefs(&state);
         let _guard = books.time_writes();
         let (time, book) = time_of(&books)?;
         let book = required(&time, book.as_ref())?;
-        let account = if needs_account {
-            Some(slot_account(&book, &prefs, &body)?)
-        } else {
-            None
-        };
-        let done = op(&time, &book, &prefs, account.clone(), &now)?;
-        if let Some(account) = &account {
-            let in_slots = track::slot_accounts(&book, &prefs)
-                .iter()
-                .any(|(_, kind, a)| *kind != SlotKind::Other && a.as_deref() == Some(account));
-            if (body.slot == Some(0) || body.account.is_some())
-                && !in_slots
-                && done.done.started.is_some()
-            {
-                save_prefs(&state, json!({ "other": account }));
-            }
+        let tracked = op(&tracking(&state, &time, Some(&book), &prefs), &now)?;
+        if let Some(account) = &tracked.remember_other {
+            save_prefs(&state, json!({ "other": account }));
         }
-        if let Some(stopped) = &done.done.stopped {
-            let at = parse_moment(&stopped.at).unwrap_or_else(|| now.clone());
-            books.time_state().last_stop.insert(
-                prefs.person.clone().unwrap_or_default(),
-                (at, stopped.account.clone()),
-            );
-        }
-        let mut out = written(&books, &time, &done)?;
-        out["state"] = state_value(&books, &time_prefs(&state), &now)?;
+        tracked.log_warnings(super::APP.log_prefix);
+        let mut out = written(&books, &time, &tracked.written)?;
+        out["state"] = state_value(&state, &books, &time_prefs(&state), &now)?;
         Ok(out)
     })
     .await
@@ -355,9 +325,9 @@ async fn toggle(
     payload: Result<Json<SlotBody>, JsonRejection>,
 ) -> ApiResult {
     let body = body(payload)?;
-    tracker_write(state, body, true, |time, book, prefs, account, now| {
-        let account = account.unwrap_or_default();
-        track::toggle(time, Some(book), prefs.person.as_deref(), &account, now)
+    let now = body.now.clone();
+    tracker_write(state, now, move |tracking, now| {
+        tracking.toggle(&target_of(&body)?, now)
     })
     .await
 }
@@ -368,9 +338,9 @@ async fn start(
     payload: Result<Json<SlotBody>, JsonRejection>,
 ) -> ApiResult {
     let body = body(payload)?;
-    tracker_write(state, body, true, |time, book, prefs, account, now| {
-        let account = account.unwrap_or_default();
-        track::start(time, Some(book), prefs.person.as_deref(), &account, now)
+    let now = body.now.clone();
+    tracker_write(state, now, move |tracking, now| {
+        tracking.start(&target_of(&body)?, now)
     })
     .await
 }
@@ -392,19 +362,9 @@ async fn stop(
 ) -> ApiResult {
     let request = optional(payload)?;
     let at = request.at.as_deref().map(|t| now_of(Some(t))).transpose()?;
-    let body = SlotBody {
-        now: request.now,
-        ..SlotBody::default()
-    };
     let discard = request.discard;
-    tracker_write(state, body, false, move |time, book, prefs, _, now| {
-        track::stop(
-            time,
-            Some(book),
-            prefs.person.as_deref(),
-            at.as_ref().unwrap_or(now),
-            discard,
-        )
+    tracker_write(state, request.now, move |tracking, now| {
+        tracking.stop(at.as_ref().unwrap_or(now), discard)
     })
     .await
 }
@@ -416,17 +376,9 @@ async fn adjust(
     payload: Result<Json<SlotBody>, JsonRejection>,
 ) -> ApiResult {
     let body = body(payload)?;
-    let minutes = body.minutes;
-    tracker_write(state, body, true, move |time, book, prefs, account, now| {
-        let account = account.unwrap_or_default();
-        track::adjust(
-            time,
-            Some(book),
-            prefs.person.as_deref(),
-            &account,
-            minutes.unwrap_or(prefs.step),
-            now,
-        )
+    let now = body.now.clone();
+    tracker_write(state, now, move |tracking, now| {
+        tracking.adjust(&target_of(&body)?, body.minutes, now)
     })
     .await
 }
@@ -438,33 +390,17 @@ struct SnapBody {
     to: Option<String>,
 }
 
-/// `POST /api/time/snap`: to `to`, else (timedot) this app's last stop
-/// today, else (timeclock) the end of the latest session.
+/// `POST /api/time/snap`: to `to`, else (timedot) the last stop today on
+/// this machine (this app's, the command line's or Ledgeline Timer's), else
+/// (timeclock) the end of the latest session.
 async fn snap(
     State(state): State<AppState>,
     payload: Result<Json<SnapBody>, JsonRejection>,
 ) -> ApiResult {
     let request = optional(payload)?;
     let to = request.to.as_deref().map(|t| now_of(Some(t))).transpose()?;
-    let books = state.open_books()?;
-    let body = SlotBody {
-        now: request.now,
-        ..SlotBody::default()
-    };
-    tracker_write(state, body, false, move |time, book, prefs, _, now| {
-        let remembered = books
-            .time_state()
-            .last_stop
-            .get(prefs.person.as_deref().unwrap_or(""))
-            .map(|(at, _)| at)
-            .filter(|at| at.date == now.date)
-            .cloned();
-        track::snap(
-            time,
-            Some(book),
-            prefs.person.as_deref(),
-            to.or(remembered).as_ref(),
-        )
+    tracker_write(state, request.now, move |tracking, now| {
+        tracking.snap(to.as_ref(), now)
     })
     .await
 }
@@ -482,13 +418,9 @@ async fn note(
         let _guard = books.time_writes();
         let (time, book) = time_of(&books)?;
         let book = required(&time, book.as_ref())?;
-        let account = slot_account(&book, &prefs, &body)?;
         let date = body.date.clone().unwrap_or_else(|| now.date.clone());
-        let done = track::note(
-            &time,
-            Some(&book),
-            prefs.person.as_deref(),
-            &account,
+        let done = tracking(&state, &time, Some(&book), &prefs).note(
+            &target_of(&body)?,
             &date,
             body.note.as_deref().unwrap_or(""),
         )?;

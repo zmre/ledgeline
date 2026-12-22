@@ -140,11 +140,12 @@ const CHOICES: NewChoice[] = [
     {id: "catalog-item", label: "New catalog item", href: "/app/catalog?new=1"},
     {id: "snippet", label: "New snippet", href: "/app/snippets?new=1"},
     {id: "template", label: "New template", href: "/app/templates?new=1"},
+    {id: "log-time", label: "Log time…", href: "/app/time/entries?add=1"},
     {id: "bill-time", label: "Bill time…", href: "/app/to-bill?bill=all"},
 ];
 
 describe("UNIT the New menu as actions", () => {
-    it("has an id per choice, Bill time… as itself, each following its link", () => {
+    it("has an id per choice, the time ones as themselves, each following its link", () => {
         const went: string[] = [];
         const actions = newMenuActions(CHOICES, (href) => went.push(href));
         expect(actions.map((a) => a.id)).toEqual([
@@ -154,12 +155,25 @@ describe("UNIT the New menu as actions", () => {
             "new-catalog-item",
             "new-snippet",
             "new-template",
+            "log-time",
             "bill-time",
         ]);
         expect(actions.every((a) => a.icon !== undefined)).toBe(true);
+        expect(actions.find((a) => a.id === "log-time")?.icon).toBe("plus.circle");
         for (const action of actions) action.run();
         expect(went).toEqual(CHOICES.map((c) => c.href));
         expect(newActionId("anything")).toBe("new-anything");
+        expect(newActionId("start-timer")).toBe("start-timer");
+    });
+
+    it("runs a choice that isn't a page away (Start timer…) instead of following its link", () => {
+        const went: string[] = [];
+        let started = 0;
+        const start = {id: "start-timer", label: "Start timer…", href: "/app/time/track?pick=0", run: () => (started += 1)};
+        const [action] = newMenuActions([start], (href) => went.push(href));
+        expect(action).toMatchObject({id: "start-timer", label: "Start timer…", icon: "stopwatch"});
+        action.run();
+        expect([started, went]).toEqual([1, []]);
     });
 });
 
@@ -192,6 +206,7 @@ describe("UNIT the menu's order and dedupe, through the bridge", () => {
             "new-customer",
             "new-snippet",
             "new-template",
+            "log-time",
             "bill-time",
             "save",
         ]);

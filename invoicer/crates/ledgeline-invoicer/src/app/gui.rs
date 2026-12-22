@@ -3,10 +3,13 @@
 //! in Ledgeline's order (see `crates/ledgeline-server/src/gui.rs`):
 //!
 //! 1. Open the books (the positional journal, then recents) and reconcile.
+//!    On macOS, start Ledgeline Timer behind the window when it is kept in
+//!    the menu bar ([`super::timer::start_on_launch`], off the main thread).
 //! 2. [`shell::spawn_server`]: the server on `127.0.0.1:0`, the router
 //!    built for the port actually bound.
 //! 3. On the main thread: menus (with "Settings…", ⌘, / Ctrl+, opening
-//!    `/app/settings`), window, webview at `/app/` (at `/app/settings` when
+//!    `/app/settings`, and on macOS "Open Menu Bar Timer" while the Timer is
+//!    available), window, webview at `/app/` (at `/app/settings` when
 //!    a problem in `ledgeline.toml` kept the books shut), with the token and
 //!    the shared theme and scale handed over by initialization script.
 //! 4. The event loop: File → Open / Open Recent / Open Sample Books swap the
@@ -43,7 +46,7 @@ use super::books::{OpenBooks, OpenFailure};
 use super::desktop::{self, DesktopHost, LoopNative, NativeEvent};
 use super::native::Native;
 use super::serve::plan_security;
-use super::{APP, AppArgs, AppState, SPA_BASE, Unopened, prefs, router, watch};
+use super::{APP, AppArgs, AppState, SPA_BASE, Unopened, prefs, router, timer, watch};
 
 /// The invoicer's window icon (Windows and Linux), cut from
 /// `assets/invoicer/ledgeline-invoicer{,-small}.png` by
@@ -108,9 +111,20 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
     ));
     let state = AppState::with_native(books.clone(), app_dirs, Some(native))
         .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
+    // Ledgeline Timer, nested in this app's bundle: only the macOS window
+    // opens it.
+    #[cfg(all(target_os = "macos", not(feature = "mobile")))]
+    let state = state.with_timer(timer::TimerHelper::for_this_install());
     if let Some(unopened) = unopened {
         state.set_unopened(unopened);
     }
+    // Ledgeline Timer behind the window, when the user keeps it in the menu
+    // bar (`menuBarTimer = "on"`) and it isn't running.
+    #[cfg(all(target_os = "macos", not(feature = "mobile")))]
+    let _timer_start = {
+        let state = state.clone();
+        runtime.spawn_blocking(move || timer::start_on_launch(&state))
+    };
     // One check for a newer release, only when the user said yes
     // (`checkForUpdates = "on"`) and this isn't a nix install.
     let _update_check = runtime.spawn(super::api::run_update_check(state.clone()));
@@ -137,7 +151,7 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
             APP.log_prefix,
             books.journal().display()
         );
-        start_watcher(books)
+        start_watcher(books, &state)
     });
     let current = books.map(|b| b.journal().to_path_buf()).unwrap_or_default();
     run_event_loop(
@@ -169,8 +183,11 @@ fn open_books(
     Ok(Arc::new(books))
 }
 
-fn start_watcher(books: &Arc<OpenBooks>) -> Option<RecommendedWatcher> {
-    match watch::spawn(Arc::clone(books)) {
+/// Watch `books`, and this computer's `ui-prefs.toml` (Ledgeline Timer and
+/// Ledgeline save it while the window is open) unless `state` keeps its
+/// preferences in the browser.
+fn start_watcher(books: &Arc<OpenBooks>, state: &AppState) -> Option<RecommendedWatcher> {
+    match watch::spawn_with_prefs(Arc::clone(books), watch::prefs_file(state)) {
         Ok(watcher) => Some(watcher),
         Err(error) => {
             eprintln!("{}: live reconcile disabled: {error}", APP.log_prefix);
@@ -275,11 +292,24 @@ fn show_open_error(path: &Path, error: &str) {
     );
 }
 
+/// Open Menu Bar Timer: Ledgeline Timer with its panel showing, as the
+/// SPA's buttons open it ([`timer::Opening::Show`]), or a dialog saying why
+/// not. Blocks (`open`): never on the main thread.
+fn open_timer_from_menu(state: &AppState) {
+    if let Err(error) = timer::open_timer(state, timer::Opening::Show) {
+        eprintln!("{}: {}", APP.log_prefix, error.message);
+        shell::show_error("Failed to open the menu bar timer", error.message);
+    }
+}
+
 /// The "Settings…" item's id.
 const SETTINGS_ID: &str = "settings";
 
 /// The "Open Sample Books" item's id.
 const OPEN_SAMPLE_ID: &str = "open-sample";
+
+/// The "Open Menu Bar Timer" item's id.
+const OPEN_TIMER_ID: &str = "open-timer";
 
 /// The custom items [`build_menu`] adds, matched against menu events.
 struct AppItems {
@@ -287,17 +317,22 @@ struct AppItems {
     settings: MenuItem,
     /// File → "Open Sample Books" (no shortcut).
     open_sample: MenuItem,
+    /// "Open Menu Bar Timer" (no shortcut), placed only where
+    /// [`item_placement`] puts it.
+    open_timer: MenuItem,
 }
 
 /// Where [`build_menu`] puts the app's own items, by id: the macOS app
 /// menu's, then File's right after Open Recent. "Open Sample Books" is in
 /// File on every platform; "Settings…" is in the app menu on macOS and
-/// after Open Sample Books in File elsewhere.
-fn item_placement(macos: bool) -> (&'static [&'static str], &'static [&'static str]) {
-    if macos {
-        (&[SETTINGS_ID], &[OPEN_SAMPLE_ID])
-    } else {
-        (&[], &[OPEN_SAMPLE_ID, SETTINGS_ID])
+/// after Open Sample Books in File elsewhere. "Open Menu Bar Timer" follows
+/// "Settings…" in the macOS app menu when the Timer is available (`timer`),
+/// and is nowhere otherwise.
+fn item_placement(macos: bool, timer: bool) -> (&'static [&'static str], &'static [&'static str]) {
+    match (macos, timer) {
+        (true, true) => (&[SETTINGS_ID, OPEN_TIMER_ID], &[OPEN_SAMPLE_ID]),
+        (true, false) => (&[SETTINGS_ID], &[OPEN_SAMPLE_ID]),
+        (false, _) => (&[], &[OPEN_SAMPLE_ID, SETTINGS_ID]),
     }
 }
 
@@ -342,8 +377,9 @@ const HELP: [&[HelpLink]; 2] = [
     ],
 ];
 
-/// The menus, and the app's own items, placed by [`item_placement`].
-fn build_menu() -> (AppMenu, AppItems) {
+/// The menus, and the app's own items, placed by [`item_placement`]; with
+/// Open Menu Bar Timer when the Timer is available (`timer`).
+fn build_menu(timer: bool) -> (AppMenu, AppItems) {
     let items = AppItems {
         open_sample: MenuItem::with_id(OPEN_SAMPLE_ID, "Open &Sample Books", true, None),
         settings: MenuItem::with_id(
@@ -352,15 +388,16 @@ fn build_menu() -> (AppMenu, AppItems) {
             true,
             Some(Accelerator::new(shell::COMMAND_MODIFIER, Code::Comma)),
         ),
+        open_timer: MenuItem::with_id(OPEN_TIMER_ID, "Open Menu Bar Timer", true, None),
     };
     let by_id = |id: &&str| -> &dyn IsMenuItem {
-        if *id == SETTINGS_ID {
-            &items.settings
-        } else {
-            &items.open_sample
+        match *id {
+            SETTINGS_ID => &items.settings,
+            OPEN_TIMER_ID => &items.open_timer,
+            _ => &items.open_sample,
         }
     };
-    let (app_ids, file_ids) = item_placement(cfg!(target_os = "macos"));
+    let (app_ids, file_ids) = item_placement(cfg!(target_os = "macos"), timer);
     let app_menu_items: Vec<&dyn IsMenuItem> = app_ids.iter().map(by_id).collect();
     let after_recent: Vec<&dyn IsMenuItem> = file_ids.iter().map(by_id).collect();
     let menu = AppMenu::build(
@@ -386,7 +423,7 @@ fn run_event_loop(
     MenuEvent::set_event_handler(Some(Arc::new(move |event| {
         let _ = menu_proxy.send_event(UserEvent::Menu(event));
     })));
-    let (menu, items) = build_menu();
+    let (menu, items) = build_menu(ctx.state.timer().available());
     let window = shell::build_window(&APP, &event_loop, &menu.menu_bar, &WINDOW_ICON)
         .map_err(|e| e.to_string())?;
     perf::stamp("window_built");
@@ -458,7 +495,7 @@ fn run_event_loop(
                 // The old watcher first: it holds the old books.
                 watcher.replace(None);
                 state.replace_books(Arc::clone(&books));
-                watcher.replace(start_watcher(&books));
+                watcher.replace(start_watcher(&books, &state));
                 current.replace(books.journal().to_path_buf());
                 recent.rebuild(&APP, state.app_dirs(), Some(books.journal()));
                 eprintln!("{}: opened {}", APP.log_prefix, books.journal().display());
@@ -534,7 +571,7 @@ fn run_event_loop(
                 Err(error) => {
                     eprintln!("{}: the sample books: {error}", APP.log_prefix);
                     if stopped && let Some(books) = state.books() {
-                        watcher.replace(start_watcher(&books));
+                        watcher.replace(start_watcher(&books, &state));
                     }
                     shell::show_error(
                         "Failed to open the sample books",
@@ -550,6 +587,10 @@ fn run_event_loop(
                     let _ = webview.load_url(&settings_page);
                 } else if menu_event.id == *items.open_sample.id() {
                     open_sample();
+                } else if menu_event.id == *items.open_timer.id() {
+                    let state = state.clone();
+                    // Detached: it reports its own failure.
+                    runtime.spawn_blocking(move || open_timer_from_menu(&state));
                 } else if let Some(shortcut) = menu.shortcut_for(&menu_event.id) {
                     if perform(shortcut) {
                         #[cfg(target_os = "linux")]
@@ -630,8 +671,8 @@ mod tests {
     use ledgeline_shell::{AppDirs, recents};
 
     use super::{
-        OPEN_SAMPLE_ID, SETTINGS_ID, WINDOW_ICON, external_url, is_in_sample, item_placement,
-        open_books, write_sample_books,
+        OPEN_SAMPLE_ID, OPEN_TIMER_ID, SETTINGS_ID, WINDOW_ICON, external_url, is_in_sample,
+        item_placement, open_books, write_sample_books,
     };
 
     /// The ids the shell's own File, View and Open Recent items use.
@@ -649,15 +690,30 @@ mod tests {
 
     #[test]
     fn open_sample_books_is_in_file_on_every_platform() {
-        let (app_menu, file) = item_placement(true);
+        let (app_menu, file) = item_placement(true, false);
         assert_eq!(app_menu, [SETTINGS_ID]);
         assert_eq!(file, [OPEN_SAMPLE_ID]);
-        let (app_menu, file) = item_placement(false);
+        let (app_menu, file) = item_placement(false, false);
         assert!(app_menu.is_empty());
         assert_eq!(file, [OPEN_SAMPLE_ID, SETTINGS_ID]);
-        for id in [OPEN_SAMPLE_ID, SETTINGS_ID] {
+        for id in [OPEN_SAMPLE_ID, SETTINGS_ID, OPEN_TIMER_ID] {
             assert!(!SHELL_IDS.contains(&id), "{id}");
             assert!(!id.starts_with("recent-"), "{id}");
+        }
+    }
+
+    #[test]
+    fn open_menu_bar_timer_follows_settings_on_a_mac_with_the_timer() {
+        let (app_menu, file) = item_placement(true, true);
+        assert_eq!(app_menu, [SETTINGS_ID, OPEN_TIMER_ID]);
+        assert_eq!(file, [OPEN_SAMPLE_ID]);
+        // Without the Timer, or off macOS: nowhere.
+        for (macos, timer) in [(true, false), (false, true), (false, false)] {
+            let (app_menu, file) = item_placement(macos, timer);
+            assert!(
+                !app_menu.contains(&OPEN_TIMER_ID) && !file.contains(&OPEN_TIMER_ID),
+                "macos {macos}, timer {timer}"
+            );
         }
     }
 

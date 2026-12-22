@@ -1,21 +1,26 @@
 //! `ledgeline-invoicer time …`: the tracker and billing from
 //! the command line, so Raycast, Alfred, Stream Deck or a shortcut can drive
 //! it before the app has global hotkeys. Every command takes `--json` and is
-//! one [`invoicer_core::time`] call, shared with the app's `/api/time`.
+//! one [`invoicer_core::time`] call, shared with the app's `/api/time`; the
+//! tracker's through [`Tracking`], shared with Ledgeline Timer too.
 //!
 //! The tracker's person, pins and slot 0 are the app's (`ui-prefs.toml
 //! [time]`, read as the app reads them), so `time toggle 2` toggles the
-//! same slot the app shows.
+//! same slot the app shows. The pins and slot 0 are the open books' own,
+//! keyed by their main journal as the app keys them. A stop is kept in the
+//! same per-machine file as the app's, so the app's snap goes back to it.
 
 use crate::{Cli, Failure, emit, open, today};
 use invoicer_core::session::Session;
 use invoicer_core::time::bill::{self, BillRequest, GroupChoice, Grouping, Release};
 use invoicer_core::time::entries::{self, EntryQuery};
+use invoicer_core::time::last_stop::LastStops;
 use invoicer_core::time::link::Detail;
 use invoicer_core::time::pay::{self, PayLines, PayRequest};
 use invoicer_core::time::report;
-use invoicer_core::time::track::{self, TrackState};
-use invoicer_core::time::{Locks, TimeBooks, TimeOpError, TimePrefs, parse_moment};
+use invoicer_core::time::track::{TrackOutcome, TrackState};
+use invoicer_core::time::tracking::{Target, Tracked, Tracking};
+use invoicer_core::time::{Locks, TimeBooks, TimeOpError, TimePrefs, Written, parse_moment};
 use ledgeline_core::time::book;
 use ledgeline_core::time::timeclock::Moment;
 use ledgeline_core::ui_prefs::{self as core, Patch, UiPrefsSession};
@@ -220,6 +225,9 @@ struct PayArgs {
 }
 
 fn time_failure(error: &TimeOpError) -> Failure {
+    if let TimeOpError::SlotEmpty(slot) = error {
+        return Failure(format!("slot {slot} is empty"), Some(error.code()));
+    }
     let mut message = error.to_string();
     if let TimeOpError::Note {
         suggestion: Some(suggestion),
@@ -236,24 +244,33 @@ fn fail(error: impl Into<TimeOpError>) -> Failure {
     time_failure(&error.into())
 }
 
-/// The ui-prefs context the app uses, from the files (never the browser).
-fn with_prefs<T>(session: &Session, f: impl FnOnce(&core::Context<'_>) -> T) -> T {
-    let (ledger, ledger_id) = crate::matching::ledger_of(&session.shared_vault(), session.main());
+/// The ui-prefs context the app uses for `session`'s books, from the files
+/// in `app_dirs` (never the browser): the same schema and the same ledger id,
+/// the main journal, so the pins and slot 0 are these books' own.
+fn with_prefs<T>(
+    app_dirs: &AppDirs,
+    session: &Session,
+    f: impl FnOnce(&core::Context<'_>) -> T,
+) -> T {
     let prefs = UiPrefsSession::default();
-    let ctx = core::Context {
-        schema: &crate::matching::SCHEMA,
-        session: &prefs,
-        global_file: AppDirs::from_env().config_file(core::GLOBAL_FILE),
-        ledger,
-        ledger_id: Some(ledger_id),
-    };
-    f(&ctx)
+    f(&invoicer_core::prefs::books_context(
+        &prefs,
+        app_dirs.config_file(core::GLOBAL_FILE),
+        &session.shared_vault(),
+        session.main(),
+    ))
 }
 
-fn prefs_of(session: &Session, args: &TimeArgs) -> TimePrefs {
-    let mut prefs = with_prefs(session, |ctx| {
+/// The tracker's preferences for `session`'s books, read as the app reads
+/// them from the files in `app_dirs`.
+pub(crate) fn time_prefs(app_dirs: &AppDirs, session: &Session) -> TimePrefs {
+    with_prefs(app_dirs, session, |ctx| {
         TimePrefs::from_prefs(core::current(ctx).prefs())
-    });
+    })
+}
+
+fn prefs_of(app_dirs: &AppDirs, session: &Session, args: &TimeArgs) -> TimePrefs {
+    let mut prefs = time_prefs(app_dirs, session);
     if let Some(person) = &args.person {
         prefs.person = Some(person.trim().to_string()).filter(|p| !p.is_empty());
     }
@@ -261,14 +278,24 @@ fn prefs_of(session: &Session, args: &TimeArgs) -> TimePrefs {
 }
 
 fn save_prefs(session: &Session, time: Value) {
-    let result = Patch::from_json(&crate::matching::SCHEMA, &json!({ "time": time }))
-        .map_err(|e| format!("{e:?}"))
-        .and_then(|patch| {
-            with_prefs(session, |ctx| core::apply(ctx, &patch)).map_err(|e| format!("{e:?}"))
-        });
-    if let Err(error) = result {
+    if let Err(error) = save_time_prefs(&AppDirs::from_env(), session, time) {
         eprintln!("ledgeline-invoicer: the time preference wasn't saved: {error}");
     }
+}
+
+/// Save `time` (members of `[time]`) for `session`'s books, as the app saves
+/// them, to the files in `app_dirs`: the pins and slot 0 to these books'
+/// own table.
+pub(crate) fn save_time_prefs(
+    app_dirs: &AppDirs,
+    session: &Session,
+    time: Value,
+) -> Result<(), String> {
+    let patch = Patch::from_json(&crate::matching::SCHEMA, &json!({ "time": time }))
+        .map_err(|e| format!("{e:?}"))?;
+    with_prefs(app_dirs, session, |ctx| core::apply(ctx, &patch))
+        .map(drop)
+        .map_err(|e| format!("{e:?}"))
 }
 
 /// `--now`, else the local clock, dated `--today` when that is given: the
@@ -279,12 +306,8 @@ fn now_of(cli: &Cli, args: &TimeArgs) -> Result<Moment, Failure> {
         Some(text) => parse_moment(text)
             .ok_or_else(|| Failure(format!("--now {text}: not YYYY-MM-DDTHH:MM:SS"), None)),
         None => {
-            let local = chrono::Local::now();
-            Ok(Moment::new(
-                today(cli)?,
-                invoicer_core::time::parse_time_of_day(&local.format("%H:%M:%S").to_string())
-                    .unwrap_or(0),
-            ))
+            let clock = invoicer_core::time::moment_at(&chrono::Local::now().naive_local());
+            Ok(Moment::new(today(cli)?, clock.seconds))
         }
     }
 }
@@ -293,20 +316,11 @@ fn time_books(session: &Session) -> Result<TimeBooks, Failure> {
     TimeBooks::open(session.shared_vault(), session.main().clone()).map_err(fail)
 }
 
-/// A slot number (0–9) or an account, as an account.
-fn account_of(books: &TimeBooks, prefs: &TimePrefs, slot: &str) -> Result<(String, bool), Failure> {
-    match slot.trim().parse::<u8>() {
-        Ok(key) if key <= 9 => {
-            let book = books.require().map_err(fail)?;
-            track::slot_accounts(&book, prefs)
-                .into_iter()
-                .find(|(k, _, _)| *k == key)
-                .and_then(|(_, _, a)| a)
-                .map(|a| (a, false))
-                .ok_or_else(|| Failure(format!("slot {key} is empty"), Some("conflict")))
-        }
-        _ => Ok((slot.trim().to_string(), true)),
-    }
+/// A tracker write's outcome, its warnings (the last stop not kept)
+/// logged.
+fn logged(tracked: Tracked) -> Written<TrackOutcome> {
+    tracked.log_warnings("ledgeline-invoicer");
+    tracked.written
 }
 
 fn status_text(state: &TrackState) -> String {
@@ -364,12 +378,7 @@ fn status_text(state: &TrackState) -> String {
     text
 }
 
-fn track_out(
-    cli: &Cli,
-    books: &TimeBooks,
-    done: &invoicer_core::time::Written<track::TrackOutcome>,
-    state: &TrackState,
-) {
+fn track_out(cli: &Cli, books: &TimeBooks, done: &Written<TrackOutcome>, state: &TrackState) {
     let value = json!({
         "done": done.done,
         "files": done.saved.iter().map(|p| books.paths.relative(p)).collect::<Vec<_>>(),
@@ -407,27 +416,34 @@ fn track_out(
 pub(crate) fn run(cli: &Cli, args: &TimeArgs) -> Result<ExitCode, Failure> {
     let mut session = open(cli)?;
     let books = time_books(&session)?;
-    let prefs = prefs_of(&session, args);
+    let app_dirs = AppDirs::from_env();
+    let prefs = prefs_of(&app_dirs, &session, args);
     let person = prefs.person.clone();
     let person = person.as_deref();
     let now = now_of(cli, args)?;
-    let after = |books: &TimeBooks,
-                 prefs: &TimePrefs,
-                 done: &track::TrackOutcome|
-     -> Result<TrackState, Failure> {
-        let book = books.load().map_err(fail)?;
-        let stopped = done.stopped.as_ref().map(|s| s.account.as_str());
-        Ok(track::state(books, book.as_ref(), prefs, &now, stopped))
+    let stops = LastStops::in_dir(app_dirs.data_dir.as_deref());
+    let tracking = Tracking {
+        books: &books,
+        book: None,
+        prefs: &prefs,
+        stops: &stops,
+    };
+    // The state after a write, for `prefs` (read again when slot 0 moved).
+    let after = |prefs: &TimePrefs| -> Result<TrackState, Failure> {
+        Tracking { prefs, ..tracking }.state(&now).map_err(fail)
     };
     match &args.command {
         TimeCommand::Status => {
-            let book = books.load().map_err(fail)?;
-            let state = track::state(&books, book.as_ref(), &prefs, &now, None);
+            let state = tracking.state(&now).map_err(fail)?;
             emit(cli.json, &state, status_text);
         }
         TimeCommand::Start { account } => {
-            let done = track::start(&books, None, person, account, &now).map_err(fail)?;
-            track_out(cli, &books, &done, &after(&books, &prefs, &done.done)?);
+            // A script's start: slot 0 stays as it is (the app's Other…
+            // and `time toggle <account>` set it).
+            let tracked = tracking
+                .start(&Target::Account(account.clone()), &now)
+                .map_err(fail)?;
+            track_out(cli, &books, &logged(tracked), &after(&prefs)?);
         }
         TimeCommand::Stop { at, discard } => {
             let at = match at {
@@ -436,41 +452,28 @@ pub(crate) fn run(cli: &Cli, args: &TimeArgs) -> Result<ExitCode, Failure> {
                 })?,
                 None => now.clone(),
             };
-            let done = track::stop(&books, None, person, &at, *discard).map_err(fail)?;
-            track_out(cli, &books, &done, &after(&books, &prefs, &done.done)?);
+            let tracked = tracking.stop(&at, *discard).map_err(fail)?;
+            track_out(cli, &books, &logged(tracked), &after(&prefs)?);
         }
         TimeCommand::Toggle { slot } => {
-            let (account, chosen) = account_of(&books, &prefs, slot)?;
-            let done = track::toggle(&books, None, person, &account, &now).map_err(fail)?;
-            if chosen && done.done.started.is_some() {
-                let book = books.require().map_err(fail)?;
-                let in_slots = track::slot_accounts(&book, &prefs)
-                    .iter()
-                    .any(|(k, _, a)| *k != 0 && a.as_deref() == Some(account.as_str()));
-                if !in_slots {
-                    save_prefs(&session, json!({ "other": account }));
-                }
+            let tracked = tracking.toggle(&Target::parse(slot), &now).map_err(fail)?;
+            if let Some(account) = &tracked.remember_other {
+                save_prefs(&session, json!({ "other": account }));
             }
-            let prefs = prefs_of(&session, args);
-            track_out(cli, &books, &done, &after(&books, &prefs, &done.done)?);
+            let prefs = prefs_of(&app_dirs, &session, args);
+            track_out(cli, &books, &logged(tracked), &after(&prefs)?);
         }
         TimeCommand::Adjust { slot, minutes } => {
-            let (account, _) = account_of(&books, &prefs, slot)?;
-            let done = track::adjust(
-                &books,
-                None,
-                person,
-                &account,
-                minutes.unwrap_or(prefs.step),
-                &now,
-            )
-            .map_err(fail)?;
-            track_out(cli, &books, &done, &after(&books, &prefs, &done.done)?);
+            let tracked = tracking
+                .adjust(&Target::parse(slot), *minutes, &now)
+                .map_err(fail)?;
+            track_out(cli, &books, &logged(tracked), &after(&prefs)?);
         }
         TimeCommand::Note { slot, note } => {
-            let (account, _) = account_of(&books, &prefs, slot)?;
-            let done =
-                track::note(&books, None, person, &account, &now.date, note).map_err(fail)?;
+            let account = tracking.account(&Target::parse(slot)).map_err(fail)?;
+            let done = tracking
+                .note(&Target::Account(account.clone()), &now.date, note)
+                .map_err(fail)?;
             let value = json!({ "account": account, "note": note, "files": done.saved.iter().map(|p| books.paths.relative(p)).collect::<Vec<_>>() });
             emit(cli.json, &value, |_| format!("Noted {account}: {note}\n"));
         }

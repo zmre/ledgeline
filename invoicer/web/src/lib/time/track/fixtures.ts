@@ -1,7 +1,9 @@
 // Track's test fixtures: a state shaped like `GET /api/time/state` over
-// invoicer/fixtures/time on its clock (2026-11-26, Pat), and a fake API
-// that records every call and answers from a script.
+// invoicer/fixtures/time on its clock (2026-11-26, Pat), a fake API
+// that records every call and answers from a script, and a fake menu bar
+// timer engine.
 import {vi} from "vitest";
+import type {TimerApi} from "#lib/time/api/timer.js";
 import type {TrackApi, TrackWrite} from "#lib/time/api/track.js";
 import type {Qty, RunningView, Slot, TrackState} from "#lib/time/types.js";
 
@@ -58,6 +60,14 @@ export function trackState(overrides: Partial<TrackState> = {}): TrackState {
     };
 }
 
+/** `state` with slot 0 remembering Initech's discovery, 20 minutes today. */
+export function withOther(state: TrackState = trackState()): TrackState {
+    return {
+        ...state,
+        slots: state.slots.map((s) => (s.key === 0 ? slot(0, "other", "clients:initech:discovery", "Initech · discovery", 1200) : s)),
+    };
+}
+
 /** A running timer on slot `key` of `state`, `seconds` old. */
 export function running(state: TrackState, key: number, seconds = 0, since = "2026-11-26T14:05:12"): TrackState {
     const held = state.slots.find((s) => s.key === key);
@@ -67,6 +77,9 @@ export function running(state: TrackState, key: number, seconds = 0, since = "20
         slot: key,
         since,
         elapsed: qty(seconds),
+        banked_today: held?.today ?? qty(0),
+        // The latest note on its line today, as the slot has it.
+        note: held?.last_note ?? null,
         person: state.person,
         file: "time/pat/2026-11.timedot",
         format: "timedot",
@@ -116,4 +129,12 @@ export function fakeApi(current: () => TrackState = () => trackState()): TrackAp
         ]),
         savePrefs: vi.fn(async () => ({prefs: {}})),
     } as unknown as TrackApi & {[K in keyof TrackApi]: ReturnType<typeof vi.fn>};
+}
+
+/** A fake menu bar timer engine: `available` answers `GET /api/timer`; `open` opens it, its books handed over. */
+export function fakeTimerApi(available = true) {
+    return {
+        status: vi.fn(async () => ({available})),
+        open: vi.fn(async () => ({books: "/Users/pat/books/books.journal"})),
+    } satisfies TimerApi;
 }

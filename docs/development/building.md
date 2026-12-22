@@ -149,7 +149,7 @@ developers skip it entirely.
 | `nix build .#tests`           | `cargo test` over the whole workspace (`crates/*`, `invoicer/crates/*` and `reporter/crates/*`)                                                                                         |
 | `nix build .#fmt`             | `cargo fmt --all --check` (crane's `cargoFmt`; `--all` is required because the workspace root has no targets of its own)                                                                      |
 | `nix build .#macApp`          | **macOS only**. Just the `result/Applications/Ledgeline.app` bundle, **real** SPA embedded (see below).                                                                                |
-| `nix build .#invoicerMacApp`  | **macOS only**. `result/Applications/Ledgeline Invoicer.app`, the invoicer's real SPA embedded (no hledger); what the release signs. `macDist` installs it.                            |
+| `nix build .#invoicerMacApp`  | **macOS only**. `result/Applications/Ledgeline Invoicer.app`, the invoicer's real SPA embedded (no hledger) and Ledgeline Timer.app nested in it; what the release signs. `macDist` installs it. `.#invoicerMacAppNoTimer` (and `.#macDistNoTimer`) is the same without the Timer, which is what CI builds. |
 | `nix build .#invoicerWithSpa` | The `ledgeline-invoicer` binary with its real SPA (macOS and Linux). `linuxDist` and `macDist` (each `.#default`) install it beside Ledgeline.                                          |
 | `nix build .#reporterMacApp`  | **macOS only**. `result/Applications/Ledgeline Reporter.app`, Reporter's real SPA and widget embedded, hledger bundled as in Ledgeline.app; what the release signs. `macDist` installs it. |
 | `nix build .#reporterWithSpa` | The `ledgeline-reporter` binary with its real SPA (macOS and Linux). `linuxDist` and `macDist` install it; linuxDist's wrapper defaults `$LEDGELINE_HLEDGER` to the flake's hledger.  |
@@ -478,7 +478,7 @@ nix build --json .#ledgeline | jq -r '.[].outputs | to_entries[].value' | cachix
 | `nix build` / `nix profile install` | `macDist` (→ `macApp` + `invoicerMacApp` + `reporterMacApp`) | `linuxDist` (→ `ledgelineWithSpa` + `invoicerWithSpa` + `reporterWithSpa`) |
 | `nix run`                           | `ledgelineWithSpa`                        | `linuxDist`                                             |
 
-So the `macos` job pushes `.#macDist` **and** `.#ledgelineWithSpa` (plus `.#bundledHledger` and `.#hledger2`).
+So the `macos` job pushes `.#macDistNoTimer` (`macDist` less Ledgeline Timer.app, which only a release builds) **and** `.#ledgelineWithSpa` (plus `.#bundledHledger` and `.#hledger2`).
 They are listed separately on purpose. `macApp` `cp`s the binaries into the bundle instead of
 symlinking them, so neither store path is a reference of `macDist` and neither would be
 included in its closure. On Linux the `build` job pushes `.#linuxDist` and `.#ledgelineWithSpa`.
@@ -501,8 +501,8 @@ uploads kept evicting the one path that saves CI time. Pushes are now explicit:
 | `.#cargoArtifactsReporter` (Reporter's release delta) | `build` (Linux), `macos` | pushes **and** PRs | Same, for Reporter; holds only what it adds to `.#cargoArtifactsInvoicer`. Not pinned. |
 | `.#hledger2` (our hledger 2 build) | `tests` (Linux), `build` (Linux), `macos` | pushes **and** PRs | A Haskell compile that `tests`, the baked path and the apps all need. Not pinned. |
 | `.#linuxDist`, `.#ledgelineWithSpa` | `build` (Linux) | pushes to `main` | What a Linux user substitutes (linuxDist holds both apps). Pinned. |
-| `.#macDist`, `.#ledgelineWithSpa`, `.#bundledHledger`, `.#hledger2` | `macos` | pushes to `main` | What a Mac user substitutes. Pinned. |
-| `.#invoicerMacApp`, `.#invoicerWithSpa` | `macos` | pushes to `main` | `nix build …#invoicerMacApp`. Not pinned itself, but `macDist` (pinned) holds `invoicerMacApp` by symlink. |
+| `.#macDistNoTimer`, `.#ledgelineWithSpa`, `.#bundledHledger`, `.#hledger2` | `macos` | pushes to `main` | What a Mac user substitutes. Pinned. `macDist` less Ledgeline Timer.app, which CI doesn't build, so a Mac user's `nix build` compiles only the Timer and the Invoicer bundle around it. |
+| `.#invoicerWithSpa` | `macos` | pushes to `main` | The Invoicer bundle copies the binary, so it isn't in `macDistNoTimer`'s closure. Not pinned. |
 | `.#reporterMacApp`, `.#reporterWithSpa` | `macos` | pushes to `main` | The same, for Reporter. |
 
 Both layers are exposed under `packages` for this purpose. Push them by hand with:
@@ -573,7 +573,7 @@ too). The jobs are:
 | `clippy`       | ubuntu    | `nix build -L .#clippy`                                                                                                                                                                                         |
 | `tests`        | ubuntu    | `nix build -L .#tests`, which also runs both shells' CSP tests against the real SPAs (+ pushes the Linux ci-profile deps layer)                                                                                 |
 | `build`        | ubuntu    | `nix build -L .#linuxDist` (all three apps) (+ pushes the Linux release, invoicer and Reporter deps layers; pushes and pins release artifacts on `main`)                                                                       |
-| `macos`        | macos-15  | one `nix build -L --no-link --keep-going .#tests .#clippy .#macDist .#invoicerMacApp` (`macDist` includes Reporter.app) (+ pushes the four darwin deps layers; pushes and pins release artifacts on `main`)                                      |
+| `macos`        | macos-15  | one `nix build -L --no-link --keep-going .#tests .#clippy .#macDistNoTimer` (all three apps, without Ledgeline Timer.app, which only a release and `just pre-push` build) (+ pushes the four darwin deps layers; pushes and pins release artifacts on `main`) |
 | `spa`          | ubuntu    | `bun install --frozen-lockfile`, then `bun run build`, `bun run test:unit`, `bun run check` and `bun run lint` in `web/`, `invoicer/web/` and `reporter/web/`, and `test:unit`, `check` and `lint` in `packages/ui/`             |
 | `e2e`          | ubuntu    | one `nix build -L .#ledgelineWithSpa .#invoicerWithSpa`, then the vitest contract suites against a live engine, `bun run test:e2e` in `web/` and `bun run test:e2e` in `invoicer/web/` (`timeout-minutes: 120`) |
 
@@ -607,7 +607,7 @@ from the default branch, so it does nothing on an unmerged branch; trigger it by
 functions) and `components` (jsdom, mounted `*.svelte.test.ts`). Neither needs an
 engine or a browser. See [`web/README.md`](https://github.com/zmre/ledgeline/blob/main/web/README.md) for which to write and why.
 
-`just pre-push` is the local version of that gate. It runs `version-check`, `spa-hash-check`, `audit`, `engine-check`, `lint`, `check`, `test`, `test-integration`, `engine-test` and `e2e`, cheapest first so it fails fast. It takes a couple of minutes on a warm cargo cache and several on a cold one, which is less than waiting twenty minutes for a red PR to report the same failure. The pre-push hook runs it (see above). `just lint` (prettier plus eslint over `web/`, `packages/ui` and `invoicer/web`) is also gated by CI's `spa` job.
+`just pre-push` is the local version of that gate. It runs `version-check`, `spa-hash-check`, `audit`, `engine-check`, `lint`, `check`, `test`, `test-integration`, `engine-test`, `timer-check` and `e2e`, cheapest first so it fails fast. `timer-check` goes beyond the PR gate: no PR job builds Ledgeline Timer, so on a Mac it runs clippy and the tests of `invoicer-ffi`'s `timer` feature and builds the app (`apple/timer/dev.sh --no-run`). On Linux it does nothing. It takes a couple of minutes on a warm cargo cache and several on a cold one, which is less than waiting twenty minutes for a red PR to report the same failure. The pre-push hook runs it (see above). `just lint` (prettier plus eslint over `web/`, `packages/ui` and `invoicer/web`) is also gated by CI's `spa` job.
 
 Two kinds of failure used to reach CI because a laptop couldn't see them:
 

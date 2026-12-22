@@ -10,15 +10,16 @@ import {durationText, roundMinutes} from "../duration.js";
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 
-/** A running timer, live: `42s`, `12m 05s`, then `1h 22m`. */
+/**
+ * A running timer, live, in whole minutes and never seconds: `0m` in its
+ * first minute, `12m`, then `1h 22m`. The minutes reached, not rounded, so it
+ * turns over as each one is reached (the tracker's clock ticks then).
+ */
 export function elapsedText(seconds: number): string {
-    const whole = Math.max(0, Math.floor(seconds));
-    const h = Math.floor(whole / 3600);
-    const m = Math.floor((whole % 3600) / 60);
-    const s = whole % 60;
-    if (h > 0) return `${h}h ${pad(m)}m`;
-    if (m > 0) return `${m}m ${pad(s)}s`;
-    return `${s}s`;
+    const minutes = Math.floor(Math.max(0, seconds) / 60);
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return h > 0 ? `${h}h ${pad(m)}m` : `${m}m`;
 }
 
 /** `14:05` from `2026-11-26T14:05:12`. */
@@ -53,16 +54,82 @@ export function slotName(slot: Slot): string {
     return slot.kind === "pinned" ? "Empty pin" : "Empty";
 }
 
-/** A slot's seconds today, with `elapsed` (the running timer's, live) on the one that runs. */
+/**
+ * What a slot's row reads. Slot 0 always reads Other…, since its key and a
+ * click on it open the account search; the account it remembers shows beside
+ * that (`rememberedOf`), first in the search. Every other slot reads its name.
+ */
+export const slotTitle = (slot: Slot): string => (slot.key === 0 ? "Other…" : slotName(slot));
+
+/** The account slot 0 remembers, as its row shows it beside Other…; null for any other slot. */
+export const rememberedOf = (slot: Slot): string | null => (slot.key === 0 ? slot.label : null);
+
+/** Banked seconds as a slot shows them: whole minutes, half up (`1m 29s` is `1m`, `1m 30s` is `2m`). */
+const bankedAsShown = (seconds: number): number => roundMinutes(Math.max(0, seconds)) * 60;
+
+/**
+ * A slot's seconds today, with `elapsed` (the running timer's whole minutes,
+ * live) on the one that runs. The running one counts what it already had in
+ * the minutes it showed when stopped, so starting it never drops a minute and
+ * it turns over with the timer.
+ */
 export function slotSeconds(slot: Slot, elapsed: number): number {
-    return slot.today.seconds + (slot.running ? elapsed : 0);
+    return slot.running ? bankedAsShown(slot.today.seconds) + elapsed : slot.today.seconds;
 }
 
-/** A slot button's accessible name: its key, name, state and today's total (`seconds`). */
+/**
+ * What a running timer's figure counts (`time.running-shows` in ui-prefs.toml,
+ * shared with Ledgeline Timer): the running account's time today, all of
+ * today's time, or only this stretch.
+ */
+export type RunningShows = "account" | "day" | "session";
+
+/** The choices, in Settings' order. */
+export const RUNNING_SHOWS: readonly RunningShows[] = ["account", "day", "session"];
+
+/** Until Settings chooses another. */
+export const DEFAULT_RUNNING_SHOWS: RunningShows = "account";
+
+/** Whether `value` is one of the choices. */
+export const isRunningShows = (value: unknown): value is RunningShows => typeof value === "string" && (RUNNING_SHOWS as readonly string[]).includes(value);
+
+/**
+ * A running timer's figure, in seconds (always whole minutes), as `shows`
+ * counts it. `stretch` is the running stretch's seconds, of which only the
+ * minutes reached count (never rounded up). Banked time counts in the minutes
+ * the slots show it in (rounded half up, as `slotSeconds` counts it):
+ *
+ * - `session`: the stretch's minutes;
+ * - `account`: the running account's banked time today plus those, so a timer
+ *   stopped or switched away from picks up where it left off (slot or not:
+ *   the server's `banked_today`);
+ * - `day`: all of today's banked time plus those.
+ *
+ * Ledgeline Timer's menu bar counts by the same rule
+ * (invoicer-core's `time/shows.rs`), so the two agree.
+ */
+export function runningSeconds(shows: RunningShows, stretch: number, banked: {account: number; day: number}): number {
+    const minutes = Math.floor(Math.max(0, stretch) / 60) * 60;
+    switch (shows) {
+        case "session":
+            return minutes;
+        case "account":
+            return bankedAsShown(banked.account) + minutes;
+        case "day":
+            return bankedAsShown(banked.day) + minutes;
+    }
+}
+
+/**
+ * A slot button's accessible name: its key, name, state and today's total
+ * (`seconds`). Slot 0's says first that it chooses an account, then what it
+ * remembers.
+ */
 export function slotAria(slot: Slot, seconds: number): string {
     if (slot.account === null) return `Slot ${slot.key}: ${slot.key === 0 ? "choose an account" : "empty, choose an account to pin"}`;
     const total = durationText(seconds);
-    return `Slot ${slot.key}: ${slotName(slot)}, ${slot.running ? "running" : "stopped"}, ${total === "—" ? "nothing" : total} today`;
+    const shown = `${slotName(slot)}, ${slot.running ? "running" : "stopped"}, ${total === "—" ? "nothing" : total} today`;
+    return slot.key === 0 ? `Slot 0: choose an account (${shown})` : `Slot ${slot.key}: ${shown}`;
 }
 
 /** One account on the day card: its total and its notes. */
@@ -139,11 +206,14 @@ export function stamp(at: Date): string {
     return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
 }
 
+/** The local date (`YYYY-MM-DD`) at `ms` since the epoch. */
+export const dayOf = (ms: number): string => stamp(new Date(ms)).slice(0, 10);
+
 /** `state` with the running timer's `elapsed` seconds banked into its slot (and off). */
 function banked(state: TrackState, elapsed: number): TrackState {
     const running = state.running;
     if (running === null) return state;
-    const add = roundMinutes(Math.max(0, elapsed)) * 60;
+    const add = bankedAsShown(elapsed);
     const slots = state.slots.map((s) =>
         s.running || (running.slot !== null && s.key === running.slot) ? {...s, running: false, today: plus(s.today, add)} : s
     );
@@ -164,6 +234,10 @@ function banked(state: TrackState, elapsed: number): TrackState {
  * the running account it stops; on another, the running one stops and banks
  * its rounded minutes, and this one starts now. Null when there is nothing to
  * start (an empty slot): the request goes out and the server explains.
+ *
+ * The new timer's time already banked today is its slot's; for an account no
+ * slot holds it isn't known here, so its `banked_today` is null until the
+ * server's answer brings it (never a made-up `0m`).
  */
 export function optimisticToggle(
     state: TrackState,
@@ -184,6 +258,8 @@ export function optimisticToggle(
         slot: slot?.key ?? null,
         since: stamp(new Date(nowMs)),
         elapsed: zero(),
+        banked_today: (slot === undefined ? undefined : after.slots.find((s) => s.key === slot.key)?.today) ?? null,
+        note: slot?.last_note ?? null,
         person: state.person,
         file: state.running?.file ?? state.track_file ?? "",
         format: state.record,

@@ -98,6 +98,8 @@ export interface NewChoice {
     id: string;
     label: string;
     href: string;
+    /** Done instead of following `href` (Start timer… opens the tracker's panel). */
+    run?: () => void;
 }
 
 /** The SF Symbol for each New choice (lib/components/NewMenu's ids); none for one not listed. */
@@ -108,19 +110,24 @@ const NEW_ICONS: Record<string, string> = {
     "catalog-item": "shippingbox",
     snippet: "text.badge.plus",
     template: "doc.richtext",
+    "start-timer": "stopwatch",
+    "log-time": "plus.circle",
     "bill-time": "clock.badge.checkmark",
 };
 
-/** A New choice's action id: `new-<choice>` (`new-invoice`, …), except Bill time…, which is `bill-time`. */
+/** The time choices, which make no new thing: their action ids are their own. */
+const TIME_CHOICES: ReadonlySet<string> = new Set(["start-timer", "log-time", "bill-time"]);
+
+/** A New choice's action id: `new-<choice>` (`new-invoice`, …), except the time choices (`start-timer`, `log-time`, `bill-time`). */
 export function newActionId(choiceId: string): string {
-    return choiceId === "bill-time" ? choiceId : `new-${choiceId}`;
+    return TIME_CHOICES.has(choiceId) ? choiceId : `new-${choiceId}`;
 }
 
-/** The New menu's choices as menu actions; `go` follows a choice's (resolved) link. */
+/** The New menu's choices as menu actions; `go` follows a choice's (resolved) link, unless the choice runs instead. */
 export function newMenuActions(choices: readonly NewChoice[], go: (href: string) => void): NativeAction[] {
     return choices.map((choice) => {
         const icon = NEW_ICONS[choice.id];
-        return {id: newActionId(choice.id), label: choice.label, ...(icon === undefined ? {} : {icon}), run: () => go(choice.href)};
+        return {id: newActionId(choice.id), label: choice.label, ...(icon === undefined ? {} : {icon}), run: choice.run ?? (() => go(choice.href))};
     });
 }
 

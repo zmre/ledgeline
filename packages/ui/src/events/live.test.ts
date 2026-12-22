@@ -50,6 +50,32 @@ describe("UNIT live events", () => {
         vi.useRealTimers();
     });
 
+    it("reports a prefs change apart from the files' changes, and ignores it without a listener", async () => {
+        const body = 'event: ready\ndata: {}\n\nevent: prefs\ndata: {}\n\nevent: changed\ndata: {"paths":["ledgeline.toml"]}\n\n';
+        const stream = () =>
+            new Response(
+                new ReadableStream<Uint8Array>({
+                    start(controller) {
+                        controller.enqueue(new TextEncoder().encode(body));
+                    },
+                }),
+                {headers: {"Content-Type": "text/event-stream"}}
+            );
+        const seen: string[] = [];
+        const stop = listenForChanges(
+            {onChange: (paths) => seen.push(`changed ${paths.join(",")}`), onPrefs: () => seen.push("prefs")},
+            vi.fn<typeof fetch>().mockResolvedValueOnce(stream())
+        );
+        await vi.waitFor(() => expect(seen).toEqual(["prefs", "changed ledgeline.toml"]));
+        stop();
+
+        // Reporter's listener names no `onPrefs`: the event is nothing to it.
+        const changes: string[][] = [];
+        const quiet = listenForChanges({onChange: (paths) => changes.push(paths)}, vi.fn<typeof fetch>().mockResolvedValueOnce(stream()));
+        await vi.waitFor(() => expect(changes).toEqual([["ledgeline.toml"]]));
+        quiet();
+    });
+
     it("listens on another route when asked", async () => {
         const fetcher = vi.fn<typeof fetch>().mockImplementation(() => new Promise(() => {}));
         const stop = listenForChanges({onChange: () => {}, path: "/api/other-events"}, fetcher);

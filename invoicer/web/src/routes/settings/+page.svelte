@@ -11,7 +11,12 @@
 
      Appearance: the theme and text size, shared with Ledgeline and applied at
      once (no Save), with "Use for these books only" where the books can keep
-     them; and Updates, the opt-in check for a newer release, also
+     them; Time tracker, whether the round timer button shows and what a
+     running timer's figure counts (this computer's alone, so never kept for
+     the books; saved at once too), and, in the macOS desktop app, "Open the
+     menu bar timer" and whether the Invoicer opens it as it starts (saved
+     at once); and
+     Updates, the opt-in check for a newer release, also
      shared with Ledgeline, hidden where the engine can't check; and Editor,
      the external editor shared with Ledgeline and Reporter, hidden where the
      engine can't launch programs.
@@ -41,6 +46,17 @@
     import UpdateSettings from "#ui/update/UpdateSettings.svelte";
     import ExternalEditorSettings from "#ui/externalEditor/ExternalEditorSettings.svelte";
     import {externalEditor} from "#lib/externalEditor.svelte.js";
+    import {RUNNING_SHOWS, type RunningShows} from "#lib/time/track/format.js";
+    import {menuBarTimer} from "#lib/time/track/menuBar.svelte.js";
+
+    /** What a running timer's figure counts, as Settings words each choice (shown in `RUNNING_SHOWS`' order). */
+    const RUNNING_CHOICES: Readonly<Record<RunningShows, {label: string; hint: string | null}>> = {
+        account: {label: "That account's time today", hint: "Stop or switch away, and it picks up where it left off when you come back."},
+        day: {label: "All of today's time", hint: null},
+        session: {label: "This stretch only", hint: "Since it last started."},
+    };
+    /** Why the last open from here didn't go through (the card's own failures stay in the card). */
+    const menuBarError = $derived(menuBarTimer.errorAt("settings"));
 
     type Tab = "books" | "appearance";
     const TABS: readonly {id: Tab; label: string}[] = [
@@ -122,13 +138,14 @@
     onMount(() => {
         void editor.load();
         void externalEditor.refresh();
+        // A failure from an earlier visit is old news.
+        menuBarTimer.clearError("settings");
+        void menuBarTimer.refresh();
     });
 
-    // Live reload: the settings file, and the shared prefs (a pin, another app's save).
-    onFilesChanged(() => {
-        void editor.refresh();
-        void uiPrefs.load();
-    });
+    // Live reload: the settings file. The shared prefs (a pin, another app's
+    // save) the layout reads again itself, on every page.
+    onFilesChanged(() => void editor.refresh());
 
     const question = $derived(editor.question);
 
@@ -215,6 +232,77 @@
                 {#if uiPrefs.failure !== null}
                     <div role="alert" class="alert alert-soft text-sm alert-error" data-testid="appearance-failure">{settingsMessage(uiPrefs.failure)}</div>
                 {/if}
+                <section class="flex max-w-3xl flex-col gap-3" aria-labelledby="settings-timer-title" data-testid="settings-timer">
+                    <h2 id="settings-timer-title" class="text-base font-semibold">Time tracker</h2>
+                    <p class="text-sm text-base-content/70">This computer only. The round button at the bottom right of every screen opens the time tracker.</p>
+                    <label class="flex cursor-pointer items-center gap-3">
+                        <input
+                            type="checkbox"
+                            class="toggle toggle-primary"
+                            checked={uiPrefs.timerButton}
+                            onchange={(e) => (uiPrefs.timerButton = e.currentTarget.checked)}
+                            data-testid="settings-timer-button"
+                        />
+                        <span>Show the timer button</span>
+                    </label>
+                    <div class="flex flex-col gap-1.5" role="radiogroup" aria-labelledby="settings-running-shows-title" data-testid="settings-running-shows">
+                        <span id="settings-running-shows-title" class="text-sm font-medium">The running time counts</span>
+                        {#each RUNNING_SHOWS.map((id) => ({id, ...RUNNING_CHOICES[id]})) as choice (choice.id)}
+                            <label class="flex cursor-pointer items-start gap-2 text-sm">
+                                <input
+                                    type="radio"
+                                    class="radio mt-0.5 radio-sm"
+                                    name="settings-running-shows"
+                                    value={choice.id}
+                                    checked={uiPrefs.runningShows === choice.id}
+                                    onchange={() => (uiPrefs.runningShows = choice.id)}
+                                    data-testid="settings-running-shows-{choice.id}"
+                                />
+                                <span>
+                                    {choice.label}
+                                    {#if choice.hint !== null}<span class="block text-xs text-base-content/70">{choice.hint}</span>{/if}
+                                </span>
+                            </label>
+                        {/each}
+                        <p class="text-xs text-base-content/70">In the light, on the timer button, in the window title and in the menu bar timer.</p>
+                    </div>
+                    {#if menuBarTimer.available || menuBarError !== null}
+                        <div class="flex flex-col gap-2" data-testid="settings-menu-bar-timer">
+                            <h3 class="text-sm font-medium">Menu bar timer</h3>
+                            <p class="text-sm text-base-content/70">
+                                Keeps the timer in the menu bar, running when the Invoicer is closed; while it runs, {menuBarTimer.hotkey} opens it from any app.
+                                If you quit it, Open the menu bar timer brings it back. Its own settings, such as its keys and starting at login, are in the menu
+                                bar timer.
+                            </p>
+                            {#if menuBarTimer.available}
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        class="btn btn-sm"
+                                        disabled={menuBarTimer.busy}
+                                        onclick={() => void menuBarTimer.open("settings")}
+                                        data-testid="settings-menu-bar-timer-open"
+                                    >
+                                        Open the menu bar timer
+                                    </button>
+                                </div>
+                                <label class="flex cursor-pointer items-center gap-2 text-sm">
+                                    <input
+                                        type="checkbox"
+                                        class="checkbox checkbox-sm"
+                                        checked={uiPrefs.menuBarTimer === "on"}
+                                        onchange={(e) => (uiPrefs.menuBarTimer = e.currentTarget.checked ? "on" : "off")}
+                                        data-testid="settings-menu-bar-timer-start"
+                                    />
+                                    <span>Open it when the Invoicer starts</span>
+                                </label>
+                            {/if}
+                            {#if menuBarError !== null}
+                                <p class="text-sm text-error" role="alert" data-testid="settings-menu-bar-timer-error">{menuBarError}</p>
+                            {/if}
+                        </div>
+                    {/if}
+                </section>
                 {#if updates.available}
                     <section class="flex max-w-3xl flex-col gap-3" aria-labelledby="settings-updates-title" data-testid="settings-updates">
                         <h2 id="settings-updates-title" class="text-base font-semibold">Updates</h2>

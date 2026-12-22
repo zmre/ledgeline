@@ -149,3 +149,39 @@ html.ll-native .modal {
 html.ll-native .modal > .modal-box {
     max-height: calc(100dvh - var(--ll-top-inset) - 1rem);
 }
+
+/*
+ * The round timer button (TimerButton.svelte), bottom right on every
+ * screen: 1.5rem up, plus the home indicator in the iOS app. Its tracker
+ * panel opens just above it, no taller than the room between the button
+ * and the top (the native bar, in the app). The button is 3rem across.
+ *
+ * While it shows, <main> ends with room for it, so a page's last row (the
+ * bill table's totals, a form's buttons, the Entries bulk bar) scrolls clear
+ * of it, and a toast at the foot (the external editor's notice) sits above
+ * it instead of on it. Nothing else in the invoicer is fixed to the foot:
+ * the Settings page's Save bar is at the top. On screen only: printing
+ * leaves the button out.
+ */
+:root {
+    --ll-timer-bottom: calc(1.5rem + var(--ll-bottom-inset));
+}
+
+.ll-timer-button {
+    bottom: var(--ll-timer-bottom);
+}
+
+.ll-timer-panel {
+    bottom: calc(var(--ll-timer-bottom) + 3.5rem);
+    max-height: calc(100dvh - var(--ll-top-inset) - var(--ll-timer-bottom) - 5rem);
+}
+
+@media screen {
+    :root:has(.ll-timer-button) .app-main {
+        padding-bottom: calc(var(--ll-timer-bottom) + 4.5rem);
+    }
+
+    :root:has(.ll-timer-button) .toast:not(.toast-top) {
+        margin-bottom: calc(var(--ll-bottom-inset) + 4rem);
+    }
+}

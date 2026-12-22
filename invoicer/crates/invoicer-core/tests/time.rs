@@ -146,6 +146,36 @@ fn slots_pin_fill_from_recents_and_show_today() {
 }
 
 #[test]
+fn slot_zeros_account_and_a_new_running_one_are_recent() {
+    let books = books();
+    let time = books.time();
+    let now = at("2026-11-26T12:00:00");
+    let slot_of = |prefs: &TimePrefs, account: &str| {
+        let book = time.require().expect("book");
+        track::state(&time, Some(&book), prefs, &now, None)
+            .slots
+            .iter()
+            .filter(|s| s.key != 0 && s.account.as_deref() == Some(account))
+            .map(|s| s.key)
+            .collect::<Vec<_>>()
+    };
+    // Chosen with 0 last time: still one of 1–9, where a digit starts it.
+    let prefs = TimePrefs {
+        other: Some("clients:acme:tax-return".into()),
+        ..pat()
+    };
+    assert_eq!(slot_of(&prefs, "clients:acme:tax-return"), [3]);
+    // Just started, with no line yet: the first recent while it runs.
+    track::toggle(&time, None, Some("pat"), "clients:initech:rollout", &now).expect("start");
+    let prefs = TimePrefs {
+        other: Some("clients:initech:rollout".into()),
+        ..pat()
+    };
+    assert_eq!(slot_of(&prefs, "clients:initech:rollout"), [1]);
+    assert_eq!(slot_of(&prefs, "internal:admin"), [2]);
+}
+
+#[test]
 fn toggling_switches_in_one_save_and_adjusts_the_start() {
     let books = books();
     let time = books.time();
@@ -181,6 +211,22 @@ fn toggling_switches_in_one_save_and_adjusts_the_start() {
     )
     .expect("adjust");
     assert_eq!(moved.done.since.as_deref(), Some("2026-11-26T14:00:12"));
+    assert_eq!(moved.done.applied, Some(5));
+    // `−15` can't move it past now (14:10:00): what moved is what it says,
+    // whole minutes (9m48s is 9).
+    let clamped = track::adjust(
+        &time,
+        None,
+        person,
+        "clients:acme:tax-return",
+        -15,
+        &at("2026-11-26T14:10:00"),
+    )
+    .expect("adjust");
+    assert_eq!(clamped.done.since.as_deref(), Some("2026-11-26T14:10:00"));
+    assert_eq!(clamped.done.applied, Some(-9));
+    // Back where it was, for what follows.
+    track::snap(&time, None, person, Some(&at("2026-11-26T14:00:12")), None).expect("snap");
     // Switching stops (banking rounded minutes) and starts, in one save.
     let switched = track::toggle(
         &time,
@@ -257,9 +303,10 @@ fn snap_discard_and_notes() {
     )
     .expect("start");
     // A timedot file records no end times: snapping needs one.
-    let unknown = track::snap(&time, None, person, None).expect_err("no end known");
+    let unknown = track::snap(&time, None, person, None, None).expect_err("no end known");
     assert_eq!(unknown.code(), "conflict");
-    let snapped = track::snap(&time, None, person, Some(&at("2026-11-26T10:00:00"))).expect("snap");
+    let snapped =
+        track::snap(&time, None, person, Some(&at("2026-11-26T10:00:00")), None).expect("snap");
     assert_eq!(snapped.done.since.as_deref(), Some("2026-11-26T10:00:00"));
     let refused = track::note(
         &time,

@@ -2,7 +2,7 @@
 // sections with their counts (each saying what it counts), and the open
 // books by name, with the basis as plain text.
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
-import {createRawSnippet, type ComponentProps} from "svelte";
+import {createRawSnippet, tick, type ComponentProps} from "svelte";
 import {describe, expect, it, vi} from "vitest";
 import Sidebar from "./Sidebar.svelte";
 
@@ -95,6 +95,16 @@ describe("COMPONENT Sidebar", () => {
         await fireEvent.keyDown(menu, {key: "End"});
         expect(document.activeElement).toBe(items[2]);
 
+        // j and k move as the arrows do, wrapping too; with a modifier they're left alone.
+        await fireEvent.keyDown(menu, {key: "j"});
+        expect(document.activeElement).toBe(items[0]);
+        await fireEvent.keyDown(menu, {key: "j"});
+        expect(document.activeElement).toBe(items[1]);
+        await fireEvent.keyDown(menu, {key: "k"});
+        expect(document.activeElement).toBe(items[0]);
+        expect(await fireEvent.keyDown(menu, {key: "j", metaKey: true})).toBe(true);
+        expect(document.activeElement).toBe(items[0]);
+
         // Escape closes it, focus back on the arrow.
         await fireEvent.keyDown(menu, {key: "Escape"});
         expect(screen.queryByRole("menu")).toBeNull();
@@ -113,6 +123,47 @@ describe("COMPONENT Sidebar", () => {
         // A click on the arrow opens it.
         await fireEvent.click(toggle);
         expect(screen.getByRole("menu")).toBeDefined();
+    });
+
+    it("runs a choice that isn't a page away instead of following its link, from a click or the keyboard", async () => {
+        const run = vi.fn();
+        const choices = [...newChoices, {id: "start-timer", label: "Start timer…", href: "/app/time/track?pick=0", run}];
+        render(Sidebar, {links, books, newChoices: choices});
+        await fireEvent.keyDown(screen.getByTestId("new-toggle"), {key: "ArrowUp"});
+        const item = screen.getByTestId("new-menu-start-timer");
+        expect(item.getAttribute("role")).toBe("menuitem");
+        expect(item.getAttribute("href")).toBe("/app/time/track?pick=0");
+        expect(document.activeElement).toBe(item);
+        // Space follows the item, as Enter (a link's click) does.
+        await fireEvent.keyDown(screen.getByRole("menu"), {key: " "});
+        expect(run).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole("menu")).toBeNull();
+
+        await fireEvent.click(screen.getByTestId("new-toggle"));
+        const click = new MouseEvent("click", {bubbles: true, cancelable: true});
+        screen.getByTestId("new-menu-start-timer").dispatchEvent(click);
+        await tick();
+        expect(run).toHaveBeenCalledTimes(2);
+        expect(click.defaultPrevented).toBe(true);
+        expect(screen.queryByRole("menu")).toBeNull();
+
+        // A plain choice is still a link the router follows: the click reaches
+        // the document (where SvelteKit's router listens) not prevented.
+        // Stopped there, so jsdom doesn't try to navigate.
+        const reached: boolean[] = [];
+        const router = (event: Event): void => {
+            reached.push(event.defaultPrevented);
+            event.preventDefault();
+        };
+        document.addEventListener("click", router);
+        try {
+            await fireEvent.click(screen.getByTestId("new-toggle"));
+            await fireEvent.click(screen.getByTestId("new-menu-customer"));
+        } finally {
+            document.removeEventListener("click", router);
+        }
+        expect(reached.at(-1)).toBe(false);
+        expect(run).toHaveBeenCalledTimes(2);
     });
 
     it("names the open books, with the basis as text and no document count", () => {

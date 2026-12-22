@@ -11,12 +11,30 @@
 //   later press has moved it on) with a message; a 409 the books moved under
 //   it (`external-change`, `conflict`) re-reads the state instead.
 // - The live elapsed time counts from when the state arrived, on the
-//   browser's monotonic-ish clock, so a server clock skew never shows.
+//   browser's monotonic-ish clock, so a server clock skew never shows. A
+//   running timer shows whole minutes only, so the clock ticks once a
+//   minute, as each of the timer's own minutes is reached (re-aligned on
+//   every state change, so a timer just started turns over on time too).
+//   A write's prediction reads the clock itself, never a stale tick.
+// - What a running timer's figure counts (the lamp, the timer button, the
+//   panel's running line, the window title) is Settings' choice
+//   (`runningShows`, which the layout keeps in step with the saved prefs):
+//   the running account's time today, all of today's, or this stretch. Its
+//   banked part is whole minutes, so it turns over with `elapsed`, on the
+//   same ticks. Until it can be known it reads `…` (`UNKNOWN_FIGURE`), never
+//   a wrong figure: before the saved prefs say what to count, and for an
+//   account no slot holds between a press and the server's answer.
+// - A tick that finds the local date moved on since the state was read
+//   (a timer running past midnight) reads it again: yesterday's banked time
+//   no longer counts today.
 import {EditorApiError} from "#lib/editorApi.js";
 import {errorText} from "#lib/labels.js";
 import {httpTrackApi, type DayLine, type SlotTarget, type TrackApi, type TrackWrite} from "#lib/time/api/track.js";
 import type {Guard, Slot, TrackState} from "#lib/time/types.js";
-import {optimisticStop, optimisticToggle} from "./format.js";
+import {dayOf, DEFAULT_RUNNING_SHOWS, elapsedText, optimisticStop, optimisticToggle, runningSeconds, type RunningShows} from "./format.js";
+
+/** A running figure not known yet (`Tracker.runningText`). */
+export const UNKNOWN_FIGURE = "…";
 
 /** The slots' pins as five places (`""` empty). */
 export const PIN_COUNT = 5;
@@ -29,6 +47,8 @@ export function failureText(error: unknown): string {
 /** Codes that mean "the books moved under you": read again rather than revert. */
 const MOVED = new Set(["external-change", "conflict"]);
 
+const MINUTE_MS = 60_000;
+
 export class Tracker {
     /** The last state read (or predicted); null until the first read. */
     state = $state<TrackState | null>(null);
@@ -38,13 +58,17 @@ export class Tracker {
     refreshError = $state<Error | null>(null);
     /** Why the last write didn't go through, in words; cleared by the next. */
     message = $state<string | null>(null);
-    /** The clock, in ms, ticking each second while a timer runs. */
+    /** The clock, in ms, ticking as each minute of a running timer is reached. */
     now = $state(0);
+    /** What a running timer's figure counts (Settings, `time.running-shows`); null while not known (the saved prefs not read yet). */
+    runningShows = $state<RunningShows | null>(DEFAULT_RUNNING_SHOWS);
 
     readonly #api: TrackApi;
     readonly #clock: () => number;
     /** When `state.running.elapsed` was true (ms on `#clock`). */
     #at = 0;
+    /** The local date when the state was read, on `#clock`. */
+    #day = "";
     #writes: Promise<void> = Promise.resolve();
     #pending = 0;
     /** Bumped on every local change, so a stale answer can tell. */
@@ -52,6 +76,9 @@ export class Tracker {
     /** The guard was answered "Keep all" for this start. */
     #keptSince = $state<string | null>(null);
     #reading = 0;
+    /** Whether the clock is started (`startClock`), and its next tick. */
+    #clockOn = false;
+    #nextTick: ReturnType<typeof setTimeout> | undefined;
 
     constructor(api: TrackApi = httpTrackApi, clock: () => number = () => Date.now()) {
         this.#api = api;
@@ -68,11 +95,38 @@ export class Tracker {
         return this.state === null ? null : this.state.configured;
     }
 
-    /** The running timer's seconds, live. */
+    /**
+     * The running timer's time as shown, live: its whole minutes, in seconds.
+     * Every live figure (the timer, a running slot, today's totals) adds
+     * this, so they all turn over together, as the timer reaches each minute.
+     */
     get elapsed(): number {
-        const running = this.state?.running ?? null;
-        if (running === null) return 0;
-        return running.elapsed.seconds + Math.max(0, this.now - this.#at) / 1000;
+        return Math.floor(this.#elapsedAt(this.now) / 60) * 60;
+    }
+
+    /**
+     * A running timer's figure, live, in seconds (whole minutes), as
+     * `runningShows` counts it (`runningSeconds` in ./format.ts): with
+     * `account`, the running account's banked time today (the server's
+     * `banked_today`, slot or not), plus `elapsed`. 0 while nothing runs;
+     * null while it can't be known: `runningShows` not known yet, or (with
+     * `account`) a prediction for an account no slot holds.
+     */
+    get runningFigure(): number | null {
+        const state = this.state;
+        const running = state?.running ?? null;
+        if (state === null || running === null) return 0;
+        const shows = this.runningShows;
+        const account = running.banked_today;
+        if (shows === null || (shows === "account" && account === null)) return null;
+        // `account` counts only with `account`, so a null there is never read.
+        return runningSeconds(shows, this.elapsed, {account: account?.seconds ?? 0, day: state.banked_today.seconds});
+    }
+
+    /** `runningFigure` as people read it: `0m`, `12m`, `1h 22m`, or `…` while not known. */
+    get runningText(): string {
+        const figure = this.runningFigure;
+        return figure === null ? UNKNOWN_FIGURE : elapsedText(figure);
     }
 
     /** Today's total with the running timer, live. */
@@ -94,17 +148,28 @@ export class Tracker {
         return this.state?.slots.find((s) => s.key === key);
     }
 
-    /** Advance the clock (the tick, and tests). */
+    /** Advance the clock (the tick, and tests). Past local midnight since the state was read, read it again. */
     tick(): void {
         this.now = this.#clock();
+        const day = dayOf(this.now);
+        if (this.state !== null && day !== this.#day) {
+            // Once per new day: a read that fails or waits for a write tries again on the next tick.
+            this.#day = day;
+            void this.refresh().then(() => {
+                if (this.refreshError !== null || this.loadError !== null) this.#day = "";
+            });
+        }
     }
 
-    /** Tick each second while mounted; returns the teardown. */
-    startClock(intervalMs = 1000): () => void {
-        const timer = setInterval(() => {
-            if (this.state?.running) this.tick();
-        }, intervalMs);
-        return () => clearInterval(timer);
+    /** Tick as each minute of a running timer is reached, while mounted; returns the teardown. */
+    startClock(): () => void {
+        this.#clockOn = true;
+        this.#schedule();
+        return () => {
+            this.#clockOn = false;
+            clearTimeout(this.#nextTick);
+            this.#nextTick = undefined;
+        };
     }
 
     /** Read the state. A failure keeps what is shown (and says why when nothing is). */
@@ -129,7 +194,7 @@ export class Tracker {
     /** Toggle slot `key`: stop it if it runs, else switch to it. */
     toggle(key: number): Promise<boolean> {
         return this.#optimistic(
-            (state) => optimisticToggle(state, {slot: key}, this.elapsed, this.#clock()),
+            (state) => optimisticToggle(state, {slot: key}, this.#elapsedNow(), this.#clock()),
             () => this.#api.toggle({slot: key}),
             "The timer couldn't be switched"
         );
@@ -138,7 +203,7 @@ export class Tracker {
     /** Toggle an account by name (Other…, the lamp's resume of a slotless account). */
     toggleAccount(account: string, label?: string): Promise<boolean> {
         return this.#optimistic(
-            (state) => optimisticToggle(state, {account, label}, this.elapsed, this.#clock()),
+            (state) => optimisticToggle(state, {account, label}, this.#elapsedNow(), this.#clock()),
             () => this.#api.toggle({account}),
             "The timer couldn't be switched"
         );
@@ -147,7 +212,7 @@ export class Tracker {
     /** Stop (or with `discard`, throw away) the running timer; `at` stops it then instead (*Stop at…*). */
     stop(options: {at?: string; discard?: boolean} = {}): Promise<boolean> {
         if (this.state?.running == null) return Promise.resolve(false);
-        const predict = options.at === undefined ? (state: TrackState) => optimisticStop(state, this.elapsed, options.discard ?? false) : () => null;
+        const predict = options.at === undefined ? (state: TrackState) => optimisticStop(state, this.#elapsedNow(), options.discard ?? false) : () => null;
         return this.#optimistic(predict, () => this.#api.stop(options), "The timer couldn't be stopped");
     }
 
@@ -210,6 +275,36 @@ export class Tracker {
         this.state = state;
         this.#at = this.#clock();
         this.now = this.#at;
+        this.#day = dayOf(this.#at);
+        this.#schedule();
+    }
+
+    /** The running timer's seconds at `nowMs` on `#clock`. */
+    #elapsedAt(nowMs: number): number {
+        const running = this.state?.running ?? null;
+        if (running === null) return 0;
+        return running.elapsed.seconds + Math.max(0, nowMs - this.#at) / 1000;
+    }
+
+    /** The running timer's seconds right now, between ticks too (what a write banks). */
+    #elapsedNow(): number {
+        return this.#elapsedAt(this.#clock());
+    }
+
+    /**
+     * The next tick: when the running timer reaches its next whole minute.
+     * A tick that comes a little early finds the minute not yet turned and
+     * waits the rest. Nothing while nothing runs, or the clock is stopped.
+     */
+    #schedule(): void {
+        clearTimeout(this.#nextTick);
+        this.#nextTick = undefined;
+        if (!this.#clockOn || this.state?.running == null) return;
+        const into = Math.floor(this.#elapsedNow() * 1000) % MINUTE_MS;
+        this.#nextTick = setTimeout(() => {
+            this.tick();
+            this.#schedule();
+        }, MINUTE_MS - into);
     }
 
     /** Run `request` after every write before it. */
@@ -254,6 +349,7 @@ export class Tracker {
                 this.state = before;
                 this.#at = beforeAt;
                 this.tick();
+                this.#schedule();
             }
             if (this.#pending === 0) await this.refresh();
             return false;

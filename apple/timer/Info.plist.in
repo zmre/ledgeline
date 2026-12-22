@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Ledgeline Timer.app, the Invoicer's menu bar timer. It ships nested in
+     "Ledgeline Invoicer.app/Contents/Library/LoginItems/" (flake.nix
+     `invoicerTimerApp`, nested by `invoicerMacApp`). @version@ is the
+     workspace version, substituted by apple/timer/build.sh. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleName</key>
+  <string>Ledgeline Timer</string>
+  <key>CFBundleDisplayName</key>
+  <string>Ledgeline Timer</string>
+  <key>CFBundleExecutable</key>
+  <string>ledgeline-timer</string>
+  <!-- The Invoicer's icon: Login Items and the "background item added"
+       notice show it beside "Ledgeline Timer". The files are present in the
+       nix build; a local `just timer` build may have neither. -->
+  <key>CFBundleIconName</key>
+  <string>LedgelineInvoicer</string>
+  <key>CFBundleIconFile</key>
+  <string>ledgeline-invoicer</string>
+  <!-- The Invoicer looks for it by this id to tell whether it is running
+       (`BUNDLE_ID` in invoicer/crates/ledgeline-invoicer/src/app/timer.rs). -->
+  <key>CFBundleIdentifier</key>
+  <string>com.zmre.ledgeline.invoicer.timer</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@version@</string>
+  <key>CFBundleVersion</key>
+  <string>@version@</string>
+  <key>CFBundleSupportedPlatforms</key>
+  <array>
+    <string>MacOSX</string>
+  </array>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
+  <!-- Built with -target arm64-apple-macos14.0 (SMAppService needs 13). -->
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <!-- No Dock icon and no app menu: the status item is the whole app. -->
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © 2026 Patrick Walsh. Licensed under AGPL-3.0-or-later.</string>
+</dict>
+</plist>

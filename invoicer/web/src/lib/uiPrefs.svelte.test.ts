@@ -89,6 +89,56 @@ describe("COMPONENT UiPrefs", () => {
         expect(api.patch).toHaveBeenCalledTimes(1);
     });
 
+    it("shows the timer button unless it was turned off, and saves a change at once", async () => {
+        const api = fakeApi();
+        const prefs = new UiPrefs(api, 400);
+        expect(prefs.timerButton).toBe(true);
+        await prefs.load();
+        expect(prefs.timerButton).toBe(true);
+        api.load.mockResolvedValueOnce({prefs: {timerButton: false}, storage: "files", localKeys: [], issues: []});
+        await prefs.load();
+        expect(prefs.timerButton).toBe(false);
+        prefs.timerButton = true;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch).toHaveBeenCalledWith({timerButton: true});
+        prefs.timerButton = true;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch).toHaveBeenCalledTimes(1);
+    });
+
+    it("counts the account's time today in a running figure until told otherwise, and saves a change at once under [time]", async () => {
+        const api = fakeApi();
+        const prefs = new UiPrefs(api, 400);
+        expect(prefs.runningShows).toBe("account");
+        api.load.mockResolvedValueOnce({prefs: {time: {"running-shows": "day", step: 5}}, storage: "files", localKeys: [], issues: []});
+        await prefs.load();
+        expect(prefs.runningShows).toBe("day");
+        api.load.mockResolvedValueOnce({prefs: {time: {"running-shows": "week"}}, storage: "files", localKeys: [], issues: []});
+        await prefs.load();
+        expect(prefs.runningShows).toBe("day");
+        prefs.runningShows = "session";
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch).toHaveBeenCalledWith({time: {"running-shows": "session"}});
+        prefs.runningShows = "session";
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks about the menu bar timer until answered, and saves the answer at once", async () => {
+        const api = fakeApi();
+        const prefs = new UiPrefs(api, 400);
+        expect(prefs.menuBarTimer).toBe("ask");
+        await prefs.load();
+        expect(prefs.menuBarTimer).toBe("ask");
+        api.load.mockResolvedValueOnce({prefs: {menuBarTimer: "off"}, storage: "files", localKeys: [], issues: []});
+        await prefs.load();
+        expect(prefs.menuBarTimer).toBe("off");
+        prefs.menuBarTimer = "on";
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch).toHaveBeenCalledWith({menuBarTimer: "on"});
+        expect(prefs.menuBarTimer).toBe("on");
+    });
+
     it("loads the update check's pref, shared with Ledgeline, and saves an answer at once", async () => {
         const api = fakeApi();
         api.load.mockResolvedValueOnce({prefs: {checkForUpdates: "off", skippedUpdateVersion: ""}, storage: "files", localKeys: [], issues: []});
@@ -207,5 +257,115 @@ describe("COMPONENT UiPrefs", () => {
         expect(prefs.canPin).toBe(false);
         expect(await prefs.pin("theme", true)).toBe(false);
         expect(api.pin).not.toHaveBeenCalled();
+    });
+});
+
+// A change on disk reads the prefs again (the server's `prefs` event: another
+// app's save, or this app's own coming back). The read never puts an older
+// value back over an edit of this app's that is still being saved.
+describe("COMPONENT UiPrefs read again while editing", () => {
+    /** A held request and its resolver. */
+    function held<T>(): {promise: Promise<T>; resolve: (value: T) => void} {
+        let resolve!: (value: T) => void;
+        const promise = new Promise<T>((done) => (resolve = done));
+        return {promise, resolve};
+    }
+
+    /** A fake engine over one saved file: a save lands when its answer does; a read answers the file as it is then. */
+    function fileApi(initial: Record<string, unknown> = {theme: "dracula", uiScale: 125}) {
+        const file: Record<string, unknown> = {...initial};
+        const answer = (): UiPrefsAnswer => ({prefs: {...file}, storage: "files", localKeys: []});
+        const api = {
+            load: vi.fn(() => Promise.resolve(answer())),
+            patch: vi.fn((values: Record<string, unknown>) => {
+                Object.assign(file, values);
+                return Promise.resolve(answer());
+            }),
+            pin: vi.fn(() => Promise.resolve(answer())),
+            beacon: vi.fn(),
+        } satisfies UiPrefsApi;
+        return {api, file, answer};
+    }
+
+    it("waits for a save under way, so its read is never older than the edit", async () => {
+        const {api, file, answer} = fileApi();
+        const save = held<UiPrefsAnswer>();
+        api.patch.mockImplementationOnce((values) => {
+            void save.promise.then(() => Object.assign(file, values));
+            return save.promise.then(() => ({...answer(), prefs: {...file, ...values}}));
+        });
+        const prefs = new UiPrefs(api, 400);
+        await prefs.load();
+        prefs.theme = "nord";
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch).toHaveBeenCalledWith({theme: "nord"});
+        // The save's own change comes back as an event while it is under way.
+        const reread = prefs.load();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.load).toHaveBeenCalledTimes(1);
+        expect(prefs.theme).toBe("nord");
+        save.resolve(answer());
+        await reread;
+        expect(api.load).toHaveBeenCalledTimes(2);
+        expect(prefs.theme).toBe("nord");
+    });
+
+    it("keeps an edit made while a read is under way, and saves it after", async () => {
+        const {api, answer} = fileApi();
+        const prefs = new UiPrefs(api, 400);
+        await prefs.load();
+        const read = held<UiPrefsAnswer>();
+        api.load.mockReturnValueOnce(read.promise);
+        const reread = prefs.load();
+        await vi.advanceTimersByTimeAsync(0);
+        prefs.theme = "nord";
+        prefs.runningShows = "day";
+        await vi.advanceTimersByTimeAsync(0);
+        // The edits wait for the read, which answers the file from before them.
+        expect(api.patch).not.toHaveBeenCalled();
+        read.resolve(answer());
+        await reread;
+        expect([prefs.theme, prefs.runningShows]).toEqual(["nord", "day"]);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.patch.mock.calls.map(([values]) => values)).toEqual([{theme: "nord"}, {time: {"running-shows": "day"}}]);
+    });
+
+    it("keeps a text size still waiting for its pause", async () => {
+        const {api} = fileApi();
+        const prefs = new UiPrefs(api, 400);
+        await prefs.load();
+        prefs.uiScale = 150;
+        await prefs.load();
+        expect(prefs.uiScale).toBe(150);
+        await vi.advanceTimersByTimeAsync(400);
+        expect(api.patch).toHaveBeenCalledWith({uiScale: 150});
+        await prefs.load();
+        expect(prefs.uiScale).toBe(150);
+    });
+
+    it("takes another app's change: the Timer's running time and key, Ledgeline's theme", async () => {
+        const {api, file} = fileApi();
+        const prefs = new UiPrefs(api, 400);
+        await prefs.load();
+        expect(prefs.timerHotkey).toBeNull();
+        Object.assign(file, {time: {"running-shows": "session"}, timer: {hotkey: " ctrl+shift+cmd+space "}, theme: "nord"});
+        await prefs.load();
+        expect([prefs.runningShows, prefs.timerHotkey, prefs.theme]).toEqual(["session", "ctrl+shift+cmd+space", "nord"]);
+        // Taken off again (a hand edit): the Timer's default.
+        delete file.timer;
+        await prefs.load();
+        expect(prefs.timerHotkey).toBeNull();
+    });
+
+    it("is ready but not loaded after a read that failed, so nothing asked only until answered is asked", async () => {
+        const {api} = fileApi();
+        api.load.mockRejectedValueOnce(new Error("offline"));
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const prefs = new UiPrefs(api, 400);
+        await prefs.load();
+        expect([prefs.uiPrefsReady, prefs.uiPrefsLoaded]).toEqual([true, false]);
+        await prefs.load();
+        expect([prefs.uiPrefsReady, prefs.uiPrefsLoaded]).toEqual([true, true]);
+        warn.mockRestore();
     });
 });

@@ -3,7 +3,8 @@
 // moves the running start back a step; `.` stops and banks the minutes; `n`
 // writes a note, warning about a word hledger reads as a tag; the lamp on
 // another page resumes with ⌥⌘digit (Ctrl+Shift+digit off a Mac) and stops
-// with ⌥⌘. (Ctrl+Shift+.), the window title showing the timer meanwhile;
+// with ⌥⌘. (Ctrl+Shift+.), the window title showing the timer meanwhile
+// (that account's time today, so a resumed account picks up its minutes);
 // the lamp's tracker panel (`T`, or a click) starts, moves and notes a slot
 // from another page, wide and in the narrow top bar.
 //
@@ -128,7 +129,7 @@ test("+ moves the running start back a step; . stops and banks it", async ({page
     await expect(page.getByTestId("time-slot-3")).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("time-slot-3").focus();
     await page.keyboard.type("+");
-    await expect(page.getByTestId("time-lamp-elapsed")).toHaveText(/^[56]m \d\ds$/);
+    await expect(page.getByTestId("time-lamp-elapsed")).toHaveText(/^[56]m$/);
     await page.keyboard.press(".");
     await expect(page.getByTestId("time-lamp-stopped")).toHaveAttribute("aria-label", "Time tracking stopped, last Globex · audit");
     await expect.poll(() => bankedMinutes("clients:globex:audit")).toBeGreaterThanOrEqual(5);
@@ -162,7 +163,10 @@ test("the lamp on another page: the app-wide chord resumes and stops, the title 
 
     await page.keyboard.press(await chord(page, "Digit3"));
     await expect(page.getByTestId("time-lamp-running")).toHaveAttribute("aria-label", /^Time tracking running: Globex · audit/);
-    await expect(page).toHaveTitle(/^▶ \d+s · /);
+    // The running figure counts that account's time today (the default), so
+    // it picks up the minutes banked two tests back rather than starting at 0m.
+    await expect(page.getByTestId("time-lamp-elapsed")).toHaveText(/^[5-7]m$/);
+    await expect(page).toHaveTitle(/^▶ [5-7]m · /);
     await expect(page).toHaveURL(/\/app\/invoices$/);
 
     // Switch from here: slot 4.
@@ -194,7 +198,7 @@ test("the lamp is the tracker: T opens it, a digit starts, + moves, n notes, Esc
     await expect(page).toHaveURL(/\/app\/invoices$/);
 
     await page.keyboard.type("+");
-    await expect(page.getByTestId("time-lamp-elapsed")).toHaveText(/^[56]m \d\ds$/);
+    await expect(page.getByTestId("time-lamp-elapsed")).toHaveText(/^[56]m$/);
 
     await page.keyboard.press("n");
     const input = panel.getByTestId("time-note-input");
@@ -233,4 +237,21 @@ test("the lamp's tracker in the narrow top bar", async ({page}) => {
     expect(box!.x + box!.width).toBeLessThanOrEqual(420);
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
+});
+
+test("the app-wide 0 chord opens Track's account search, and again once that's closed", async ({page}) => {
+    await open(page, "/invoices");
+    // The keys wait for the tracker's state: the lamp shows once it's read.
+    await expect(page.getByTestId("time-lamp-stopped")).toBeVisible();
+    const picker = page.getByTestId("time-picker");
+    await page.keyboard.press(await chord(page, "Digit0"));
+    await expect(picker).toBeVisible();
+    // The request leaves the URL once read, so the same one can come again.
+    await expect(page).toHaveURL(/\/app\/time\/track\/?$/);
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await page.keyboard.press(await chord(page, "Digit0"));
+    await expect(picker).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
 });
