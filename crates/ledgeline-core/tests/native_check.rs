@@ -125,13 +125,17 @@ impl Sources for Files {
     }
 }
 
-/// `path` relative to the fixtures' directory, as the goldens write it.
+/// `path` relative to the fixtures' directory, as the goldens write it:
+/// `/`-separated on every platform.
 fn relative(path: &Path) -> String {
-    let root = dir();
-    path.strip_prefix(&root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .into_owned()
+    match path.strip_prefix(dir()) {
+        Ok(rest) => rest
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+        Err(_) => path.display().to_string(),
+    }
 }
 
 fn listed<'a>(table: &'a [(&str, &str)], fixture: &str) -> Option<&'a str> {

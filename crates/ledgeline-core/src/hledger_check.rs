@@ -154,11 +154,15 @@ impl Problem {
     }
 }
 
+/// An included file's path is canonical, on Windows a `\\?\C:\…` verbatim
+/// path; the message names it as `C:\…` (`dunce::simplified`, the identity
+/// elsewhere).
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let file = dunce::simplified(&self.file).display();
         match self.line {
-            Some(line) => write!(f, "{}:{line}: {}", self.file.display(), self.message),
-            None => write!(f, "{}: {}", self.file.display(), self.message),
+            Some(line) => write!(f, "{file}:{line}: {}", self.message),
+            None => write!(f, "{file}: {}", self.message),
         }
     }
 }
