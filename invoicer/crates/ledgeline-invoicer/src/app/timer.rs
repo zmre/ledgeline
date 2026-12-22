@@ -517,16 +517,16 @@ mod tests {
 
     #[test]
     fn the_override_is_an_absolute_app_path() {
-        assert_eq!(
-            override_app(Path::new("/tmp/build/Ledgeline Timer.app")),
-            Ok(Path::new("/tmp/build/Ledgeline Timer.app").to_path_buf())
-        );
+        // Absolute on every platform (`/tmp/…` isn't on Windows).
+        let build = std::env::temp_dir().join("build");
+        let app = build.join("Ledgeline Timer.app");
+        assert_eq!(override_app(&app), Ok(app.clone()));
         for bad in [
-            "build/Ledgeline Timer.app",
-            "/tmp/build/ledgeline-timer",
-            "/tmp/build/Ledgeline Timer.app/Contents/MacOS/ledgeline-timer",
+            Path::new("build/Ledgeline Timer.app").to_path_buf(),
+            build.join("ledgeline-timer"),
+            app.join("Contents/MacOS/ledgeline-timer"),
         ] {
-            assert!(override_app(Path::new(bad)).is_err(), "{bad}");
+            assert!(override_app(&bad).is_err(), "{}", bad.display());
         }
     }
 }
