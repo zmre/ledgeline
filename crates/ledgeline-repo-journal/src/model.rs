@@ -17,10 +17,12 @@ pub enum Unit {
     View,
     Clone,
     Visitor,
+    Release,
+    Download,
 }
 
 impl Unit {
-    pub const ALL: [Unit; 10] = [
+    pub const ALL: [Unit; 12] = [
         Unit::Issue,
         Unit::Pr,
         Unit::Commit,
@@ -31,6 +33,8 @@ impl Unit {
         Unit::View,
         Unit::Clone,
         Unit::Visitor,
+        Unit::Release,
+        Unit::Download,
     ];
 
     pub fn symbol(self) -> &'static str {
@@ -45,6 +49,8 @@ impl Unit {
             Unit::View => "view",
             Unit::Clone => "clone",
             Unit::Visitor => "visitor",
+            Unit::Release => "release",
+            Unit::Download => "download",
         }
     }
 }
@@ -184,6 +190,8 @@ pub struct Post {
     /// A stock: write a `= BALANCE` assertion when the date rule allows
     ///.
     pub assert: bool,
+    /// Posting tags (`asset:ID`, `version:0.5.0`), written after the amount.
+    pub tags: Vec<(String, String)>,
 }
 
 impl Post {
@@ -193,6 +201,7 @@ impl Post {
             qty,
             unit,
             assert: false,
+            tags: Vec::new(),
         }
     }
 
@@ -202,6 +211,16 @@ impl Post {
             ..Self::flow(account, qty, unit)
         }
     }
+
+    /// The same posting carrying one more tag.
+    pub fn tagged(self, key: &str, value: &str) -> Self {
+        let tags = self
+            .tags
+            .into_iter()
+            .chain([(key.to_string(), value.to_string())])
+            .collect();
+        Self { tags, ..self }
+    }
 }
 
 /// Sort rank among entries at the same date and timestamp: commits before
@@ -210,8 +229,13 @@ impl Post {
 pub enum Rank {
     Commit,
     Item,
+    Release,
     Social,
     Traffic,
+    /// A release's asset downloads since the last sync.
+    Downloads,
+    /// One crate's crates.io downloads for one day.
+    Crates,
     Loc,
 }
 

@@ -1,13 +1,18 @@
 //! `ledgeline-repo-journal`: an hledger journal of a repository's git and GitHub
 //! activity, appending only what's new on each run.
 
+mod crates;
 mod error;
 mod git;
 mod github;
+mod github_user;
 mod model;
+mod releases;
 mod render;
+mod root;
 mod state;
 mod sync;
+mod user;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::OpenOptions;
@@ -41,6 +46,38 @@ enum Command {
     /// Append everything not yet in the journal (the whole history on a new
     /// file).
     Sync(SyncArgs),
+    /// One GitHub user's activity for one year, in its own journal, leaving
+    /// out what the root's other journals already record.
+    User(UserArgs),
+}
+
+#[derive(Args)]
+struct UserArgs {
+    /// The GitHub login (default: the one `gh` is logged in as).
+    login: Option<String>,
+    /// The root journal: its include tree says which repos have their own
+    /// journal and what is already recorded. Never written.
+    #[arg(long)]
+    root: PathBuf,
+    /// The year (default: this one, local time).
+    #[arg(long)]
+    year: Option<i32>,
+    /// The journal to write (default: github-user-LOGIN-YEAR.journal beside
+    /// the root). Created, with its header, if missing.
+    #[arg(long)]
+    file: Option<PathBuf>,
+    /// Leave out OWNER/REPO, or every repo of OWNER/* (repeatable; any case).
+    #[arg(long, value_name = "OWNER/REPO")]
+    skip: Vec<String>,
+    /// Leave out private repos.
+    #[arg(long)]
+    public_only: bool,
+    /// Write the file again from scratch instead of appending.
+    #[arg(long)]
+    rebuild: bool,
+    /// Print what would be written instead of writing it.
+    #[arg(long)]
+    dry_run: bool,
 }
 
 #[derive(Args)]
@@ -64,17 +101,28 @@ struct SyncArgs {
     #[arg(long)]
     no_git: bool,
     /// Skip everything that needs GitHub (issues, PRs, stars, forks,
-    /// watchers, traffic, commit logins).
+    /// watchers, traffic, releases and their downloads, commit logins).
     #[arg(long)]
     no_github: bool,
+    /// Record this crate's crates.io downloads instead of the crates found
+    /// in the tree's Cargo.toml files (repeatable; its repository isn't
+    /// checked).
+    #[arg(long = "crate", value_name = "NAME", conflicts_with = "no_crates")]
+    crates: Vec<String>,
+    /// Skip crates.io downloads.
+    #[arg(long)]
+    no_crates: bool,
     /// Print what would be appended instead of writing it.
     #[arg(long)]
     dry_run: bool,
 }
 
 fn main() -> ExitCode {
-    let Command::Sync(args) = Cli::parse().command;
-    match run_sync(&args) {
+    let result = match Cli::parse().command {
+        Command::Sync(args) => run_sync(&args),
+        Command::User(args) => user::run(&args),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("ledgeline-repo-journal: {e}");
@@ -119,12 +167,18 @@ fn run_sync(args: &SyncArgs) -> Result<()> {
         );
         return Ok(());
     }
-    let body = render::batch(
+    let batch = render::batch(
         &plan.prefix,
         &plan.entries,
         &plan.state.declared,
         &plan.state.accounts,
     );
+    // A journal begun before a unit existed declares it here, ahead of use.
+    let body = match render::commodity_declarations(&plan.entries, &plan.state.declared_commodities)
+    {
+        commodities if commodities.is_empty() => batch,
+        commodities => format!("{commodities}\n{batch}"),
+    };
     let header = plan
         .is_new
         .then(|| render::header(&plan.owner_repo, &plan.prefix));
@@ -157,6 +211,9 @@ fn summary(entries: &[Entry]) -> String {
         (Rank::Item, "issue/PR events"),
         (Rank::Social, "star/fork/watcher changes"),
         (Rank::Traffic, "traffic days"),
+        (Rank::Release, "releases"),
+        (Rank::Downloads, "download updates"),
+        (Rank::Crates, "crate download days"),
     ]
     .iter()
     .map(|(rank, what)| (entries.iter().filter(|e| e.rank == *rank).count(), what))
@@ -227,22 +284,24 @@ fn build_plan(args: &SyncArgs) -> Result<Plan> {
     let tz = Local;
     let mut entries = Vec::new();
 
-    if !args.no_git {
-        let default_branch = overview.as_ref().and_then(|o| o.default_branch.clone());
-        let git_ref = match (&args.git_ref, default_branch) {
-            (Some(r), _) => r.clone(),
-            (None, Some(b)) => format!("origin/{b}"),
-            (None, None) => git.origin_head().ok_or_else(|| {
-                Error::new("no default branch known: pass --ref (or set origin/HEAD)")
-            })?,
-        };
+    let default_branch = overview.as_ref().and_then(|o| o.default_branch.clone());
+    let git_ref = match (args.no_git, &args.git_ref, default_branch) {
+        (true, _, _) => None,
+        (false, Some(r), _) => Some(r.clone()),
+        (false, None, Some(b)) => Some(format!("origin/{b}")),
+        (false, None, None) => Some(git.origin_head().ok_or_else(|| {
+            Error::new("no default branch known: pass --ref (or set origin/HEAD)")
+        })?),
+    };
+
+    if let Some(git_ref) = git_ref.as_deref() {
         if args.fetch
             && let Some(branch) = git_ref.strip_prefix("origin/")
         {
             git.fetch(branch)?;
         }
         let new_hashes: Vec<String> = git
-            .rev_list(&git_ref)?
+            .rev_list(git_ref)?
             .into_iter()
             .filter(|h| !state.hashes.contains(h))
             .collect();
@@ -261,7 +320,7 @@ fn build_plan(args: &SyncArgs) -> Result<Plan> {
                 ..c
             })
             .collect();
-        let tip = git.tip(&git_ref)?;
+        let tip = git.tip(git_ref)?;
         let authors = match &gh {
             Some(gh) if !commits.is_empty() => {
                 let wanted: HashSet<String> = new_hashes.iter().cloned().collect();
@@ -272,7 +331,7 @@ fn build_plan(args: &SyncArgs) -> Result<Plan> {
         let book = sync::LoginBook::new(&authors);
         let commit_entries = sync::commit_entries(&commits, &state.hashes, &book, &tz);
         let lines = sync::lines_after(&state.lines_by_ext(&prefix), &commit_entries);
-        let tree: BTreeMap<String, i64> = git.tree_lines(&git_ref, own_path.as_deref())?;
+        let tree: BTreeMap<String, i64> = git.tree_lines(git_ref, own_path.as_deref())?;
         entries.extend(commit_entries);
         entries.extend(sync::loc_entry(&tip, &sync::loc_trueup(&lines, &tree), &tz));
     }
@@ -334,6 +393,28 @@ fn build_plan(args: &SyncArgs) -> Result<Plan> {
                 }
             }
         }
+
+        let published = gh.releases()?;
+        entries.extend(releases::release_entries(&published, &state.releases, &tz));
+        entries.extend(releases::download_entries(
+            &published,
+            &state.asset_downloads,
+            &state.release_downloads,
+            now,
+            &tz,
+        ));
+    }
+
+    if !args.no_crates {
+        let names = crate_names(args, &git, git_ref.as_deref())?;
+        entries.extend(crates::sync_entries(
+            &names,
+            args.crates.is_empty(),
+            &owner_repo,
+            &state.crate_days,
+            &state.crate_downloads,
+            now.date_naive(),
+        ));
     }
 
     sort_entries(&mut entries);
@@ -344,6 +425,24 @@ fn build_plan(args: &SyncArgs) -> Result<Plan> {
         state,
         entries,
     })
+}
+
+/// The crates to record: `--crate` names as given, else the ones the tree at
+/// `git_ref` publishes (none with `--no-git`).
+fn crate_names(args: &SyncArgs, git: &Git, git_ref: Option<&str>) -> Result<Vec<String>> {
+    match git_ref {
+        _ if !args.crates.is_empty() => Ok(args.crates.clone()),
+        None => Ok(Vec::new()),
+        Some(rev) => {
+            let manifests = git
+                .files_at(rev)?
+                .into_iter()
+                .filter(|p| crates::is_manifest(p))
+                .map(|p| Ok((p.clone(), git.show_file(rev, &p)?)))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(crates::publishable(&manifests))
+        }
+    }
 }
 
 /// The journal's path relative to the repository's top folder, when the

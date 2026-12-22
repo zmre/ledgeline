@@ -348,12 +348,12 @@
       # `ledgeline-repo-journal`: a CLI that writes an hledger
       # journal of a git + GitHub repository's activity. No SPA and no
       # hledger: it reads the journal with ledgeline-core. It shells out to
-      # `git` and `gh`, so the wrapper SUFFIXES both onto PATH: a user's own
-      # git and gh (and gh's login, which lives in their config dir, not
-      # here) win, and a machine with neither still works once `gh auth
-      # login` has run. The default installs (`macDist`, `linuxDist`) carry
-      # it, so it is on PATH beside `ledgeline`; `.#ledgeline-repo-journal`
-      # installs it alone.
+      # `git`, `gh` and (for crates.io) `curl`, so the wrapper SUFFIXES all
+      # three onto PATH: a user's own git, gh and curl (and gh's login, which
+      # lives in their config dir, not here) win, and a machine with none of
+      # them still works once `gh auth login` has run. The default installs
+      # (`macDist`, `linuxDist`) carry it, so it is on PATH beside
+      # `ledgeline`; `.#ledgeline-repo-journal` installs it alone.
       repoJournal = craneLib.buildPackage (commonArgs
         // {
           inherit cargoArtifacts;
@@ -363,7 +363,7 @@
           nativeBuildInputs = (commonArgs.nativeBuildInputs or []) ++ [pkgs.makeBinaryWrapper];
           postInstall = ''
             wrapProgram "$out/bin/ledgeline-repo-journal" \
-              --suffix PATH : ${lib.makeBinPath [pkgs.git pkgs.gh]}
+              --suffix PATH : ${lib.makeBinPath [pkgs.git pkgs.gh pkgs.curl]}
           '';
           meta = {
             description = "Writes an hledger journal of a git + GitHub repository's activity, appending only what's new";
