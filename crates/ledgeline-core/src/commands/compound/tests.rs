@@ -462,14 +462,6 @@ fn flags_hledger_refuses_for_these_commands_are_invalid() {
 
 #[test]
 fn what_this_engine_cannot_match_is_refused_by_name() {
-    let refused = |command, words: &[&str]| match run(BOOKS, command, words) {
-        Err(CommandError::Unsupported(what)) => what,
-        other => panic!("{words:?}: {other:?}"),
-    };
-    assert_eq!(
-        refused(Command::BalanceSheetEquity, &["--pivot=payee"]),
-        "balancesheetequity --pivot"
-    );
     // The copies would inherit `equity`'s tags, which hledger's don't.
     let books = format!("account equity  ; entity: home\n{BOOKS}");
     assert!(matches!(
@@ -477,6 +469,42 @@ fn what_this_engine_cannot_match_is_refused_by_name() {
         Err(CommandError::Unsupported(_))
     ));
     assert!(run(&books, Command::BalanceSheetEquity, &["revenues"]).is_ok());
+}
+
+/// A lunch whose postings are tagged with names of other types.
+const KINDS: &str = "\
+2026-01-02 opening
+    assets:bank       $1000
+    equity:opening
+
+2026-01-10 lunch
+    expenses:food       $20  ; kind: assets:cash
+    assets:bank              ; kind: expenses:meals
+";
+
+/// hledger copies retained earnings after it pivots: the bank leg pivoted
+/// to an expense name is copied, the food leg pivoted to an asset name
+/// isn't, and the copy keeps the retained earnings account.
+#[test]
+fn bse_pivoted_copies_by_the_pivoted_names_type() {
+    assert_eq!(
+        lines(KINDS, Command::BalanceSheetEquity, &["--pivot=kind"]),
+        [
+            "# Balance Sheet With Equity 2026-01-10",
+            "== Assets",
+            "-: $1000 ; $1000 ; $1000",
+            "assets:cash: $20 ; $20 ; $20",
+            "expenses:meals: $-20 ; $-20 ; $-20",
+            "=: $1000 ; $1000 ; $1000",
+            "== Liabilities",
+            "=: 0 ; 0 ; 0",
+            "== Equity",
+            "-: $1000 ; $1000 ; $1000",
+            "equity:retained earnings: $20 ; $20 ; $20",
+            "=: $1020 ; $1020 ; $1020",
+            "Net: $-20 ; $-20 ; $-20",
+        ]
+    );
 }
 
 /// Shares bought at a cost, then priced higher.

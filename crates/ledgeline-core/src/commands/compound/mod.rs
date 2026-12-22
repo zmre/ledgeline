@@ -35,7 +35,9 @@
 //!   earnings`, as if they had been closed to equity, so the sheet balances.
 //!   A copy keeps its posting's date, status, amounts and tags (those it
 //!   inherits from its account too), and the query sees it as a posting to
-//!   `equity:retained earnings`.
+//!   `equity:retained earnings`. hledger copies after it pivots, so with
+//!   `--pivot` a posting is copied when its pivoted name is a revenue or
+//!   expense, and the copy isn't pivoted.
 //! - **Unrealised gains:** `bse` valued at anything but posting dates
 //!   (adding amounts) gives each posting with a cost a copy in the
 //!   unrealised gain account, of its cost basis less its amount
@@ -182,6 +184,11 @@ pub fn compound(files: &[&Journal], options: &ReportOptions) -> Result<Answer, C
     let columns = span.columns();
     let styles = Styles::of_report(&journal, options);
     let types = super::load::account_types(&journal);
+    let own: Vec<usize> = journal
+        .transactions
+        .iter()
+        .map(|t| t.postings.len())
+        .collect();
     if sections.iter().any(|s| s.kind == Kind::Equity) && options.calculation == Calculation::Sum {
         add_retained_earnings(&mut journal, &types, options)?;
         if options
@@ -189,11 +196,11 @@ pub fn compound(files: &[&Journal], options: &ReportOptions) -> Result<Answer, C
             .as_ref()
             .is_some_and(|valuation| valuation.date != ValuationDate::Then)
         {
-            add_unrealised_gains(&mut journal, &types, sections, options)?;
+            add_unrealised_gains(&mut journal, &types, sections, options, &own)?;
         }
     }
     let valuer = balance::valuer(&journal, options, columns);
-    let selected = balance::select(&journal, options, columns, valuer.as_ref())?;
+    let selected = balance::select(&journal, options, columns, valuer.as_ref(), Some(&own))?;
     let mut type_of = TypeCache::new(&types);
     let kinds: Vec<(Option<AcctType>, Option<AcctType>)> = selected
         .iter()
@@ -249,7 +256,6 @@ pub fn compound(files: &[&Journal], options: &ReportOptions) -> Result<Answer, C
 /// What a compound command would show differently, or refuse, and this
 /// engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    let command = options.command.name();
     // Flags hledger's compound commands don't take: it answers "Unknown
     // flag". Checked on hledger 2.0.99, 2026-12-20.
     let unknown = [
@@ -263,19 +269,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
     ];
     if let Some((_, flag)) = unknown.iter().find(|(set, _)| *set) {
         return Err(CommandError::Invalid(format!("Unknown flag: {flag}")));
-    }
-    let refused = [
-        // Retained earnings are copied after hledger pivots, so the copies
-        // keep their own account while the postings they copy are renamed.
-        (
-            options.command == Command::BalanceSheetEquity
-                && options.pivot.is_some()
-                && options.calculation == Calculation::Sum,
-            format!("{command} --pivot"),
-        ),
-    ];
-    if let Some((_, what)) = refused.into_iter().find(|(set, _)| *set) {
-        return Err(CommandError::Unsupported(what));
     }
     match options.query.unsupported() {
         Some(why) => Err(CommandError::Unsupported(why.to_string())),
@@ -311,7 +304,9 @@ impl<'a> TypeCache<'a> {
 /// journal's own) copied into [`RETAINED_EARNINGS`], after its
 /// transaction's postings (hledger's `journalAddRetainedEarningsPostings`).
 /// A copy has no balance assertion, and keeps the tags it inherited from
-/// its account as its own, since the query sees them on it.
+/// its account as its own, since the query sees them on it. hledger copies
+/// after it pivots, so with `--pivot` the pivoted name's type decides, and
+/// the copy isn't pivoted (see [`balance::select`]).
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for a `tag:` query when
@@ -333,15 +328,22 @@ fn add_retained_earnings(
              declares tags"
         )));
     }
+    let pivot = balance::Pivot::of(journal, options);
+    let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
+    let tags_of = |posting: &Posting| {
+        crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
+    };
     for txn in &mut journal.transactions {
         let copies: Vec<Posting> = txn
             .postings
             .iter()
             .filter(|posting| {
+                let ty = match &pivot {
+                    None => types.account_type(&posting.account.0),
+                    Some(pivot) => types.account_type(&pivot.name(txn, posting, &tags_of)),
+                };
                 !crate::lots::is_assertion_carrier(posting)
-                    && types
-                        .account_type(&posting.account.0)
-                        .is_some_and(AcctType::is_income_statement)
+                    && ty.is_some_and(AcctType::is_income_statement)
             })
             .map(|posting| {
                 let mut copy = posting.clone();
@@ -370,7 +372,9 @@ fn add_retained_earnings(
 /// tags, those its account gives it included, as a retained earnings copy
 /// does. A posting whose cost equity conversion postings stand for needs
 /// none (its transaction balances in each commodity), nor does one whose
-/// copy would be zero.
+/// copy would be zero. With `--pivot`, a posting of its transaction's
+/// `own` is in a section by its pivoted name's type or its account's, a
+/// retained earnings copy by its account's.
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for a `tag:` query when the unrealised gain
@@ -380,6 +384,7 @@ fn add_unrealised_gains(
     types: &Config,
     sections: &[Section],
     options: &ReportOptions,
+    own: &[usize],
 ) -> Result<(), CommandError> {
     let account_tags = crate::wire::account_tag_map(&journal.accounts);
     let gain = AccountName(unrealised_gain_account(journal, types));
@@ -391,17 +396,27 @@ fn add_unrealised_gains(
             gain.0
         )));
     }
-    let in_report = |posting: &Posting| {
+    let admits = |name: &str| {
         types
-            .account_type(&posting.account.0)
+            .account_type(name)
             .is_some_and(|ty| sections.iter().any(|section| section.kind.admits(ty)))
     };
-    for txn in &mut journal.transactions {
+    let pivot = balance::Pivot::of(journal, options);
+    let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
+    let tags_of = |posting: &Posting| {
+        crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
+    };
+    for (txn, own) in journal.transactions.iter_mut().zip(own) {
         let mut copies = Vec::new();
-        for posting in &txn.postings {
+        for (k, posting) in txn.postings.iter().enumerate() {
+            let in_report = admits(&posting.account.0)
+                || pivot
+                    .as_ref()
+                    .filter(|_| k < *own)
+                    .is_some_and(|pivot| admits(&pivot.name(txn, posting, &tags_of)));
             if crate::lots::is_assertion_carrier(posting)
                 || posting.lot_marks.cost_posting
-                || !in_report(posting)
+                || !in_report
             {
                 continue;
             }

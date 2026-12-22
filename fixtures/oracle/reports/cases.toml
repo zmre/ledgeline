@@ -1512,6 +1512,29 @@ source = "balancesheetequity --pivot payee"
 notes = "Retained earnings with the postings pivoted."
 
 [[case]]
+name = "bse-pivot-typed-names"
+journals = ["fixtures/oracle/reports/statements/pivot-equity.journal"]
+source = "balancesheetequity --pivot kind"
+notes = "Retained earnings copy the postings whose pivoted name is a revenue or expense, and the copies aren't pivoted."
+
+[[case]]
+name = "bse-pivot-typed-names-monthly"
+journals = ["fixtures/oracle/reports/statements/pivot-equity.journal"]
+source = "balancesheetequity --pivot kind -M"
+
+[[case]]
+name = "bse-pivot-valued"
+journals = ["fixtures/oracle/reports/statements/pivot-equity.journal"]
+source = "balancesheetequity --pivot kind -V"
+notes = "Unrealised gains for the postings in a section by their pivoted name or their own account."
+
+[[case]]
+name = "bse-pivot-query"
+journals = ["fixtures/oracle/reports/statements/pivot-equity.journal"]
+source = "balancesheetequity --pivot kind equity"
+notes = "The query sees a copy as a posting to equity:retained earnings."
+
+[[case]]
 name = "bse-tag-tagged-equity"
 journals = ["fixtures/oracle/reports/statements/tagged-equity.journal"]
 source = "balancesheetequity tag:entity=work"

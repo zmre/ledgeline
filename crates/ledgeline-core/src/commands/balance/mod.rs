@@ -91,7 +91,7 @@ pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Co
     let columns = span.columns();
     let styles = Styles::of_report(&journal, options);
     let valuer = valuer(&journal, options, columns);
-    let selected = select(&journal, options, columns, valuer.as_ref())?;
+    let selected = select(&journal, options, columns, valuer.as_ref(), None)?;
     let declared = declared_accounts(&journal, options, &|_| true);
     let (rows, totals) = report(
         &journal,
@@ -292,11 +292,16 @@ pub(super) struct Selected {
 /// postings that don't match, in each entry where one does; a match takes
 /// the report's dates, statuses and `--real` as well as its query, so a
 /// sibling dated outside the report still counts, as in hledger.
+///
+/// `own`, when given, is how many of each transaction's postings are its
+/// own: the ones after them are copies a statement added after hledger
+/// would have pivoted, so `--pivot` leaves their accounts as they are.
 pub(super) fn select(
     journal: &Journal,
     options: &ReportOptions,
     columns: &[DateSpan],
     valuer: Option<&Valuer<'_>>,
+    own: Option<&[usize]>,
 ) -> Result<Vec<Selected>, CommandError> {
     let (Some(first), Some(last)) = (columns.first(), columns.last()) else {
         return Ok(Vec::new());
@@ -323,10 +328,10 @@ pub(super) fn select(
             && !(options.real && posting.ptype != PostingType::Regular)
     };
     // The account `posting` counts in, its own when pivoted, and whether
-    // the query matches it.
-    let named = |txn: &Transaction, posting: &Posting| {
+    // the query matches it. A `copy` isn't pivoted.
+    let named = |txn: &Transaction, posting: &Posting, copy: bool| {
         let tags = tags_of(posting);
-        match &pivot {
+        match pivot.as_ref().filter(|_| !copy) {
             None => (
                 posting.account.0.clone(),
                 None,
@@ -382,16 +387,19 @@ pub(super) fn select(
         }))
     };
     let mut selected = Vec::new();
-    for txn in &journal.transactions {
+    for (at, txn) in journal.transactions.iter().enumerate() {
+        let copies_from = own.map_or(usize::MAX, |own| own[at]);
         let postings = txn
             .postings
             .iter()
-            .filter(|posting| !crate::lots::is_assertion_carrier(posting));
+            .enumerate()
+            .filter(|(_, posting)| !crate::lots::is_assertion_carrier(posting))
+            .map(|(k, posting)| (posting, k >= copies_from));
         if options.related {
             let looked: Vec<_> = postings
-                .map(|posting| {
+                .map(|(posting, copy)| {
                     let date = posting_date(txn, posting, options.date2);
-                    let (account, own, matched) = named(txn, posting);
+                    let (account, own, matched) = named(txn, posting, copy);
                     (
                         posting,
                         date,
@@ -410,12 +418,12 @@ pub(super) fn select(
                 selected.extend(selection(txn, posting, date, account, own)?);
             }
         } else {
-            for posting in postings {
+            for (posting, copy) in postings {
                 let date = posting_date(txn, posting, options.date2);
                 if !passes(txn, posting, date) {
                     continue;
                 }
-                let (account, own, matched) = named(txn, posting);
+                let (account, own, matched) = named(txn, posting, copy);
                 if matched {
                     selected.extend(selection(txn, posting, date, account, own)?);
                 }
