@@ -414,7 +414,8 @@ impl Tree {
                     })
                     .collect();
                 (!repos.is_empty()).then(|| DoubleCount {
-                    path: f.path.clone(),
+                    // Shown in the warning's rebuild command: no `\\?\`.
+                    path: dunce::simplified(&f.path).to_path_buf(),
                     login: login.clone(),
                     year: *year,
                     repos,
