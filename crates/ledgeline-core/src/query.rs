@@ -46,6 +46,7 @@
 //! # What is refused, and how
 //!
 //! `expr:`/`any:`/`all:` boolean queries, `change:`/`balance:`/`find:`,
+//! hledger's `inacct:`/`inacctonly:` register options,
 //! relative dates (they need a "today") and a regex the `regex` crate cannot
 //! compile are not guessed at. The query
 //! is [`Query::unsupported`] and says why; a rule holding one is kept, shown
@@ -832,6 +833,12 @@ fn term(token: &str) -> Result<(bool, Term), String> {
         "expr" | "any" | "all" | "change" | "balance" | "find" => {
             return Err(format!("`{prefix}:` queries are not supported yet"));
         }
+        // hledger reads these as options for its web and terminal UIs'
+        // account register, not as filters: they match everything, and
+        // negated, nothing. Not an account name either.
+        "inacct" | "inacctonly" => {
+            return Err(format!("`{prefix}:` is not supported yet"));
+        }
         // Not a query prefix: an account name with colons in it, which is the
         // common case (`expenses:people-costs`).
         _ => Term::Acct(pattern(rest)?),
@@ -1310,6 +1317,8 @@ mod tests {
             "change:>100",
             "find:lunch",
             "::lunch",
+            "inacct:assets",
+            "inacctonly:assets",
             "type:Z",
             "date2:last month",
             "(unclosed",
