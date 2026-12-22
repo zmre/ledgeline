@@ -61,14 +61,14 @@ fn real_hledger_runs_every_report_shape() {
             .unwrap_or_else(|e| panic!("{source}: {e}"));
         assert_eq!(table.kind, kind, "{source}");
     }
-    // A `change:` query runs on hledger (core computes plain `reg` itself), so it
-    // is cached.
+    // An `inacct:` query runs on hledger (core computes plain `reg` itself), so
+    // it is cached.
     engine
-        .run(&spec("reg fitness change:>0"), &inputs)
+        .run(&spec("reg fitness inacct:fitness"), &inputs)
         .expect("runs");
     let before = engine.cache_stats();
     engine
-        .run(&spec("reg fitness change:>0"), &inputs)
+        .run(&spec("reg fitness inacct:fitness"), &inputs)
         .expect("cached");
     assert_eq!(engine.cache_stats().hits, before.hits + 1);
 
@@ -110,7 +110,7 @@ fn reporter_commands_run_natively_without_hledger() {
     assert_eq!(table.kind, TableKind::Transactions);
     let table = engine.run(&spec("bal"), &inputs).expect("native bal");
     assert_eq!(table.kind, TableKind::Balance);
-    for source in ["bal change:>0", "print change:>0"] {
+    for source in ["bal inacct:a", "print inacct:a"] {
         let error = engine.run(&spec(source), &inputs).expect_err("no hledger");
         assert!(
             matches!(error, EngineError::Hledger(_)),
@@ -144,7 +144,7 @@ mod fake {
         std::fs::read_to_string(count).map_or(0, |text| text.lines().count())
     }
 
-    /// A balance report's JSON. The tests below run `bal change:>0`, which core
+    /// A balance report's JSON. The tests below run `bal inacct:a`, which core
     /// doesn't compute, so it reaches the stand-in.
     const BALANCE: &str = r#"printf '%s' '[[["a","a",0,[]]],[]]'"#;
 
@@ -164,21 +164,21 @@ mod fake {
             engine.run(&spec(source), &inputs).expect("runs")
         };
 
-        run("bal change:>0");
+        run("bal inacct:a");
         assert_eq!(runs(&count), 1);
-        run("bal change:>0");
+        run("bal inacct:a");
         assert_eq!(runs(&count), 1, "unchanged books: a cache hit");
-        run("bal change:>0 -M");
+        run("bal inacct:a -M");
         assert_eq!(runs(&count), 2, "a different spec is a miss");
 
         // The same bytes written again are still the same books.
         std::fs::write(&included, "2026-01-01 x\n    (a)  1\n").expect("rewrite");
-        run("bal change:>0");
+        run("bal inacct:a");
         assert_eq!(runs(&count), 2);
 
         // A change to an INCLUDED file invalidates.
         std::fs::write(&included, "2026-01-01 x\n    (a)  2\n").expect("edit");
-        run("bal change:>0");
+        run("bal inacct:a");
         assert_eq!(runs(&count), 3);
         let stats = engine.cache_stats();
         assert_eq!((stats.hits, stats.misses), (2, 3));
@@ -202,7 +202,7 @@ mod fake {
             .preflight(&[vp("all.journal")])
             .expect("pre-flight");
         for expected in 1..=2 {
-            match engine.run(&spec("bal change:>0"), &inputs) {
+            match engine.run(&spec("bal inacct:a"), &inputs) {
                 Err(EngineError::Failed { stderr }) => {
                     assert_eq!(stderr, "hledger: Error: all.journal:1:1: bad");
                 }
@@ -243,7 +243,7 @@ mod fake {
     #[test]
     fn comparing_the_engines_shows_where_they_differ() {
         // A stand-in that answers `print` with no transactions: the native
-        // engine's rows are the difference. A `change:` query isn't computed
+        // engine's rows are the difference. An `inacct:` query isn't computed
         // natively, so there is nothing to compare.
         let tools = tempfile::tempdir().expect("tempdir");
         let books = tempfile::tempdir().expect("tempdir");
@@ -266,7 +266,7 @@ mod fake {
             .expect("print is computed natively");
         assert!(!differences.is_empty());
         assert_eq!(
-            engine.compare_engines(&hledger("reg change:>0"), &inputs),
+            engine.compare_engines(&hledger("reg inacct:a"), &inputs),
             None
         );
     }
@@ -282,7 +282,7 @@ mod fake {
             .preflight(&[vp("all.journal")])
             .expect("pre-flight");
         let error = engine
-            .run(&spec("reg change:>0"), &inputs)
+            .run(&spec("reg inacct:a"), &inputs)
             .expect_err("not JSON rows");
         assert!(matches!(error, EngineError::Decode(_)), "{error:?}");
     }

@@ -99,15 +99,31 @@ pub fn aregister(
     }
     items.sort_by(|a, b| a.date.cmp(&b.date).then(a.txn.index.0.cmp(&b.txn.index.0)));
     let mut running = if historical(options) {
-        Running::starting(options.average, prior.sum, prior.transactions)?
+        Running::starting(options.average, prior.sum.clone(), prior.transactions)?
     } else {
         Running::starting(options.average, MixedAmount::new(), 0)?
     };
     let styles = Styles::of(&journal);
     let show_empty = options.empty || options.average;
+    // The query's `change:` and `balance:` terms pick the rows shown, each
+    // by its change to the account and the account's balance after it,
+    // from the start whether or not the report shows it so; a hidden row
+    // still counts in the running balance.
+    let row_query = options.query.rows();
+    let mut real_balance = if row_query.has_balance() {
+        prior.sum.clone()
+    } else {
+        MixedAmount::new()
+    };
     let mut rows = Vec::with_capacity(items.len());
     for item in items {
         let balance = running.add(&item.change)?;
+        if row_query.has_balance() {
+            amounts::add(&mut real_balance, &item.change)?;
+        }
+        if !row_query.matches(&item.change, &real_balance) {
+            continue;
+        }
         if !show_empty && amounts::looks_zero(&item.change, &item.precisions) {
             continue;
         }

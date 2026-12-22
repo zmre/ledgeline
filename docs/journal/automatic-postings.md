@@ -62,7 +62,7 @@ This tab lists every rule in your journal and its included files. For each rule 
 
 - Its file and line, such as `rules.journal:5`, its query, and its text as written.
 - How many postings it added, while `--auto` is on.
-- A lock if Ledgeline can't read its query, such as a complex `expr:`. A locked rule never applies here, so Ledgeline and hledger can disagree about it.
+- A lock if Ledgeline can't read its query, such as an `expr:` with a `date:` inside it. A locked rule never applies here, so Ledgeline and hledger can disagree about it.
 - Any problem it causes, listed below.
 
 The tab also says whether `--auto` is on, and which config file says so. Change that on the [hledger config](../settings/hledger-config.md) tab or in the file.

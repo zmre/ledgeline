@@ -406,8 +406,8 @@ transactions.
   their own works too. The Projections page warns when this applies.
 - A bare number, such as `2`, is written with no commodity, as hledger 2.0 and 1.52
   write it.
-- Queries Ledgeline does not evaluate yet (`expr:`, `type:`, `date2:`) keep the
-  rule in the file but it never fires, and the page says why.
+- Queries Ledgeline does not evaluate yet (`inacct:`, or a `date:` inside an
+  `expr:`) keep the rule in the file but it never fires, and the page says why.
 
 ### Editing rules on the Projections page
 

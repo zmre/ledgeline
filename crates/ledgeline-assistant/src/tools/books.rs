@@ -1397,15 +1397,15 @@ include more.journal
     async fn without_hledger_a_refused_request_says_what_needs_hledger() {
         let (_dir, main) = folder(BOOKS);
         let state = books_host(&main, None, EnginePreference::Native);
-        let change = ask(
+        let refused = ask(
             &state,
-            json!({"command": "balance", "query": ["change:>0"]}),
+            json!({"command": "balance", "query": ["inacct:assets"]}),
         )
         .await
         .unwrap_err();
         assert!(
-            change.0.contains("change:") && change.0.contains("needs hledger"),
-            "{change}"
+            refused.0.contains("inacct:") && refused.0.contains("needs hledger"),
+            "{refused}"
         );
         // Columns on a custom day and costs are computed natively.
         assert!(
@@ -1496,7 +1496,7 @@ include more.journal
 
         let (_, answer) = ask(
             &native,
-            json!({"command": "balance", "query": ["change:>0"]}),
+            json!({"command": "balance", "query": ["inacct:assets"]}),
         )
         .await
         .expect("answers");
@@ -1563,7 +1563,7 @@ include more.journal
         assert_eq!(row(&dataset, "assets:cash")[1], usd(3_550, 2));
         ask(
             &state,
-            json!({"command": "balance", "query": ["change:>0"]}),
+            json!({"command": "balance", "query": ["inacct:assets"]}),
         )
         .await
         .expect_err("needs hledger");

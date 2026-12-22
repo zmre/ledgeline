@@ -371,11 +371,9 @@ impl<'a> Ctx<'a> {
     pub fn picks(&self, txn: &Transaction, posting: &Posting) -> bool {
         posting.generated.is_none()
             && self.query.as_ref().is_none_or(|query| {
-                query.matches(
-                    txn,
-                    posting,
-                    &inherited_account_tags(&posting.account, &self.account_tags),
-                )
+                query.matches(txn, posting, &|posting: &Posting| {
+                    inherited_account_tags(&posting.account, &self.account_tags)
+                })
             })
     }
 
@@ -456,6 +454,11 @@ fn query_of(terms: &[String]) -> Result<Option<Query>, String> {
         Some(why) => Err(format!(
             "Reporter's own commands can't read this query: {why}"
         )),
+        None if !query.rows().is_empty() => Err(
+            "Reporter's own commands can't read this query: change: and balance: test a \
+             report's rows"
+                .to_string(),
+        ),
         None => Ok(Some(query)),
     }
 }

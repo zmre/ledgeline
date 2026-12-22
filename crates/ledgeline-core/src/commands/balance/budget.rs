@@ -111,7 +111,11 @@ pub(super) fn budget(
         &options.today,
     ))?;
     let actual_columns = actual_span.columns();
-    let window = Window::of(actual_columns, options.accumulation);
+    // A `balance:` term tests each account's actual balance from the start.
+    let window = Window::of(
+        actual_columns,
+        options.accumulation == Accumulation::Historical || options.query.rows().has_balance(),
+    );
     let types = super::super::load::account_types(&journal);
     let journal_styles = Styles::of(&journal);
     let shape = Shape {
@@ -119,6 +123,7 @@ pub(super) fn budget(
         empty: options.empty,
         drop: options.drop,
         depth: &options.depth,
+        dormant: false,
     };
 
     let budgeted = budgeted_accounts(&journal.periodic_transactions, window.as_ref())?;
@@ -135,6 +140,25 @@ pub(super) fn budget(
         &types,
         valuer.as_ref(),
     )?;
+    // The change and balance of each actual account the row terms test,
+    // before the side adds them up.
+    let rows = options.query.rows();
+    let row_amounts = if rows.is_empty() {
+        BTreeMap::new()
+    } else {
+        super::row_amounts(
+            actual_postings.iter().map(|posting| {
+                (
+                    posting.account.as_str(),
+                    posting.column.is_some(),
+                    &posting.amount,
+                )
+            }),
+            options,
+            actual_columns,
+            valuer.as_ref(),
+        )?
+    };
     let actual = side(
         actual_postings,
         actual_columns,
@@ -203,6 +227,23 @@ pub(super) fn budget(
     } else {
         Merged::of(Pair::Actual(&actual), &actual_periods, &[])
     };
+    if !rows.is_empty() {
+        root.hide_rows(&|name| {
+            // An account's amounts with its subaccounts'.
+            let mut change = MixedAmount::new();
+            let mut balance = MixedAmount::new();
+            for (account, (c, b)) in &row_amounts {
+                let within = account
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'));
+                if within {
+                    amounts::add(&mut change, c)?;
+                    amounts::add(&mut balance, b)?;
+                }
+            }
+            Ok(rows.matches(&change, &balance))
+        })?;
+    }
     if options.sort_amount {
         root.sort_by_actual(options.accumulation)?;
     } else {
@@ -281,10 +322,12 @@ struct Window {
 }
 
 impl Window {
-    fn of(columns: &[DateSpan], accumulation: Accumulation) -> Option<Self> {
+    /// The window over `columns`, `from_start` reading everything before
+    /// them too.
+    fn of(columns: &[DateSpan], from_start: bool) -> Option<Self> {
         let (first, last) = (columns.first()?, columns.last()?);
         Some(Self {
-            start: (accumulation != Accumulation::Historical).then(|| first.start.clone()),
+            start: (!from_start).then(|| first.start.clone()),
             first: first.start.clone(),
             end: last.end.clone(),
         })
@@ -435,11 +478,28 @@ fn count(
     };
     let account_tags = crate::wire::account_tag_map(&journal.accounts);
     let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
-    let type_of = |name: &str| types.account_type(name);
     let tags_of = |posting: &Posting| {
         crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
     };
     let pivot = super::Pivot::of(journal, options);
+    let find_styles = options
+        .query
+        .finds()
+        .then(|| crate::lots::config::canonical_styles(journal));
+    // How `any:` and `all:` read a posting's siblings.
+    let sibling_names = |txn: &Transaction, posting: &Posting| {
+        let name = pivot.as_ref().map_or_else(
+            || posting.account.0.clone(),
+            |pivot| pivot.name(txn, posting, &tags_of),
+        );
+        vec![rename(&name), posting.account.0.clone()]
+    };
+    let sight = crate::query::Sight {
+        inherited: &tags_of,
+        names: &sibling_names,
+        type_of: &|name, _| types.account_type(name),
+        styles: find_styles.as_ref(),
+    };
     let mut names: HashMap<&str, String> = HashMap::new();
     let mut counted = Vec::new();
     for txn in &journal.transactions {
@@ -464,7 +524,7 @@ fn count(
                 posting,
                 &tags,
                 &[name.as_str(), &posting.account.0],
-                &type_of,
+                &sight,
             ) {
                 continue;
             }
@@ -660,6 +720,21 @@ impl Merged {
             cells,
             children,
         }
+    }
+
+    /// Every row below this one hidden whose name `shows` refuses (hledger's
+    /// `hideNonMatchingRows`): the others, and the totals, stay as they are.
+    fn hide_rows(
+        &mut self,
+        shows: &dyn Fn(&str) -> Result<bool, CommandError>,
+    ) -> Result<(), CommandError> {
+        for child in &mut self.children {
+            if !shows(&child.name)? {
+                child.boring = true;
+            }
+            child.hide_rows(shows)?;
+        }
+        Ok(())
     }
 
     /// Siblings in declaration order, then by name.

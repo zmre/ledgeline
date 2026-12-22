@@ -431,6 +431,24 @@ mod tests {
             ("date:2026-02", &["Salary", "Dinner"]),
             ("date:lastmonth", &["Salary", "Dinner"]),
             ("cur:\\$ date:2026-01", &["Coffee Shop | latte", "Rent"]),
+            ("::1,200", &["Rent"]),
+            ("::4.5", &["Coffee Shop | latte"]),
+            ("::-4.50", &["Coffee Shop | latte"]),
+            ("::\\$-1", &["Rent", "Closing"]),
+            ("::lastmonth", &["Salary", "Dinner"]),
+            ("find:feb", &["Salary", "Dinner"]),
+            ("::alpha", &["Salary"]),
+            ("::clopen", &["Closing"]),
+            ("not:::food", &["Rent", "Salary", "Closing"]),
+            (
+                "expr:'food or rent'",
+                &["Coffee Shop | latte", "Rent", "Dinner"],
+            ),
+            ("any:'checking and amt:>0'", &["Salary"]),
+            (
+                "all:'not equity'",
+                &["Coffee Shop | latte", "Rent", "Salary", "Dinner"],
+            ),
         ];
         for (search, descriptions) in checked {
             assert_eq!(kept(search), *descriptions, "{search}");
@@ -452,7 +470,8 @@ mod tests {
     fn a_query_it_cant_read_says_why() {
         for (search, why) in [
             ("amt:>lots", "is not an amount"),
-            ("expr:'food and not lunch'", "not supported"),
+            ("inacct:assets", "not supported"),
+            ("expr:'(food'", "never closed"),
             ("desc:'unclosed", "never closed"),
             ("status:x", "not a status"),
         ] {

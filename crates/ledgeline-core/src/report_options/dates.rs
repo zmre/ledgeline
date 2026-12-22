@@ -350,10 +350,28 @@ const DATE_FORMS: &str = "YYYY, YYYY-MM, YYYY-MM-DD, YYYYqN, qN, a month name, M
                           N units";
 
 fn unreadable(what: &str, text: &str) -> OptionsError {
+    if names_a_long_year(text) {
+        // hledger reads years of any length; dates here are four-digit
+        // years, and a later one would sort before them.
+        return OptionsError::Unsupported(format!(
+            "the {what} `{}`: years after 9999 aren't supported",
+            text.escape_debug()
+        ));
+    }
     OptionsError::Unsupported(format!(
         "the {what} `{}` (write it as {DATE_FORMS})",
         text.escape_debug()
     ))
+}
+
+/// Whether a word of `text` starts with a year after 9999 (`10000`,
+/// `12345-06-07`): five to seven digits, as an eight-digit run is a
+/// `YYYYMMDD` date.
+fn names_a_long_year(text: &str) -> bool {
+    text.split_whitespace().any(|word| {
+        let digits = word.len() - word.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        (5..=7).contains(&digits) && word[..digits].parse::<u32>().is_ok_and(|year| year > 9999)
+    })
 }
 
 const fn interval_of(unit: PeriodExpr) -> Interval {

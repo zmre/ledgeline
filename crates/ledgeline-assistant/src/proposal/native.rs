@@ -35,6 +35,10 @@ fn query(terms: &[String]) -> Result<Query, String> {
     let query = Query::parse(&raw);
     match query.unsupported() {
         Some(why) => Err(format!("its query can't be checked here: {why}")),
+        None if !query.rows().is_empty() => Err(
+            "its query can't be checked here: change: and balance: test a report's rows"
+                .to_string(),
+        ),
         None => Ok(query),
     }
 }
@@ -322,7 +326,7 @@ mod tests {
             balance_differences(
                 &before,
                 &before,
-                &terms(&["expr:a OR b"]),
+                &terms(&["inacct:assets"]),
                 false,
                 false,
                 None,

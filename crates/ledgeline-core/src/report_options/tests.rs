@@ -1002,11 +1002,13 @@ fn query_terms_become_a_core_query_and_aregister_takes_its_account() {
     assert_eq!(areg.account.as_deref(), Some("assets:checking"));
     assert_eq!(areg.query.raw(), "desc:x");
     for (term, refused) in [
-        ("expr:'a and b'", true),
-        ("any:cash", true),
-        ("change:>100", true),
-        ("::amazon", true),
-        ("find:amazon", true),
+        ("expr:'a and b'", false),
+        ("any:cash", false),
+        ("change:>100", false),
+        ("::amazon", false),
+        ("find:amazon", false),
+        ("inacct:cash", true),
+        ("expr:cash or change:>100", true),
         ("not:date:2026", false),
     ] {
         let result = opts(Command::Balance, &[], &[term]);
@@ -1483,4 +1485,27 @@ fn every_allowed_hledger_flag_has_a_meaning() {
         let hledgers = def.applies.contains(flags::Commands::HLEDGER);
         assert_eq!(result.is_ok(), hledgers, "--{}: {result:?}", def.long);
     }
+}
+
+/// hledger reads a year of any length (`--end=10000`); dates here have four
+/// digits, so a later year is refused by name rather than misread.
+#[test]
+fn a_year_after_9999_is_refused_by_name() {
+    for flags in [
+        &["--end=10000"][..],
+        &["--begin=12345-06-07"],
+        &["--period=from 2026 to 10000"],
+    ] {
+        let error = opts(Command::Register, flags, &[]).expect_err("refused");
+        assert!(
+            error.to_string().contains("years after 9999"),
+            "{flags:?}: {error}"
+        );
+    }
+    assert!(opts(Command::Register, &["--end=20260305"], &[]).is_ok());
+    let unreadable = opts(Command::Register, &["--end=02026x"], &[]).expect_err("refused");
+    assert!(
+        !unreadable.to_string().contains("years after 9999"),
+        "{unreadable}"
+    );
 }

@@ -118,7 +118,28 @@ pub fn register(
         before.iter().map(|l| &l.amount),
     )?;
     let styles = Styles::of(&journal);
-    rows(&shown, running, &matcher.tags, &styles)
+    // A `balance:` term tests the running balance from the start, `-H` or
+    // not.
+    let row_query = options.query.rows();
+    let mut balance = MixedAmount::new();
+    if row_query.has_balance() {
+        for line in before {
+            amounts::add(&mut balance, &line.amount)?;
+        }
+    }
+    let tests = RowTests {
+        query: row_query,
+        balance,
+    };
+    rows(&shown, running, tests, &matcher.tags, &styles)
+}
+
+/// The query's `change:` and `balance:` terms, which pick the rows shown
+/// after the running totals are made (a hidden row still counts in them),
+/// and the balance before the next row.
+struct RowTests<'a> {
+    query: &'a crate::query::RowQuery,
+    balance: MixedAmount,
 }
 
 /// What `register` would show differently and this engine doesn't compute.
@@ -309,6 +330,8 @@ pub(super) struct Matcher<'a> {
     types: crate::lots::config::Config,
     /// `--pivot`, if the report has one.
     pub(super) pivot: Option<Pivot<'a>>,
+    /// The commodities' display styles, read only for a `find:` query.
+    styles: Option<std::collections::BTreeMap<crate::model::Commodity, crate::model::AmountStyle>>,
 }
 
 impl<'a> Matcher<'a> {
@@ -318,6 +341,10 @@ impl<'a> Matcher<'a> {
             tags: Tags::new(journal),
             types: super::load::account_types(journal),
             pivot: Pivot::of(journal, options),
+            styles: options
+                .query
+                .finds()
+                .then(|| crate::lots::config::canonical_styles(journal)),
         }
     }
 
@@ -350,28 +377,35 @@ impl<'a> Matcher<'a> {
         let options = self.options;
         let flags = self.flags_keep(txn, posting);
         let tags = self.tags.for_query(posting);
-        let type_of = |name: &str| self.account_type(name);
+        let tags_of = |p: &Posting| self.tags.for_query(p);
+        // How `any:` and `all:` read a posting's siblings.
+        let sibling_names = |txn: &Transaction, p: &Posting| match &self.pivot {
+            None => vec![p.account.0.clone()],
+            Some(pivot) => vec![pivot.name(txn, p, &tags_of), p.account.0.clone()],
+        };
+        let sight = crate::query::Sight {
+            inherited: &tags_of,
+            names: &sibling_names,
+            type_of: &|name, _| self.account_type(name),
+            styles: self.styles.as_ref(),
+        };
         Ok(match &self.pivot {
             None => {
                 let matched = flags
-                    && options.query.matches_as(
-                        txn,
-                        posting,
-                        &tags,
-                        &[&posting.account.0],
-                        &type_of,
-                    );
+                    && options
+                        .query
+                        .matches_as(txn, posting, &tags, &[&posting.account.0], &sight);
                 (posting.account.0.clone(), matched)
             }
             Some(pivot) => {
-                let pivoted = pivot.name(txn, posting, &|p| self.tags.for_query(p));
+                let pivoted = pivot.name(txn, posting, &tags_of);
                 let matched = flags
                     && options.query.matches_as(
                         txn,
                         posting,
                         &tags,
                         &[&pivoted, &posting.account.0],
-                        &type_of,
+                        &sight,
                     );
                 (pivoted, matched)
             }
@@ -602,9 +636,12 @@ pub(super) fn json_status(status: Status) -> json::Status {
 }
 
 /// The rows of `shown`, each with its running total, date and description.
+/// A row failing the query's `change:`/`balance:` tests is left out, but
+/// still counts in the running total.
 fn rows(
     shown: &[Shown<'_>],
     mut running: Running,
+    mut tests: RowTests<'_>,
     tags: &Tags<'_>,
     styles: &Styles,
 ) -> Result<Vec<json::RegisterRow>, CommandError> {
@@ -612,6 +649,12 @@ fn rows(
     let mut out = Vec::with_capacity(shown.len());
     for row in shown {
         let total = running.add(&row.amount)?;
+        if tests.query.has_balance() {
+            amounts::add(&mut tests.balance, &row.amount)?;
+        }
+        if !tests.query.matches(&row.amount, &tests.balance) {
+            continue;
+        }
         let (show_date, show_description) = match (row.period, row.line) {
             (Some(period), _) => (previous.is_none_or(|p| p.period != Some(period)), false),
             (None, Some(line)) => {

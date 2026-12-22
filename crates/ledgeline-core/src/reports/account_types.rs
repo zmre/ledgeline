@@ -1140,7 +1140,9 @@ mod tests {
                         reports,
                         "lots and reports on {name} in\n{text}"
                     );
-                    let inherited = crate::wire::inherited_account_tags(&posting.account, &tags);
+                    let inherited = |posting: &crate::model::Posting| {
+                        crate::wire::inherited_account_tags(&posting.account, &tags)
+                    };
                     for (code, category) in terms {
                         assert_eq!(
                             Query::parse(&format!("type:{code}")).matches(txn, posting, &inherited),

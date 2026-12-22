@@ -52,9 +52,10 @@
 //! # What it refuses
 //!
 //! Anything it can't read exactly is an [`OptionsError::Unsupported`],
-//! never a guess: a date with a year over four digits, and the query terms
-//! core's [`Query`] refuses (`expr:`, `any:`, `all:`, `change:`,
-//! `balance:`, `find:`).
+//! never a guess: a date with a year over four digits, and the queries
+//! core's [`Query`] refuses (`inacct:`, `inacctonly:`, a `date:`, `date2:`
+//! or `depth:` inside `expr:`, `any:` or `all:`, and `change:` or
+//! `balance:` anywhere but an AND).
 
 pub mod dates;
 pub mod depth;
@@ -808,7 +809,7 @@ fn apply_query<S: AsRef<str>>(
     } else {
         apply_depth_rules(o, flag_rules, query_rules);
     }
-    let query = Query::from_terms(&filters);
+    let query = Query::from_terms_on(&filters, &o.today);
     if let Some(reason) = query.unsupported() {
         return Err(OptionsError::Unsupported(reason.to_string()));
     }

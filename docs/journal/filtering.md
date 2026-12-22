@@ -71,7 +71,7 @@ In a query, a word without a prefix is a pattern on account names, as in hledger
 
 Patterns are case-insensitive regular expressions. Quote a value with spaces in it: `desc:'team lunch'`. The date range above still applies, so a `date:` term can narrow it but never widen it. Relative dates such as `date:lastmonth` are read against today.
 
-If Ledgeline can't read a query, the table says why in place of the rows. It reads every hledger query term except `expr:`, `any:`, `all:`, `change:`, `balance:`, `find:` (`::`), `inacct:` and `inacctonly:`.
+If Ledgeline can't read a query, the table says why in place of the rows. It reads every hledger query term except `inacct:` and `inacctonly:`, including `find:` (`::`), and the boolean queries `expr:`, `any:` and `all:` (except a `date:` inside one). `change:` and `balance:` test each entry's sum at cost, as `hledger print` does: `not:change:0` finds entries with unbalanced virtual postings.
 
 ## Active filter chips
 

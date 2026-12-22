@@ -240,7 +240,11 @@ fn plan(raw: &str) -> Result<Plan, String> {
             negated = !negated;
             rest = after;
         }
-        let (prefix, value) = rest.split_once(':').unwrap_or(("", rest));
+        // `::` is `find:`'s short form.
+        let (prefix, value) = match rest.strip_prefix("::") {
+            Some(value) => ("find", value),
+            None => rest.split_once(':').unwrap_or(("", rest)),
+        };
         match (prefix, negated) {
             ("balance" | "change", true) => {
                 return Err(format!("a negated `{prefix}:` term"));
@@ -506,9 +510,9 @@ fn select<'j>(plan: &Plan, context: &Context<'j>) -> Vec<Selected<'j>> {
                 .is_none_or(|generated| generated.rule().is_none())
         })
         .filter(|(txn, posting)| {
-            let inherited =
-                crate::wire::inherited_account_tags(&posting.account, &context.account_tags);
-            plan.query.matches(txn, posting, &inherited)
+            plan.query.matches(txn, posting, &|posting: &Posting| {
+                crate::wire::inherited_account_tags(&posting.account, &context.account_tags)
+            })
         })
         .filter(|(_, posting)| {
             plan.types.iter().all(|(negated, letters)| {

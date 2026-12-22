@@ -87,15 +87,24 @@ fn apply_counted_with(
         // journal) costs one scan and no copy.
         // A posting lot tracking generated did not exist when hledger ran the
         // rules (it adds auto postings first), so no rule sees it.
+        // `any:` and `all:` read a posting's siblings: the transaction as the
+        // rules before this one left it, as hledger hands each rule.
+        let view = rule.query.reads_siblings().then(|| Transaction {
+            postings: postings.clone(),
+            ..txn.clone()
+        });
+        let (seen, candidates) = view.as_ref().map_or((txn, postings.as_slice()), |view| {
+            (view, view.postings.as_slice())
+        });
         let matches = |posting: &Posting| {
             !matches!(posting.generated.as_deref(), Some(Generated::Lots))
-                && rule.query.matches(txn, posting, &inherited(posting))
+                && rule.query.matches(seen, posting, inherited)
         };
-        if rule.query.unsupported().is_some() || !postings.iter().any(matches) {
+        if rule.query.unsupported().is_some() || !candidates.iter().any(matches) {
             continue;
         }
         let mut out = Vec::with_capacity(postings.len());
-        for posting in &postings {
+        for posting in candidates {
             out.push(posting.clone());
             if matches(posting) {
                 out.extend(generate(rule, index, posting)?);
@@ -797,7 +806,7 @@ mod tests {
     #[test]
     fn an_unsupported_rule_never_fires() {
         let journal = parse_journal(
-            "= expr:'food and not lunch'\n    (x)  1\n\n2026-01-01 x\n    expenses:food  $5\n    assets:cash\n",
+            "= inacct:food\n    (x)  1\n\n2026-01-01 x\n    expenses:food  $5\n    assets:cash\n",
             "u.journal",
         )
         .expect("parses");
@@ -805,6 +814,28 @@ mod tests {
         assert!(journal.auto_rules[0].query.unsupported().is_some());
         let txn = &journal.transactions[0];
         assert_eq!(&apply(&journal.auto_rules, txn).expect("applies"), txn);
+    }
+
+    /// `change:` and `balance:` test report rows, not postings, so a rule
+    /// holding one fires as if it weren't there: `hledger print --auto`
+    /// adds `(budget:food) $-5` to this $5 lunch under `= food change:>100`
+    /// (hledger 2.0.99, 2026-12-22).
+    #[test]
+    fn a_row_term_in_a_rule_matches_every_posting() {
+        let journal = parse_journal(
+            "= food change:>100\n    (budget:food)  *-1\n\n2026-01-01 lunch\n    expenses:food  $5\n    assets:cash\n",
+            "c.journal",
+        )
+        .expect("parses");
+        assert!(journal.auto_rules[0].query.unsupported().is_none());
+        let applied = apply(&journal.auto_rules, &journal.transactions[0]).expect("applies");
+        let added = applied
+            .postings
+            .iter()
+            .find(|p| p.account.0 == "budget:food")
+            .expect("the rule fired");
+        assert_eq!(added.amounts[0].commodity.0, "$");
+        assert_eq!(show(added.amounts[0].quantity), "-5");
     }
 
     /// A factor followed by an exponent, a cost or an assertion still names

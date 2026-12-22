@@ -83,6 +83,10 @@ pub(super) struct Shape<'a> {
     /// `--drop`.
     pub drop: usize,
     pub depth: &'a DepthSpec,
+    /// A `balance:` term: accounts are kept by their balance, so one with
+    /// postings only before the report (dormant) is kept, as `-E` keeps an
+    /// empty one.
+    pub dormant: bool,
 }
 
 /// One row of the report, before totals and averages.
@@ -275,11 +279,12 @@ impl Node {
                 amounts::looks_zero(&col.excl, &col.excl_precisions)
             }
         });
-        let kept_empty = shape.empty
+        let kept_empty = (shape.empty || shape.dormant)
             && if shape.tree {
                 self.children.is_empty()
             } else {
                 self.cols.iter().any(|col| col.postings > 0)
+                    || (shape.dormant && self.pre.postings > 0)
             };
         self.level > limit || (zero && !kept_empty)
     }

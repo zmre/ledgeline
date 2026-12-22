@@ -195,7 +195,9 @@ pub(super) fn report<'a>(
         empty: options.empty,
         drop: options.drop,
         depth: &options.depth,
+        dormant: options.query.rows().has_balance(),
     };
+    let selected = matching_rows(selected, options, columns, valuer)?;
     let mut root = Node::root(width);
     for selected in selected {
         let node = root.account_mut(&clip(&selected.account, options));
@@ -226,7 +228,10 @@ pub(super) fn report<'a>(
         root.invert()?;
     }
     root.mark_boring(&shape);
-    if options.declared && options.empty {
+    // A declared account has no postings: its change and balance are
+    // zero, which the row terms may not accept.
+    let zero = MixedAmount::new();
+    if options.declared && options.empty && options.query.rows().matches(&zero, &zero) {
         root.add_declared(declared);
     }
     root.set_declarations(&journal.accounts);
@@ -264,6 +269,81 @@ pub(super) fn report<'a>(
         totals.percent_of(&whole)?;
     }
     Ok((rows, totals))
+}
+
+/// The `selected` postings of the accounts (clipped to the depth) whose own
+/// change over the report and own balance at its end pass the query's
+/// `change:` and `balance:` terms (hledger's `applyRowQuery`), every one
+/// when it has none. Postings before the first column count in the
+/// balance only; a report that values after adding up values both on its
+/// last day. Tested before `--invert` or a compound report's signs.
+fn matching_rows<'a>(
+    selected: impl IntoIterator<Item = &'a Selected>,
+    options: &ReportOptions,
+    columns: &[DateSpan],
+    valuer: Option<&Valuer<'_>>,
+) -> Result<Vec<&'a Selected>, CommandError> {
+    let selected: Vec<&Selected> = selected.into_iter().collect();
+    let rows = options.query.rows();
+    if rows.is_empty() {
+        return Ok(selected);
+    }
+    let sums = row_amounts(
+        selected.iter().map(|posting| {
+            (
+                posting.account.as_str(),
+                posting.column.is_some(),
+                &posting.amount,
+            )
+        }),
+        options,
+        columns,
+        valuer,
+    )?;
+    let matching: std::collections::HashSet<String> = sums
+        .into_iter()
+        .filter(|(_, (change, balance))| rows.matches(change, balance))
+        .map(|(account, _)| account)
+        .collect();
+    Ok(selected
+        .into_iter()
+        .filter(|posting| matching.contains(&clip(&posting.account, options)))
+        .collect())
+}
+
+/// Each account's own change over the report and own balance at its end
+/// (hledger's `accountRowAmounts`), from `postings`: each one's account,
+/// clipped to the depth here, whether it falls in the report's columns
+/// (else it is before them, and counts in the balance only) and its
+/// amount. A report that values after adding up values both on its last
+/// day.
+pub(super) fn row_amounts<'a>(
+    postings: impl IntoIterator<Item = (&'a str, bool, &'a MixedAmount)>,
+    options: &ReportOptions,
+    columns: &[DateSpan],
+    valuer: Option<&Valuer<'_>>,
+) -> Result<BTreeMap<String, (MixedAmount, MixedAmount)>, CommandError> {
+    let mut sums: BTreeMap<String, (MixedAmount, MixedAmount)> = BTreeMap::new();
+    for (account, in_report, amount) in postings {
+        let (change, before) = sums.entry(clip(account, options)).or_default();
+        amounts::add(if in_report { change } else { before }, amount)?;
+    }
+    let last_day = columns
+        .last()
+        .map(|column| add_days(&column.end, -1))
+        .filter(|_| values_after_sum(options));
+    let valued = |amount: MixedAmount| match (valuer, &last_day) {
+        (Some(valuer), Some(day)) => valuer
+            .cell(&amount, &Precisions::default(), day)
+            .map(|(valued, _)| valued),
+        _ => Ok(amount),
+    };
+    sums.into_iter()
+        .map(|(account, (change, before))| {
+            let balance = change.ma_add(&before).map_err(amounts::overflow)?;
+            Ok((account, (valued(change)?, valued(balance)?)))
+        })
+        .collect()
 }
 
 /// What `balance` would show differently and this engine doesn't compute.
@@ -308,15 +388,34 @@ pub(super) fn select(
     let (Some(first), Some(last)) = (columns.first(), columns.last()) else {
         return Ok(Vec::new());
     };
-    let start = (!from_the_start(options)).then_some(first.start.as_str());
+    // A `balance:` term tests each account's balance from the start.
+    let start = (!from_the_start(options) && !options.query.rows().has_balance())
+        .then_some(first.start.as_str());
     let account_tags = crate::wire::account_tag_map(&journal.accounts);
     let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
     let tags_of = |posting: &Posting| {
         crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
     };
     let types = super::load::account_types(journal);
-    let type_of = |name: &str| types.account_type(name);
     let pivot = Pivot::of(journal, options);
+    let find_styles = options
+        .query
+        .finds()
+        .then(|| crate::lots::config::canonical_styles(journal));
+    // How `any:` and `all:` read a posting's siblings.
+    let sibling_names = |txn: &Transaction, posting: &Posting| match &pivot {
+        None => vec![posting.account.0.clone()],
+        Some(pivot) => vec![
+            pivot.name(txn, posting, &tags_of),
+            posting.account.0.clone(),
+        ],
+    };
+    let sight = crate::query::Sight {
+        inherited: &tags_of,
+        names: &sibling_names,
+        type_of: &|name, _| types.account_type(name),
+        styles: find_styles.as_ref(),
+    };
     // The report's dates, statuses and `--real`, which hledger folds into
     // the query.
     let passes = |txn: &Transaction, posting: &Posting, date: &str| {
@@ -340,7 +439,7 @@ pub(super) fn select(
                 None,
                 options
                     .query
-                    .matches_as(txn, posting, &tags, &[&posting.account.0], &type_of),
+                    .matches_as(txn, posting, &tags, &[&posting.account.0], &sight),
             ),
             Some(pivot) => {
                 let pivoted = pivot.name(txn, posting, &tags_of);
@@ -349,7 +448,7 @@ pub(super) fn select(
                     posting,
                     &tags,
                     &[&pivoted, &posting.account.0],
-                    &type_of,
+                    &sight,
                 );
                 (pivoted, Some(posting.account.0.clone()), matched)
             }

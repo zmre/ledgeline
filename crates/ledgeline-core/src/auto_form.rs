@@ -1194,7 +1194,7 @@ mod tests {
     #[test]
     fn a_query_this_engine_cannot_evaluate_is_refused_at_render() {
         let mut f = form("revenue", &[("expenses:x", pct(1, 0))], None);
-        f.extra_query = "any:cash".into();
+        f.extra_query = "inacct:cash".into();
         assert!(
             render(&f, &types(), &JournalStyles::default())
                 .unwrap_err()

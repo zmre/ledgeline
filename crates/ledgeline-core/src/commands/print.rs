@@ -22,12 +22,14 @@
 //! - `--pivot=F[:G…]` replaces each posting's account with its name by the
 //!   fields, as `balance` names it ([`super::balance::Pivot`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::hledger::json;
 use crate::lots::config::Config;
-use crate::model::{Journal, Posting, Transaction};
+use crate::model::{AmountStyle, Commodity, Journal, Posting, Transaction};
+use crate::query::Sight;
 use crate::report_options::ReportOptions;
+use crate::reports::mixed_amount::MixedAmount;
 
 use super::CommandError;
 use super::balance::{Pivot, posting_date};
@@ -88,6 +90,8 @@ pub struct Selector<'j> {
     account_tags: HashMap<&'j str, &'j [(String, String)]>,
     commodity_tags: HashMap<&'j str, &'j [(String, String)]>,
     types: Config,
+    /// The commodities' display styles, read only for a `find:` query.
+    styles: Option<BTreeMap<Commodity, AmountStyle>>,
 }
 
 impl<'j> Selector<'j> {
@@ -99,6 +103,10 @@ impl<'j> Selector<'j> {
             account_tags: crate::wire::account_tag_map(&journal.accounts),
             commodity_tags: crate::wire::commodity_tag_map(&journal.commodity_tags),
             types: super::load::account_types(journal),
+            styles: options
+                .query
+                .finds()
+                .then(|| crate::lots::config::canonical_styles(journal)),
         }
     }
 
@@ -106,13 +114,14 @@ impl<'j> Selector<'j> {
     /// unsupported query shows none.
     #[must_use]
     pub fn selects(&self, txn: &Transaction) -> bool {
-        let type_of = |name: &str| self.types.account_type(name);
-        selects(
-            self.options,
-            txn,
-            &|posting| self.tags_of(posting),
-            &type_of,
-        )
+        let tags_of = |posting: &Posting| self.tags_of(posting);
+        let sight = Sight {
+            inherited: &tags_of,
+            names: &|_, posting| vec![posting.account.0.clone()],
+            type_of: &|name, _| self.types.account_type(name),
+            styles: self.styles.as_ref(),
+        };
+        selects(self.options, txn, &sight)
     }
 
     /// `posting`'s tags as a query reads them: its own and its transaction's,
@@ -140,12 +149,7 @@ fn sort_date<'t>(options: &ReportOptions, txn: &'t Transaction) -> &'t str {
 }
 
 /// Whether `print` with `options` shows `txn`.
-fn selects(
-    options: &ReportOptions,
-    txn: &Transaction,
-    tags_of: &dyn Fn(&Posting) -> Vec<(String, String)>,
-    type_of: &dyn Fn(&str) -> Option<crate::lots::config::AcctType>,
-) -> bool {
+fn selects(options: &ReportOptions, txn: &Transaction, sight: &Sight<'_>) -> bool {
     let secondary = txn.date2.as_deref().unwrap_or(&txn.date);
     let dates = &options.dates;
     let by_period = if options.date2 { secondary } else { &txn.date };
@@ -165,7 +169,45 @@ fn selects(
                 .postings
                 .iter()
                 .any(|p| p.ptype == crate::model::PostingType::Regular))
-        && options.query.matches_transaction(txn, tags_of, type_of)
+        && options.query.matches_transaction(txn, sight)
+        && passes_row_terms(options, txn)
+}
+
+/// Whether `txn` passes the query's `change:` and `balance:` terms: an
+/// entry has no balance, so both test its sum at cost
+/// ([`balancing_sum`]), before valuation or `--invert`.
+fn passes_row_terms(options: &ReportOptions, txn: &Transaction) -> bool {
+    let rows = options.query.rows();
+    rows.is_empty() || balancing_sum(txn).is_ok_and(|sum| rows.matches(&sum, &sum))
+}
+
+/// An entry's postings added up as balancing it adds them (hledger's
+/// `transactionBalancingSum`): each amount at its cost, unless equity
+/// conversion postings stand for the cost (then as written); a gain
+/// posting set aside when none do. So zero for an entry that balances
+/// exactly, else its tolerated imbalance and its unbalanced virtual
+/// postings.
+fn balancing_sum(txn: &Transaction) -> Result<MixedAmount, crate::decimal::DecError> {
+    let converted = txn.postings.iter().any(|p| p.lot_marks.cost_posting);
+    let mut sum = MixedAmount::new();
+    for posting in &txn.postings {
+        let gain = posting
+            .lot
+            .as_deref()
+            .is_some_and(|lot| lot.role == crate::model::LotRole::Gain);
+        if crate::lots::is_assertion_carrier(posting) || (gain && !converted) {
+            continue;
+        }
+        for amount in &posting.amounts {
+            let (commodity, quantity) = if posting.lot_marks.cost_posting {
+                (&amount.commodity, amount.quantity)
+            } else {
+                amount.at_cost()?
+            };
+            sum.accumulate(commodity, quantity)?;
+        }
+    }
+    Ok(sum)
 }
 
 /// `txn` at cost ([`super::cost`]): each posting's amounts converted, and
