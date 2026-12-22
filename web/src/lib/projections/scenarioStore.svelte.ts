@@ -108,6 +108,13 @@ let dirty = $state(false);
 /** Whether ANY scenario — a seed or a file — has been adopted since the page loaded. */
 let adopted = $state(false);
 /**
+ * The revision the scenario on screen was adopted at: what a held projection's
+ * revision must reach before anything keyed by the scenario's positional rule
+ * keys (`rule:3`) may be read off it. An older answer is about another file, or
+ * about the same file before a save re-keyed its rules.
+ */
+let adoptedAt = $state(0);
+/**
  * The depth the scenario on screen was SEEDED at, or null when it came from a
  * file (or nothing has been adopted). What "Re-seed at this depth" compares
  * the page's slider against.
@@ -167,6 +174,19 @@ export const scenarioStore = {
         return projection;
     },
     /**
+     * The last good projection if it was run on the scenario now on screen,
+     * at or after the revision it was adopted at (`adoptedAt`); null otherwise.
+     * What anything keyed by positional rule keys (`rule:3`) is read off: an
+     * older answer is about another file, or about this one before a save
+     * re-keyed its rules. Edits never renumber a rule, so within one adopted
+     * scenario the answer is at most one edit old.
+     */
+    get adoptedProjection(): Projection | null {
+        const query = projection.query;
+        const value = projection.value;
+        return value !== null && query !== null && query.revision >= adoptedAt ? value : null;
+    },
+    /**
      * Record that the scenario changed.
      *
      * Every edit path calls this and only this. Splitting it into per-field
@@ -207,6 +227,7 @@ export const scenarioStore = {
     adopt(next: Scenario, seededAt: number | null = null): void {
         scenario = cloneScenario(withLayout(next));
         revision += 1;
+        adoptedAt = revision;
         dirty = false;
         adopted = true;
         seedDepth = seededAt;

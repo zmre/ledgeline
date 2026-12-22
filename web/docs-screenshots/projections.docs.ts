@@ -1,5 +1,5 @@
-// docs/projections/ — the scenario list seeded from the journal, the readings
-// below it, and the demo scenario (fixtures/docs/scenario-demo.journal, staged
+// docs/projections/ — the readings, the scenario list seeded from the journal
+// below them, and the demo scenario (fixtures/docs/scenario-demo.journal, staged
 // beside the sample journal) for the list, the editor and asset rows. Nothing
 // is saved.
 import type {Page} from "@playwright/test";
@@ -7,7 +7,7 @@ import {annotate, expect, shot, test} from "./harness";
 
 const SECTION = "projections";
 
-/** The controls bar under the table: Interval, Periods, Actuals, depth. */
+/** The controls bar above the readings: Interval, Periods, Actuals, depth. */
 const controlsBar = (page: Page) => page.getByLabel("Actual periods before the projection").locator("xpath=ancestor::div[contains(@class,'rounded-box')][1]");
 const readingTabs = (page: Page) => page.getByRole("tablist", {name: "Projection report"});
 
@@ -130,8 +130,8 @@ test.describe("demo scenario", () => {
     const investing = (page: Page) => page.getByRole("article", {name: "~ monthly investing"});
 
     test("list", async ({page}) => {
-        // From the picker to the end of the list; the readings below are the seeded table's.
-        await shot(page, SECTION, "list", {clip: [page.getByTestId("projection-file-bar"), page.getByTestId("projection-list")], padding: 10});
+        // The list section alone, its heading to its last entry; the readings above it are the seeded table's.
+        await shot(page, SECTION, "list", {clip: [page.getByTestId("projection-list-section")], padding: 10});
     });
 
     test("editor", async ({page}) => {

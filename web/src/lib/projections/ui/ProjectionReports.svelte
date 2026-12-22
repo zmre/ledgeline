@@ -1,4 +1,4 @@
-<!-- The bottom half: six readings of one projection, behind a tab strip over
+<!-- The top half: six readings of one projection, behind a tab strip over
      shared interval/count/lookback controls.
 
      - RUNWAY answers the question only this tab asks, and answers it in WORDS
@@ -25,6 +25,11 @@
      then as the scenario on screen would have projected them on their first
      day — with Δ and Δ% where a Total would be. The runway draws both as two
      lines with a legend. Until the comparison's run lands each reading says so.
+
+     ACCOUNTS ARE CLICKABLE in every statement and the Accounts table
+     (`onAccount`): the page narrows the scenario list below to the entries
+     that post to the account, so a figure leads to the rules behind it. Enter
+     on a row does the same, where the Reports tab opens the journal.
 
      The runway chart plots one commodity (`chartCommodity`) because a mixed
      amount has no single number in it; what that leaves out is named under the
@@ -65,6 +70,9 @@
         scenarioName = "",
         scrollTarget,
         comparing = false,
+        onAccount,
+        onOrigin,
+        keysOn,
     }: {
         tab: ProjectionTab;
         /** The Accounts tab: whether accounts with nothing in any column are rows too. */
@@ -88,6 +96,12 @@
         scrollTarget?: HTMLElement;
         /** Compare vs actuals is on (and Actuals > 0): every reading shows the comparison, or says it is running. */
         comparing?: boolean;
+        /** A click (or Enter) on an account row in any statement or the Accounts table. */
+        onAccount?: (account: string) => void;
+        /** The Journal tab: go to the scenario entry a generated transaction came from. */
+        onOrigin?: (key: string) => void;
+        /** Whether the statements' row keys (j/k, Enter…) are theirs right now; always, when absent. */
+        keysOn?: () => boolean;
     } = $props();
 
     const commodity = $derived(chartCommodity(projection, fallbackCommodity));
@@ -154,8 +168,8 @@
      * panels differ a lot in height (Journal and Accounts are a one-line
      * placeholder until their run lands), and without this a shorter panel
      * clamped the page's scroll and left the strip at the bottom of the
-     * viewport. `min-h-dvh` on the wrapper below is what lets the target reach
-     * the top even under the shortest panel.
+     * viewport. The scenario list below the readings is what lets the target
+     * reach the top even under the shortest panel.
      */
     function select(next: ProjectionTab): void {
         tab = next;
@@ -177,7 +191,7 @@
     });
 </script>
 
-<div class="flex min-h-dvh flex-col gap-3">
+<div class="flex flex-col gap-3">
     <div bind:this={strip} class="flex flex-wrap items-end justify-between gap-2" data-testid="projection-tab-row">
         <!-- One scrolling line, as the Reports strip: never two rows of tabs on a phone. -->
         <HScroll reveal={tab}>
@@ -200,6 +214,10 @@
             <ExportButton run={current.run} label="Export {PROJECTION_TAB_LABELS[tab]} as xlsx" />
         {/if}
     </div>
+
+    {#if onAccount !== undefined && tab !== "cash" && tab !== "journal"}
+        <p class="-mt-1 text-xs text-muted" data-testid="projection-account-hint">Click an account to list the scenario entries that post to it.</p>
+    {/if}
 
     {#if pending}
         <p class="text-sm text-muted" role="status" data-testid="projection-compare-pending">Running the comparison…</p>
@@ -236,15 +254,17 @@
         </div>
     {:else if compare !== null && tab === "bs"}
         <div data-testid="projection-bs">
-            <BalanceSheetView report={compare.balanceSheet} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
+            <BalanceSheetView {onAccount} {keysOn} report={compare.balanceSheet} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
         </div>
     {:else if compare !== null && tab === "is"}
         <div data-testid="projection-is">
-            <IncomeStatementView report={compare.incomeStatement} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
+            <IncomeStatementView {onAccount} {keysOn} report={compare.incomeStatement} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
         </div>
     {:else if compare !== null && tab === "cf"}
         <div data-testid="projection-cf">
             <CashFlowStatementView
+                {onAccount}
+                {keysOn}
                 report={compare.cashFlow}
                 {styles}
                 base={projection.balanceSheet.base}
@@ -260,6 +280,7 @@
                 <p class="text-sm text-muted" role="status" data-testid="projection-accounts-pending">Reading every account…</p>
             {:else}
                 <AccountReportView
+                    {onAccount}
                     report={compareAccounts}
                     {styles}
                     compareFrom={compare.columns}
@@ -275,7 +296,12 @@
             {#if compare.journal === null}
                 <p class="text-sm text-muted" role="status" data-testid="projection-journal-pending">Listing the generated transactions…</p>
             {:else}
-                <ForecastJournalView journal={compare.journal} bind:query={journalQuery} heading="Generated as if projected on {dayLabel(compare.from)}" />
+                <ForecastJournalView
+                    journal={compare.journal}
+                    bind:query={journalQuery}
+                    heading="Generated as if projected on {dayLabel(compare.from)}"
+                    {onOrigin}
+                />
             {/if}
         </div>
     {:else if tab === "cash"}
@@ -315,15 +341,22 @@
         </div>
     {:else if tab === "bs"}
         <div data-testid="projection-bs">
-            <BalanceSheetView report={projection.balanceSheet} {styles} projectedFrom={projection.projectedFrom} />
+            <BalanceSheetView {onAccount} {keysOn} report={projection.balanceSheet} {styles} projectedFrom={projection.projectedFrom} />
         </div>
     {:else if tab === "is"}
         <div data-testid="projection-is">
-            <IncomeStatementView report={projection.incomeStatement} {styles} projectedFrom={projection.projectedFrom} />
+            <IncomeStatementView {onAccount} {keysOn} report={projection.incomeStatement} {styles} projectedFrom={projection.projectedFrom} />
         </div>
     {:else if tab === "cf"}
         <div data-testid="projection-cf">
-            <CashFlowStatementView report={projection.cashFlow} {styles} base={projection.balanceSheet.base} projectedFrom={projection.projectedFrom} />
+            <CashFlowStatementView
+                {onAccount}
+                {keysOn}
+                report={projection.cashFlow}
+                {styles}
+                base={projection.balanceSheet.base}
+                projectedFrom={projection.projectedFrom}
+            />
         </div>
     {:else if tab === "accounts"}
         <div class="flex flex-col gap-3" data-testid="projection-accounts">
@@ -332,6 +365,7 @@
                 <p class="text-sm text-muted" role="status" data-testid="projection-accounts-pending">Reading every account…</p>
             {:else}
                 <AccountReportView
+                    {onAccount}
                     report={accounts}
                     {styles}
                     projectedFrom={projection.projectedFrom}
@@ -345,7 +379,7 @@
             {#if projection.journal === null}
                 <p class="text-sm text-muted" role="status" data-testid="projection-journal-pending">Listing the generated transactions…</p>
             {:else}
-                <ForecastJournalView journal={projection.journal} bind:query={journalQuery} />
+                <ForecastJournalView journal={projection.journal} bind:query={journalQuery} {onOrigin} />
             {/if}
         </div>
     {/if}

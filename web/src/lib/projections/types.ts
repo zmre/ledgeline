@@ -369,6 +369,76 @@ export interface ForecastDefaults {
 }
 
 /**
+ * How a projected flow departs from the account's own recent history:
+ * `high` is at least three times the usual monthly figure, `low` at most a
+ * third of it, and `reversed` moves the opposite way to everything the account
+ * did over those months. `doubled` is under three times but made of two or
+ * more rules that EACH move at least three quarters of the usual figure on
+ * their own: a rule copied, or a seeded rule left in beside a hand-written
+ * one, which reads about twice the history and is too small for `high`.
+ */
+export type UnusualKind = "high" | "low" | "reversed" | "doubled";
+export const UNUSUAL_KINDS: readonly UnusualKind[] = ["high", "low", "reversed", "doubled"];
+
+/**
+ * One account whose projected monthly flow is far from what the journal did
+ * over the months before the cutoff: the engine's catch for an extra zero, a
+ * dropped digit, a yearly amount on a monthly rule, or income written with the
+ * wrong sign. Recurring rules only; one-offs, asset rows and automatic postings
+ * are never checked, and an account with no history in the commodity is not
+ * flagged.
+ *
+ * Both figures are MONTHLY and carry the journal's own sign, in one direction:
+ * the positive or the negative postings, never their net, so a credit card's
+ * payments are compared with its past payments rather than with its net change.
+ */
+export interface UnusualAmount {
+    /** The account the check ran on: one a recurring line or explicit counter names, read with its subaccounts. */
+    account: string;
+    commodity: string;
+    kind: UnusualKind;
+    /** What the scenario's recurring lines move through `account` per month, at their nominal frequency. */
+    projected: Dec;
+    /** The account's monthly average over `months`, same direction as `projected`; the opposite direction for `reversed`. */
+    usual: Dec;
+    /** How many whole months of history before the cutoff were averaged. */
+    months: number;
+    /** The rules (`ScenarioLine.group`) whose lines make up `projected`. */
+    groups: readonly string[];
+}
+
+/**
+ * One recurring line's rate, as the engine counts it: how many times its
+ * period fires in a year and what that comes to a month. What the list shows
+ * beside a rule that is not monthly (`≈ $2,166.67/mo` for `every 2 weeks`),
+ * because "every 2 weeks" and "every 15th day of month" are the engine's to
+ * expand, not the client's.
+ *
+ * Sent for every recurring FLOW line of the active scenario (a monthly one
+ * too: `firesPerYear` 12), never for a one-off, an asset row, an `=` rule or a
+ * disabled entry.
+ */
+export interface LineRate {
+    /** The line's rule (`ScenarioLine.group`). */
+    group: string;
+    /**
+     * The line (`ScenarioLine.id`). With `group`, unique for every rule
+     * Ledgeline writes; a hand-written block that tags two of its postings
+     * with one `; line:` id gets two rates under one pair.
+     */
+    line: string;
+    /**
+     * The times the period fires in the twelve months after it starts mattering
+     * (the cutoff, or its own `from` if later), its `to` ignored, the first day
+     * not counted: `weekly` 52, `every 2 weeks` 26, `monthly` 12, `quarterly` 4,
+     * `yearly` 1.
+     */
+    firesPerYear: number;
+    /** The line's base amount (growth ignored) × `firesPerYear` / 12, in its own commodity and sign, rounded to the commodity's display precision. */
+    perMonth: Dec;
+}
+
+/**
  * The answer.
  *
  * Two kinds of column: `buckets`, `cash` and `runway` cover the FORECAST
@@ -396,6 +466,10 @@ export interface Projection {
     incomeStatement: IncomeStatementReport;
     cashFlow: CashFlowStatement;
     defaults: ForecastDefaults;
+    /** Accounts whose projected monthly flow is far from their recent history. `[]` when none; always sent. */
+    unusual: readonly UnusualAmount[];
+    /** Every recurring flow line's rate, in scenario order. `[]` when there are none; always sent. */
+    rates: readonly LineRate[];
     /** Every account per column, each section read its own way, when the run asked for it; null otherwise. */
     accounts: AccountReport | null;
     /** The generated transactions, when the run asked for them; null otherwise. */

@@ -10,6 +10,8 @@ import {
     duplicateAsAlternative,
     duplicateEntry,
     entriesOf,
+    entryAccounts,
+    entryCoversAccounts,
     entryMatches,
     entryVisible,
     filterCounts,
@@ -17,6 +19,7 @@ import {
     mergeSteps,
     moveEntry,
     moveEntryBy,
+    nearestCoveredAncestor,
     removeEntry,
     setAttached,
     setComment,
@@ -26,9 +29,16 @@ import {
     toggleDisabled,
 } from "./entries";
 import {blankEvent, emptyScenario, scenarioToWire} from "./scenarioModel";
-import type {ForecastDefaults, LayoutItem, Scenario, ScenarioLine} from "./types";
+import type {ForecastDefaults, LayoutItem, Scenario, ScenarioLine, UnusualAmount} from "./types";
 
 const DECLARED = classesOf(["income", "revenue"], ["expenses", "expense"], ["assets", "asset"]);
+
+const defaults = (lines: [string, string][] = [], events: [string, string][] = []): ForecastDefaults => ({
+    cash: "assets:checking",
+    gains: "equity:unrealized gains",
+    lines: new Map(lines),
+    events: new Map(events),
+});
 
 function line(overrides: Partial<ScenarioLine> = {}): ScenarioLine {
     return {
@@ -196,12 +206,6 @@ describe("UNIT entries — the file's pieces as a list", () => {
 });
 
 describe("UNIT entries — the counter-account line", () => {
-    const defaults = (lines: [string, string][] = [], events: [string, string][] = []): ForecastDefaults => ({
-        cash: "assets:checking",
-        gains: "equity:unrealized gains",
-        lines: new Map(lines),
-        events: new Map(events),
-    });
     const capex = {
         ...emptyScenario(),
         lines: [
@@ -254,6 +258,7 @@ describe("UNIT entries — filters", () => {
     it("counts each chip, headings only under All and Notes", () => {
         expect(filterCounts(entriesOf(file(), DECLARED))).toEqual({
             all: 9,
+            unusual: 0,
             income: 2,
             expense: 3,
             asset: 5,
@@ -283,6 +288,95 @@ describe("UNIT entries — filters", () => {
         expect(shown).toEqual(["comment:0", "rule:3"]);
         const section = entries[1];
         expect(entryMatches(section, "oneoff")).toBe(false);
+    });
+});
+
+describe("UNIT entries — the account filter", () => {
+    const covered = (roots: string[]) =>
+        entriesOf(file(), DECLARED)
+            .filter((entry) => entryCoversAccounts(entry, new Set(roots)))
+            .map((entry) => entry.key);
+
+    it("keeps every entry with no account chosen", () => {
+        expect(covered([])).toHaveLength(9);
+    });
+
+    it("keeps an entry posting anywhere under a chosen account, its counter-account included", () => {
+        expect(covered(["income"])).toEqual(["rule:0", "off:0"]);
+        // Every rule here balances against checking, the one-off posts to it.
+        expect(covered(["assets:checking"])).toEqual(["rule:0", "off:0", "rule:1", "rule:2", "rule:3"]);
+        // A rule the editor cannot read as a form names no account it can trust.
+        expect(covered(["expenses:rent"])).toEqual(["rule:0"]);
+    });
+
+    it("finds an automatic posting by the account it follows and the accounts it posts to", () => {
+        const form = {matchAccount: "expenses:rent", extraQuery: "", postings: [], counter: "liabilities:tax", comment: "", forecastOnly: true};
+        const scenario = {...file(), autoRules: file().autoRules.map((rule) => ({...rule, form}))};
+        const keysFor = (root: string) =>
+            entriesOf(scenario, DECLARED)
+                .filter((entry) => entryCoversAccounts(entry, new Set([root])))
+                .map((entry) => entry.key);
+        expect(keysFor("expenses:rent")).toEqual(["rule:0", "auto:0"]);
+        expect(keysFor("liabilities")).toEqual(["auto:0"]);
+    });
+
+    it("never widens to a parent: a rule on expenses:housing moves none of expenses:housing:rent's figures", () => {
+        const scenario = {...emptyScenario(), lines: [line({account: "expenses:housing", counter: null})], layout: [item("rule", "rule:0")]};
+        const entries = entriesOf(scenario, DECLARED);
+        expect(entries.filter((entry) => entryCoversAccounts(entry, new Set(["expenses:housing:rent"])))).toEqual([]);
+        expect(nearestCoveredAncestor(entries, "expenses:housing:rent")).toBe("expenses:housing");
+        expect(nearestCoveredAncestor(entries, "income:salary")).toBeNull();
+    });
+
+    it("finds an inferred counter-account and an asset row's gains account too", () => {
+        const scenario = {
+            ...emptyScenario(),
+            lines: [
+                line({group: "rule:0", account: "expenses:food", counter: null}),
+                line({id: "fund", group: "rule:1", role: "asset", account: "assets:fund", counter: null, gains: null}),
+            ],
+            layout: [item("rule", "rule:0"), item("rule", "rule:1")],
+        };
+        const withDefaults = entriesOf(scenario, DECLARED, defaults([["rule:0", "assets:checking"]]));
+        expect(withDefaults[0].accounts).toEqual(["expenses:food", "assets:checking"]);
+        expect(withDefaults[1].accounts).toContain("equity:unrealized gains");
+        expect(entryAccounts(withDefaults)).toEqual(["assets:checking", "assets:fund", "equity:unrealized gains", "expenses:food"]);
+    });
+});
+
+describe("UNIT entries — the Unusual chip", () => {
+    const verdict = (groups: string[]): UnusualAmount => ({
+        account: "expenses:rent",
+        commodity: "$",
+        kind: "high",
+        projected: dec(4200000, 2),
+        usual: dec(420000, 2),
+        months: 12,
+        groups,
+    });
+
+    it("hands each rule the verdicts that name it, and only those", () => {
+        const entries = entriesOf(file(), DECLARED, null, [verdict(["rule:0"])]);
+        const flagged = entries.filter((entry) => entryMatches(entry, "unusual")).map((entry) => entry.key);
+        expect(flagged).toEqual(["rule:0"]);
+        expect(filterCounts(entries).unusual).toBe(1);
+        expect(entries.find((entry) => entry.key === "rule:0")?.unusual).toHaveLength(1);
+    });
+
+    it("ignores a verdict for a rule no longer in the scenario", () => {
+        const entries = entriesOf(file(), DECLARED, null, [verdict(["rule:99"])]);
+        expect(filterCounts(entries).unusual).toBe(0);
+    });
+});
+
+describe("UNIT entries — line rates", () => {
+    it("hands each rule its own lines' rates, by line id", () => {
+        const rates = [
+            {group: "rule:0", line: "a", firesPerYear: 26, perMonth: dec(100, 2)},
+            {group: "rule:1", line: "b", firesPerYear: 1, perMonth: dec(200, 2)},
+        ];
+        const rule = entriesOf(file(), DECLARED, null, [], rates).find((entry) => entry.key === "rule:0");
+        expect(rule?.kind === "rule" ? [...rule.rates.keys()] : null).toEqual(["a"]);
     });
 });
 

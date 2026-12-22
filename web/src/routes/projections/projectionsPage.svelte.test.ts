@@ -202,6 +202,19 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+describe("COMPONENT Projections page — the answer first, then what makes it", () => {
+    it("draws the readings' controls above the scenario list, which has its own heading", async () => {
+        const page = await pageLoad(A);
+        const view = page.mount();
+        await vi.waitFor(() => expect(page.scenarioStore.scenario.name).toBe("Alpha"));
+        const controls = view.getByTestId("projection-controls");
+        const list = await view.findByTestId("projection-list-section");
+        // DOCUMENT_POSITION_FOLLOWING: the list comes after the controls and the readings.
+        expect(controls.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(view.getByRole("heading", {level: 2, name: "Scenario entries"})).toBeDefined();
+    });
+});
+
 describe("COMPONENT Projections page — what opens, and what a revisit keeps", () => {
     it("a revisit keeps the open file's unsaved edits and does not re-read it", async () => {
         const page = await pageLoad(A);

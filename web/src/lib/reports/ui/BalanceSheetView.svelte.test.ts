@@ -302,6 +302,29 @@ describe("COMPONENT BalanceSheetView", () => {
         });
     });
 
+    describe("on the Projections tab", () => {
+        it("leaves the row keys alone while the page hands them elsewhere", async () => {
+            // The page's scenario list answers the same keys at the same
+            // priority; a statement that kept them moved its own hidden cursor.
+            // State, as the page's is: the keymap re-reads `enabled` when it changes.
+            let mine = $state(false);
+            const {container} = render(BalanceSheetView, {report: REPORT, styles: STYLES, onAccount: () => {}, keysOn: () => mine});
+            await press("j");
+            expect(container.querySelector("[aria-current='true']")).toBeNull();
+            expect(keymap.active.some((binding) => binding.layerId === "balance-sheet")).toBe(false);
+
+            mine = true;
+            await press("j");
+            expect(container.querySelector("[aria-current='true']")?.textContent).toContain("Cash and cash equivalents");
+        });
+
+        it("says in `?` that Enter lists the entries for an account, not the journal", () => {
+            render(BalanceSheetView, {report: REPORT, styles: STYLES, onAccount: () => {}});
+            const enter = keymap.active.find((binding) => binding.layerId === "balance-sheet" && binding.keys === "Enter");
+            expect(enter?.label).toBe("Expand a group, or list the scenario entries that post to it");
+        });
+    });
+
     // The current/non-current bands. jsdom has no layout engine, so nothing here
     // asks how they LOOK — it asks whether they are in the document at all,
     // whether they say what the engine said, and whether the cursor treats them
