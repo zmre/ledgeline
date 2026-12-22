@@ -110,7 +110,7 @@ Ledgeline reads the time files then, but keeps their hours apart from your trans
 ## In this section
 
 - [Tracking time](tracking.md): the Track page, the slots, the light, keys on each platform, and the `time` command line for scripts, launchers and global keys.
-- [Ledgeline Timer (macOS)](menu-bar-timer.md): the tracker in the menu bar, its keys from any app, the confirmation for every start and stop, and its settings.
+- [Ledgeline Timer (macOS)](menu-bar-timer.md): the tracker in the menu bar, how it starts and where the Invoicer opens it, its keys from any app, the confirmation for every start and stop, and its settings.
 - [Entries and accounts](entries-and-accounts.md): adding and correcting time, the weekly grid, and managing the account tree and its tags.
 - [Overview](dashboard.md): where your time went, with the hledger command behind every figure.
 - [Billing time](billing.md): unbilled time, billing it on an invoice draft, rounding, and paying contractors for theirs.

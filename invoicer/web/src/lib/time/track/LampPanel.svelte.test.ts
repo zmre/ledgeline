@@ -7,15 +7,18 @@
 // Track's picker; +/- move the running
 // start; `n` writes the running line's note; New → Start timer…'s request
 // opens the account search; before setup it points to Track's setup. On the
-// macOS desktop app's first use, a card offers the menu bar timer.
+// macOS desktop app's first use, a card offers the menu bar timer; wherever
+// the Timer can open, the foot's Menu bar timer and `m` open it, the panel
+// closing as the Timer's own takes over, and a failure says why in the
+// panel (in the card while it shows).
 import {cleanup, fireEvent, render, screen, within} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";
+import {keymap} from "#ui/keys/keymap.svelte.js";
 import {EditorApiError} from "#lib/editorApi.js";
 import {listenForKeys, press} from "#lib/testing/keys.js";
-import type {TimerApi} from "#lib/time/api/timer.js";
 import type {TrackState} from "#lib/time/types.js";
 import {UiPrefs, type UiPrefsApi} from "#lib/uiPrefs.svelte.js";
-import {fakeApi, running, trackState, withOther} from "./fixtures.js";
+import {fakeApi, fakeTimerApi, running, trackState, withOther} from "./fixtures.js";
 import {MenuBarTimer} from "./menuBar.svelte.js";
 import TimeLamp from "./TimeLamp.svelte";
 import TimerButton from "./TimerButton.svelte";
@@ -276,7 +279,7 @@ describe("COMPONENT the lamp's tracker panel", () => {
     });
 });
 
-describe("COMPONENT the tracker panel's menu bar timer card", () => {
+describe("COMPONENT the tracker panel's menu bar timer", () => {
     listenForKeys();
 
     /** The saved prefs over a fake engine that records each save. */
@@ -296,12 +299,9 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
         return {uiPrefs, patch};
     }
 
-    async function mountWithCard(options: {state?: TrackState; available?: boolean; prefs?: Record<string, unknown>} = {}) {
+    async function mountWithMenuBar(options: {state?: TrackState; available?: boolean; prefs?: Record<string, unknown>} = {}) {
         const {uiPrefs, patch} = await savedPrefs(options.prefs);
-        const timerApi = {
-            status: vi.fn(async () => ({available: options.available ?? true})),
-            open: vi.fn(async () => ({books: "/Users/pat/books/books.journal"})),
-        } satisfies TimerApi;
+        const timerApi = fakeTimerApi(options.available ?? true);
         const menuBar = new MenuBarTimer(timerApi, uiPrefs, () => true);
         await menuBar.refresh();
         const api = fakeApi(() => options.state ?? trackState());
@@ -314,8 +314,8 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
 
     const card = (): HTMLElement | null => screen.queryByTestId("time-menubar-offer");
 
-    it("on the first open, asks above the running line without taking the focus; Open opens it and answers on", async () => {
-        const {timerApi, patch, uiPrefs} = await mountWithCard();
+    it("on the first open, asks above the running line without taking the focus; Open opens it, answers on and hands over to the Timer's panel", async () => {
+        const {timerApi, patch, uiPrefs} = await mountWithMenuBar();
         await press("T");
         const offer = card();
         expect(offer).not.toBeNull();
@@ -334,26 +334,28 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
 
         await fireEvent.click(screen.getByTestId("time-menubar-open"));
         await vi.waitFor(() => expect(timerApi.open).toHaveBeenCalledTimes(1));
-        await vi.waitFor(() => expect(card()).toBeNull());
+        await vi.waitFor(() => expect(panel()).toBeNull());
         expect(uiPrefs.menuBarTimer).toBe("on");
         expect(patch).toHaveBeenCalledWith({menuBarTimer: "on"});
-        await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("time-lamp-slot-1")));
-        expect(panel()?.hasAttribute("aria-describedby")).toBe(false);
+        expect(document.activeElement).toBe(lampButton());
+        // Answered, the next open doesn't ask.
+        await press("T");
+        expect(card()).toBeNull();
     });
 
     it("answers from the keyboard while it shows: m opens, l is not now, x is no thanks; the digits still work", async () => {
-        const opened = await mountWithCard();
+        const opened = await mountWithMenuBar();
         await press("T");
         await press("m", document.activeElement as HTMLElement);
         await vi.waitFor(() => expect(opened.timerApi.open).toHaveBeenCalledTimes(1));
-        await vi.waitFor(() => expect(card()).toBeNull());
+        await vi.waitFor(() => expect(panel()).toBeNull());
         expect(opened.uiPrefs.menuBarTimer).toBe("on");
-        // Gone, the keys are nothing again.
+        // Closed, the panel's keys are nothing again.
         await press("m", document.activeElement as HTMLElement);
         expect(opened.timerApi.open).toHaveBeenCalledTimes(1);
         cleanup();
 
-        const declined = await mountWithCard();
+        const declined = await mountWithMenuBar();
         await press("T");
         await press("3", document.activeElement as HTMLElement);
         expect(screen.getByTestId("time-lamp-slot-3").getAttribute("aria-pressed")).toBe("true");
@@ -363,7 +365,7 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
         expect(declined.patch).toHaveBeenCalledWith({menuBarTimer: "off"});
         cleanup();
 
-        const later = await mountWithCard();
+        const later = await mountWithMenuBar();
         await press("T");
         await press("l", document.activeElement as HTMLElement);
         expect(card()).toBeNull();
@@ -372,13 +374,13 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
     });
 
     it("names the Timer's key as saved", async () => {
-        await mountWithCard({prefs: {timer: {hotkey: "ctrl+shift+cmd+space"}}});
+        await mountWithMenuBar({prefs: {timer: {hotkey: "ctrl+shift+cmd+space"}}});
         await press("T");
         expect(card()?.textContent).toContain("and ⌃⇧⌘Space opens it from any app.");
     });
 
     it("an open the engine says can't work here drops Open (and m), and says why", async () => {
-        const {timerApi} = await mountWithCard();
+        const {timerApi} = await mountWithMenuBar();
         timerApi.open.mockRejectedValueOnce(
             new EditorApiError(409, "timer-unavailable", "The menu bar timer comes with the Invoicer's macOS app, and isn't available here")
         );
@@ -386,13 +388,15 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
         await press("m", document.activeElement as HTMLElement);
         expect((await screen.findByTestId("time-menubar-error")).textContent).toContain("isn't available here");
         expect(screen.queryByTestId("time-menubar-open")).toBeNull();
+        expect(screen.queryByTestId("time-lamp-open-menubar")).toBeNull();
+        expect(screen.queryByTestId("time-lamp-menubar-error")).toBeNull();
         expect(screen.getByTestId("time-menubar-later")).toBeTruthy();
         await press("m", document.activeElement as HTMLElement);
         expect(timerApi.open).toHaveBeenCalledTimes(1);
     });
 
     it("Not now hides it for this session, saving nothing; the focus goes back to the slots", async () => {
-        const {patch} = await mountWithCard({state: running(trackState(), 2, 600)});
+        const {patch} = await mountWithMenuBar({state: running(trackState(), 2, 600)});
         await press("T");
         await fireEvent.click(screen.getByTestId("time-menubar-later"));
         expect(card()).toBeNull();
@@ -406,7 +410,7 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
     });
 
     it("No thanks answers off", async () => {
-        const {uiPrefs, patch} = await mountWithCard();
+        const {uiPrefs, patch} = await mountWithMenuBar();
         await press("T");
         await fireEvent.click(screen.getByTestId("time-menubar-decline"));
         expect(card()).toBeNull();
@@ -415,7 +419,7 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
     });
 
     it("asks once a session: closed unanswered, the next open doesn't ask, at the lamp or at the timer button", async () => {
-        const {menuBar, panel: shared} = await mountWithCard();
+        const {menuBar, panel: shared} = await mountWithMenuBar();
         await press("T");
         expect(card()).not.toBeNull();
         await press("Escape", document.activeElement as HTMLElement);
@@ -434,12 +438,14 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
     });
 
     it("an open that fails says why and keeps the card", async () => {
-        const {timerApi, uiPrefs} = await mountWithCard();
+        const {timerApi, uiPrefs} = await mountWithMenuBar();
         timerApi.open.mockRejectedValueOnce(new EditorApiError(500, "internal", "Ledgeline Timer didn't open: damaged"));
         await press("T");
         await fireEvent.click(screen.getByTestId("time-menubar-open"));
         expect((await screen.findByTestId("time-menubar-error")).textContent).toBe("The menu bar timer didn't open. Ledgeline Timer didn't open: damaged");
         expect(card()).not.toBeNull();
+        expect(panel()).not.toBeNull();
+        expect(screen.queryByTestId("time-lamp-menubar-error")).toBeNull();
         expect(uiPrefs.menuBarTimer).toBe("ask");
     });
 
@@ -449,9 +455,73 @@ describe("COMPONENT the tracker panel's menu bar timer card", () => {
         ["once answered No thanks", {prefs: {menuBarTimer: "off"}}],
         ["once the Timer was opened", {prefs: {menuBarTimer: "on"}}],
     ] as const)("never asks %s", async (_case, options) => {
-        await mountWithCard(options);
+        await mountWithMenuBar(options);
         await press("T");
         expect(panel()).not.toBeNull();
         expect(card()).toBeNull();
+    });
+
+    const foot = (): HTMLElement | null => screen.queryByTestId("time-lamp-open-menubar");
+
+    it("Menu bar timer at the foot opens it, and the Timer's panel takes over: this one closes, focus back on the lamp", async () => {
+        const {timerApi, uiPrefs, patch} = await mountWithMenuBar({prefs: {menuBarTimer: "on"}});
+        await press("T");
+        expect(card()).toBeNull();
+        const button = foot() as HTMLElement;
+        expect(button.textContent?.replace(/\s+/g, " ").trim()).toBe("Menu bar timer m");
+        expect(button.closest("footer")?.contains(screen.getByTestId("time-lamp-open-track"))).toBe(true);
+        await fireEvent.click(button);
+        await vi.waitFor(() => expect(timerApi.open).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() => expect(panel()).toBeNull());
+        expect(document.activeElement).toBe(lampButton());
+        expect(uiPrefs.menuBarTimer).toBe("on");
+        expect(patch).not.toHaveBeenCalled();
+    });
+
+    it("m opens it whenever the panel is open, the card answered or not; an off stays off", async () => {
+        const {timerApi, uiPrefs, patch} = await mountWithMenuBar({prefs: {menuBarTimer: "off"}});
+        await press("T");
+        expect(card()).toBeNull();
+        const time = keymap.help.find((section) => section.group === "Time");
+        expect(time?.rows.map((r) => [r.keys, r.label])).toContainEqual(["m", "Open the menu bar timer"]);
+        await press("m", document.activeElement as HTMLElement);
+        await vi.waitFor(() => expect(timerApi.open).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() => expect(panel()).toBeNull());
+        expect(uiPrefs.menuBarTimer).toBe("off");
+        expect(patch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["where the Timer isn't", {available: false}],
+        ["before time tracking is set up", {state: trackState({configured: false})}],
+    ] as const)("has no Menu bar timer, and m does nothing, %s", async (_case, options) => {
+        const {timerApi} = await mountWithMenuBar({...options, prefs: {menuBarTimer: "on"}});
+        await press("T");
+        expect(foot()).toBeNull();
+        await press("m", document.activeElement as HTMLElement);
+        expect(timerApi.open).not.toHaveBeenCalled();
+        expect(panel()).not.toBeNull();
+        expect(keymap.help.find((section) => section.group === "Time")?.rows.some((r) => r.keys === "m")).toBe(false);
+    });
+
+    it("a failure says why in the panel, never in the card or elsewhere, and keeps it open; the next open starts clean", async () => {
+        const {timerApi, menuBar} = await mountWithMenuBar({prefs: {menuBarTimer: "on"}});
+        timerApi.open.mockRejectedValueOnce(new EditorApiError(500, "internal", "Ledgeline Timer didn't open: damaged"));
+        await press("T");
+        await fireEvent.click(foot() as HTMLElement);
+        const alert = await screen.findByTestId("time-lamp-menubar-error");
+        expect(alert.getAttribute("role")).toBe("alert");
+        expect(alert.textContent).toBe("The menu bar timer didn't open. Ledgeline Timer didn't open: damaged");
+        expect(panel()?.contains(alert)).toBe(true);
+        expect(screen.queryByTestId("time-menubar-error")).toBeNull();
+        expect(menuBar.errorAt("track")).toBeNull();
+        expect(menuBar.errorAt("settings")).toBeNull();
+        await press("Escape", document.activeElement as HTMLElement);
+        await settle();
+        await press("T");
+        expect(screen.queryByTestId("time-lamp-menubar-error")).toBeNull();
+        await press("m", document.activeElement as HTMLElement);
+        await vi.waitFor(() => expect(panel()).toBeNull());
+        expect(timerApi.open).toHaveBeenCalledTimes(2);
     });
 });

@@ -250,7 +250,7 @@ Tick **Use for these books only** beside either one to keep it for the books you
 
 - **Show the timer button**: the round button at the bottom right of every screen that opens the [time tracker](../time/tracking.md#the-timer-button). It's on until you turn it off.
 - **The running time counts**: what the running time counts in the light, in the timer button's tooltip, in the window title and in the menu bar timer. **That account's time today** (the default) carries on from where it was when you come back to an account. **All of today's time** counts every account, and **This stretch only** counts from the last start. See [Tracking time](../time/tracking.md#the-light-in-the-sidebar).
-- **Menu bar timer**, in the macOS app only: **Open the menu bar timer** opens [Ledgeline Timer](../time/menu-bar-timer.md), which keeps the tracker in the menu bar. Its own settings, such as its keys and starting at login, are in the Timer. The text here names its activation key as you set it there.
+- **Menu bar timer**, in the macOS app only: **Open the menu bar timer** opens [Ledgeline Timer](../time/menu-bar-timer.md), which keeps the tracker in the menu bar. If you quit the Timer, this brings it back. **Open it when the Invoicer starts** starts the Timer each time the Invoicer opens, unless it's already running. It's off until you tick it or answer **Open menu bar timer** to the tracker's question. The Timer's own settings, such as its keys and starting at login, are in the Timer. The text here names its activation key as you set it there.
 
 **Updates**, at the foot of the tab, turns the check for a newer version on or off and has **Check now**. The answer is shared with Ledgeline. See [Checking for updates](../settings/updates.md).
 

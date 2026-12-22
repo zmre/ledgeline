@@ -1,6 +1,6 @@
 ---
 title: Ledgeline Timer (macOS)
-description: "Ledgeline Timer, the Invoicer's menu bar timer on macOS: the running time in the menu bar, a panel of the ten slots that Control+Option+Command+T opens from any app, a confirmation for every start and stop, its settings, and how it shares the clock with the Invoicer."
+description: "Ledgeline Timer, the Invoicer's menu bar timer on macOS: how it starts and where the Invoicer opens it, quitting it and getting it back, the running time in the menu bar, a panel of the ten slots that Control+Option+Command+T opens from any app, a confirmation for every start and stop, its settings, and how it shares the clock with the Invoicer."
 order: 15
 tags: [invoicer, time]
 ---
@@ -13,25 +13,51 @@ It comes inside the Invoicer's macOS app, so there's nothing else to install. It
 
 The Timer is the same tracker as [Track](tracking.md), over the same time files: the same slots, the same pins and the same running clock. A clock you start in one shows in the other.
 
+## Starting it
+
+The Timer starts in either of two ways:
+
+- **With the Invoicer.** While **Open it when the Invoicer starts** is ticked in the Invoicer's settings, opening the Invoicer starts the Timer too, unless it's already running. It starts in the menu bar without opening its panel. See [Invoicer settings](../invoicer/settings.md#appearance).
+- **At login.** Tick **Start at login** in the Timer's own [settings](#settings), and it starts with your Mac, whether you open the Invoicer or not.
+
+Once started, it stays in the menu bar until you quit it. Closing the Invoicer doesn't quit it.
+
 ## Opening it
 
-You open it from the Invoicer, in either of two ways.
+On a Mac, the Invoicer opens the Timer from four places:
 
-**When it asks.** On a Mac, the first time you open the tracker (the light in the sidebar or the timer button) after setting up time tracking, it asks **Keep the timer in the menu bar?**
+| Where                                                      | How                                                                 |
+|------------------------------------------------------------|---------------------------------------------------------------------|
+| The [tracker](tracking.md#the-tracker-beside-the-light) beside the light, or above the timer button | **Menu bar timer** at its foot, or <kbd>m</kbd> while it's open |
+| [Track](tracking.md#the-menu-bar-timer)                     | **Menu bar timer**, beside **Today's card**, or <kbd>m</kbd>        |
+| Settings                                                   | **Settings → Appearance → Time tracker → Open the menu bar timer**  |
+| The app menu                                               | **Open Menu Bar Timer**, after **Settings…**                        |
 
-| Button                  | Key          | Does                                                            |
-|-------------------------|--------------|-----------------------------------------------------------------|
-| **Open menu bar timer** | <kbd>m</kbd> | Opens the Timer, and doesn't ask again                          |
-| **Not now**             | <kbd>l</kbd> | Hides the question until the next time you start the Invoicer   |
-| **No thanks**           | <kbd>x</kbd> | Never asks again                                                |
+Each of them opens the Timer's panel. A Timer that's running opens it at once. One that isn't starts first, and its panel opens about a second later. The Invoicer's tracker closes as the Timer's panel opens.
 
-The keys work while the question shows, and the digits still start slots. <kbd>Shift</kbd>+<kbd>Tab</kbd> from the slots reaches the buttons. The question names the Timer's [activation key](#settings) as you set it.
+Opening it this way leaves **Open it when the Invoicer starts** as it was. With the box cleared, the Timer opens whenever you ask for it, but the Invoicer still doesn't start it.
 
-**From Settings.** **Settings → Appearance → Time tracker → Open the menu bar timer** opens it at any time, after **No thanks** too. See [Invoicer settings](../invoicer/settings.md#appearance).
+The first time it opens, the Timer takes the books the Invoicer has open. After that it keeps its own [books setting](#settings). The very first time, its panel opens with a short welcome and a **Start at login** box.
 
-The first time it opens, the Timer takes the books the Invoicer has open. After that it keeps its own [books setting](#settings).
+### When it asks
 
-Once open, it stays in the menu bar until you quit it. Opening it again while it runs opens its panel. The very first time, the panel opens by itself with a short welcome and a **Start at login** box. To have it start with your Mac later, tick **Start at login** in its settings.
+The first time you open the tracker (the light in the sidebar or the timer button) after setting up time tracking, it asks **Keep the timer in the menu bar?**
+
+| Button                  | Key          | Does                                                                                   |
+|-------------------------|--------------|----------------------------------------------------------------------------------------|
+| **Open menu bar timer** | <kbd>m</kbd> | Opens the Timer, ticks **Open it when the Invoicer starts**, and doesn't ask again     |
+| **Not now**             | <kbd>l</kbd> | Hides the question until the next time you start the Invoicer                          |
+| **No thanks**           | <kbd>x</kbd> | Never asks again. The Invoicer doesn't start the Timer, though you can still open it   |
+
+<kbd>l</kbd> and <kbd>x</kbd> work while the question shows, and the digits still start slots. <kbd>Shift</kbd>+<kbd>Tab</kbd> from the slots reaches the buttons. The question names the Timer's [activation key](#settings) as you set it.
+
+Until you answer, the Invoicer doesn't start the Timer. You can also answer in Settings: tick or clear **Open it when the Invoicer starts**.
+
+## Quitting it and getting it back
+
+To quit the Timer, right-click (or Control-click) the stopwatch in the menu bar and choose **Quit Ledgeline Timer**. While it isn't running, <kbd>Control</kbd>+<kbd>Option</kbd>+<kbd>Command</kbd>+<kbd>T</kbd> does nothing, because the Timer is what listens for it.
+
+To get it back, open it from any of the [places above](#opening-it). It also comes back the next time you start the Invoicer, if **Open it when the Invoicer starts** is ticked, and the next time you log in, if **Start at login** is.
 
 ## In the menu bar
 

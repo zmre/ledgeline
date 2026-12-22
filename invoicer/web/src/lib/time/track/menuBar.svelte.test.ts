@@ -3,18 +3,12 @@
 // when the tracker panel's first-use card shows (the Timer available, the
 // question unanswered once the prefs have been read, time tracking set up,
 // and the first open this session that meets all that), its three answers,
-// each place's own error, and the Timer's key as saved.
+// an open answering only an unanswered question, each place's own error,
+// and the Timer's key as saved.
 import {describe, expect, it, vi} from "vitest";
 import {EditorApiError} from "#lib/editorApi.js";
-import type {TimerApi} from "#lib/time/api/timer.js";
+import {fakeTimerApi} from "./fixtures.js";
 import {MenuBarTimer, type MenuBarPrefs} from "./menuBar.svelte.js";
-
-function fakeTimerApi(available = true) {
-    return {
-        status: vi.fn(async () => ({available})),
-        open: vi.fn(async () => ({books: "/Users/pat/books/books.journal"})),
-    } satisfies TimerApi;
-}
 
 const prefsOf = (overrides: Partial<MenuBarPrefs> = {}): MenuBarPrefs => ({uiPrefsLoaded: true, menuBarTimer: "ask", timerHotkey: null, ...overrides});
 
@@ -94,6 +88,20 @@ describe("COMPONENT the menu bar timer's store", () => {
         expect(store.busy).toBe(false);
     });
 
+    it.each([
+        ["ask", "on"],
+        ["on", "on"],
+        ["off", "off"],
+    ] as const)("an open from anywhere answers an unanswered question, and keeps an answer: %s stays %s", async (before, after) => {
+        for (const from of ["card", "panel", "track", "settings"] as const) {
+            const api = fakeTimerApi();
+            const prefs = prefsOf({menuBarTimer: before});
+            expect(await (await ready(api, prefs)).open(from)).toBe(true);
+            expect(api.open).toHaveBeenCalledTimes(1);
+            expect(prefs.menuBarTimer).toBe(after);
+        }
+    });
+
     it("an open that fails says why, keeps the card and leaves the question open", async () => {
         const api = fakeTimerApi();
         api.open.mockRejectedValueOnce(new EditorApiError(500, "internal", "Ledgeline Timer didn't open: damaged"));
@@ -132,7 +140,7 @@ describe("COMPONENT the menu bar timer's store", () => {
         expect(store.offered(true)).toBe(false);
     });
 
-    it("keeps each place's failure to itself: the card's never shows in Settings", async () => {
+    it("keeps each place's failure to itself: the card's never shows in Settings, the panel's never on Track", async () => {
         const api = fakeTimerApi();
         api.open.mockRejectedValueOnce(new EditorApiError(500, "internal", "Ledgeline Timer didn't open: damaged"));
         const store = await ready(api);
@@ -146,6 +154,19 @@ describe("COMPONENT the menu bar timer's store", () => {
         expect(store.errorAt("card")).toContain("damaged");
         store.clearError("settings");
         expect(store.errorAt("settings")).toBeNull();
+
+        api.open.mockRejectedValueOnce(new EditorApiError(500, "internal", "gone"));
+        expect(await store.open("panel")).toBe(false);
+        expect(store.errorAt("panel")).toBe("The menu bar timer didn't open. Gone");
+        expect(store.errorAt("track")).toBeNull();
+        api.open.mockRejectedValueOnce(new EditorApiError(500, "internal", "late"));
+        expect(await store.open("track")).toBe(false);
+        expect(store.errorAt("track")).toBe("The menu bar timer didn't open. Late");
+        expect(store.errorAt("panel")).toContain("Gone");
+        // The panel's goes as the panel opens again; Track's stays for Track.
+        store.panelOpened(true);
+        expect(store.errorAt("panel")).toBeNull();
+        expect(store.errorAt("track")).toContain("Late");
     });
 
     it("stops offering an open the engine says can't work here, keeping the card to say why", async () => {
