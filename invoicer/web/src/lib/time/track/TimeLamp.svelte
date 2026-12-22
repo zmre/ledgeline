@@ -55,8 +55,10 @@
     const running = $derived(shown?.running ?? null);
     const last = $derived(shown?.last ?? null);
     const elapsed = $derived(tracker.runningText);
-    const runningHint = $derived(running?.slot != null ? slotHint(running.slot, mac) : null);
-    const resumeHint = $derived(last?.slot != null ? slotHint(last.slot, mac) : null);
+    // No hint for slot 0: its key opens the account search, so it neither stops nor resumes.
+    const hintFor = (slot: number | null | undefined): string | null => (slot != null && slot !== 0 ? slotHint(slot, mac) : null);
+    const runningHint = $derived(hintFor(running?.slot));
+    const resumeHint = $derived(hintFor(last?.slot));
 
     const open = $derived(panel.at === "lamp");
     let lampButton = $state<HTMLButtonElement | null>(null);

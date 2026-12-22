@@ -1,10 +1,11 @@
 // Time tracking's keys. Two layers:
 //
 // - `timeAppLayer`, registered by the root layout, so they work on every
-//   screen: ⌥⌘1 … ⌥⌘0 on macOS and Ctrl+Shift+1 … 0 elsewhere toggle a slot
-//   (`macKeys` picks the platform; the engine reads the digit from the
-//   physical key), ⌥⌘. / Ctrl+Shift+. stop, and ⌥⌘↑ / ⌥⌘↓ (Ctrl+Shift+↑/↓)
-//   move the running timer by the step. None of them fire while typing in a
+//   screen: ⌥⌘1 … ⌥⌘9 on macOS and Ctrl+Shift+1 … 9 elsewhere toggle a slot
+//   and ⌥⌘0 / Ctrl+Shift+0 opens Track's account search, as `0` does on
+//   Track and in Ledgeline Timer (`macKeys` picks the platform; the engine
+//   reads the digit from the physical key), ⌥⌘. / Ctrl+Shift+. stop, and
+//   ⌥⌘↑ / ⌥⌘↓ (Ctrl+Shift+↑/↓) move the running timer by the step. None of them fire while typing in a
 //   field, where Ctrl+Shift+arrows extend the selection.
 // - `trackLayer`, Track's own bare keys: the digits, `+`/`-`, `_` (Shift+-),
 //   `n`, `.`, `e`, `c`, `m` (the menu bar timer, where it can open) and j/k
@@ -21,7 +22,7 @@ import type {Tracker} from "./track/tracker.svelte.js";
 export const SLOT_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0] as const;
 
 export interface TimeAppActions {
-    /** Slot `key` holds nothing (an empty Other…): Track, its picker open. */
+    /** Slot `key` holds nothing, or it's 0 (Other…): Track, its picker open. */
     pick: (key: number) => void;
 }
 
@@ -38,12 +39,17 @@ export function timeAppLayer(tracker: Tracker, actions: TimeAppActions): Layer {
     const slots: Binding[] = SLOT_KEYS.map((key) => ({
         keys: `ctrl+shift+${key}`,
         macKeys: `meta+alt+${key}`,
-        label: key === 1 ? "Start or stop time slot 1 (2–9 and 0 likewise)" : `Start or stop time slot ${key}`,
+        label:
+            key === 1
+                ? "Start or stop time slot 1 (2–9 likewise; 0 picks another account)"
+                : key === 0
+                  ? "Pick another account to time"
+                  : `Start or stop time slot ${key}`,
         group: "Time",
         help: key === 1,
         enabled: ready,
         run: () => {
-            if (tracker.slot(key)?.account == null) actions.pick(key);
+            if (key === 0 || tracker.slot(key)?.account == null) actions.pick(key);
             else void tracker.toggle(key);
         },
     }));

@@ -72,6 +72,12 @@ describe("COMPONENT the time lamp", () => {
         expect(screen.queryByTestId("time-lamp-hint")).toBeNull();
     });
 
+    it("nor does one only slot 0 holds, as its key opens the account search", async () => {
+        await lamp(trackState({last: {account: "clients:initech:discovery", label: "Initech · discovery", slot: 0, date: "2026-11-25"}}));
+        expect(screen.getByTestId("time-lamp-stopped").textContent).toContain("Initech · discovery");
+        expect(screen.queryByTestId("time-lamp-hint")).toBeNull();
+    });
+
     it("with nothing tracked yet: grey ■ and No active timer", async () => {
         await lamp(trackState({last: null}));
         const button = screen.getByTestId("time-lamp-idle");

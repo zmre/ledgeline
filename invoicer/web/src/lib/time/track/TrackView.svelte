@@ -85,7 +85,7 @@
         }
     }
 
-    // `?pick=N`: an app-wide key found slot N empty.
+    // `?pick=N`: an app-wide key found slot N empty, or was 0.
     $effect(() => {
         const key = pick;
         if (key === null) return;

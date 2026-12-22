@@ -173,13 +173,14 @@ In the iOS app, **Start timer…** opens the tracker above the timer button, or 
 
 These work anywhere in the invoicer, except while you're typing in a field:
 
-| macOS                                                     | Linux and Windows                                          | Does                                   |
-|-----------------------------------------------------------|------------------------------------------------------------|----------------------------------------|
-| <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>1</kbd> … <kbd>0</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> … <kbd>0</kbd> | Start or stop that slot                 |
-| <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>.</kbd>             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd>              | Stop the clock                          |
-| <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>↑</kbd>             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd>              | Start the running clock a step earlier  |
-| <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>↓</kbd>             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd>              | Start it a step later                   |
-| <kbd>T</kbd>                                              | <kbd>T</kbd>                                               | Open or close the [tracker](#the-tracker-beside-the-light) |
+| macOS                                                        | Linux and Windows                                            | Does                                                       |
+|--------------------------------------------------------------|--------------------------------------------------------------|------------------------------------------------------------|
+| <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>1</kbd> … <kbd>9</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> … <kbd>9</kbd> | Start or stop that slot                                    |
+| <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>0</kbd>                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>0</kbd>                | Open Track's account search, as <kbd>0</kbd> does there    |
+| <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>.</kbd>                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd>                | Stop the clock                                             |
+| <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>↑</kbd>                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd>                | Start the running clock a step earlier                     |
+| <kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>↓</kbd>                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd>                | Start it a step later                                      |
+| <kbd>T</kbd>                                                 | <kbd>T</kbd>                                                 | Open or close the [tracker](#the-tracker-beside-the-light) |
 
 A slot key on an empty slot opens Track with the account search, so you can fill it.
 

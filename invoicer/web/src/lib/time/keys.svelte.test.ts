@@ -1,6 +1,6 @@
 // Time tracking's app-wide keys, mounted: Ctrl+Shift+digit (as
 // jsdom is not a Mac) toggles a slot, read from the physical key whatever the
-// layout types; an empty slot asks for an account instead; Ctrl+Shift+. stops;
+// layout types; an empty slot, or 0, asks for an account instead; Ctrl+Shift+. stops;
 // Ctrl+Shift+↑/↓ move the running timer by the step; nothing fires before
 // time tracking is set up, or while typing. The help sheet lists them under
 // Time, one row for the ten slots.
@@ -9,7 +9,7 @@ import {describe, expect, it, vi} from "vitest";
 import {keymap} from "#ui/keys/keymap.svelte.js";
 import KeysProbe from "#ui/testing/fixtures/KeysProbe.svelte";
 import {listenForKeys, press} from "#lib/testing/keys.js";
-import {fakeApi, running, trackState} from "#lib/time/track/fixtures.js";
+import {fakeApi, running, trackState, withOther} from "#lib/time/track/fixtures.js";
 import {Tracker} from "#lib/time/track/tracker.svelte.js";
 import type {TrackState} from "#lib/time/types.js";
 import {timeAppLayer} from "./keys.js";
@@ -45,6 +45,13 @@ describe("COMPONENT the app-wide time keys", () => {
         expect(api.toggle).not.toHaveBeenCalled();
     });
 
+    it("asks for an account on 0 even while slot 0 remembers one, as Ledgeline Timer does", async () => {
+        const {api, pick} = await mounted(withOther());
+        await press(")", document.body, ctrlShift("Digit0"));
+        expect(pick).toHaveBeenCalledWith(0);
+        expect(api.toggle).not.toHaveBeenCalled();
+    });
+
     it("stops, and moves the running timer by the step", async () => {
         const {api} = await mounted(running(trackState(), 2, 600));
         await press("ArrowUp", document.body, ctrlShift("ArrowUp"));
@@ -70,7 +77,7 @@ describe("COMPONENT the app-wide time keys", () => {
         await mounted(running(trackState(), 2, 600));
         const time = keymap.help.find((section) => section.group === "Time");
         expect(time?.rows.map((r) => [r.keys, r.label])).toEqual([
-            ["ctrl+shift+1", "Start or stop time slot 1 (2–9 and 0 likewise)"],
+            ["ctrl+shift+1", "Start or stop time slot 1 (2–9 likewise; 0 picks another account)"],
             ["ctrl+shift+.", "Stop the timer"],
             ["ctrl+shift+ArrowUp", "Add a step to the running timer"],
             ["ctrl+shift+ArrowDown", "Take a step off the running timer"],

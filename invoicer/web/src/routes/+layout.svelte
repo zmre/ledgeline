@@ -58,7 +58,7 @@
     // listener; pages and widgets register layers while they are mounted.
     registerKeys(appLayer());
     // Time tracking's app-wide keys: ⌥⌘digit / Ctrl+Shift+digit
-    // toggle a slot from any screen; an empty one opens Track's picker.
+    // toggle a slot from any screen; an empty one, or 0, opens Track's picker.
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
     registerKeys(timeAppLayer(tracker, {pick: (key) => void goto(`${resolve("/time/track")}?pick=${key}`)}));
     keymap.setGroupOrder(INVOICER_KEY_GROUPS);
