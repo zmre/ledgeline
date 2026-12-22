@@ -429,7 +429,7 @@ impl ViewCache {
         root: &str,
         filter: &JournalFilter,
     ) -> Result<Option<Arc<Running>>, AppError> {
-        if filter.query().is_empty() {
+        if filter.search().is_empty() {
             return Ok(None);
         }
         let matching = filter.undated();
@@ -438,8 +438,8 @@ impl ViewCache {
             matching: Some(matching.clone()),
         };
         self.cached_running(key, || {
-            let haystacks = self.haystacks(journal);
-            let keep = kept_mask(journal, Some(&haystacks), &matching);
+            let haystacks = matching.searches_text().then(|| self.haystacks(journal));
+            let keep = kept_mask(journal, haystacks.as_deref().map(Vec::as_slice), &matching);
             let balance =
                 RunningBalance::build_matching(journal, &self.posting_order(journal), root, |at| {
                     keep.get(at as usize).copied().unwrap_or(false)
@@ -539,7 +539,7 @@ impl ViewCache {
             }
         }
         let order = self.order(journal);
-        let haystacks = (!filter.query().is_empty()).then(|| self.haystacks(journal));
+        let haystacks = filter.searches_text().then(|| self.haystacks(journal));
         let positions = filter_positions(
             journal,
             &order,
@@ -826,24 +826,30 @@ pub(crate) async fn diagnostics(
 
 /// The journal filter every windowed route shares, spelled as the SPA's URL
 /// already spells it: `from`/`to` inclusive ISO dates, `accounts` a
-/// comma-separated list of subtree roots, `q` the free text.
+/// comma-separated list of subtree roots, `q` the search (plain text, or an
+/// hledger query whose relative dates are read against `today`). `400` for
+/// a query that can't be read, saying why.
 pub(crate) fn journal_filter(
     from: Option<String>,
     to: Option<String>,
     accounts: Option<&str>,
     q: Option<&str>,
+    today: &str,
 ) -> Result<JournalFilter, AppError> {
     let accounts = accounts
         .unwrap_or_default()
         .split(',')
         .map(str::trim)
         .map(str::to_string);
-    Ok(JournalFilter::new(
+    let search = q.unwrap_or_default();
+    JournalFilter::new(
         parse_opt_date("from", from)?,
         parse_opt_date("to", to)?,
         accounts,
-        q.unwrap_or_default(),
-    ))
+        search,
+        today,
+    )
+    .map_err(|why| AppError::BadRequest(format!("can't search for `{}`: {why}", search.trim())))
 }
 
 /// The most rows one `rows` request returns.
@@ -896,12 +902,14 @@ struct RowSelection {
 
 impl RowSelection {
     fn parse(query: &RowsQuery) -> Result<Self, AppError> {
+        let today = parse_date("today", query.today.clone(), today_utc)?;
         Ok(Self {
             filter: journal_filter(
                 query.from.clone(),
                 query.to.clone(),
                 query.accounts.as_deref(),
                 query.q.as_deref(),
+                &today,
             )?,
             ascending: ascending(query.order.as_deref())?,
             pin: query.balance.clone().filter(|account| !account.is_empty()),
@@ -1050,7 +1058,7 @@ fn recognition_rows(
     if recognition.is_empty() {
         return None;
     }
-    let expanded: HashSet<String> = if filter.query().is_empty() {
+    let expanded: HashSet<String> = if filter.search().is_empty() {
         expand
             .unwrap_or_default()
             .split(',')
@@ -1636,13 +1644,14 @@ pub(crate) async fn summary_route(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let conversion = query.conversion()?;
+    let review = ReviewWindow::resolve(query.today, query.review_limit, query.review_max_days)?;
     let filter = journal_filter(
         query.from,
         query.to,
         query.accounts.as_deref(),
         query.q.as_deref(),
+        &review.today,
     )?;
-    let review = ReviewWindow::resolve(query.today, query.review_limit, query.review_max_days)?;
     let mode = recognition_mode(query.recognition.as_deref())?;
     let expand = query.expand;
     let snapshot = state.snapshot();
@@ -1749,6 +1758,8 @@ pub(crate) struct ChartQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
+    /// The client's today, which a query's relative dates are read against.
+    today: Option<String>,
     mode: Option<String>,
     depth: Option<usize>,
     commodity: String,
@@ -1810,11 +1821,13 @@ pub(crate) async fn chart_route(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let conversion = query.conversion()?;
+    let today = parse_date("today", query.today, today_utc)?;
     let filter = journal_filter(
         query.from,
         query.to,
         query.accounts.as_deref(),
         query.q.as_deref(),
+        &today,
     )?;
     let mode = chart_mode(query.mode.as_deref(), query.interval.as_deref())?;
     let category = match query.category.as_deref() {
@@ -1880,6 +1893,8 @@ pub(crate) struct PositionQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
+    /// The client's today, which a query's relative dates are read against.
+    today: Option<String>,
     /// As on `/api/journal/rows`.
     recognition: Option<String>,
     expand: Option<String>,
@@ -1909,11 +1924,13 @@ pub(crate) async fn position_route(
     Query(query): Query<PositionQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    let today = parse_date("today", query.today, today_utc)?;
     let filter = journal_filter(
         query.from,
         query.to,
         query.accounts.as_deref(),
         query.q.as_deref(),
+        &today,
     )?;
     let tindex = query.index;
     let mode = recognition_mode(query.recognition.as_deref())?;

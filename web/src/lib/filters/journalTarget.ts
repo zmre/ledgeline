@@ -16,7 +16,7 @@ import type {ISODate} from "#lib/domain/types.js";
 export interface JournalTarget {
     /** Account subtree roots to filter to. */
     accounts?: readonly string[];
-    /** Free text, matched against the transaction haystack. */
+    /** The search: plain text, matched against the transaction haystack, or an hledger query. */
     query?: string;
     from?: ISODate | null;
     to?: ISODate | null;

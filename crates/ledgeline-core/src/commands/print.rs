@@ -22,7 +22,10 @@
 //! - `--pivot=F[:G…]` replaces each posting's account with its name by the
 //!   fields, as `balance` names it ([`super::balance::Pivot`]).
 
+use std::collections::HashMap;
+
 use crate::hledger::json;
+use crate::lots::config::Config;
 use crate::model::{Journal, Posting, Transaction};
 use crate::report_options::ReportOptions;
 
@@ -42,23 +45,17 @@ pub fn print(
 ) -> Result<Vec<json::Transaction>, CommandError> {
     refuse_options(options)?;
     let journal = super::load(files, options)?;
-    let account_tags = crate::wire::account_tag_map(&journal.accounts);
-    let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
-    let tags_of = |posting: &Posting| {
-        crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
-    };
-    let types = super::load::account_types(&journal);
-    let type_of = |name: &str| types.account_type(name);
+    let selector = Selector::new(&journal, options);
     let mut selected: Vec<Transaction> = journal
         .transactions
         .iter()
-        .filter(|txn| selects(options, txn, &tags_of, &type_of))
+        .filter(|txn| selector.selects(txn))
         .cloned()
         .collect();
     selected.sort_by(|a, b| sort_date(options, a).cmp(sort_date(options, b)));
     if let Some(pivot) = Pivot::of(&journal, options) {
         for txn in &mut selected {
-            rename(txn, &pivot, &tags_of);
+            rename(txn, &pivot, &|posting| selector.tags_of(posting));
         }
     }
     if let Some(mode) = options.cost {
@@ -80,6 +77,49 @@ pub fn print(
         transactions.iter_mut().for_each(invert);
     }
     Ok(transactions)
+}
+
+/// Which of one journal's transactions `print` with some options shows,
+/// tested one at a time: what the Journal tab's search does with a query.
+/// The journal's account and commodity tags and its account types are read
+/// once, when it is made.
+pub struct Selector<'j> {
+    options: &'j ReportOptions,
+    account_tags: HashMap<&'j str, &'j [(String, String)]>,
+    commodity_tags: HashMap<&'j str, &'j [(String, String)]>,
+    types: Config,
+}
+
+impl<'j> Selector<'j> {
+    /// What `print` with `options` selects from `journal`.
+    #[must_use]
+    pub fn new(journal: &'j Journal, options: &'j ReportOptions) -> Self {
+        Self {
+            options,
+            account_tags: crate::wire::account_tag_map(&journal.accounts),
+            commodity_tags: crate::wire::commodity_tag_map(&journal.commodity_tags),
+            types: super::load::account_types(journal),
+        }
+    }
+
+    /// Whether `print` shows `txn`, one of the journal's transactions. An
+    /// unsupported query shows none.
+    #[must_use]
+    pub fn selects(&self, txn: &Transaction) -> bool {
+        let type_of = |name: &str| self.types.account_type(name);
+        selects(
+            self.options,
+            txn,
+            &|posting| self.tags_of(posting),
+            &type_of,
+        )
+    }
+
+    /// `posting`'s tags as a query reads them: its own and its transaction's,
+    /// plus its account's and its commodities'.
+    fn tags_of(&self, posting: &Posting) -> Vec<(String, String)> {
+        crate::wire::posting_tags_for_query(posting, &self.account_tags, &self.commodity_tags)
+    }
 }
 
 /// What `print` would show differently and this engine doesn't compute.

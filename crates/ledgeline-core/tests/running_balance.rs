@@ -192,7 +192,9 @@ fn build_searched(journal: &Journal, root: &str, query: &str) -> RunningBalance 
         None,
         Vec::<String>::new(),
         query,
+        "2026-01-01",
     )
+    .expect("a search the filter reads")
     .undated();
     let keep = kept_mask(journal, Some(&haystacks), &filter);
     RunningBalance::build_matching(journal, &posting_order(journal), root, |at| {

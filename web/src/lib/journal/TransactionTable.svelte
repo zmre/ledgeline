@@ -1432,9 +1432,15 @@
                      spinner (or the skeleton rows) would wait for good. -->
                 <div class="flex justify-center p-4" data-testid="journal-rows-error">
                     <div class="alert flex max-w-xl flex-col items-start gap-2 rounded-box px-4 py-3 text-sm alert-error" role="alert">
-                        <span class="font-semibold">Couldn't load these transactions.</span>
+                        <!-- A refusal (a search the engine can't read) gets
+                             the same answer every time: no Retry. -->
+                        <span class="font-semibold">
+                            {journalView.rowsRefused ? "Ledgeline can't show these transactions." : "Couldn't load these transactions."}
+                        </span>
                         <span class="break-words">{journalView.rowsError}</span>
-                        <button type="button" class="btn btn-sm" onclick={() => journalView.retry()}>Retry</button>
+                        {#if !journalView.rowsRefused}
+                            <button type="button" class="btn btn-sm" onclick={() => journalView.retry()}>Retry</button>
+                        {/if}
                     </div>
                 </div>
             {/if}
@@ -1443,7 +1449,16 @@
                     <div class="flex justify-center p-8" aria-label="Loading transactions"><span class="loading loading-spinner"></span></div>
                 {/if}
             {:else if total === 0}
-                <div class="p-8 text-center text-sm text-muted">No transactions match the current filters.</div>
+                {#if filters.value.from !== null || filters.value.to !== null}
+                    <!-- The usual reason a search finds nothing is the date
+                         range: one click widens it, keeping everything else. -->
+                    <div class="flex flex-col items-center gap-3 p-8 text-center text-sm text-muted" data-testid="journal-empty">
+                        <span>No transactions match in this date range.</span>
+                        <button type="button" class="btn btn-sm" onclick={() => filters.applyPreset("all")}>Search all time</button>
+                    </div>
+                {:else}
+                    <div class="p-8 text-center text-sm text-muted" data-testid="journal-empty">No transactions match the current filters.</div>
+                {/if}
             {:else if mode === "table"}
                 <table class="table table-fixed table-sm">
                     <colgroup>

@@ -12,6 +12,7 @@ import type {BudgetPeriod} from "#lib/budget/types.js";
 import type {CreateLedgerBody} from "#lib/onboarding/types.js";
 import type {SaveHledgerConfBody} from "#lib/settings/hledgerConfTypes.js";
 import type {PinnableUiPrefKey, UiPrefsPatch} from "#lib/settings/uiPrefs.js";
+import {today as localToday} from "#lib/reports/periods.js";
 import {decodeProblem} from "#lib/sync/decode.js";
 import type {
     SourceFileKind,
@@ -960,13 +961,19 @@ export function recognitionParams(recognition: RecognitionRowsQuery | null | und
     };
 }
 
-/** `from`/`to`/`accounts`/`q`, empty parts dropped; accounts sorted so equal filters build equal URLs. */
+/**
+ * `from`/`to`/`accounts`/`q`, empty parts dropped; accounts sorted so equal
+ * filters build equal URLs. A search also sends the local `today`: a search
+ * can be an hledger query, whose relative dates (`date:lastmonth`) the engine
+ * reads against it.
+ */
 export function filterParams(filter: JournalQueryFilter): Record<string, QueryValue> {
     return {
         from: filter.from ?? undefined,
         to: filter.to ?? undefined,
         accounts: [...filter.accounts].sort().join(","),
         q: filter.query,
+        today: filter.query.trim() === "" ? undefined : localToday(),
     };
 }
 

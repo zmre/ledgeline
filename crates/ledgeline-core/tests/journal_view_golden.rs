@@ -143,7 +143,9 @@ impl Fixture {
             date("to"),
             accounts,
             spec["query"].as_str().expect("query"),
+            "2026-01-01",
         )
+        .expect("a search the filter reads")
     }
 
     fn positions(&self, filter: &JournalFilter) -> Vec<u32> {

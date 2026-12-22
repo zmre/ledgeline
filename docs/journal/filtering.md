@@ -52,6 +52,27 @@ The search box matches text anywhere in a transaction:
 
 Matching is case-insensitive and finds the text inside longer words. Press <kbd>/</kbd> to jump to the search box. The table updates once you pause typing. <kbd>Esc</kbd> leaves the box and keeps the query.
 
+If nothing matches in the date range, the table offers **Search all time**. It sets the date range to all time and keeps the accounts and the search.
+
+### hledger queries
+
+When a word in the search starts with one of hledger's query prefixes, such as `amt:`, `desc:`, `tag:`, `date:`, `status:` or `not:`, the whole search is an hledger query. The table then shows the transactions `hledger print` shows for that query:
+
+| Search | Shows |
+| --- | --- |
+| `amt:>200` | Transactions with a posting over 200, either sign. `amt:>+200` counts only amounts over +200. |
+| `desc:coffee amt:<10` | Descriptions containing "coffee" with a posting under 10. |
+| `tag:project=alpha` | Transactions tagged `project: alpha`, on the transaction or on a posting. |
+| `not:tag:clopen` | Everything but the entries tagged `clopen`. |
+| `date:lastmonth` | Last month's transactions, within the date range above. |
+| `status:*` | Cleared transactions. |
+
+In a query, a word without a prefix is a pattern on account names, as in hledger. So `food amt:>100` finds transactions that post to a `food` account and have a posting over 100. To look for text in a query, use `desc:`, `payee:`, `note:` or `code:`. A search such as `assets:bank` is still plain text, because `assets` isn't a query prefix.
+
+Patterns are case-insensitive regular expressions. Quote a value with spaces in it: `desc:'team lunch'`. The date range above still applies, so a `date:` term can narrow it but never widen it. Relative dates such as `date:lastmonth` are read against today.
+
+If Ledgeline can't read a query, the table says why in place of the rows. It reads every hledger query term except `expr:`, `any:`, `all:`, `change:`, `balance:`, `find:` (`::`), `inacct:` and `inacctonly:`.
+
 ## Active filter chips
 
 When any filter differs from the default, a row of chips appears under the bar. There is one chip for the date range, one for each selected account and one for the search text. Click a chip's ✕ to remove that filter. **Reset all** returns to the last 90 days, all accounts and no search, and removes a pinned running balance.
@@ -67,7 +88,7 @@ The filters are written into the page URL as you change them:
 | `preset` | A date preset: `thisMonth`, `lastMonth`, `last90`, `ytd`, `thisYear`, `lastYear` or `all`. |
 | `from`, `to` | A custom range as `YYYY-MM-DD`. An empty value is an open end. |
 | `acct` | Selected accounts, comma-separated. |
-| `q` | The search text. |
+| `q` | The search text or hledger query. |
 | `bal`, `balc` | A pinned [running balance](running-balances.md#sharing-a-pinned-view): the account, and the commodity when one was picked. |
 
 For example, `?preset=ytd&acct=expenses:food` shows this year's food spending. A link with a preset keeps working as time moves. A link with explicit dates always shows the same range.

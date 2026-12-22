@@ -53,7 +53,7 @@ The date range and account filter don't change the numbers. The balance is worke
 
 ### With a search
 
-A search is different. With text in the search box, the balance counts only the transactions that match it. The chip adds "· matching only", and the Balance header's tooltip says "counting matching transactions only".
+A search is different. With text in the search box, the balance counts only the transactions that match it. The chip adds "· matching only", and the Balance header's tooltip says "counting matching transactions only". With an [hledger query](filtering.md#hledger-queries) in the box, the balance counts the account's postings in the transactions the query finds, even when another posting is the one that matched.
 
 This is what you want when an account isn't split the way you are reading it. Say every customer's invoices and payments go to one `assets:receivable` account and you search for `alder`. The Balance column then shows what Alder & Co owes after each of its own transactions. Without this rule, the column would show the whole receivable balance, jumping between rows by the amounts of every other customer's invoices.
 
@@ -126,7 +126,7 @@ hledger counts a posting with a `date:` tag on that date, not the transaction's.
 
 ## For hledger users
 
-The Balance column is `hledger reg -H <account> cur:<commodity>` shown beside the journal. The rows are in the same order and the figures are the same. A date range is like `-b` and `-e` on `reg -H`: it hides rows without changing the running total. A search is like adding a query term such as `desc:alder`: only matching postings count toward the total, as they do in `reg`.
+The Balance column is `hledger reg -H <account> cur:<commodity>` shown beside the journal. The rows are in the same order and the figures are the same. A date range is like `-b` and `-e` on `reg -H`: it hides rows without changing the running total. A plain-text search is like adding a query term such as `desc:alder`: only matching postings count toward the total, as they do in `reg`. An hledger query counts the account's postings in the transactions `hledger print QUERY` shows. For terms about the transaction, such as `desc:` and `date:`, that is the same as `reg -H <account> QUERY`. For terms about postings, such as `amt:` and `acct:`, it differs: `reg` counts only the account's postings that match the term, and the Balance column counts the account's postings in every matching transaction.
 
 ## Sharing a pinned view
 

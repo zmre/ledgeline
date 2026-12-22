@@ -18,7 +18,8 @@
      The search box filters on each entry's `haystack`, which the engine builds
      with the main journal's own search text (description, code, comment,
      accounts, posting comments, amounts as displayed), and matches it the way
-     the main journal's filter does: one case-insensitive substring. Every
+     the main journal's plain-text search does: one case-insensitive
+     substring (an hledger query there is text here). Every
      entry is already here, so filtering is instant and never re-runs the
      projection.
 

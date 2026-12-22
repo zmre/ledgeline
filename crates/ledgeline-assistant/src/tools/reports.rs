@@ -241,7 +241,9 @@ const P_ACCOUNTS: Param = opt(
 const P_QUERY: Param = opt(
     "q",
     Kind::Text,
-    "Journal-tab search text (words, acct:, desc:, amt:, tag:)",
+    "Journal-tab search: text found anywhere in a transaction, or an hledger query \
+     (amt:>100, desc:, tag:, date:, not:...) keeping what hledger print shows; in a query a \
+     bare word is an account pattern",
 );
 const P_FILTER_FROM: Param = opt("from", Kind::Date, "first day, inclusive; default all");
 const P_FILTER_TO: Param = opt("to", Kind::Date, "end day, exclusive; default all");

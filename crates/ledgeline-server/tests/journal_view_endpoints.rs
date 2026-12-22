@@ -637,6 +637,68 @@ async fn rows_with_a_search_sum_only_the_matching_transactions() {
     );
 }
 
+/// A search with an hledger query term in it keeps what `hledger print`
+/// shows (`hledger -I print amt:>400` prints the opening and the cheque), and
+/// the pinned balance then sums the account's postings in those
+/// transactions: `$5,500.00` after the cheque, as `hledger -I reg -H
+/// assets:bank amt:>400` reads.
+#[tokio::test]
+async fn rows_with_a_query_keep_what_hledger_print_shows() {
+    let state = running_state();
+    let big = json(&state, &format!("{ALL_ROWS}&q=amt%3A%3E400")).await;
+    assert_eq!(tindexes(&big), vec![6, 1]);
+
+    let pinned = json(
+        &state,
+        &format!("{ALL_ROWS}&balance=assets%3Abank&q=amt%3A%3E400"),
+    )
+    .await;
+    assert_eq!(
+        qty(&row_of(&pinned, 6)["running"]["balance"]),
+        ("550000".into(), 2)
+    );
+
+    // Relative dates are read against the client's today: last month is
+    // January, all thirteen of its transactions.
+    let january = json(
+        &state,
+        "/api/journal/rows?limit=1000&today=2026-02-15&q=date%3Alastmonth",
+    )
+    .await;
+    assert_eq!(tindexes(&january).len(), 13);
+    let position = json(
+        &state,
+        "/api/journal/position?index=15&today=2026-03-15&q=date%3Alastmonth",
+    )
+    .await;
+    assert_eq!(
+        position["position"], 0,
+        "February's last entry heads March's last month"
+    );
+}
+
+/// A query the engine can't read is a `400` that says why, on every route
+/// that reads the filter.
+#[tokio::test]
+async fn a_search_query_that_cant_be_read_is_refused_with_the_reason() {
+    let state = running_state();
+    for uri in [
+        "/api/journal/rows?today=2026-03-01&q=amt%3A%3Elots",
+        "/api/journal/layout?q=amt%3A%3Elots",
+        "/api/journal/summary?q=amt%3A%3Elots",
+        "/api/journal/chart?commodity=%24&q=amt%3A%3Elots",
+        "/api/journal/position?index=1&q=amt%3A%3Elots",
+    ] {
+        let (status, _, body) = get_with(&state, uri, &[]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        let body = String::from_utf8_lossy(&body);
+        assert!(
+            body.contains("can't search for `amt:>lots`") && body.contains("not an amount"),
+            "{uri}: {body}"
+        );
+    }
+}
+
 /// A search nothing in the pinned commodity matches still draws the column:
 /// every row at zero, never an error.
 #[tokio::test]

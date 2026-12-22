@@ -5,6 +5,7 @@ import {
     ConflictError,
     EngineError,
     EngineRefusalError,
+    filterParams,
     LedgelineApi,
     MAX_ERROR_BODY_CHARS,
     MAX_UPLOAD_BYTES,
@@ -185,6 +186,16 @@ describe("UNIT LedgelineApi — query building", () => {
             await api.journalRunningSeries({account: "assets:checking", commodity: null, from: null, to: null, today: "2026-03-31"});
             expect(new URL(lastUrl(fetchMock)).searchParams.has("commodity")).toBe(false);
         });
+    });
+});
+
+describe("UNIT filterParams", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("sends the local today with a search, which a query's relative dates read", () => {
+        vi.useFakeTimers({now: new Date(2026, 2, 15, 23, 30)});
+        expect(filterParams({from: null, to: null, accounts: new Set(), query: "date:lastmonth"}).today).toBe("2026-03-15");
+        expect(filterParams({from: null, to: null, accounts: new Set(), query: "  "}).today).toBeUndefined();
     });
 });
 
