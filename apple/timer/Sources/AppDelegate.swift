@@ -30,6 +30,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     }
 
     private static let welcomedKey = "welcomed"
+    /// What the Invoicer launches the Timer with when it is asked to show it
+    /// (`OPEN_PANEL_ARG` in `invoicer/crates/ledgeline-invoicer/src/app/timer.rs`).
+    /// A running Timer never gets it: that open reaches
+    /// `applicationShouldHandleReopen` instead.
+    private static let openPanelArgument = "--open-panel"
 
     // MARK: Lifecycle
 
@@ -59,7 +64,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         refresh(on: [NSWorkspace.didWakeNotification, NSWorkspace.didMountNotification], from: NSWorkspace.shared.notificationCenter)
         refresh(on: [.NSSystemClockDidChange, .NSCalendarDayChanged], from: .default)
 
-        if !UserDefaults.standard.bool(forKey: Self.welcomedKey) {
+        // The panel opens for the welcome, until it has been seen once, and
+        // for a launch the Invoicer asked to show the Timer (`--open-panel`).
+        // Any other launch (the Invoicer's window starting it, Start at
+        // login) opens nothing.
+        let welcome = !UserDefaults.standard.bool(forKey: Self.welcomedKey)
+        if welcome || ProcessInfo.processInfo.arguments.contains(Self.openPanelArgument) {
             // The status item has no place on screen for about a second after
             // it is created; open under it once it has one.
             Task { @MainActor [weak self] in
@@ -70,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     }
 
     /// Launched again while running (the Invoicer's "Open the menu bar
-    /// timer", a double-click): open the panel.
+    /// timer" and Open Menu Bar Timer, a double-click): open the panel.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         Log.app.info("reopened")
         if !panel.isOpen { openPanel() }
