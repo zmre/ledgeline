@@ -38,7 +38,7 @@
 //! skips) is not supported yet.
 
 use crate::hledger_check::{Outcome, read_checks};
-use crate::model::{FindingKind, Journal, Tindex, Transaction};
+use crate::model::{FindingKind, Journal, Tindex};
 use crate::parse::CliAliases;
 use crate::report_options::{Forecast, ReportOptions};
 use crate::reports::periods::add_days;
@@ -62,7 +62,7 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
     let mut numbered: u32 = 0;
     for raw in files {
         refuse_csv_include(raw)?;
-        let mut file = with_time_entries(raw);
+        let mut file = crate::pipeline::with_time_entries(raw);
         if !aliases.is_empty() {
             rename_accounts(&mut file, &aliases)?;
         }
@@ -113,30 +113,6 @@ fn refuse_csv_include(journal: &Journal) -> Result<(), CommandError> {
         ))),
         None => Ok(()),
     }
-}
-
-/// `raw` with its timedot and timeclock entries among its transactions, in
-/// the order they were read (see [`Journal::time_transactions`]).
-fn with_time_entries(raw: &Journal) -> Journal {
-    let mut file = raw.clone();
-    if file.time_transactions.is_empty() {
-        return file;
-    }
-    let regular = std::mem::take(&mut file.transactions);
-    let mut time = std::mem::take(&mut file.time_transactions)
-        .into_iter()
-        .peekable();
-    let mut read_order: Vec<Transaction> = Vec::with_capacity(regular.len() + time.len());
-    for (read_before, txn) in regular.into_iter().enumerate() {
-        let read_before = u32::try_from(read_before).unwrap_or(u32::MAX);
-        read_order.extend(std::iter::from_fn(|| {
-            time.next_if(|entry| entry.index.0 <= read_before)
-        }));
-        read_order.push(txn);
-    }
-    read_order.extend(time);
-    file.transactions = read_order;
-    file
 }
 
 /// Every account name in `journal` through the `--alias` options.

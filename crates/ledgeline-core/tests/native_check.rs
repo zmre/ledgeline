@@ -44,6 +44,10 @@ const LOCATION_DIFFERS: &[(&str, &str)] = &[
         "a timedot entry's own line isn't kept; the date line above it is named",
     ),
     (
+        "acct-timedot-include-order.journal",
+        "a timedot entry's own line isn't kept; the date line above it is named",
+    ),
+    (
         "comm-timedot.journal",
         "a timedot entry's own line isn't kept; the date line above it is named",
     ),
@@ -58,16 +62,10 @@ const LOCATION_DIFFERS: &[(&str, &str)] = &[
 ];
 
 /// Fixtures the native checks refuse for every command, and why.
-const REFUSED: &[(&str, &str)] = &[
-    (
-        "check-csv-include.journal",
-        "hledger reads the included CSV data; Ledgeline doesn't",
-    ),
-    (
-        "check-timedot-assertion.journal",
-        "time entries count toward the asserted balance",
-    ),
-];
+const REFUSED: &[(&str, &str)] = &[(
+    "check-csv-include.journal",
+    "hledger reads the included CSV data; Ledgeline doesn't",
+)];
 
 fn dir() -> PathBuf {
     common::fixtures_dir().join("native-check")
@@ -236,12 +234,8 @@ fn refusals_say_why() {
         let Outcome::Unchecked(reason) = &verdicts.check else {
             panic!("{fixture} isn't refused: {:?}", verdicts.check);
         };
-        let keyword = if why.contains("CSV") {
-            "CSV"
-        } else {
-            "time entries"
-        };
-        assert!(reason.contains(keyword), "{fixture}: {reason}");
+        assert!(why.contains("CSV"), "{fixture}: a new kind of refusal");
+        assert!(reason.contains("CSV"), "{fixture}: {reason}");
     }
 }
 

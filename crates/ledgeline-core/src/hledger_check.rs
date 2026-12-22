@@ -27,16 +27,17 @@
 //!
 //! The journal is read as hledger reads it ([`crate::pipeline::processed`],
 //! without `--auto`): no auto postings and no forecast, so neither `=` nor `~`
-//! rules are balanced or checked for accounts and commodities.
+//! rules are balanced or checked for accounts and commodities. Timedot and
+//! timeclock entries are among its entries where their include sits
+//! ([`crate::pipeline::with_time_entries`]), so balance assertions and
+//! `assert` directives count them, as hledger's do.
 //!
 //! # Refusing, not guessing
 //!
 //! Where Ledgeline can't give hledger's answer exactly, a command answers
 //! [`Outcome::Unchecked`] with the reason, never a pass: CSV data included
 //! into the journal (hledger converts and checks it, Ledgeline doesn't read
-//! it), balance assertions on an account time entries post to, `assert`
-//! directives beside time entries, and what
-//! [`crate::assert_rules::check_assert_rules`] can't evaluate. A command whose
+//! it), and what [`crate::assert_rules::check_assert_rules`] can't evaluate. A command whose
 //! undecided check is followed by a certain failure still fails: hledger fails
 //! it either way.
 //!
@@ -261,7 +262,14 @@ pub fn check_journal(raw: &Arc<Journal>, today: &str, sources: &dyn Sources) -> 
             commodities: why,
         };
     }
-    let journal = crate::pipeline::processed(raw, false);
+    let journal = if raw.time_transactions.is_empty() {
+        crate::pipeline::processed(raw, false)
+    } else {
+        Arc::new(crate::pipeline::processed_journal(
+            &crate::pipeline::with_time_entries(raw),
+            false,
+        ))
+    };
     let lines = Lines { sources };
     let defaults = read_checks(&journal, today);
     Verdicts {
@@ -280,8 +288,8 @@ pub fn check_journal(raw: &Arc<Journal>, today: &str, sources: &dyn Sources) -> 
 /// unbalanced entries (all of them, before any lot error, whatever their
 /// order in the file), then lot errors (before any assertion), then balance
 /// assertions and `assert` directives. `journal` is processed
-/// ([`crate::pipeline::processed`]); time entries count toward assertions
-/// only once they are among its transactions.
+/// ([`crate::pipeline::processed`]), its time entries among its transactions
+/// ([`crate::pipeline::with_time_entries`]).
 #[must_use]
 pub fn read_checks(journal: &Journal, today: &str) -> Outcome {
     parseable(journal)
@@ -400,15 +408,6 @@ fn lots(journal: &Journal) -> Outcome {
 }
 
 fn balance_assertions(journal: &Journal) -> Outcome {
-    // Time entries count toward an account's balance when an assertion is
-    // checked, and Ledgeline checks assertions over the journal's own entries
-    // only.
-    if let Some(account) = asserted_time_account(journal) {
-        return Outcome::Unchecked(format!(
-            "time entries post to {account}, which a balance assertion checks, and Ledgeline \
-             doesn't check assertions over time entries"
-        ));
-    }
     // In date order, named at the assertion's line, as hledger does.
     match check_balance_assertions(journal) {
         Err(_) => Outcome::Unchecked("a balance is too large to check".to_string()),
@@ -423,46 +422,9 @@ fn balance_assertions(journal: &Journal) -> Outcome {
     }
 }
 
-/// An account a balance assertion checks that a time entry posts to: the
-/// account itself, or a subaccount for an inclusive (`=*`) assertion.
-fn asserted_time_account(journal: &Journal) -> Option<String> {
-    if journal.time_transactions.is_empty() {
-        return None;
-    }
-    let timed: HashSet<&str> = journal
-        .time_transactions
-        .iter()
-        .flat_map(|txn| &txn.postings)
-        .map(|posting| posting.account.0.as_str())
-        .collect();
-    journal
-        .transactions
-        .iter()
-        .flat_map(|txn| &txn.postings)
-        .find_map(|posting| {
-            let assertion = posting.balance_assertion.as_ref()?;
-            let account = posting.account.0.as_str();
-            let covered = timed.iter().any(|timed| {
-                *timed == account
-                    || (assertion.inclusive
-                        && timed
-                            .strip_prefix(account)
-                            .is_some_and(|rest| rest.starts_with(':')))
-            });
-            covered.then(|| account.to_string())
-        })
-}
-
 fn assert_directives(journal: &Journal, today: &str) -> Outcome {
     if journal.assert_rules.is_empty() {
         return Outcome::Pass;
-    }
-    if !journal.time_transactions.is_empty() {
-        return Outcome::Unchecked(
-            "an assert directive can match time entries, and Ledgeline doesn't check assert \
-             directives over them"
-                .to_string(),
-        );
     }
     // Checked after every balance assertion, in file order; the first that
     // fails is named at its line.
@@ -492,21 +454,15 @@ fn assert_directives(journal: &Journal, today: &str) -> Outcome {
 // ---------------------------------------------------------------------------
 
 /// Every posting hledger checks, in its order: the journal's entries in the
-/// order the parser read them (an include's where the include sits, not in
-/// date order), each posting in turn; then the time entries. hledger checks
-/// those where their include sits too, which Ledgeline doesn't record, so
-/// with problems in both the one named may differ.
+/// order the parser read them (an include's where the include sits, a time
+/// file's too, not in date order), each posting in turn.
 fn postings(journal: &Journal) -> impl Iterator<Item = (&Transaction, usize, &Posting)> {
-    journal
-        .transactions
-        .iter()
-        .chain(&journal.time_transactions)
-        .flat_map(|txn| {
-            txn.postings
-                .iter()
-                .enumerate()
-                .map(move |(at, posting)| (txn, at, posting))
-        })
+    journal.transactions.iter().flat_map(|txn| {
+        txn.postings
+            .iter()
+            .enumerate()
+            .map(move |(at, posting)| (txn, at, posting))
+    })
 }
 
 fn accounts(journal: &Journal, lines: &Lines<'_>) -> Outcome {
@@ -978,43 +934,6 @@ mod tests {
                 v.get(command)
             );
         }
-    }
-
-    #[test]
-    fn assertions_beside_time_entries_are_refused() {
-        // A Ledgeline journal parsed from text reads no included time file, so
-        // the time entry is put in by hand.
-        let mut j = (*journal(
-            "commodity 1.00\naccount client:beta\naccount assets:bank\n\n2026-01-07\n    \
-             (client:beta)  0 = 2\n\n2026-01-08\n    (assets:bank)  1 = 1\n",
-        ))
-        .clone();
-        let mut time = j.transactions[0].clone();
-        time.postings[0].balance_assertion = None;
-        j.time_transactions.push(time);
-        let v = check_journal(&Arc::new(j.clone()), TODAY, &NoSources);
-        assert!(
-            matches!(&v.check, Outcome::Unchecked(why) if why.contains("client:beta")),
-            "{v:?}"
-        );
-        // An inclusive assertion on the parent covers it too; another account doesn't.
-        j.transactions[0].postings[0].account.0 = "client".to_string();
-        let inclusive = |j: &mut Journal, inclusive: bool| {
-            if let Some(assertion) = j.transactions[0].postings[0].balance_assertion.as_mut() {
-                assertion.inclusive = inclusive;
-            }
-        };
-        inclusive(&mut j, true);
-        assert_eq!(asserted_time_account(&j).as_deref(), Some("client"));
-        inclusive(&mut j, false);
-        assert_eq!(asserted_time_account(&j), None);
-        // An assert directive beside time entries is refused.
-        let mut ruled = (*journal("assert none  assets:closed\n")).clone();
-        ruled.time_transactions = j.time_transactions.clone();
-        assert!(matches!(
-            assert_directives(&ruled, TODAY),
-            Outcome::Unchecked(_)
-        ));
     }
 
     #[test]

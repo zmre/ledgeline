@@ -14,7 +14,7 @@
 //! The parser's journal stays exactly as the files write it: the editor
 //! writes from it. Every report, view and check reads the processed one.
 
-use crate::model::Journal;
+use crate::model::{Journal, Transaction};
 use std::sync::Arc;
 
 /// `raw` processed as hledger reads it (see the module docs), with `--auto`
@@ -43,6 +43,33 @@ pub fn processed_journal(raw: &Journal, auto: bool) -> Journal {
 #[must_use]
 pub fn processed_journal_inferring_costs(raw: &Journal, auto: bool) -> Journal {
     after_lots(raw, &crate::lots::apply_journal_inferring_costs(raw), auto)
+}
+
+/// `raw` with its timedot and timeclock entries among its transactions, in
+/// the order hledger read them (see [`Journal::time_transactions`]), as
+/// hledger's commands read them: its reports and its checks. Ledgeline's own
+/// views never count hours as money, so only those read this.
+#[must_use]
+pub fn with_time_entries(raw: &Journal) -> Journal {
+    let mut file = raw.clone();
+    if file.time_transactions.is_empty() {
+        return file;
+    }
+    let regular = std::mem::take(&mut file.transactions);
+    let mut time = std::mem::take(&mut file.time_transactions)
+        .into_iter()
+        .peekable();
+    let mut read_order: Vec<Transaction> = Vec::with_capacity(regular.len() + time.len());
+    for (read_before, txn) in regular.into_iter().enumerate() {
+        let read_before = u32::try_from(read_before).unwrap_or(u32::MAX);
+        read_order.extend(std::iter::from_fn(|| {
+            time.next_if(|entry| entry.index.0 <= read_before)
+        }));
+        read_order.push(txn);
+    }
+    read_order.extend(time);
+    file.transactions = read_order;
+    file
 }
 
 /// Steps 2 and 3 on the `lotted` journal.

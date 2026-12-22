@@ -66,6 +66,9 @@ acct-regex-alias.journal	commodities	pass
 acct-timeclock.journal	check	pass
 acct-timeclock.journal	accounts	fail	include/hours.timeclock:1
 acct-timeclock.journal	commodities	pass
+acct-timedot-include-order.journal	check	pass
+acct-timedot-include-order.journal	accounts	fail	include/hours.timedot:2
+acct-timedot-include-order.journal	commodities	pass
 acct-timedot.journal	check	pass
 acct-timedot.journal	accounts	fail	include/hours.timedot:2
 acct-timedot.journal	commodities	pass
@@ -114,6 +117,18 @@ check-lots.journal	commodities	fail	check-lots.journal:8
 check-periodic-unbalanced.journal	check	pass
 check-periodic-unbalanced.journal	accounts	pass
 check-periodic-unbalanced.journal	commodities	pass
+check-timeclock-inclusive-assertion.journal	check	pass
+check-timeclock-inclusive-assertion.journal	accounts	pass
+check-timeclock-inclusive-assertion.journal	commodities	pass
+check-timedot-assert-directive-pass.journal	check	pass
+check-timedot-assert-directive-pass.journal	accounts	pass
+check-timedot-assert-directive-pass.journal	commodities	pass
+check-timedot-assert-directive.journal	check	fail	check-timedot-assert-directive.journal:8
+check-timedot-assert-directive.journal	accounts	fail	check-timedot-assert-directive.journal:8
+check-timedot-assert-directive.journal	commodities	fail	check-timedot-assert-directive.journal:8
+check-timedot-assertion-pass.journal	check	pass
+check-timedot-assertion-pass.journal	accounts	pass
+check-timedot-assertion-pass.journal	commodities	pass
 check-timedot-assertion.journal	check	fail	check-timedot-assertion.journal:9
 check-timedot-assertion.journal	accounts	fail	check-timedot-assertion.journal:9
 check-timedot-assertion.journal	commodities	fail	check-timedot-assertion.journal:9
