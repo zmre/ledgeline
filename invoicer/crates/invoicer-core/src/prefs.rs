@@ -114,6 +114,29 @@ pub fn timer_books(prefs: &serde_json::Value) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The answer to "Keep the timer in the menu bar?" (`menuBarTimer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuBarTimer {
+    /// Not answered yet.
+    Ask,
+    /// Yes: the Invoicer's window starts the Timer when it isn't running.
+    On,
+    /// No thanks.
+    Off,
+}
+
+/// `menuBarTimer` in effective preferences
+/// ([`ledgeline_core::ui_prefs::WireUiPrefs::prefs`]): [`MenuBarTimer::Ask`]
+/// unless it is `on` or `off`.
+#[must_use]
+pub fn menu_bar_timer(prefs: &serde_json::Value) -> MenuBarTimer {
+    match prefs["menuBarTimer"].as_str() {
+        Some("on") => MenuBarTimer::On,
+        Some("off") => MenuBarTimer::Off,
+        _ => MenuBarTimer::Ask,
+    }
+}
+
 /// Where the books' `ledgeline.toml` is, and how `ui-prefs.toml` keys the
 /// books' own values: beside the main journal `main` in `vault`, keyed by
 /// the main journal's key in the vault (its absolute path on the desktop).
@@ -183,5 +206,16 @@ mod tests {
         assert_eq!(books(json!("   ")), None);
         assert_eq!(books(json!(null)), None);
         assert_eq!(timer_books(&json!({})), None);
+    }
+
+    #[test]
+    fn the_menu_bar_timer_is_asked_about_until_it_is_on_or_off() {
+        let answer = |value| menu_bar_timer(&json!({ "menuBarTimer": value }));
+        assert_eq!(answer(json!("on")), MenuBarTimer::On);
+        assert_eq!(answer(json!("off")), MenuBarTimer::Off);
+        assert_eq!(answer(json!("ask")), MenuBarTimer::Ask);
+        assert_eq!(answer(json!("On")), MenuBarTimer::Ask);
+        assert_eq!(answer(json!(true)), MenuBarTimer::Ask);
+        assert_eq!(menu_bar_timer(&json!({})), MenuBarTimer::Ask);
     }
 }
