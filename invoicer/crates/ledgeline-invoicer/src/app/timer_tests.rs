@@ -285,6 +285,43 @@ async fn a_timer_that_wont_open_says_why() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn opened_by_hand_it_answers_an_unanswered_question_on_and_keeps_an_answer() {
+    // (what `ui-prefs.toml` says, the answer after an open)
+    for (prefs, answer) in [
+        ("", "on"),
+        ("menuBarTimer = \"ask\"\n", "on"),
+        ("menuBarTimer = \"off\"\n", "off"),
+        ("menuBarTimer = \"on\"\n", "on"),
+    ] {
+        let config = tempfile::tempdir().expect("tempdir");
+        let app_dirs = AppDirs::under(config.path());
+        write_global_prefs(&app_dirs, prefs);
+        let launcher = Arc::new(FakeLauncher::default());
+        let (_bundle, path) = bundle(true);
+        let app = timer_app(app_dirs, &path, &launcher);
+        let (status, body) = json_of(&app, open_timer()).await;
+        assert_eq!(status, StatusCode::OK, "{prefs:?}: {body}");
+        let (_, body) = json_of(&app, authed("/api/ui-prefs")).await;
+        assert_eq!(body["prefs"]["menuBarTimer"], answer, "{prefs:?}: {body}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timer_that_wont_open_leaves_the_question_unanswered() {
+    let config = tempfile::tempdir().expect("tempdir");
+    let launcher = Arc::new(FakeLauncher {
+        fail: Some("Ledgeline Timer didn't open: damaged".to_string()),
+        ..FakeLauncher::default()
+    });
+    let (_bundle, path) = bundle(true);
+    let app = timer_app(AppDirs::under(config.path()), &path, &launcher);
+    let (status, _) = json_of(&app, open_timer()).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    let (_, body) = json_of(&app, authed("/api/ui-prefs")).await;
+    assert_ne!(body["prefs"]["menuBarTimer"], "on", "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_window_starts_a_timer_kept_in_the_menu_bar_behind_it_with_these_books() {
     let config = tempfile::tempdir().expect("tempdir");
     let app_dirs = AppDirs::under(config.path());
@@ -328,7 +365,7 @@ async fn the_window_starts_the_timer_only_when_on_available_and_not_running() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_timer_that_wont_start_with_the_window_changes_nothing_else() {
+async fn a_timer_that_wont_start_with_the_window_keeps_its_answer() {
     let config = tempfile::tempdir().expect("tempdir");
     let app_dirs = AppDirs::under(config.path());
     write_global_prefs(&app_dirs, "menuBarTimer = \"on\"\n");

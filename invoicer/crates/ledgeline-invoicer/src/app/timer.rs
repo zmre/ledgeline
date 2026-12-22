@@ -8,7 +8,7 @@
 //! | Route | Answers |
 //! | --- | --- |
 //! | `GET /api/timer` | `{"available": bool}`: whether this process can open the Timer |
-//! | `POST /api/timer/open` | `{"books": "<main journal>" \| null}`: gives the Timer the open books if it has none yet, then opens it with its panel showing |
+//! | `POST /api/timer/open` | `{"books": "<main journal>" \| null}`: gives the Timer the open books if it has none yet, then opens it with its panel showing, and answers an unanswered `menuBarTimer` `on` |
 //!
 //! The Timer is available only in the macOS desktop window, and only while
 //! its bundle is there. Never under `--server` (a browser), in the iOS app,
@@ -318,8 +318,10 @@ async fn open(State(state): State<AppState>) -> ApiResult {
 
 /// Open the Timer as `opening` says, after handing it the open books if it
 /// has none yet ([`hand_over_books`]): the route's open, the app menu's and
-/// the window's start. Answers the Timer's books. Blocks (it may save
-/// `ui-prefs.toml`, and runs `open`).
+/// the window's start. Opened by hand ([`Opening::Show`]), it answers an
+/// unanswered "Keep the timer in the menu bar?" `on` ([`answer_on`]).
+/// Answers the Timer's books. Blocks (it may save `ui-prefs.toml`, and runs
+/// `open`).
 ///
 /// # Errors
 /// `409` `timer-unavailable` when the Timer isn't available here; the
@@ -334,7 +336,29 @@ pub(crate) fn open_timer(state: &AppState, opening: Opening) -> Result<Option<St
     })?;
     let books = hand_over_books(state)?;
     launcher.open(app, opening).map_err(ApiError::internal)?;
+    if opening == Opening::Show {
+        answer_on(state);
+    }
     Ok(books)
+}
+
+/// A Timer opened by hand while `menuBarTimer` is unanswered (`ask` in
+/// `ui-prefs.toml`, as saved: never a value the web merely failed to read)
+/// answers it `on`, so the Invoicer starts it from then on; an `on` or `off`
+/// stays. A failed save is logged: the Timer is open either way.
+fn answer_on(state: &AppState) {
+    if menu_bar_timer(prefs::current_global(state).prefs()) != MenuBarTimer::Ask {
+        return;
+    }
+    let saved = Patch::from_json(&prefs::SCHEMA, &json!({"menuBarTimer": "on"}))
+        .map_err(|error| error.to_string())
+        .and_then(|patch| prefs::apply_global(state, &patch).map_err(|error| error.to_string()));
+    if let Err(error) = saved {
+        eprintln!(
+            "{}: the menu bar timer's answer wasn't saved: {error}",
+            super::APP.log_prefix
+        );
+    }
 }
 
 /// The window's start: start the Timer behind it ([`Opening::Background`])

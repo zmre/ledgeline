@@ -35,7 +35,7 @@ On a Mac, the Invoicer opens the Timer from four places:
 
 Each of them opens the Timer's panel. A Timer that's running opens it at once. One that isn't starts first, and its panel opens about a second later. The Invoicer's tracker closes as the Timer's panel opens.
 
-Opening it this way leaves **Open it when the Invoicer starts** as it was. With the box cleared, the Timer opens whenever you ask for it, but the Invoicer still doesn't start it.
+Until you've answered the tracker's question, opening the Timer any of these ways answers it: **Open it when the Invoicer starts** gets ticked. Once you've ticked or cleared that box, opening the Timer leaves it as it is. With the box cleared, the Timer opens whenever you ask for it, but the Invoicer still doesn't start it.
 
 The first time it opens, the Timer takes the books the Invoicer has open. After that it keeps its own [books setting](#settings). The very first time, its panel opens with a short welcome and a **Start at login** box.
 

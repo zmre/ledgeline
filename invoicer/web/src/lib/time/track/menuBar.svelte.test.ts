@@ -140,6 +140,12 @@ describe("COMPONENT the menu bar timer's store", () => {
         expect(store.offered(true)).toBe(false);
     });
 
+    it("an open with the saved prefs unread writes no answer over the one saved", async () => {
+        const prefs = prefsOf({uiPrefsLoaded: false});
+        expect(await (await ready(fakeTimerApi(), prefs)).open("panel")).toBe(true);
+        expect(prefs.menuBarTimer).toBe("ask");
+    });
+
     it("keeps each place's failure to itself: the card's never shows in Settings, the panel's never on Track", async () => {
         const api = fakeTimerApi();
         api.open.mockRejectedValueOnce(new EditorApiError(500, "internal", "Ledgeline Timer didn't open: damaged"));

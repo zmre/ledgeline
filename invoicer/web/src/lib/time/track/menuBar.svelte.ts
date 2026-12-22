@@ -20,10 +20,12 @@
 //   on its first use this session: the first time the panel opens with all
 //   of that true, so the next time it opens after setup finishes, or after
 //   the app starts. It stays while that panel is open, and goes with it.
-// - An open from any place (`POST /api/timer/open`) answers an unanswered
-//   question `on`, and leaves an answer alone: an `off` opened by hand
-//   stays `off`. Not now hides the card for this session; No thanks answers
-//   `off`.
+// - An open from any place (`POST /api/timer/open`, as the app menu's
+//   Open Menu Bar Timer) answers an unanswered question `on`, and leaves an
+//   answer alone: an `off` opened by hand stays `off`. The engine saves
+//   that, from the file; this side only shows it at once, and only once the
+//   saved prefs have been read. Not now hides the card for this session;
+//   No thanks answers `off`.
 // - Each place that opens it (the card, the panel, Track, Settings) has its
 //   own error, so a failure in one never shows in another.
 // - `hotkey` names the Timer's activation key as saved (`timer.hotkey`), for
@@ -126,7 +128,8 @@ export class MenuBarTimer {
         this.#errors[from] = null;
         try {
             await this.#api.open();
-            if (this.#prefs.menuBarTimer === "ask") this.#prefs.menuBarTimer = "on";
+            // As the engine saved it; never over an answer that merely wasn't read.
+            if (this.#prefs.uiPrefsLoaded && this.#prefs.menuBarTimer === "ask") this.#prefs.menuBarTimer = "on";
             this.#showing = false;
             return true;
         } catch (error) {
