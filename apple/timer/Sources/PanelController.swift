@@ -498,7 +498,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
             add(slotRow(slot), fullWidth: true)
         }
 
-        add(UI.label("1–9 start/stop · 0 other · . stop · +/− step · n note · _ snap", size: 10.5, color: .tertiaryLabelColor), fullWidth: true)
+        add(UI.label("1–9 start/stop · 0 other · . stop · +/− step · n note · _ snap back", size: 10.5, color: .tertiaryLabelColor), fullWidth: true)
         addFooter()
     }
 
