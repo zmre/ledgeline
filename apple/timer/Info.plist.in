@@ -21,6 +21,8 @@
   <string>LedgelineInvoicer</string>
   <key>CFBundleIconFile</key>
   <string>ledgeline-invoicer</string>
+  <!-- The Invoicer looks for it by this id to tell whether it is running
+       (`BUNDLE_ID` in invoicer/crates/ledgeline-invoicer/src/app/timer.rs). -->
   <key>CFBundleIdentifier</key>
   <string>com.zmre.ledgeline.invoicer.timer</string>
   <key>CFBundleInfoDictionaryVersion</key>

@@ -9,6 +9,12 @@ enum Text {
     /// running says the same.
     static let noActiveTimer = "No active timer"
 
+    /// My running timer in one line, its label and the figure the menu bar
+    /// shows: the right-click menu's first line, and the quit prompt's.
+    static func running(_ running: TimerRunning) -> String {
+        "▶ \(running.label) · \(running.shownText)"
+    }
+
     /// The menu bar title, from `TimerState.title`. A one-digit minute count
     /// ("9m", the first ten minutes) gets a FIGURE SPACE (U+2007) in front,
     /// so with monospaced digits it takes the width of "10m" and the

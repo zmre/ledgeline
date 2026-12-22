@@ -23,6 +23,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     private var hotKeysSuspended = false
     /// What the global keys are registered as; nil while none are.
     private var registeredKeys: KeyRegistration?
+    /// The system is logging out, restarting or shutting down: a quit then
+    /// never asks (`applicationShouldTerminate`).
+    private var poweringOff = false
 
     private struct KeyRegistration: Equatable {
         var activation: KeyCombo
@@ -30,6 +33,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     }
 
     private static let welcomedKey = "welcomed"
+    /// What the Invoicer launches the Timer with when it is asked to show it
+    /// (`OPEN_PANEL_ARG` in `invoicer/crates/ledgeline-invoicer/src/app/timer.rs`).
+    /// A running Timer never gets it: that open reaches
+    /// `applicationShouldHandleReopen` instead.
+    private static let openPanelArgument = "--open-panel"
 
     // MARK: Lifecycle
 
@@ -58,8 +66,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         // or the volume the books are on came back.
         refresh(on: [NSWorkspace.didWakeNotification, NSWorkspace.didMountNotification], from: NSWorkspace.shared.notificationCenter)
         refresh(on: [.NSSystemClockDidChange, .NSCalendarDayChanged], from: .default)
+        let workspace = NSWorkspace.shared.notificationCenter
+        let powerOff = workspace.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poweringOff = true }
+        }
+        observers.append((workspace, powerOff))
 
-        if !UserDefaults.standard.bool(forKey: Self.welcomedKey) {
+        // The panel opens for the welcome, until it has been seen once, and
+        // for a launch the Invoicer asked to show the Timer (`--open-panel`).
+        // Any other launch (the Invoicer's window starting it, Start at
+        // login) opens nothing.
+        let welcome = !UserDefaults.standard.bool(forKey: Self.welcomedKey)
+        if welcome || ProcessInfo.processInfo.arguments.contains(Self.openPanelArgument) {
             // The status item has no place on screen for about a second after
             // it is created; open under it once it has one.
             Task { @MainActor [weak self] in
@@ -70,11 +88,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     }
 
     /// Launched again while running (the Invoicer's "Open the menu bar
-    /// timer", a double-click): open the panel.
+    /// timer" and Open Menu Bar Timer, a double-click): open the panel.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         Log.app.info("reopened")
         if !panel.isOpen { openPanel() }
         return false
+    }
+
+    /// Every quit (the panel's foot, the right-click menu, Activity
+    /// Monitor's Quit) asks first while my timer runs, since one left running
+    /// keeps counting. Others' running timers don't count. Never during a
+    /// logout, restart or shutdown, which a question would hold up: the timer
+    /// keeps running in the time file then. Nor before the core is open (a
+    /// second copy quitting itself).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !poweringOff, let core, let running = core.state().running else { return .terminateNow }
+        panel.close()
+        NSApp.activate() // LSUIElement: the alert would open behind the frontmost app
+        let alert = NSAlert()
+        alert.messageText = "Stop the timer before quitting?"
+        alert.informativeText = "\(Text.running(running))\n\nA timer left running keeps counting, and the Invoicer still shows it."
+        alert.addButton(withTitle: "Stop and Quit") // the first: Return
+        alert.addButton(withTitle: "Quit and Keep It Running")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            return stopBeforeQuitting(core)
+        case .alertSecondButtonReturn:
+            return .terminateNow
+        default:
+            return .terminateCancel
+        }
+    }
+
+    /// Stop and Quit: the core's stop, with no toast (the app is going). A
+    /// stop that fails says why and the Timer stays, so it never quits with
+    /// the stop undone.
+    private func stopBeforeQuitting(_ core: TimerCore) -> NSApplication.TerminateReply {
+        do {
+            _ = try core.stop()
+            return .terminateNow
+        } catch {
+            Log.app.error("stop before quitting failed: \(error.timerMessage, privacy: .public)")
+            refresh() // a refusal answers no state
+            let failed = NSAlert()
+            failed.alertStyle = .warning
+            failed.messageText = "Couldn't stop the timer"
+            failed.informativeText = error.timerMessage
+            failed.runModal()
+            return .terminateCancel
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -348,6 +411,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         controller.show()
     }
 
+    /// Asks first while my timer runs (`applicationShouldTerminate`).
+    func quit() {
+        NSApp.terminate(nil)
+    }
+
     func chooseBooks() {
         panel.close()
         chooseBooks(for: nil)
@@ -443,7 +511,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         let menu = NSMenu()
         menu.autoenablesItems = false
         let running = state?.running
-        let line = NSMenuItem(title: running.map { "▶ \($0.label) · \($0.shownText)" } ?? Text.noActiveTimer, action: nil, keyEquivalent: "")
+        let line = NSMenuItem(title: running.map(Text.running) ?? Text.noActiveTimer, action: nil, keyEquivalent: "")
         line.isEnabled = false
         menu.addItem(line)
         let stop = NSMenuItem(title: "Stop", action: #selector(stopFromMenu), keyEquivalent: "")
@@ -454,7 +522,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         menu.addItem(item("Open Invoicer", #selector(openInvoicerFromMenu)))
         menu.addItem(item("Settings…", #selector(openSettingsFromMenu)))
         menu.addItem(.separator())
-        menu.addItem(item("Quit Ledgeline Timer", #selector(quit)))
+        menu.addItem(item("Quit Ledgeline Timer", #selector(quitFromMenu)))
         return menu
     }
 
@@ -467,7 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     @objc private func stopFromMenu() { stop() }
     @objc private func openInvoicerFromMenu() { openInvoicer() }
     @objc private func openSettingsFromMenu() { openSettings() }
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quitFromMenu() { quit() }
 
     // MARK: The hidden main menu
 

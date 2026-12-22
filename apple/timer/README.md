@@ -9,6 +9,17 @@ The logic is Rust: `TimerCore`, from `invoicer-ffi` built with
 `--no-default-features --features timer` and linked as a staticlib. The Swift
 here only calls it and shows what it returns.
 
+The Invoicer opens it by its path with `/usr/bin/open`
+(`invoicer/crates/ledgeline-invoicer/src/app/timer.rs`), one of two ways:
+
+- Asked to (its "Open the menu bar timer" buttons, the app menu's Open Menu
+  Bar Timer): `open <app> --args --open-panel`. A running Timer gets a reopen
+  (`applicationShouldHandleReopen`) and opens its panel; a fresh one sees
+  `--open-panel` and opens it once its status item has a frame.
+- As the Invoicer's window starts, when `menuBarTimer` is `on` and no app with
+  this bundle id is running: `open -g <app>`. The Timer starts behind the
+  window, with no panel but the first-launch welcome.
+
 ## Layout
 
 | Path | What |
@@ -68,9 +79,15 @@ Timer alone.
   observe with a block on the main queue, never a selector on a main-actor
   object (Swift 6 traps).
 - The status item has no frame for about a second after it is created; the
-  first-launch welcome opens after that, and the panel falls back to the top
-  right of the screen when the item has no place.
+  first-launch welcome, and the panel of a launch with `--open-panel`, open
+  after that, and the panel falls back to the top right of the screen when
+  the item has no place.
 - The panel needs the hidden Edit menu for ⌘C/⌘V/⌘A in its fields.
+- Every quit reaches `applicationShouldTerminate`, which asks before quitting
+  while my timer runs. A logout, restart or shutdown posts
+  `NSWorkspace.willPowerOffNotification` before it asks the app to quit, and
+  from then on the Timer quits without asking, so it never holds those up.
+  The running timer stays in the time file.
 - Only an installed copy (its Invoicer in `/Applications` or
   `/Applications/Nix Apps`) touches `SMAppService`: reading the status from a
   development build re-points macOS's login item record at it.

@@ -1,6 +1,6 @@
-//! Ledgeline Timer's routes, in process over copies of
-//! `invoicer/fixtures/time`, each with its own config folder (never the real
-//! `ui-prefs.toml`) and a fake launcher (nothing is ever launched).
+//! Ledgeline Timer's routes and the window's start, in process over copies
+//! of `invoicer/fixtures/time`, each with its own config folder (never the
+//! real `ui-prefs.toml`) and a fake launcher (nothing is ever launched).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -15,26 +15,35 @@ use serde_json::{Value, json};
 use super::tests::{
     App, TOKEN, app_on_config, app_on_config_with, authed, get, json_of, post_json, send,
 };
-use super::timer::{Launcher, TimerHelper};
+use super::timer::{Launcher, Opening, TimerHelper, start_on_launch};
 use super::{AppState, router};
 
-/// Records every bundle it is asked to open; fails with `fail` when set.
+/// Records every bundle it is asked to open, and how; fails with `fail`
+/// when set. Says the Timer is `running` as set.
 #[derive(Default)]
 struct FakeLauncher {
-    opened: Mutex<Vec<PathBuf>>,
+    opened: Mutex<Vec<(PathBuf, Opening)>>,
     fail: Option<String>,
+    running: bool,
 }
 
 impl FakeLauncher {
-    fn opened(&self) -> Vec<PathBuf> {
+    fn opened(&self) -> Vec<(PathBuf, Opening)> {
         self.opened.lock().expect("lock").clone()
     }
 }
 
 impl Launcher for FakeLauncher {
-    fn open(&self, app: &Path) -> Result<(), String> {
-        self.opened.lock().expect("lock").push(app.to_path_buf());
+    fn open(&self, app: &Path, opening: Opening) -> Result<(), String> {
+        self.opened
+            .lock()
+            .expect("lock")
+            .push((app.to_path_buf(), opening));
         self.fail.clone().map_or(Ok(()), Err)
+    }
+
+    fn running(&self) -> bool {
+        self.running
     }
 }
 
@@ -51,8 +60,40 @@ fn bundle(present: bool) -> (tempfile::TempDir, PathBuf) {
 /// The time fixture's books over `app_dirs`, with a Timer at `app` opened by
 /// `launcher`.
 fn timer_app(app_dirs: AppDirs, app: &Path, launcher: &Arc<FakeLauncher>) -> App {
+    timer_app_and_state(app_dirs, app, launcher).0
+}
+
+/// [`timer_app`], and its state, for what the window does with it.
+fn timer_app_and_state(
+    app_dirs: AppDirs,
+    app: &Path,
+    launcher: &Arc<FakeLauncher>,
+) -> (App, AppState) {
     let helper = TimerHelper::new(app.to_path_buf(), Arc::clone(launcher) as Arc<dyn Launcher>);
-    app_on_config_with("time", app_dirs, |state| state.with_timer(helper))
+    let mut kept = None;
+    let app = app_on_config_with("time", app_dirs, |state| {
+        let state = state.with_timer(helper);
+        kept = Some(state.clone());
+        state
+    });
+    (app, kept.expect("the state"))
+}
+
+/// This computer's `ui-prefs.toml` under `app_dirs`, holding `text`.
+fn write_global_prefs(app_dirs: &AppDirs, text: &str) {
+    let file = app_dirs
+        .config_file("ui-prefs.toml")
+        .expect("config folder");
+    std::fs::create_dir_all(file.parent().expect("folder")).expect("mkdir");
+    std::fs::write(file, text).expect("write");
+}
+
+/// The window's start, as `gui::run` runs it: off the async threads.
+async fn window_starts(state: &AppState) {
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || start_on_launch(&state))
+        .await
+        .expect("the start");
 }
 
 fn open_timer() -> axum::http::Request<Body> {
@@ -152,7 +193,7 @@ async fn opening_hands_the_timer_these_books_once_then_opens_it_by_path() {
     let journal = journal_of(&first);
     assert!(Path::new(&journal).is_absolute(), "{journal}");
     assert_eq!(body, json!({"books": journal}));
-    assert_eq!(launcher.opened(), vec![path.clone()]);
+    assert_eq!(launcher.opened(), vec![(path.clone(), Opening::Show)]);
     assert_eq!(saved_books(&first).await, json!(journal));
     // In this computer's ui-prefs.toml, never the books' own file.
     assert!(
@@ -173,7 +214,10 @@ async fn opening_hands_the_timer_these_books_once_then_opens_it_by_path() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, json!({"books": journal}));
     assert_eq!(saved_books(&second).await, json!(journal));
-    assert_eq!(launcher.opened(), vec![path.clone(), path]);
+    assert_eq!(
+        launcher.opened(),
+        vec![(path.clone(), Opening::Show), (path, Opening::Show)]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -221,7 +265,7 @@ async fn with_no_books_open_the_timer_opens_without_books() {
         serde_json::from_str::<Value>(&body).expect("json"),
         json!({"books": null})
     );
-    assert_eq!(launcher.opened(), vec![path]);
+    assert_eq!(launcher.opened(), vec![(path, Opening::Show)]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -237,5 +281,67 @@ async fn a_timer_that_wont_open_says_why() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
     assert_eq!(body["code"], "internal", "{body}");
     assert_eq!(body["error"], "Ledgeline Timer didn't open: damaged");
-    assert_eq!(launcher.opened(), vec![path]);
+    assert_eq!(launcher.opened(), vec![(path, Opening::Show)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_window_starts_a_timer_kept_in_the_menu_bar_behind_it_with_these_books() {
+    let config = tempfile::tempdir().expect("tempdir");
+    let app_dirs = AppDirs::under(config.path());
+    write_global_prefs(&app_dirs, "menuBarTimer = \"on\"\n");
+    let launcher = Arc::new(FakeLauncher::default());
+    let (_bundle, path) = bundle(true);
+    let (app, state) = timer_app_and_state(app_dirs, &path, &launcher);
+
+    window_starts(&state).await;
+    assert_eq!(launcher.opened(), vec![(path, Opening::Background)]);
+    // Handed the open books, as an open from the app hands them.
+    assert_eq!(saved_books(&app).await, json!(journal_of(&app)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_window_starts_the_timer_only_when_on_available_and_not_running() {
+    // (what `ui-prefs.toml` says, whether the bundle is there, whether the
+    // Timer is running)
+    for (prefs, present, running) in [
+        ("", true, false),
+        ("menuBarTimer = \"ask\"\n", true, false),
+        ("menuBarTimer = \"off\"\n", true, false),
+        ("menuBarTimer = \"on\"\n", false, false),
+        ("menuBarTimer = \"on\"\n", true, true),
+    ] {
+        let case = format!("{prefs:?}, bundle {present}, running {running}");
+        let config = tempfile::tempdir().expect("tempdir");
+        let app_dirs = AppDirs::under(config.path());
+        write_global_prefs(&app_dirs, prefs);
+        let launcher = Arc::new(FakeLauncher {
+            running,
+            ..FakeLauncher::default()
+        });
+        let (_bundle, path) = bundle(present);
+        let (app, state) = timer_app_and_state(app_dirs, &path, &launcher);
+
+        window_starts(&state).await;
+        assert!(launcher.opened().is_empty(), "{case}");
+        assert_eq!(saved_books(&app).await, Value::Null, "{case}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timer_that_wont_start_with_the_window_changes_nothing_else() {
+    let config = tempfile::tempdir().expect("tempdir");
+    let app_dirs = AppDirs::under(config.path());
+    write_global_prefs(&app_dirs, "menuBarTimer = \"on\"\n");
+    let launcher = Arc::new(FakeLauncher {
+        fail: Some("Ledgeline Timer didn't open: damaged".to_string()),
+        ..FakeLauncher::default()
+    });
+    let (_bundle, path) = bundle(true);
+    let (app, state) = timer_app_and_state(app_dirs, &path, &launcher);
+
+    // Logged, never a panic; the answer stays `on` for the next start.
+    window_starts(&state).await;
+    assert_eq!(launcher.opened(), vec![(path, Opening::Background)]);
+    let (_, body) = json_of(&app, authed("/api/ui-prefs")).await;
+    assert_eq!(body["prefs"]["menuBarTimer"], "on", "{body}");
 }
