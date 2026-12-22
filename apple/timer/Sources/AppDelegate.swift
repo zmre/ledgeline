@@ -23,9 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     private var hotKeysSuspended = false
     /// What the global keys are registered as; nil while none are.
     private var registeredKeys: KeyRegistration?
-    /// The system is logging out, restarting or shutting down: a quit then
-    /// never asks (`applicationShouldTerminate`).
-    private var poweringOff = false
+    /// When the system last said it is logging out, restarting or shutting
+    /// down (`willPowerOffNotification`). A quit soon after never asks; a
+    /// logout cancelled a while ago doesn't stop the question.
+    private var poweringOffAt: Date?
 
     private struct KeyRegistration: Equatable {
         var activation: KeyCombo
@@ -68,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         refresh(on: [.NSSystemClockDidChange, .NSCalendarDayChanged], from: .default)
         let workspace = NSWorkspace.shared.notificationCenter
         let powerOff = workspace.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.poweringOff = true }
+            MainActor.assumeIsolated { self?.poweringOffAt = Date() }
         }
         observers.append((workspace, powerOff))
 
@@ -102,7 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     /// keeps running in the time file then. Nor before the core is open (a
     /// second copy quitting itself).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !poweringOff, let core, let running = core.state().running else { return .terminateNow }
+        guard !systemIsQuitting, let core, let running = core.state().running else { return .terminateNow }
         panel.close()
         NSApp.activate() // LSUIElement: the alert would open behind the frontmost app
         let alert = NSAlert()
@@ -119,6 +120,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         default:
             return .terminateCancel
         }
+    }
+
+    /// Whether this quit is the system's (a logout, restart or shutdown): its
+    /// quit Apple event gives a reason (`kAEQuitReason`), which a quit of our
+    /// own (the panel's foot, the menu) never has; or the system said it is
+    /// powering off within the last minute.
+    private var systemIsQuitting: Bool {
+        if let event = NSAppleEventManager.shared().currentAppleEvent,
+           event.eventClass == AEEventClass(kCoreEventClass),
+           event.eventID == AEEventID(kAEQuitApplication),
+           event.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil {
+            return true
+        }
+        return poweringOffAt.map { Date().timeIntervalSince($0) < 60 } ?? false
     }
 
     /// Stop and Quit: the core's stop, with no toast (the app is going). A
