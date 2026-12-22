@@ -196,6 +196,13 @@ Ledgeline follows these hledger rules exactly. They are easy to get wrong:
   counts from that day, so beside `~ monthly`, `~ weekly` falls on the 1st's
   weekday: from January 2026, on Thursdays, five of them in January. Write
   `~ weekly from 2026-01-05` to keep it on Mondays.
+- **Only a rule that falls in the period budgets its account.** A rule that
+  has ended (`~ monthly from 2025-01 to 2025-07`) or hasn't begun yet
+  (`~ yearly from 2026-06-01`) budgets nothing in January 2026. Spending there
+  counts toward the nearest budgeted parent, such as `expenses`, or as
+  unbudgeted, and shows under **Not budgeted**. A rule counts from the period's
+  own start for this, so `~ yearly` still budgets its account in a
+  February-only view, even though its goal falls in January.
 
 The tab shows these rules under **Other periods**, labelled with their own
 words, and they are read-only. The tab writes headers using one of the five
@@ -517,7 +524,8 @@ grouping by period stays as it is, and the sort applies inside each group.
 
 Under the bars is a collapsed section, **Not budgeted**. It lists the income and
 expense categories with activity in the same period, at the same depth, that no
-`~` rule mentions.
+`~` rule budgets in that period. A rule that has ended, or hasn't begun yet,
+leaves its category here.
 
 You don't have to budget these. Budgeting some things and not others is a good
 way to work (clothing yes, insurance no). The section shows how much of your

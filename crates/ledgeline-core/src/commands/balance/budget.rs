@@ -345,23 +345,17 @@ fn budgeted_accounts(
     rules: &[PeriodicTransaction],
     window: Option<&Window>,
 ) -> Result<BTreeSet<String>, CommandError> {
-    let Some(window) = window else {
-        return Ok(BTreeSet::new());
-    };
-    let last = add_days(&window.end, -1);
-    let mut budgeted = BTreeSet::new();
-    for rule in rules {
-        if forecast_occurrences(&window.first, &last, &rule.period)
-            .map_err(invalid)?
-            .is_empty()
-        {
-            continue;
-        }
-        for posting in &rule.postings {
-            budgeted.extend(self_and_ancestors(&posting.account.0).map(str::to_string));
-        }
-    }
-    Ok(budgeted)
+    window.map_or_else(
+        || Ok(BTreeSet::new()),
+        |window| {
+            crate::reports::budget::budgeted_accounts(
+                rules,
+                &window.first,
+                &add_days(&window.end, -1),
+            )
+            .map_err(invalid)
+        },
+    )
 }
 
 /// The name an actual posting to `account` is reported under (hledger's

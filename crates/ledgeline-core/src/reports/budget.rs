@@ -12,9 +12,9 @@
 //! reports that are then combined:
 //!
 //! - **Budgeted account set** — the union, over *all* periodic rules (regardless
-//!   of `--budget=DESCPAT`), of every rule-posting account and its ancestors. It
-//!   controls how actual postings are re-homed and is *not* narrowed by
-//!   `DESCPAT`.
+//!   of `--budget=DESCPAT`) that fire in the report span, of every rule-posting
+//!   account and its ancestors ([`budgeted_accounts`]). It controls how actual
+//!   postings are re-homed and is *not* narrowed by `DESCPAT`.
 //! - **Actuals** — a normal per-bucket balance of the real transactions, but with
 //!   every posting's account remapped: an account that is itself budgeted stays;
 //!   otherwise it moves to its nearest budgeted ancestor; failing that, to a
@@ -337,6 +337,44 @@ fn boundary_before(rule: &PeriodicTransaction, date: &str) -> String {
         .map(|interval| interval.first_boundary(date, true))
         .filter(|start| start.as_str() <= date)
         .unwrap_or_else(|| date.to_string())
+}
+
+/// The rules of `rules` that fire in the report span `from` to `to`
+/// (inclusive), each run over that span as hledger runs it: phased from
+/// its start ([`forecast_occurrences`]), whatever the goals' own start.
+fn firing_in<'r>(
+    rules: &'r [PeriodicTransaction],
+    from: &str,
+    to: &str,
+) -> Result<Vec<&'r PeriodicTransaction>, ReportError> {
+    rules
+        .iter()
+        .filter_map(|rule| match forecast_occurrences(from, to, &rule.period) {
+            Ok(dates) if dates.is_empty() => None,
+            Ok(_) => Some(Ok(rule)),
+            Err(error) => Some(Err(error)),
+        })
+        .collect()
+}
+
+/// hledger's budgeted accounts for a report from `from` to `to` (inclusive):
+/// the accounts every rule (whatever `--budget=DESCPAT` selects) posts to in
+/// the span, and their ancestors. A rule that has ended, or hasn't begun,
+/// budgets nothing; a yearly rule budgets a one-month report even when its
+/// goal falls in another month.
+///
+/// # Errors
+/// [`ReportError`] on bucket math.
+pub(crate) fn budgeted_accounts(
+    rules: &[PeriodicTransaction],
+    from: &str,
+    to: &str,
+) -> Result<BTreeSet<String>, ReportError> {
+    Ok(firing_in(rules, from, to)?
+        .into_iter()
+        .flat_map(|rule| &rule.postings)
+        .flat_map(|posting| posting.account.self_and_ancestors())
+        .collect())
 }
 
 /// Where `hledger balance --budget` starts generating goals (its
@@ -931,12 +969,7 @@ fn budget_with(
         });
     }
 
-    // Budgeted account set: every rule-posting account + ancestors, ALL rules.
-    let budgeted: BTreeSet<String> = rules
-        .iter()
-        .flat_map(|rule| &rule.postings)
-        .flat_map(|posting| posting.account.self_and_ancestors())
-        .collect();
+    let budgeted = budgeted_accounts(rules, &bucket_start(&buckets[0])?, opts.end)?;
 
     // Rules selected for goals by `--budget=DESCPAT` (all when absent/empty).
     let pattern = opts.budget_desc.map(str::to_lowercase);
@@ -1153,8 +1186,9 @@ pub struct BudgetGaps {
     pub meta: ReportMeta,
 }
 
-/// The accounts a goal actually measures: every rule-posting account, WITHOUT
-/// the ancestor expansion [`budget_report`] applies.
+/// The accounts a goal actually measures: every account a rule firing in the
+/// span posts to ([`budgeted_accounts`]' rules), WITHOUT the ancestor
+/// expansion [`budget_report`] applies.
 ///
 /// This is the one deliberate divergence from `budget_report`'s `budgeted` set,
 /// and the whole feature turns on it. `budget_report` adds every ancestor so
@@ -1170,7 +1204,7 @@ pub struct BudgetGaps {
 /// against the rule accounts themselves asks the question the user asked — "what
 /// does my budget not mention" — and an account remaps to a rule account exactly
 /// when some goal's bar already includes it.
-fn goal_accounts(rules: &[PeriodicTransaction]) -> BTreeSet<String> {
+fn goal_accounts(rules: &[&PeriodicTransaction]) -> BTreeSet<String> {
     rules
         .iter()
         .flat_map(|rule| &rule.postings)
@@ -1344,7 +1378,7 @@ fn budget_gaps_with(
     let from = bucket_start(first)?;
     let to = opts.end.to_string();
 
-    let budgeted = goal_accounts(rules);
+    let budgeted = goal_accounts(&firing_in(rules, &from, &to)?);
 
     // Per FULL account name, exactly as `budget_report`'s first pass does, so the
     // two agree about what a posting's date and amount mean.
@@ -2162,6 +2196,64 @@ mod tests {
         );
     }
 
+    /// The books every budgeted-account test below reads: a gym plan that
+    /// ended in 2025, a food goal, and insurance that starts in June 2026,
+    /// with January 2026 spending on all three.
+    const ENDED_AND_LATER: &str = "~ monthly from 2025-01-01 to 2025-07-01  old plan\n    \
+        (expenses:gym)   $40\n\n~ monthly  food\n    (expenses:food)   $300\n\n\
+        ~ yearly from 2026-06-01  insurance\n    (expenses:insurance)   $1200\n\n\
+        2026-01-05 gym\n    expenses:gym   $35\n    assets:cash\n\n\
+        2026-01-10 groceries\n    expenses:food   $280\n    assets:cash\n\n\
+        2026-01-20 insurance\n    expenses:insurance   $100\n    assets:cash\n";
+
+    /// Only a rule that fires in the report's span budgets an account, as
+    /// hledger 2.0.99 has it (`bal --budget -M -b 2026-01 -e 2026-02`): the
+    /// gym plan has ended and insurance hasn't begun, so their spending is
+    /// re-homed onto the budgeted `expenses` parent.
+    #[test]
+    fn only_rules_firing_in_the_span_budget_an_account() {
+        let journal = crate::parse::parse_journal(ENDED_AND_LATER, "t.journal").unwrap();
+        let report = budget_report(
+            &journal.transactions,
+            &journal.periodic_transactions,
+            &opts("2026-01-31", 1, None),
+        )
+        .unwrap();
+        let rows: Vec<&str> = report.rows.iter().map(|r| r.account.as_str()).collect();
+        assert_eq!(rows, ["<unbudgeted>", "expenses", "expenses:food"]);
+        let cell = |account: &str| row(&report, account).cells[0].clone();
+        assert_eq!(cell("expenses").actual, usd_ma(41_500));
+        assert_eq!(cell("expenses").goal, Some(usd_ma(30_000)));
+        assert_eq!(cell("expenses:food").actual, usd_ma(28_000));
+        assert_eq!(cell("<unbudgeted>").actual, usd_ma(-41_500));
+        assert_eq!(cell("<unbudgeted>").goal, None);
+    }
+
+    /// The span runs each rule from the report's start, not from the goals':
+    /// a `~ yearly` rule whose goal falls in January still budgets a
+    /// February-only report (hledger 2.0.99 keeps `expenses:car` its own row).
+    #[test]
+    fn a_yearly_rule_budgets_a_month_its_goal_falls_outside() {
+        let journal = crate::parse::parse_journal(
+            "~ yearly  car\n    (expenses:car)   $600\n\n\
+             ~ monthly  food\n    (expenses:food)   $300\n\n\
+             2026-01-05 groceries\n    expenses:food   $280\n    assets:cash\n\n\
+             2026-02-10 tyres\n    expenses:car   $90\n    assets:cash\n",
+            "t.journal",
+        )
+        .unwrap();
+        let report = budget_report(
+            &journal.transactions,
+            &journal.periodic_transactions,
+            &opts("2026-02-28", 1, None),
+        )
+        .unwrap();
+        let rows: Vec<&str> = report.rows.iter().map(|r| r.account.as_str()).collect();
+        assert_eq!(rows, ["<unbudgeted>", "expenses:car", "expenses:food"]);
+        assert_eq!(row(&report, "expenses:car").cells[0].actual, usd_ma(9000));
+        assert_eq!(row(&report, "<unbudgeted>").cells[0].actual, usd_ma(-9000));
+    }
+
     // -----------------------------------------------------------------------
     // budget_gaps
     // -----------------------------------------------------------------------
@@ -2278,6 +2370,24 @@ mod tests {
 
         assert_eq!(accounts(&gaps.expense), ["expenses:insurance"]);
         assert_eq!(accounts(&gaps.revenue), ["income:consulting"]);
+    }
+
+    /// A rule that has ended, or hasn't begun, covers nothing: the gym plan
+    /// over in 2025 and the insurance from June leave both a gap in January.
+    #[test]
+    fn a_rule_outside_the_span_leaves_its_category_a_gap() {
+        let journal = crate::parse::parse_journal(ENDED_AND_LATER, "t.journal").unwrap();
+        let gaps = budget_gaps(
+            &journal.transactions,
+            &journal.periodic_transactions,
+            &BTreeMap::new(),
+            &gap_opts("2026-01-31", 1, 2),
+        )
+        .unwrap();
+        assert_eq!(
+            accounts(&gaps.expense),
+            ["expenses:insurance", "expenses:gym"]
+        );
     }
 
     /// Depth clips exactly as the bars do, so the two halves of the screen name
