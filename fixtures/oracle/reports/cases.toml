@@ -1547,6 +1547,28 @@ source = "balancesheetequity -V tag:entity=home"
 notes = "A tag: query when the unrealised gain account declares a tag."
 
 [[case]]
+name = "bse-tag-equity-only"
+journals = ["fixtures/oracle/reports/statements/tagged-equity.journal"]
+source = "balancesheetequity tag:entity=home"
+notes = "Only the postings to equity's own accounts have its tag; the retained earnings copies don't."
+
+[[case]]
+name = "bse-tag-commodity-stock"
+journals = ["fixtures/oracle/reports/statements/tagged-commodity.journal"]
+source = "balancesheetequity -V tag:class=stock"
+notes = "A gain copy keeps the stock's tag though its amount is in dollars."
+
+[[case]]
+name = "bse-tag-commodity-cash"
+journals = ["fixtures/oracle/reports/statements/tagged-commodity.journal"]
+source = "balancesheetequity -V tag:class=cash"
+
+[[case]]
+name = "bse-tag-commodity-entity"
+journals = ["fixtures/oracle/reports/statements/tagged-commodity.journal"]
+source = "balancesheetequity -V -M tag:entity"
+
+[[case]]
 name = "budget-pivot"
 journals = ["fixtures/oracle/reports/statements/books.journal"]
 source = "balance --budget --pivot desc"

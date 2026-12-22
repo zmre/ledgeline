@@ -1,0 +1,25 @@
+; Invented books where commodities declare tags: the unrealised gain and
+; retained earnings postings balancesheetequity adds keep the tags of the
+; postings they copy, never those of their own amounts' commodities.
+
+account assets:bank:checking   ; type: C
+account equity                 ; entity: home
+account revenues:dividends     ; entity: work
+
+commodity $1,000.00   ; class: cash
+commodity ACME        ; class: stock
+
+P 2026-01-01 ACME $10.00
+P 2026-03-01 ACME $12.00
+
+2026-01-02 * opening
+    assets:bank:checking   $1,000.00
+    equity:opening
+
+2026-01-10 * buy
+    assets:broker            10 ACME @ $10.00
+    assets:bank:checking
+
+2026-02-01 * dividend
+    assets:broker             1 ACME @ $11.00
+    revenues:dividends

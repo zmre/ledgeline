@@ -460,15 +460,40 @@ fn flags_hledger_refuses_for_these_commands_are_invalid() {
     }
 }
 
+/// A retained earnings copy has the tags of the posting it copies, and
+/// never `equity`'s.
 #[test]
-fn what_this_engine_cannot_match_is_refused_by_name() {
-    // The copies would inherit `equity`'s tags, which hledger's don't.
+fn retained_earnings_copies_keep_the_tags_of_what_they_copy() {
     let books = format!("account equity  ; entity: home\n{BOOKS}");
-    assert!(matches!(
-        run(&books, Command::BalanceSheetEquity, &["tag:entity=work"]),
-        Err(CommandError::Unsupported(_))
-    ));
-    assert!(run(&books, Command::BalanceSheetEquity, &["revenues"]).is_ok());
+    assert_eq!(
+        lines(&books, Command::BalanceSheetEquity, &["tag:entity=work"]),
+        [
+            "# Balance Sheet With Equity 2026-03-01",
+            "== Assets",
+            "=: 0 ; 0 ; 0",
+            "== Liabilities",
+            "=: 0 ; 0 ; 0",
+            "== Equity",
+            "equity:retained earnings: $2000 ; $2000 ; $2000",
+            "=: $2000 ; $2000 ; $2000",
+            "Net: $-2000 ; $-2000 ; $-2000",
+        ]
+    );
+    assert_eq!(
+        lines(&books, Command::BalanceSheetEquity, &["tag:entity=home"]),
+        [
+            "# Balance Sheet With Equity 2026-03-01",
+            "== Assets",
+            "=: 0 ; 0 ; 0",
+            "== Liabilities",
+            "liabilities:card: $100 ; $100 ; $100",
+            "=: $100 ; $100 ; $100",
+            "== Equity",
+            "equity:opening: $1500 ; $1500 ; $1500",
+            "=: $1500 ; $1500 ; $1500",
+            "Net: $-1600 ; $-1600 ; $-1600",
+        ]
+    );
 }
 
 /// A lunch whose postings are tagged with names of other types.

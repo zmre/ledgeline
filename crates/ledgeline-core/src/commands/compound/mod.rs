@@ -33,15 +33,17 @@
 //! - **Retained earnings:** `bse` (adding amounts, not counting postings)
 //!   copies each revenue and expense posting into `equity:retained
 //!   earnings`, as if they had been closed to equity, so the sheet balances.
-//!   A copy keeps its posting's date, status, amounts and tags (those it
-//!   inherits from its account too), and the query sees it as a posting to
+//!   A copy keeps its posting's date, status, amounts and every tag the
+//!   query saw on it (its account's and commodities' too), never its new
+//!   account's, and the query sees it as a posting to
 //!   `equity:retained earnings`. hledger copies after it pivots, so with
 //!   `--pivot` a posting is copied when its pivoted name is a revenue or
 //!   expense, and the copy isn't pivoted.
 //! - **Unrealised gains:** `bse` valued at anything but posting dates
 //!   (adding amounts) gives each posting with a cost a copy in the
 //!   unrealised gain account, of its cost basis less its amount
-//!   ([`add_unrealised_gains`]). Valued with the rest, the copies offset what
+//!   ([`add_unrealised_gains`]), with its posting's tags as a retained
+//!   earnings copy has them. Valued with the rest, the copies offset what
 //!   valuation adds, so the sheet still balances.
 //! - **The title** ([`title`]) names the interval and the dates, and the
 //!   accumulation when a flag chose it.
@@ -190,7 +192,7 @@ pub fn compound(files: &[&Journal], options: &ReportOptions) -> Result<Answer, C
         .map(|t| t.postings.len())
         .collect();
     if sections.iter().any(|s| s.kind == Kind::Equity) && options.calculation == Calculation::Sum {
-        add_retained_earnings(&mut journal, &types, options)?;
+        add_retained_earnings(&mut journal, &types, options);
         if options
             .valuation
             .as_ref()
@@ -303,31 +305,16 @@ impl<'a> TypeCache<'a> {
 /// `journal` with each revenue and expense posting (by `types`, the
 /// journal's own) copied into [`RETAINED_EARNINGS`], after its
 /// transaction's postings (hledger's `journalAddRetainedEarningsPostings`).
-/// A copy has no balance assertion, and keeps the tags it inherited from
-/// its account as its own, since the query sees them on it. hledger copies
+/// A copy has no balance assertion. Its tags are every tag the query saw on
+/// the posting (from its account and commodities too) and no more: hledger
+/// gives postings those tags as it reads the journal, so a copy doesn't get
+/// its new account's (checked on hledger 2.0.99, 2026-12-21);
+/// [`balance::select`] reads a copy's tags as they are. hledger copies
 /// after it pivots, so with `--pivot` the pivoted name's type decides, and
-/// the copy isn't pivoted (see [`balance::select`]).
-///
-/// # Errors
-/// [`CommandError::Unsupported`] for a `tag:` query when
-/// [`RETAINED_EARNINGS`] or `equity` declares tags: a report would see them
-/// on the copies too, and hledger's copies don't have them (checked on
-/// hledger 2.0.99, 2026-12-20).
-fn add_retained_earnings(
-    journal: &mut Journal,
-    types: &Config,
-    options: &ReportOptions,
-) -> Result<(), CommandError> {
+/// the copy isn't pivoted.
+fn add_retained_earnings(journal: &mut Journal, types: &Config, options: &ReportOptions) {
     let account_tags = crate::wire::account_tag_map(&journal.accounts);
     let retained = AccountName(RETAINED_EARNINGS.to_string());
-    if options.query.has_tag()
-        && !crate::wire::inherited_account_tags(&retained, &account_tags).is_empty()
-    {
-        return Err(CommandError::Unsupported(format!(
-            "balancesheetequity with a tag: query, when {RETAINED_EARNINGS} or equity \
-             declares tags"
-        )));
-    }
     let pivot = balance::Pivot::of(journal, options);
     let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
     let tags_of = |posting: &Posting| {
@@ -347,10 +334,7 @@ fn add_retained_earnings(
             })
             .map(|posting| {
                 let mut copy = posting.clone();
-                copy.tags.extend(crate::wire::inherited_account_tags(
-                    &posting.account,
-                    &account_tags,
-                ));
+                copy.tags = tags_of(posting);
                 copy.account = retained.clone();
                 copy.account_as_written = None;
                 copy.balance_assertion = None;
@@ -359,7 +343,6 @@ fn add_retained_earnings(
             .collect();
         txn.postings.extend(copies);
     }
-    Ok(())
 }
 
 /// `journal` with a copy of each posting with a cost, in a `sections`
@@ -368,17 +351,17 @@ fn add_retained_earnings(
 /// `journalAddUnrealisedGainPostings`, which runs after the retained
 /// earnings are added, so their copies get one too). A copy's amounts are
 /// the posting's cost basis less its amounts ([`balance::amounts::less_basis`],
-/// negated), plain; it has no balance assertion and keeps the posting's
-/// tags, those its account gives it included, as a retained earnings copy
-/// does. A posting whose cost equity conversion postings stand for needs
+/// negated), plain; it has no balance assertion and the tags the query saw
+/// on the posting, as a retained earnings copy has (a retained earnings
+/// copy's own, for a copy of one). A posting whose cost equity conversion
+/// postings stand for needs
 /// none (its transaction balances in each commodity), nor does one whose
 /// copy would be zero. With `--pivot`, a posting of its transaction's
 /// `own` is in a section by its pivoted name's type or its account's, a
 /// retained earnings copy by its account's.
 ///
 /// # Errors
-/// [`CommandError::Unsupported`] for a `tag:` query when the unrealised gain
-/// account declares or inherits tags, as for [`add_retained_earnings`].
+/// What [`balance::amounts::less_basis`] refuses.
 fn add_unrealised_gains(
     journal: &mut Journal,
     types: &Config,
@@ -388,14 +371,6 @@ fn add_unrealised_gains(
 ) -> Result<(), CommandError> {
     let account_tags = crate::wire::account_tag_map(&journal.accounts);
     let gain = AccountName(unrealised_gain_account(journal, types));
-    if options.query.has_tag()
-        && !crate::wire::inherited_account_tags(&gain, &account_tags).is_empty()
-    {
-        return Err(CommandError::Unsupported(format!(
-            "balancesheetequity with a tag: query, when {} declares tags",
-            gain.0
-        )));
-    }
     let admits = |name: &str| {
         types
             .account_type(name)
@@ -424,10 +399,9 @@ fn add_unrealised_gains(
                 continue;
             };
             let mut copy = posting.clone();
-            copy.tags.extend(crate::wire::inherited_account_tags(
-                &posting.account,
-                &account_tags,
-            ));
+            if k < *own {
+                copy.tags = tags_of(posting);
+            }
             copy.account = gain.clone();
             copy.account_as_written = None;
             copy.balance_assertion = None;

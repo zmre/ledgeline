@@ -295,7 +295,9 @@ pub(super) struct Selected {
 ///
 /// `own`, when given, is how many of each transaction's postings are its
 /// own: the ones after them are copies a statement added after hledger
-/// would have pivoted, so `--pivot` leaves their accounts as they are.
+/// would have pivoted, so `--pivot` leaves their accounts as they are, and
+/// after it gave postings their accounts' and commodities' tags, so the
+/// query sees a copy's tags as they are.
 pub(super) fn select(
     journal: &Journal,
     options: &ReportOptions,
@@ -328,9 +330,10 @@ pub(super) fn select(
             && !(options.real && posting.ptype != PostingType::Regular)
     };
     // The account `posting` counts in, its own when pivoted, and whether
-    // the query matches it. A `copy` isn't pivoted.
+    // the query matches it. A `copy` isn't pivoted, and already holds every
+    // tag the query sees on it.
     let named = |txn: &Transaction, posting: &Posting, copy: bool| {
-        let tags = tags_of(posting);
+        let tags = if copy { Vec::new() } else { tags_of(posting) };
         match pivot.as_ref().filter(|_| !copy) {
             None => (
                 posting.account.0.clone(),

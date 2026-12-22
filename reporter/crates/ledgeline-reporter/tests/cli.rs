@@ -159,16 +159,20 @@ fn usage_and_io_errors_exit_2() {
 #[test]
 fn a_block_core_refuses_on_reading_the_books_names_the_hledger_setting() {
     // Every block's flags and query are ones core computes, so the report
-    // runs; the `bse tag:` block is refused only once the books are read
-    // (`equity` declares a tag), so that block fails and names the setting,
-    // and the other still shows.
+    // runs; the `bal assets:vault` block is refused only once the books are
+    // read (the vault's postings add up past what core adds exactly), so
+    // that block fails and names the setting, and the other still shows.
     let books = tempfile::tempdir().expect("tempdir");
     std::fs::write(books.path().join("ledgeline.toml"), "[reporter]\n").expect("write");
+    let big = "60000000000000000000000000000";
     std::fs::write(
         books.path().join("all.journal"),
-        "account equity  ; entity: home\n\n\
-         2026-01-02 opening\n    assets:checking  $500.00\n    equity:opening\n\n\
-         2026-01-07 Corner Market\n    expenses:food  $80.00\n    assets:checking\n",
+        format!(
+            "2026-01-02 opening\n    assets:checking  $500.00\n    equity:opening\n\n\
+             2026-01-03 vault\n    assets:vault  {big}\n    equity:vault\n\n\
+             2026-01-04 vault\n    assets:vault  {big}\n    equity:vault\n\n\
+             2026-01-07 Corner Market\n    expenses:food  $80.00\n    assets:checking\n"
+        ),
     )
     .expect("write");
     let report = books.path().join("r.md");
@@ -176,7 +180,7 @@ fn a_block_core_refuses_on_reading_the_books_names_the_hledger_setting() {
         &report,
         "---\ntype: report\njournal: all.journal\n---\n\n\
          ```ledgeline-report\nbal expenses\n```\n\n\
-         ```ledgeline-report\nbse tag:entity=home\n```\n",
+         ```ledgeline-report\nbal assets:vault\n```\n",
     )
     .expect("write");
     let (code, stdout, stderr) = run(reporter()
@@ -186,7 +190,7 @@ fn a_block_core_refuses_on_reading_the_books_names_the_hledger_setting() {
         .env("PATH", ""));
     assert_eq!(code, 1, "{stderr}");
     assert!(
-        stderr.contains("balancesheetequity") && stderr.contains("LEDGELINE_HLEDGER"),
+        stderr.contains("too large") && stderr.contains("LEDGELINE_HLEDGER"),
         "{stderr}"
     );
     assert!(stdout.contains("| expenses:food | $80.00 |"), "{stdout}");
