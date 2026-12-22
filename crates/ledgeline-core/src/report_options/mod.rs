@@ -52,10 +52,9 @@
 //! # What it refuses
 //!
 //! Anything it can't read exactly is an [`OptionsError::Unsupported`],
-//! never a guess: `last|next WEEKDAY`-style dates, `not:date:`, `--depth 0`
-//! with per-account rules, flag and query per-account depth rules together,
-//! and query terms core's [`Query`] refuses (`expr:`, `any:`, `all:`,
-//! `change:`, `balance:`, `find:`).
+//! never a guess: a date with a year over four digits, and the query terms
+//! core's [`Query`] refuses (`expr:`, `any:`, `all:`, `change:`,
+//! `balance:`, `find:`).
 
 pub mod dates;
 pub mod depth;

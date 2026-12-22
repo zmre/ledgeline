@@ -10,7 +10,7 @@
 
 use super::dates::{period_expression, smart_date};
 use super::*;
-use crate::reports::periods::Interval;
+use crate::reports::periods::{Interval, add_days};
 
 const TODAY: &str = "2026-12-07";
 
@@ -103,6 +103,83 @@ fn smart_dates_read_as_hledger_reads_them() {
     }
 }
 
+/// `last`, `this` and `next` with a month or weekday name, on several
+/// days: hledger 2.0.99's first and last day for each, from `print -b` and
+/// `print -p` over a journal with an entry every day (`--today` as given).
+#[test]
+fn relative_month_and_weekday_names_read_as_hledger_reads_them() {
+    let cases: &[(&str, &str, &str, &str)] = &[
+        ("2025-12-15", "last tuesday", "2025-12-09", "2025-12-09"),
+        ("2025-12-15", "next tuesday", "2025-12-16", "2025-12-16"),
+        ("2025-12-15", "this tuesday", "2025-12-16", "2025-12-16"),
+        ("2025-12-15", "lasttue", "2025-12-09", "2025-12-09"),
+        ("2025-12-15", "next feb", "2026-02-01", "2026-02-28"),
+        ("2025-12-15", "last february", "2025-02-01", "2025-02-28"),
+        ("2025-12-15", "this february", "2026-02-01", "2026-02-28"),
+        ("2025-12-15", "last december", "2024-12-01", "2024-12-31"),
+        ("2025-12-15", "next december", "2026-12-01", "2026-12-31"),
+        ("2025-12-15", "this mar", "2026-03-01", "2026-03-31"),
+        ("2025-12-15", "nextmon", "2025-12-22", "2025-12-22"),
+        ("2025-12-15", "last sun", "2025-12-14", "2025-12-14"),
+        ("2026-02-12", "last tuesday", "2026-02-10", "2026-02-10"),
+        ("2026-02-12", "next tuesday", "2026-02-17", "2026-02-17"),
+        ("2026-02-12", "this tuesday", "2026-02-17", "2026-02-17"),
+        ("2026-02-12", "lasttue", "2026-02-10", "2026-02-10"),
+        ("2026-02-12", "next feb", "2027-02-01", "2027-02-28"),
+        ("2026-02-12", "last february", "2025-02-01", "2025-02-28"),
+        ("2026-02-12", "this february", "2027-02-01", "2027-02-28"),
+        ("2026-02-12", "last december", "2025-12-01", "2025-12-31"),
+        ("2026-02-12", "next december", "2026-12-01", "2026-12-31"),
+        ("2026-02-12", "this mar", "2026-03-01", "2026-03-31"),
+        ("2026-02-12", "nextmon", "2026-02-16", "2026-02-16"),
+        ("2026-02-12", "last sun", "2026-02-08", "2026-02-08"),
+        ("2026-02-10", "last tuesday", "2026-02-03", "2026-02-03"),
+        ("2026-02-10", "next tuesday", "2026-02-17", "2026-02-17"),
+        ("2026-02-10", "this tuesday", "2026-02-17", "2026-02-17"),
+        ("2026-02-10", "lasttue", "2026-02-03", "2026-02-03"),
+        ("2026-02-10", "next feb", "2027-02-01", "2027-02-28"),
+        ("2026-02-10", "last february", "2025-02-01", "2025-02-28"),
+        ("2026-02-10", "this february", "2027-02-01", "2027-02-28"),
+        ("2026-02-10", "last december", "2025-12-01", "2025-12-31"),
+        ("2026-02-10", "next december", "2026-12-01", "2026-12-31"),
+        ("2026-02-10", "this mar", "2026-03-01", "2026-03-31"),
+        ("2026-02-10", "nextmon", "2026-02-16", "2026-02-16"),
+        ("2026-02-10", "last sun", "2026-02-08", "2026-02-08"),
+        ("2026-03-01", "last tuesday", "2026-02-24", "2026-02-24"),
+        ("2026-03-01", "next tuesday", "2026-03-03", "2026-03-03"),
+        ("2026-03-01", "this tuesday", "2026-03-03", "2026-03-03"),
+        ("2026-03-01", "lasttue", "2026-02-24", "2026-02-24"),
+        ("2026-03-01", "next feb", "2027-02-01", "2027-02-28"),
+        ("2026-03-01", "last february", "2026-02-01", "2026-02-28"),
+        ("2026-03-01", "this february", "2027-02-01", "2027-02-28"),
+        ("2026-03-01", "last december", "2025-12-01", "2025-12-31"),
+        ("2026-03-01", "next december", "2026-12-01", "2026-12-31"),
+        ("2026-03-01", "this mar", "2027-03-01", "2027-03-31"),
+        ("2026-03-01", "nextmon", "2026-03-02", "2026-03-02"),
+        ("2026-03-01", "last sun", "2026-02-22", "2026-02-22"),
+        ("2026-01-31", "last tuesday", "2026-01-27", "2026-01-27"),
+        ("2026-01-31", "next tuesday", "2026-02-03", "2026-02-03"),
+        ("2026-01-31", "this tuesday", "2026-02-03", "2026-02-03"),
+        ("2026-01-31", "lasttue", "2026-01-27", "2026-01-27"),
+        ("2026-01-31", "next feb", "2026-02-01", "2026-02-28"),
+        ("2026-01-31", "last february", "2025-02-01", "2025-02-28"),
+        ("2026-01-31", "this february", "2026-02-01", "2026-02-28"),
+        ("2026-01-31", "last december", "2025-12-01", "2025-12-31"),
+        ("2026-01-31", "next december", "2026-12-01", "2026-12-31"),
+        ("2026-01-31", "this mar", "2026-03-01", "2026-03-31"),
+        ("2026-01-31", "nextmon", "2026-02-02", "2026-02-02"),
+        ("2026-01-31", "last sun", "2026-01-25", "2026-01-25"),
+    ];
+    for (today, text, first, last) in cases {
+        let span = smart_date(text, today).unwrap_or_else(|e| panic!("`{text}`: {e}"));
+        assert_eq!(
+            (span.start.as_str(), add_days(&span.end, -1).as_str()),
+            (*first, *last),
+            "`{text}` on {today}"
+        );
+    }
+}
+
 #[test]
 fn period_expressions_set_the_bounds_they_name() {
     // `bs -p … --today 2026-12-07 -O json`; an open bound is the journal's
@@ -175,10 +252,6 @@ fn intervals_in_a_period_expression() {
 #[test]
 fn dates_hledger_rejects_or_reads_by_rules_not_covered_are_refused() {
     for text in [
-        // hledger reads these relative to the weekday or month of today.
-        "last tuesday",
-        "this tuesday",
-        "next february",
         // hledger rejects these.
         "mon",
         "from 2026-03 until 2026-05",

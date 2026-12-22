@@ -346,7 +346,8 @@ pub fn period_expression(text: &str, today: &str) -> Result<PeriodParts, Options
 /// The forms a date may take, for messages.
 const DATE_FORMS: &str = "YYYY, YYYY-MM, YYYY-MM-DD, YYYYqN, qN, a month name, M/D, today, \
                           yesterday, tomorrow, this/last/next day|week|month|quarter|year, \
-                          N units ago|ahead, or in N units";
+                          this/last/next and a month or weekday name, N units ago|ahead, or in \
+                          N units";
 
 fn unreadable(what: &str, text: &str) -> OptionsError {
     OptionsError::Unsupported(format!(
@@ -431,9 +432,10 @@ fn joined(word: &str, today: &str) -> Option<(Option<String>, Option<String>)> {
 fn date_phrase(words: &[&str], today: &str) -> Option<DateSpan> {
     match words {
         [one] => single_word(one, today),
-        [which @ ("this" | "last" | "next"), unit] => {
-            unit_span(unit_of(unit)?, today, shift_of(which))
-        }
+        [which @ ("this" | "last" | "next"), unit] => match unit_of(unit) {
+            Some(unit) => unit_span(unit, today, shift_of(which)),
+            None => relative_name(which, unit, today),
+        },
         [count, unit, direction @ ("ago" | "ahead")] => {
             let n = count_of(count)?;
             unit_span(
@@ -459,8 +461,13 @@ fn single_word(word: &str, today: &str) -> Option<DateSpan> {
         _ => {}
     }
     for which in ["this", "last", "next"] {
-        if let Some(unit) = word.strip_prefix(which).and_then(unit_of) {
-            return unit_span(unit, today, shift_of(which));
+        if let Some(rest) = word.strip_prefix(which) {
+            if let Some(unit) = unit_of(rest) {
+                return unit_span(unit, today, shift_of(which));
+            }
+            if let Some(span) = relative_name(which, rest, today) {
+                return Some(span);
+            }
         }
     }
     let year = &today[..4];
@@ -486,6 +493,34 @@ fn single_word(word: &str, today: &str) -> Option<DateSpan> {
         return Some(DateSpan::new(start, end));
     }
     None
+}
+
+/// `last`, `this` or `next` and a month or weekday name, as hledger reads
+/// them. A month is that whole month: the last one before today's month, or
+/// the next one after it. A weekday is that day: the last one before today,
+/// or the next one after it, never today itself. `this` means next, for
+/// both.
+fn relative_name(which: &str, name: &str, today: &str) -> Option<DateSpan> {
+    let forward = which != "last";
+    if let Some(month) = month_number(name) {
+        let (year, current, _) = parts(today);
+        let month = i64::from(month);
+        let year = match (forward, month.cmp(&current)) {
+            (true, std::cmp::Ordering::Greater) | (false, std::cmp::Ordering::Less) => year,
+            (true, _) => year + 1,
+            (false, _) => year - 1,
+        };
+        let (start, end) = absolute_date_span(&format!("{year:04}-{month:02}"))?;
+        return Some(DateSpan::new(start, end));
+    }
+    let target = i64::from(crate::parse::weekday_number(name)?);
+    let current = weekday_of(today);
+    let days = if forward {
+        1 + (target - current - 1).rem_euclid(7)
+    } else {
+        -(1 + (current - target - 1).rem_euclid(7))
+    };
+    unit_span(Interval::Daily, today, days)
 }
 
 fn short_number(text: &str) -> bool {

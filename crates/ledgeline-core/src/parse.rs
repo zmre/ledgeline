@@ -4181,7 +4181,7 @@ fn strip_ordinal_suffix(word: &str) -> Option<&str> {
 
 /// A weekday name or its three-letter abbreviation, as an ISO number
 /// (1 = Monday), matching `reports::periods`' convention.
-fn weekday_number(word: &str) -> Option<u32> {
+pub(crate) fn weekday_number(word: &str) -> Option<u32> {
     Some(match word {
         "mon" | "monday" => 1,
         "tue" | "tuesday" => 2,
