@@ -529,6 +529,8 @@ impl TimerCore {
                 candidates: Cache::default(),
                 #[cfg(test)]
                 meanwhile: Mutex::new(None),
+                #[cfg(test)]
+                after_write: Mutex::new(None),
             }),
             watch: Mutex::new(None),
         })
@@ -578,15 +580,22 @@ impl TimerCore {
                     }
                     (Action::Snap, Some(_)) => Done::Tracked(Box::new(locked.snap(None, &moment)?)),
                 };
-                // What the write left, read before another app can write.
+                // What the write left, read before another app can write. A
+                // failed read fails nothing: the write is done.
                 let after = match done {
                     Done::Nothing => None,
-                    Done::Tracked(_) | Done::Noted => Some(open.time.load()?),
+                    Done::Tracked(_) | Done::Noted => {
+                        #[cfg(test)]
+                        if let Some(after_write) = lock(&shared.after_write).take() {
+                            after_write();
+                        }
+                        Some(open.time.load())
+                    }
                 };
                 Ok((before, missed, done, after))
             })
             .map_err(timer_error)?;
-        let Some(book) = after else {
+        let Some(reread) = after else {
             self.own_write(missed, &before);
             return Ok(TimerOutcome {
                 change: TimerChange::nothing(),
@@ -607,6 +616,19 @@ impl TimerCore {
                 }
             }
             Done::Nothing | Done::Noted => prefs,
+        };
+        let book = match reread {
+            Ok(book) => book,
+            Err(error) => {
+                // Not [`Self::own_write`]: the watcher's next look reads what
+                // the write left, and tells it.
+                eprintln!("{LOG_PREFIX}: the time files couldn't be read after a write: {error}");
+                let problem = sentence(&error);
+                return Ok(TimerOutcome {
+                    change: TimerChange::saved_unread(&problem),
+                    state: Snapshot::unusable(&settings, problem, &prefs).state,
+                });
+            }
         };
         let after = shared.snapshot_in(&open, &prefs, &settings, book.as_ref(), &now);
         self.own_write(missed, &after);
@@ -687,6 +709,10 @@ struct Shared {
     /// race the lock must win.
     #[cfg(test)]
     meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Run once by the next tracker write, after it has written and before
+    /// it reads back what it left.
+    #[cfg(test)]
+    after_write: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 /// The open books.
@@ -699,7 +725,7 @@ struct Open {
 }
 
 /// The account picker's candidates in one set of books: every account not
-/// archived, in the book's order, the recents (slots 3–9) and slot 0's.
+/// archived, in the book's order, the recents (slots 6–9) and slot 0's.
 struct Candidates {
     names: Vec<String>,
     recents: Vec<String>,
@@ -1254,6 +1280,14 @@ impl TimerChange {
             stopped_minutes: None,
             slot: None,
             text: NO_TIMER.to_string(),
+        }
+    }
+
+    /// A write that was saved, though what it left couldn't be read back.
+    fn saved_unread(problem: &str) -> Self {
+        Self {
+            text: format!("Saved, but the time files couldn't be read back. {problem}"),
+            ..Self::nothing()
         }
     }
 

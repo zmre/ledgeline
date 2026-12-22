@@ -709,6 +709,43 @@ fn a_timer_stopped_elsewhere_just_before_a_write_keeps_its_time_and_is_told() {
 }
 
 #[test]
+fn a_write_saved_but_not_read_back_is_no_failure() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = fixture();
+    let core = fixture.opened();
+    core.set_pin(1, Some("clients:acme:advisory".to_string()))
+        .expect("pin 1");
+    let file = fixture.root.join("time/pat/2026-11.timedot");
+    let unreadable = file.clone();
+    *lock(&core.shared.after_write) = Some(Box::new(move || {
+        std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000))
+            .expect("chmod");
+    }));
+    let outcome = core.toggle_slot(1);
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("chmod back");
+    // Saved, so no error to press again over (which would stop it).
+    let outcome = outcome.expect("the start was saved");
+    assert_eq!(outcome.change.kind, TimerChangeKind::Nothing);
+    assert!(
+        outcome
+            .change
+            .text
+            .starts_with("Saved, but the time files couldn't be read back."),
+        "{}",
+        outcome.change.text
+    );
+    assert!(outcome.state.problem.is_some());
+    assert!(fixture.read("time/pat/2026-11.timedot").contains("running"));
+    // The next look reads it.
+    let state = core.state();
+    assert_eq!(state.problem, None);
+    assert_eq!(
+        state.running.map(|run| run.account),
+        Some("clients:acme:advisory".to_string())
+    );
+}
+
+#[test]
 fn a_stop_across_midnight_toasts_the_whole_stretch() {
     let fixture = fixture();
     let core = fixture.opened();
@@ -787,6 +824,23 @@ fn the_watcher_finds_books_that_appear_later() {
     fixture.invoicer_toggles("clients:acme:advisory", "2026-11-26T14:00:00");
     let (change, _) = heard.recv_timeout(HEARD_WITHIN).expect("heard");
     assert_eq!(change.map(|c| c.kind), Some(TimerChangeKind::Started));
+}
+
+#[test]
+fn the_watcher_hears_books_handed_over_into_a_config_folder_not_made_yet() {
+    let fixture = fixture();
+    std::fs::remove_dir_all(fixture.dirs.config_dir.as_deref().expect("config"))
+        .expect("no config folder yet");
+    // No books chosen: nothing to watch but the config folder.
+    let core = fixture.core();
+    let (sender, heard) = mpsc::channel();
+    core.watch(Arc::new(Heard(Mutex::new(sender))));
+    std::thread::sleep(Duration::from_millis(300));
+    // The Invoicer hands over its books, making the folder if it must.
+    another_app_saves(&fixture, &json!({ "timer": { "books": fixture.main } }));
+    let (change, state) = heard.recv_timeout(HEARD_WITHIN).expect("heard");
+    assert_eq!(change, None);
+    assert_eq!(state.books, Some(fixture.main.clone()));
 }
 
 #[test]

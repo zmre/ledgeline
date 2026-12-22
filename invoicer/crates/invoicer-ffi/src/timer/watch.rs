@@ -304,8 +304,10 @@ impl Watched {
         self.books.is_some() && lock(&self.filter).root.is_none()
     }
 
-    /// Watch the books chosen now, and the config folder once it exists.
-    /// The folders outside them are the next look's ([`Self::follow`]).
+    /// Watch the books chosen now, and the config folder, made first if it
+    /// isn't there yet (as the Invoicer's own prefs watch makes it), so books
+    /// another app hands over into it are heard. The folders outside them
+    /// are the next look's ([`Self::follow`]).
     fn point(&mut self, shared: &Shared) {
         let (root, outside) = {
             let mut filter = lock(&self.filter);
@@ -323,11 +325,11 @@ impl Watched {
         let root = folder.and_then(|dir| self.watch(&dir, RecursiveMode::Recursive));
         let known = lock(&self.filter).config.clone();
         let config = known.or_else(|| {
-            shared
-                .dirs
-                .config_dir
-                .as_deref()
-                .and_then(|dir| self.watch(dir, RecursiveMode::NonRecursive))
+            let dir = shared.dirs.config_dir.as_deref()?;
+            if let Err(error) = std::fs::create_dir_all(dir) {
+                eprintln!("{LOG_PREFIX}: no config folder to watch: {error}");
+            }
+            self.watch(dir, RecursiveMode::NonRecursive)
         });
         let mut filter = lock(&self.filter);
         filter.root = root;
