@@ -40,8 +40,8 @@
         menuBar = null,
     }: {
         tracker: Tracker;
-        /** Open the picker for this slot at once (`?pick=0` from the app-wide keys). */
-        pick?: number | null;
+        /** Open the picker for this slot (Track's `?pick=N`): at once, and again for each fresh object. */
+        pick?: {key: number} | null;
         /** The menu bar timer (the app's), for Menu bar timer and `m`; neither without it. */
         menuBar?: MenuBarTimer | null;
     } = $props();
@@ -87,8 +87,8 @@
 
     // `?pick=N`: an app-wide key found slot N empty, or was 0.
     $effect(() => {
-        const key = pick;
-        if (key === null) return;
+        if (pick === null) return;
+        const {key} = pick;
         untrack(() => {
             if (shown?.configured) openPicker(key === 0 ? {mode: "other"} : key <= PIN_COUNT ? {mode: "pin", key} : {mode: "empty", key});
         });

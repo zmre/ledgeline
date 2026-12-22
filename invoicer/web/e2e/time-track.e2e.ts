@@ -238,3 +238,20 @@ test("the lamp's tracker in the narrow top bar", async ({page}) => {
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
 });
+
+test("the app-wide 0 chord opens Track's account search, and again once that's closed", async ({page}) => {
+    await open(page, "/invoices");
+    // The keys wait for the tracker's state: the lamp shows once it's read.
+    await expect(page.getByTestId("time-lamp-stopped")).toBeVisible();
+    const picker = page.getByTestId("time-picker");
+    await page.keyboard.press(await chord(page, "Digit0"));
+    await expect(picker).toBeVisible();
+    // The request leaves the URL once read, so the same one can come again.
+    await expect(page).toHaveURL(/\/app\/time\/track\/?$/);
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await page.keyboard.press(await chord(page, "Digit0"));
+    await expect(picker).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+});

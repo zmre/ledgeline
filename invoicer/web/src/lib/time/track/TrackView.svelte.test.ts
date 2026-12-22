@@ -22,8 +22,8 @@ async function mount(state: TrackState = trackState(), pick: number | null = nul
     const api = fakeApi(() => current);
     const tracker = new Tracker(api, () => 1_000_000);
     await tracker.refresh();
-    render(TrackView, {tracker, pick, menuBar});
-    return {api, tracker, set: (next: TrackState) => (current = next)};
+    const view = render(TrackView, {tracker, pick: pick === null ? null : {key: pick}, menuBar});
+    return {api, tracker, set: (next: TrackState) => (current = next), rerender: view.rerender};
 }
 
 /** The menu bar timer over a fake engine, its question answered `off`. */
@@ -204,6 +204,17 @@ describe("COMPONENT Track", () => {
 
     it("opens the picker at once for ?pick=0", async () => {
         await mount(trackState(), 0);
+        expect((await screen.findByTestId("time-picker")).textContent).toContain("Track another account");
+    });
+
+    it("opens it again for the next request, after an account was chosen", async () => {
+        const {api, rerender} = await mount(trackState(), 0);
+        const picker = await screen.findByTestId("time-picker");
+        await vi.waitFor(() => expect(within(picker).getAllByTestId("time-picker-option").length).toBeGreaterThan(0));
+        await fireEvent.click(within(picker).getAllByTestId("time-picker-option")[0]);
+        await vi.waitFor(() => expect(api.toggle).toHaveBeenCalled());
+        await vi.waitFor(() => expect(screen.queryByTestId("time-picker")).toBeNull());
+        await rerender({pick: {key: 0}});
         expect((await screen.findByTestId("time-picker")).textContent).toContain("Track another account");
     });
 
