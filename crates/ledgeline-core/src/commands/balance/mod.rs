@@ -75,6 +75,11 @@ use tree::{Node, Row, Shape};
 pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, CommandError> {
     refuse_options(options)?;
     if let Calculation::Budget(pattern) = &options.calculation {
+        if options.related {
+            return Err(CommandError::Unsupported(
+                "balance --budget with --related (-r)".to_string(),
+            ));
+        }
         return budget::budget(files, options, pattern.as_deref());
     }
     let journal = super::load(files, options)?;
@@ -263,11 +268,6 @@ pub(super) fn report<'a>(
 
 /// What `balance` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    if options.related {
-        return Err(CommandError::Unsupported(
-            "balance --related (-r)".to_string(),
-        ));
-    }
     match options.query.unsupported() {
         Some(why) => Err(CommandError::Unsupported(why.to_string())),
         None => Ok(()),
@@ -288,7 +288,10 @@ pub(super) struct Selected {
 
 /// The postings the report adds up, in journal order, each valued as it
 /// is read when `valuer` values amounts and the report doesn't value after
-/// adding up ([`values_after_sum`]).
+/// adding up ([`values_after_sum`]). With `--related`, those are the
+/// postings that don't match, in each entry where one does; a match takes
+/// the report's dates, statuses and `--real` as well as its query, so a
+/// sibling dated outside the report still counts, as in hledger.
 pub(super) fn select(
     journal: &Journal,
     options: &ReportOptions,
@@ -307,73 +310,116 @@ pub(super) fn select(
     let types = super::load::account_types(journal);
     let type_of = |name: &str| types.account_type(name);
     let pivot = Pivot::of(journal, options);
+    // The report's dates, statuses and `--real`, which hledger folds into
+    // the query.
+    let passes = |txn: &Transaction, posting: &Posting, date: &str| {
+        let status = if posting.status == Status::Unmarked {
+            txn.status
+        } else {
+            posting.status
+        };
+        !(start.is_some_and(|start| date < start) || date >= last.end.as_str())
+            && (options.statuses.is_empty() || options.statuses.contains(&status))
+            && !(options.real && posting.ptype != PostingType::Regular)
+    };
+    // The account `posting` counts in, its own when pivoted, and whether
+    // the query matches it.
+    let named = |txn: &Transaction, posting: &Posting| {
+        let tags = tags_of(posting);
+        match &pivot {
+            None => (
+                posting.account.0.clone(),
+                None,
+                options
+                    .query
+                    .matches_as(txn, posting, &tags, &[&posting.account.0], &type_of),
+            ),
+            Some(pivot) => {
+                let pivoted = pivot.name(txn, posting, &tags_of);
+                let matched = options.query.matches_as(
+                    txn,
+                    posting,
+                    &tags,
+                    &[&pivoted, &posting.account.0],
+                    &type_of,
+                );
+                (pivoted, Some(posting.account.0.clone()), matched)
+            }
+        }
+    };
+    // `posting` as the report adds it up under `account`, in the column
+    // its `date` falls in (the last for a date after the report, as in
+    // hledger); `None` when the query's `cur:` and `amt:` terms keep none
+    // of it.
+    let selection = |txn: &Transaction,
+                     posting: &Posting,
+                     date: &str,
+                     account: String,
+                     own: Option<String>|
+     -> Result<Option<Selected>, CommandError> {
+        let kept = if options.calculation == Calculation::Gain {
+            amounts::gain(posting, options)?
+        } else {
+            amounts::kept(posting, options)?
+        };
+        let Some(kept) = kept else {
+            return Ok(None);
+        };
+        let (amount, precisions) = if options.calculation == Calculation::Count {
+            (amounts::count_one(), Precisions::default())
+        } else {
+            value_posting(valuer, options, txn, posting, date, kept)?
+        };
+        let column = columns
+            .partition_point(|column| column.start.as_str() <= date)
+            .checked_sub(1);
+        Ok(Some(Selected {
+            account,
+            own,
+            column,
+            amount,
+            precisions,
+        }))
+    };
     let mut selected = Vec::new();
     for txn in &journal.transactions {
-        for posting in &txn.postings {
-            if crate::lots::is_assertion_carrier(posting) {
-                continue;
-            }
-            let date = posting_date(txn, posting, options.date2);
-            if start.is_some_and(|start| date < start) || date >= last.end.as_str() {
-                continue;
-            }
-            let status = if posting.status == Status::Unmarked {
-                txn.status
-            } else {
-                posting.status
-            };
-            if !(options.statuses.is_empty() || options.statuses.contains(&status))
-                || (options.real && posting.ptype != PostingType::Regular)
-            {
-                continue;
-            }
-            let tags = tags_of(posting);
-            let (account, own, matched) = match &pivot {
-                None => (
-                    posting.account.0.clone(),
-                    None,
-                    options
-                        .query
-                        .matches_as(txn, posting, &tags, &[&posting.account.0], &type_of),
-                ),
-                Some(pivot) => {
-                    let pivoted = pivot.name(txn, posting, &tags_of);
-                    let matched = options.query.matches_as(
-                        txn,
+        let postings = txn
+            .postings
+            .iter()
+            .filter(|posting| !crate::lots::is_assertion_carrier(posting));
+        if options.related {
+            let looked: Vec<_> = postings
+                .map(|posting| {
+                    let date = posting_date(txn, posting, options.date2);
+                    let (account, own, matched) = named(txn, posting);
+                    (
                         posting,
-                        &tags,
-                        &[&pivoted, &posting.account.0],
-                        &type_of,
-                    );
-                    (pivoted, Some(posting.account.0.clone()), matched)
-                }
-            };
-            if !matched {
+                        date,
+                        account,
+                        own,
+                        matched && passes(txn, posting, date),
+                    )
+                })
+                .collect();
+            if !looked.iter().any(|(.., matched)| *matched) {
                 continue;
             }
-            let kept = if options.calculation == Calculation::Gain {
-                amounts::gain(posting, options)?
-            } else {
-                amounts::kept(posting, options)?
-            };
-            let Some(kept) = kept else {
-                continue;
-            };
-            let (amount, precisions) = if options.calculation == Calculation::Count {
-                (amounts::count_one(), Precisions::default())
-            } else {
-                value_posting(valuer, options, txn, posting, date, kept)?
-            };
-            let column = columns
-                .partition_point(|column| column.start.as_str() <= date)
-                .checked_sub(1);
-            selected.push(Selected {
-                account,
-                own,
-                column,
-                amount,
-                precisions,
-            });
+            for (posting, date, account, own, _) in
+                looked.into_iter().filter(|(.., matched)| !matched)
+            {
+                selected.extend(selection(txn, posting, date, account, own)?);
+            }
+        } else {
+            for posting in postings {
+                let date = posting_date(txn, posting, options.date2);
+                if !passes(txn, posting, date) {
+                    continue;
+                }
+                let (account, own, matched) = named(txn, posting);
+                if matched {
+                    selected.extend(selection(txn, posting, date, account, own)?);
+                }
+            }
         }
     }
     Ok(selected)

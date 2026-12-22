@@ -539,10 +539,73 @@ account assets:bank:checking  ; type: C
     );
 }
 
+/// Food bought twice from the bank, once with the food posting dated a
+/// month after its entry.
+const RELATED: &str = "\
+2026-01-05 shop
+  expenses:food  $10
+  assets:bank
+2026-01-20 pay
+  assets:bank  $50
+  income:job
+2026-02-10 dated
+  expenses:food  $20  ; date: 2026-03-02
+  assets:bank
+";
+
+/// `--related` adds up the postings the query doesn't match, in each entry
+/// where it matches one; the report's dates are part of the match.
+#[test]
+fn related_adds_up_the_other_postings_of_the_matched_entries() {
+    assert_eq!(
+        rows(RELATED, &["--related", "food"]),
+        ["assets:bank $-30", "= $-30"]
+    );
+    // The bank leg dated before the start is related but outside the
+    // report, so a change report shows nothing, even with -E; -H counts it.
+    assert_eq!(
+        rows(RELATED, &["--related", "--begin=2026-03-01", "food"]),
+        ["= 0"]
+    );
+    assert_eq!(
+        rows(
+            RELATED,
+            &["--related", "--begin=2026-03-01", "--empty", "food"]
+        ),
+        ["= 0"]
+    );
+    assert_eq!(
+        rows(
+            RELATED,
+            &["--related", "--historical", "--begin=2026-03-01", "food"]
+        ),
+        ["assets:bank $-30", "= $-30"]
+    );
+    // A related posting dated after the end falls in the last column.
+    assert_eq!(
+        rows(RELATED, &["--related", "--end=2026-03-01", "bank"]),
+        ["expenses:food $30", "income:job $-50", "= $-20"]
+    );
+    assert_eq!(
+        rows(
+            RELATED,
+            &["--related", "--monthly", "--end=2026-03-01", "bank"]
+        ),
+        [
+            "expenses:food: $10 | $20 ; $30 ; $15",
+            "income:job: $-50 | 0 ; $-50 ; $-25",
+            "=: $-40 | $20 ; $-20 ; $-10",
+        ]
+    );
+}
+
 #[test]
 fn what_balance_does_not_compute_yet_is_refused_by_name() {
-    let error = run(TAGGED, &["--related"]).expect_err("refused");
-    assert_eq!(error.unsupported(), Some("balance --related (-r)"));
+    let error = run(RELATED, &["--budget", "--related"]).expect_err("refused");
+    assert_eq!(
+        error.unsupported(),
+        Some("balance --budget with --related (-r)")
+    );
 }
 
 /// Without `--date2` a `date2:` term is dropped; with it, it narrows the

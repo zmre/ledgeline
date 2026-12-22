@@ -1372,6 +1372,52 @@ source = "balance -r -M expenses:food"
 notes = "What paid for food, by month."
 
 [[case]]
+name = "related-bal-cleared"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r -C assets:bank:checking"
+notes = "The status is part of the match: the rent entry's cleared checking leg selects its unmarked rent leg."
+
+[[case]]
+name = "related-bal-commodity"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r 'cur:€' travel"
+notes = "The dollar travel leg doesn't match, so it is related, but cur: then keeps only the euros."
+
+[[case]]
+name = "related-bal-dated-sibling"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r -M -e 2026-03-01 assets:bank:checking"
+notes = "A grocery leg dated after the end is related to its checking leg and lands in the last column."
+
+[[case]]
+name = "related-bal-historical"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r -H -b 2026-03-01 expenses:food:groceries"
+
+[[case]]
+name = "related-bal-real"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r -R assets:bank:savings"
+notes = "The virtual savings leg doesn't match --real, so its entry adds nothing."
+
+[[case]]
+name = "related-bal-pivot"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r --pivot trip expenses"
+
+[[case]]
+name = "related-bal-type"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r type:C"
+differs = "hledger matches --related postings without account types, so a type: term matches no posting and a not:type: term every one; Ledgeline matches type: as it does without --related"
+
+[[case]]
+name = "related-reg-not-type"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -r not:type:C assets:bank:checking"
+differs = "hledger matches --related postings without account types, so a type: term matches no posting and a not:type: term every one; Ledgeline matches type: as it does without --related"
+
+[[case]]
 name = "depth0-bal-flag"
 journals = ["fixtures/oracle/reports/reading/register.journal"]
 source = "balance --depth expenses=0"

@@ -90,6 +90,7 @@ Argument syntax (attached values, combined short flags, `-NUM`, `--budget=`/`--f
 | `not:date:` | Drops the postings (in `print`, the entries) dated in the period; the report span stays as it would be without it. |
 | `--flat`, `--tree` | The last wins; flat by default. |
 | `-C`, `-P`, `-U` | Combine; `status:` narrows further. |
+| `-r` | In each entry where a posting matches, the postings that don't. The report's dates, statuses and `--real` are part of the match, so a sibling dated outside the report still counts (after the end it lands in the last column); `cur:` and `amt:` then trim the siblings' amounts. A `type:` term matches by account type; under `-r` hledger matches no posting by a `type:` term and every one by `not:type:` (the oracle's `related-bal-type` and `related-reg-not-type` cases). `--budget` with `-r` is refused. |
 | Repeated flags | `--alias` accumulates; `--pivot`, `--drop`, `--forecast`: the last wins. |
 
 Dates: `2 months ago` is that whole month and `3 weeks ago` that whole week; `thismonth` needs no space; `qN`, month names, `M/D` and a bare day are in today's year or month. `last|this|next MONTHNAME` is that whole month in the nearest year on that side of today (`this` counts as `next`); `last|this|next WEEKDAY` is one day, 1–7 days back or ahead; a bare weekday is refused, as hledger refuses it.
