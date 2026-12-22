@@ -14,6 +14,9 @@ import type {PeriodReport, PeriodRow, PeriodRowKind} from "../types";
 import {compressPeriodRows} from "./displayRows";
 import {cashFlowChartReport} from "./cashFlowRows";
 import {periodStack, slotsBySize, splitBySign, stackCommodity, stackSegments, type StackSegment} from "./periodStack";
+
+/** The engine named no money (an older one): the chart draws the commodity most figures are in. */
+const NO_MONEY: ReadonlySet<string> = new Set();
 import {periodsOf} from "../test-helpers";
 
 /** `{$: 12.34}`-style amounts from whole dollars, exact. */
@@ -116,7 +119,7 @@ function assertAgreement(r: PeriodReport): void {
         });
     }
 
-    const stack = periodStack(r, DEFAULT_PALETTE, "$");
+    const stack = periodStack(r, DEFAULT_PALETTE, "$", NO_MONEY);
     r.buckets.forEach((_, b) => {
         expect(stack.net[b]).toBe(amountIn(r.totals[b], stack.commodity));
         const drawn = stack.series.reduce((sum, s) => sum + (s.values[b] ?? 0), 0);
@@ -141,13 +144,13 @@ describe("UNIT periodStack — the chart agrees with the table", () => {
     });
 
     it("stacks the sample cash flow's activities, and the effect of exchange rates, as the statement names them", () => {
-        const stack = periodStack(SAMPLE_CASH_FLOW, DEFAULT_PALETTE, "$");
+        const stack = periodStack(SAMPLE_CASH_FLOW, DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.omitted).toEqual(["EUR"]);
         expect(stack.entities.map((e) => e.label)).toEqual(["Operating", "Investing", "Exchange rates"]);
     });
 
     it("stacks every sample net-worth row the table shows, assets then liabilities", () => {
-        const stack = periodStack(SAMPLE_NET_WORTH, DEFAULT_PALETTE, "$");
+        const stack = periodStack(SAMPLE_NET_WORTH, DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.entities.map((e) => [e.key, e.label, e.side])).toEqual([
             ["assets:bank", "bank", "up"],
             ["assets:broker", "broker", "up"],
@@ -220,7 +223,7 @@ describe("UNIT periodStack — sides", () => {
             dollars("liabilities", [30, -200], "liability"),
             dollars("liabilities:cc", [30, -200], "liability"), // a refund in the first bucket
         ];
-        const stack = periodStack(report(rows, [-20, -100]), DEFAULT_PALETTE, "$");
+        const stack = periodStack(report(rows, [-20, -100]), DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.entities.map((e) => [e.key, e.side])).toEqual([
             ["assets:checking", "up"],
             ["liabilities:cc", "down"],
@@ -238,7 +241,7 @@ describe("UNIT periodStack — sides", () => {
 
     it("places kind-less rows by the sign of their window total, in table order", () => {
         const rows = [dollars("assets:broker", [100, -400]), dollars("expenses:rent", [-300, -300]), dollars("income:salary", [500, 500])];
-        const stack = periodStack(report(rows, [300, -200]), DEFAULT_PALETTE, "$");
+        const stack = periodStack(report(rows, [300, -200]), DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.entities.map((e) => [e.key, e.side])).toEqual([
             ["assets:broker", "down"],
             ["expenses:rent", "down"],
@@ -247,13 +250,13 @@ describe("UNIT periodStack — sides", () => {
     });
 
     it("places a mixed row by its sign too", () => {
-        const stack = periodStack(report([dollars("assets", [-10], "mixed")], [-10], ["2026"]), DEFAULT_PALETTE, "$");
+        const stack = periodStack(report([dollars("assets", [-10], "mixed")], [-10], ["2026"]), DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.entities[0].side).toBe("down");
     });
 
     it("groups classified rows up side first, each in table order, while colours go biggest first", () => {
         const rows = [dollars("bank", [100], "asset"), dollars("cc", [-30], "liability"), dollars("house", [500], "asset")];
-        const stack = periodStack(report(rows, [570], ["2026"]), DEFAULT_PALETTE, "$");
+        const stack = periodStack(report(rows, [570], ["2026"]), DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.entities.map((e) => [e.key, e.color])).toEqual([
             ["bank", DEFAULT_PALETTE.categorical[1]],
             ["house", DEFAULT_PALETTE.categorical[0]],
@@ -274,7 +277,7 @@ describe("UNIT periodStack — splitting by sign", () => {
     });
 
     it("splits a table account that changes sign into halves of one entity", () => {
-        const stack = periodStack(CASH_FLOW, DEFAULT_PALETTE, "$");
+        const stack = periodStack(CASH_FLOW, DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.series.filter((s) => s.entity === "assets:bank:savings").map((s) => s.values)).toEqual([
             [0, 30, 10],
             [-30, 0, 0],
@@ -309,7 +312,7 @@ describe("UNIT periodStack — every account, and its colour", () => {
         ["a net worth", true],
     ])("folds nothing in %s: every table account past the palette is still its own entity", (_, kinds) => {
         const r = wide(kinds);
-        const stack = periodStack(r, DEFAULT_PALETTE, "$");
+        const stack = periodStack(r, DEFAULT_PALETTE, "$", NO_MONEY);
         const leaves = compressPeriodRows(r.rows).filter((d) => d.indent > 0);
         expect(stack.entities.map((e) => e.label).sort()).toEqual(leaves.map((d) => d.label).sort());
         assertAgreement(r);
@@ -320,7 +323,7 @@ describe("UNIT periodStack — every account, and its colour", () => {
         ["a net worth", true],
     ])("gives all eleven accounts their own slot, biggest first, and none `other`, in %s", (_, kinds) => {
         const r = wide(kinds);
-        const byKey = new Map(periodStack(r, DEFAULT_PALETTE, "$").entities.map((e) => [e.key, e.color]));
+        const byKey = new Map(periodStack(r, DEFAULT_PALETTE, "$", NO_MONEY).entities.map((e) => [e.key, e.color]));
         const inTableOrder = compressPeriodRows(r.rows)
             .filter((d) => d.indent > 0)
             .map((d) => byKey.get(d.row.account));
@@ -337,7 +340,7 @@ describe("UNIT periodStack — every account, and its colour", () => {
     ])("uses every slot before grey, and only the smallest accounts past the palette go `other`, never cycling, in %s", (_, kinds) => {
         const count = SLOTS + 3;
         const r = wide(kinds, count);
-        const byKey = new Map(periodStack(r, DEFAULT_PALETTE, "$").entities.map((e) => [e.key, e.color]));
+        const byKey = new Map(periodStack(r, DEFAULT_PALETTE, "$", NO_MONEY).entities.map((e) => [e.key, e.color]));
         const inTableOrder = compressPeriodRows(r.rows)
             .filter((d) => d.indent > 0)
             .map((d) => byKey.get(d.row.account));
@@ -364,7 +367,7 @@ describe("UNIT periodStack — every account, and its colour", () => {
             rows: CASH_FLOW.rows.map((r) => ({...r, values: r.values.map(maNeg)})),
             totals: CASH_FLOW.totals.map(maNeg),
         };
-        const colour = (r: PeriodReport) => periodStack(r, DEFAULT_PALETTE, "$").entities.map((e) => [e.key, e.color]);
+        const colour = (r: PeriodReport) => periodStack(r, DEFAULT_PALETTE, "$", NO_MONEY).entities.map((e) => [e.key, e.color]);
         expect(colour(flipped)).toEqual(colour(CASH_FLOW));
     });
 
@@ -372,7 +375,8 @@ describe("UNIT periodStack — every account, and its colour", () => {
         const stack = periodStack(
             report([dollars("assets:bank", [100, -20, 300]), dollars("income:salary", [50, 50, 50])], [150, 30, 350]),
             DEFAULT_PALETTE,
-            "$"
+            "$",
+            NO_MONEY
         );
         const bank = stack.series.filter((s) => s.entity === "assets:bank");
         expect(bank).toHaveLength(2);
@@ -380,7 +384,7 @@ describe("UNIT periodStack — every account, and its colour", () => {
     });
 
     it("draws nothing for an account that is zero throughout, and spends no colour on it", () => {
-        const stack = periodStack(report([dollars("assets:a", [0, 0]), dollars("assets:b", [5, 5])], [5, 5]), DEFAULT_PALETTE, "$");
+        const stack = periodStack(report([dollars("assets:a", [0, 0]), dollars("assets:b", [5, 5])], [5, 5]), DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.entities.map((e) => [e.key, e.color])).toEqual([["assets:b", DEFAULT_PALETTE.categorical[0]]]);
     });
 });
@@ -396,7 +400,7 @@ describe("UNIT periodStack — pinned colours", () => {
             pinned("Financing", [900, 0], "accent"),
             pinned("Exchange rates", [1, 1], "other"),
         ];
-        const stack = periodStack(report(rows, [891, -4]), DEFAULT_PALETTE, "$");
+        const stack = periodStack(report(rows, [891, -4]), DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.entities.map((e) => [e.key, e.color])).toEqual([
             ["Operating", DEFAULT_PALETTE.theme.info],
             ["Investing", DEFAULT_PALETTE.theme.secondary],
@@ -407,7 +411,7 @@ describe("UNIT periodStack — pinned colours", () => {
 
     it("colours unpinned rows biggest-first among themselves: a pin takes no slot", () => {
         const rows = [dollars("small", [1]), pinned("huge", [1000], "accent"), dollars("big", [50])];
-        const stack = periodStack(report(rows, [1051], ["2026"]), DEFAULT_PALETTE, "$");
+        const stack = periodStack(report(rows, [1051], ["2026"]), DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.entities.map((e) => [e.key, e.color])).toEqual([
             ["small", DEFAULT_PALETTE.categorical[1]],
             ["huge", DEFAULT_PALETTE.theme.accent],
@@ -417,7 +421,7 @@ describe("UNIT periodStack — pinned colours", () => {
 
     it("lets a parent's own segment inherit its row's pin", () => {
         const rows = [pinned("assets", [30], "info"), dollars("assets:bank", [10])];
-        const stack = periodStack(report(rows, [30], ["2026"]), DEFAULT_PALETTE, "$");
+        const stack = periodStack(report(rows, [30], ["2026"]), DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.entities.map((e) => [e.key, e.color])).toEqual([
             ["assets (own)", DEFAULT_PALETTE.theme.info],
             ["assets:bank", DEFAULT_PALETTE.categorical[0]],
@@ -427,7 +431,7 @@ describe("UNIT periodStack — pinned colours", () => {
     it("uses the palette it is handed, so a theme switch recolours the pins", () => {
         const palette = {...DEFAULT_PALETTE, theme: {info: "#000001", secondary: "#000002", accent: "#000003"}};
         // The sample journal has no financing, and an exchange-rate effect.
-        const stack = periodStack(SAMPLE_CASH_FLOW, palette, "$");
+        const stack = periodStack(SAMPLE_CASH_FLOW, palette, "$", NO_MONEY);
         expect(stack.entities.map((e) => [e.key, e.color])).toEqual([
             ["Operating", "#000001"],
             ["Investing", "#000002"],
@@ -440,21 +444,60 @@ describe("UNIT periodStack — commodity", () => {
     it("charts the commodity carrying the most figures, and names the rest", () => {
         const rows: PeriodRow[] = [row("assets:checking", [usd(10), usd(20), usd(30)]), row("assets:wise", [eur(5), new Map(), new Map()])];
         const r: PeriodReport = {buckets: ["a", "b", "c"], periods: periodsOf(["a", "b", "c"]), rows, totals: [both(10, 5), usd(20), usd(30)]};
-        expect(stackCommodity(r, "X")).toEqual({commodity: "$", omitted: ["EUR"]});
-        const stack = periodStack(r, DEFAULT_PALETTE, "X");
+        expect(stackCommodity(r, "X", NO_MONEY)).toEqual({commodity: "$", omitted: ["EUR"]});
+        const stack = periodStack(r, DEFAULT_PALETTE, "X", NO_MONEY);
         // wise holds only EUR: nothing to draw, so no entity — the note names EUR.
         expect(stack.entities.map((e) => e.key)).toEqual(["assets:checking"]);
         expect(stack.net).toEqual([10, 20, 30]);
     });
 
     it("falls back when the report holds no commodity at all", () => {
-        expect(stackCommodity({buckets: ["a"], periods: periodsOf(["a"]), rows: [], totals: [new Map()]}, "$")).toEqual({commodity: "$", omitted: []});
+        expect(stackCommodity({buckets: ["a"], periods: periodsOf(["a"]), rows: [], totals: [new Map()]}, "$", NO_MONEY)).toEqual({
+            commodity: "$",
+            omitted: [],
+        });
+    });
+
+    // A rupee book whose dollar accounts post in every period: dollars carry
+    // the most figures, but three accounts hold rupees to the dollars' two.
+    // The parent `assets:bank` repeats its children's rupees and is not counted.
+    const rupeeBook = (): PeriodReport => {
+        const inr = (n: number): MixedAmount => new Map([["₹", dec(n * 100, 2)]]);
+        const rows: PeriodRow[] = [
+            row("assets:bank", [inr(400), inr(500), new Map()]),
+            row("assets:bank:chase", [inr(400), new Map(), new Map()]),
+            row("assets:bank:hdfc", [new Map(), inr(500), new Map()]),
+            row("assets:broker", [usd(10), usd(20), usd(30)]),
+            row("assets:cash", [usd(1), usd(2), usd(3)]),
+            row("liabilities:card", [new Map(), inr(-50), new Map()]),
+        ];
+        return {buckets: ["a", "b", "c"], periods: periodsOf(["a", "b", "c"]), rows, totals: [usd(11), usd(22), usd(33)]};
+    };
+
+    it("leads with the money most accounts hold, not the most figures", () => {
+        expect(stackCommodity(rupeeBook(), "X", new Set(["$", "₹"]))).toEqual({commodity: "₹", omitted: ["$"]});
+    });
+
+    it("draws the most figures when the engine names no money", () => {
+        expect(stackCommodity(rupeeBook(), "X", NO_MONEY)).toEqual({commodity: "$", omitted: ["₹"]});
+    });
+
+    it("never leads with a share, however many accounts hold it", () => {
+        const shares = (n: number): MixedAmount => new Map([["AAPL", dec(n, 0)]]);
+        const rows: PeriodRow[] = [
+            row("assets:broker:a", [shares(1)]),
+            row("assets:broker:b", [shares(2)]),
+            row("assets:broker:c", [shares(3)]),
+            row("assets:cash", [usd(5)]),
+        ];
+        const r: PeriodReport = {buckets: ["a"], periods: periodsOf(["a"]), rows, totals: [both(5, 0)]};
+        expect(stackCommodity(r, "X", new Set(["$"])).commodity).toBe("$");
     });
 });
 
 describe("UNIT periodStack — the net", () => {
     it("takes the net from the table's Net row, not from the parts", () => {
-        const stack = periodStack(report([dollars("assets:a", [5, 5])], [7, 9]), DEFAULT_PALETTE, "$");
+        const stack = periodStack(report([dollars("assets:a", [5, 5])], [7, 9]), DEFAULT_PALETTE, "$", NO_MONEY);
         expect(stack.net).toEqual([7, 9]);
     });
 });

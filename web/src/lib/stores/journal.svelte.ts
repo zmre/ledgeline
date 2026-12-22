@@ -41,6 +41,7 @@ const openAccountNames = $derived.by(() => {
     });
 });
 let dominantCommodity = $state<string>("$");
+let money = $state.raw<ReadonlySet<string>>(new Set());
 /** The engine's name for the journal on screen, and its main file — the app bar's label. */
 let title = $state<string | null>(null);
 let file = $state<string | null>(null);
@@ -104,6 +105,7 @@ async function doRefresh(token: number, signal: AbortSignal): Promise<void> {
             closedAccounts = info.closedAccounts;
             reportStyles = info.reportStyles;
             dominantCommodity = info.dominantCommodity;
+            money = info.money;
             // Amount inputs read and prefill in these marks.
             setInputMarks(info.reportStyles, info.dominantCommodity);
             txnCount = info.txnCount;
@@ -170,6 +172,10 @@ export const journal = {
     /** The journal's most-posted commodity — the ONE "which commodity" rule; "$" until loaded. */
     get dominantCommodity(): string {
         return dominantCommodity;
+    },
+    /** The posted commodities that are money (`JournalInfo.money`): what a chart of one commodity leads with. Empty until loaded. */
+    get money(): ReadonlySet<string> {
+        return money;
     },
     /** How many transactions the journal holds. */
     get txnCount(): number {

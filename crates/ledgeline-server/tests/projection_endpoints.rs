@@ -1110,9 +1110,52 @@ async fn lookback_sets_the_actual_columns_and_where_projection_starts() {
     }
 }
 
+/// `mixed` in dollars, at 10^-12, with the GLD and TSLA it holds valued at
+/// the purchase prices the Reports tab's market value reads for them: GLD at
+/// $200 (its gift's cost, read backwards) and TSLA at $315.00 (its sale).
+fn dollars_at_purchase_prices(mixed: &Value) -> i128 {
+    mixed
+        .as_object()
+        .expect("an amount")
+        .iter()
+        .map(|(commodity, dec)| {
+            let mantissa: i128 = dec["mantissa"]
+                .as_str()
+                .expect("mantissa")
+                .parse()
+                .expect("parses");
+            let places = dec["places"].as_u64().expect("places") as u32;
+            let scaled = mantissa * 10_i128.pow(12 - places);
+            match commodity.as_str() {
+                "$" => scaled,
+                "GLD" => scaled * 200,
+                "TSLA" => scaled * 315,
+                other => panic!("{other} in {mixed}"),
+            }
+        })
+        .sum()
+}
+
+/// `mixed`, which the Reports tab's market value puts all in dollars, at
+/// 10^-12.
+fn reports_dollars(mixed: &Value) -> i128 {
+    let object = mixed.as_object().expect("an amount");
+    assert!(
+        object.keys().all(|commodity| commodity == "$"),
+        "all in dollars: {mixed}"
+    );
+    exact(mixed)
+}
+
 /// The ACTUAL columns are the Reports tab's own statements for those periods
-/// — the same code, the same groups, the same valuation — and a real
-/// transaction dated on or after the cutoff is in no column at all.
+/// — the balance sheet market-valued (Reports' `value=market`), the income
+/// statement as recorded, the projection's default — and a real transaction
+/// dated on or after the cutoff is in no column at all.
+///
+/// Projections value with `P` directives alone, as `hledger bs -V` does, so
+/// the gifted GLD and the TSLA short stay share counts there, where the
+/// Reports tab's market value reads their purchase prices. Valued at those,
+/// every box agrees.
 #[tokio::test]
 async fn the_actual_columns_are_the_reports_tabs_statements() {
     let projection = run(json!({
@@ -1124,7 +1167,8 @@ async fn the_actual_columns_are_the_reports_tabs_statements() {
     assert_eq!(projection["lookback"], json!(["2026-05", "2026-06"]));
 
     // The balance sheet at the end of June, column for column.
-    let (status, text) = get("/api/reports/balancesheet/grouped?asOf=2026-06-30").await;
+    let (status, text) =
+        get("/api/reports/balancesheet/grouped?asOf=2026-06-30&value=market").await;
     assert_eq!(status, StatusCode::OK, "{text}");
     let june: Value = serde_json::from_str(&text).expect("JSON");
     let sheet = &projection["balanceSheet"];
@@ -1136,33 +1180,190 @@ async fn the_actual_columns_are_the_reports_tabs_statements() {
         .zip(june["sections"].as_array().expect("sections"))
     {
         assert_eq!(section["kind"], reports["kind"]);
-        assert_eq!(section["total"][1], reports["total"], "{}", section["kind"]);
-        for group in reports["groups"].as_array().expect("groups") {
+        assert_eq!(
+            dollars_at_purchase_prices(&section["total"][1]),
+            reports_dollars(&reports["total"]),
+            "{}",
+            section["kind"]
+        );
+        // Projections still split equity's computed lines the older way
+        // (retained earnings as recorded, the valuation adjustment the rest);
+        // the Reports tab values retained earnings per posting, as its income
+        // statement does. The box totals above agree either way.
+        for group in reports["groups"]
+            .as_array()
+            .expect("groups")
+            .iter()
+            .filter(|group| group["source"] != "computed")
+        {
             let pivoted = section["groups"]
                 .as_array()
                 .expect("groups")
                 .iter()
                 .find(|g| g["name"] == group["name"] && g["term"] == group["term"])
                 .unwrap_or_else(|| panic!("{} is in the pivot", group["name"]));
-            assert_eq!(pivoted["total"][1], group["total"], "{}", group["name"]);
+            assert_eq!(
+                dollars_at_purchase_prices(&pivoted["total"][1]),
+                reports_dollars(&group["total"]),
+                "{}",
+                group["name"]
+            );
         }
     }
-    assert_eq!(sheet["netWorth"][1], june["netWorth"]);
+    assert_eq!(
+        dollars_at_purchase_prices(&sheet["netWorth"][1]),
+        reports_dollars(&june["netWorth"])
+    );
 
-    // The income statement's two actual months.
+    // The income statement's two actual months, as recorded by default:
+    // `hledger -f fixtures/sample.journal is -M -b 2026-05-01 -e 2026-07-01`
+    // says `$1,899.93` and `$-1,685.02, -228,75 EUR`.
+    let actual = &projection["incomeStatement"]["netIncome"]["values"];
+    let cents = 10_i128.pow(10);
+    assert_eq!(exact(&actual[0]), 189_993 * cents);
+    assert_eq!(exact(&actual[1]), -168_502 * cents);
+    assert_eq!(actual[1]["EUR"], json!({"mantissa": "-22875", "places": 2}));
+    assert_eq!(projection["incomeStatement"]["value"], "none");
+    // Column for column, the Reports P&L over the same months.
     let (status, text) = get(
-        "/api/reports/incomestatement/grouped?from=2026-05-01&to=2026-06-30&interval=monthly&compare=none",
+        "/api/reports/incomestatement/grouped?from=2026-05-01&to=2026-06-30\
+         &interval=monthly&compare=none",
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{text}");
-    let months: Value = serde_json::from_str(&text).expect("JSON");
-    let actual = &projection["incomeStatement"]["netIncome"]["values"];
-    assert_eq!(actual[0], months["netIncome"]["values"][0]);
-    assert_eq!(actual[1], months["netIncome"]["values"][1]);
+    let reports: Value = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(
+        actual.as_array().expect("values")[..2],
+        reports["netIncome"]["values"].as_array().expect("values")[..]
+    );
 
     // July is projected: sample.journal's real July 1–3 postings are left
     // out, so July's net income is the scenario's rent alone.
     assert_eq!(net_income(&projection), [-4200]);
+}
+
+/// Show in $: the income statement values each posting at its own date, as
+/// the Reports P&L does under the same choice, and says so.
+#[tokio::test]
+async fn shown_in_a_commodity_the_income_statement_is_the_reports_pnl() {
+    let projection = run(json!({
+        "scenario": scenario_with(vec![rent_line()], vec![]),
+        "asOf": "2026-07-08",
+        "count": 1,
+        "valueIn": "$"
+    }))
+    .await;
+    let statement = &projection["incomeStatement"];
+    // `hledger -f fixtures/sample.journal is -M -b 2026-05-01 -e 2026-07-01
+    // --value=then,$ --infer-market-prices` says `$1,899.93` and `$-1,948.08`.
+    let actual = &statement["netIncome"]["values"];
+    let cents = 10_i128.pow(10);
+    assert_eq!(exact(&actual[0]), 189_993 * cents);
+    assert_eq!(exact(&actual[1]) / cents, -194_808);
+    assert!(actual[1].get("EUR").is_none(), "{actual}");
+    assert_eq!(statement["value"], "market");
+    assert_eq!(statement["base"], "$");
+    let (status, text) = get(
+        "/api/reports/incomestatement/grouped?from=2026-05-01&to=2026-06-30\
+         &interval=monthly&compare=none&valueIn=%24",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let reports: Value = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(
+        actual.as_array().expect("values")[..2],
+        reports["netIncome"]["values"].as_array().expect("values")[..]
+    );
+    assert_eq!(statement["meta"], reports["meta"]);
+    // The Commodities control's offer rides on the statement.
+    assert_eq!(statement["commodities"]["present"], json!(["$", "EUR"]));
+}
+
+/// The income statement's choice is parsed as the Reports P&L parses it:
+/// the same refusals, before any work.
+#[tokio::test]
+async fn a_choice_the_reports_pnl_refuses_is_refused() {
+    for (extra, why) in [
+        (json!({"value": "bogus"}), "unknown value"),
+        (json!({"only": ["EUR"], "except": ["$"]}), "only and except"),
+        (json!({"valueIn": "USDD"}), "USDD"),
+    ] {
+        let mut body = json!({
+            "scenario": scenario_with(vec![rent_line()], vec![]),
+            "asOf": "2026-07-08",
+            "count": 1
+        });
+        body.as_object_mut()
+            .expect("object")
+            .extend(extra.as_object().expect("object").clone());
+        let (status, text) = post(body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{extra}: {text}");
+        assert!(text.contains(why), "{extra}: {text}");
+    }
+}
+
+/// A Show in nothing converts into is the Reports' refusal, kind and all:
+/// `x-ledgeline-error: unconvertible`, so the page keeps its Commodities
+/// control to change the choice. A malformed choice carries no kind.
+#[tokio::test]
+async fn a_show_in_nothing_converts_into_says_so_in_a_header() {
+    let kind = |extra: Value| async move {
+        let mut body = json!({
+            "scenario": scenario_with(vec![rent_line()], vec![]),
+            "asOf": "2026-07-08",
+            "count": 1
+        });
+        body.as_object_mut()
+            .expect("object")
+            .extend(extra.as_object().expect("object").clone());
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/projections/run")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .expect("request builds");
+        let response = app(&fixture_journal())
+            .oneshot(request)
+            .await
+            .expect("router responds");
+        let kind = response
+            .headers()
+            .get("x-ledgeline-error")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        (response.status(), kind)
+    };
+    assert_eq!(
+        kind(json!({"valueIn": "USDD"})).await,
+        (StatusCode::BAD_REQUEST, Some("unconvertible".to_string()))
+    );
+    assert_eq!(
+        kind(json!({"value": "bogus"})).await,
+        (StatusCode::BAD_REQUEST, None)
+    );
+}
+
+/// Only EUR: the income statement keeps the euro amounts alone, and the
+/// cash series and balance sheet are untouched by the choice.
+#[tokio::test]
+async fn only_one_commodity_narrows_the_income_statement_alone() {
+    let body = |extra: Value| {
+        let mut body = json!({
+            "scenario": scenario_with(vec![rent_line()], vec![]),
+            "asOf": "2026-07-08",
+            "count": 1
+        });
+        body.as_object_mut()
+            .expect("object")
+            .extend(extra.as_object().expect("object").clone());
+        body
+    };
+    let all = run(body(json!({}))).await;
+    let euros = run(body(json!({"only": ["EUR"]}))).await;
+    let june = &euros["incomeStatement"]["netIncome"]["values"][1];
+    assert_eq!(june, &json!({"EUR": {"mantissa": "-22875", "places": 2}}));
+    assert_eq!(euros["balanceSheet"], all["balanceSheet"]);
+    assert_eq!(euros["cash"], all["cash"]);
 }
 
 // ---------------------------------------------------------------------------
@@ -5273,4 +5474,470 @@ async fn the_sample_projection_loads_beside_the_sample_and_projects_cleanly() {
     assert_eq!(status, StatusCode::OK, "{projection}");
     assert_eq!(projection["warnings"], json!([]));
     assert_eq!(projection["runway"], Value::Null, "{}", projection["cash"]);
+}
+
+// ---------------------------------------------------------------------------
+// Costs and lots a client cannot send
+// ---------------------------------------------------------------------------
+
+/// Rules and a one-off whose amounts carry what the wire has no field for: a
+/// `@` unit cost, a `@@` total, a `{…}` lot, and a turned-off priced rule.
+const PRICED: &str = "\
+; Ledgeline projection
+; projection: Priced
+; created: 2026-01-01
+; updated: 2026-01-01
+
+~ monthly  lunch at the card's rate
+    expenses:travel      €40.00 @ $1.15
+    assets:cash
+
+~ monthly  dinner at the card's total
+    expenses:travel      €20.00 @@ $23.50
+    assets:cash
+
+~ monthly  index fund
+    assets:brokerage      2 VTI {$250.00}
+    assets:cash
+
+; ~ monthly  museum, turned off
+;     expenses:travel      €12.00 @ $1.15
+;     assets:cash
+
+~ monthly  rent
+    expenses:rent      $1500.00
+    assets:cash
+
+~ 2026-09-01  flight
+    expenses:travel      €400.00 @ $1.15
+    assets:cash
+";
+
+const PRICED_FILE: &str = "plans/projection-priced.journal";
+const PRICED_URI: &str = "/api/projections/plans/projection-priced.journal";
+
+/// `scenario` (as served) with the line in `group` set to `mantissa`.
+fn with_line_quantity(scenario: &mut Value, group: &str, mantissa: &str) {
+    let line = scenario["lines"]
+        .as_array_mut()
+        .expect("lines")
+        .iter_mut()
+        .find(|line| line["group"] == group)
+        .unwrap_or_else(|| panic!("no line in {group}"));
+    with_quantity(&mut line["amount"], mantissa);
+}
+
+/// `amount` (as served) at `mantissa`, as the editor sends it: an amount
+/// with a cost or lot says which quantity that was written on.
+fn with_quantity(amount: &mut Value, mantissa: &str) {
+    if amount.get("annotation").is_some() && amount.get("annotatedQuantity").is_none() {
+        amount["annotatedQuantity"] = amount["quantity"].clone();
+    }
+    amount["quantity"]["mantissa"] = json!(mantissa);
+}
+
+/// `scenario` without any amount's `annotation`: what a client from before
+/// the wire carried one sends.
+fn without_annotations(mut scenario: Value) -> Value {
+    for line in scenario["lines"].as_array_mut().expect("lines") {
+        line["amount"]
+            .as_object_mut()
+            .expect("an amount")
+            .remove("annotation");
+    }
+    for event in scenario["events"].as_array_mut().expect("events") {
+        for posting in event["postings"].as_array_mut().expect("postings") {
+            posting["amount"]
+                .as_object_mut()
+                .expect("an amount")
+                .remove("annotation");
+        }
+    }
+    scenario
+}
+
+/// **A save keeps every cost and lot**, whether the client sends each
+/// amount's `annotation` back as served or, from before the wire carried it,
+/// sends none (then each comes back from the file the save was checked
+/// against). A scenario saved back as served rewrites nothing but `updated:`,
+/// an edit to another rule leaves the priced ones byte for byte, and an edit
+/// to a priced amount's number keeps its cost or lot as written.
+#[tokio::test]
+async fn a_save_keeps_every_cost_and_lot() {
+    for shape in [
+        |scenario| scenario,
+        without_annotations as fn(Value) -> Value,
+    ] {
+        a_save_keeps_every_cost_and_lot_as(shape).await;
+    }
+}
+
+async fn a_save_keeps_every_cost_and_lot_as(shape: fn(Value) -> Value) {
+    let tree = Tree::new(&[(PRICED_FILE, PRICED)]);
+    let (status, doc) = file_json(&tree.state, "GET", PRICED_URI, None).await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    let groups: Vec<(&str, &str)> = doc["scenario"]["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .map(|line| {
+            (
+                line["group"].as_str().expect("group"),
+                line["account"].as_str().expect("account"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            ("rule:0", "expenses:travel"),
+            ("rule:1", "expenses:travel"),
+            ("rule:2", "assets:brokerage"),
+            ("off:0", "expenses:travel"),
+            ("rule:3", "expenses:rent"),
+        ],
+        "{}",
+        doc["scenario"]["lines"]
+    );
+    // Each annotation is served as the file writes it.
+    let annotations: Vec<&Value> = doc["scenario"]["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .map(|line| &line["amount"]["annotation"])
+        .collect();
+    assert_eq!(
+        annotations,
+        [
+            &json!("@ $1.15"),
+            &json!("@@ $23.50"),
+            &json!("{$250.00}"),
+            &json!("@ $1.15"),
+            &Value::Null,
+        ]
+    );
+    assert_eq!(
+        doc["scenario"]["events"][0]["postings"][0]["amount"]["annotation"],
+        "@ $1.15"
+    );
+
+    // Saved back as served, and as a client from before layouts sends it:
+    // nothing but `updated:` moves.
+    let legacy_tree = Tree::new(&[(PRICED_FILE, PRICED)]);
+    let (_, legacy_doc) = file_json(&legacy_tree.state, "GET", PRICED_URI, None).await;
+    let (status, saved) = put(
+        &legacy_tree.state,
+        PRICED_URI,
+        &legacy_doc["revision"],
+        shape(active_legacy(&legacy_doc["scenario"])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        sans_updated(&legacy_tree.read(PRICED_FILE)),
+        sans_updated(PRICED)
+    );
+    let (status, saved) = put(
+        &tree.state,
+        PRICED_URI,
+        &doc["revision"],
+        shape(handed_back(&doc["scenario"])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(sans_updated(&tree.read(PRICED_FILE)), sans_updated(PRICED));
+
+    // Another rule edited: the priced ones keep their bytes.
+    let mut scenario = shape(handed_back(&saved["scenario"]));
+    with_line_quantity(&mut scenario, "rule:3", "160000");
+    let (status, saved) = put(&tree.state, PRICED_URI, &saved["revision"], scenario).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let after = tree.read(PRICED_FILE);
+    assert_eq!(
+        sans_updated(&after),
+        sans_updated(PRICED).replace(
+            "    expenses:rent      $1500.00\n",
+            "    expenses:rent  $1600.00\n"
+        )
+    );
+
+    // Each priced number edited: the cost or lot stays as written.
+    let mut scenario = shape(handed_back(&saved["scenario"]));
+    with_line_quantity(&mut scenario, "rule:0", "5000");
+    with_line_quantity(&mut scenario, "rule:1", "2500");
+    with_line_quantity(&mut scenario, "rule:2", "3");
+    with_line_quantity(&mut scenario, "off:0", "1500");
+    with_quantity(&mut scenario["events"][0]["postings"][0]["amount"], "50000");
+    let (status, saved) = put(&tree.state, PRICED_URI, &saved["revision"], scenario).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let after = tree.read(PRICED_FILE);
+    // A unit cost and a unit lot stay as written; the `@@` total moves with
+    // the euros at the same $1.175 a euro, to the cent.
+    for written in [
+        "    expenses:travel  €50.00 @ $1.15\n",
+        "    expenses:travel  €25.00 @@ $29.38\n",
+        "    assets:brokerage  3 VTI {$250.00}\n",
+        ";     expenses:travel  €15.00 @ $1.15\n",
+        "    expenses:travel  €500.00 @ $1.15\n",
+    ] {
+        assert!(after.contains(written), "no {written:?} in:\n{after}");
+    }
+}
+
+/// Rules whose amounts carry a total: a `@@` cost and a `{{…}}` lot.
+const TOTALS: &str = "\
+; Ledgeline projection
+; projection: Totals
+; created: 2026-01-01
+; updated: 2026-01-01
+
+~ monthly  dinner at the card's total
+    expenses:travel      €20.00 @@ $23.50
+    assets:cash
+
+~ monthly  index fund
+    assets:brokerage      4 VTI {{$1000.00}}
+    assets:cash
+";
+
+const TOTALS_FILE: &str = "plans/projection-totals.journal";
+const TOTALS_URI: &str = "/api/projections/plans/projection-totals.journal";
+
+/// **An edited quantity keeps a total's unit price.** `€20.00 @@ $23.50`
+/// edited to `€25.00` is `@@ $29.38` ($1.175 a euro, to the cent, as the
+/// forecast rounds a total that growth moves), and `4 VTI {{$1000.00}}`
+/// edited to 6 is `{{$1500.00}}`: in the run, the preview and the save, and
+/// in a save from a client that sends no annotation. Sent without the
+/// quantity it was served on, an annotation is the file's as written.
+#[tokio::test]
+async fn an_edited_quantity_keeps_a_totals_unit_price() {
+    let tree = Tree::new(&[(TOTALS_FILE, TOTALS)]);
+    let (status, doc) = file_json(&tree.state, "GET", TOTALS_URI, None).await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    let served = handed_back(&doc["scenario"]);
+    let mut edited = served.clone();
+    with_line_quantity(&mut edited, "rule:0", "2500");
+    with_line_quantity(&mut edited, "rule:1", "6");
+
+    // The run: the card pays the moved total.
+    let card = |projection: &Value| {
+        let entries = projection["journal"]["entries"]
+            .as_array()
+            .expect("entries");
+        let dinner = entries
+            .iter()
+            .find(|entry| entry["txn"]["postings"][0]["account"] == "expenses:travel")
+            .unwrap_or_else(|| panic!("no dinner in {entries:?}"));
+        posting_qty(&dinner["txn"]["postings"][1])
+    };
+    let body = |scenario: &Value| json!({"scenario": scenario, "asOf": "2026-07-08", "count": 1, "journal": true});
+    assert_eq!(card(&run(body(&edited)).await), (-2938, 2));
+    let mut unanchored = served.clone();
+    unanchored["lines"][0]["amount"]["quantity"]["mantissa"] = json!("2500");
+    assert_eq!(card(&run(body(&unanchored)).await), (-2350, 2));
+
+    // The preview.
+    let item = edited["layout"]
+        .as_array()
+        .expect("a layout")
+        .iter()
+        .find(|item| item["key"] == "rule:0")
+        .expect("the dinner's item");
+    let (status, rendered) = render(&tree.state, rendering(&edited, &[item]), "rule:0").await;
+    assert_eq!(status, StatusCode::OK, "{rendered}");
+    assert!(
+        rendered["text"]
+            .as_str()
+            .expect("text")
+            .contains("€25.00 @@ $29.38"),
+        "{rendered}"
+    );
+
+    // The save, as sent and from a client that sends no annotation.
+    let mut legacy = without_annotations(served.clone());
+    with_line_quantity(&mut legacy, "rule:0", "2500");
+    with_line_quantity(&mut legacy, "rule:1", "6");
+    for scenario in [edited, legacy] {
+        let tree = Tree::new(&[(TOTALS_FILE, TOTALS)]);
+        let (_, doc) = file_json(&tree.state, "GET", TOTALS_URI, None).await;
+        let (status, saved) = put(&tree.state, TOTALS_URI, &doc["revision"], scenario).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let after = tree.read(TOTALS_FILE);
+        for written in [
+            "    expenses:travel  €25.00 @@ $29.38\n",
+            "    assets:brokerage  6 VTI {{$1500.00}}\n",
+        ] {
+            assert!(after.contains(written), "no {written:?} in:\n{after}");
+        }
+    }
+}
+
+/// A priced rule as the page sends it: `40,00 EUR @ $1.15` a month on the
+/// card, the annotation exactly as a file's amount is served.
+fn priced_lodging(annotation: Option<&str>) -> Value {
+    let mut amount =
+        json!({"commodity": "EUR", "quantity": {"mantissa": "4000", "places": 2}, "precision": 2});
+    if let Some(annotation) = annotation {
+        amount["annotation"] = json!(annotation);
+    }
+    json!({
+        "id": "lodging",
+        "group": "rule:0",
+        "account": "expenses:travel:lodging",
+        "amount": amount,
+        "period": {"raw": "monthly"},
+        "growth": null,
+        "counter": "liabilities:cc:visa",
+        "note": "hotel at the card's rate",
+        "source": "journal"
+    })
+}
+
+/// The income statement's figures for `account`, per column.
+fn is_row<'a>(projection: &'a Value, account: &str) -> &'a Value {
+    projection["incomeStatement"]["sections"]
+        .as_array()
+        .expect("sections")
+        .iter()
+        .flat_map(|section| section["groups"].as_array().expect("groups"))
+        .flat_map(|group| group["rows"].as_array().expect("rows"))
+        .find(|row| row["account"] == account)
+        .unwrap_or_else(|| panic!("no {account} row in {}", projection["incomeStatement"]))
+}
+
+/// **The run projects the cost the page sends.** The rule's `@ $1.15` rides
+/// on each generated posting and the card is charged $-46.00, and Show in $
+/// reads the lodging at $46.00: the forecast's own `@` is the price it is
+/// valued at. With the rule in `hotel.journal` (`commodity 1.000,00 EUR`, then
+/// `~ monthly`, `expenses:travel:lodging  40,00 EUR @ $1.15`,
+/// `liabilities:cc:visa`), hledger 2.0.99 says the same:
+///
+/// ```text
+/// hledger -f fixtures/sample.journal -f hotel.journal print -x \
+///     --forecast=2026-07-01..2026-08-01 tag:generated
+///   liabilities:cc:visa  $-46.00
+/// hledger -f fixtures/sample.journal -f hotel.journal is -M \
+///     --forecast=2026-07-01..2026-08-01 -b 2026-07-01 -e 2026-08-01 \
+///     'expr:NOT (date:2026-07-01.. AND NOT tag:generated)' \
+///     --value=then,$ --infer-market-prices expenses:travel
+///   expenses:travel:lodging || $46.00
+/// ```
+///
+/// Sent without its annotation the same rule is plain euros at the
+/// journal's EUR price.
+#[tokio::test]
+async fn a_priced_rule_in_the_run_projects_at_its_cost() {
+    let body = |annotation: Option<&str>| {
+        json!({
+            "scenario": scenario_with(vec![priced_lodging(annotation)], vec![]),
+            "asOf": "2026-07-08",
+            "count": 1,
+            "valueIn": "$",
+            "journal": true
+        })
+    };
+    let projection = run(body(Some("@ $1.15"))).await;
+    // The statement's rows stop at depth 2; July's travel is the rule's alone.
+    let travel = is_row(&projection, "expenses:travel");
+    let july = projected(&projection, &travel["amounts"]["values"]);
+    assert_eq!(
+        july.iter().map(exact).collect::<Vec<_>>(),
+        [46 * 10_i128.pow(12)]
+    );
+
+    let entries = projection["journal"]["entries"]
+        .as_array()
+        .expect("entries");
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let postings = entries[0]["txn"]["postings"].as_array().expect("postings");
+    assert_eq!(postings[0]["account"], "expenses:travel:lodging");
+    assert!(
+        !postings[0]["amounts"][0]["cost"].is_null(),
+        "the cost rides on the posting: {}",
+        postings[0]
+    );
+    assert_eq!(postings[1]["account"], "liabilities:cc:visa");
+    assert_eq!(postings[1]["amounts"][0]["commodity"], "$");
+    assert_eq!(posting_qty(&postings[1]), (-4600, 2));
+
+    let plain = run(body(None)).await;
+    let travel = is_row(&plain, "expenses:travel");
+    let july = projected(&plain, &travel["amounts"]["values"]);
+    assert_ne!(
+        july.iter().map(exact).collect::<Vec<_>>(),
+        [46 * 10_i128.pow(12)]
+    );
+}
+
+/// An annotation that does not read, or that is not a cost or lot, is a
+/// `400` naming it.
+#[tokio::test]
+async fn an_annotation_that_does_not_read_is_a_400() {
+    for (annotation, why) in [
+        ("@", "does not read"),
+        ("@ $1.15 ; a note", "`;`"),
+        ("@ $1.15\n    assets:cash", "line break"),
+    ] {
+        let (status, text) = post(json!({
+            "scenario": scenario_with(vec![priced_lodging(Some(annotation))], vec![]),
+            "asOf": "2026-07-08",
+            "count": 1
+        }))
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{annotation}: {text}");
+        assert!(text.contains(why), "{annotation}: {text}");
+    }
+}
+
+/// **The "Writes:" preview shows the cost and lot** the page sends, on an
+/// untouched entry and on one whose number was edited.
+#[tokio::test]
+async fn a_render_writes_each_cost_and_lot_the_page_sends() {
+    let tree = Tree::new(&[(PRICED_FILE, PRICED)]);
+    let (_, doc) = file_json(&tree.state, "GET", PRICED_URI, None).await;
+    let served = handed_back(&doc["scenario"]);
+    let text = |(status, body): (StatusCode, Value)| -> String {
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["text"].as_str().expect("text").to_string()
+    };
+    let rendered = text(
+        render(
+            &tree.state,
+            rendering(&served, &[item(&served, "rule:0")]),
+            "rule:0",
+        )
+        .await,
+    );
+    assert_eq!(
+        rendered,
+        "~ monthly  lunch at the card's rate\n    expenses:travel  €40.00 @ $1.15\n    assets:cash\n"
+    );
+    let mut edited = served.clone();
+    with_line_quantity(&mut edited, "rule:2", "3");
+    let rendered = text(
+        render(
+            &tree.state,
+            rendering(&edited, &[item(&edited, "rule:2")]),
+            "rule:2",
+        )
+        .await,
+    );
+    // The wire carries no commodity side, so the preview writes VTI on the
+    // left; a save writes it as the file does (`3 VTI`).
+    assert!(
+        rendered.contains("    assets:brokerage  VTI3 {$250.00}\n"),
+        "{rendered}"
+    );
+    let rendered = text(
+        render(
+            &tree.state,
+            rendering(&served, &[item(&served, "rule:4")]),
+            "rule:4",
+        )
+        .await,
+    );
+    assert!(
+        rendered.contains("    expenses:travel  €400.00 @ $1.15\n"),
+        "{rendered}"
+    );
 }

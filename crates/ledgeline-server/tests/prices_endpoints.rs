@@ -78,6 +78,12 @@ struct FakeFeed {
     history: HashMap<&'static str, FakeHistory>,
     /// What each ticker's reply says it is; none by default.
     instruments: HashMap<&'static str, Instrument>,
+    /// The currency each ticker's reply says its prices are in. Like
+    /// Yahoo's, every reply says: `USD` unless set here, and nothing for a
+    /// ticker in `silent`.
+    currencies: HashMap<&'static str, &'static str>,
+    /// Tickers whose replies don't say their currency.
+    silent: Vec<&'static str>,
     requests: Arc<AtomicUsize>,
     /// Run with each latest-close ticker as it is fetched: a test's way to
     /// change the journal while the button's fetch is in flight.
@@ -90,6 +96,8 @@ impl FakeFeed {
             quotes: quotes.into_iter().collect(),
             history: HashMap::new(),
             instruments: HashMap::new(),
+            currencies: HashMap::new(),
+            silent: Vec::new(),
             requests: Arc::default(),
             during_fetch: None,
         }
@@ -119,6 +127,27 @@ impl FakeFeed {
             },
         );
         self
+    }
+
+    /// Every reply for `ticker` says its prices are in `currency`.
+    fn currency(mut self, ticker: &'static str, currency: &'static str) -> Self {
+        self.currencies.insert(ticker, currency);
+        self
+    }
+
+    /// Every reply for `ticker` leaves its currency out.
+    fn no_currency(mut self, ticker: &'static str) -> Self {
+        self.silent.push(ticker);
+        self
+    }
+
+    /// What a reply for `ticker` says its prices are in.
+    fn currency_of(&self, ticker: &str) -> Option<String> {
+        if self.silent.contains(&ticker) {
+            return None;
+        }
+        let currency = self.currencies.get(ticker).copied().unwrap_or("USD");
+        Some(currency.to_string())
     }
 
     fn with_history(history: impl IntoIterator<Item = (&'static str, FakeHistory)>) -> Self {
@@ -176,6 +205,7 @@ impl PriceFeed for FakeFeed {
     ) -> Result<ChartReply<Option<FetchedPrice>>, YahooError> {
         Ok(ChartReply {
             instrument: self.instruments.get(ticker).cloned(),
+            currency: self.currency_of(ticker),
             ..ChartReply::bare(self.latest_close(ticker, as_of).await?)
         })
     }
@@ -187,6 +217,7 @@ impl PriceFeed for FakeFeed {
     ) -> Result<ChartReply<Vec<FetchedPrice>>, YahooError> {
         Ok(ChartReply {
             instrument: self.instruments.get(ticker).cloned(),
+            currency: self.currency_of(ticker),
             ..ChartReply::bare(self.daily_closes(ticker, from).await?)
         })
     }
@@ -1641,4 +1672,880 @@ async fn a_symbol_with_digits_is_written_quoted() {
         result_for(&again, "PEPE24478")["outcome"],
         json!("duplicate")
     );
+}
+
+// ---------------------------------------------------------------------------
+// Quote currencies
+// ---------------------------------------------------------------------------
+
+/// Rupee books that also keep dollars and euros, holding a US, a German and
+/// an Indian stock. Most prices are in rupees, so the Holdings base is `₹`.
+const RUPEE_BOOKS: &str = "\
+commodity ₹1,000.00
+commodity $1,000.00
+commodity €1,000.00
+commodity 1,000. AAPL
+commodity 1,000. SAP
+commodity 1,000. INFY
+
+account assets:bank:hdfc   ; type: C
+account assets:bank:chase  ; type: C
+account assets:cash:eur    ; type: C
+account assets:broker      ; type: A
+account equity:opening     ; type: E
+
+include prices.journal
+
+2026-01-02 opening
+    assets:bank:hdfc     ₹500,000.00
+    assets:bank:chase      $5,000.00
+    assets:cash:eur        €1,000.00
+    equity:opening
+
+2026-01-05 buy apple
+    assets:broker        10 AAPL @ $185.00
+    assets:bank:chase
+
+2026-01-06 buy sap
+    assets:broker        2 SAP @ €170.00
+    assets:cash:eur
+
+2026-01-07 buy infosys
+    assets:broker        5 INFY @ ₹1,500.00
+    assets:bank:hdfc
+";
+
+const RUPEE_PRICES: &str = "\
+; Market prices.
+
+P 2026-01-01 $ ₹83.00
+P 2026-01-01 € ₹90.00
+P 2026-01-07 INFY ₹1,500.00
+";
+
+/// Each close goes in the books' own commodity for the currency Yahoo quoted
+/// it in. Before, all three were written in the base: AAPL's $210 as ₹210.
+#[tokio::test]
+async fn each_price_is_written_in_the_books_commodity_for_its_currency() {
+    let feed = FakeFeed::new([
+        ("AAPL", FakeQuote::Price("2026-06-30", dec(21000, 2))),
+        ("SAP", FakeQuote::Price("2026-06-30", dec(18000, 2))),
+        ("INFY", FakeQuote::Price("2026-06-30", dec(160_000, 2))),
+    ])
+    .currency("AAPL", "USD")
+    .currency("SAP", "EUR")
+    .currency("INFY", "INR");
+    let tree = Tree::with_files(RUPEE_BOOKS, &[("prices.journal", RUPEE_PRICES)], feed);
+    let (_, status) = get(&tree, "/api/prices/status").await;
+    assert_eq!(status["quoteCommodity"], json!("₹"));
+
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        tree.read("prices.journal"),
+        format!(
+            "{RUPEE_PRICES}P 2026-06-30 AAPL $210.00\nP 2026-06-30 INFY ₹1600.00\n\
+             P 2026-06-30 SAP €180.00\n"
+        )
+    );
+    for (symbol, commodity) in [("AAPL", "$"), ("SAP", "€"), ("INFY", "₹")] {
+        let result = result_for(&body, symbol);
+        assert_eq!(result["outcome"], json!("updated"), "{result}");
+        assert_eq!(result["commodity"], json!(commodity), "{result}");
+        assert!(result.get("warning").is_none(), "{result}");
+    }
+}
+
+/// A currency the books have no commodity for is written as its ISO code,
+/// and the result says why.
+#[tokio::test]
+async fn a_currency_the_books_dont_use_is_written_as_its_code_and_warned() {
+    let journal = "\
+commodity 1.0000 SAP  ; yahoo: SAP.DE
+
+2026-01-05 buy sap
+    assets:broker    2 SAP @ $190.00
+    assets:cash
+";
+    let feed = FakeFeed::new([("SAP.DE", FakeQuote::Price("2026-06-30", dec(18000, 2)))])
+        .currency("SAP.DE", "EUR");
+    let tree = Tree::with_prices_journal(journal, feed);
+    let (status, body) = post_json(
+        &tree,
+        "/api/prices/update",
+        json!({"journalId": "prices.journal"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        tree.read("prices.journal"),
+        format!("{PRICES_HEADER}P 2026-06-30 SAP 180.00 EUR\n")
+    );
+    let result = result_for(&body, "SAP");
+    assert_eq!(result["commodity"], json!("EUR"), "{result}");
+    let warning = result["warning"].as_str().expect("a warning");
+    assert!(warning.contains("SAP's price is in EUR"), "{warning}");
+    assert!(warning.contains("currency: EUR"), "{warning}");
+}
+
+/// London quotes in pence: a close of 7,100.50p is £71.005.
+#[tokio::test]
+async fn a_close_in_pence_is_written_in_pounds() {
+    let journal = "\
+commodity £1,000.00
+commodity 1.0000 VOD  ; yahoo: VOD.L
+
+P 2026-01-05 VOD £0.70
+
+2026-01-05 buy vodafone
+    assets:broker    1000 VOD @ £0.70
+    assets:cash
+";
+    let feed = FakeFeed::new([("VOD.L", FakeQuote::Price("2026-06-30", dec(710_050, 2)))])
+        .currency("VOD.L", "GBp");
+    let tree = Tree::with(journal, feed);
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        tree.read("main.journal")
+            .contains("P 2026-06-30 VOD £71.005\n"),
+        "{}",
+        tree.read("main.journal")
+    );
+    assert_eq!(result_for(&body, "VOD")["commodity"], json!("£"));
+}
+
+/// Pound books holding a dollar stock and a coin. A reply that doesn't say
+/// its currency is not recorded as pounds (`P … AAPL £228.00` would value
+/// the shares at £2,280), and the summary says why. The coin was asked for
+/// as its pound pair, `BTC-GBP`, so its reply is in pounds whatever it says.
+#[tokio::test]
+async fn a_price_whose_currency_yahoo_leaves_out_is_not_guessed() {
+    let books = "\
+commodity £1,000.00
+commodity 1.0000 AAPL
+commodity 1.00000000 BTC  ; type: crypto
+
+2026-01-02 opening
+    assets:bank      £9,000.00
+    equity:opening
+
+2026-01-05 buy apple
+    assets:broker    10 AAPL @ £160.00
+    assets:bank
+
+2026-01-06 buy bitcoin
+    assets:crypto    0.10000000 BTC @ £40,000.00
+    assets:bank
+";
+    let feed = FakeFeed::new([
+        ("AAPL", FakeQuote::Price("2026-06-30", dec(22800, 2))),
+        ("BTC-GBP", FakeQuote::Price("2026-06-30", dec(5_000_000, 2))),
+    ])
+    .no_currency("AAPL")
+    .no_currency("BTC-GBP");
+    let tree = Tree::with_prices_journal(books, feed);
+    let (code, body) = post_json(
+        &tree,
+        "/api/prices/update",
+        json!({"journalId": "prices.journal"}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let apple = result_for(&body, "AAPL");
+    assert_eq!(apple["outcome"], json!("refused"), "{apple}");
+    let why = apple["warning"].as_str().expect("why");
+    assert!(
+        why.contains("didn't say which currency AAPL is priced in") && why.contains("in £"),
+        "{why}"
+    );
+    let coin = result_for(&body, "BTC");
+    assert_eq!(coin["outcome"], json!("updated"), "{coin}");
+    assert_eq!(coin["commodity"], json!("£"), "{coin}");
+    assert_eq!(
+        tree.read("prices.journal"),
+        format!("{PRICES_HEADER}P 2026-06-30 BTC £50000.00\n")
+    );
+}
+
+/// Books kept in `¥` keep their yen prices in `¥`, with no note: an untagged
+/// `¥` takes a close in yen or yuan.
+#[tokio::test]
+async fn a_yen_book_keeps_its_prices_in_yen() {
+    let journal = "\
+commodity ¥1,000.
+commodity 1. TOYOTA  ; yahoo: 7203.T
+
+P 2026-01-05 TOYOTA ¥2,500
+
+2026-01-05 buy toyota
+    assets:broker    100 TOYOTA @ ¥2,500
+    assets:cash
+";
+    let feed = FakeFeed::new([("7203.T", FakeQuote::Price("2026-06-30", dec(261_200, 2)))])
+        .currency("7203.T", "JPY");
+    let tree = Tree::with(journal, feed);
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let result = result_for(&body, "TOYOTA");
+    assert_eq!(result["commodity"], json!("¥"), "{result}");
+    assert!(result.get("warning").is_none(), "{result}");
+    assert!(
+        tree.read("main.journal")
+            .contains("P 2026-06-30 TOYOTA ¥2612\n"),
+        "{}",
+        tree.read("main.journal")
+    );
+}
+
+/// Books in bare numbers get bare prices, as they always did, with a note
+/// suggesting a `currency:` tag until one says what their bare numbers are.
+#[tokio::test]
+async fn a_bare_number_book_keeps_bare_prices() {
+    const BOOK: &str = "\
+commodity 1.0000 VTI
+
+P 2026-01-05 VTI 250.00
+
+2026-01-05 buy vti
+    assets:broker    10 VTI @ 250.00
+    assets:cash
+";
+    for (directive, warned) in [
+        ("commodity 1,000.00\n", true),
+        ("commodity 1,000.00  ; currency: USD\n", false),
+    ] {
+        let journal = format!("{directive}{BOOK}");
+        let feed = FakeFeed::new([("VTI", FakeQuote::Price("2026-06-30", dec(30000, 2)))])
+            .currency("VTI", "USD");
+        let tree = Tree::with(&journal, feed);
+        let (_, status) = get(&tree, "/api/prices/status").await;
+        assert_eq!(status["quoteCommodity"], json!(""), "{status}");
+        let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let main = tree.read("main.journal");
+        assert!(main.contains("P 2026-06-30 VTI 300.00\n"), "{main}");
+        assert!(!main.contains("300.00 USD"), "no USD commodity: {main}");
+        let result = result_for(&body, "VTI");
+        assert_eq!(result["commodity"], json!(""), "{result}");
+        match result["warning"].as_str() {
+            Some(warning) if warned => {
+                assert!(
+                    warning.contains("Say which currency your bare numbers are"),
+                    "{warning}"
+                );
+                assert!(warning.contains("currency: USD"), "{warning}");
+            }
+            None if !warned => {}
+            other => panic!("{directive:?}: {other:?}"),
+        }
+    }
+}
+
+/// Books whose `$` is tagged `currency: CAD`: a Canadian close is written in
+/// `$`, and a coin is fetched as its Canadian-dollar pair.
+#[tokio::test]
+async fn a_dollar_tagged_cad_takes_canadian_closes_and_coin_pairs() {
+    let fixture = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/conversions/dollar-is-cad.journal"),
+    )
+    .expect("the fixture reads");
+    let journal = format!(
+        "{fixture}\ncommodity 1.00000000 BTC  ; type: crypto\n\n2026-03-01 Buy bitcoin\n    \
+         assets:brokerage    0.1 BTC @ $90000.00\n    assets:bank:td\n"
+    );
+    let feed = FakeFeed::new([("SHOP", FakeQuote::Price("2026-07-02", dec(15500, 2)))])
+        .currency("SHOP", "CAD");
+    let tree = Tree::with(&journal, feed);
+    let (_, status) = get(&tree, "/api/prices/status").await;
+    let btc = status["symbols"]
+        .as_array()
+        .expect("symbols")
+        .iter()
+        .find(|symbol| symbol["symbol"] == json!("BTC"))
+        .cloned()
+        .expect("BTC is held");
+    assert_eq!(btc["yahooTicker"], json!("BTC-CAD"));
+
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(result_for(&body, "SHOP")["commodity"], json!("$"));
+    assert!(
+        tree.read("main.journal")
+            .contains("P 2026-07-02 SHOP $155.00\n"),
+        "{}",
+        tree.read("main.journal")
+    );
+}
+
+/// The automatic updater writes through the same rule: SAP's backfilled
+/// euro closes go in `€`, one request for the symbol.
+#[tokio::test]
+async fn an_auto_run_writes_each_close_in_its_currency() {
+    let main = "\
+commodity €1,000.00
+commodity 1.0000 SAP
+
+include prices.journal
+
+2026-09-01 buy sap
+    assets:broker    10 SAP @ €170.00
+    assets:cash
+";
+    let prices = "\
+; Market prices.
+
+P 2026-10-30 SAP €175.00
+";
+    let feed = FakeFeed::with_history([(
+        "SAP",
+        FakeHistory::Closes(vec![
+            ("2026-10-30", dec(17500, 2)),
+            ("2026-11-06", dec(17800, 2)),
+            ("2026-11-13", dec(18100, 2)),
+        ]),
+    )])
+    .currency("SAP", "EUR");
+    let tree = Tree::with_files(
+        main,
+        &[("prices.journal", prices), ("ledgeline.toml", AUTO_ON)],
+        feed,
+    );
+    tree.state.run_auto_prices_once(friday_evening()).await;
+    assert_eq!(tree.requests(), 1, "one request per symbol");
+    assert_eq!(
+        tree.read("prices.journal"),
+        format!("{prices}P 2026-11-06 SAP €178.00\nP 2026-11-13 SAP €181.00\n")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Exchange rates (`exchangeRates`)
+// ---------------------------------------------------------------------------
+
+/// The invented rupee books with dollars and euros
+/// (`fixtures/conversions/multi-currency.journal`).
+fn multi_currency() -> String {
+    std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/conversions/multi-currency.journal"),
+    )
+    .expect("the fixture reads")
+}
+
+/// `ledgeline.toml` ticking `currencies`, with any other `[ui]` lines.
+fn ticking(currencies: &str, more: &str) -> String {
+    format!("[ui]\nexchangeRates = [{currencies}]\n{more}")
+}
+
+/// One rate's row out of the status, by commodity.
+fn rate_row<'a>(status: &'a Value, commodity: &str) -> &'a Value {
+    status["rates"]
+        .as_array()
+        .expect("rates is an array")
+        .iter()
+        .find(|rate| rate["commodity"] == json!(commodity))
+        .unwrap_or_else(|| panic!("no {commodity} in {status}"))
+}
+
+/// The status lists the books' currencies other than the most used (₹),
+/// each with the pair its rate is fetched as: `$` keeps its `P $ ₹` lines,
+/// `€` its `P € $` ones. Points, tokens and stocks are not currencies.
+#[tokio::test]
+async fn status_lists_each_currency_with_the_pair_its_rate_is_fetched_as() {
+    let tree = Tree::with_files(
+        &multi_currency(),
+        &[("ledgeline.toml", &ticking("\"€\"", ""))],
+        FakeFeed::new([]),
+    );
+    let (status, body) = get(&tree, "/api/prices/status").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["ratesIn"], json!("₹"));
+    let listed: Vec<&Value> = body["rates"]
+        .as_array()
+        .expect("rates")
+        .iter()
+        .map(|rate| &rate["commodity"])
+        .collect();
+    assert_eq!(listed, [&json!("$"), &json!("€")]);
+    let euro = rate_row(&body, "€");
+    assert_eq!(euro["code"], json!("EUR"));
+    assert_eq!(euro["ticked"], json!(true));
+    assert_eq!(euro["from"], json!("€"));
+    assert_eq!(euro["to"], json!("$"));
+    assert_eq!(euro["yahooTicker"], json!("EURUSD=X"));
+    assert_eq!(euro["due"], json!(true), "€660 still held: {euro}");
+    assert_eq!(
+        euro["journalId"],
+        json!("main.journal"),
+        "beside its own P lines"
+    );
+    assert_eq!(euro["note"], Value::Null);
+    let dollar = rate_row(&body, "$");
+    assert_eq!(dollar["yahooTicker"], json!("USDINR=X"));
+    assert_eq!(dollar["ticked"], json!(false));
+
+    // One currency: nothing to connect, nothing listed.
+    let (_, body) = get(&Tree::held(), "/api/prices/status").await;
+    assert_eq!(body["ratesIn"], Value::Null);
+    assert_eq!(body["rates"], json!([]));
+}
+
+/// A press fetches each ticked currency held at the latest close, as its
+/// pair's ticker, and writes it in the books' own symbols, in date order,
+/// beside the pair's own lines. Unticked `$` is not fetched.
+///
+/// hledger reads the line: `hledger -f main.journal bal -X ₹` on a copy
+/// values the euro cash with it (checked with hledger 2.0.99).
+#[tokio::test]
+async fn the_button_fetches_a_ticked_rate_in_the_books_own_symbols() {
+    let feed = FakeFeed::new([
+        ("EURUSD=X", FakeQuote::Price("2026-07-02", dec(11234, 4))),
+        ("USDINR=X", FakeQuote::Price("2026-07-02", dec(8550, 2))),
+    ])
+    .currency("EURUSD=X", "USD")
+    .currency("USDINR=X", "INR");
+    let books = multi_currency();
+    let tree = Tree::with_files(&books, &[("ledgeline.toml", &ticking("\"€\"", ""))], feed);
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        tree.read("main.journal"),
+        books.replace(
+            "P 2026-06-30 SAP €180.00\n",
+            "P 2026-06-30 SAP €180.00\nP 2026-07-02 € $1.1234\n"
+        )
+    );
+    let euro = result_for(&body, "€");
+    assert_eq!(euro["outcome"], json!("updated"), "{euro}");
+    assert_eq!(euro["rate"], json!(true));
+    assert_eq!(euro["yahooTicker"], json!("EURUSD=X"));
+    assert_eq!(euro["commodity"], json!("$"));
+    assert_eq!(euro["journalId"], json!("main.journal"));
+    assert!(
+        body["results"]
+            .as_array()
+            .expect("results")
+            .iter()
+            .all(|r| r["yahooTicker"] != json!("USDINR=X")),
+        "$ is not ticked: {body}"
+    );
+    assert!(
+        result_for(&body, "AAPL").get("rate").is_none(),
+        "a stock is no rate"
+    );
+
+    // Again: already current, nothing added.
+    let (_, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(result_for(&body, "€")["outcome"], json!("duplicate"));
+}
+
+/// Dollar books holding euro cash, with a stock so the button shows.
+const EURO_CASH: &str = "\
+commodity $1,000.00
+commodity €1,000.00
+commodity 1.0000 AAPL
+
+account assets:bank      ; type: C
+account assets:cash:eur  ; type: C
+account assets:broker    ; type: A
+account equity:opening   ; type: E
+
+2026-01-02 opening
+    assets:bank        $9,000.00
+    equity:opening
+
+2026-01-05 buy apple
+    assets:broker    10 AAPL @ $200.00
+    assets:bank
+
+2026-02-01 euros
+    assets:cash:eur      €500.00 @@ $540.00
+    assets:bank
+";
+
+/// Books that write the pair the other way round (`P $ €0.92`) get it the
+/// same way: `USDEUR=X`, written `P DATE $ €…`. A same-day `P $ ₹` line is
+/// a different rate, not a duplicate.
+#[tokio::test]
+async fn a_reversed_pair_keeps_its_direction_and_a_rate_in_another_currency_is_no_duplicate() {
+    let prices = "; Market prices.\n\nP 2026-02-01 $ €0.92\nP 2026-07-02 $ ₹85.00\n";
+    let feed = FakeFeed::new([("USDEUR=X", FakeQuote::Price("2026-07-02", dec(9123, 4)))])
+        .currency("USDEUR=X", "EUR");
+    let tree = Tree::with_files(
+        &format!("{EURO_CASH}\ninclude prices.journal\n"),
+        &[
+            ("prices.journal", prices),
+            ("ledgeline.toml", &ticking("\"€\"", "")),
+        ],
+        feed,
+    );
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let rate = result_for(&body, "$");
+    assert_eq!(rate["outcome"], json!("updated"), "{rate}");
+    assert_eq!(rate["commodity"], json!("€"));
+    assert_eq!(rate["yahooTicker"], json!("USDEUR=X"));
+    assert_eq!(
+        tree.read("prices.journal"),
+        format!("{prices}P 2026-07-02 $ €0.9123\n")
+    );
+}
+
+/// [`EURO_CASH`] with pound cash as well, its prices in `prices.journal`.
+fn euro_and_pound_cash() -> String {
+    format!(
+        "commodity £1,000.00\naccount assets:cash:gbp  ; type: C\n\n{EURO_CASH}\n\
+         2026-02-03 pounds\n    assets:cash:gbp      £300.00 @@ $380.00\n    assets:bank\n\n\
+         include prices.journal\n"
+    )
+}
+
+/// Books that price the dollar in both euros and pounds (`P $ €…` and
+/// `P $ £…`) have two rates for one commodity, `$`: `USDEUR=X` and
+/// `USDGBP=X`. A press with both ticked fetches and writes both, as the
+/// automatic run does, each beside the other in date-then-text order.
+#[tokio::test]
+async fn two_ticked_rates_that_price_one_commodity_are_both_fetched() {
+    let prices = "; Market prices.\n\nP 2026-02-01 $ €0.92\nP 2026-02-01 $ £0.79\n";
+    let feed = FakeFeed::new([
+        ("USDEUR=X", FakeQuote::Price("2026-07-02", dec(9123, 4))),
+        ("USDGBP=X", FakeQuote::Price("2026-07-02", dec(7812, 4))),
+    ])
+    .currency("USDEUR=X", "EUR")
+    .currency("USDGBP=X", "GBP");
+    let tree = Tree::with_files(
+        &euro_and_pound_cash(),
+        &[
+            ("prices.journal", prices),
+            ("ledgeline.toml", &ticking("\"€\", \"£\"", "")),
+        ],
+        feed,
+    );
+    let (_, status) = get(&tree, "/api/prices/status").await;
+    for (commodity, ticker) in [("€", "USDEUR=X"), ("£", "USDGBP=X")] {
+        let row = rate_row(&status, commodity);
+        assert_eq!(row["yahooTicker"], json!(ticker), "{row}");
+        assert_eq!(row["due"], json!(true), "{row}");
+        assert_eq!(row["journalId"], json!("prices.journal"), "{row}");
+    }
+
+    let (code, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let rates: Vec<(&Value, &Value, &Value)> = body["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .filter(|result| result["rate"] == json!(true))
+        .map(|result| {
+            (
+                &result["yahooTicker"],
+                &result["outcome"],
+                &result["commodity"],
+            )
+        })
+        .collect();
+    assert_eq!(
+        rates.len(),
+        2,
+        "one result per ticked rate, both pricing $: {body}"
+    );
+    for (ticker, commodity) in [("USDEUR=X", "€"), ("USDGBP=X", "£")] {
+        assert!(
+            rates.contains(&(&json!(ticker), &json!("updated"), &json!(commodity))),
+            "{ticker} written in {commodity}: {body}"
+        );
+    }
+    assert_eq!(
+        tree.read("prices.journal"),
+        format!("{prices}P 2026-07-02 $ £0.7812\nP 2026-07-02 $ €0.9123\n")
+    );
+
+    // Again: both already current.
+    let (_, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    let outcomes: Vec<&Value> = body["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .filter(|result| result["rate"] == json!(true))
+        .map(|result| &result["outcome"])
+        .collect();
+    assert_eq!(
+        outcomes,
+        [&json!("duplicate"), &json!("duplicate")],
+        "{body}"
+    );
+}
+
+/// The same two rates, when the file holding their `P` lines can't be
+/// written (a link out of the folder): both go to one new
+/// `prices/USD.prices`, whose header names both currencies.
+#[cfg(unix)]
+#[tokio::test]
+async fn two_rates_that_price_one_commodity_share_a_new_file_named_for_both() {
+    // Visible: an include never reads a hidden location, as `.tmpXXXX` is.
+    let outside = tempfile::Builder::new()
+        .prefix("shared-fx")
+        .tempdir()
+        .expect("temp dir");
+    let shared = outside.path().join("fx.journal");
+    std::fs::write(&shared, "P 2026-02-01 $ €0.92\nP 2026-02-01 $ £0.79\n").expect("write");
+    let dir = TempDir::new().expect("temp dir");
+    std::os::unix::fs::symlink(&shared, dir.path().join("fx.journal")).expect("link");
+    let main = euro_and_pound_cash().replace(
+        "include prices.journal\n",
+        "include fx.journal\ninclude prices/*.prices\n",
+    );
+    std::fs::write(dir.path().join("main.journal"), &main).expect("write");
+    // The glob must match something, as in hledger.
+    std::fs::create_dir(dir.path().join("prices")).expect("mkdir");
+    std::fs::write(
+        dir.path().join("prices/AAPL.prices"),
+        "P 2026-01-02 AAPL $190.00\n",
+    )
+    .expect("write");
+    std::fs::write(
+        dir.path().join("ledgeline.toml"),
+        ticking("\"€\", \"£\"", ""),
+    )
+    .expect("write");
+    let feed = FakeFeed::new([
+        ("USDEUR=X", FakeQuote::Price("2026-07-02", dec(9123, 4))),
+        ("USDGBP=X", FakeQuote::Price("2026-07-02", dec(7812, 4))),
+    ])
+    .currency("USDEUR=X", "EUR")
+    .currency("USDGBP=X", "GBP");
+    let requests = Arc::clone(&feed.requests);
+    let state = AppState::from_journal_path(dir.path().join("main.journal"))
+        .expect("the scratch journal opens")
+        .with_app_dirs(AppDirs::under(dir.path().join("app")))
+        .with_price_source(Arc::new(feed));
+    let tree = Tree {
+        dir,
+        state,
+        requests,
+    };
+
+    let (_, status) = get(&tree, "/api/prices/status").await;
+    for commodity in ["€", "£"] {
+        let row = rate_row(&status, commodity);
+        assert_eq!(row["journalId"], json!("prices/USD.prices"), "{row}");
+        assert_eq!(row["create"], json!(true), "{row}");
+    }
+    let (code, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(
+        tree.read("prices/USD.prices"),
+        "; Exchange rates for $ in € and £, one `P` line per date.\n\
+         ; Ledgeline adds to this file from Holdings → Update prices; hledger reads it\n\
+         ; for valuation.\nP 2026-07-02 $ £0.7812\nP 2026-07-02 $ €0.9123\n"
+    );
+    assert_eq!(tree.read("main.journal"), main, "already included");
+    assert_eq!(
+        std::fs::read_to_string(&shared).expect("read"),
+        "P 2026-02-01 $ €0.92\nP 2026-02-01 $ £0.79\n",
+        "never written through the link"
+    );
+}
+
+/// Books that name the dollar `USD` and alias it `$` read `P … € $1.12` as
+/// `P … € USD 1.12`, as hledger does: a rate on record in the alias, on
+/// either side of the pair, is already current, never written again in
+/// the canonical spelling.
+#[tokio::test]
+async fn a_rate_written_with_a_commodity_alias_is_no_new_rate() {
+    let books = euro_and_pound_cash().replace(
+        "commodity $1,000.00\n",
+        "commodity USD 1,000.00  ; alias: $\n",
+    );
+    let prices = "P 2026-07-02 € $1.1234\nP 2026-07-02 $ £0.7812\n";
+    let feed = FakeFeed::new([
+        ("EURUSD=X", FakeQuote::Price("2026-07-02", dec(11234, 4))),
+        ("USDGBP=X", FakeQuote::Price("2026-07-02", dec(7812, 4))),
+    ])
+    .currency("EURUSD=X", "USD")
+    .currency("USDGBP=X", "GBP");
+    let tree = Tree::with_files(
+        &books,
+        &[
+            ("prices.journal", prices),
+            ("ledgeline.toml", &ticking("\"€\", \"£\"", "")),
+        ],
+        feed,
+    );
+    let (code, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    for (symbol, ticker) in [("€", "EURUSD=X"), ("USD", "USDGBP=X")] {
+        let result = body["results"]
+            .as_array()
+            .expect("results")
+            .iter()
+            .find(|result| result["yahooTicker"] == json!(ticker))
+            .unwrap_or_else(|| panic!("no {ticker} in {body}"));
+        assert_eq!(result["symbol"], json!(symbol), "{result}");
+        assert_eq!(result["outcome"], json!("duplicate"), "{result}");
+    }
+    assert_eq!(tree.read("prices.journal"), prices);
+}
+
+/// A reply in another currency than the pair's is never recorded.
+#[tokio::test]
+async fn a_rate_answered_in_the_wrong_currency_is_refused() {
+    let feed = FakeFeed::new([("EURUSD=X", FakeQuote::Price("2026-07-02", dec(11, 1)))])
+        .currency("EURUSD=X", "EUR");
+    let tree = Tree::with_files(
+        &format!("{EURO_CASH}\ninclude prices.journal\n"),
+        &[
+            ("prices.journal", PRICES_HEADER),
+            ("ledgeline.toml", &ticking("\"€\"", "")),
+        ],
+        feed,
+    );
+    let (status, body) = post_json(
+        &tree,
+        "/api/prices/update",
+        json!({"journalId": "prices.journal"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let rate = result_for(&body, "€");
+    assert_eq!(rate["outcome"], json!("refused"), "{rate}");
+    assert!(
+        rate["warning"]
+            .as_str()
+            .expect("why")
+            .contains("in EUR, not USD"),
+        "{rate}"
+    );
+    assert_eq!(tree.read("prices.journal"), PRICES_HEADER);
+}
+
+/// A journal with no prices at all: the press creates the `prices/` layout,
+/// and the rate's file is named by its currency's code.
+#[tokio::test]
+async fn a_first_rate_gets_a_prices_file_named_by_its_code() {
+    let feed = FakeFeed::new([
+        ("AAPL", FakeQuote::Price("2026-07-02", dec(21000, 2))),
+        ("EURUSD=X", FakeQuote::Price("2026-07-02", dec(11234, 4))),
+    ])
+    .currency("EURUSD=X", "USD");
+    let tree = Tree::with_files(
+        EURO_CASH,
+        &[("ledgeline.toml", &ticking("\"€\"", ""))],
+        feed,
+    );
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        result_for(&body, "€")["journalId"],
+        json!("prices/EUR.prices")
+    );
+    assert_eq!(
+        tree.read("prices/EUR.prices"),
+        "; Exchange rates for € in $, one `P` line per date.\n\
+         ; Ledgeline adds to this file from Holdings → Update prices; hledger reads it\n\
+         ; for valuation.\nP 2026-07-02 € $1.1234\n"
+    );
+    assert!(
+        tree.read("prices/AAPL.prices")
+            .contains("P 2026-07-02 AAPL $210.00")
+    );
+    assert!(
+        tree.read("main.journal")
+            .ends_with("include prices/*.prices\n")
+    );
+}
+
+/// Dollar books where euros are only used for a trip: drawn on 11-03, spent
+/// to zero on 11-05, with a prices folder the journal already reads.
+const TRIP_MAIN: &str = "\
+commodity $1,000.00
+commodity €1,000.00
+
+account assets:bank      ; type: C
+account assets:cash:eur  ; type: C
+account expenses:travel  ; type: X
+account equity:opening   ; type: E
+
+include prices/*.prices
+
+2026-01-02 opening
+    assets:bank        $9,000.00
+    equity:opening
+
+2026-11-03 euros for the trip
+    assets:cash:eur      €200.00 @@ $232.00
+    assets:bank
+
+2026-11-05 spent in Lisbon
+    expenses:travel      €200.00
+    assets:cash:eur
+";
+
+fn trip_tree(settings: &str) -> Tree {
+    let feed = FakeFeed::with_history([(
+        "EURUSD=X",
+        FakeHistory::Closes(vec![
+            ("2026-10-30", dec(115, 2)),
+            ("2026-11-06", dec(116, 2)),
+            ("2026-11-12", dec(117, 2)),
+        ]),
+    )])
+    .currency("EURUSD=X", "USD");
+    Tree::with_files(
+        TRIP_MAIN,
+        &[
+            ("prices/GBP.prices", "P 2026-01-01 £ $1.30\n"),
+            ("ledgeline.toml", settings),
+        ],
+        feed,
+    )
+}
+
+/// The automatic run asks of a rate what it asks of a stock: on Friday
+/// 11-13 the latest rate (Thursday's) is not wanted, since the euros were
+/// spent on the 5th, but both backfill weeks are. A week later nothing is
+/// wanted any more, and nothing is asked.
+#[tokio::test]
+async fn an_auto_run_fetches_a_ticked_rate_for_the_weeks_it_was_used_then_stops() {
+    let tree = trip_tree(&ticking(
+        "\"€\"",
+        "autoPrices = true\nautoPricesWeeks = 2\n",
+    ));
+    tree.state.run_auto_prices_once(friday_evening()).await;
+    assert_eq!(tree.requests(), 1, "one request for the pair");
+    assert_eq!(
+        tree.read("prices/EUR.prices"),
+        "; Exchange rates for € in $, one `P` line per date.\n\
+         ; Ledgeline adds to this file from Holdings → Update prices; hledger reads it\n\
+         ; for valuation.\nP 2026-10-30 € $1.15\nP 2026-11-06 € $1.16\n"
+    );
+    assert_eq!(
+        tree.read("main.journal"),
+        TRIP_MAIN,
+        "the include was already there"
+    );
+
+    tree.state
+        .run_auto_prices_once(friday_evening() + 7 * 86_400)
+        .await;
+    assert_eq!(tree.requests(), 1, "the euros are long spent");
+    let (_, body) = get(&tree, "/api/prices/status").await;
+    assert_eq!(body["auto"]["lastOutcome"], json!("up-to-date"));
+    assert_eq!(rate_row(&body, "€")["due"], json!(false));
+}
+
+/// Ticking a currency is no consent: with `autoPrices` off nothing is
+/// asked, and with it on an unticked currency is never fetched.
+#[tokio::test]
+async fn a_rate_rides_on_the_prices_opt_in_only() {
+    let tree = trip_tree(&ticking("\"€\"", ""));
+    tree.state.run_auto_prices_once(friday_evening()).await;
+    assert_eq!(tree.requests(), 0, "autoPrices is off");
+
+    let tree = trip_tree("[ui]\nautoPrices = true\nautoPricesWeeks = 2\n");
+    tree.state.run_auto_prices_once(friday_evening()).await;
+    assert_eq!(tree.requests(), 0, "€ is not ticked");
+    assert!(!tree.path("prices/EUR.prices").exists());
 }

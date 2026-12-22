@@ -117,6 +117,21 @@ describe("UNIT entryDraft — new-entry drafts insert at their point", () => {
         expect(next.layout[0].disabled).toBe(false);
     });
 
+    it("Duplicate keeps the cost and lot: the copy is priced as the original is", () => {
+        const scenario = file();
+        scenario.lines[0] = {...scenario.lines[0], amount: {...scenario.lines[0].amount, annotation: "@ $1.15"}};
+        const draft = duplicateDraft(scenario, "rule:0", false);
+        if (draft === null || draft.payload.kind !== "rule") throw new Error("no rule draft");
+        expect(draft.payload.lines[0].amount.annotation).toBe("@ $1.15");
+        const next = applyDraft(scenario, draft);
+        expect(next.lines.filter((l) => l.group === draft.key).map((l) => l.amount.annotation)).toEqual(["@ $1.15"]);
+        expect(
+            draftRenderBody(scenario, draft)
+                .scenario.lines.filter((l) => l.group === draft.key)
+                .map((l) => l.amount.annotation)
+        ).toEqual(["@ $1.15"]);
+    });
+
     it("Duplicate as alternative: the copy below AND the original off, in one scenario", () => {
         const draft = duplicateDraft(file(), "rule:2", true);
         if (draft === null) throw new Error("no draft");

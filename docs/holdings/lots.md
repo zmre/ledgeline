@@ -74,14 +74,14 @@ Press <kbd>Shift</kbd>+<kbd>L</kbd> on **Holdings → Stocks**, or click **Lots*
 | Acquired | The lot's date, and its label if it has one |
 | Units | The units still held in the lot |
 | Cost each | The lot's cost per unit |
-| Cost | The cost of the units still held |
-| Value | Their market value on the as-of date, in the base currency. A dash when there is no price |
-| Unrealized | Value minus cost |
+| Cost | The cost of the units still held, as written. A lot bought in another currency also shows it, smaller, in the currency of its value |
+| Value | Their market value on the as-of date, in the currency the Stocks tab shows the holding in. A dash when there is no price |
+| Unrealized | Value minus cost, both in the currency of the value |
 | Realized | The gain already taken on units sold from this lot |
 
 Below the table, **Realized gains to** the as-of date lists the total realised gain for each commodity in each account, including lots that have been sold in full.
 
-The view follows the account chooser and the as-of date. Under `AVERAGE` and `AVERAGEALL` each lot keeps its own row, and the cost shown is the pool's average.
+The view follows the account chooser, the as-of date and the [Commodities](index.md#holdings-in-more-than-one-currency) choice. As recorded, each lot is in the currency its holding is quoted in; under **Show in**, it is in the chosen one. A lot bought in another currency has its cost converted at the rate on the lot's date, the way the Stocks tab converts a basis, so its Unrealized includes what the exchange rate did. Holdings that the **Include** boxes hide take their lots with them. Under `AVERAGE` and `AVERAGEALL` each lot keeps its own row, and the cost shown is the pool's average.
 
 In the lots view, <kbd>j</kbd> and <kbd>k</kbd> move between lots, <kbd>g</kbd> <kbd>g</kbd> and <kbd>G</kbd> jump to the first and last, <kbd>Enter</kbd> opens the journal on the lot's account, and <kbd>Shift</kbd>+<kbd>T</kbd> opens Track lots for its commodity. **Track lots…** above the table does the same without a cursor.
 

@@ -141,6 +141,9 @@ pub(crate) struct Param {
     pub(crate) doc: &'static str,
     /// A value that works on any books, for the docs and the tests.
     pub(crate) example: Option<&'static str>,
+    /// Sent when the model gives none: the tool's own default, where it
+    /// differs from the endpoint's.
+    pub(crate) default: Option<&'static str>,
 }
 
 const fn opt(name: &'static str, kind: Kind, doc: &'static str) -> Param {
@@ -150,6 +153,20 @@ const fn opt(name: &'static str, kind: Kind, doc: &'static str) -> Param {
         required: false,
         doc,
         example: None,
+        default: None,
+    }
+}
+
+/// [`opt`] with a value sent when none is given.
+const fn defaulted(
+    name: &'static str,
+    kind: Kind,
+    doc: &'static str,
+    default: &'static str,
+) -> Param {
+    Param {
+        default: Some(default),
+        ..opt(name, kind, doc)
     }
 }
 
@@ -160,6 +177,7 @@ const fn req(name: &'static str, kind: Kind, doc: &'static str, example: &'stati
         required: true,
         doc,
         example: Some(example),
+        default: None,
     }
 }
 
@@ -196,10 +214,19 @@ const P_END: Param = opt(
 const P_COUNT: Param = opt("count", COUNT, "how many periods back from end; default 12");
 const P_DEPTH: Param = opt("depth", DEPTH, "account depth shown; default 2");
 const P_INTERVAL: Param = opt("interval", INTERVAL, "period length; default monthly");
-const P_VALUE: Param = opt(
+/// The statements' valuation. The endpoints read amounts as recorded unless
+/// asked; the assistant answers in market value unless asked otherwise.
+const P_VALUE: Param = defaulted(
     "value",
     VALUE,
     "valuation: market (default), cost, or none (raw commodities)",
+    "market",
+);
+/// The statements' `valueIn`, which converts through `P` prices and costs.
+const P_SHOW_IN: Param = opt(
+    "valueIn",
+    Kind::Commodity,
+    "show every amount in this commodity; default each commodity in the currency of its latest price",
 );
 const P_VALUE_IN: Param = opt(
     "valueIn",
@@ -226,9 +253,9 @@ pub(crate) const REPORTS: &[Report] = &[
         name: "balance_sheet",
         path: "/api/reports/balancesheet/grouped",
         doc: "The balance sheet as Ledgeline's Balance Sheet tab shows it: assets, liabilities and \
-              equity grouped into sections and subsections, valued in one currency, with net worth \
-              and whether it balances. Keys: asOf, base, value, sections, netWorth, check, balanced.",
-        params: &[P_AS_OF, P_DEPTH, P_VALUE, P_VALUE_IN],
+              equity grouped into sections and subsections, at market value unless asked otherwise, \
+              with net worth and whether it balances. Keys: asOf, base, value, sections, netWorth, check, balanced.",
+        params: &[P_AS_OF, P_DEPTH, P_VALUE, P_SHOW_IN],
     },
     Report {
         name: "balance_sheet_by_period",
@@ -246,7 +273,7 @@ pub(crate) const REPORTS: &[Report] = &[
             opt("interval", GRAIN, "column length; default monthly"),
             P_DEPTH,
             P_VALUE,
-            P_VALUE_IN,
+            P_SHOW_IN,
         ],
     },
     Report {
@@ -260,7 +287,7 @@ pub(crate) const REPORTS: &[Report] = &[
             opt("from", Kind::Date, "first day; default 1 January this year"),
             P_TO,
             P_VALUE,
-            P_VALUE_IN,
+            P_SHOW_IN,
             opt(
                 "compare",
                 Kind::Enum(&["previous", "none"]),
@@ -344,7 +371,8 @@ pub(crate) const REPORTS: &[Report] = &[
         path: "/api/insights",
         doc: "The Insights dashboard: revenue, expenses, net worth, cost of living, savings, cash, \
               the categories and payees that changed most, top transactions and top payees for a \
-              span (default the last 24 months).",
+              span (default the last 24 months), at market value unless asked otherwise. Single \
+              figures and lists are in `base`; `notShown` names commodities they leave out.",
         params: &[
             opt(
                 "start",
@@ -362,6 +390,8 @@ pub(crate) const REPORTS: &[Report] = &[
                 Kind::Decimal,
                 "smallest change (percent) listed as a mover; default 10",
             ),
+            P_VALUE,
+            P_SHOW_IN,
         ],
     },
     Report {
@@ -394,9 +424,15 @@ pub(crate) const REPORTS: &[Report] = &[
         name: "subscriptions",
         path: "/api/subscriptions",
         doc: "Recurring charges found in the books: monthly and annual subscriptions with payee, \
-              usual amount, last charge, next expected charge and whether they look stale.",
+              usual amount in its own commodity, last charge, next expected charge and whether \
+              they look stale, with each list's yearly cost per commodity.",
         params: &[
             P_AS_OF,
+            opt(
+                "valueIn",
+                Kind::Commodity,
+                "show every charge in this commodity, each at its own date; default each in its own",
+            ),
             opt(
                 "lookback",
                 Kind::Int { min: 1, max: 120 },
@@ -428,7 +464,8 @@ pub(crate) const REPORTS: &[Report] = &[
         name: "budget",
         path: "/api/budget",
         doc: "Budget vs actual per account per period, from the books' periodic (~) budget rules, \
-              with totals and a summary. Empty rows when there are no budget rules.",
+              with totals and a summary, at market value unless asked otherwise. Empty rows when \
+              there are no budget rules.",
         params: &[
             P_END,
             P_INTERVAL,
@@ -440,21 +477,25 @@ pub(crate) const REPORTS: &[Report] = &[
                 "only budget rules whose description contains this",
             ),
             P_AS_OF,
+            P_VALUE,
+            P_SHOW_IN,
         ],
     },
     Report {
         name: "budget_gaps",
         path: "/api/budget/gaps",
         doc: "Revenue and expense categories with activity but no budget goal, with totals, over \
-              the same window as budget.",
-        params: &[P_END, P_INTERVAL, P_COUNT, P_DEPTH],
+              the same window as budget, at market value unless asked otherwise.",
+        params: &[P_END, P_INTERVAL, P_COUNT, P_DEPTH, P_VALUE, P_SHOW_IN],
     },
     Report {
         name: "holdings",
         path: "/api/holdings",
         doc: "Investment holdings (stocks, funds, crypto): quantity, cost basis, market value, gain \
               and gain percent per holding and account, totals, top gainers and losers. Values use \
-              the books' own price (P) directives.",
+              the books' own price (P) directives. Without valueIn each holding is in the currency \
+              it is quoted in (its currency field), with totalsByCurrency; with valueIn everything \
+              is converted, and priceGain/currencyGain split a foreign holding's gain.",
         params: &[
             P_AS_OF,
             opt(
@@ -786,7 +827,9 @@ impl Report {
                     param.name,
                     param.kind.describe()
                 )))),
-                None | Some(Json::Null) => None,
+                None | Some(Json::Null) => param
+                    .default
+                    .map(|default| Ok(format!("{}={}", param.name, query_escape(default)))),
                 Some(value) => Some(
                     param
                         .kind
@@ -1003,7 +1046,15 @@ mod tests {
                     json!({"from": "2026-01-01", "compare": "none", "valueIn": "EUR"})
                 ))
                 .expect("ok"),
-            "/api/reports/incomestatement/grouped?from=2026-01-01&valueIn=EUR&compare=none"
+            "/api/reports/incomestatement/grouped?from=2026-01-01&value=market&valueIn=EUR&compare=none"
+        );
+        assert_eq!(
+            find("balance_sheet")
+                .expect("entry")
+                .uri(&params(json!({"value": "none"})))
+                .expect("ok"),
+            "/api/reports/balancesheet/grouped?value=none",
+            "a value the model gives wins over the tool's default"
         );
         let chart = find("journal_chart").expect("entry");
         assert_eq!(

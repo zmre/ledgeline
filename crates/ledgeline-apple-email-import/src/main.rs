@@ -248,6 +248,13 @@ fn finish(outcome: Outcome, output: &OutputArgs) -> Result<ExitCode> {
         outcome.duplicates,
         outcome.ignored
     );
+    if outcome.assumed_currency > 0 {
+        eprintln!(
+            "{NAME}: {} receipt(s) named no storefront, so $ was read as USD and ¥ as JPY; \
+             if that's wrong, pass --currency or set currency for the account in the config",
+            outcome.assumed_currency
+        );
+    }
     if !outcome.rejected.is_empty() && !output.allow_partial {
         eprintln!(
             "{NAME}: nothing written because of the rejects; fix or skip them, or pass --allow-partial"

@@ -26,7 +26,7 @@ export interface BudgetBarView {
     remainderText: string;
     /** The engine's label kind, for a layout that styles "over" apart from "behind pace". */
     labelKind: BudgetLabelKind;
-    /** null for a line with no single comparison to make (an unpriced commodity, or a goal in several). */
+    /** null for a line with no single comparison to make (another commodity than the goal's, or a goal in several). */
     health: BudgetHealth | null;
     pct: number | null;
     geom: BarGeometry | null;
@@ -55,6 +55,11 @@ export function formatBudgetAmount(ma: MixedAmount, styles: ReadonlyMap<string, 
     return parts.length > 0 ? parts.join(", ") : "0";
 }
 
+/** The commodities a withheld verdict quotes, by name. */
+function otherCommodities(amount: MixedAmount | null): string {
+    return amount === null ? "another commodity" : [...amount.keys()].join(", ");
+}
+
 /** The words for a bar's state, in the budget vocabulary. The engine picks the sentence and its amount. */
 export function labelText(label: WireBar["label"], styles: ReadonlyMap<string, AmountStyle>): string {
     const amount = label.amount === null ? "" : formatBudgetAmount(label.amount, styles);
@@ -76,15 +81,19 @@ export function labelText(label: WireBar["label"], styles: ReadonlyMap<string, A
         case "unpriced":
             // The quoted amount is the part the journal has no price for; name
             // its commodities rather than repeat the figure the row already shows.
-            return `no price for ${label.amount === null ? "another commodity" : [...label.amount.keys()].join(", ")}`;
+            return `no price for ${otherCommodities(label.amount)}`;
+        case "unconverted":
+            // As recorded: the part in another commodity than the goal's was
+            // never asked to convert. Show in, on the Commodities button, does.
+            return `${otherCommodities(label.amount)} not converted`;
     }
 }
 
 /** An engine bar → what a row renders. Geometry is the only arithmetic, and it is pixels. */
 export function toBarView(bar: WireBar, styles: ReadonlyMap<string, AmountStyle>): BudgetBarView {
-    // A bar with no health has no single magnitude to draw (a commodity with no
-    // price in the goal's, or a goal in several): the engine withheld the
-    // verdict, so no geometry either.
+    // A bar with no health has no single magnitude to draw (another commodity
+    // than the goal's, or a goal in several): the engine withheld the verdict,
+    // so no geometry either.
     const spent = primaryValue(bar.actual);
     const budget = primaryValue(bar.goal);
     const pace = primaryValue(bar.pace);

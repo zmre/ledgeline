@@ -66,6 +66,24 @@ export interface ScenarioAmount {
     commodity: string;
     quantity: Dec;
     precision: number;
+    /**
+     * The amount's cost and lot as the file writes them (`@ $1.15`,
+     * `{$250.00}`), absent when it has neither. Opaque: the editor never shows,
+     * reads or edits it, only keeps it on the amount it came with and sends it
+     * back, so a run, a preview and a save all price the amount as the file
+     * does. A new quantity keeps it at the same unit price (`annotatedQuantity`);
+     * a new amount starts without one.
+     */
+    annotation?: string;
+    /**
+     * The quantity `annotation` was served on, remembered by the first
+     * quantity edit of an annotated amount (`amountWithQuantity`). The engine
+     * moves a total cost (`@@`) or a total lot (`{{…}}`) from it to the new
+     * quantity at the same unit price, as a growing line's forecast does; a
+     * unit cost or lot stays as it is. Absent: the annotation is on `quantity`
+     * itself.
+     */
+    annotatedQuantity?: Dec;
 }
 
 /** A recurrence, in the three readings the table needs. Only `raw` is read back by the engine. */

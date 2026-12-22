@@ -7,6 +7,7 @@
 //! `PeriodReport` values keep natural signs.
 
 use super::mixed_amount::MixedAmount;
+use crate::decimal::Dec;
 use crate::model::Commodity;
 
 /// One row of a sectioned report.
@@ -56,6 +57,46 @@ pub struct ReportMeta {
     /// Commodities skipped during valuation because no direct price to the
     /// target existed (sorted, deduped).
     pub unpriced: Vec<Commodity>,
+    /// The prices implied by costs (hledger's `--infer-market-prices`) that
+    /// some figure was valued with, sorted and deduped. Such a price is only
+    /// as current as the purchase it came from, so a reader is told which.
+    /// Empty for every report that does not value through costs.
+    pub from_costs: Vec<FromCost>,
+}
+
+impl ReportMeta {
+    /// This and `other` together, each list sorted and deduped: the caveats
+    /// of a report built from two passes.
+    #[must_use]
+    pub fn merged(self, other: ReportMeta) -> ReportMeta {
+        let unpriced: std::collections::BTreeSet<Commodity> =
+            self.unpriced.into_iter().chain(other.unpriced).collect();
+        let from_costs: std::collections::BTreeSet<FromCost> = self
+            .from_costs
+            .into_iter()
+            .chain(other.from_costs)
+            .collect();
+        ReportMeta {
+            unpriced: unpriced.into_iter().collect(),
+            from_costs: from_costs.into_iter().collect(),
+        }
+    }
+}
+
+/// A price taken from a cost annotation: `10 AAPL @ $185.00` on `date` prices
+/// one AAPL (`commodity`) at `$185.00` (`price` units of `target`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FromCost {
+    /// The commodity valued. A cost written on the other leg is turned round:
+    /// `$-1,000.00 @ 0.005 GLD`, read to value GLD in dollars, is GLD at
+    /// $200.
+    pub commodity: Commodity,
+    /// The commodity it is valued in.
+    pub target: Commodity,
+    /// The date of the transaction the cost is written on.
+    pub date: String,
+    /// Units of `target` per unit of `commodity`.
+    pub price: Dec,
 }
 
 /// Which side of the balance sheet a net-worth row's balance comes from.

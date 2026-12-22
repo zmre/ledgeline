@@ -10,6 +10,12 @@
 //! commodity, so nothing depends on a `P` directive, and a missing price can
 //! never make this view read zero.
 //!
+//! That is the default. Home's Commodities control can keep some commodities
+//! only, take amounts at cost, or show the view in one commodity
+//! ([`cash_balances_view_shown`]). Each account's balance is then valued at
+//! the as-of date, and what no price reaches keeps its own commodity, so a
+//! missing price still never reads as zero.
+//!
 //! # Classification
 //!
 //! Two declared tags, never an account NAME — both resolved by the engine
@@ -41,9 +47,13 @@
 
 use super::Classes;
 use super::wire::{DeclaredStyles, WireDec, WireStyle, default_style};
-use crate::decimal::Dec;
-use crate::model::Journal;
-use crate::reports::{AccountType, BsTerm};
+use crate::decimal::{Dec, DecError};
+use crate::model::{Commodity, Journal, Posting};
+use crate::reports::conversion::admit;
+use crate::reports::{
+    AccountType, BsTerm, CommodityTally, Conversion, Converter, MixedAmount, ReportCommodities,
+    ReportError, ReportMeta, ReportPrices, ShowIn,
+};
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
@@ -116,6 +126,29 @@ pub struct CashBalances {
 /// rather than aborting the view; a real journal cannot reach it.
 #[must_use]
 pub fn cash_balances(journal: &Journal, classes: &Classes, as_of: &str) -> CashBalances {
+    cash_balances_with(journal, classes, as_of, |posting, amounts| {
+        for amount in &posting.amounts {
+            add_to(amounts, &amount.commodity.0, amount.quantity);
+        }
+    })
+}
+
+/// Add `quantity` of `symbol` into `amounts`, a new commodity going last.
+fn add_to(amounts: &mut Vec<(String, Dec)>, symbol: &str, quantity: Dec) {
+    match amounts.iter_mut().find(|(c, _)| c == symbol) {
+        Some((_, total)) => *total = total.add(quantity).unwrap_or(*total),
+        None => amounts.push((symbol.to_string(), quantity)),
+    }
+}
+
+/// [`cash_balances`], with `add` putting each counted posting's amounts into
+/// its account's.
+fn cash_balances_with(
+    journal: &Journal,
+    classes: &Classes,
+    as_of: &str,
+    mut add: impl FnMut(&Posting, &mut Vec<(String, Dec)>),
+) -> CashBalances {
     let mut kinds: HashMap<&str, Membership> = HashMap::new();
     let mut slots: HashMap<&str, usize> = HashMap::new();
     let mut balances: Vec<AccountBalance> = Vec::new();
@@ -149,13 +182,7 @@ pub fn cash_balances(journal: &Journal, classes: &Classes, as_of: &str) -> CashB
                 balances.len() - 1
             });
             let entry = &mut balances[slot];
-            for amount in &posting.amounts {
-                let symbol = amount.commodity.0.as_str();
-                match entry.amounts.iter_mut().find(|(c, _)| c == symbol) {
-                    Some((_, total)) => *total = total.add(amount.quantity).unwrap_or(*total),
-                    None => entry.amounts.push((symbol.to_string(), amount.quantity)),
-                }
-            }
+            add(posting, &mut entry.amounts);
             let asserted = posting.balance_assertion.is_some();
             match date.cmp(entry.as_of.as_str()) {
                 Ordering::Greater => {
@@ -330,8 +357,122 @@ fn first_styles(journal: &Journal, wanted: &[String]) -> HashMap<String, WireSty
 /// Build the whole `/api/balances/cash` view.
 #[must_use]
 pub fn cash_balances_view(journal: &Journal, classes: &Classes, as_of: &str) -> CashBalancesView {
-    let set = cash_balances(journal, classes, as_of);
-    let commodities = balance_commodities(&set.balances);
+    view_of(journal, cash_balances(journal, classes, as_of), as_of, None)
+}
+
+/// The `/api/balances/cash` view read as `conversion` asks, with what it can
+/// be filtered by and shown in, and what no price reached.
+#[derive(Debug, Clone)]
+pub struct ShownBalances {
+    /// The view.
+    pub view: CashBalancesView,
+    /// Its accounts' commodities, and what they can be shown in at `as_of`.
+    pub commodities: ReportCommodities,
+    /// What no price reached, and the costs that stood in for prices.
+    pub meta: ReportMeta,
+}
+
+/// [`cash_balances_view`] under `conversion`. As recorded it is that view,
+/// exactly. A filter keeps the amounts in the commodities it keeps, at cost
+/// takes each at its cost, and Show in values each account's balance at
+/// `as_of`, keeping what no price reaches in its own commodity. An account
+/// that nets to zero keeps its row, in the commodity it is shown in.
+///
+/// # Errors
+/// [`ReportError::Unconvertible`] when the Show in target converts nothing
+/// the view holds at `as_of`; [`ReportError::Decimal`] on overflow.
+pub fn cash_balances_view_shown(
+    journal: &Journal,
+    classes: &Classes,
+    as_of: &str,
+    prices: &ReportPrices,
+    conversion: &Conversion,
+) -> Result<ShownBalances, ReportError> {
+    let identity = conversion.is_identity();
+    let mut tally = CommodityTally::default();
+    let mut converter = Converter::new(conversion, prices);
+    let mut failed: Option<DecError> = None;
+    let mut read = |posting: &Posting, amounts: &mut Vec<(String, Dec)>| -> Result<(), DecError> {
+        tally.note(posting, conversion)?;
+        if identity {
+            for amount in &posting.amounts {
+                add_to(amounts, &amount.commodity.0, amount.quantity);
+            }
+            return Ok(());
+        }
+        let mut kept = MixedAmount::new();
+        converter.recorded(posting, &mut kept)?;
+        for (commodity, quantity) in kept.iter() {
+            add_to(amounts, &commodity.0, *quantity);
+        }
+        Ok(())
+    };
+    let mut set = cash_balances_with(journal, classes, as_of, |posting, amounts| {
+        if failed.is_none()
+            && let Err(error) = read(posting, amounts)
+        {
+            failed = Some(error);
+        }
+    });
+    if let Some(error) = failed {
+        return Err(error.into());
+    }
+    admit(&tally, conversion, prices, &[as_of])?;
+    let commodities = tally.commodities(prices, &[as_of])?;
+    if conversion.show_in != ShowIn::AsRecorded {
+        for balance in &mut set.balances {
+            balance.amounts = valued(&mut converter, &balance.amounts, as_of)?;
+        }
+    }
+    let lead = conversion.target().map(|target| target.0.as_str());
+    Ok(ShownBalances {
+        view: view_of(journal, set, as_of, lead),
+        commodities,
+        meta: converter.meta(),
+    })
+}
+
+/// `amounts` valued at `as_of`; one netting to zero stays a zero, in the
+/// commodity the conversion shows it in.
+fn valued(
+    converter: &mut Converter<'_>,
+    amounts: &[(String, Dec)],
+    as_of: &str,
+) -> Result<Vec<(String, Dec)>, DecError> {
+    let mut balance = MixedAmount::new();
+    for (commodity, quantity) in amounts {
+        balance.accumulate(&Commodity(commodity.clone()), *quantity)?;
+    }
+    let shown: Vec<(String, Dec)> = converter
+        .balance(&balance, as_of)?
+        .iter()
+        .map(|(commodity, quantity)| (commodity.0.clone(), *quantity))
+        .collect();
+    match amounts.first() {
+        Some((first, _)) if shown.is_empty() => {
+            let commodity = converter
+                .conversion()
+                .target()
+                .map_or_else(|| first.clone(), |target| target.0.clone());
+            Ok(vec![(commodity, Dec::zero())])
+        }
+        _ => Ok(shown),
+    }
+}
+
+/// The view of `set` at `as_of`, `lead` first among its commodities when it
+/// holds it.
+fn view_of(
+    journal: &Journal,
+    set: CashBalances,
+    as_of: &str,
+    lead: Option<&str>,
+) -> CashBalancesView {
+    let mut commodities = balance_commodities(&set.balances);
+    if let Some(at) = lead.and_then(|lead| commodities.iter().position(|c| c == lead)) {
+        let first = commodities.remove(at);
+        commodities.insert(0, first);
+    }
     let mut styles = first_styles(journal, &commodities);
     let summaries = commodities
         .iter()

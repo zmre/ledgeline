@@ -980,6 +980,61 @@ async fn apple_receipt_emails_import_through_the_bundled_rules() {
     assert_eq!(again["lastResult"]["files"], 2, "{again}");
 }
 
+/// A receipt that names no storefront says its `$` was read as USD; a
+/// hand-written `currency` on the source is the user's word and silences it.
+#[tokio::test]
+async fn apple_receipts_without_a_storefront_say_so_until_a_currency_is_set() {
+    require_hledger!();
+    let tree = Tree::new();
+    let fixtures =
+        common::fixtures_dir().join("../crates/ledgeline-apple-email-import/tests/fixtures/good");
+    std::fs::create_dir_all(tree.path("mail")).expect("mkdir");
+    std::fs::copy(
+        fixtures.join("renewal-single-iap.eml"),
+        tree.path("mail/renewal-single-iap.eml"),
+    )
+    .expect("copy");
+    let (status, body) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/apple-rules",
+            Some(json!({"path": "apple-receipts.csv.rules"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    tree.add(json!({
+        "kind": "apple-email", "label": "Apple", "watch": "mail",
+        "rules": "apple-receipts.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let named_none = |run: &Value| {
+        run["lastResult"]["warnings"].as_array().is_some_and(|w| {
+            w.iter().any(|w| {
+                w.as_str()
+                    .is_some_and(|w| w.contains("named no storefront"))
+            })
+        })
+    };
+    let first = tree.run("apple").await;
+    assert!(named_none(&first), "{first}");
+
+    let config = tree.read("ledgeline.toml");
+    assert!(
+        !config.contains("currency"),
+        "the app never writes it: {config}"
+    );
+    tree.write(
+        "ledgeline.toml",
+        &config.replacen(
+            "kind = \"apple-email\"",
+            "kind = \"apple-email\"\ncurrency = \"CAD\"",
+            1,
+        ),
+    );
+    let again = tree.run("apple").await;
+    assert!(!named_none(&again), "{again}");
+}
+
 // ---------------------------------------------------------------------------
 // A fetcher against a local API
 // ---------------------------------------------------------------------------

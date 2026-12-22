@@ -8,12 +8,13 @@
 mod html;
 mod itemized;
 mod renewal;
+mod storefront;
 
 use mail_parser::MessageParser;
 use scraper::Html;
 
 use crate::error::ReceiptError;
-use crate::receipt::{Receipt, Symbols};
+use crate::receipt::{Country, Receipt, Symbols};
 
 /// The subject every receipt starts with (Apple ends it with a full stop).
 pub const RECEIPT_SUBJECT: &str = "Your receipt from Apple";
@@ -52,8 +53,12 @@ pub fn parse_email_in(bytes: &[u8], symbols: &Symbols) -> Result<Option<Receipt>
     if !is_receipt(message.subject(), sender) {
         return Ok(None);
     }
+    let country = message
+        .headers()
+        .value("X-Country")
+        .and_then(|value| value.as_text().and_then(Country::new));
     let html = message.body_html(0).ok_or(ReceiptError::NoHtml)?;
-    parse_html_in(&html, symbols).map(Some)
+    parse_html_from(&html, symbols, country).map(Some)
 }
 
 /// A receipt's HTML → the receipt, by whichever layout it is.
@@ -69,15 +74,32 @@ pub fn parse_html(html: &str) -> Result<Receipt, ReceiptError> {
 /// # Errors
 /// As [`parse_html`].
 pub fn parse_html_in(html: &str, symbols: &Symbols) -> Result<Receipt, ReceiptError> {
+    parse_html_from(html, symbols, None)
+}
+
+/// [`parse_html_in`], with the storefront country the email's headers name.
+/// A bare `$` or `¥` reads as the receipt's storefront currency when
+/// `symbols` sets none and the receipt and `header` agree on one country.
+fn parse_html_from(
+    html: &str,
+    symbols: &Symbols,
+    header: Option<Country>,
+) -> Result<Receipt, ReceiptError> {
     let doc = Html::parse_document(html);
     let has = |css: &str| html::selector(css).map(|s| doc.select(&s).next().is_some());
-    if has("div.aapl-desktop-div td.item-cell")? {
-        itemized::parse(&doc, symbols)
+    let storefront = storefront::country(&doc, header);
+    let symbols = symbols.in_country(storefront.clone());
+    let receipt = if has("div.aapl-desktop-div td.item-cell")? {
+        itemized::parse(&doc, &symbols)
     } else if has("div.billing-information")? && has("td.subscription-lockup__content")? {
-        renewal::parse(&doc, symbols)
+        renewal::parse(&doc, &symbols)
     } else {
         Err(ReceiptError::UnknownLayout)
-    }
+    }?;
+    Ok(Receipt {
+        storefront,
+        ..receipt
+    })
 }
 
 #[cfg(test)]

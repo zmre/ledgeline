@@ -42,10 +42,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use crate::decimal::Dec;
+use crate::decimal::{Dec, DecError};
 use crate::model::{
-    AccountName, Amount, AmountStyle, Commodity, CommoditySide, PeriodKind, Posting, PostingType,
-    PriceDirective, SourcePos, Status, Tindex, Transaction,
+    AccountName, Amount, AmountStyle, Commodity, CommoditySide, Cost, CostKind, PeriodKind,
+    Posting, PostingType, PriceDirective, SourcePos, Status, Tindex, Transaction,
 };
 use crate::price_table::PriceTable;
 use crate::reports::ReportError;
@@ -335,12 +335,16 @@ impl ForecastDefaults {
     }
 }
 
-/// Whether `amounts` sum to zero in every commodity. An overflowing sum is not
-/// zero, so a default stands for it.
-fn sums_to_zero<'a>(amounts: impl IntoIterator<Item = (&'a Commodity, Dec)>) -> bool {
+/// Whether `amounts` sum to zero in every commodity, each at what it balances
+/// at ([`balance_value`]). An overflowing sum is not zero, so a default stands
+/// for it.
+fn sums_to_zero<'a>(amounts: impl IntoIterator<Item = &'a Amount>) -> bool {
     let mut sum = MixedAmount::new();
-    for (commodity, quantity) in amounts {
-        if sum.accumulate(commodity, quantity).is_err() {
+    for amount in amounts {
+        let Ok((commodity, quantity)) = balance_value(amount) else {
+            return false;
+        };
+        if sum.accumulate(&commodity, quantity).is_err() {
             return false;
         }
     }
@@ -349,25 +353,16 @@ fn sums_to_zero<'a>(amounts: impl IntoIterator<Item = (&'a Commodity, Dec)>) -> 
 }
 
 /// Whether counter-less `lines` (one group's) balance on their own: their base
-/// amounts sum to zero, as a rule that states its own cash leg does. Such a
-/// group needs no counter-account, so it has no default and no upgrade.
+/// amounts sum to zero, as a rule that states its own cash leg does (a priced
+/// line at its cost, as hledger balances it). Such a group needs no
+/// counter-account, so it has no default and no upgrade.
 pub(crate) fn lines_balance(lines: &[&ScenarioLine]) -> bool {
-    sums_to_zero(
-        lines
-            .iter()
-            .map(|line| (&line.amount.commodity, line.amount.quantity)),
-    )
+    sums_to_zero(lines.iter().map(|line| &line.amount))
 }
 
 /// Whether `event`'s stated amounts balance on their own (see [`lines_balance`]).
 pub(crate) fn event_balances(event: &ScenarioEvent) -> bool {
-    sums_to_zero(
-        event
-            .postings
-            .iter()
-            .flat_map(|posting| &posting.amounts)
-            .map(|amount| (&amount.commodity, amount.quantity)),
-    )
+    sums_to_zero(event.postings.iter().flat_map(|posting| &posting.amounts))
 }
 
 /// An event's postings as `(account, commodity)`, one per stated amount — what
@@ -1185,7 +1180,7 @@ struct DatedLegs {
     comment: String,
     /// Postings in the order they were placed, each with its own comment: the
     /// lines', then the explicit counters'.
-    postings: Vec<(String, MixedAmount, AmountStyle, String)>,
+    postings: Vec<Leg>,
     /// Explicit counter-account → the amount it takes.
     counters: BTreeMap<String, MixedAmount>,
     /// The sum of the counter-less postings: the legacy residual.
@@ -1193,6 +1188,16 @@ struct DatedLegs {
     /// The accounts and commodities of the counter-less postings, for the
     /// group's default.
     unbalanced_accounts: BTreeSet<(String, Commodity)>,
+}
+
+/// One line's posting on one date.
+struct Leg {
+    account: String,
+    amount: MixedAmount,
+    style: AmountStyle,
+    /// The rule's `@`/`@@` cost, written on the generated posting.
+    cost: Option<Box<Cost>>,
+    comment: String,
 }
 
 /// The expansion in progress. A struct for the reason `Layout` was one before
@@ -1320,6 +1325,7 @@ impl<'a> Expansion<'a> {
         if amount.is_zero() {
             return Ok(());
         }
+        let (cost, balanced) = priced_leg(&line.amount, amount)?;
         if !self.groups.contains_key(&line.group) {
             self.group_order.push(line.group.clone());
         }
@@ -1334,20 +1340,21 @@ impl<'a> Expansion<'a> {
             legs.period = line.period.raw.clone();
             legs.comment = line.rule_comment.clone();
         }
-        legs.postings.push((
-            line.account.0.clone(),
-            amount.clone(),
-            line.amount.style.clone(),
-            line.comment.clone(),
-        ));
+        legs.postings.push(Leg {
+            account: line.account.0.clone(),
+            amount: amount.clone(),
+            style: line.amount.style.clone(),
+            cost,
+            comment: line.comment.clone(),
+        });
         match &line.counter {
             Some(counter) => legs
                 .counters
                 .entry(counter.0.clone())
                 .or_default()
-                .ma_add_assign(&amount.ma_neg()?)?,
+                .ma_add_assign(&balanced.ma_neg()?)?,
             None => {
-                legs.unbalanced.ma_add_assign(amount)?;
+                legs.unbalanced.ma_add_assign(&balanced)?;
                 legs.unbalanced_accounts
                     .insert((line.account.0.clone(), line.amount.commodity.clone()));
             }
@@ -1365,8 +1372,10 @@ impl<'a> Expansion<'a> {
                 let mut postings: Vec<Posting> = legs
                     .postings
                     .iter()
-                    .flat_map(|(account, amount, style, comment)| {
-                        posting(account, amount, style).map(|posting| commented(posting, comment))
+                    .flat_map(|leg| {
+                        posting(&leg.account, &leg.amount, &leg.style).map(|posting| {
+                            commented(with_cost(posting, leg.cost.as_deref()), &leg.comment)
+                        })
                     })
                     .collect();
                 for (counter, amount) in &legs.counters {
@@ -1407,7 +1416,8 @@ impl<'a> Expansion<'a> {
         for (index, item) in event.postings.iter().enumerate() {
             for amount in &item.amounts {
                 self.commodities.insert(amount.commodity.clone());
-                sum.accumulate(&amount.commodity, amount.quantity)?;
+                let (commodity, quantity) = balance_value(amount)?;
+                sum.accumulate(&commodity, quantity)?;
             }
             if !item.amounts.is_empty() {
                 let comment = event.posting_comments.get(index).map_or("", String::as_str);
@@ -1853,6 +1863,85 @@ fn plain_style() -> AmountStyle {
         decimal_mark: Some('.'),
         digit_groups: None,
         precision: 0,
+    }
+}
+
+/// A line's posting as the expansion generates it: the rule's `@`/`@@` cost
+/// for `amount` (a unit cost as written, a total scaled with the quantity once
+/// growth has moved it off the written one), and what the posting balances at,
+/// which its counter takes. hledger's forecast balances a priced posting at its
+/// cost: `expenses:travel  €40.00 @ $1.15` is paid `$-46.00` from the card.
+fn priced_leg(
+    written: &Amount,
+    amount: &MixedAmount,
+) -> Result<(Option<Box<Cost>>, MixedAmount), ReportError> {
+    let Some(cost) = written.cost.as_deref() else {
+        return Ok((None, amount.clone()));
+    };
+    let quantity = amount.get(&written.commodity).unwrap_or_else(Dec::zero);
+    let cost = match cost.kind {
+        CostKind::Total if quantity != written.quantity => Cost {
+            amount: scaled_total(&cost.amount, written.quantity, quantity)?,
+            ..cost.clone()
+        },
+        _ => cost.clone(),
+    };
+    let placed = Amount {
+        quantity,
+        cost: Some(Box::new(cost)),
+        lot: None,
+        ..written.clone()
+    };
+    let (commodity, value) = balance_value(&placed)?;
+    Ok((placed.cost, MixedAmount::single(commodity, value)))
+}
+
+/// `total`, a total cost (`@@`) or total lot (`{{…}}`) written for `from`
+/// units, for `to` units at the same unit price: `total × |to| / |from|`,
+/// rounded half-even to the total's own places. The editor moves a total
+/// onto an edited quantity by the same rule (`serialize::annotated_on`).
+///
+/// # Errors
+/// [`DecError::DivideByZero`] for a zero `from`; [`DecError::Overflow`] past
+/// `Dec`'s range.
+pub(crate) fn scaled_total(total: &Amount, from: Dec, to: Dec) -> Result<Amount, DecError> {
+    let places = total.style.precision.max(total.quantity.places);
+    let (scaled, _) = total.quantity.mul(to.abs()?)?.div(from.abs()?, places)?;
+    Ok(Amount {
+        // An exact quotient comes back trimmed: `$50.6` is `$50.60`.
+        quantity: scaled.rounded(places)?,
+        ..total.clone()
+    })
+}
+
+/// What `amount` balances at in a transaction: its `@`/`@@` cost when it has
+/// one ([`Amount::at_cost`]), at no more places than that needs but at least
+/// the cost's own (`€40.00 @ $1.15` is `$46.00`), else itself.
+fn balance_value(amount: &Amount) -> Result<(Commodity, Dec), ReportError> {
+    let Some(cost) = amount.cost.as_deref() else {
+        return Ok((amount.commodity.clone(), amount.quantity));
+    };
+    let (commodity, value) = amount.at_cost()?;
+    let trimmed = value.normalized();
+    let places = trimmed.places.max(cost.amount.style.precision);
+    Ok((commodity.clone(), trimmed.rounded(places)?))
+}
+
+/// `posting` with `cost` written on each of its amounts.
+fn with_cost(posting: Posting, cost: Option<&Cost>) -> Posting {
+    match cost {
+        None => posting,
+        Some(cost) => Posting {
+            amounts: posting
+                .amounts
+                .into_iter()
+                .map(|amount| Amount {
+                    cost: Some(Box::new(cost.clone())),
+                    ..amount
+                })
+                .collect(),
+            ..posting
+        },
     }
 }
 
@@ -2640,6 +2729,101 @@ mod tests {
                 ("liabilities:card".to_string(), -50_000),
             ]
         );
+    }
+
+    /// `amount` with a `@`/`@@` cost of `price`.
+    fn priced(amount: Amount, kind: CostKind, price: Amount) -> Amount {
+        Amount {
+            cost: Some(Box::new(Cost {
+                kind,
+                amount: price,
+                inferred: false,
+            })),
+            ..amount
+        }
+    }
+
+    /// Every generated transaction balances at cost, as hledger balances it.
+    fn assert_balanced_at_cost(forecast: &Forecast) {
+        for txn in &forecast.txns {
+            let mut sum = MixedAmount::new();
+            for amount in txn.postings.iter().flat_map(|posting| &posting.amounts) {
+                let (commodity, quantity) = balance_value(amount).expect("values");
+                sum.accumulate(&commodity, quantity).expect("sums");
+            }
+            sum.drop_zeros();
+            assert!(
+                sum.is_empty(),
+                "{} does not balance: {:?}",
+                txn.date,
+                legs(txn)
+            );
+        }
+    }
+
+    /// A rule's `@@` total rides on each generated posting and the counter
+    /// takes it, as `hledger print -x --forecast` balances `expenses:travel
+    /// €40.00 @@ $46.00` against an amountless `liabilities:card` with
+    /// `$-46.00`. Once growth moves the quantity, the total moves with it.
+    #[test]
+    fn a_total_cost_is_kept_and_grows_with_its_line() {
+        let mut lunch = countered(
+            line(
+                "lunch",
+                "expenses:travel",
+                priced(eur(4_000), CostKind::Total, usd(4_600)),
+                "monthly",
+            ),
+            "liabilities:card",
+        );
+        lunch.growth = Some(Growth {
+            rate: Dec::new(10, 2),
+            unit: GrowthUnit::Month,
+        });
+        let forecast = expand_over(&scenario(vec![lunch], Vec::new()), &journal(), &[], 2);
+        assert_balanced_at_cost(&forecast);
+        let written: Vec<(i128, Option<(CostKind, i128)>)> = forecast
+            .txns
+            .iter()
+            .map(|txn| {
+                let lunch = &txn.postings[0].amounts[0];
+                (
+                    lunch.quantity.mantissa,
+                    lunch
+                        .cost
+                        .as_deref()
+                        .map(|cost| (cost.kind, cost.amount.quantity.mantissa)),
+                )
+            })
+            .collect();
+        assert_eq!(
+            written,
+            [
+                (4_000, Some((CostKind::Total, 4_600))),
+                (4_400, Some((CostKind::Total, 5_060))),
+            ]
+        );
+        assert_eq!(
+            legs(&forecast.txns[1])[1],
+            ("liabilities:card".to_string(), -5_060)
+        );
+    }
+
+    /// A group that states its cash leg at the cost balances already: no
+    /// residual, and no default counter to show or write on save.
+    #[test]
+    fn a_priced_group_that_balances_at_cost_gets_no_counter() {
+        let lunch = line(
+            "lunch",
+            "expenses:travel",
+            priced(eur(4_000), CostKind::Unit, amount("$", 115, 2)),
+            "monthly",
+        );
+        let paid = line("lunch", "assets:checking", usd(-4_600), "monthly");
+        assert!(lines_balance(&[&lunch, &paid]));
+        let forecast = expand_over(&scenario(vec![lunch, paid], Vec::new()), &journal(), &[], 1);
+        assert_balanced_at_cost(&forecast);
+        assert_eq!(forecast.txns[0].postings.len(), 2);
     }
 
     /// The residual table, restated with EXPLICIT counter-accounts: the

@@ -2,7 +2,10 @@
 // Svelte/DOM/$app imports so the round-trip is unit-testable under node; browser
 // glue lives in urlSync.ts.
 //
-// Scheme: `?asof=&acct=&mode=&gain=&hold=&tab=&view=`.
+// Scheme: `?asof=&acct=&mode=&gain=&hold=&tab=&view=`, plus the Commodities
+// choice as the reports write it (`in=`, `only=`/`except=`; see
+// `commodityChoiceToSearch`). An absent choice means the remembered one, which
+// the caller passes in: it is this ledger's, not a scope from earlier.
 // Absent params ALWAYS mean the fresh-visit defaults — asOf today, no accounts,
 // include mode, the last 12 months, no holdings filter, Stocks tab, the Value
 // chart — never a
@@ -19,11 +22,13 @@
 // `HoldingsScope` itself — scope is the report resource's refetch key, and a tab
 // in it would refetch the stock report on every tab click. The chart's
 // Value / Performance switch (`view`) travels the same way.
+import {AS_RECORDED, type CommodityChoice} from "#lib/components/commodityChoice.js";
 import type {ISODate} from "#lib/domain/types.js";
 import {DEFAULT_CHART_VIEW, isChartView, isTab, TAB_ORDER, type ChartView, type HoldingsTab} from "#lib/holdings/params.js";
 import type {GainPeriod, HoldingsScope} from "#lib/holdings/types.js";
 import {DEFAULT_GAIN_PERIOD, isGainPeriod} from "./gainPeriod";
 import {safeDecode} from "#lib/url/safeDecode.js";
+import {commodityChoiceToSearch, searchCommodityChoice} from "#lib/reports/ui/params.js";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -46,6 +51,7 @@ function scopeParams(scope: HoldingsScope, today: ISODate): URLSearchParams {
     if (scope.mode !== "include") params.set("mode", scope.mode);
     if (scope.gainPeriod !== DEFAULT_GAIN_PERIOD) params.set("gain", scope.gainPeriod);
     if (scope.holdings.size > 0) params.set("hold", joinList(scope.holdings));
+    commodityChoiceToSearch(scope.commodities, params);
     return params;
 }
 
@@ -85,8 +91,21 @@ export function stateToSearch(state: HoldingsUrlState, today: ISODate): string {
     return params.toString();
 }
 
-/** Parse a query string (with or without leading "?"); absent/malformed params fall back to today/empty/include. */
-export function searchToScope(search: string, today: ISODate): HoldingsScope {
+/**
+ * A choice as Holdings can show it: never at cost (a holding's basis is its
+ * cost already, and the engine refuses the view). A remembered or linked
+ * `cost=1` is dropped rather than refused, so the page still opens.
+ */
+export function holdingsChoice(choice: CommodityChoice): CommodityChoice {
+    return choice.atCost ? {...choice, atCost: false} : choice;
+}
+
+/**
+ * Parse a query string (with or without leading "?"); absent/malformed params
+ * fall back to today/empty/include, and to `commodities` — the remembered
+ * choice — when the link states none.
+ */
+export function searchToScope(search: string, today: ISODate, commodities: CommodityChoice = AS_RECORDED): HoldingsScope {
     const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
     const asof = params.get("asof");
     const gain = params.get("gain");
@@ -97,6 +116,7 @@ export function searchToScope(search: string, today: ISODate): HoldingsScope {
         mode: params.get("mode") === "exclude" ? "exclude" : "include",
         gainPeriod,
         holdings: splitList(params.get("hold")),
+        commodities: holdingsChoice(searchCommodityChoice(params) ?? commodities),
     };
 }
 
@@ -106,12 +126,12 @@ export function searchToScope(search: string, today: ISODate): HoldingsScope {
  * exists for, and the reason a stale link from another surface cannot break this
  * one. An unknown `view` opens the Value chart, for the same reason.
  */
-export function searchToState(search: string, today: ISODate): HoldingsUrlState {
+export function searchToState(search: string, today: ISODate, commodities: CommodityChoice = AS_RECORDED): HoldingsUrlState {
     const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
     const tab = params.get("tab");
     const view = params.get("view");
     return {
-        scope: searchToScope(search, today),
+        scope: searchToScope(search, today, commodities),
         tab: tab !== null && isTab(tab) ? tab : DEFAULT_TAB,
         view: view !== null && isChartView(view) ? view : DEFAULT_CHART_VIEW,
     };

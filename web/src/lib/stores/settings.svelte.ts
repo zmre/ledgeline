@@ -23,6 +23,8 @@ import {HledgerApi, SETTINGS_STORAGE_KEY} from "#lib/api/client.js";
 import {LedgelineApi} from "#lib/api/native.js";
 import {decodeUiPrefsState} from "#lib/api/nativeDecode.js";
 import type {LookupPref, PieDimension} from "#lib/holdings/profileTypes.js";
+import {cleanCommodityChoice, sameChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
+import type {CommodityChoices, CommodityView} from "#lib/reports/ui/params.js";
 import type {CheckPref} from "#ui/update/update.js";
 import {
     applyPatch,
@@ -706,6 +708,23 @@ export const settings = {
         state.returnIncomeAccounts = cleanFilters(filters);
         save({returnIncomeAccounts: [...state.returnIncomeAccounts]});
     },
+    /**
+     * The currencies Update prices and the automatic updates fetch exchange
+     * rates for, as the books write them (`€`). Kept per ledger.
+     */
+    get exchangeRates(): readonly string[] {
+        return state.exchangeRates;
+    },
+    /**
+     * Saved at once, and resolves once the engine has it: the engine reads
+     * the list when it answers the prices status and when it fetches, so
+     * Settings re-reads the status only after this.
+     */
+    async setExchangeRates(currencies: readonly string[]): Promise<void> {
+        state.exchangeRates = cleanFilters(currencies);
+        save({exchangeRates: [...state.exchangeRates]}, true);
+        await flushUiPrefs();
+    },
     /** How many past weeks the updater backfills, clamped to 0–52 (0 = the latest close only). */
     get autoPricesWeeks(): number {
         return state.autoPricesWeeks;
@@ -892,6 +911,17 @@ export const settings = {
         if (!RECOGNITION_ROWS.includes(mode)) return;
         state.recognitionRows = mode;
         save({recognitionRows: mode});
+    },
+    /** Each Reports tab's Commodities choice, per ledger. A link's own choice wins over it. */
+    get reportCommodities(): CommodityChoices {
+        return state.reportCommodities;
+    },
+    /** Remember one tab's Commodities choice. The whole set is saved, so a ledger file holds all three tabs. */
+    setReportCommodities(tab: CommodityView, choice: CommodityChoice): void {
+        const clean = cleanCommodityChoice(choice);
+        if (sameChoice(state.reportCommodities[tab], clean)) return;
+        state.reportCommodities = Object.freeze({...state.reportCommodities, [tab]: clean});
+        save({reportCommodities: state.reportCommodities});
     },
     /** How far back the invoice ↔ payment matcher looks, clamped to 0 (no limit)–3650 days. */
     get settlementLookbackDays(): number {

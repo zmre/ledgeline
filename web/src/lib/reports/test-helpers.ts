@@ -1,10 +1,10 @@
 // Builders for inline report-engine test fixtures. Imported ONLY by
 // colocated *.test.ts files — never by runtime code.
 
-import {dec} from "../domain/money";
+import {dec, isZero, maIsZero, type MixedAmount} from "../domain/money";
 import type {Amount, AmountStyle, Posting, Transaction} from "../domain/types";
 import {bucketEnd, bucketLabel, bucketStart} from "./periods";
-import type {PeriodInfo} from "./types";
+import type {AccountReport, PeriodInfo} from "./types";
 
 const STYLE: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: null};
 
@@ -45,4 +45,26 @@ export function periodsOf(buckets: readonly string[]): PeriodInfo[] {
             ? {key, label: bucketLabel(key), start: range[0], end: range[1]}
             : {key, label: bucketLabel(key), start: safe(bucketStart, key), end: safe(bucketEnd, key)};
     });
+}
+
+/** `amount` in `commodity` alone. */
+function inOnly(amount: MixedAmount, commodity: string): MixedAmount {
+    const qty = amount.get(commodity);
+    return qty === undefined || isZero(qty) ? new Map() : new Map([[commodity, qty]]);
+}
+
+/**
+ * An Accounts report as the engine sends it for `only=<commodity>`: every
+ * cell in that commodity alone, and a row left with nothing gone unless
+ * empty accounts are shown (`keepEmpty`).
+ */
+export function accountsInOnly(report: AccountReport, commodity: string, keepEmpty = false): AccountReport {
+    const sections = report.sections.flatMap((section) => {
+        const rows = section.rows
+            .map((row) => ({...row, values: row.values.map((value) => inOnly(value, commodity)), summary: inOnly(row.summary, commodity)}))
+            .filter((row) => keepEmpty || !(maIsZero(row.summary) && row.values.every(maIsZero)));
+        if (rows.length === 0 && !keepEmpty) return [];
+        return [{...section, rows, totals: section.totals.map((total) => inOnly(total, commodity)), summary: inOnly(section.summary, commodity)}];
+    });
+    return {...report, sections};
 }

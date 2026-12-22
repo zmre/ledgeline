@@ -795,6 +795,33 @@ async fn allowlisted_origins_get_an_exact_allow_origin_header() {
     );
 }
 
+/// A dev SPA on an allowlisted origin can read an error's kind
+/// (`x-ledgeline-error`): a cross-origin `fetch` hides every response header
+/// the CORS layer does not expose, and without it a refused Commodities choice
+/// would read as any other failure in `bun run dev` alone.
+#[tokio::test]
+async fn an_allowlisted_origin_may_read_the_error_kind() {
+    let (_, headers) = probe(
+        allowing_the_dev_origin(),
+        "GET",
+        "/api/reports/balancesheet/grouped?asOf=2026-06-30&valueIn=ZZZ",
+        &[
+            (header::HOST, GOOD_HOST),
+            (header::ORIGIN, "http://localhost:4173"),
+            (header::AUTHORIZATION, "Bearer integration-test-token"),
+        ],
+    )
+    .await;
+    assert_eq!(
+        header_of(&headers, "x-ledgeline-error"),
+        Some("unconvertible")
+    );
+    assert_eq!(
+        header_of(&headers, "access-control-expose-headers"),
+        Some("x-ledgeline-error")
+    );
+}
+
 /// The engine's own security posture with `--allow-origin` in force.
 fn allowing_the_dev_origin() -> Security {
     local_security()

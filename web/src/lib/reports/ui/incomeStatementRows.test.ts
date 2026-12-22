@@ -416,11 +416,12 @@ describe("UNIT reports/ui/incomeStatementRows — over the committed engine gold
     it("takes the change at the precision the engine actually sends", () => {
         const expenses = GOLDEN.sections.find((s) => s.kind === "opex")?.total;
 
-        // $28,824.7900 against $28,994.5300, both at places 4 — the shapes the
+        // $28,822.5025 against $29,001.5750, both at places 4 — the shapes the
         // engine sends, not the cents-on-both-sides the literals use.
         expect(expenses?.current.get("$")?.p).toBe(4);
         expect(fmtPct(expenses === undefined ? null : amountsPct(expenses, "$"))).toBe("-0.6%");
-        expect(fmtPct(isSummary(GOLDEN).netPct)).toBe("-50.2%");
+        // $5,187.4975 against $10,395.9250.
+        expect(fmtPct(isSummary(GOLDEN).netPct)).toBe("-50.1%");
     });
 
     it("renders the same figures the hand-written fixture claims", () => {
@@ -431,14 +432,17 @@ describe("UNIT reports/ui/incomeStatementRows — over the committed engine gold
 
         expect(model.boxes.map((b) => [b.kind, b.title, b.totalPct])).toEqual(hand.boxes.map((b) => [b.kind, b.title, b.totalPct]));
         expect(model.boxes.flatMap((b) => b.rows.map((r) => r.label))).toEqual(hand.boxes.flatMap((b) => b.rows.map((r) => r.label)));
-        expect(isSummary(GOLDEN).netPct).toBe(isSummary(REPORT).netPct);
+        // Net income is the one figure that may differ: the literals value the
+        // statement at the period's end (-50.2%), the golden asks for `valueIn=$`,
+        // which values each posting at its own date (-50.1%). Both are checked
+        // against hledger, the golden in the test below and above.
     });
 
     it("agrees with the hledger CLI on every figure the fixture header quotes", () => {
         // The provenance chain, closed: hledger printed these, the fixture header
         // records them, the engine produced the golden, and this is the display
-        // model reading the golden. Verified against hledger 1.52,
-        // `is -V -b 2026-01-01 -e 2026-07-09 --depth 2`.
+        // model reading the golden. Verified against hledger 2.0.99,
+        // `is -X '$' --value=then --infer-market-prices -b 2026-01-01 -e 2026-07-09 --depth 2`.
         const box = (kind: string) => isDisplayModel(GOLDEN, NONE).boxes.find((b) => b.kind === kind);
 
         expect(box("revenue")?.total.current.get("$")).toMatchObject({m: 3401000n}); // $34,010.00
@@ -481,10 +485,9 @@ describe("UNIT reports/ui/incomeStatementRows — interval mode", () => {
     it("gives every line one figure per bucket, its Total the same net income as the Total statement", () => {
         const model = isDisplayModel(MONTHLY, ALL);
         expect(isCursorRows(model).every((r) => r.amounts === null || r.amounts.values?.length === 7)).toBe(true);
-        // Market-valued, but nothing on this journal is revalued between the
-        // month ends and the range's end, so the sum of the months IS the
-        // whole-range figure: $5,185.21.
-        expect(fmt("$", model.summary.netIncome.current.get("$") ?? dec(0, 0), new Map())).toBe(fmt("$", dec(518521, 2), new Map()));
+        // Shown in $, each posting valued at its own date, so the sum of the
+        // months IS the whole-range figure: $5,187.50.
+        expect(fmt("$", model.summary.netIncome.current.get("$") ?? dec(0, 0), new Map())).toBe(fmt("$", dec(518750, 2), new Map()));
     });
 });
 

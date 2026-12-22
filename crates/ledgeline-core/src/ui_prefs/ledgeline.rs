@@ -81,11 +81,15 @@ pub const ENGINE: Spec = Spec {
 /// `journalAutoRunning` is here for the same reason as `journalRows`: a
 /// business ledger read one account at a time (receivables by customer, a
 /// bank account at reconciliation) wants its running balance without asking.
+///
+/// [`EXCHANGE_RATES`] is already kept per ledger ([`PER_LEDGER`]). Pinning
+/// it only moves the list into the books' own file, so it travels with them.
 pub const PINNABLE: &[&str] = &[
     "theme",
     "uiScale",
     "autoPrices",
     "autoPricesWeeks",
+    EXCHANGE_RATES,
     "autoSync",
     "autoSyncEveryHours",
     "syncSourceDir",
@@ -104,8 +108,17 @@ pub const PINNABLE: &[&str] = &[
     "journalAutoRunning",
 ];
 
-/// The automatic price keys, whose change wakes the price updater.
-pub const AUTO_PRICE_KEYS: &[&str] = &["autoPrices", "autoPricesWeeks"];
+/// The automatic price keys, whose change wakes the price updater: ticking
+/// a currency's exchange rate is a reason to look for it straight away.
+pub const AUTO_PRICE_KEYS: &[&str] = &["autoPrices", "autoPricesWeeks", EXCHANGE_RATES];
+
+/// The currencies whose exchange rates Update prices and the automatic
+/// updates fetch, by the books' own commodity symbols (`€`, `$`). None by
+/// default. Per ledger ([`PER_LEDGER`]): a symbol only means something beside
+/// one journal. A ledger's `ledgeline.toml` may set it too, like
+/// `autoPrices`: the list alone never makes a request, it only says which
+/// rates a price update the user turned on also fetches.
+pub const EXCHANGE_RATES: &str = "exchangeRates";
 
 /// The sync keys, whose change wakes the sync scheduler.
 pub const SYNC_KEYS: &[&str] = &[
@@ -189,6 +202,12 @@ const SPECS: &[Spec] = &[
     // for. 0 = the latest close only. A year is plenty; every extra week only
     // makes the one request per symbol a little larger.
     whole("autoPricesWeeks", 0, 52, 6),
+    // The currencies whose exchange rates the price updates also fetch, as
+    // the books write them. None until ticked.
+    Spec {
+        key: EXCHANGE_RATES,
+        kind: Kind::Filters { default: &[] },
+    },
     // Bank sync in the background. Off until asked for — it fetches
     // from the bank feed and writes to the journal on the user's behalf.
     flag("autoSync", false),
@@ -300,6 +319,70 @@ const SPECS: &[Spec] = &[
         key: SYNC_APPROVED,
         kind: Kind::Names { max: 500 },
     },
+    // Each view's Commodities choice: the commodity amounts are shown in,
+    // at cost or not, and the commodities included. Per ledger: commodity
+    // names only mean something beside one journal.
+    Spec {
+        key: REPORT_COMMODITIES[0],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[1],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[2],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[3],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[4],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[5],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[6],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[7],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[8],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[9],
+        kind: Kind::CommodityView,
+    },
+    Spec {
+        key: REPORT_COMMODITIES[10],
+        kind: Kind::CommodityView,
+    },
+];
+
+/// Each view's Commodities choice: the Reports tabs (Balance sheet, P&L,
+/// Accounts, Net worth, Cash flow, Insights, Subscriptions), then Budget,
+/// Projections, Holdings and the Home charts.
+pub const REPORT_COMMODITIES: [&str; 11] = [
+    "reportCommodities.bs",
+    "reportCommodities.is",
+    "reportCommodities.accounts",
+    "reportCommodities.nw",
+    "reportCommodities.cf",
+    "reportCommodities.insights",
+    "reportCommodities.subs",
+    "reportCommodities.budget",
+    "reportCommodities.projections",
+    "reportCommodities.holdings",
+    "reportCommodities.home",
 ];
 
 /// The key of the sync rows this computer has dismissed.
@@ -315,11 +398,25 @@ pub const SYNC_APPROVED: &str = "syncApproved";
 /// reopened on this one, where it does not exist. `dismissedSuggestions` names
 /// accounts, which likewise only exist in one ledger; `syncDismissed` names
 /// one ledger's connections and sources, and `syncApproved` its fetchers.
+/// The [`REPORT_COMMODITIES`] choices name commodities, which likewise
+/// belong to one ledger, and so does [`EXCHANGE_RATES`].
 pub const PER_LEDGER: &[&str] = &[
     "lastProjectionId",
     "dismissedSuggestions",
     SYNC_DISMISSED,
     SYNC_APPROVED,
+    EXCHANGE_RATES,
+    REPORT_COMMODITIES[0],
+    REPORT_COMMODITIES[1],
+    REPORT_COMMODITIES[2],
+    REPORT_COMMODITIES[3],
+    REPORT_COMMODITIES[4],
+    REPORT_COMMODITIES[5],
+    REPORT_COMMODITIES[6],
+    REPORT_COMMODITIES[7],
+    REPORT_COMMODITIES[8],
+    REPORT_COMMODITIES[9],
+    REPORT_COMMODITIES[10],
 ];
 
 /// Ledgeline's preferences.

@@ -291,19 +291,45 @@ taxed higher than apps), so a share can be off by a few cents. The CSV keeps
 `price` and `tax` apart, so you can redo the split.
 
 **Amounts in other storefronts.** The currency comes from the symbol, on
-either side of the number: `£` is GBP and `€` EUR. `$` and `¥` are shared by
-several currencies, so by default `$` is USD and `¥` JPY. The tool never
-reads your books, so it can't guess from them. If your Apple account buys
-from another storefront, say which currency its `$` or `¥` is: `currency =
-"CAD"` in the account's `[accounts.NAME]` table, or `--currency CAD` on
-`fetch` or `parse` (the flag wins over the setting, and is the only way to
-set it for `parse`). Every `$` and `¥` on that run's receipts is then that
-currency; `£` and `€` are never changed. The code must be three capital
-letters, such as `AUD`, `NZD`, `HKD`, `SGD` or `CNY`. The decimal mark comes from the number, because one currency is written several
-ways (`€4.99`, `€ 4,99`, `4,99 €`): the last `.` or `,` with exactly two
-digits after it is the decimal mark, and any other separator must group
-thousands in threes (`1.234,56 €`, `$1,234.50`). A number that fits neither,
-such as `€ 4,9`, rejects the receipt instead of being misread.
+either side of the number:
+
+- `£` is GBP and `€` EUR.
+- Prefixed dollars are one currency each: `HK$`, `S$`, `NT$`, `A$`, `C$`, `US$`, `R$`.
+- So are glyphs such as `₹` and `₩`, and a code printed with the amount (`USD 5.99`).
+
+`$` and `¥` are shared by several currencies, so a receipt's own storefront
+decides them. Receipts name it in their Terms of Sale link
+(`apple.com/legal/itunes/ca/sales.html`), in `cc=` or `storefront=` on their
+other links, and in the email's `X-Country` header. Apple Canada Inc. and
+iTunes K.K. (Japan) count too, since each sells in one country only. With a
+Canadian storefront, `$` is CAD:
+
+| Storefront | `$` is | Storefront | `$` is |
+| ---------- | ------ | ---------- | ------ |
+| US         | USD    | Chile      | CLP    |
+| Canada     | CAD    | Colombia   | COP    |
+| Australia  | AUD    | Taiwan     | TWD    |
+| New Zealand | NZD   | Singapore  | SGD    |
+| Mexico     | MXN    | Hong Kong  | HKD    |
+
+`¥` is JPY in Japan and CNY in China. Everything the receipt names must
+agree. A receipt that names two countries, or none, reads `$` as USD and `¥`
+as JPY, and the run says how many receipts were read that way.
+
+The tool never reads your books, so it can't guess from them. If a guess is
+wrong, or your receipts name no storefront, say which currency `$` or `¥` is:
+`currency = "CAD"` in the account's `[accounts.NAME]` table, or `--currency
+CAD` on `fetch` or `parse`. The flag wins over the setting, and is the only
+way to set it for `parse`. Either one wins over what the receipts say. Every
+`$` and `¥` on that run's receipts is then that currency; no other symbol is
+changed. The code must be three capital letters, such as `AUD`, `NZD`, `HKD`,
+`SGD` or `CNY`.
+
+The decimal mark comes from the number, because one currency is written
+several ways (`€4.99`, `€ 4,99`, `4,99 €`). The last `.` or `,` with exactly
+two digits after it is the decimal mark, and any other separator must group
+thousands in threes (`1.234,56 €`, `$1,234.50`, `$6.990`). A number that fits
+neither, such as `€ 4,9`, rejects the receipt instead of being misread.
 
 ## As a library
 
@@ -316,10 +342,12 @@ Apple receipt `.eml` or mbox is dropped on it.
 
 ## Not supported yet
 
-Refunds and credits, Apple Store hardware orders, receipts paid partly with
-store credit or a gift card (these are rejected with a message), and
-non-USD storefronts (only USD is tested). A `$` or `¥` storefront other than
-the US or Japan needs `currency` or `--currency`, described above.
+Refunds and credits, Apple Store hardware orders, and receipts paid partly
+with store credit or a gift card. These are rejected with a message.
+
+Only US receipts have been tested. The other storefronts in the table above
+follow Apple's own store pages, not real receipts. A storefront whose
+receipts name no country needs `currency` or `--currency`, described above.
 
 ## Links
 

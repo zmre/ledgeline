@@ -1,22 +1,31 @@
 import {describe, expect, it} from "vitest";
+import {AS_RECORDED} from "#lib/components/commodityChoice.js";
 import {dec, formatDec, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import {DEFAULT_PALETTE} from "#lib/format/palette.js";
 import type {Holding, OtherHolding} from "#lib/holdings/types.js";
 import {
+    alsoHeld,
     EM_DASH,
     fitFontSize,
     formatGainPct,
     formatHeldCommodities,
     formatShares,
     formatUnitsWith,
+    fromCostsNote,
+    gainSplit,
+    keepCurrenciesTogether,
+    mixesCurrencies,
+    otherCurrenciesNote,
     partitionShortPositions,
+    offersHoldingsChoice,
     scopeSummary,
     PIE_OTHER,
     pieSlices,
     shortPositionNote,
     sortHoldings,
     sortOtherHoldings,
+    unconvertedNote,
     untotaledBasisCount,
     type OtherSortKey,
     type SortKey,
@@ -359,6 +368,7 @@ describe("UNIT holdings/ui/view — the folded scope bar's line", () => {
         asOf: "2026-11-13",
         gainPeriod: "all" as const,
         holdings: new Set<string>(),
+        commodities: AS_RECORDED,
     });
 
     it.each<[string[], "include" | "exclude", string]>([
@@ -376,6 +386,25 @@ describe("UNIT holdings/ui/view — the folded scope bar's line", () => {
             "All accounts · charting 2 holdings · 1 month · as of 2026-11-13"
         );
     });
+
+    it("names a Commodities choice other than As recorded, when the control is offered", () => {
+        const offer = {present: ["$", "€"], showIn: ["$", "€"], hasCosts: false};
+        const inEuro = {...scope([], "include"), commodities: {showIn: "€", atCost: false, except: []}};
+        expect(scopeSummary(inEuro, "1 month", offer)).toBe("All accounts · In € · 1 month · as of 2026-11-13");
+        expect(scopeSummary(scope([], "include"), "1 month", offer)).toBe("All accounts · 1 month · as of 2026-11-13");
+        // Before the report lands there is no offer to name it against.
+        expect(scopeSummary(inEuro, "1 month")).toBe("All accounts · 1 month · as of 2026-11-13");
+        // A tab in one currency that can be shown in the book's other money.
+        expect(scopeSummary(inEuro, "1 month", {present: ["$"], showIn: ["€"], hasCosts: false})).toBe("All accounts · In € · 1 month · as of 2026-11-13");
+    });
+
+    it("offers the Commodities control for two currencies, or for one with another to show it in", () => {
+        expect(offersHoldingsChoice(null)).toBe(false);
+        expect(offersHoldingsChoice({present: ["$"], showIn: [], hasCosts: false})).toBe(false);
+        expect(offersHoldingsChoice({present: ["$"], showIn: ["€"], hasCosts: false})).toBe(true);
+        expect(offersHoldingsChoice({present: ["$", "€"], showIn: [], hasCosts: false})).toBe(true);
+        expect(offersHoldingsChoice({present: ["$", "€"], showIn: ["€"], hasCosts: false})).toBe(true);
+    });
 });
 
 describe("UNIT holdings/ui/view — a stat value's font size", () => {
@@ -384,5 +413,81 @@ describe("UNIT holdings/ui/view — a stat value's font size", () => {
         expect(fitFontSize("$12,345,678.90")).toBe("clamp(0.5rem, 11.52cqi, 1.875rem)");
         // Very short text is capped like four characters.
         expect(fitFontSize("—")).toBe(fitFontSize("1234"));
+    });
+});
+
+describe("UNIT holdings/ui/view — currencies", () => {
+    const fmt = (v: Dec, commodity = "$"): string =>
+        `${commodity}${formatDec(v, {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]})}`;
+
+    it("keeps each currency's rows together, in the engine's order of currencies, and the sort within each", () => {
+        const engine = [
+            {id: "a", currency: "$"},
+            {id: "b", currency: "€"},
+            {id: "c", currency: "$"},
+        ];
+        const sorted = [engine[1], engine[2], engine[0]];
+        expect(keepCurrenciesTogether(sorted, engine).map((row) => row.id)).toEqual(["c", "a", "b"]);
+        // One currency: the sort stands as it is.
+        expect(keepCurrenciesTogether([engine[2], engine[0]], [engine[0], engine[2]]).map((row) => row.id)).toEqual(["c", "a"]);
+        expect(mixesCurrencies(engine)).toBe(true);
+        expect(mixesCurrencies([engine[0], engine[2]])).toBe(false);
+    });
+
+    it("splits a converted gain, signed, and says nothing without both parts", () => {
+        expect(gainSplit(dec(2200, 2), dec(-340, 2), fmt)?.text).toBe("price +$22.00 · FX $-3.40");
+        expect(gainSplit(null, null, fmt)).toBeNull();
+        expect(gainSplit(undefined, dec(1, 0), fmt)).toBeNull();
+    });
+
+    it("names the other currencies' holdings and what they are worth", () => {
+        const totals = (cents: number) => ({marketValue: dec(cents, 2), basis: null, gain: null, gainPct: null, realised: null});
+        const groups = [
+            {currency: "$", totals: totals(335000)},
+            {currency: "€", totals: totals(36000)},
+        ];
+        expect(otherCurrenciesNote(groups, "$", fmt)).toBe("The tiles, pie and chart count only the holdings in $. Also held: €360.00.");
+        expect(otherCurrenciesNote(groups.slice(0, 1), "$", fmt)).toBeNull();
+        expect(otherCurrenciesNote(undefined, "$", fmt)).toBeNull();
+        const other = [{currency: "$", totals: {value: dec(2000000, 2), cost: null, change: null, changePct: null}}];
+        expect(otherCurrenciesNote(other, "€", fmt, "The chart counts")).toBe("The chart counts only the holdings in €. Also held: $20,000.00.");
+    });
+
+    it("gives the Insights header each other currency's market value, so a folded panel still says it", () => {
+        const totals = (cents: number) => ({marketValue: dec(cents, 2), basis: null, gain: null, gainPct: null, realised: null});
+        const groups = [
+            {currency: "$", totals: totals(335000)},
+            {currency: "€", totals: totals(36000)},
+            {currency: "₹", totals: totals(100000)},
+        ];
+        expect(alsoHeld(groups, "$", fmt)).toEqual(["€360.00", "₹1,000.00"]);
+        expect(alsoHeld(groups.slice(0, 1), "$", fmt)).toEqual([]);
+        expect(alsoHeld(undefined, "$", fmt)).toEqual([]);
+    });
+
+    it("names the currencies a Show in could not convert", () => {
+        expect(unconvertedNote(["AUD"], "$")).toBe("No price converts AUD to $, so holdings in AUD stay in AUD, outside the $ totals.");
+        expect(unconvertedNote(["AUD", "CHF", "JPY"], "$")).toBe(
+            "No price converts AUD, CHF or JPY to $, so holdings in them stay as they are, outside the $ totals."
+        );
+        expect(unconvertedNote([], "$")).toBeNull();
+        expect(unconvertedNote(["AUD"], null)).toBeNull();
+    });
+
+    it("names the rates read off a purchase", () => {
+        expect(fromCostsNote([{commodity: "€", target: "$", date: "2026-03-02", price: dec(108, 2)}])).toBe(
+            "Some amounts are converted at the rate a purchase implies, for want of a price: € in $, paid 2026-03-02."
+        );
+        expect(fromCostsNote([])).toBeNull();
+    });
+
+    it("sums hidden short positions per currency", () => {
+        const short = (symbol: string, cents: number, currency: string): Holding => ({
+            ...holding(symbol, null),
+            shares: dec(-1, 0),
+            marketValue: dec(cents, 2),
+            currency,
+        });
+        expect(shortPositionNote([short("A", -100, "$"), short("B", -200, "€")], fmt)).toContain("market value ($-1.00, €-2.00)");
     });
 });

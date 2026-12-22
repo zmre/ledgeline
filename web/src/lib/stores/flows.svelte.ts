@@ -5,19 +5,30 @@
 
 import {LedgelineApi} from "#lib/api/native.js";
 import {decodeFlowReport} from "#lib/api/nativeDecode.js";
+import type {CommodityQuery} from "#lib/components/commodityChoice.js";
 import type {FlowReport} from "#lib/reports/types.js";
 import {journal} from "./journal.svelte";
+import {commodityApiParams} from "./reports.svelte";
 import {createResource} from "./resource.svelte";
 import {settings} from "./settings.svelte";
 
-/** The exact query the flows endpoint honors from this screen. */
-export interface FlowsQueryParams {
+/**
+ * The exact query the flows endpoint honors from this screen: the P&L's
+ * window and its Commodities choice, so the diagrams decompose the figures
+ * in the boxes below them.
+ */
+export interface FlowsQueryParams extends CommodityQuery {
     from: string;
     to: string;
 }
 
+/** Whether two flows queries ask for the same diagrams (both are flat records of primitives). */
+export function sameFlowsQuery(a: FlowsQueryParams, b: FlowsQueryParams): boolean {
+    return (Object.keys(a) as (keyof FlowsQueryParams)[]).every((key) => a[key] === b[key]);
+}
+
 export const flows = createResource<FlowsQueryParams, FlowReport>(async (serverUrl, query) =>
-    decodeFlowReport(await new LedgelineApi(serverUrl).incomeStatementFlows(query))
+    decodeFlowReport(await new LedgelineApi(serverUrl).incomeStatementFlows({from: query.from, to: query.to, ...commodityApiParams(query)}))
 );
 
 /**

@@ -63,6 +63,7 @@ mod edit_api;
 mod error;
 mod export_cli;
 mod external_editor_api;
+mod fx_rates;
 mod hledger;
 mod import_api;
 mod import_host;

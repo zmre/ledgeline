@@ -146,6 +146,22 @@ change a posting's account.
 The `=` rule form is the one exception. Its percentages follow [their own
 rule](#editing-rules-on-the-projections-page).
 
+## Costs and lots stay as written
+
+A rule or one-off can give an amount a cost or a lot, as any hledger posting
+can: `expenses:travel  €40.00 @ $1.15`, `@@ $23.50` for a total cost, or
+`assets:brokerage  3 VTI {$250.00}`. The posting that pays balances at the
+cost, as in hledger, so the card in the first example is charged $-46.00.
+
+The editor doesn't show or change costs and lots. It keeps each one on its
+amount, also when you type a new figure or duplicate the entry. The page's
+figures, **Show in** and the **Writes:** preview all use the cost, and a save
+writes it back as it was. When you type a new figure, a total keeps its price
+per unit, as it does when a rule grows: `€20.00 @@ $23.50` typed as 25 is
+saved as `€25.00 @@ $29.38`, and a `{{…}}` total lot changes the same way. A
+`@` or `{…}` price per unit stays as written. To change or remove a cost or
+lot, edit the file. An opening balance on an asset row can't have either.
+
 ## A rule that balances needs no counter-account
 
 If a rule's postings already sum to zero, there is nothing left over for a
@@ -506,11 +522,11 @@ $ hledger -f main.journal -f projection-series-a.journal bs \
     --forecast=2026-10-01..2027-10-01 -M -b 2026-08-01 -e 2027-10-01 \
     expr:"NOT (date:2026-10-01.. AND NOT tag:generated)"
 
-# The same window as an income statement, other commodities valued as the tab
-# values them.
+# The same window as an income statement, as recorded, as the tab shows it
+# until you pick Show in.
 $ hledger -f main.journal -f projection-series-a.journal is \
     --forecast=2026-10-01..2027-10-01 -M -b 2026-08-01 -e 2027-10-01 \
-    expr:"NOT (date:2026-10-01.. AND NOT tag:generated)" --value=end,$
+    expr:"NOT (date:2026-10-01.. AND NOT tag:generated)"
 ```
 
 These agree with the tab account by account and period by period, except where

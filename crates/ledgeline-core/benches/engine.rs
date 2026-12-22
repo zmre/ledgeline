@@ -933,6 +933,7 @@ fn compare_run(
             bs_depth: None,
             is_depth: None,
             cf_depth: DEPTH,
+            income_statement: true,
         },
     )
     .expect("compared");
@@ -949,7 +950,10 @@ fn compare_run(
     .expect("accounts");
     forward
         + compared.balance_sheet.len()
-        + compared.income_statement.sections.len()
+        + compared
+            .income_statement
+            .as_ref()
+            .map_or(0, |is| is.sections.len())
         + accounts.sections.len()
 }
 
@@ -972,6 +976,7 @@ fn cached_run(facts: &JournalFacts, real: &RealSide, scenario: &Scenario) -> usi
             bs_depth: None,
             is_depth: None,
             cf_depth: DEPTH,
+            income_statement: true,
         },
     )
     .expect("statements");
@@ -986,7 +991,10 @@ fn cached_run(facts: &JournalFacts, real: &RealSide, scenario: &Scenario) -> usi
     )
     .expect("accounts");
     statements.balance_sheet.len()
-        + statements.income_statement.sections.len()
+        + statements
+            .income_statement
+            .as_ref()
+            .map_or(0, |is| is.sections.len())
         + statements.cash_flow.sections.len()
         + accounts
             .sections

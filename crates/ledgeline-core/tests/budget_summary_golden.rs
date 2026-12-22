@@ -20,7 +20,7 @@ use ledgeline_core::Dec;
 use ledgeline_core::model::Commodity;
 use ledgeline_core::parse_journal;
 use ledgeline_core::reports::{
-    BudgetBar, BudgetOpts, Interval, LabelKind, MixedAmount, PriceDb, account_decls, budget_gaps,
+    BudgetBar, BudgetOpts, Interval, LabelKind, MixedAmount, account_decls, budget_gaps,
     budget_report, budget_summary, declared_types, gap_totals,
 };
 use serde_json::Value;
@@ -153,7 +153,6 @@ fn budget_summary_matches_the_captured_typescript() {
         let text = std::fs::read_to_string(&path).expect("fixture readable");
         let journal = parse_journal(&text, &path.to_string_lossy()).expect("fixture parses");
         let declared = declared_types(&account_decls(&journal));
-        let prices = PriceDb::from_table(&journal.prices);
         for window in entry["windows"].as_array().expect("windows") {
             let end = window["end"].as_str().expect("end");
             let opts = BudgetOpts {
@@ -195,8 +194,7 @@ fn budget_summary_matches_the_captured_typescript() {
             for case in window["cases"].as_array().expect("cases") {
                 let as_of = case["asOf"].as_str().expect("asOf");
                 let at = format!("{rel} end={end} depth={} @ {as_of}", opts.depth);
-                let summary =
-                    budget_summary(&report, &declared, &prices, end, as_of).expect("summary");
+                let summary = budget_summary(&report, &declared, end, as_of).expect("summary");
                 assert_eq!(
                     summary.from,
                     window["from"].as_str().expect("from"),

@@ -234,7 +234,7 @@ The panel above the table has two tabs. Click the panel's header to collapse it.
 
 **Activity** summarizes the filtered transactions:
 
-- Income, Expenses and Net for the period, in the journal's main commodity.
+- Income, Expenses and Net for the period, in the currency most of its income and expense accounts hold, or in the one you show it in. Shares, tokens and reward points never lead.
 - A pie chart of where the money went, or a line chart over time by day, week or month.
 - A commodity picker when the period uses more than one, and a category picker (expenses by default).
 - An **Account depth** slider that rolls the chart up to fewer, broader accounts.
@@ -242,6 +242,19 @@ The panel above the table has two tabs. Click the panel's header to collapse it.
 **Balances** shows how much cash you have right now. It ignores the filter bar and reads the whole journal as of today. It lists cash on hand, short-term liabilities and net cash, then each bank and card account with its balance and the date it last changed. A balance confirmed by a balance assertion in the journal is marked *checked*. Click an account, or press <kbd>Enter</kbd> on it, to filter the journal to that account and add its [running balance](running-balances.md) to the table. While an account is pinned, the totals are hidden and the pie becomes a line of that account's [balance over time](running-balances.md#balance-over-time).
 
 Which accounts count as cash or short-term debt comes from the `type:` and `bsterm:` account tags, the same ones the [balance sheet](../reports/balance-sheet.md) uses. See [Accounts](../settings/accounts.md) for declaring them. A negative cash balance shows in red here and also appears in [Problems](problems.md).
+
+### Commodities in the insights panel
+
+The panel opens as recorded, each amount in the commodity it was written in. When what it shows holds two or more commodities, a **Commodities** button sits beside the tabs (<kbd>Shift</kbd>+<kbd>C</kbd>), with the choices the [reports](../reports/index.md#commodities-and-valuation) have: **Show in** one commodity, **At cost** and **Include**. A journal in one commodity doesn't show the button, and the panel looks as it always has.
+
+- **Show in** on Activity values each posting at its own date, as `hledger is --value=then,₹ --infer-market-prices` does, so Income, Expenses, Net and both charts read in one commodity.
+- On Balances, it values each account's balance as of today. An account whose balance is zero keeps its row.
+- The journal's rows and totals footer stay as recorded whatever you pick.
+- A commodity no price reaches stays as recorded, and a line under the button names it. A value taken from a purchase price, for want of a market price, is named there too.
+
+The chart draws one commodity, the one its commodity picker shows. When other commodities have activity in the category on screen, a line under the chart names them ("Drawn in $. Not drawn: EUR."). When a price could convert them, the line also points to Show in.
+
+Activity and Balances share the choice, and it is remembered for each ledger, as each report's is (see [Settings files](../settings/settings-files.md#the-keys)).
 
 ## The totals footer
 

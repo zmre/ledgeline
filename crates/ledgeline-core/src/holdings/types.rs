@@ -190,6 +190,18 @@ pub struct Holding {
     /// basis, or at a price with no rate to the base). `gain + realised` is
     /// hledger's `bal --gain`.
     pub realised: Option<Dec>,
+    /// The commodity this row's money (basis, price, value, gains) is in:
+    /// the report's `base`, or on a Holdings page showing each holding as
+    /// recorded, the holding's own quote currency.
+    pub currency: String,
+    /// The part of [`Self::gain`] the security's own price made: its gain in
+    /// the currency it is quoted in, converted at the valuation date's rate.
+    /// Set only where the row is shown in another currency than its quote
+    /// currency, and `None` when that gain is unknown.
+    pub price_gain: Option<Dec>,
+    /// The part of [`Self::gain`] the exchange rate made since purchase:
+    /// `gain − price_gain`. Set exactly when [`Self::price_gain`] is.
+    pub currency_gain: Option<Dec>,
 }
 
 /// A position with no shares left whose sales realised a gain over the
@@ -204,6 +216,8 @@ pub struct ClosedPosition {
     pub name: String,
     /// The realised gain; `None` when unknowable (see [`Holding::realised`]).
     pub realised: Option<Dec>,
+    /// The commodity the realised gain is in ([`Holding::currency`]).
+    pub currency: String,
 }
 
 /// The kind of a scope-local holdings warning.
@@ -275,6 +289,15 @@ pub struct HoldingsTotals {
     /// alike (no price needed); `None` only when there are some and none is
     /// known.
     pub realised: Option<Dec>,
+    /// [`Self::gain`]'s price part ([`Holding::price_gain`]), summed over
+    /// the same rows, a row shown in its own quote currency counting its
+    /// whole gain. Set only when some row is shown in another currency than
+    /// its quote currency, and `None` when one of those rows' split is
+    /// unknown.
+    pub price_gain: Option<Dec>,
+    /// [`Self::gain`]'s currency part ([`Holding::currency_gain`]), summed
+    /// over the same rows. Set exactly when [`Self::price_gain`] is.
+    pub currency_gain: Option<Dec>,
 }
 
 /// The full holdings report for a scope at `as_of`.

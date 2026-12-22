@@ -3,8 +3,9 @@
 // dashboard applies it: which boxes reach the screen, and that Runway lands in
 // Net Worth's slot. Both stores are stubbed with a held payload.
 
-import {render, screen} from "@testing-library/svelte";
+import {fireEvent, render, screen} from "@testing-library/svelte";
 import {beforeEach, describe, expect, it, vi} from "vitest";
+import {CommodityChoiceError} from "#lib/api/native.js";
 import {dec} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import type {InsightsReport} from "#lib/reports/insightsTypes.js";
@@ -19,6 +20,7 @@ const held = vi.hoisted(() => ({
     insights: null as unknown,
     saas: null as unknown,
     saasError: false,
+    insightsError: null as Error | null,
     refreshing: false,
     insightsQuery: {start: "2024-07-01", end: "2026-06-30"} as {start: string; end: string},
     saasQuery: {start: "2024-07-01", end: "2026-06-30", asOf: "2026-07-08"} as {start: string; end: string; asOf: string},
@@ -34,11 +36,18 @@ vi.mock("#lib/stores/insights.svelte.js", () => ({
         get query() {
             return held.insightsQuery;
         },
-        view: "data",
+        get status() {
+            return held.insightsError !== null ? "error" : held.insights === null ? "loading" : "ready";
+        },
+        get view() {
+            return held.insightsError !== null && held.insights === null ? "error" : "data";
+        },
         get refreshing() {
             return held.refreshing;
         },
-        error: null,
+        get error() {
+            return held.insightsError;
+        },
         load: vi.fn(),
     },
 }));
@@ -95,6 +104,7 @@ function insightsReport(over: Partial<InsightsReport> = {}): InsightsReport {
         topTxns: [],
         topPayees: [],
         hasHoldings: true,
+        notShown: [],
         ...over,
     };
 }
@@ -102,11 +112,12 @@ function insightsReport(over: Partial<InsightsReport> = {}): InsightsReport {
 function mount(insights: InsightsReport, saas: SaasReport | null): void {
     held.insights = insights;
     held.saas = saas;
-    render(InsightsDashboard, {params: defaultReportParams(), serverUrl: "http://engine", styles});
+    render(InsightsDashboard, {params: defaultReportParams(), serverUrl: "http://engine", styles, onCommodities: vi.fn()});
 }
 
 beforeEach(() => {
     held.saasError = false;
+    held.insightsError = null;
     held.refreshing = false;
     held.insightsQuery = {...SPAN};
     held.saasQuery = {...SPAN, asOf: "2026-07-08"};
@@ -261,5 +272,53 @@ describe("COMPONENT InsightsDashboard — refreshing", () => {
         expect(spinner?.getAttribute("aria-hidden")).toBe("true");
         // Sits beside the period control, not inside the dimmed region.
         expect(content.contains(status)).toBe(false);
+    });
+});
+
+describe("COMPONENT InsightsDashboard — commodities", () => {
+    const offer = {present: ["$", "EUR"], showIn: ["$"], hasCosts: false};
+
+    it("names what the single figures and lists leave out, and points at the control", () => {
+        mount(insightsReport({notShown: ["EUR"], commodities: offer}), householdReport());
+        const note = screen.getByTestId("insights-not-shown");
+        expect(note.textContent).toContain("count $ only");
+        expect(note.textContent).toContain("Not shown: EUR");
+        expect(note.textContent).toContain("Show in");
+        expect(screen.getByTestId("insights-commodities")).toBeTruthy();
+    });
+
+    it("a book in one commodity shows neither the note nor the control", () => {
+        mount(insightsReport({commodities: {present: ["$"], showIn: [], hasCosts: false}}), householdReport());
+        expect(screen.queryByTestId("insights-not-shown")).toBeNull();
+        expect(screen.queryByTestId("insights-commodities")).toBeNull();
+    });
+
+    it("says what it could not convert", () => {
+        mount(insightsReport({meta: {unpriced: ["POINTS"], fromCosts: []}, commodities: offer}), householdReport());
+        expect(screen.getByTestId("unpriced-warning").textContent).toContain("POINTS");
+    });
+
+    it("keeps the control when the engine refuses the remembered Show in, and says why", async () => {
+        const refusal = "cannot show this report in 'CHF': no price directive or cost connects any commodity on it to it";
+        held.insights = null;
+        held.saas = householdReport();
+        held.insightsError = new CommodityChoiceError(refusal);
+        const onCommodities = vi.fn();
+        const base = defaultReportParams();
+        const params = {...base, commodities: {...base.commodities, insights: {showIn: "CHF", atCost: false, except: []}}};
+        render(InsightsDashboard, {params, serverUrl: "http://engine", styles, onCommodities});
+        expect(screen.getByTestId("insights-commodities")).toBeTruthy();
+        expect(screen.getByTestId("commodities-refused").textContent).toContain(refusal);
+        await fireEvent.click(screen.getByTestId("commodities-show-in-recorded"));
+        expect(onCommodities).toHaveBeenCalledWith(expect.objectContaining({showIn: null}));
+    });
+
+    it("an ordinary failure is no refusal: no control conjured from nothing", () => {
+        held.insights = null;
+        held.saas = householdReport();
+        held.insightsError = new Error("boom");
+        render(InsightsDashboard, {params: defaultReportParams(), serverUrl: "http://engine", styles, onCommodities: vi.fn()});
+        expect(screen.queryByTestId("insights-commodities")).toBeNull();
+        expect(screen.getByTestId("insights-error")).toBeTruthy();
     });
 });

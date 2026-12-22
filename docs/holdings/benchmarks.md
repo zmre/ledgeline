@@ -48,9 +48,10 @@ Your line leaves dividends out, whether paid as cash or reinvested (see
 while the fund's line reinvests its dividends. A holding that pays dividends
 therefore reads slightly behind a fund that returned the same.
 
-The comparison needs holdings valued in US dollars (`$` or `USD`), because the
-funds are priced in dollars. In any other base currency the box explains that
-instead of drawing a line.
+The comparison needs the chart drawn in US dollars (`$` or `USD`), because the
+funds are priced in dollars. That is the case when your holdings are mostly
+quoted in dollars, or when **Show in** on the Commodities button picks dollars.
+In any other currency the box explains that instead of drawing a line.
 
 ## Dividends are included
 

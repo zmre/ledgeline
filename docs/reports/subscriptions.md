@@ -13,9 +13,9 @@ The Subscriptions tab lists the charges that recur every month or every year, wi
 
 ## Reading the tab
 
-The tab has no controls. It always scans the 24 months ending today, and the line at the top states that window.
+The tab always scans the 24 months ending today, and the line at the top states that window. Its one control is the **Commodities** button, shown when the charges are in two or more commodities (see [Commodities](#commodities)).
 
-There are two boxes, Annual Subscriptions and Monthly Subscriptions. Each header shows the box's total per month and per year. Rows are sorted by yearly cost, so the charge that would save the most if you cancelled it comes first.
+There are two boxes, Annual Subscriptions and Monthly Subscriptions. Each header shows the box's total per month and per year, one line per commodity. Rows are grouped by commodity, the one most charges are in first, and sorted by yearly cost within each, so the charge that would save the most if you cancelled it comes first.
 
 Each row shows:
 
@@ -28,11 +28,19 @@ A **tagged** badge marks a row that is there because of a `subscription:true` ta
 
 Click a row to open the journal filtered to that payee over all dates, so you can see the actual charges.
 
+## Commodities
+
+Each charge is listed in the commodity it was billed in, as recorded, and each box totals each commodity on its own. A streaming service billed in euros reads in euros beside your dollar subscriptions, and the header gives a euro total and a dollar total.
+
+When the charges are in two or more commodities, the tab has the same **Commodities** button as the Balance Sheet and the P&L. Press <kbd>c</kbd> to open it. **Show in** converts each charge at its own posting date, using `P` directives and the prices implied by `@` and `@@` costs, so a euro subscription lists what each bill cost in dollars when it was paid. The charges still form one cluster as long as the rate moves less than the 15% amount tolerance (see [How detection works](#how-detection-works)). **Include** keeps only the commodities you tick, and **At cost** shows charges at what they cost. The tab remembers its choice for each ledger, and a link carries it. See [Commodities and valuation](index.md#commodities-and-valuation).
+
+A charge with no price stays in its own commodity, on its own row, and a yellow banner names the commodity. A value taken from a purchase price is named in a blue banner.
+
 ## How detection works
 
 The detector reads expense transactions in the 24-month window and works in four steps.
 
-1. It groups charges by payee. The payee is the part of the description before `|`, following hledger's `payee | note` convention. Only the expense side of each transaction counts, valued in the base currency.
+1. It groups charges by payee. The payee is the part of the description before `|`, following hledger's `payee | note` convention. Only the expense side of each transaction counts, in the commodity it was charged in. A payee that bills in two currencies makes two candidates, never one sum.
 2. Within each payee, it clusters charges whose amounts are within 15% of each other. This separates a steady $9.99 iCloud charge from the one-off app purchases billed by the same merchant.
 3. It checks each cluster's timing. Every charge must land within 4 days of the cluster's usual day of the month. For monthly, the median gap between charges must be 26 to 35 days. For annual, it must be 330 to 400 days, and the charges must fall in the same month each year, give or take one.
 4. It requires enough repeats: at least 5 charges for monthly and 2 for annual. An annual pattern must also account for at least 80% of that payee's charges, so a supermarket you visit every week doesn't produce a false annual subscription.

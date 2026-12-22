@@ -9,8 +9,10 @@
 // Pure module (no Svelte/DOM imports) so the round trip is unit-testable under
 // node, exactly as the reports codec is.
 
+import {AS_RECORDED, type CommodityChoice} from "#lib/components/commodityChoice.js";
 import type {ISODate} from "#lib/domain/types.js";
 import {bucketEnd, bucketStart, lastNBuckets, monthsBetween, today} from "#lib/reports/periods.js";
+import {commodityChoiceToSearch, searchCommodityChoice} from "#lib/reports/ui/params.js";
 import {clampedInt, isIsoDate, oneOf} from "#lib/url/params.js";
 import {BUDGET_SORT_KEYS, SORT_DIRS, type BudgetSortKey, type SortDir} from "./sort";
 
@@ -80,7 +82,7 @@ export function budgetSpan(from: ISODate, to: ISODate): {from: ISODate; to: ISOD
 
 // --- The tab's own params ---------------------------------------------------
 
-/** The Budget tab's URL state: the range the bars cover, the depth they clamp to, and their order. */
+/** The Budget tab's URL state: the range the bars cover, the depth they clamp to, their order, and their commodities. */
 export interface BudgetParams {
     /** Inclusive range start. */
     from: ISODate;
@@ -91,6 +93,8 @@ export interface BudgetParams {
     /** What the bars AND the goals below them are ordered by — one control, both halves. */
     sort: BudgetSortKey;
     dir: SortDir;
+    /** Which commodities the bars keep and what they show them in. As recorded unless a link or the remembered choice says. */
+    commodities: CommodityChoice;
 }
 
 /** The depth the tab opens at — the same default the period reports use. */
@@ -107,10 +111,10 @@ export const DEFAULT_BUDGET_DEPTH = 3;
 export const DEFAULT_BUDGET_SORT: BudgetSortKey = "account";
 export const DEFAULT_BUDGET_DIR: SortDir = "asc";
 
-/** Defaults: year-to-date at depth 3, by account name ascending. */
-export function defaultBudgetParams(now: ISODate = today()): BudgetParams {
+/** Defaults: year-to-date at depth 3, by account name ascending, as recorded. */
+export function defaultBudgetParams(now: ISODate = today(), commodities: CommodityChoice = AS_RECORDED): BudgetParams {
     const range = budgetPresetRange(DEFAULT_BUDGET_PRESET, now);
-    return {from: range.from, to: range.to, depth: DEFAULT_BUDGET_DEPTH, sort: DEFAULT_BUDGET_SORT, dir: DEFAULT_BUDGET_DIR};
+    return {from: range.from, to: range.to, depth: DEFAULT_BUDGET_DEPTH, sort: DEFAULT_BUDGET_SORT, dir: DEFAULT_BUDGET_DIR, commodities};
 }
 
 /** Serialize to a query string (no leading "?"). */
@@ -121,6 +125,7 @@ export function budgetParamsToSearch(params: BudgetParams): string {
     q.set("depth", String(params.depth));
     q.set("sort", params.sort);
     q.set("dir", params.dir);
+    commodityChoiceToSearch(params.commodities, q);
     return q.toString();
 }
 
@@ -138,5 +143,6 @@ export function searchToBudgetParams(search: string, dflt: BudgetParams): Budget
         // the comparator, which would then order by nothing.
         sort: oneOf(BUDGET_SORT_KEYS, q.get("sort"), dflt.sort),
         dir: oneOf(SORT_DIRS, q.get("dir"), dflt.dir),
+        commodities: searchCommodityChoice(q) ?? dflt.commodities,
     };
 }

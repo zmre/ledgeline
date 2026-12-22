@@ -176,3 +176,70 @@ describe("COMPONENT HoldingsTable", () => {
         });
     });
 });
+
+// Figures from fixtures/conversions/multi-currency.journal, as the server
+// tests pin them against hledger: SAP, bought for €340 and worth €360, shown
+// in $ at $1.10 reads $396 against $370.60, a $25.40 gain of which $22.00 is
+// the price and $3.40 the euro.
+describe("COMPONENT HoldingsTable — currencies", () => {
+    const formatIn = (v: Dec, commodity = "$"): string => `${commodity}${formatDec(v, MONEY)}`;
+    const VTI: Holding = {...AAPL, symbol: "VTI", name: "VTI", currency: "$", marketValue: dec(100000, 2), basis: dec(90000, 2), gain: dec(10000, 2)};
+    const SAP: Holding = {
+        ...AAPL,
+        symbol: "SAP",
+        name: "SAP",
+        currency: "€",
+        price: {qty: dec(18000, 2), date: "2026-06-30", source: "directive"},
+        marketValue: dec(36000, 2),
+        basis: dec(34000, 2),
+        gain: dec(2000, 2),
+        realised: dec(500, 2),
+    };
+    const totalsOf = (marketValue: Dec, basis: Dec): HoldingsReport["totals"] => ({marketValue, basis, gain: null, gainPct: null, realised: null});
+    const byCurrency = [
+        {currency: "$", totals: totalsOf(dec(100000, 2), dec(90000, 2))},
+        {currency: "€", totals: totalsOf(dec(36000, 2), dec(34000, 2))},
+    ];
+
+    it("shows each row's money in its own currency, with a totals row per currency", () => {
+        render(HoldingsTable, {holdings: [VTI, SAP], totals: byCurrency[0].totals, byCurrency, format: formatIn});
+        const sap = screen.getByTestId("holding-SAP");
+        expect(sap.textContent).toContain("€360.00");
+        expect(sap.textContent).toContain("€180.00");
+        expect(screen.getByTestId("realised-SAP").textContent?.trim()).toBe("€5.00");
+        expect(screen.queryByTestId("holdings-totals")).toBeNull();
+        expect(screen.getByTestId("holdings-totals-$").textContent).toMatch(/Total in \$ \(1 holding\):.*\$900\.00.*\$1,000\.00/);
+        expect(screen.getByTestId("holdings-totals-€").textContent).toMatch(/Total in € \(1 holding\):.*€340\.00.*€360\.00/);
+    });
+
+    it("keeps one totals row, worded as before, when everything is in one currency", () => {
+        render(HoldingsTable, {holdings: [VTI], totals: byCurrency[0].totals, byCurrency: byCurrency.slice(0, 1), format: formatIn});
+        expect(screen.getByTestId("holdings-totals").textContent).toContain("Total (1 holdings):");
+    });
+
+    it("splits a converted gain into what the price and the exchange rate did", () => {
+        const converted: Holding = {
+            ...SAP,
+            currency: "$",
+            marketValue: dec(39600, 2),
+            basis: dec(37060, 2),
+            gain: dec(2540, 2),
+            priceGain: dec(2200, 2),
+            currencyGain: dec(340, 2),
+        };
+        render(HoldingsTable, {holdings: [converted, VTI], totals: byCurrency[0].totals, format: formatIn});
+        const split = screen.getByTestId("gain-split-SAP");
+        expect(split.textContent).toBe("price +$22.00 · FX +$3.40");
+        expect(split.parentElement?.getAttribute("data-tip")).toContain("exchange rate");
+        // Bought in the currency it is shown in: no split.
+        expect(screen.queryByTestId("gain-split-VTI")).toBeNull();
+    });
+
+    it("keeps each currency's rows together when sorting a money column", async () => {
+        const big: Holding = {...SAP, symbol: "SIE", name: "SIE", marketValue: dec(9900000, 2)};
+        render(HoldingsTable, {holdings: [VTI, SAP, big], totals: byCurrency[0].totals, byCurrency, format: formatIn});
+        await fireEvent.click(screen.getByRole("button", {name: "Market value"}));
+        const order = [...screen.getByTestId("holdings-table").querySelectorAll("tbody tr")].map((row) => row.getAttribute("data-testid"));
+        expect(order).toEqual(["holding-VTI", "holding-SIE", "holding-SAP"]);
+    });
+});

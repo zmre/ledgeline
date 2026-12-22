@@ -69,6 +69,36 @@ export function rankCommodities(amounts: Iterable<MixedAmount>): string[] {
 }
 
 /**
+ * The commodity a chart of ONE commodity draws: the money most of its accounts
+ * hold, ties to the one most figures are in (`rankCommodities`, so still total).
+ *
+ * The rule Home and Insights lead with, so a rupee book that moves dollars
+ * between its own accounts more often than anything else still charts rupees,
+ * and a brokerage full of share figures never out-votes the cash beside it.
+ * Only a commodity some figure is in can lead: a chart cannot draw the rest.
+ * With no money among the accounts (or `money` empty: an older engine), the
+ * commodity most figures are in. Undefined when there are no figures at all.
+ *
+ * `accounts` is each account's figures, an account counted once per commodity
+ * it holds a non-zero amount of; `figures` is every figure the chart could
+ * draw; `money` is the journal's (`journal.money`).
+ */
+export function leadCommodity(accounts: Iterable<Iterable<MixedAmount>>, figures: Iterable<MixedAmount>, money: ReadonlySet<string>): string | undefined {
+    const ranked = rankCommodities(figures);
+    const drawable = new Set(ranked);
+    const held = new Map<string, number>();
+    for (const account of accounts) {
+        const holds = new Set<string>();
+        for (const amount of account) {
+            for (const [commodity, qty] of amount) if (money.has(commodity) && !isZero(qty) && drawable.has(commodity)) holds.add(commodity);
+        }
+        for (const commodity of holds) held.set(commodity, (held.get(commodity) ?? 0) + 1);
+    }
+    const [lead] = [...held.entries()].sort(([a, aCount], [b, bCount]) => bCount - aCount || ranked.indexOf(a) - ranked.indexOf(b));
+    return lead?.[0] ?? ranked[0];
+}
+
+/**
  * Format qty + commodity honoring side/spacing/precision/groups, e.g.
  * "$-1,234.56" or "45,00 EUR". Money-capped by default; pass
  * MAX_QUANTITY_DECIMALS for an amount that is a unit count, not money.

@@ -33,6 +33,7 @@ import {toNumber, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {ISODate} from "#lib/domain/types.js";
 import type {
     ClosedPosition,
+    CurrencyTotals,
     Holding,
     HoldingsPoint,
     HoldingsReport,
@@ -42,12 +43,14 @@ import type {
     OtherHoldingsReport,
     OtherHoldingsTotals,
     OtherHoldingsWarning,
+    ShownParts,
 } from "#lib/holdings/types.js";
 import {
     AUTO_PRICES_OUTCOMES,
     type AutoPricesOutcome,
     type AutoPricesStatus,
     type PriceOutcome,
+    type PriceRate,
     type PriceResult,
     type PriceRoute,
     type PricesFile,
@@ -79,6 +82,8 @@ import {
     UI_PREFS_STORAGES,
 } from "#lib/settings/uiPrefs.js";
 import type {ColumnConfig, UiPrefs, UiPrefsIssue, UiPrefsState} from "#lib/settings/uiPrefs.js";
+import type {CommodityChoice} from "#lib/components/commodityChoice.js";
+import {asRecordedChoices, COMMODITY_VIEWS, type CommodityChoices, type CommodityView} from "#lib/reports/ui/params.js";
 import {CHECK_PREF_DEFAULT, CHECK_PREFS} from "#ui/update/update.js";
 import type {BenchmarkCatalog, BenchmarkLine, BenchmarksResponse} from "#lib/holdings/benchmarks.js";
 import type {Breakdown, CategoryWeight, HoldingsProfiles, SymbolProfile, YahooStatus} from "#lib/holdings/profileTypes.js";
@@ -198,6 +203,7 @@ import type {
 } from "#lib/projections/types.js";
 import type {
     Cadence,
+    CommodityCost,
     ChangeKind,
     ChangeRow,
     CostOfLiving,
@@ -282,6 +288,8 @@ import type {
     AccountReading,
     AccountReport,
     AccountSectionKind,
+    PriceFromCost,
+    ReportCommodities,
     ReportMeta,
     ReportRow,
     Section,
@@ -394,6 +402,7 @@ interface RawBalanceSheetColumns {
     check?: RawMixed[];
     balanced?: boolean[];
     meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 interface RawBalanceSheetReport {
@@ -405,6 +414,7 @@ interface RawBalanceSheetReport {
     check?: RawMixed;
     balanced?: boolean;
     meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 /** `{current, prior?, values?}` — `prior` is ABSENT, not null, when `compare=none`; `values` only in interval mode. */
@@ -472,6 +482,7 @@ interface RawIncomeStatementReport {
     multiStep?: boolean;
     maxDepth?: number;
     meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 interface RawFlowNode {
@@ -502,6 +513,8 @@ interface RawFlowReport {
     inflows?: RawFlowGraph;
     outflows?: RawFlowGraph;
     meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
+    notDrawn?: unknown;
 }
 
 interface RawPeriodRow {
@@ -514,6 +527,20 @@ interface RawPeriodRow {
 
 interface RawReportMeta {
     unpriced?: unknown[];
+    fromCosts?: unknown;
+}
+
+interface RawPriceFromCost {
+    commodity?: unknown;
+    target?: unknown;
+    date?: unknown;
+    price?: RawDec;
+}
+
+interface RawReportCommodities {
+    present?: unknown;
+    showIn?: unknown;
+    hasCosts?: unknown;
 }
 
 interface RawPeriodReport {
@@ -523,6 +550,7 @@ interface RawPeriodReport {
     totals?: RawMixed[];
     grandTotal?: RawMixed | null;
     meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 interface RawBudgetCell {
@@ -569,6 +597,8 @@ interface RawBudgetReport {
     rows?: RawBudgetRow[];
     totals?: RawBudgetCell[];
     summary?: RawBudgetSummary;
+    meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 // Projections. EVERY optional field on these is `null` on the wire
@@ -583,6 +613,8 @@ interface RawScenarioAmount {
     quantity?: RawDec;
     /** DISPLAY precision, which is NOT `quantity.places`; the growth curve is wrong without it. */
     precision?: number;
+    /** The cost and lot as written, omitted when there are none. Opaque to the client. */
+    annotation?: string;
 }
 
 interface RawScenarioPeriod {
@@ -826,6 +858,9 @@ interface RawHolding {
     gain?: RawDec | null;
     gainPct?: number | null;
     realised?: RawDec | null;
+    currency?: string;
+    priceGain?: RawDec | null;
+    currencyGain?: RawDec | null;
 }
 
 interface RawHoldingsTotals {
@@ -834,12 +869,21 @@ interface RawHoldingsTotals {
     gain?: RawDec | null;
     gainPct?: number | null;
     realised?: RawDec | null;
+    priceGain?: RawDec | null;
+    currencyGain?: RawDec | null;
 }
 
 interface RawClosedPosition {
     symbol?: string;
     name?: string;
     realised?: RawDec | null;
+    currency?: string;
+}
+
+/** One currency's totals on a holdings report (`WireCurrencyTotals`). */
+interface RawCurrencyTotals<T> {
+    currency?: string;
+    totals?: T;
 }
 
 interface RawWarning {
@@ -859,6 +903,9 @@ interface RawHoldingsReport {
     topLosers?: RawHolding[];
     warnings?: RawWarning[];
     liveAt?: unknown;
+    totalsByCurrency?: unknown;
+    commodities?: RawReportCommodities | null;
+    meta?: RawReportMeta | null;
 }
 
 interface RawOtherHolding {
@@ -869,6 +916,7 @@ interface RawOtherHolding {
     cost?: RawDec | null;
     change?: RawDec | null;
     changePct?: number | null;
+    currency?: string;
 }
 
 interface RawOtherHoldingsTotals {
@@ -893,6 +941,9 @@ interface RawOtherHoldingsReport {
     totals?: RawOtherHoldingsTotals;
     warnings?: RawOtherWarning[];
     liveAt?: unknown;
+    totalsByCurrency?: unknown;
+    commodities?: RawReportCommodities | null;
+    meta?: RawReportMeta | null;
 }
 
 interface RawHoldingsPoint {
@@ -912,6 +963,7 @@ interface RawHoldingsSeries {
     anchor?: unknown;
     returnAnchor?: unknown;
     liveAt?: unknown;
+    notShown?: unknown;
 }
 
 interface RawMetricDelta {
@@ -967,6 +1019,7 @@ interface RawMoverRow {
 
 interface RawSubscription {
     payee?: string;
+    commodity?: string;
     cadence?: string;
     typicalAmount?: RawDec;
     annualizedCost?: RawDec;
@@ -978,12 +1031,20 @@ interface RawSubscription {
     manual?: boolean;
 }
 
+interface RawCommodityCost {
+    commodity?: string;
+    perYear?: RawDec;
+}
+
 interface RawSubscriptionsReport {
-    base?: string;
     asOf?: string;
     lookbackStart?: string;
     monthly?: RawSubscription[];
     annual?: RawSubscription[];
+    monthlyTotals?: RawCommodityCost[];
+    annualTotals?: RawCommodityCost[];
+    meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 interface RawTopTxn {
@@ -1018,6 +1079,9 @@ interface RawInsightsReport {
     topTxns?: RawTopTxn[];
     topPayees?: RawPayeeRow[];
     hasHoldings?: boolean;
+    notShown?: string[];
+    meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 // --- Startup metrics (/api/saas) --------------------------------------------
@@ -1635,6 +1699,8 @@ interface RawJournalInfo {
     // The whole-journal display metadata.
     reportStyles?: unknown;
     dominantCommodity?: unknown;
+    // The posted commodities that are money; absent from older engines.
+    money?: unknown;
     txnCount?: unknown;
     firstDate?: unknown;
     lastDate?: unknown;
@@ -1742,7 +1808,72 @@ function decodeStrings(raw: unknown[] | undefined, context: string): string[] {
  */
 function decodeReportMeta(raw: RawReportMeta, context: string): ReportMeta {
     if (!Array.isArray(raw.unpriced)) throw new ApiShapeError(`${context}: expected an unpriced array`);
-    return Object.freeze({unpriced: frozen(decodeStrings(raw.unpriced, `${context}.unpriced`))});
+    return Object.freeze({
+        unpriced: frozen(decodeStrings(raw.unpriced, `${context}.unpriced`)),
+        fromCosts: decodeFromCosts(raw.fromCosts, `${context}.fromCosts`),
+    });
+}
+
+/**
+ * `meta.fromCosts`: every price a figure was valued at that came from a cost
+ * rather than a `P` line. ABSENT reads as none, unlike `unpriced`: the key is
+ * newer than the block, and an engine from before it values from `P` lines
+ * only, so "none came from a cost" is the true reading of its silence. A
+ * present entry is checked in full, since the banner names its commodity and
+ * date.
+ */
+function decodeFromCosts(raw: unknown, context: string): PriceFromCost[] {
+    if (raw === undefined) return frozen([]);
+    if (!Array.isArray(raw)) throw new ApiShapeError(`${context}: expected an array`);
+    return frozen(
+        raw.map((entry: unknown, i) => {
+            const at = `${context}[${i}]`;
+            if (typeof entry !== "object" || entry === null) throw new ApiShapeError(`${at}: expected an object`);
+            const price = entry as RawPriceFromCost;
+            const date = str(price.date, `${at} date`);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ApiShapeError(`${at} date: expected YYYY-MM-DD, got ${JSON.stringify(date)}`);
+            return Object.freeze({
+                commodity: str(price.commodity, `${at} commodity`),
+                target: str(price.target, `${at} target`),
+                date: date as ISODate,
+                price: decodeDec(price.price, `${at} price`),
+            });
+        })
+    );
+}
+
+/**
+ * The Commodities control's block (`{present, showIn, hasCosts}`), beside
+ * `meta`. The BLOCK may be absent: Projections' reports and an engine from
+ * before the control send none, and the control then does not show, which is
+ * what a single-unit book sees too. Every member of a block that IS sent is
+ * required, for `decodeReportMeta`'s reason.
+ */
+function decodeReportCommodities(raw: RawReportCommodities | null | undefined, context: string): ReportCommodities | undefined {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== "object") throw new ApiShapeError(`${context}: expected an object`);
+    if (!Array.isArray(raw.present) || !Array.isArray(raw.showIn)) throw new ApiShapeError(`${context}: expected present and showIn arrays`);
+    return Object.freeze({
+        present: frozen(decodeStrings(raw.present, `${context}.present`)),
+        showIn: frozen(decodeStrings(raw.showIn, `${context}.showIn`)),
+        hasCosts: decodeBoolean(raw.hasCosts as boolean | undefined, `${context}.hasCosts`),
+    });
+}
+
+/**
+ * `meta` and the Commodities control's block from a body that is not a
+ * report's: Home's journal summary, chart and cash balances, which send the
+ * block as `commodityOptions` because their `commodities` is a selector list.
+ * Each is undefined when absent (an engine from before them), and checked in
+ * full when present, as on the reports.
+ */
+export function decodeCommodityBlocks(meta: unknown, block: unknown, context: string): {meta?: ReportMeta; commodityOptions?: ReportCommodities} {
+    if (meta !== undefined && (typeof meta !== "object" || meta === null)) throw new ApiShapeError(`${context} meta: expected an object`);
+    const commodityOptions = decodeReportCommodities(block as RawReportCommodities | null | undefined, `${context} commodityOptions`);
+    return {
+        ...(meta === undefined ? {} : {meta: decodeReportMeta(meta as RawReportMeta, `${context} meta`)}),
+        ...(commodityOptions === undefined ? {} : {commodityOptions}),
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -1951,6 +2082,8 @@ export function decodeBalanceSheetReport(raw: unknown): BalanceSheetReport {
     if (report.meta !== undefined && report.meta !== null) {
         out.meta = decodeReportMeta(report.meta, "balance sheet meta");
     }
+    const commodities = decodeReportCommodities(report.commodities, "balance sheet commodities");
+    if (commodities !== undefined) out.commodities = commodities;
     return Object.freeze(out);
 }
 
@@ -2038,6 +2171,8 @@ export function decodeBalanceSheetColumns(raw: unknown): BalanceSheetColumns {
         balanced: frozen([...report.balanced]),
     };
     if (report.meta !== undefined && report.meta !== null) out.meta = decodeReportMeta(report.meta, "balance sheet columns meta");
+    const commodities = decodeReportCommodities(report.commodities, "balance sheet columns commodities");
+    if (commodities !== undefined) out.commodities = commodities;
     return Object.freeze(out);
 }
 
@@ -2268,6 +2403,8 @@ export function decodeIncomeStatementReport(raw: unknown): IncomeStatementReport
     if (report.meta !== undefined && report.meta !== null) {
         out.meta = decodeReportMeta(report.meta, "income statement meta");
     }
+    const commodities = decodeReportCommodities(report.commodities, "income statement commodities");
+    if (commodities !== undefined) out.commodities = commodities;
     return Object.freeze(out);
 }
 
@@ -2326,6 +2463,9 @@ interface RawCashFlowStatement {
     endingCash?: RawCfColumns;
     reconciles?: boolean;
     maxDepth?: number;
+    base?: string | null;
+    meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 // Outline fields, shared by the P&L, Cash Flow and Balance Sheet rows.
@@ -2438,6 +2578,10 @@ export function decodeCashFlowStatement(raw: unknown): CashFlowStatement {
         endingCash: columns(report.endingCash, "cash flow endingCash"),
         reconciles: decodeBoolean(report.reconciles, "cash flow reconciles"),
         maxDepth: num(report.maxDepth, "cash flow maxDepth"),
+        // Reports only; a projection's statement sends none of the three.
+        ...(report.base === undefined ? {} : {base: decodeNullableStr(report.base, "cash flow base")}),
+        ...(report.meta === undefined || report.meta === null ? {} : {meta: decodeReportMeta(report.meta, "cash flow meta")}),
+        ...withCommodities(decodeReportCommodities(report.commodities, "cash flow commodities")),
     });
 }
 
@@ -2517,6 +2661,15 @@ export function decodeFlowReport(raw: unknown): FlowReport {
     if (report.meta !== undefined && report.meta !== null) {
         out.meta = decodeReportMeta(report.meta, "flow report meta");
     }
+    const commodities = decodeReportCommodities(report.commodities, "flow report commodities");
+    if (commodities !== undefined) out.commodities = commodities;
+    // Absent reads as none: an engine from before the key drew a valued
+    // report, whose left-out commodities are `meta.unpriced`.
+    if (report.notDrawn !== undefined) {
+        if (!Array.isArray(report.notDrawn)) throw new ApiShapeError("flow report notDrawn: expected an array");
+        const notDrawn = decodeStrings(report.notDrawn, "flow report notDrawn");
+        if (notDrawn.length > 0) out.notDrawn = frozen(notDrawn);
+    }
     return Object.freeze(out);
 }
 
@@ -2591,6 +2744,8 @@ export function decodePeriodReport(raw: unknown): PeriodReport {
     if (report.meta !== undefined && report.meta !== null) {
         out.meta = decodeReportMeta(report.meta, "report meta");
     }
+    const commodities = decodeReportCommodities(report.commodities, "report commodities");
+    if (commodities !== undefined) out.commodities = commodities;
     return Object.freeze(out);
 }
 
@@ -2602,13 +2757,8 @@ interface RawAccountReport {
     buckets?: unknown;
     periods?: unknown;
     sections?: unknown;
-    commodities?: unknown;
+    commodities?: RawReportCommodities | null;
     meta?: RawReportMeta;
-}
-
-interface RawAccountCommodity {
-    commodity?: unknown;
-    valueTargets?: unknown;
 }
 
 interface RawAccountSection {
@@ -2632,10 +2782,9 @@ function decodeColumns(raw: unknown, width: number, context: string): MixedAmoun
     return frozen(raw.map((value, i) => decodeMixed(value as RawMixed, `${context}[${i}]`)));
 }
 
-function accountCommodities(raw: unknown): RawAccountCommodity[] {
-    if (raw === undefined) return [];
-    if (!Array.isArray(raw)) throw new ApiShapeError("account report commodities: expected an array");
-    return raw as RawAccountCommodity[];
+/** `{commodities}` when there is a block, `{}` when not: an optional key spread into a frozen literal. */
+function withCommodities(commodities: ReportCommodities | undefined): {commodities?: ReportCommodities} {
+    return commodities === undefined ? {} : {commodities};
 }
 
 export function decodeAccountReport(raw: unknown): AccountReport {
@@ -2677,17 +2826,7 @@ export function decodeAccountReport(raw: unknown): AccountReport {
             })
         ),
         // Absent on Projections' report, which lists no commodities.
-        commodities: frozen(
-            accountCommodities(report.commodities).map((entry, c) => {
-                const at = `account report commodity #${c}`;
-                if (typeof entry !== "object" || entry === null) throw new ApiShapeError(`${at}: expected an object`);
-                if (!Array.isArray(entry.valueTargets)) throw new ApiShapeError(`${at}: expected a valueTargets array`);
-                return Object.freeze({
-                    commodity: str(entry.commodity, `${at} commodity`),
-                    valueTargets: frozen(decodeStrings(entry.valueTargets, `${at} valueTargets`)),
-                });
-            })
-        ),
+        ...withCommodities(decodeReportCommodities(report.commodities, "account report commodities")),
         ...(report.meta === undefined ? {} : {meta: decodeReportMeta(report.meta, "account report meta")}),
     });
 }
@@ -2717,7 +2856,17 @@ function decodeBudgetRow(raw: RawBudgetRow | undefined, context: string): Budget
 }
 
 const BUDGET_HEALTHS: readonly BudgetHealth[] = ["healthy", "behind", "over"];
-const BUDGET_LABEL_KINDS: readonly BudgetLabelKind[] = ["onPlan", "behindPace", "aboveTarget", "toGo", "over", "aheadOfPace", "left", "unpriced"];
+const BUDGET_LABEL_KINDS: readonly BudgetLabelKind[] = [
+    "onPlan",
+    "behindPace",
+    "aboveTarget",
+    "toGo",
+    "over",
+    "aheadOfPace",
+    "left",
+    "unpriced",
+    "unconverted",
+];
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], context: string): T {
     const found = allowed.find((candidate) => candidate === value);
@@ -2771,6 +2920,7 @@ export function decodeBudgetReport(raw: unknown): BudgetReport {
     if (typeof report !== "object" || report === null || !Array.isArray(report.buckets) || !Array.isArray(report.rows) || !Array.isArray(report.totals)) {
         throw new ApiShapeError("budget report: expected buckets/rows/totals arrays");
     }
+    const commodities = decodeReportCommodities(report.commodities, "budget commodities");
     return Object.freeze({
         kind: "budget" as const,
         buckets: frozen(decodeStrings(report.buckets, "budget buckets")),
@@ -2778,6 +2928,8 @@ export function decodeBudgetReport(raw: unknown): BudgetReport {
         rows: frozen(report.rows.map((row, i) => decodeBudgetRow(row, `budget row #${i}`))),
         totals: frozen(report.totals.map((total, i) => decodeBudgetCell(total, `budget totals[${i}]`))),
         summary: decodeBudgetSummary(report.summary),
+        ...(report.meta === undefined || report.meta === null ? {} : {meta: decodeReportMeta(report.meta, "budget meta")}),
+        ...(commodities === undefined ? {} : {commodities}),
     });
 }
 
@@ -2821,6 +2973,9 @@ function decodeScenarioAmount(raw: RawScenarioAmount | undefined, context: strin
         // guessed it would send back a different growth curve than the one it
         // was shown.
         precision: decodeCount(raw.precision, `${context} precision`),
+        // Kept as sent and sent back the same, so the run and the save price
+        // the amount as the file does. Absent is "no cost or lot".
+        ...(raw.annotation === undefined ? {} : {annotation: str(raw.annotation, `${context} annotation`)}),
     });
 }
 
@@ -3414,6 +3569,11 @@ function decodeHolding(raw: RawHolding | undefined, context: string): Holding {
         gainPct: typeof raw.gainPct === "number" ? raw.gainPct : null,
         // Absent on an engine from before basis parity: unknown.
         realised: decodeOptDec(raw.realised, `${context} realised`),
+        // Demanded: a row formatted in the wrong currency is a wrong figure.
+        currency: str(raw.currency, `${context} currency`),
+        // Absent where nothing was converted (`skip_serializing_if`).
+        priceGain: decodeOptDec(raw.priceGain, `${context} priceGain`),
+        currencyGain: decodeOptDec(raw.currencyGain, `${context} currencyGain`),
     });
 }
 
@@ -3421,7 +3581,12 @@ function decodeClosedPosition(raw: RawClosedPosition | undefined, context: strin
     if (raw === undefined || typeof raw.symbol !== "string" || typeof raw.name !== "string") {
         throw new ApiShapeError(`${context}: missing symbol/name`);
     }
-    return Object.freeze({symbol: raw.symbol, name: raw.name, realised: decodeOptDec(raw.realised, `${context} realised`)});
+    return Object.freeze({
+        symbol: raw.symbol,
+        name: raw.name,
+        realised: decodeOptDec(raw.realised, `${context} realised`),
+        currency: str(raw.currency, `${context} currency`),
+    });
 }
 
 function decodeWarning(raw: RawWarning | undefined, context: string): HoldingsWarning {
@@ -3443,7 +3608,52 @@ function decodeHoldingsTotals(raw: RawHoldingsTotals | undefined, context: strin
         gainPct: typeof raw.gainPct === "number" ? raw.gainPct : null,
         // Absent on an engine from before basis parity: unknown.
         realised: decodeOptDec(raw.realised, `${context} realised`),
+        // Absent unless some row's gain is split (`skip_serializing_if`).
+        priceGain: decodeOptDec(raw.priceGain, `${context} priceGain`),
+        currencyGain: decodeOptDec(raw.currencyGain, `${context} currencyGain`),
     });
+}
+
+/**
+ * `totalsByCurrency`, demanded: the page's per-currency totals and the
+ * chart's "not shown" line read it, and a renamed key would quietly show a
+ * multi-currency book as if it were in one.
+ */
+function decodeTotalsByCurrency<R, T>(raw: unknown, context: string, totals: (raw: R | undefined, context: string) => T): readonly CurrencyTotals<T>[] {
+    if (!Array.isArray(raw)) throw new ApiShapeError(`${context}: expected an array`);
+    return frozen(
+        raw.map((entry: RawCurrencyTotals<R> | undefined, i) => {
+            const at = `${context}[${i}]`;
+            if (typeof entry !== "object" || entry === null) throw new ApiShapeError(`${at}: expected an object`);
+            return Object.freeze({currency: str(entry.currency, `${at} currency`), totals: totals(entry.totals, `${at} totals`)});
+        })
+    );
+}
+
+/**
+ * A holdings report's `meta`, demanded in full: unlike the reports
+ * `decodeReportMeta` also serves, every holdings route converts, so
+ * `fromCosts` is always on its wire.
+ */
+function decodeHoldingsMeta(raw: RawReportMeta | null | undefined, context: string): ReportMeta {
+    if (raw === undefined || raw === null || typeof raw !== "object") throw new ApiShapeError(`${context}: missing`);
+    if (!Array.isArray(raw.fromCosts)) throw new ApiShapeError(`${context}: expected a fromCosts array`);
+    return decodeReportMeta(raw, context);
+}
+
+/** The view block every holdings route sends: totals per currency, the Commodities offer, and the meta. */
+function decodeShownParts<R, T>(
+    report: {totalsByCurrency?: unknown; commodities?: RawReportCommodities | null; meta?: RawReportMeta | null},
+    context: string,
+    totals: (raw: R | undefined, context: string) => T
+): ShownParts<T> {
+    const commodities = decodeReportCommodities(report.commodities, `${context} commodities`);
+    if (commodities === undefined) throw new ApiShapeError(`${context} commodities: missing`);
+    return {
+        totalsByCurrency: decodeTotalsByCurrency(report.totalsByCurrency, `${context} totalsByCurrency`, totals),
+        commodities,
+        meta: decodeHoldingsMeta(report.meta, `${context} meta`),
+    };
 }
 
 export function decodeHoldingsReport(raw: unknown): HoldingsReport {
@@ -3472,6 +3682,7 @@ export function decodeHoldingsReport(raw: unknown): HoldingsReport {
         topLosers: frozen((report.topLosers ?? []).map((holding, i) => decodeHolding(holding, `topLoser #${i}`))),
         warnings: frozen((report.warnings ?? []).map((warning, i) => decodeWarning(warning, `warning #${i}`))),
         liveAt: decodeLiveAt(report.liveAt, "holdings report liveAt"),
+        ...decodeShownParts(report, "holdings report", decodeHoldingsTotals),
     });
 }
 
@@ -3504,6 +3715,7 @@ function decodeOtherHolding(raw: RawOtherHolding | undefined, context: string): 
         cost: decodeOptDec(raw.cost, `${context} cost`),
         change: decodeOptDec(raw.change, `${context} change`),
         changePct: typeof raw.changePct === "number" ? raw.changePct : null,
+        currency: str(raw.currency, `${context} currency`),
     });
 }
 
@@ -3562,6 +3774,7 @@ export function decodeOtherHoldingsReport(raw: unknown): OtherHoldingsReport {
         totals: decodeOtherHoldingsTotals(report.totals, "other holdings totals"),
         warnings: frozen(report.warnings.map((warning, i) => decodeOtherWarning(warning, `other holdings warning #${i}`))),
         liveAt: decodeLiveAt(report.liveAt, "other holdings report liveAt"),
+        ...decodeShownParts(report, "other holdings report", decodeOtherHoldingsTotals),
     });
 }
 
@@ -3646,6 +3859,8 @@ export function decodeHoldingsSeries(raw: unknown): HoldingsSeries {
         anchor: decodeAnchor(series.anchor, "holdings series anchor"),
         returnAnchor: decodeReturnAnchor(series.returnAnchor, "holdings series returnAnchor"),
         liveAt: decodeLiveAt(series.liveAt, "holdings series liveAt"),
+        // Absent when the chart leaves nothing out (`skip_serializing_if`).
+        notShown: series.notShown === undefined ? frozen([]) : frozen(decodeStrings(series.notShown as unknown[], "holdings series notShown")),
     });
 }
 
@@ -3857,6 +4072,7 @@ function decodeSubscription(raw: RawSubscription | undefined, context: string): 
     }
     return Object.freeze({
         payee: raw.payee,
+        commodity: str(raw.commodity, `${context} commodity`),
         cadence: decodeCadence(raw.cadence, context),
         typicalAmount: decodeDec(raw.typicalAmount, `${context} typicalAmount`),
         annualizedCost: decodeDec(raw.annualizedCost, `${context} annualizedCost`),
@@ -3869,23 +4085,34 @@ function decodeSubscription(raw: RawSubscription | undefined, context: string): 
     });
 }
 
+/** A list's yearly cost per commodity. Required: the box headers quote it, and an absent list would read as nothing spent. */
+function decodeCommodityCosts(raw: RawCommodityCost[] | undefined, context: string): CommodityCost[] {
+    if (!Array.isArray(raw)) throw new ApiShapeError(`${context}: expected an array`);
+    return frozen(
+        raw.map((cost, i) =>
+            Object.freeze({
+                commodity: str(cost.commodity, `${context}[${i}] commodity`),
+                perYear: decodeDec(cost.perYear, `${context}[${i}] perYear`),
+            })
+        )
+    );
+}
+
 export function decodeSubscriptionsReport(raw: unknown): SubscriptionsReport {
     const report = raw as RawSubscriptionsReport;
-    if (
-        typeof report !== "object" ||
-        report === null ||
-        typeof report.base !== "string" ||
-        typeof report.asOf !== "string" ||
-        typeof report.lookbackStart !== "string"
-    ) {
-        throw new ApiShapeError("subscriptions report: expected base/asOf/lookbackStart");
+    if (typeof report !== "object" || report === null || typeof report.asOf !== "string" || typeof report.lookbackStart !== "string") {
+        throw new ApiShapeError("subscriptions report: expected asOf/lookbackStart");
     }
+    const commodities = decodeReportCommodities(report.commodities, "subscriptions commodities");
     return Object.freeze({
-        base: report.base,
         asOf: report.asOf as ISODate,
         lookbackStart: report.lookbackStart as ISODate,
         monthly: frozen((report.monthly ?? []).map((row, i) => decodeSubscription(row, `subscriptions monthly[${i}]`))),
         annual: frozen((report.annual ?? []).map((row, i) => decodeSubscription(row, `subscriptions annual[${i}]`))),
+        monthlyTotals: decodeCommodityCosts(report.monthlyTotals, "subscriptions monthlyTotals"),
+        annualTotals: decodeCommodityCosts(report.annualTotals, "subscriptions annualTotals"),
+        ...(report.meta === undefined || report.meta === null ? {} : {meta: decodeReportMeta(report.meta, "subscriptions meta")}),
+        ...(commodities === undefined ? {} : {commodities}),
     });
 }
 
@@ -3894,6 +4121,7 @@ export function decodeInsightsReport(raw: unknown): InsightsReport {
     if (typeof report !== "object" || report === null || typeof report.base !== "string") {
         throw new ApiShapeError("insights report: expected a base commodity");
     }
+    const commodities = decodeReportCommodities(report.commodities, "insights commodities");
     return Object.freeze({
         period: decodeInsightsPeriod(report.period, "insights period"),
         base: report.base,
@@ -3910,6 +4138,9 @@ export function decodeInsightsReport(raw: unknown): InsightsReport {
         topTxns: frozen((report.topTxns ?? []).map((row, i) => decodeTopTxn(row, `insights topTxns[${i}]`))),
         topPayees: frozen((report.topPayees ?? []).map((row, i) => decodePayeeRow(row, `insights topPayees[${i}]`))),
         hasHoldings: decodeBoolean(report.hasHoldings, "insights hasHoldings"),
+        notShown: frozen((report.notShown ?? []).map((commodity, i) => str(commodity, `insights notShown[${i}]`))),
+        ...(report.meta === undefined || report.meta === null ? {} : {meta: decodeReportMeta(report.meta, "insights meta")}),
+        ...(commodities === undefined ? {} : {commodities}),
     });
 }
 
@@ -5328,6 +5559,13 @@ export interface JournalInfo {
     reportStyles: CommodityStyles;
     /** The journal's most-posted commodity ("$" for an empty journal) — the one "which commodity" rule. */
     dominantCommodity: string;
+    /**
+     * The posted commodities that are money (currencies by glyph or code, and
+     * symbols a `currency:` tag declares), as the engine tells them: what a
+     * chart of one commodity leads with (`leadCommodity`). Empty from an older
+     * engine, and then a chart draws the commodity most figures are in.
+     */
+    money: ReadonlySet<string>;
     txnCount: number;
     /** Earliest / latest primary transaction date; null exactly when `txnCount` is 0. */
     firstDate: ISODate | null;
@@ -5379,18 +5617,19 @@ function decodeAccountClasses(raw: unknown): AccountClasses {
     return classes;
 }
 
-/**
- * `outsideFiles` is informational only (a quiet notice in Settings), so it is
- * decoded leniently: absent (an older engine) or not an array → none, and a
- * non-string entry is dropped rather than failing the whole journal load.
- */
 /** `closedAccounts`: lenient like `outsideFiles`, since only the pickers read it. A non-date value is dropped. */
 function decodeClosedAccounts(raw: unknown): ReadonlyMap<string, string> {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return new Map();
     return new Map(Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry[1])));
 }
 
-function decodeOutsideFiles(raw: unknown): readonly string[] {
+/**
+ * `outsideFiles` and `money` are niceties (a quiet notice in Settings; which
+ * commodity a chart leads with), so they are decoded leniently: absent (an
+ * older engine) or not an array → none, and a non-string entry is dropped
+ * rather than failing the whole journal load.
+ */
+function decodeLenientStrings(raw: unknown): readonly string[] {
     if (!Array.isArray(raw)) return Object.freeze([]);
     return Object.freeze(raw.filter((entry): entry is string => typeof entry === "string"));
 }
@@ -5417,12 +5656,13 @@ export function decodeJournalInfo(raw: unknown): JournalInfo {
         commodityStyles: normalizeCommodityStyles(info.commodityStyles),
         reportStyles: normalizeCommodityStyles(info.reportStyles),
         dominantCommodity: str(info.dominantCommodity, "journal info dominantCommodity"),
+        money: new Set(decodeLenientStrings(info.money)),
         txnCount: num(info.txnCount, "journal info txnCount"),
         firstDate: optStr(info.firstDate, "journal info firstDate"),
         lastDate: optStr(info.lastDate, "journal info lastDate"),
         accounts: decodeAccountClasses(info.accounts),
         generation: str(info.generation, "journal info generation"),
-        outsideFiles: decodeOutsideFiles(info.outsideFiles),
+        outsideFiles: decodeLenientStrings(info.outsideFiles),
         closedAccounts: decodeClosedAccounts(info.closedAccounts),
     });
 }
@@ -5494,6 +5734,14 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
         uiScale: whole(prefs.uiScale, "ui-prefs uiScale"),
         autoPrices: bool("autoPrices"),
         autoPricesWeeks: whole(prefs.autoPricesWeeks, "ui-prefs autoPricesWeeks"),
+        // Defaulted when absent: an engine older than exchange rates ticks none.
+        exchangeRates:
+            prefs.exchangeRates === undefined
+                ? []
+                : (() => {
+                      if (!Array.isArray(prefs.exchangeRates)) throw new ApiShapeError("ui-prefs exchangeRates: expected an array");
+                      return decodeStrings(prefs.exchangeRates, "ui-prefs exchangeRates");
+                  })(),
         // Bank sync. Defaulted when ABSENT — an engine from before
         // the sync keys must still load everyone's other settings — and strict
         // when present, like every key above.
@@ -5566,6 +5814,8 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
                       if (!Array.isArray(prefs.dismissedSuggestions)) throw new ApiShapeError("ui-prefs dismissedSuggestions: expected an array");
                       return decodeStrings(prefs.dismissedSuggestions, "ui-prefs dismissedSuggestions");
                   })(),
+        // Defaulted when absent like the keys above.
+        reportCommodities: prefs.reportCommodities === undefined ? asRecordedChoices() : decodeCommodityChoices(prefs.reportCommodities),
     };
     if (!Array.isArray(body.issues)) throw new ApiShapeError("ui-prefs issues: expected an array");
     const issues = body.issues.map((rawIssue, i): UiPrefsIssue => {
@@ -5586,6 +5836,33 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
         })(),
         issues: Object.freeze(issues),
     });
+}
+
+/**
+ * `reportCommodities`: one choice per Commodities tab, every tab sent (the
+ * engine's spec has a member per tab, each with its default). Strict: a
+ * choice holds `showIn` (a commodity or null), `atCost`, and exactly one of
+ * `only`/`except`.
+ */
+function decodeCommodityChoices(raw: unknown): CommodityChoices {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ApiShapeError("ui-prefs reportCommodities: expected an object");
+    const record = raw as Record<string, unknown>;
+    const choices = COMMODITY_VIEWS.map((tab): [CommodityView, CommodityChoice] => {
+        const at = `ui-prefs reportCommodities.${tab}`;
+        const entry = record[tab] as {showIn?: unknown; atCost?: unknown; only?: unknown; except?: unknown} | null | undefined;
+        if (typeof entry !== "object" || entry === null) throw new ApiShapeError(`${at}: expected an object`);
+        const showIn = decodeNullableStr(entry.showIn as string | null | undefined, `${at} showIn`);
+        const atCost = decodeBoolean(entry.atCost as boolean | undefined, `${at} atCost`);
+        const list = (value: unknown, name: string): string[] => {
+            if (!Array.isArray(value)) throw new ApiShapeError(`${at} ${name}: expected an array`);
+            return frozen(decodeStrings(value, `${at} ${name}`));
+        };
+        if ((entry.only === undefined) === (entry.except === undefined)) throw new ApiShapeError(`${at}: expected exactly one of only and except`);
+        const choice: CommodityChoice =
+            entry.only !== undefined ? {showIn, atCost, only: list(entry.only, "only")} : {showIn, atCost, except: list(entry.except, "except")};
+        return [tab, Object.freeze(choice)];
+    });
+    return Object.freeze(Object.fromEntries(choices)) as unknown as CommodityChoices;
 }
 
 // ---------------------------------------------------------------------------
@@ -5849,6 +6126,20 @@ interface RawPriceRoute {
     create?: boolean;
 }
 
+interface RawPriceRate {
+    commodity?: string;
+    code?: string | null;
+    ticked?: boolean;
+    from?: string | null;
+    to?: string | null;
+    yahooTicker?: string | null;
+    lastHeld?: string | null;
+    due?: boolean;
+    journalId?: string | null;
+    create?: boolean;
+    note?: string | null;
+}
+
 interface RawPricesStatus {
     editable?: boolean;
     quoteCommodity?: string;
@@ -5856,6 +6147,8 @@ interface RawPricesStatus {
     routes?: RawPriceRoute[];
     files?: RawPricesFile[];
     auto?: RawAutoPricesStatus;
+    ratesIn?: string | null;
+    rates?: RawPriceRate[];
 }
 
 interface RawAutoPricesStatus {
@@ -5873,7 +6166,9 @@ interface RawPriceResult {
     journalId?: string;
     date?: string;
     price?: RawDec;
+    commodity?: string;
     name?: string;
+    rate?: boolean;
     warning?: string;
 }
 
@@ -5927,6 +6222,23 @@ function decodePriceRoute(raw: RawPriceRoute, context: string): PriceRoute {
     });
 }
 
+function decodePriceRate(raw: RawPriceRate, context: string): PriceRate {
+    if (typeof raw !== "object" || raw === null) throw new ApiShapeError(`${context}: expected an object`);
+    return Object.freeze({
+        commodity: str(raw.commodity, `${context} commodity`),
+        code: optStr(raw.code, `${context} code`),
+        ticked: raw.ticked === true,
+        from: optStr(raw.from, `${context} from`),
+        to: optStr(raw.to, `${context} to`),
+        yahooTicker: optStr(raw.yahooTicker, `${context} yahooTicker`),
+        lastHeld: optStr(raw.lastHeld, `${context} lastHeld`),
+        due: raw.due === true,
+        journalId: optStr(raw.journalId, `${context} journalId`),
+        create: raw.create === true,
+        note: optStr(raw.note, `${context} note`),
+    });
+}
+
 /** `GET /api/prices/status` → which symbols need a quote and where each one's prices go. */
 export function decodePricesStatus(raw: unknown): PricesStatus {
     const status = raw as RawPricesStatus;
@@ -5947,6 +6259,13 @@ export function decodePricesStatus(raw: unknown): PricesStatus {
         routes: frozen(status.routes.map((route, i) => decodePriceRoute(route, `prices status routes[${i}]`))),
         files: frozen(status.files.map((file, i) => decodePricesFile(file, `prices status files[${i}]`))),
         auto: decodeAutoPricesStatus(status.auto),
+        // Absent from an engine older than exchange rates: none offered.
+        ratesIn: optStr(status.ratesIn, "prices status ratesIn"),
+        rates: (() => {
+            if (status.rates === undefined) return frozen([]);
+            if (!Array.isArray(status.rates)) throw new ApiShapeError("prices status rates: expected an array");
+            return frozen(status.rates.map((rate, i) => decodePriceRate(rate, `prices status rates[${i}]`)));
+        })(),
     });
 }
 
@@ -5958,7 +6277,9 @@ function decodePriceResult(raw: RawPriceResult, context: string): PriceResult {
         journalId: optStr(raw.journalId, `${context} journalId`),
         date: optStr(raw.date, `${context} date`),
         price: decodeOptDec(raw.price, `${context} price`),
+        commodity: optStr(raw.commodity, `${context} commodity`),
         name: optStr(raw.name, `${context} name`),
+        rate: raw.rate === true,
         warning: optStr(raw.warning, `${context} warning`),
     });
 }
@@ -6087,6 +6408,7 @@ interface RawBudgetGaps {
     revenueTotal?: RawMixed;
     expenseTotal?: RawMixed;
     headline?: RawMixed;
+    meta?: RawReportMeta | null;
 }
 
 /**
@@ -6122,6 +6444,7 @@ export function decodeBudgetGaps(raw: unknown): BudgetGaps {
         revenueTotal: decodeMixed(gaps.revenueTotal, "budget gaps revenueTotal"),
         expenseTotal: decodeMixed(gaps.expenseTotal, "budget gaps expenseTotal"),
         headline: decodeMixed(gaps.headline, "budget gaps headline"),
+        ...(gaps.meta === undefined || gaps.meta === null ? {} : {meta: decodeReportMeta(gaps.meta, "budget gaps meta")}),
     });
 }
 

@@ -9,6 +9,7 @@
 // and Compare's gating have a suite of their own.
 
 import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
+import {AS_RECORDED} from "#lib/components/commodityChoice.js";
 import {flushSync} from "svelte";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {dec} from "#lib/domain/money.js";
@@ -40,7 +41,7 @@ const TREND: HoldingsSeries = {
     liveAt: null,
 };
 
-const SCOPE: HoldingsScope = {accounts: new Set(), mode: "include", asOf: "2026-09-28", gainPeriod: "12mo", holdings: new Set()};
+const SCOPE: HoldingsScope = {accounts: new Set(), mode: "include", asOf: "2026-09-28", gainPeriod: "12mo", holdings: new Set(), commodities: AS_RECORDED};
 
 /** The engine's catalog (`GET /api/holdings/benchmarks/catalog`), as benchmarks_api.rs serves it. */
 const CATALOG = [

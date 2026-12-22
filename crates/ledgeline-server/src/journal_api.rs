@@ -31,13 +31,15 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use ledgeline_core::journal_meta;
 use ledgeline_core::model::{AmountStyle, Commodity};
-use ledgeline_core::reports::Interval;
+use ledgeline_core::reports::{
+    Conversion, Interval, Money, ReportCommodities, ReportError, ReportMeta, ReportPrices,
+};
 use ledgeline_core::review::ReviewIndex;
 use ledgeline_core::view::Classes;
-use ledgeline_core::view::cash::cash_balances_view;
+use ledgeline_core::view::cash::{CashBalancesView, cash_balances_view, cash_balances_view_shown};
 use ledgeline_core::view::checks::{
-    BodyDates, Diagnostics, EngineChecks, WireFlag, diagnostics_body, engine_checks_with,
-    local_findings,
+    BodyDates, Diagnostics, EngineChecks, WireFlag, assert_findings, diagnostics_body,
+    engine_checks_with, local_findings,
 };
 use ledgeline_core::view::filter::{JournalFilter, display_order, filter_positions, kept_mask};
 use ledgeline_core::view::legs::{self, LegRow, Run, Shape};
@@ -53,6 +55,7 @@ use ledgeline_core::view::series::{
     ChartMode, ChartSpec, JournalView, SignTable, chart, debit_credit_totals, parse_category,
     sign_table, summary,
 };
+use ledgeline_core::view::shown::{ShownInsights, shown_insights};
 use ledgeline_core::view::suppress::Suppression;
 use ledgeline_core::view::wire::DeclaredStyles;
 use ledgeline_core::{Journal, journals};
@@ -100,9 +103,16 @@ pub(crate) struct ViewCache {
     transfers: OnceLock<Arc<Transfers>>,
     /// Every commodity's sign conventions over the whole journal.
     signs: OnceLock<Arc<SignTable>>,
+    /// Which commodities are money ([`Money::with_rates`]): what the summary
+    /// leads with. A pass over every posting, so built once per snapshot.
+    money: OnceLock<Arc<Money>>,
     /// Each posted commodity's report style ([`journal_meta::report_styles`]):
     /// what the debit and credit totals round to, as the xlsx export does.
     report_styles: OnceLock<Arc<BTreeMap<Commodity, AmountStyle>>>,
+    /// The prices Home's commodity choice values with
+    /// ([`reports_api::report_prices`]): a pass over every transaction's
+    /// costs, so built once per snapshot, on the first request that asks.
+    report_prices: OnceLock<Result<Arc<ReportPrices>, ReportError>>,
     /// Every transaction's posting lines and `compact` flag, by position —
     /// built when a layout is first asked for.
     shapes: OnceLock<Arc<Vec<Shape>>>,
@@ -213,11 +223,12 @@ impl ViewCache {
     /// a `OnceLock`, so a request racing a step simply shares its answer.
     fn prewarm(cache: &std::sync::Weak<Self>, journal: &Journal) {
         let today = today_utc();
-        let steps: [&dyn Fn(&Self); 7] = [
+        let steps: [&dyn Fn(&Self); 8] = [
             &|view| drop(view.order(journal)),
             &|view| drop(view.transfers(journal)),
             &|view| drop(view.diagnostics(journal, &today)),
             &|view| drop(view.signs(journal)),
+            &|view| drop(view.money(journal)),
             &|view| drop(view.declared(journal)),
             &|view| drop(view.review(journal)),
             &|view| drop(view.haystacks(journal)),
@@ -257,6 +268,14 @@ impl ViewCache {
         Arc::clone(self.classes.get_or_init(|| Arc::new(Classes::of(journal))))
     }
 
+    /// Which of `journal`'s commodities are money, built on first use.
+    fn money(&self, journal: &Journal) -> Arc<Money> {
+        Arc::clone(
+            self.money
+                .get_or_init(|| Arc::new(Money::with_rates(journal))),
+        )
+    }
+
     /// The review index for `journal`, built on first use. A transaction is
     /// editable when the user's own edit may change its file
     /// ([`journals::editable_sources`]: every file a write may target, plus a
@@ -280,7 +299,7 @@ impl ViewCache {
     }
 
     /// Every finding for `today`: the date-free engine half memoized for the
-    /// snapshot, the local rules memoized per date.
+    /// snapshot, the `assert` rules and the local rules memoized per date.
     pub(crate) fn diagnostics(&self, journal: &Journal, today: &str) -> Arc<DiagnosticsEntry> {
         let cached = |entries: &Vec<Arc<DiagnosticsEntry>>| {
             entries.iter().find(|entry| entry.today == today).cloned()
@@ -292,7 +311,10 @@ impl ViewCache {
         // local ones need the account classes first): run them side by side.
         let (engine, local) = std::thread::scope(|scope| {
             let engine = scope.spawn(|| self.engine(journal));
-            let mut local = local_findings(journal, &self.classes(journal), today);
+            // The `assert` rules lead the dated findings: they are engine
+            // diagnostics, dated only by a rule's relative period.
+            let mut local = assert_findings(journal, today);
+            local.extend(local_findings(journal, &self.classes(journal), today));
             // The six recognition findings, when the helpers are on.
             local.extend(crate::accrual_api::findings(
                 &self.accrual(journal),
@@ -467,6 +489,16 @@ impl ViewCache {
         )
     }
 
+    /// The prices a commodity choice values with, built on first use.
+    pub(crate) fn report_prices(
+        &self,
+        journal: &Journal,
+    ) -> Result<Arc<ReportPrices>, ReportError> {
+        self.report_prices
+            .get_or_init(|| reports_api::report_prices(journal).map(Arc::new))
+            .clone()
+    }
+
     pub(crate) fn declared(&self, journal: &Journal) -> Arc<DeclaredStyles> {
         Arc::clone(
             self.declared
@@ -610,12 +642,67 @@ pub(crate) fn to_bytes<T: serde::Serialize>(value: &T) -> Result<Bytes, AppError
         .map_err(|error| AppError::Internal(format!("serializing the response failed: {error}")))
 }
 
-/// `?asOf=YYYY-MM-DD` — the cash view's date (default: today, UTC). The SPA
-/// always sends its own local date, so the server's zone never decides it.
+/// `?asOf=YYYY-MM-DD&value=&valueIn=&atCost=&only=&except=` — the cash
+/// view's date (default: today, UTC) and Home's commodity choice
+/// ([`CommodityChoiceParams`]). The SPA always sends its own local date, so
+/// the server's zone never decides it.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CashQuery {
     as_of: Option<String>,
+    value: Option<String>,
+    value_in: Option<String>,
+    at_cost: Option<String>,
+    only: Option<String>,
+    except: Option<String>,
+}
+
+/// Home's commodity choice on its three routes (cash balances, the journal
+/// summary and its chart): `value`, `valueIn`, `atCost`, `only` and
+/// `except`, as the reports read them ([`reports_api::parse_conversion`]).
+/// As recorded is the default.
+macro_rules! commodity_choice {
+    ($($query:ty),+) => {$(
+        impl $query {
+            fn conversion(&self) -> Result<Conversion, AppError> {
+                reports_api::parse_conversion(reports_api::ConversionQuery {
+                    value: self.value.as_deref(),
+                    value_in: self.value_in.as_deref(),
+                    at_cost: self.at_cost.as_deref(),
+                    only: self.only.as_deref(),
+                    except: self.except.as_deref(),
+                })
+                .map(|(conversion, _)| conversion)
+            }
+        }
+    )+};
+}
+
+commodity_choice!(CashQuery, SummaryQuery, ChartQuery);
+
+/// The block a view in fewer than two commodities answers with: it offers
+/// no choice ([`ShownInsights::commodities`] is what one that does offers),
+/// so nothing is priced to fill it.
+fn single_commodity_block(present: &[String]) -> reports_api::WireCommodities {
+    reports_api::WireCommodities::from(&ReportCommodities {
+        present: present.iter().map(|c| Commodity(c.clone())).collect(),
+        show_in: Vec::new(),
+        has_costs: false,
+    })
+}
+
+/// `{…CashBalancesView, commodityOptions, meta}`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CashBody<'a> {
+    #[serde(flatten)]
+    view: &'a CashBalancesView,
+    /// What the view can be filtered by and shown in: the Commodities
+    /// control's `commodities` block, under a name of its own because the
+    /// view's `commodities` is already its selector's list.
+    commodity_options: reports_api::WireCommodities,
+    /// What no price reached, and the costs that stood in for prices.
+    meta: reports_api::WireReportMeta,
 }
 
 /// `GET /api/balances/cash?asOf=` — cash and short-term-liability balances
@@ -624,16 +711,39 @@ pub(crate) struct CashQuery {
 ///
 /// Named for what it is rather than nested under `/api/reports`: it is the
 /// journal tab's Balances view, deliberately NARROWER than the balance sheet
-/// (as-written amounts, no valuation), and it ignores the journal filter.
+/// (as-written amounts by default), and it ignores the journal filter.
+///
+/// Home's commodity choice can narrow it, take amounts at cost or show it in
+/// one commodity, each balance valued at `asOf`
+/// ([`cash_balances_view_shown`]); `commodityOptions` and `meta` say what it
+/// could be shown in and what no price reached.
 pub(crate) async fn cash_balances(
     State(state): State<AppState>,
     Query(query): Query<CashQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    let conversion = query.conversion()?;
     let as_of = parse_date("asOf", query.as_of, today_utc)?;
     conditional(state.snapshot(), &headers, move |snapshot| {
-        let classes = snapshot.view.classes(&snapshot.journal);
-        to_bytes(&cash_balances_view(&snapshot.journal, &classes, &as_of))
+        let journal = &snapshot.journal;
+        let classes = snapshot.view.classes(journal);
+        if conversion.is_identity() {
+            let view = cash_balances_view(journal, &classes, &as_of);
+            if view.commodities.len() < 2 {
+                return to_bytes(&CashBody {
+                    commodity_options: single_commodity_block(&view.commodities),
+                    meta: reports_api::WireReportMeta::converted(&ReportMeta::default()),
+                    view: &view,
+                });
+            }
+        }
+        let prices = snapshot.view.report_prices(journal)?;
+        let shown = cash_balances_view_shown(journal, &classes, &as_of, &prices, &conversion)?;
+        to_bytes(&CashBody {
+            view: &shown.view,
+            commodity_options: reports_api::WireCommodities::from(&shown.commodities),
+            meta: reports_api::WireReportMeta::converted(&shown.meta),
+        })
     })
     .await
 }
@@ -1422,6 +1532,12 @@ pub(crate) struct SummaryQuery {
     /// As on `/api/journal/rows`.
     recognition: Option<String>,
     expand: Option<String>,
+    /// Home's commodity choice ([`commodity_choice`]).
+    value: Option<String>,
+    value_in: Option<String>,
+    at_cost: Option<String>,
+    only: Option<String>,
+    except: Option<String>,
 }
 
 /// `{generation, …Summary}`.
@@ -1437,12 +1553,15 @@ fn journal_view<'a>(
     classes: &'a Classes,
     signs: &'a SignTable,
     declared: &'a DeclaredStyles,
+    money: &'a Money,
 ) -> JournalView<'a> {
     JournalView {
         journal: &snapshot.journal,
         classes,
         signs,
         declared,
+        money,
+        shown: None,
     }
 }
 
@@ -1465,6 +1584,33 @@ struct SummaryBody<'a, T: Serialize> {
     /// does); omitted when nothing is folded.
     #[serde(rename = "recognitionGrouped", skip_serializing_if = "is_zero")]
     recognition_grouped: usize,
+    /// What the view can be filtered by and shown in: the Commodities
+    /// control's `commodities` block, under a name of its own because the
+    /// summary's `commodities` is already its ranked list.
+    #[serde(rename = "commodityOptions")]
+    commodity_options: reports_api::WireCommodities,
+    /// What no price reached, and the costs that stood in for prices.
+    meta: reports_api::WireReportMeta,
+}
+
+/// The filtered view's insights under `conversion`, or `None` for a view as
+/// recorded in fewer than two commodities, which offers no choice
+/// ([`single_commodity_block`]) and so prices nothing.
+fn shown_for(
+    snapshot: &Snapshot,
+    view: JournalView<'_>,
+    positions: &[u32],
+    filter: &JournalFilter,
+    conversion: &Conversion,
+    recorded: &[String],
+) -> Result<Option<ShownInsights>, AppError> {
+    if conversion.is_identity() && recorded.len() < 2 {
+        return Ok(None);
+    }
+    let prices = snapshot.view.report_prices(&snapshot.journal)?;
+    Ok(Some(shown_insights(
+        view, positions, filter, &prices, conversion,
+    )?))
 }
 
 /// `GET /api/journal/summary` — for the filtered view: the count, the
@@ -1478,11 +1624,18 @@ struct SummaryBody<'a, T: Serialize> {
 /// Plus `review`: the two review queues' sizes as of the
 /// client's `today`, which IGNORE the filter — the Journal toolbar's
 /// button badges. Because they depend on the date, the `ETag` does too.
+///
+/// Home's commodity choice reads the figures through a conversion
+/// ([`ledgeline_core::view::shown`]): each posting valued at its own date,
+/// what no price reaches kept in its own commodity and named in `meta`, and
+/// a Show in target first. `commodityOptions` is the Commodities control's
+/// block; the debit and credit totals stay as recorded.
 pub(crate) async fn summary_route(
     State(state): State<AppState>,
     Query(query): Query<SummaryQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    let conversion = query.conversion()?;
     let filter = journal_filter(
         query.from,
         query.to,
@@ -1505,32 +1658,66 @@ pub(crate) async fn summary_route(
             mode,
             expand.as_deref(),
         );
-        let (classes, signs, declared) = (
+        let (classes, signs, declared, money) = (
             cache.classes(&snapshot.journal),
             cache.signs(&snapshot.journal),
             cache.declared(&snapshot.journal),
+            cache.money(&snapshot.journal),
         );
         let transfers = cache.transfers(&snapshot.journal);
+        let view = journal_view(snapshot, &classes, &signs, &declared, &money);
+        // The figures sum every kept transaction's postings; the count is
+        // the rows the journal shows.
+        let recorded = summary(view, &filtered.positions, &filter);
+        let shown = shown_for(
+            snapshot,
+            view,
+            &filtered.positions,
+            &filter,
+            &conversion,
+            recorded.commodities(),
+        )?;
+        let (figures, commodity_options, meta) = match &shown {
+            None => (
+                recorded,
+                None,
+                reports_api::WireReportMeta::converted(&ReportMeta::default()),
+            ),
+            Some(shown) => {
+                let figures = if shown.amounts.is_some() {
+                    summary(shown.view(view), &filtered.positions, &filter)
+                } else {
+                    recorded
+                };
+                let figures = match &shown.shown_in {
+                    Some(lead) => figures.led_by(&lead.0),
+                    None => figures,
+                };
+                (
+                    figures,
+                    Some(reports_api::WireCommodities::from(&shown.commodities)),
+                    reports_api::WireReportMeta::converted(&shown.meta),
+                )
+            }
+        };
+        let commodity_options =
+            commodity_options.unwrap_or_else(|| single_commodity_block(figures.commodities()));
         to_bytes(&SummaryBody {
             generation: generation_of(&snapshot.etag),
-            // The figures sum every kept transaction's postings; the count is
-            // the rows the journal shows.
-            body: summary(
-                journal_view(snapshot, &classes, &signs, &declared),
-                &filtered.positions,
-                &filter,
-            )
-            .with_total(
-                grouped
-                    .as_ref()
-                    .map_or(filtered.rows.len(), |g| g.slots.len()),
-            )
-            .with_debit_credit(debit_credit_totals(
-                &snapshot.journal,
-                &filtered.positions,
-                &filter,
-                &cache.report_styles(&snapshot.journal),
-            )),
+            // The debit and credit totals stay as recorded, as the journal's
+            // rows and an export show them.
+            body: figures
+                .with_total(
+                    grouped
+                        .as_ref()
+                        .map_or(filtered.rows.len(), |g| g.slots.len()),
+                )
+                .with_debit_credit(debit_credit_totals(
+                    &snapshot.journal,
+                    &filtered.positions,
+                    &filter,
+                    &cache.report_styles(&snapshot.journal),
+                )),
             transfers: filtered
                 .rows
                 .iter()
@@ -1547,6 +1734,8 @@ pub(crate) async fn summary_route(
                     })
                     .sum()
             }),
+            commodity_options,
+            meta,
         })
     })
     .await
@@ -1566,6 +1755,23 @@ pub(crate) struct ChartQuery {
     category: Option<String>,
     interval: Option<String>,
     max: Option<usize>,
+    /// Home's commodity choice ([`commodity_choice`]).
+    value: Option<String>,
+    value_in: Option<String>,
+    at_cost: Option<String>,
+    only: Option<String>,
+    except: Option<String>,
+}
+
+/// `{generation, …Chart, meta}`.
+#[derive(Serialize)]
+struct ChartBody<'a, T: Serialize> {
+    generation: &'a str,
+    #[serde(flatten)]
+    body: T,
+    /// What no price reached, and the costs that stood in for prices. The
+    /// `commodityOptions` block comes with the summary of the same filter.
+    meta: reports_api::WireReportMeta,
 }
 
 /// Default and ceiling for a chart's group count.
@@ -1595,12 +1801,15 @@ fn chart_mode(mode: Option<&str>, interval: Option<&str>) -> Result<ChartMode, A
 /// one commodity, clamped to `depth` (default 2), scoped to `category` (absent
 /// or `all` = every category), the tail past `max` groups (default 6) folded
 /// into `(other)`. `groups` is the rank order colours are assigned from, so an
-/// account keeps its colour whichever mode is drawn.
+/// account keeps its colour whichever mode is drawn. Home's commodity choice
+/// reads each posting as the summary does, so `commodity` is one of the
+/// summary's under the same choice.
 pub(crate) async fn chart_route(
     State(state): State<AppState>,
     Query(query): Query<ChartQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    let conversion = query.conversion()?;
     let filter = journal_filter(
         query.from,
         query.to,
@@ -1624,16 +1833,27 @@ pub(crate) async fn chart_route(
     conditional(state.snapshot(), &headers, move |snapshot| {
         let cache = &snapshot.view;
         let filtered = cache.filtered(&snapshot.journal, &filter);
-        let (classes, signs, declared) = (
+        let (classes, signs, declared, money) = (
             cache.classes(&snapshot.journal),
             cache.signs(&snapshot.journal),
             cache.declared(&snapshot.journal),
+            cache.money(&snapshot.journal),
         );
-        let view = journal_view(snapshot, &classes, &signs, &declared);
+        let view = journal_view(snapshot, &classes, &signs, &declared, &money);
         // Postings, never rows: a collapsed transfer still charts both halves.
-        to_bytes(&WithGeneration {
+        if conversion.is_identity() {
+            return to_bytes(&ChartBody {
+                generation: generation_of(&snapshot.etag),
+                body: chart(view, &filtered.positions, &filter, &spec, mode),
+                meta: reports_api::WireReportMeta::converted(&ReportMeta::default()),
+            });
+        }
+        let prices = cache.report_prices(&snapshot.journal)?;
+        let shown = shown_insights(view, &filtered.positions, &filter, &prices, &conversion)?;
+        to_bytes(&ChartBody {
             generation: generation_of(&snapshot.etag),
-            body: chart(view, &filtered.positions, &filter, &spec, mode),
+            body: chart(shown.view(view), &filtered.positions, &filter, &spec, mode),
+            meta: reports_api::WireReportMeta::converted(&shown.meta),
         })
     })
     .await

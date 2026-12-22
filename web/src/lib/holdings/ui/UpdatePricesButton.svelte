@@ -11,15 +11,28 @@
      afterward, so the newly-priced positions' market values update on screen.
      The summary names the file each price went to.
 
+     Exchange rates ride on the same click: each currency ticked in Settings →
+     Prices and held or used since the latest close is fetched too, and the
+     summary counts and names them apart from the prices. A book holding no
+     stock still gets the button while a ticked rate is due.
+
      Beside it, a quiet line about the engine's background updater, when the
      user turned it on: "Prices auto-updated 2 h ago". -->
 <script lang="ts">
-    import type {Dec} from "#lib/domain/money.js";
+    import {formatAmount, MAX_QUANTITY_DECIMALS, type Dec} from "#lib/domain/money.js";
+    import {styleOf} from "#lib/format/amounts.js";
     import {autoPricesNote} from "#lib/holdings/autoPrices.js";
+    import {canUpdatePrices, resultLabel, updateSummary} from "#lib/holdings/exchangeRates.js";
     import type {PriceResult} from "#lib/holdings/pricesTypes.js";
+    import {journal} from "#lib/stores/journal.svelte.js";
     import {pricesStore} from "#lib/stores/prices.svelte.js";
 
-    let {format}: {format: (qty: Dec) => string} = $props();
+    let {
+        format,
+    }: {
+        /** A price as money: in `commodity` when given (a price the engine wrote in another currency), else in the Holdings base. */
+        format: (qty: Dec, commodity?: string) => string;
+    } = $props();
 
     const status = $derived(pricesStore.status.value);
     let error = $state<string | null>(null);
@@ -34,6 +47,23 @@
         return () => clearInterval(timer);
     });
     const autoNote = $derived(status === null ? null : autoPricesNote(status.auto, now));
+
+    /**
+     * A rate to every digit the engine wrote (`$1.1234`), where `format` would
+     * round it to the currency's cents: a per-unit rate, not money, so capped
+     * like one.
+     */
+    function formatRate(qty: Dec, commodity: string): string {
+        const style = styleOf(journal.reportStyles, commodity);
+        return formatAmount({commodity, qty, style: {...style, precision: Math.max(style.precision, qty.p)}}, MAX_QUANTITY_DECIMALS);
+    }
+    const shownPrice = (result: PriceResult): string => {
+        if (result.price === null) return "";
+        if (result.rate && result.commodity !== null) return formatRate(result.price, result.commodity);
+        return format(result.price, result.commodity ?? undefined);
+    };
+    /** A rate and a stock may share a symbol in principle; their tickers never match. */
+    const resultKey = (result: PriceResult): string => `${result.symbol}|${result.yahooTicker}`;
 
     const OUTCOME_LABEL: Record<PriceResult["outcome"], string> = {
         updated: "updated",
@@ -65,7 +95,7 @@
     }
 </script>
 
-{#if status !== null && status.editable && status.symbols.length > 0 && status.routes.length > 0}
+{#if status !== null && canUpdatePrices(status)}
     <div class="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
         {#if autoNote !== null}
             <span class="text-xs opacity-70" data-testid="auto-prices-note">{autoNote}</span>
@@ -81,30 +111,25 @@
 
 {#if lastResults !== null}
     {@const updated = lastResults.filter((r) => r.outcome === "updated").length}
-    {@const duplicate = lastResults.filter((r) => r.outcome === "duplicate").length}
     {@const missing = lastResults.filter((r) => r.outcome === "not-found" || r.outcome === "fetch-error" || r.outcome === "refused").length}
     {@const warned = lastResults.filter((r) => r.warning !== null)}
     <div class="toast toast-end z-30" data-testid="update-prices-results">
         <div class="alert flex flex-col items-start {warned.length > 0 ? 'alert-warning' : 'alert-success'}">
             <div class="flex w-full items-center justify-between gap-4">
-                <span>
-                    {updated} price{updated === 1 ? "" : "s"} updated{duplicate > 0 ? `, ${duplicate} already current` : ""}{missing > 0
-                        ? `, ${missing} unavailable`
-                        : ""}.
-                </span>
+                <span>{updateSummary(lastResults)}</span>
                 <button type="button" class="btn btn-sm" onclick={() => (lastResults = null)}>Dismiss</button>
             </div>
             {#if warned.length > 0}
                 <ul class="list-inside list-disc text-xs" data-testid="update-prices-warnings">
-                    {#each warned as result (result.symbol + (result.date ?? ""))}
+                    {#each warned as result (resultKey(result) + (result.date ?? ""))}
                         <li>{result.warning}</li>
                     {/each}
                 </ul>
             {/if}
             {#if missing > 0}
                 <ul class="list-inside list-disc text-xs opacity-80">
-                    {#each lastResults.filter((r) => r.outcome !== "updated" && r.outcome !== "duplicate") as result (result.symbol)}
-                        <li>{result.symbol}: {OUTCOME_LABEL[result.outcome]}</li>
+                    {#each lastResults.filter((r) => r.outcome !== "updated" && r.outcome !== "duplicate") as result (resultKey(result))}
+                        <li>{resultLabel(result)}: {OUTCOME_LABEL[result.outcome]}</li>
                     {/each}
                 </ul>
             {/if}
@@ -113,9 +138,9 @@
             {/if}
             {#if updated > 0}
                 <ul class="list-inside list-disc text-xs opacity-80">
-                    {#each lastResults.filter((r) => r.outcome === "updated") as result (result.symbol)}
+                    {#each lastResults.filter((r) => r.outcome === "updated") as result (resultKey(result))}
                         <li>
-                            {result.symbol}: {result.price !== null ? format(result.price) : ""} as of {result.date}{result.name !== null
+                            {resultLabel(result)}: {shownPrice(result)} as of {result.date}{result.name !== null
                                 ? ` (${result.name})`
                                 : ""}{result.journalId !== null ? ` → ${result.journalId}` : ""}
                         </li>

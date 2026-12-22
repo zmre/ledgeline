@@ -510,7 +510,7 @@ describe("COMPONENT IncomeStatementView", () => {
             mount(MONTHLY);
             const net = screen.getByTestId("is-net-income");
             expect([...net.querySelectorAll("thead th")].map((th) => th.textContent?.trim()).slice(1)).toEqual([...MONTHS, "Total"]);
-            expect(net.querySelector("[data-column='total']")?.textContent).toContain("$5,185.21");
+            expect(net.querySelector("[data-column='total']")?.textContent).toContain("$5,187.50");
             expect(net.querySelectorAll("tbody td")).toHaveLength(MONTHS.length + 1);
         });
 

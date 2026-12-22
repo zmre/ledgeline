@@ -41,9 +41,21 @@
     // instead, which is where a user who deleted a file outside Ledgeline should
     // end up. Coming back to the tab within a session opens NOTHING: whatever
     // was on screen, unsaved edits included, is still in `scenarioStore`.
-    import {onMount, tick} from "svelte";
+    import {onMount, tick, untrack} from "svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import FoldedControls from "#ui/components/FoldedControls.svelte";
+    import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
+    import {
+        choiceLabel,
+        choiceNote,
+        choiceOffer,
+        commodityQuery,
+        followRemembered,
+        isAsRecorded,
+        offersChoice,
+        showsChoice,
+        type CommodityChoice,
+    } from "#lib/components/commodityChoice.js";
     import DepthSlider from "#lib/insights/DepthSlider.svelte";
     import {fileStore} from "#lib/projections/fileStore.svelte.js";
     import {editorBinding} from "#lib/externalEditor/binding.js";
@@ -71,8 +83,10 @@
     import {pollWhileVisible} from "#lib/stores/visiblePoll.js";
     import {searchMirror} from "#lib/url/searchSync.js";
 
-    let params = $state<ProjectionParams>(defaultProjectionParams());
+    const startingParams = (): ProjectionParams => defaultProjectionParams(settings.reportCommodities.projections);
+    let params = $state<ProjectionParams>(startingParams());
     let restored = $state(false);
+    let unfolded = $state(false);
     // The Accounts tab's chosen accounts and closed rows. Held here, not in
     // ProjectionReports: AsyncSection unmounts it on every re-run.
     let accountFilter = $state<ReadonlySet<string>>(new Set());
@@ -89,7 +103,7 @@
     let list: {showEntry: (key: string) => void} | undefined = $state();
 
     onMount(() => {
-        if (window.location.search !== "") Object.assign(params, searchToProjectionParams(window.location.search, defaultProjectionParams()));
+        if (window.location.search !== "") Object.assign(params, searchToProjectionParams(window.location.search, startingParams()));
         restored = true;
         // The open file is not part of the main journal, so the layout's
         // journal poll never notices it change. Same cadence, its own check.
@@ -99,6 +113,29 @@
             mirror.stop();
             scenarioStore.stop();
         };
+    });
+
+    // Remember a Commodities choice per ledger, as the reports page does: only
+    // one made in the control, never one a link carried.
+    let rememberedCommodities = untrack(() => settings.reportCommodities.projections);
+    function chooseCommodities(choice: CommodityChoice): void {
+        params.commodities = choice;
+        settings.setReportCommodities("projections", choice);
+        rememberedCommodities = settings.reportCommodities.projections;
+    }
+    // Another ledger's choice when the book changes under the page; a
+    // reconnect re-reading the same choice keeps a link's (`followRemembered`).
+    // A plain `let` latch: the effect must not depend on it.
+    $effect(() => {
+        const now = settings.reportCommodities.projections;
+        if (now === rememberedCommodities) return;
+        const before = rememberedCommodities;
+        rememberedCommodities = now;
+        params.commodities = followRemembered(
+            untrack(() => params.commodities),
+            before,
+            now
+        );
     });
 
     // Mirror params → URL, debounced, replaceState (no history entries, no loops).
@@ -351,6 +388,16 @@
     // MERGE SEAM: Compare vs actuals takes effect only with Actuals > 0.
     const comparing = $derived(compareActive(params));
     const INTERVAL_NAMES: Record<ProjectionParams["interval"], string> = {monthly: "Monthly", quarterly: "Quarterly", yearly: "Yearly"};
+    /**
+     * The Commodities control's offer: the held income statement's, so the
+     * control stays put while a new choice runs, and while the engine refuses
+     * one (`choiceOffer`). A book in one commodity is offered nothing and sees
+     * no control.
+     */
+    const commodityOffer = $derived(
+        choiceOffer(scenarioStore.projection.value?.incomeStatement.commodities, scenarioStore.projection.status, scenarioStore.projection.error)
+    );
+    const offeredCommodities = $derived(commodityOffer.offer);
     /** The folded bar's line below `sm`: what the controls are set to. */
     const controlsSummary = $derived(
         [
@@ -358,6 +405,7 @@
             comparing ? "vs actuals" : `${params.count} ${params.count === 1 ? "period" : "periods"}`,
             `${params.lookback} actual`,
             `depth ${params.depth}`,
+            ...(offersChoice(offeredCommodities) && !isAsRecorded(params.commodities) ? [choiceLabel(params.commodities, offeredCommodities.present)] : []),
         ].join(" · ")
     );
     /** The first actual day, for the checkbox's hint: off the held projection, omitted before one lands. */
@@ -379,6 +427,7 @@
         // MERGE SEAM: Compare vs actuals. The backtest runs only while the box is ticked
         // and there is an actual period to compare.
         compare: comparing,
+        commodities: commodityQuery(params.commodities),
     });
     // `journal.changes`: projections start from the journal's balances, so a
     // refresh or a change on disk recomputes them.
@@ -662,6 +711,7 @@
             id="projection-controls"
             summary={controlsSummary}
             testid="projection-controls"
+            bind:open={unfolded}
             class="flex-wrap items-end gap-x-4 gap-y-2 rounded-box bg-base-200 px-3 py-2"
         >
             <label class="form-control">
@@ -727,6 +777,26 @@
             {#key maxDepth}
                 <DepthSlider bind:depth={params.depth} max={maxDepth} />
             {/key}
+            <!-- What the income statement keeps and shows them in; Show in values
+                 the balance sheet and cash in that commodity too. Shown only
+                 when the books hold two commodities or more, or the choice
+                 already narrows or converts something. `m`, since `c`
+                 duplicates a scenario entry on this page. -->
+            {#if showsChoice(offeredCommodities, params.commodities)}
+                <div class="form-control min-w-0">
+                    <span class="label-text mb-1 block text-xs text-muted" aria-hidden="true">Commodities</span>
+                    <CommoditiesControl
+                        offer={offeredCommodities}
+                        choice={params.commodities}
+                        onChoose={chooseCommodities}
+                        openKey="m"
+                        keyGroup="Projections"
+                        onReveal={() => (unfolded = true)}
+                        testid="projection-commodities"
+                        refusal={commodityOffer.refusal}
+                    />
+                </div>
+            {/if}
             {#if canReseed}
                 <div class="flex items-center gap-2 text-xs text-muted" data-testid="projection-reseed">
                     <span>The starting rows were seeded at depth {scenarioStore.seedDepth}.</span>
@@ -811,6 +881,7 @@
                         scenarioName={scenarioStore.scenario.name}
                         scrollTarget={controls}
                         {comparing}
+                        commoditiesNote={choiceNote(params.commodities)}
                         onAccount={showAccount}
                         onOrigin={showEntry}
                         keysOn={readingKeys}

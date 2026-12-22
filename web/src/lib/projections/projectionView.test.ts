@@ -16,6 +16,8 @@ import type {AssetRow, Projection} from "./types";
 
 const money = (entries: [string, number][]): MixedAmount => new Map(entries.map(([c, n]) => [c, dec(n, 0)]));
 const usd = (n: number): MixedAmount => money([["$", n]]);
+/** The engine named no money (an older one): the chart draws the commodity most figures are in. */
+const NO_MONEY: ReadonlySet<string> = new Set();
 
 /** The shared two-plus-two projection: $10,000 of cash building $4,800 a month. */
 const projection = (overrides: Partial<Projection> = {}): Projection => projectionFixture(overrides);
@@ -70,13 +72,37 @@ describe("UNIT projectionView — reading one commodity out of a mixed amount", 
     });
 
     it("charts the commodity the projection carries the most figures in", () => {
-        expect(chartCommodity(projection(), "EUR")).toBe("$");
+        expect(chartCommodity(projection(), "EUR", NO_MONEY)).toBe("$");
+    });
+
+    // A rupee book: two balance sheet accounts hold rupees, one dollars, but
+    // the cash series carries more dollar figures.
+    const rupeeBook = (cash: MixedAmount[]): Projection => {
+        const base = projection();
+        const [section] = base.balanceSheet.sections;
+        const [group] = section.groups;
+        const account = (name: string, amount: MixedAmount) => ({...group.rows[0], kind: "account" as const, account: name, label: name, amount: [amount]});
+        const rows = [account("assets:chase", money([["₹", 1]])), account("assets:hdfc", money([["₹", 2]])), account("assets:us", usd(3))];
+        return projection({
+            cash: {opening: usd(1), history: [usd(2)], values: cash},
+            balanceSheet: {...base.balanceSheet, sections: [{...section, groups: [{...group, rows}]}]},
+        });
+    };
+
+    it("leads with the money most balance sheet accounts hold, not the most figures", () => {
+        const book = rupeeBook([usd(3), money([["₹", 5]])]);
+        expect(chartCommodity(book, "X", new Set(["$", "₹"]))).toBe("₹");
+        expect(chartCommodity(book, "X", NO_MONEY)).toBe("$");
+    });
+
+    it("never leads with money the charts hold none of", () => {
+        expect(chartCommodity(rupeeBook([usd(3), usd(4)]), "X", new Set(["$", "₹"]))).toBe("$");
     });
 
     it("falls back only when the projection names no commodity at all", () => {
         // Only the runway's cash is charted, so only it is counted.
         const empty = projection({cash: {opening: new Map(), values: [], history: []}});
-        expect(chartCommodity(empty, "£")).toBe("£");
+        expect(chartCommodity(empty, "£", NO_MONEY)).toBe("£");
     });
 
     it("names what charting one commodity leaves out, rather than dropping it silently", () => {

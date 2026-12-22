@@ -109,9 +109,12 @@ test("insights: list boxes rank leaf accounts, movers, and top transactions", as
 
 // Box 11 over the default split (current 2025-07-01 … 2026-06-30), verified
 // against the live /api/insights response: rent leads ($22,425.00, prev
-// $21,600.00), Hotel Adlon is new, Costco $866.50 against $845.71. Card
-// payments (Chase), the paycheck (Acme Corp) and the car's depreciation (no
-// cash or card moved) never appear.
+// $21,600.00), Costco $866.50 against $845.71. As recorded the lists count
+// dollars, so the euro hotel bills are named under the period line instead;
+// shown in $ (each bill at its date's price), Hotel Adlon is new at $715.95
+// (`hledger reg desc:'Hotel Adlon' expenses --value=then,$ --infer-market-prices`).
+// Card payments (Chase), the paycheck (Acme Corp) and the car's depreciation
+// (no cash or card moved) never appear.
 test("insights: top payees rank this period's spending and open the journal by keyboard", async ({page}) => {
     await page.goto("/reports");
 
@@ -123,10 +126,9 @@ test("insights: top payees rank this period's spending and open the journal by k
     await expect(rows.first()).toContainText("prev $21,600.00");
     await expect(rows.first()).toContainText("▲ $825.00 (3.8%)");
 
-    // Never seen before this period: "new", no invented percent.
-    const hotel = rows.filter({hasText: "Hotel Adlon"});
-    await expect(hotel).toContainText("new");
-    await expect(hotel).not.toContainText("%");
+    // As recorded the euro bills are not in a dollar list, and are named.
+    await expect(box).not.toContainText("Hotel Adlon");
+    await expect(page.getByTestId("insights-not-shown")).toContainText("Not shown: EUR");
 
     await expect(box).not.toContainText("Chase");
     await expect(box).not.toContainText("Acme Corp");
@@ -143,6 +145,31 @@ test("insights: top payees rank this period's spending and open the journal by k
     await expect(page).toHaveURL(/[?&]from=2025-07-01/);
     await expect(page).toHaveURL(/[?&]to=2026-06-30/);
     await expect(page.getByLabel("Search transactions")).toHaveValue("Costco");
+});
+
+test("insights: shown in $, the euro bills join the lists at their dates' prices", async ({page}) => {
+    await page.goto("/reports");
+    const box = page.getByTestId("insights-box-toppayees");
+    await expect(box.getByTestId("top-payee-row").first()).toContainText("Oakview Properties");
+
+    await page.getByTestId("insights-commodities").getByTestId("commodities").locator("summary").click();
+    await page.getByTestId("commodities-show-in-$").check();
+    await expect(page.getByTestId("commodities-label")).toHaveText("In $");
+
+    // Never seen before this period: "new", no invented percent.
+    const hotel = box.getByTestId("top-payee-row").filter({hasText: "Hotel Adlon"});
+    await expect(hotel).toContainText("$715.95");
+    await expect(hotel).toContainText("new");
+    await expect(hotel).not.toContainText("%");
+    await expect(page.getByTestId("insights-not-shown")).toHaveCount(0);
+    // Expenses now count the euros too, each bill at its date's price:
+    // `hledger is -b 2025-07-01 -e 2026-07-01 --value=then,$ --infer-market-prices`.
+    await expect(page.getByTestId("insights-box-expenses-big")).toHaveText("$50,114.55");
+
+    // Back to as recorded, which the URL and the remembered choice follow.
+    await page.getByTestId("commodities-show-in-recorded").check();
+    await expect(page.getByTestId("commodities-label")).toHaveText("As recorded");
+    await expect(page.getByTestId("insights-box-expenses-big")).toHaveText("$49,069.49");
 });
 
 test("insights: change lists rank by money moved and hide categories with no prior history", async ({page}) => {

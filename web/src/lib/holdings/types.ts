@@ -3,6 +3,8 @@
 
 import type {Dec, MixedAmount} from "../domain/money";
 import type {ISODate} from "../domain/types";
+import type {ReportCommodities, ReportMeta} from "../reports/types";
+import type {CommodityChoice} from "../components/commodityChoice";
 
 /**
  * Gain/loss window selector, and the window of the value-over-time chart beside
@@ -29,6 +31,13 @@ export interface HoldingsScope {
      * row so the next one is still there to click) and only highlight it.
      */
     holdings: ReadonlySet<string>;
+    /**
+     * The Commodities choice: each holding in its own quote currency (as
+     * recorded) or everything shown in one, and which currencies are kept.
+     * Both tabs share it. Never at cost: a holding's basis is its cost
+     * already.
+     */
+    commodities: CommodityChoice;
 }
 
 export interface Holding {
@@ -65,6 +74,19 @@ export interface Holding {
      * Null when unknowable. `gain + realised` is hledger's `bal --gain`.
      */
     realised: Dec | null;
+    /**
+     * The commodity this row's money is in: the report's `base`, or as
+     * recorded the currency the holding is quoted in. Absent means `base`.
+     */
+    currency?: string;
+    /**
+     * Shown in a currency the holding is not quoted in: the part of `gain` its
+     * own price made (its gain in its quote currency, at the valuation date's
+     * rate). Absent or null where nothing was converted.
+     */
+    priceGain?: Dec | null;
+    /** The rest of `gain`: what the exchange rate's move since purchase made. Set exactly when `priceGain` is. */
+    currencyGain?: Dec | null;
 }
 
 /** A position sold out over the period whose sales realized a gain: no row, but counted in `totals.realised`. */
@@ -72,6 +94,38 @@ export interface ClosedPosition {
     symbol: string;
     name: string;
     realised: Dec | null;
+    /** The commodity `realised` is in, as `Holding.currency`. */
+    currency?: string;
+}
+
+/** The report's totals in one currency. */
+export interface HoldingsTotals {
+    marketValue: Dec;
+    basis: Dec | null;
+    gain: Dec | null;
+    gainPct: number | null;
+    realised: Dec | null;
+    /** `gain` split as each row's is: set only when some row's gain is split, then over the same rows as `gain`. */
+    priceGain?: Dec | null;
+    currencyGain?: Dec | null;
+}
+
+/** One currency's totals, on a report whose rows are in several. */
+export interface CurrencyTotals<T> {
+    currency: string;
+    totals: T;
+}
+
+/**
+ * What a report adds as the Holdings page shows it. `totalsByCurrency` has
+ * the report's own `totals` first, in `base`, then one entry per other
+ * currency a row is in. `commodities` is the Commodities control's offer;
+ * `meta.unpriced` names the currencies a Show in left as they were.
+ */
+export interface ShownParts<T> {
+    totalsByCurrency?: readonly CurrencyTotals<T>[];
+    commodities?: ReportCommodities;
+    meta?: ReportMeta;
 }
 
 export interface HoldingsWarning {
@@ -85,7 +139,7 @@ export interface HoldingsWarning {
     message: string;
 }
 
-export interface HoldingsReport {
+export interface HoldingsReport extends ShownParts<HoldingsTotals> {
     asOf: ISODate;
     base: string;
     /** shares !== 0, sorted market value desc (unpriced last, by symbol). */
@@ -105,7 +159,7 @@ export interface HoldingsReport {
      */
     accounts: string[];
     /** `marketValue` sums every priced row, net-short rows included (negatively), so it reconciles with net worth. */
-    totals: {marketValue: Dec; basis: Dec | null; gain: Dec | null; gainPct: number | null; realised: Dec | null};
+    totals: HoldingsTotals;
     /** Positions closed over the period with a realized gain (their gain is in `totals.realised`). */
     closed: ClosedPosition[];
     /** gainPct > 0 only, sorted desc, ≤ 5. */
@@ -158,6 +212,8 @@ export interface OtherHolding {
     change: Dec | null;
     /** Display-boundary number; null when the reference is missing or zero. */
     changePct: number | null;
+    /** The commodity `value`, `cost` and `change` are in, as `Holding.currency`. */
+    currency?: string;
 }
 
 /**
@@ -184,7 +240,7 @@ export interface OtherHoldingsWarning {
     message: string;
 }
 
-export interface OtherHoldingsReport {
+export interface OtherHoldingsReport extends ShownParts<OtherHoldingsTotals> {
     asOf: ISODate;
     base: string;
     /** value desc, unpriced last, then by account. */
@@ -260,4 +316,10 @@ export interface HoldingsSeries {
     returnAnchor: {min: number; max: number} | null;
     /** As `HoldingsReport.liveAt`: the newest intraday quote the last point was valued with. */
     liveAt: number | null;
+    /**
+     * The currencies of the holdings the chart leaves out, because a chart is
+     * drawn in one: as recorded every currency but `base`, under a Show in the
+     * ones nothing converts into it. Empty when none.
+     */
+    notShown?: readonly string[];
 }

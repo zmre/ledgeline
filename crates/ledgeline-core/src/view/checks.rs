@@ -1,8 +1,10 @@
 //! Every problem the Problems badge counts and the drawer lists:
-//! the engine diagnostics (unbalanced, failed assertions, account tags, the
-//! three stock rules — [`wire::journal_to_all_diagnostics`]) followed by the
-//! LOCAL rules: five that used to run in the browser over the whole downloaded
-//! journal (`web/src/lib/checks/rules.ts`), then transfer matching's three:
+//! the engine diagnostics (unbalanced, failed assertions, the parser's
+//! findings, account tags, the three stock rules —
+//! [`wire::journal_to_all_diagnostics`]), the hledger 2 `assert` rules
+//! ([`assert_findings`]), then the LOCAL rules: five that used to run in the
+//! browser over the whole downloaded journal (`web/src/lib/checks/rules.ts`),
+//! then transfer matching's three:
 //!
 //! | rule                  | severity | anchor      |
 //! |-----------------------|----------|-------------|
@@ -21,12 +23,13 @@
 //! as the journal; the caller chains them after these.
 //!
 //! Two of them read the calendar (`negative-cash` takes balances as of today,
-//! `future-date` compares against it). "Today" is the CLIENT's local date,
-//! passed in, so the server's time zone never changes an answer.
+//! `future-date` compares against it), and so does an `assert` rule with a
+//! relative period. "Today" is the CLIENT's local date, passed in, so the
+//! server's time zone never changes an answer.
 //!
 //! Order is the TypeScript's: engine findings first (they are authoritative,
-//! and the drawer groups by first appearance), then the local rules in the
-//! table's order.
+//! and the drawer groups by first appearance), then the `assert` rules, then
+//! the local rules in the table's order.
 //!
 //! What the user chose to hide (a `problems:` tag, the
 //! `ignore-problems-through` cutoff) is a layer on top, [`super::suppress`]:
@@ -72,8 +75,11 @@ impl Severity {
     }
 }
 
-/// One finding, anchored to EITHER a transaction (by its position in
-/// `journal.transactions`) or an account — never both, never neither.
+/// One finding, anchored to a transaction (by its position in
+/// `journal.transactions`), an account, or neither — never both. One with
+/// neither is about a file line (syntax hledger 2 refuses, an included CSV,
+/// an `assert` directive, a currency tag), and its location starts its
+/// message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     /// 0-based position in `journal.transactions`.
@@ -100,15 +106,16 @@ impl Finding {
     }
 }
 
-/// The engine diagnostics as findings, cleaned exactly as the SPA's
-/// `normalizeDiagnostics` cleaned them: an entry with a blank message, an
-/// out-of-range position or no anchor at all is dropped, and exact duplicates
-/// (same transaction, rule and message) collapse to one.
+/// The engine diagnostics as findings, cleaned as the SPA's decoder cleans
+/// them (`clean`): a junk entry is dropped, one about a file line is kept
+/// with no anchor, and exact duplicates collapse to one.
 ///
 /// The holdings pass behind the stock findings is the slowest of the three
 /// (about 210 ms at 200k transactions) and shares nothing with the balance and
 /// assertion checks, so it runs on a scoped thread of its own while they run
-/// here; the result is in exactly [`wire::journal_to_all_diagnostics`]'s order.
+/// here; the result is in [`wire::journal_to_all_diagnostics`]'s order, less
+/// its `assert` rules: those read the calendar, so they are
+/// [`assert_findings`], for the client's `today`.
 #[must_use]
 pub fn engine_findings(journal: &Journal) -> Vec<Finding> {
     engine_checks(journal).findings
@@ -138,11 +145,11 @@ pub fn engine_checks(journal: &Journal) -> EngineChecks {
 /// exactly [`engine_checks`]: hiding the rest is [`Diagnostics::filtered`]'s.
 #[must_use]
 pub fn engine_checks_with(journal: &Journal, suppression: &Suppression) -> EngineChecks {
-    let count = journal.transactions.len();
     let failures = check_balance_assertions(journal).unwrap_or_default();
     let all = std::thread::scope(|scope| {
         let stock = scope.spawn(|| wire::journal_to_stock_diagnostics(journal));
         let mut all = wire::diagnostics_with_assertions(journal, &failures);
+        all.extend(wire::journal_to_parse_diagnostics(journal));
         all.extend(wire::journal_to_auto_diagnostics(journal));
         all.extend(wire::journal_to_tag_diagnostics(journal));
         all.extend(wire::journal_to_saas_diagnostics_with(journal, suppression));
@@ -155,10 +162,45 @@ pub fn engine_checks_with(journal: &Journal, suppression: &Suppression) -> Engin
         );
         all
     });
-    let mut seen: HashSet<(Option<usize>, &'static str, String)> = HashSet::new();
-    let findings = all
-        .into_iter()
-        .filter_map(|diagnostic: WireDiagnostic| {
+    EngineChecks {
+        findings: clean(all, journal.transactions.len()),
+        assertion_failures: failures,
+    }
+}
+
+/// The hledger 2 `assert` rules that failed or that Ledgeline can't check
+/// ([`wire::journal_to_assert_diagnostics`]), cleaned as [`engine_findings`]
+/// cleans the rest. Each is about its `assert` line, so none has an anchor.
+///
+/// A pass of its own because a rule's relative period (`this month`,
+/// `today`) reads the calendar: these go with the local rules, computed for
+/// the client's `today`, rather than in the engine half kept for as long as
+/// the journal is unchanged.
+#[must_use]
+pub fn assert_findings(journal: &Journal, today: &str) -> Vec<Finding> {
+    clean(
+        wire::journal_to_assert_diagnostics(journal, today),
+        journal.transactions.len(),
+    )
+}
+
+/// Wire diagnostics → findings, exactly as the SPA's decoder takes them
+/// (`decodeProblem` and `decodeDiagnostics` in
+/// `web/src/lib/api/journalViewDecode.ts`):
+///
+/// - an entry with an unknown severity, a blank message, a position out of
+///   range (of `count` transactions) or a blank account is dropped — a junk
+///   anchor is refused, never demoted to a weaker one;
+/// - one with no anchor at all is KEPT: it is about a file line, which its
+///   message names;
+/// - exact duplicates (same anchor, rule and message) collapse to one. The
+///   anchor is `(position, account)`, at most one of them set, so a
+///   transaction, an account and a file line never share a key.
+fn clean(all: Vec<WireDiagnostic>, count: usize) -> Vec<Finding> {
+    type Key = (Option<usize>, Option<String>, &'static str, String);
+    let mut seen: HashSet<Key> = HashSet::new();
+    all.into_iter()
+        .filter_map(|diagnostic| {
             let severity = Severity::from_wire(diagnostic.severity)?;
             if js_trim(&diagnostic.message).is_empty() {
                 return None;
@@ -166,23 +208,24 @@ pub fn engine_checks_with(journal: &Journal, suppression: &Suppression) -> Engin
             let (position, account) = match (diagnostic.txn_index, diagnostic.account) {
                 (Some(position), _) if position < count => (Some(position), None),
                 (Some(_), _) => return None,
-                (None, Some(account)) if !js_trim(&account).is_empty() => (None, Some(account)),
-                (None, _) => return None,
+                (None, Some(account)) if js_trim(&account).is_empty() => return None,
+                (None, account) => (None, account),
             };
-            seen.insert((position, diagnostic.rule, diagnostic.message.clone()))
-                .then_some(Finding {
-                    position,
-                    account,
-                    rule: diagnostic.rule,
-                    severity,
-                    message: diagnostic.message,
-                })
+            seen.insert((
+                position,
+                account.clone(),
+                diagnostic.rule,
+                diagnostic.message.clone(),
+            ))
+            .then_some(Finding {
+                position,
+                account,
+                rule: diagnostic.rule,
+                severity,
+                message: diagnostic.message,
+            })
         })
-        .collect();
-    EngineChecks {
-        findings,
-        assertion_failures: failures,
-    }
+        .collect()
 }
 
 /// `*:unknown`, `*:uncategorized` (any depth, including bare), or a bare
@@ -494,8 +537,9 @@ pub struct HiddenFinding {
 }
 
 impl Diagnostics {
-    /// Combine the engine findings (computed once per journal) with the local
-    /// ones (once per journal per `today`).
+    /// Combine the engine findings (computed once per journal) with the dated
+    /// ones ([`assert_findings`] then the local rules, once per journal per
+    /// `today`).
     #[must_use]
     pub fn new(engine: &[Finding], local: Vec<Finding>) -> Self {
         Self::indexed(
@@ -874,4 +918,150 @@ pub fn recognition_findings(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse::parse_journal;
+
+    fn wire(
+        txn_index: Option<usize>,
+        account: Option<&str>,
+        severity: &'static str,
+        message: &str,
+    ) -> WireDiagnostic {
+        WireDiagnostic {
+            txn_index,
+            account: account.map(str::to_string),
+            rule: "strict-syntax",
+            severity,
+            message: message.to_string(),
+        }
+    }
+
+    /// `(position, account)` of each finding, for asserting on anchors.
+    fn anchors(findings: &[Finding]) -> Vec<(Option<usize>, Option<&str>)> {
+        findings
+            .iter()
+            .map(|finding| (finding.position, finding.account.as_deref()))
+            .collect()
+    }
+
+    #[test]
+    fn a_finding_about_a_file_line_is_kept_with_no_anchor() {
+        let message = "main.journal:3: hledger 2 refuses this";
+        let kept = clean(vec![wire(None, None, "error", message)], 1);
+        assert_eq!(
+            kept,
+            [Finding {
+                position: None,
+                account: None,
+                rule: "strict-syntax",
+                severity: Severity::Error,
+                message: message.to_string(),
+            }]
+        );
+    }
+
+    /// The twin of "skips junk entries but keeps the good ones around them" in
+    /// `web/src/lib/api/journalViewDecode.test.ts`: the same entries, refused
+    /// or kept alike.
+    #[test]
+    fn junk_is_refused_as_the_spa_decoder_refuses_it() {
+        let kept = clean(
+            vec![
+                wire(Some(0), None, "warning", "pending"),
+                wire(Some(0), None, "critical", "bad severity"),
+                wire(Some(0), None, "warning", "  "),
+                // Out of range: a junk position, never demoted to no anchor.
+                wire(Some(5), None, "warning", "junk position"),
+                wire(None, None, "info", "no anchor"),
+                wire(None, Some("  "), "warning", "blank account"),
+                wire(None, Some("assets:bank"), "warning", "negative"),
+            ],
+            1,
+        );
+        let messages: Vec<&str> = kept.iter().map(|f| f.message.as_str()).collect();
+        assert_eq!(messages, ["pending", "no anchor", "negative"]);
+        assert_eq!(
+            anchors(&kept),
+            [(Some(0), None), (None, None), (None, Some("assets:bank"))]
+        );
+    }
+
+    #[test]
+    fn duplicates_collapse_within_an_anchor_never_across_kinds() {
+        let kept = clean(
+            vec![
+                wire(Some(0), None, "warning", "same"),
+                wire(None, Some("0"), "warning", "same"),
+                wire(None, None, "warning", "same"),
+                wire(Some(0), None, "warning", "same"),
+                wire(None, Some("0"), "warning", "same"),
+                wire(None, None, "warning", "same"),
+            ],
+            1,
+        );
+        assert_eq!(
+            anchors(&kept),
+            [(Some(0), None), (None, Some("0")), (None, None)]
+        );
+    }
+
+    #[test]
+    fn the_parsers_file_findings_reach_the_engine_half() {
+        // An `end` with no block open: hledger 2 refuses it, at its own line.
+        let journal = parse_journal(
+            "2026-01-01 a\n    a  1\n    b\n\nend apply account\n",
+            "t.journal",
+        )
+        .expect("parses");
+        let findings = engine_findings(&journal);
+        let strict: Vec<&Finding> = findings
+            .iter()
+            .filter(|finding| finding.rule == "strict-syntax")
+            .collect();
+        assert_eq!(strict.len(), 1, "{strict:?}");
+        assert_eq!(
+            (strict[0].position, strict[0].account.as_deref()),
+            (None, None)
+        );
+        assert_eq!(strict[0].severity, Severity::Error);
+        assert!(
+            strict[0].message.starts_with("t.journal:5: "),
+            "{}",
+            strict[0].message
+        );
+    }
+
+    #[test]
+    fn assert_rules_are_checked_as_of_the_given_today() {
+        // `to this month` is exclusive: on 2026-03-15 it covers January and
+        // February, and February has no salary; on 2026-02-10 only January
+        // is past, and it had one.
+        let journal = parse_journal(
+            "2026-01-05 salary\n    assets  $10\n    income:salary\n\
+             2026-03-02 salary\n    assets  $10\n    income:salary\n\
+             assert some monthly to this month  income:salary\n",
+            "t.journal",
+        )
+        .expect("parses");
+        let march = assert_findings(&journal, "2026-03-15");
+        assert_eq!(anchors(&march), [(None, None)]);
+        assert_eq!(march[0].rule, "assert-rule");
+        assert_eq!(march[0].severity, Severity::Error);
+        assert!(
+            march[0].message.starts_with("t.journal:7: "),
+            "{}",
+            march[0].message
+        );
+        assert!(assert_findings(&journal, "2026-02-10").is_empty());
+        // Dated, so never in the engine half.
+        assert!(
+            engine_findings(&journal)
+                .iter()
+                .all(|f| f.rule != "assert-rule")
+        );
+    }
 }

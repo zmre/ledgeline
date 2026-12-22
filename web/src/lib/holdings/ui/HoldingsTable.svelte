@@ -21,21 +21,29 @@
      tiles. Basis, Market value and Realized get totals; the Realized total
      also counts positions sold out over the period, which have no row
      (`report.closed`), so it can exceed the column's sum. Unrealized + Realized
-     is hledger's `bal --gain` (basis parity). -->
+     is hledger's `bal --gain` (basis parity).
+
+     Every money cell is in its row's currency (`currency`): as recorded, the
+     one the holding is quoted in; under Show in, the one chosen, unless no
+     price converts it. Rows in two currencies or more get one totals row per
+     currency (`byCurrency`), and a sort on a money column keeps each
+     currency's rows together. A converted gain shows its two parts under it:
+     what the price did and what the exchange rate did. -->
 <script lang="ts">
     import {toNumber, type Dec} from "#lib/domain/money.js";
     import {signClass} from "#lib/format/sign.js";
-    import type {GainPeriod, Holding, HoldingsReport} from "#lib/holdings/types.js";
+    import type {CurrencyTotals, GainPeriod, Holding, HoldingsTotals} from "#lib/holdings/types.js";
     import {openJournal} from "#lib/journal/openJournal.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {listCursor} from "#ui/ui/listCursor.svelte.js";
     import {gainWindowSuffix} from "./gainPeriod";
-    import {EM_DASH, formatGainPct, formatShares, sortHoldings, type SortKey} from "./view";
+    import {EM_DASH, formatGainPct, formatShares, gainSplit, keepCurrenciesTogether, MONEY_SORT_KEYS, sortHoldings, type SortKey} from "./view";
 
     let {
         holdings,
         totals,
+        byCurrency = [],
         format,
         gainPeriod = "all",
         selected = new Set<string>(),
@@ -44,8 +52,11 @@
         methodOf,
     }: {
         holdings: Holding[];
-        totals: HoldingsReport["totals"];
-        format: (v: Dec) => string;
+        totals: HoldingsTotals;
+        /** The totals per currency, the report's own first. Two or more: a totals row each. */
+        byCurrency?: readonly CurrencyTotals<HoldingsTotals>[];
+        /** Money in `commodity`, the report's base when absent. */
+        format: (v: Dec, commodity?: string) => string;
         gainPeriod?: GainPeriod;
         /** The holdings filter: these rows are highlighted. Every row is still listed. */
         selected?: ReadonlySet<string>;
@@ -65,7 +76,20 @@
     const DESC_FIRST: ReadonlySet<SortKey> = new Set(["shares", "basis", "price", "marketValue", "gain", "gainPct", "realised"]);
 
     let sort = $state<{key: SortKey; dir: "asc" | "desc"} | null>(null); // null = engine default order (market value desc)
-    const rows = $derived(sort === null ? holdings : sortHoldings(holdings, sort.key, sort.dir));
+    const rows = $derived.by(() => {
+        if (sort === null) return holdings;
+        const sorted = sortHoldings(holdings, sort.key, sort.dir);
+        return MONEY_SORT_KEYS.has(sort.key) ? keepCurrenciesTogether(sorted, holdings) : sorted;
+    });
+    const totalRows = $derived(
+        byCurrency.length >= 2
+            ? byCurrency.map((group) => ({
+                  currency: group.currency as string | undefined,
+                  totals: group.totals,
+                  count: holdings.filter((h) => h.currency === group.currency).length,
+              }))
+            : [{currency: undefined, totals, count: holdings.length}]
+    );
 
     function toggleSort(key: SortKey): void {
         if (sort !== null && sort.key === key) sort = {key, dir: sort.dir === "asc" ? "desc" : "asc"};
@@ -161,19 +185,19 @@
     </button>
 {/snippet}
 
-{#snippet money(v: Dec | null)}
+{#snippet money(v: Dec | null, commodity: string | undefined)}
     {#if v === null}
         <span class="text-muted">{EM_DASH}</span>
     {:else}
-        <span class={toNumber(v) < 0 ? "text-error-text" : ""}>{format(v)}</span>
+        <span class={toNumber(v) < 0 ? "text-error-text" : ""}>{format(v, commodity)}</span>
     {/if}
 {/snippet}
 
-{#snippet gainMoney(v: Dec | null)}
+{#snippet gainMoney(v: Dec | null, commodity: string | undefined)}
     {#if v === null}
         <span class="text-muted">{EM_DASH}</span>
     {:else}
-        <span class={signClass(toNumber(v))}>{format(v)}</span>
+        <span class={signClass(toNumber(v))}>{format(v, commodity)}</span>
     {/if}
 {/snippet}
 
@@ -204,6 +228,7 @@
         <tbody>
             {#each rows as h (h.symbol)}
                 {@const chosen = selected.has(h.symbol)}
+                {@const split = gainSplit(h.priceGain, h.currencyGain, (v) => format(v, h.currency))}
                 <tr
                     data-testid="holding-{h.symbol}"
                     class={[cursor.key === h.symbol ? "bg-primary/25" : chosen && "bg-primary/10", onSelect !== undefined && "cursor-pointer"]}
@@ -225,10 +250,10 @@
                     <td class="text-right font-mono whitespace-nowrap tabular-nums" data-testid="shares-{h.symbol}">{formatShares(h.shares)}</td>
                     <td class="text-right font-mono whitespace-nowrap tabular-nums">
                         {#if h.firstBasisDate === null}
-                            {@render money(h.basis)}
+                            {@render money(h.basis, h.currency)}
                         {:else}
                             <span class="tooltip tooltip-left" data-tip="First basis {h.firstBasisDate}">
-                                <button type="button" class="cursor-help">{@render money(h.basis)}</button>
+                                <button type="button" class="cursor-help">{@render money(h.basis, h.currency)}</button>
                             </span>
                         {/if}
                     </td>
@@ -236,7 +261,7 @@
                         {#if h.price === null}
                             <span class="text-muted">{EM_DASH}</span>
                         {:else}
-                            {format(h.price.qty)}
+                            {format(h.price.qty, h.currency)}
                             {#if h.price.source === "cost"}
                                 <span class="badge badge-ghost align-middle badge-xs" title="No P price directive — inferred from the latest cost annotation">
                                     inferred
@@ -251,28 +276,53 @@
                             {h.price.date}
                         {/if}
                     </td>
-                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(h.marketValue)}</td>
-                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render gainMoney(h.gain)}</td>
+                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(h.marketValue, h.currency)}</td>
+                    <td class="text-right font-mono whitespace-nowrap tabular-nums">
+                        {@render gainMoney(h.gain, h.currency)}
+                        {#if split !== null}
+                            <span class="tooltip tooltip-left block" data-tip={split.tip}>
+                                <button type="button" class="cursor-help text-xs text-muted" data-testid="gain-split-{h.symbol}">{split.text}</button>
+                            </span>
+                        {/if}
+                    </td>
                     <td class="text-right font-mono whitespace-nowrap tabular-nums">
                         <span class={h.gainPct === null ? "text-muted" : signClass(h.gainPct)}>{formatGainPct(h.gainPct)}</span>
                     </td>
-                    <td class="text-right font-mono whitespace-nowrap tabular-nums" data-testid="realised-{h.symbol}">{@render gainMoney(h.realised)}</td>
+                    <td class="text-right font-mono whitespace-nowrap tabular-nums" data-testid="realised-{h.symbol}">
+                        {@render gainMoney(h.realised, h.currency)}
+                    </td>
                 </tr>
             {/each}
         </tbody>
         <tfoot>
-            <tr class="border-t border-base-content/20 bg-base-200 text-sm font-bold text-base-content" data-testid="holdings-totals">
-                <th class="font-bold whitespace-nowrap">Total ({holdings.length} holdings):</th>
-                <th class="hidden md:table-cell"></th>
-                <td></td>
-                <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(totals.basis)}</td>
-                <td></td>
-                <td></td>
-                <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(totals.marketValue)}</td>
-                <td></td>
-                <td></td>
-                <td class="text-right font-mono whitespace-nowrap tabular-nums" data-testid="realised-total">{@render gainMoney(totals.realised)}</td>
-            </tr>
+            {#each totalRows as row, index (row.currency ?? "")}
+                <tr
+                    class={["bg-base-200 text-sm font-bold text-base-content", index === 0 && "border-t border-base-content/20"]}
+                    data-testid={row.currency === undefined ? "holdings-totals" : `holdings-totals-${row.currency}`}
+                >
+                    <th class="font-bold whitespace-nowrap">
+                        {#if row.currency === undefined}
+                            Total ({row.count} holdings):
+                        {:else}
+                            Total in {row.currency} ({row.count} holding{row.count === 1 ? "" : "s"}):
+                        {/if}
+                    </th>
+                    <th class="hidden md:table-cell"></th>
+                    <td></td>
+                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(row.totals.basis, row.currency)}</td>
+                    <td></td>
+                    <td></td>
+                    <td class="text-right font-mono whitespace-nowrap tabular-nums">{@render money(row.totals.marketValue, row.currency)}</td>
+                    <td></td>
+                    <td></td>
+                    <td
+                        class="text-right font-mono whitespace-nowrap tabular-nums"
+                        data-testid={row.currency === undefined ? "realised-total" : `realised-total-${row.currency}`}
+                    >
+                        {@render gainMoney(row.totals.realised, row.currency)}
+                    </td>
+                </tr>
+            {/each}
         </tfoot>
     </table>
 </div>

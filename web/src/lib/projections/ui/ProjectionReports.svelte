@@ -33,8 +33,10 @@
 
      The runway chart plots one commodity (`chartCommodity`) because a mixed
      amount has no single number in it; what that leaves out is named under the
-     chart rather than silently dropped. The statements need no such rule: they
-     are valued into one base commodity by the engine, as on the Reports tab. -->
+     chart rather than silently dropped. The statements need no such rule. The
+     balance sheet is valued into one base commodity by the engine; the income
+     statement follows the page's Commodities control, as the Reports P&L
+     does (as recorded by default), and names what it could not convert. -->
 <script lang="ts">
     import HScroll from "#ui/components/HScroll.svelte";
     import PeriodLineChart from "#lib/components/PeriodLineChart.svelte";
@@ -54,9 +56,11 @@
     import {balanceNumbers, chartCommodity, otherCommodities, runwayStatement} from "../projectionView";
     import type {Projection} from "../types";
     import ForecastJournalView from "./ForecastJournalView.svelte";
+    import ConversionNotices from "#lib/components/ConversionNotices.svelte";
     import AccountReportControls from "#lib/reports/ui/AccountReportControls.svelte";
     import AccountReportView from "#lib/reports/ui/AccountReportView.svelte";
     import {filterAccountReport} from "#lib/reports/ui/accountReportRows.js";
+    import {journal} from "#lib/stores/journal.svelte.js";
 
     let {
         tab = $bindable(),
@@ -70,6 +74,7 @@
         scenarioName = "",
         scrollTarget,
         comparing = false,
+        commoditiesNote = "",
         onAccount,
         onOrigin,
         keysOn,
@@ -96,6 +101,8 @@
         scrollTarget?: HTMLElement;
         /** Compare vs actuals is on (and Actuals > 0): every reading shows the comparison, or says it is running. */
         comparing?: boolean;
+        /** The income statement's Commodities choice in words, for its download; empty as recorded. */
+        commoditiesNote?: string;
         /** A click (or Enter) on an account row in any statement or the Accounts table. */
         onAccount?: (account: string) => void;
         /** The Journal tab: go to the scenario entry a generated transaction came from. */
@@ -104,7 +111,7 @@
         keysOn?: () => boolean;
     } = $props();
 
-    const commodity = $derived(chartCommodity(projection, fallbackCommodity));
+    const commodity = $derived(chartCommodity(projection, fallbackCommodity, journal.money));
     /**
      * What every comparison's Δ% is figured in: the statements' valuation base,
      * else (no `P` prices, so the engine names none) the projection's dominant
@@ -157,6 +164,7 @@
                       journalQuery,
                       styleOf: (symbol) => styleOf(styles, symbol),
                       compare: compare === null ? null : {...compare, accounts: compareAccounts},
+                      commoditiesNote,
                   }
               )
     );
@@ -257,7 +265,8 @@
             <BalanceSheetView {onAccount} {keysOn} report={compare.balanceSheet} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
         </div>
     {:else if compare !== null && tab === "is"}
-        <div data-testid="projection-is">
+        <div class="flex flex-col gap-3" data-testid="projection-is">
+            <ConversionNotices meta={compare.incomeStatement.meta} />
             <IncomeStatementView {onAccount} {keysOn} report={compare.incomeStatement} {styles} compareFrom={compare.columns} {compareLabel} {compareBase} />
         </div>
     {:else if compare !== null && tab === "cf"}
@@ -344,7 +353,8 @@
             <BalanceSheetView {onAccount} {keysOn} report={projection.balanceSheet} {styles} projectedFrom={projection.projectedFrom} />
         </div>
     {:else if tab === "is"}
-        <div data-testid="projection-is">
+        <div class="flex flex-col gap-3" data-testid="projection-is">
+            <ConversionNotices meta={projection.incomeStatement.meta} />
             <IncomeStatementView {onAccount} {keysOn} report={projection.incomeStatement} {styles} projectedFrom={projection.projectedFrom} />
         </div>
     {:else if tab === "cf"}

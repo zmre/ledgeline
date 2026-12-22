@@ -1,0 +1,15 @@
+; An invented projection scenario over multi-currency.journal: the salary
+; in rupees, a lunch in euros and AI usage in dollars, every month. Plain
+; hledger, so `hledger --forecast` reads it as Ledgeline does.
+
+~ monthly  Salary
+    income:salary         ₹-150,000.00
+    assets:bank:hdfc
+
+~ monthly  Lunch in Berlin
+    expenses:travel             €40.00
+    liabilities:card
+
+~ monthly  AI usage
+    expenses:ai                  $0.30
+    liabilities:card

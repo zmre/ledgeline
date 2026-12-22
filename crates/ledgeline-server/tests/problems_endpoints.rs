@@ -176,6 +176,88 @@ async fn hidden_findings_are_counted_and_listed_on_request() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+/// A book whose problems are about file LINES, not entries: an `end` hledger 2
+/// refuses, an `assert` rule that fails once February is past, and one
+/// Ledgeline can't check.
+const FILE_LINES: &str = "\
+2026-01-05 salary
+    assets:bank       $10
+    income:salary
+
+2026-03-02 salary
+    assets:bank       $10
+    income:salary
+
+end apply account
+assert some monthly to this month  income:salary
+assert none  any:'assets amt:<0'
+";
+
+/// `(rule, severity, message)` of every listed finding with neither anchor.
+fn file_findings(body: &Value) -> Vec<(String, String, String)> {
+    body["diagnostics"]
+        .as_array()
+        .expect("diagnostics")
+        .iter()
+        .filter(|d| d.get("tindex").is_none() && d.get("txnIndex").is_none())
+        .filter(|d| d.get("account").is_none())
+        .map(|d| {
+            let text = |key: &str| d[key].as_str().expect(key).to_string();
+            (text("rule"), text("severity"), text("message"))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn findings_about_a_file_line_are_counted_listed_and_never_hidden() {
+    // The cutoff hides by date, and these have none: it must not hide them.
+    let dir = scratch(Some("[books]\nignore-problems-through = \"2099-12-31\"\n"));
+    std::fs::write(dir.join("books.journal"), FILE_LINES).expect("journal");
+    let (state, _app) = state_in(&dir);
+
+    let march = get(&state, "/api/diagnostics?today=2026-03-15").await;
+    let found = file_findings(&march);
+    let expected = [
+        ("strict-syntax", "error", 9),
+        ("assert-rule", "error", 10),
+        ("assert-rule", "warning", 11),
+    ];
+    assert_eq!(found.len(), expected.len(), "{march}");
+    for ((rule, severity, message), (want_rule, want_severity, line)) in found.iter().zip(expected)
+    {
+        assert_eq!(
+            (rule.as_str(), severity.as_str()),
+            (want_rule, want_severity)
+        );
+        // Located by the message alone: the file, then the line.
+        let location = message.split(": ").next().unwrap_or_default();
+        assert!(
+            location.ends_with(&format!("books.journal:{line}")),
+            "{message}"
+        );
+    }
+    assert_eq!(march["count"], 3, "the badge counts what the drawer lists");
+    assert_eq!(march["maxSeverity"], "error");
+    assert_eq!(march["hidden"]["count"], 0, "{march}");
+
+    // The `assert` rule reads the REQUEST's today: by 2026-02-10 only January
+    // is past, and it had a salary.
+    let february = get(&state, "/api/diagnostics?today=2026-02-10").await;
+    let rules: Vec<String> = file_findings(&february)
+        .into_iter()
+        .map(|(rule, severity, _)| format!("{rule} {severity}"))
+        .collect();
+    assert_eq!(
+        rules,
+        ["strict-syntax error", "assert-rule warning"],
+        "{february}"
+    );
+    assert_eq!(february["count"], 2);
+    // The cutoff is in force: it hides March's entry, dated past February's
+    // today, and still none of the file findings beside it.
+    assert_eq!(february["hidden"]["byDate"], 1, "{february}");
+}
+
 #[tokio::test]
 async fn ignoring_merges_into_the_tag_on_disk() {
     let dir = scratch(None);

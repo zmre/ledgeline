@@ -13,7 +13,9 @@
 // Plain TypeScript (no runes), so nativeDecode.ts can name these types and
 // node-only tests can exercise every helper.
 
+import {cleanCommodityChoice} from "#lib/components/commodityChoice.js";
 import {LOOKUP_PREFS, PIE_DIMENSIONS, type LookupPref, type PieDimension} from "#lib/holdings/profileTypes.js";
+import {asRecordedChoices, COMMODITY_VIEWS, type CommodityChoices} from "#lib/reports/ui/params.js";
 import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 
 /** Journal table column toggles (defaults: Date, Status, Description, Accounts, Amount). */
@@ -160,6 +162,7 @@ export const PINNABLE_UI_PREF_KEYS = [
     "uiScale",
     "autoPrices",
     "autoPricesWeeks",
+    "exchangeRates",
     "autoSync",
     "autoSyncEveryHours",
     "syncSourceDir",
@@ -256,6 +259,14 @@ export interface UiPrefs {
     /** How many past Monday–Sunday weeks it backfills a missing weekly close for, 0–52. Default 6. */
     autoPricesWeeks: number;
     /**
+     * The currencies, as the books write them (`€`), whose exchange rates
+     * Update prices and the automatic updates also fetch. None by default.
+     * Kept per ledger in ui-prefs.toml, or in the ledger's ledgeline.toml
+     * when it sets the key. No consent on its own: nothing is fetched
+     * without a press of Update prices or `autoPrices`.
+     */
+    exchangeRates: string[];
+    /**
      * Bank sync in the background. Off by default: with it off,
      * Ledgeline only talks to SimpleFIN when Sync now is clicked.
      */
@@ -335,6 +346,13 @@ export interface UiPrefs {
      * name means nothing beside another journal), never in the journal.
      */
     dismissedSuggestions: string[];
+    /**
+     * Each Reports tab's Commodities choice (balance sheet, P&L, Accounts):
+     * what it shows its amounts in and which commodities it keeps. Per
+     * ledger: a commodity means nothing beside another journal. A link's own
+     * choice wins over this one.
+     */
+    reportCommodities: CommodityChoices;
 }
 
 export type UiPrefKey = keyof UiPrefs;
@@ -365,6 +383,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "uiScale",
     "autoPrices",
     "autoPricesWeeks",
+    "exchangeRates",
     "autoSync",
     "autoSyncEveryHours",
     "syncSourceDir",
@@ -389,6 +408,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "journalAutoRunning",
     "lotsNoticeSeen",
     "dismissedSuggestions",
+    "reportCommodities",
 ];
 
 /** A partial update, as `PATCH /api/ui-prefs` takes it: `columns` may name only some members. */
@@ -505,6 +525,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
     uiScale: UI_SCALE_DEFAULT,
     autoPrices: false,
     autoPricesWeeks: AUTO_PRICES_WEEKS_DEFAULT,
+    exchangeRates: [],
     autoSync: false,
     autoSyncEveryHours: AUTO_SYNC_HOURS_DEFAULT,
     syncSourceDir: SYNC_SOURCE_DIR_DEFAULT,
@@ -529,7 +550,14 @@ export const defaultUiPrefs = (): UiPrefs => ({
     journalAutoRunning: false,
     lotsNoticeSeen: false,
     dismissedSuggestions: [],
+    reportCommodities: asRecordedChoices(),
 });
+
+/** Every tab's choice from whatever `raw` holds; a tab missing or unusable reads as recorded. */
+export function cleanReportCommodities(raw: unknown): CommodityChoices {
+    const record = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    return Object.fromEntries(COMMODITY_VIEWS.map((view) => [view, cleanCommodityChoice(record[view])])) as unknown as CommodityChoices;
+}
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
 
@@ -578,6 +606,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         uiScale: wholeIn(parsed.uiScale, UI_SCALE_RANGE, UI_SCALE_DEFAULT),
         autoPrices: flag(parsed.autoPrices, base.autoPrices),
         autoPricesWeeks: wholeIn(parsed.autoPricesWeeks, AUTO_PRICES_WEEKS_RANGE, AUTO_PRICES_WEEKS_DEFAULT),
+        exchangeRates: cleanFilters(parsed.exchangeRates),
         autoSync: flag(parsed.autoSync, base.autoSync),
         autoSyncEveryHours: wholeIn(parsed.autoSyncEveryHours, AUTO_SYNC_HOURS_RANGE, AUTO_SYNC_HOURS_DEFAULT),
         syncSourceDir: isOptionalRelDir(parsed.syncSourceDir) ? parsed.syncSourceDir : base.syncSourceDir,
@@ -608,6 +637,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         journalAutoRunning: flag(parsed.journalAutoRunning, base.journalAutoRunning),
         lotsNoticeSeen: flag(parsed.lotsNoticeSeen, base.lotsNoticeSeen),
         dismissedSuggestions: cleanDismissed(parsed.dismissedSuggestions),
+        reportCommodities: cleanReportCommodities(parsed.reportCommodities),
     };
 }
 

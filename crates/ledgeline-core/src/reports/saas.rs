@@ -1385,7 +1385,8 @@ pub fn saas_metrics(journal: &Journal, opts: &SaasOpts) -> Result<SaasReport, Re
     // holdings and Insights value in; a hard `$` read every non-`$` book as 0.
     let base = db.base_commodity().cloned().unwrap_or_else(|| {
         let currencies =
-            Currencies::from_journal(&journal.transactions, |account| types.resolve(account));
+            Currencies::from_journal(&journal.transactions, |account| types.resolve(account))
+                .with_currency_tags(&journal.commodity_tags);
         fallback_base(&journal.transactions, &currencies)
     });
     let kpi_declared = declared_kpi_roles(&journal.accounts);

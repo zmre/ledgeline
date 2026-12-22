@@ -11,6 +11,7 @@ import {dec, formatAmount} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import {OTHER_LABEL} from "#lib/format/palette.js";
 import type {Interval as PeriodsInterval} from "#lib/reports/periods.js";
+import type {CommoditySummary, JournalSummary} from "#lib/journalView/types.js";
 
 /**
  * The intervals the journal chart offers: a deliberate NARROWING of the
@@ -73,4 +74,15 @@ export function formatCompactChartValue(value: number, commodity: string, style:
     if (commodity === "") return num;
     const space = style.spaced ? " " : "";
     return style.side === "L" ? commodity + space + num : num + space + commodity;
+}
+
+/**
+ * The commodity the panel leads with: the engine's `primary`, the one most
+ * income and expenses are in, else the most used. A rupee book that moves
+ * dollars between its own accounts more often than it earns or spends them
+ * leads with rupees.
+ */
+export function leadOf(summary: JournalSummary | null | undefined): CommoditySummary | null {
+    if (summary === null || summary === undefined) return null;
+    return summary.perCommodity.find((entry) => entry.commodity === summary.primary) ?? summary.perCommodity[0] ?? null;
 }

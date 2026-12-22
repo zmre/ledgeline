@@ -209,7 +209,7 @@
         ],
     });
 
-    const cell = (ma: Amounts["current"] | undefined): AmountCell => amountCell(ma ?? new Map(), report.base, styles);
+    const cell = (ma: Amounts["current"] | undefined): AmountCell => amountCell(ma ?? new Map(), report.base, styles, report.commodities?.present);
 
     /** Per-box accent. Static literals so Tailwind's scanner sees every class. */
     const ACCENT: Record<IsSectionKind, {text: string; rule: string}> = {
@@ -246,7 +246,7 @@
     const trailing = $derived((versus ? 2 : 1) + (budgeted ? 1 : 0));
 
     const valuationLabel = $derived(
-        report.value === "market" ? `Market value${report.base === null ? "" : ` in ${report.base}`}` : report.value === "cost" ? "At cost" : "Unvalued"
+        report.value === "market" ? `Market value${report.base === null ? "" : ` in ${report.base}`}` : report.value === "cost" ? "At cost" : "As recorded"
     );
 
     /**

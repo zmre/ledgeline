@@ -10,6 +10,7 @@
 import {LedgelineApi} from "#lib/api/native.js";
 import {decodeHoldingsLots, decodeLotsStatus} from "#lib/api/lotsDecode.js";
 import type {HoldingsLots, LotsStatus} from "#lib/holdings/lots.js";
+import type {HoldingsChoiceParams} from "./holdings.svelte";
 import {createResource} from "./resource.svelte";
 
 /** `/api/lots/status`, keyed by the journal generation it describes. */
@@ -19,16 +20,25 @@ export interface LotsStatusQuery {
 
 export const lotsStatus = createResource<LotsStatusQuery, LotsStatus>(async (serverUrl) => decodeLotsStatus(await new LedgelineApi(serverUrl).lotsStatus()));
 
-/** The holdings lots view's query: the Stocks scope, as `/api/holdings` takes it. */
-export interface HoldingsLotsQuery {
+/** The holdings lots view's query: the Stocks scope and its Commodities choice, as `/api/holdings` takes them. */
+export interface HoldingsLotsQuery extends HoldingsChoiceParams {
     asOf: string;
     accounts: string;
-    mode: string;
+    mode: "include" | "exclude";
     changes: number;
 }
 
 export const holdingsLots = createResource<HoldingsLotsQuery, HoldingsLots>(async (serverUrl, query) =>
-    decodeHoldingsLots(await new LedgelineApi(serverUrl).holdingsLots({asOf: query.asOf, accounts: query.accounts, mode: query.mode}))
+    decodeHoldingsLots(
+        await new LedgelineApi(serverUrl).holdingsLots({
+            asOf: query.asOf,
+            accounts: query.accounts,
+            mode: query.mode,
+            valueIn: query.valueIn,
+            only: query.only,
+            except: query.except,
+        })
+    )
 );
 
 /**

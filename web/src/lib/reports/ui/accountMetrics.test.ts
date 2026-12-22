@@ -1,21 +1,21 @@
-// The Accounts report in one commodity: the picker's list, the narrowing of
-// every cell, row and total, and the chart's lines (which rows, which reading,
-// the cap).
+// The Accounts report in one commodity: its commodity list, which commodity
+// the chart draws in, and the chart's lines (which rows, which reading, the
+// cap).
 
 import {describe, expect, it} from "vitest";
 import {dec, type MixedAmount} from "#lib/domain/money.js";
-import {periodsOf} from "#lib/reports/test-helpers.js";
+import {accountsInOnly, periodsOf} from "#lib/reports/test-helpers.js";
 import type {AccountReport, AccountReportRow, AccountReportSection} from "#lib/reports/types.js";
 import {accountsFixture} from "#lib/testing/projectionFixture.js";
 import {
     accountCharts,
     axisUnit,
     chartNote,
+    chartCommodity,
     chartReading,
     chartShown,
     cumulativeChart,
     reportCommodities,
-    restrictAccountReport,
     runningTotals,
     shortAccountNames,
 } from "./accountMetrics";
@@ -46,7 +46,7 @@ function counters(): AccountReport {
         totals: [mixed(["commit", 10], ["line", 500]), mixed(["commit", 4]), mixed(["star", 2])],
         summary: mixed(["commit", 14], ["line", 500], ["star", 2]),
     };
-    return {kind: "accounts", buckets: BUCKETS, periods: periodsOf(BUCKETS), sections: [other], commodities: []};
+    return {kind: "accounts", buckets: BUCKETS, periods: periodsOf(BUCKETS), sections: [other]};
 }
 
 describe("UNIT reports/ui/accountMetrics — the commodity list", () => {
@@ -59,46 +59,25 @@ describe("UNIT reports/ui/accountMetrics — the commodity list", () => {
     });
 });
 
-describe("UNIT reports/ui/accountMetrics — narrowing to one commodity", () => {
-    it("is the report itself for All", () => {
-        const report = counters();
-        expect(restrictAccountReport(report, null, false)).toBe(report);
+describe("UNIT reports/ui/accountMetrics — the chart's commodity", () => {
+    it("is what the report was shown in", () => {
+        expect(chartCommodity(counters(), "commit")).toBe("commit");
     });
 
-    it("keeps only that commodity in every cell, row summary, total and section summary", () => {
-        const [section] = restrictAccountReport(counters(), "commit", false).sections;
-        expect(section!.rows.map((r) => r.account)).toEqual(["gh", "gh:commits"]);
-        expect(section!.rows[0]!.values).toEqual([mixed(["commit", 10]), mixed(["commit", 4]), new Map()]);
-        expect(section!.rows[0]!.summary).toEqual(mixed(["commit", 14]));
-        expect(section!.totals).toEqual([mixed(["commit", 10]), mixed(["commit", 4]), new Map()]);
-        expect(section!.summary).toEqual(mixed(["commit", 14]));
+    it('is the report\'s only commodity, as after "only"', () => {
+        expect(chartCommodity(accountsInOnly(counters(), "line", false), null)).toBe("line");
+        expect(chartCommodity(accountsInOnly(accountsFixture(), "$", false), null)).toBe("$");
     });
 
-    it("keeps the rows with nothing in it when empty accounts are shown", () => {
-        const [section] = restrictAccountReport(counters(), "commit", true).sections;
-        expect(section!.rows.map((r) => r.account)).toEqual(["gh", "gh:commits", "gh:loc", "gh:stars"]);
-        expect(section!.rows[2]!.values.every((v) => v.size === 0)).toBe(true);
-    });
-
-    it("drops a section left with no rows, unless empty accounts are shown", () => {
-        expect(restrictAccountReport(counters(), "EUR", false).sections).toEqual([]);
-        expect(restrictAccountReport(counters(), "EUR", true).sections).toHaveLength(1);
-    });
-
-    it("works for money too: $ only, its all-zero row gone", () => {
-        const narrowed = restrictAccountReport(accountsFixture(), "$", false);
-        expect(narrowed.sections.map((s) => s.rows.map((r) => r.account))).toEqual([
-            ["assets", "assets:checking"],
-            ["income", "income:salary"],
-            ["expenses", "expenses:rent"],
-        ]);
-        expect(narrowed.sections[2]!.summary).toEqual(accountsFixture().sections[2]!.summary);
+    it("is none while the report holds several, or nothing", () => {
+        expect(chartCommodity(counters(), null)).toBeNull();
+        expect(chartCommodity({...counters(), sections: []}, null)).toBeNull();
     });
 });
 
 describe("UNIT reports/ui/accountMetrics — the chart", () => {
     it("draws one line per displayed leaf, never a parent beside its children, labelled by what differs", () => {
-        const report = restrictAccountReport(counters(), "commit", false);
+        const report = accountsInOnly(counters(), "commit", false);
         // `gh` folds into its only remaining child, `gh:commits`: one line.
         const [chart] = accountCharts(report, "commit", new Set());
         expect(chart!.reading).toBe("change");
@@ -107,7 +86,7 @@ describe("UNIT reports/ui/accountMetrics — the chart", () => {
     });
 
     it("draws a collapsed parent as one line", () => {
-        const report = restrictAccountReport(counters(), "commit", true);
+        const report = accountsInOnly(counters(), "commit", true);
         const [open] = accountCharts(report, "commit", new Set());
         // The empty `loc` and `stars` rows stay in the table but draw nothing;
         // a lone line keeps its full name.
@@ -117,7 +96,7 @@ describe("UNIT reports/ui/accountMetrics — the chart", () => {
     });
 
     it("leaves out rows with nothing to draw, even when they are shown in the table", () => {
-        const report = restrictAccountReport(counters(), "line", true);
+        const report = accountsInOnly(counters(), "line", true);
         expect(accountCharts(report, "line", new Set())[0]!.series.map((s) => s.name)).toEqual(["gh:loc"]);
     });
 
@@ -158,7 +137,7 @@ describe("UNIT reports/ui/accountMetrics — the chart", () => {
             totals: [],
             summary: new Map(),
         };
-        const report: AccountReport = {kind: "accounts", buckets: BUCKETS, periods: periodsOf(BUCKETS), sections: [section], commodities: []};
+        const report: AccountReport = {kind: "accounts", buckets: BUCKETS, periods: periodsOf(BUCKETS), sections: [section]};
         const [chart] = accountCharts(report, "km", new Set(), 3);
         expect(chart!.series.map((s) => s.name)).toEqual(["a1", "a3", "a4"]);
         expect(chart!.available).toBe(5);
@@ -172,7 +151,7 @@ describe("UNIT reports/ui/accountMetrics — the chart", () => {
             totals: [],
             summary: new Map(),
         };
-        const report: AccountReport = {kind: "accounts", buckets: ["2026"], periods: periodsOf(["2026"]), sections: [section], commodities: []};
+        const report: AccountReport = {kind: "accounts", buckets: ["2026"], periods: periodsOf(["2026"]), sections: [section]};
         expect(accountCharts(report, "$", new Set(), 1)[0]!.series.map((s) => s.name)).toEqual(["r"]);
     });
 });

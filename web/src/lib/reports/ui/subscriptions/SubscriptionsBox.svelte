@@ -4,26 +4,28 @@
      answer different questions ("what is this costing me right now" vs "what
      would cancelling save"), and neither is obvious from the other once annual
      and monthly charges sit side by side. Both derive from the annualized cost,
-     so the arithmetic stays consistent across cadences.
+     so the arithmetic stays consistent across cadences. Charges in several
+     commodities get one pair per commodity: costs in two currencies do not
+     add up to one figure.
 
      Rows link into the journal, filtered to that payee over all dates, so a
      suspicious charge is one click from its actual transactions. Monthly rows
      also show the yearly total beside the price — that is the number worth
      reacting to. Both lists are ordered by yearly cost, so the most valuable
-     thing to cancel is always first. -->
+     thing to cancel is always first (within each commodity: the engine
+     groups the rows by it). -->
 <script lang="ts">
     import {resolve} from "$app/paths";
     import {journalSearch} from "#lib/filters/journalTarget.js";
-    import {add, type Dec} from "#lib/domain/money.js";
     import type {AmountStyle} from "#lib/domain/types.js";
-    import type {Cadence, Subscription} from "#lib/reports/insightsTypes.js";
+    import type {Cadence, CommodityCost, Subscription} from "#lib/reports/insightsTypes.js";
     import {fmt, monthlyAverage} from "../insights/format";
 
     let {
         title,
         cadence,
         rows,
-        base,
+        totals,
         styles,
         lookbackStart,
         testid,
@@ -31,17 +33,12 @@
         title: string;
         cadence: Cadence;
         rows: Subscription[];
-        base: string;
+        /** The engine's exact yearly cost per commodity, in row order. */
+        totals: CommodityCost[];
         styles: ReadonlyMap<string, AmountStyle>;
         lookbackStart: string | null;
         testid?: string;
     } = $props();
-
-    // Exact yearly cost of these charges (never float-accumulated); the monthly
-    // figure is that spread across the year, which for monthly subscriptions is
-    // exactly the sum of their individual prices.
-    const perYear = $derived(rows.reduce<Dec>((sum, row) => add(sum, row.annualizedCost), {m: 0n, p: 0}));
-    const perMonth = $derived(monthlyAverage(perYear, 12));
 
     /**
      * The journal, filtered to this payee across all dates.
@@ -61,10 +58,17 @@
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <span class="text-xs font-semibold tracking-wide text-muted uppercase">{title}</span>
             {#if rows.length > 0}
-                <span class="font-mono text-xs tabular-nums" data-testid={testid ? `${testid}-total` : undefined}>
-                    <span class="text-base-content/80">{fmt(base, perMonth, styles)}/mo</span>
-                    <span class="mx-1 text-muted">·</span>
-                    <span class="text-base-content/80">{fmt(base, perYear, styles)}/yr</span>
+                <!-- The monthly figure is the yearly one spread across the year,
+                     which for monthly subscriptions is exactly the sum of their
+                     individual prices. -->
+                <span class="flex flex-col items-end font-mono text-xs tabular-nums" data-testid={testid ? `${testid}-total` : undefined}>
+                    {#each totals as total (total.commodity)}
+                        <span>
+                            <span class="text-base-content/80">{fmt(total.commodity, monthlyAverage(total.perYear, 12), styles)}/mo</span>
+                            <span class="mx-1 text-muted">·</span>
+                            <span class="text-base-content/80">{fmt(total.commodity, total.perYear, styles)}/yr</span>
+                        </span>
+                    {/each}
                 </span>
             {/if}
         </div>
@@ -75,7 +79,7 @@
             </div>
         {:else}
             <ul class="flex flex-col">
-                {#each rows as row (`${row.payee}@${row.typicalAmount.m}`)}
+                {#each rows as row (`${row.payee}@${row.commodity}@${row.typicalAmount.m}`)}
                     <li>
                         <!-- `journalLink` already builds its path through
                              `resolve()`; the rule cannot see through the call. -->
@@ -97,9 +101,9 @@
                                 <span class="text-xs text-muted">next {row.nextExpected}</span>
                             </span>
                             <span class="text-right whitespace-nowrap">
-                                <span class="block font-mono tabular-nums">{fmt(base, row.typicalAmount, styles)}</span>
+                                <span class="block font-mono tabular-nums">{fmt(row.commodity, row.typicalAmount, styles)}</span>
                                 {#if cadence === "monthly"}
-                                    <span class="font-mono text-xs text-muted tabular-nums">{fmt(base, row.annualizedCost, styles)}/yr</span>
+                                    <span class="font-mono text-xs text-muted tabular-nums">{fmt(row.commodity, row.annualizedCost, styles)}/yr</span>
                                 {/if}
                             </span>
                         </a>

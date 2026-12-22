@@ -137,6 +137,7 @@ impl Run<'_> {
                         bs_depth,
                         is_depth: bs_depth,
                         cf_depth: depth,
+                        income_statement: true,
                     };
                     let want =
                         reference_statements(self.journal, self.facts, &reference.forecast, &opts)
@@ -172,6 +173,7 @@ impl Run<'_> {
                 bs_depth,
                 is_depth: bs_depth,
                 cf_depth: depth,
+                income_statement: true,
             };
             let want = reference_compared_statements(
                 self.journal,
@@ -623,6 +625,7 @@ fn a_forecast_of_another_window_is_refused_not_misread() {
         bs_depth: None,
         is_depth: None,
         cf_depth: 2,
+        income_statement: true,
     };
     assert!(projected_statements(&monthly, &facts, &projection.forecast, &opts).is_err());
 }

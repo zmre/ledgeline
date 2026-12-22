@@ -65,8 +65,9 @@ These need a cursor row. <kbd>j</kbd> or <kbd>k</kbd> puts one on the table, and
 | <kbd>Shift</kbd>+<kbd>L</kbd>                        | Group a transaction's postings by account, or show them all again |
 | <kbd>d</kbd>                                         | Show every posting of every transaction, or go back |
 | <kbd>v</kbd>                                         | Switch between the list and the calendar     |
+| <kbd>Shift</kbd>+<kbd>C</kbd>                        | Choose the insights panel's commodities, when it is open and offers a choice |
 
-The editing keys (<kbd>Enter</kbd>, <kbd>e</kbd>, <kbd>c</kbd>, <kbd>s</kbd>, <kbd>x</kbd>, <kbd>n</kbd>, <kbd>u</kbd>, <kbd>r</kbd>, <kbd>m</kbd>, <kbd>a</kbd>) only work when the journal can be edited. See [The journal](index.md#editing-transactions). <kbd>u</kbd>, <kbd>r</kbd>, <kbd>m</kbd> and <kbd>a</kbd> don't need a cursor row, and each is off when its button is disabled. On a recognition group row, <kbd>Enter</kbd> expands it rather than opening the editor.
+The editing keys (<kbd>Enter</kbd>, <kbd>e</kbd>, <kbd>c</kbd>, <kbd>s</kbd>, <kbd>x</kbd>, <kbd>n</kbd>, <kbd>u</kbd>, <kbd>r</kbd>, <kbd>m</kbd>, <kbd>a</kbd>) only work when the journal can be edited. See [The journal](index.md#editing-transactions). <kbd>u</kbd>, <kbd>r</kbd>, <kbd>m</kbd>, <kbd>a</kbd> and <kbd>Shift</kbd>+<kbd>C</kbd> don't need a cursor row, and each is off when its button is disabled. On a recognition group row, <kbd>Enter</kbd> expands it rather than opening the editor.
 
 <kbd>Shift</kbd>+<kbd>M</kbd> works on a row with a transfer half that isn't linked or ignored yet. See [Find match for one transaction](transfer-matching.md#find-match-for-one-transaction).
 
@@ -208,6 +209,7 @@ A new transaction opens with the description focused, so you can start typing at
 | <kbd>Enter</kbd>              | Show this holding's transactions in the journal |
 | <kbd>Shift</kbd>+<kbd>L</kbd> | Show the lots held, or the holdings again       |
 | <kbd>Shift</kbd>+<kbd>T</kbd> | Track this holding's lots, or change the method |
+| <kbd>c</kbd>                  | Choose commodities, when the tab holds two currencies or more |
 
 ## Budget
 
@@ -250,6 +252,7 @@ In the balance sheet, income statement and cash flow statement, <kbd>j</kbd>, <k
 | <kbd>G</kbd>                 | Last row                                                          |
 | <kbd>Esc</kbd>               | Clear the cursor                                                  |
 | <kbd>Enter</kbd>             | Expand a group, or show the account in the journal                |
+| <kbd>c</kbd>                 | Choose commodities, on the Balance Sheet, P&L, Accounts, Cash Flow and Net Worth |
 
 On the Balance Sheet and P&L, <kbd>Enter</kbd> on a group row expands it and on an account row opens the journal. On the other tables, it opens the journal filtered to that account.
 

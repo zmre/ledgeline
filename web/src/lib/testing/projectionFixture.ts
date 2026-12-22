@@ -106,7 +106,7 @@ export function rawProjectionRun(): Record<string, unknown> {
             netWorth: nothing,
             check: nothing,
             balanced: [true],
-            meta: {unpriced: []},
+            meta: {unpriced: [], fromCosts: []},
         },
         incomeStatement: golden("incomestatement-grouped-monthly"),
         cashFlow: golden("cashflow"),
@@ -149,7 +149,6 @@ export function accountsFixture(): AccountReport {
         );
     return {
         kind: "accounts",
-        commodities: [],
         buckets: PROJECTION_COLUMNS.map((column) => column.key),
         periods: [
             periodInfo("2026-06", "Jun 2026", "2026-06-01", "2026-06-30"),

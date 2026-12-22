@@ -120,21 +120,21 @@ export const FLOW_REPORT: unknown = {
     base: "$",
     inflows: INFLOWS,
     outflows: OUTFLOWS,
-    meta: {unpriced: []},
+    meta: {unpriced: [], fromCosts: []},
 };
 
 /**
- * The no-base answer: several commodities and nothing pricing them against each
- * other, so the engine sends two empty graphs rather than widths in a unit it
- * had to invent. The panel names that reason specifically.
+ * As recorded on a book in several commodities: the widths are in the most
+ * used one, and the engine names what else the drawn transactions hold.
  */
-export const UNPRICEABLE_FLOW_REPORT: unknown = {
+export const NOT_DRAWN_FLOW_REPORT: unknown = {
     from: "2026-01-01",
     to: "2026-07-08",
-    base: null,
-    inflows: {nodes: [], links: [], total: d("0", 0), sectionTotal: d("0", 0)},
-    outflows: {nodes: [], links: [], total: d("0", 0), sectionTotal: d("0", 0)},
-    meta: {unpriced: ["BTC", "GLD"]},
+    base: "$",
+    inflows: INFLOWS,
+    outflows: OUTFLOWS,
+    meta: {unpriced: [], fromCosts: []},
+    notDrawn: ["POINTS", "€"],
 };
 
 /** A base commodity, but nothing in the window: the OTHER empty state. */
@@ -144,5 +144,5 @@ export const EMPTY_FLOW_REPORT: unknown = {
     base: "$",
     inflows: {nodes: [], links: [], total: usd("0"), sectionTotal: usd("0")},
     outflows: {nodes: [], links: [], total: usd("0"), sectionTotal: usd("0")},
-    meta: {unpriced: []},
+    meta: {unpriced: [], fromCosts: []},
 };

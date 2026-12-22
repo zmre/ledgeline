@@ -8,11 +8,13 @@ import {
     OUTLINED_INCOME_STATEMENT,
     UNCOMPARED_INCOME_STATEMENT,
 } from "#lib/testing/incomeStatementFixture.js";
+import {FLOW_REPORT} from "#lib/testing/flowsFixture.js";
 import {ApiShapeError} from "./client";
 import {toNumber} from "#lib/domain/money.js";
 import {periodsOf} from "#lib/reports/test-helpers.js";
 import {
     decodeAccountReference,
+    decodeAccountReport,
     decodeBalanceSheetColumns,
     decodeBalanceSheetReport,
     decodeBudgetGaps,
@@ -28,6 +30,8 @@ import {
     decodeCashFlowStatement,
     decodeDefaultChange,
     decodePeriodReport,
+    decodePricesStatus,
+    decodePricesUpdateResponse,
     decodeProjection,
     decodeProjectionIndex,
     decodeQbCommitResult,
@@ -642,9 +646,10 @@ describe("UNIT nativeDecode — IncomeStatementReport (interval mode)", () => {
         const net = report.netIncome;
         expect(net.values).toHaveLength(7);
         expect(net.prior).toBeUndefined();
-        // $5,185.21 — the same net income the Total statement reports, because
-        // nothing on sample.journal is revalued between the month ends.
-        expect(net.current.get("$")).toEqual({m: 51852100n, p: 4});
+        // $5,187.4975 — the same net income the Total statement reports in $,
+        // because each posting is valued at its own date either way
+        // (`hledger is -X '$' --value=then --infer-market-prices`).
+        expect(net.current.get("$")).toEqual({m: 51874975n, p: 4});
         expect(report.sections[0].groups[0].rows[0].amounts.values).toHaveLength(7);
     });
 
@@ -707,26 +712,27 @@ describe("UNIT nativeDecode — PeriodReport over the networth golden", () => {
     it("decodes market-valued net worth at full computed precision", () => {
         const report = decodePeriodReport(golden("networth"));
         expect(report.rows[0]).toMatchObject({account: "assets", depth: 1});
-        // 6 decimal places: a computed value, not a parsed one.
+        // 4 decimal places: a computed value, not a parsed one.
         // 2026-05-31: the stock portfolio plus the home at its then-current
         // $445,000 price and the car at $24,000 — the Other tab's first trend point.
-        // 795,50 EUR at `P 2026-05-31 EUR $1.15`; `hledger bal assets
-        // --value=end,'$' --infer-market-prices -e 2026-06-01` prints $528,111.46.
+        // 795,50 EUR at `P 2026-05-31 EUR $1.15`. The gifted GLD has no `P`
+        // line, so market value reads it from the dollars its gift was written
+        // against ($200 a share), and the TSLA short from its sale, which puts
+        // everything in dollars:
+        // `hledger -f fixtures/sample.journal bal assets -X $ --infer-market-prices
+        // -e 2026-06-01 -c '$1,000.0000'` prints $528,111.4650.
         expect(report.rows[0].values[0].get("$")).toEqual({m: 5281114650n, p: 4});
+        // `hledger -f fixtures/sample.journal bal type:AL -X $ --infer-market-prices
+        // -e 2026-07-09 -c '$1,000.0000'` prints $210,311.6950.
         expect(report.totals[2].get("$")).toEqual({m: 2103116950n, p: 4});
     });
 
-    // Literal: sample.journal leaves nothing unpriced, so `meta` never appears in
-    // the goldens — but the field exists and the SPA renders it.
-    it("decodes the net-worth meta.unpriced list", () => {
-        const report = decodePeriodReport({
-            buckets: ["2026-07"],
-            periods: periodsOf(["2026-07"]),
-            rows: [],
-            totals: [{$: dec(1, 0)}],
-            meta: {unpriced: ["GLD", "TSLA"]},
-        });
-        expect(report.meta?.unpriced).toEqual(["GLD", "TSLA"]);
+    // Market value reads a purchase price for what has no `P` line, so on
+    // sample.journal nothing is left out, and each purchase price is named.
+    it("decodes the net-worth meta lists", () => {
+        const report = decodePeriodReport(golden("networth"));
+        expect(report.meta?.unpriced).toEqual([]);
+        expect(report.meta?.fromCosts.map((entry) => `${entry.commodity}→${entry.target}`)).toEqual(expect.arrayContaining(["GLD→$", "TSLA→$"]));
     });
 
     it("throws ApiShapeError when totals is missing", () => {
@@ -921,6 +927,18 @@ describe("UNIT nativeDecode — BudgetReport over the budget golden", () => {
     });
 });
 
+/**
+ * The view block every holdings report carries, for literals: one currency,
+ * nothing to convert to, nothing left unconverted. (`sample.journal`'s
+ * holdings are all in `$` too, but its euro cash puts `EUR` in `showIn`: see
+ * the goldens.)
+ */
+const ONE_CURRENCY_VIEW = {
+    totalsByCurrency: [],
+    commodities: {present: ["$"], showIn: [], hasCosts: false},
+    meta: {unpriced: [], fromCosts: []},
+};
+
 describe("UNIT nativeDecode — HoldingsReport over the holdings golden", () => {
     const raw = golden("holdings");
 
@@ -972,7 +990,7 @@ describe("UNIT nativeDecode — HoldingsReport over the holdings golden", () => 
         const report = decodeHoldingsReport(raw);
         expect(report.holdings[0].symbol).toBe("VTI");
         expect(report.holdings[0].realised).toEqual({m: 20376n, p: 2});
-        expect(report.closed).toEqual([{symbol: "NVDA", name: "NVDA", realised: {m: 18420n, p: 2}}]);
+        expect(report.closed).toEqual([{symbol: "NVDA", name: "NVDA", currency: "$", realised: {m: 18420n, p: 2}}]);
         expect(report.totals.realised).toEqual({m: 38796n, p: 2});
     });
 
@@ -980,14 +998,99 @@ describe("UNIT nativeDecode — HoldingsReport over the holdings golden", () => 
         const report = decodeHoldingsReport({
             asOf: "2026-07-08",
             base: "$",
-            holdings: [{symbol: "X", name: "X", accounts: [], shares: dec(1, 0), basis: null, price: null, marketValue: null, gain: null, gainPct: null}],
+            holdings: [
+                {
+                    symbol: "X",
+                    name: "X",
+                    accounts: [],
+                    shares: dec(1, 0),
+                    basis: null,
+                    price: null,
+                    marketValue: null,
+                    gain: null,
+                    gainPct: null,
+                    currency: "$",
+                },
+            ],
             accounts: [],
             totals: {marketValue: dec(0, 0), basis: null, gain: null, gainPct: null},
             liveAt: null,
+            ...ONE_CURRENCY_VIEW,
         });
         expect(report.holdings[0].realised).toBeNull();
         expect(report.totals.realised).toBeNull();
         expect(report.closed).toEqual([]);
+    });
+
+    it("decodes each row's currency and the view block the golden carries", () => {
+        const report = decodeHoldingsReport(raw);
+        expect(report.holdings.map((h) => h.currency)).toEqual(["$", "$", "$", "$"]);
+        // sample.journal's holdings are all in `$`: nothing split. Its euro
+        // cash is money the tab can be shown in, so the control is offered.
+        expect(report.holdings.every((h) => h.priceGain === null && h.currencyGain === null)).toBe(true);
+        expect(report.totals.priceGain).toBeNull();
+        expect(report.commodities).toEqual({present: ["$"], showIn: ["EUR"], hasCosts: false});
+        expect(report.meta).toEqual({unpriced: [], fromCosts: []});
+        expect(report.totalsByCurrency?.map((group) => group.currency)).toEqual(["$"]);
+        expect(report.totalsByCurrency?.[0].totals.marketValue).toEqual(report.totals.marketValue);
+    });
+
+    // Literal: the shape `fixtures/conversions/multi-currency.journal` gives
+    // over HTTP, shown in ₹ (the server tests hold its hledger figures).
+    it("decodes a converted row's split gain, totals per currency and what stayed unconverted", () => {
+        const report = decodeHoldingsReport({
+            ...(raw as object),
+            holdings: [
+                {
+                    symbol: "SAP",
+                    name: "SAP",
+                    accounts: [],
+                    shares: dec(2, 0),
+                    basis: dec(307598, 1),
+                    price: null,
+                    marketValue: dec(33660, 0),
+                    gain: dec(29002, 1),
+                    gainPct: 9.43,
+                    currency: "₹",
+                    priceGain: dec(1870, 0),
+                    currencyGain: dec(10302, 1),
+                },
+            ],
+            totals: {
+                marketValue: dec(33660, 0),
+                basis: dec(307598, 1),
+                gain: dec(29002, 1),
+                gainPct: 9.43,
+                priceGain: dec(1870, 0),
+                currencyGain: dec(10302, 1),
+            },
+            totalsByCurrency: [
+                {currency: "₹", totals: {marketValue: dec(33660, 0), basis: null, gain: null, gainPct: null}},
+                {currency: "AUD", totals: {marketValue: dec(900, 0), basis: null, gain: null, gainPct: null}},
+            ],
+            commodities: {present: ["₹", "AUD"], showIn: ["₹"], hasCosts: false},
+            meta: {unpriced: ["AUD"], fromCosts: [{commodity: "SAP", target: "€", date: "2026-03-02", price: dec(170, 0)}]},
+        });
+        const sap = report.holdings[0];
+        expect(sap.currency).toBe("₹");
+        expect(sap.priceGain).toEqual({m: 1870n, p: 0});
+        expect(sap.currencyGain).toEqual({m: 10302n, p: 1});
+        expect(report.totals.currencyGain).toEqual({m: 10302n, p: 1});
+        expect(report.totalsByCurrency?.map((group) => [group.currency, group.totals.marketValue])).toEqual([
+            ["₹", {m: 33660n, p: 0}],
+            ["AUD", {m: 900n, p: 0}],
+        ]);
+        expect(report.meta?.unpriced).toEqual(["AUD"]);
+        expect(report.meta?.fromCosts).toEqual([{commodity: "SAP", target: "€", date: "2026-03-02", price: {m: 170n, p: 0}}]);
+    });
+
+    it("refuses a row without its currency, a meta without fromCosts, and a report without its view block", () => {
+        const rows = (raw as {holdings: Record<string, unknown>[]}).holdings;
+        expect(() => decodeHoldingsReport({...(raw as object), holdings: [without(rows[0], "currency")]})).toThrow(/currency/);
+        expect(() => decodeHoldingsReport({...(raw as object), meta: {unpriced: []}})).toThrow(/fromCosts/);
+        for (const key of ["totalsByCurrency", "commodities", "meta"]) {
+            expect(() => decodeHoldingsReport(without(raw as object as Record<string, unknown>, key)), `dropping ${key} was absorbed`).toThrow(ApiShapeError);
+        }
     });
 
     it("decodes the warning union", () => {
@@ -1010,6 +1113,7 @@ describe("UNIT nativeDecode — HoldingsReport over the holdings golden", () => 
             accounts: [],
             totals: {marketValue: dec(10552625, 3), basis: null, gain: null, gainPct: null},
             liveAt: null,
+            ...ONE_CURRENCY_VIEW,
         });
         expect(report.totals.marketValue).toEqual({m: 10552625n, p: 3});
         expect(report.totals.basis).toBeNull();
@@ -1047,6 +1151,7 @@ describe("UNIT nativeDecode — OtherHoldingsReport", () => {
         cost: dec(15000000, 2),
         change: dec(2500000, 2),
         changePct: 16.67,
+        currency: "$",
     };
     const RAW = {
         asOf: "2026-07-08",
@@ -1056,6 +1161,7 @@ describe("UNIT nativeDecode — OtherHoldingsReport", () => {
         totals: {value: dec(17500000, 2), cost: dec(15000000, 2), change: dec(2500000, 2), changePct: 16.67},
         warnings: [{account: "assets:foreign", kind: "unpriced", message: "no market price for FOO"}],
         liveAt: null,
+        ...ONE_CURRENCY_VIEW,
     };
 
     it("decodes the committed golden: a commodity-booked home and a dollar-booked car", () => {
@@ -1190,9 +1296,9 @@ describe("UNIT nativeDecode — OtherHoldingsReport", () => {
     });
 
     it("throws ApiShapeError when any unconditional key is missing", () => {
-        const ok = {asOf: "2026-07-08", base: "$", holdings: [], accounts: [], totals: {value: dec(0, 0)}, warnings: [], liveAt: null};
+        const ok = {asOf: "2026-07-08", base: "$", holdings: [], accounts: [], totals: {value: dec(0, 0)}, warnings: [], liveAt: null, ...ONE_CURRENCY_VIEW};
         expect(decodeOtherHoldingsReport(ok).holdings).toEqual([]);
-        for (const key of ["asOf", "base", "holdings", "accounts", "totals", "warnings", "liveAt"] as const) {
+        for (const key of ["asOf", "base", "holdings", "accounts", "totals", "warnings", "liveAt", "totalsByCurrency", "commodities", "meta"] as const) {
             expect(() => decodeOtherHoldingsReport(without(ok, key)), `dropping ${key} was absorbed`).toThrow(ApiShapeError);
         }
     });
@@ -1214,6 +1320,11 @@ describe("UNIT nativeDecode — HoldingsSeries over the holdings-series golden",
         expect(series.points[0].marketValue).toEqual({m: 10045300n, p: 3});
         expect(series.points[0].basis).toEqual({m: 9039460n, p: 3});
         expect(series.points[2].date).toBe("2026-07-08");
+    });
+
+    it("reads an absent notShown as nothing left out, and keeps one the engine sends", () => {
+        expect(decodeHoldingsSeries(golden("holdings-series")).notShown).toEqual([]);
+        expect(decodeHoldingsSeries({...(golden("holdings-series") as object), notShown: ["€"]}).notShown).toEqual(["€"]);
     });
 
     // Literal: every point in the golden has a basis.
@@ -1260,6 +1371,17 @@ describe("UNIT nativeDecode — InsightsReport over the insights golden", () => 
         expect(report.expenses.delta.get("EUR")).toEqual({m: -47575n, p: 2});
         expect(report.netWorth.current.get("$")).toEqual({m: 2103116950n, p: 4});
         expect(report.cashBalance.delta.get("$")).toEqual({m: 1523496n, p: 2});
+    });
+
+    it("decodes what the lists leave out, the meta and the Commodities offer", () => {
+        const report = decodeInsightsReport(raw);
+        // As recorded, the lists count dollars; the euro hotel bills are named.
+        expect(report.notShown).toEqual(["EUR"]);
+        expect(report.meta?.unpriced).toEqual([]);
+        expect(report.meta?.fromCosts.map((entry) => entry.commodity)).toEqual(["GLD", "TSLA"]);
+        expect(report.commodities?.present[0]).toBe("$");
+        // An engine from before the field sends none: nothing is named.
+        expect(decodeInsightsReport({...(raw as object), notShown: undefined}).notShown).toEqual([]);
     });
 
     it("decodes cost of living and investment performance", () => {
@@ -1562,12 +1684,12 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
 
     it("decodes the detected monthly charges", () => {
         const report = decodeSubscriptionsReport(raw);
-        expect(report.base).toBe("$");
         expect(report.asOf).toBe("2026-07-08");
         expect(report.lookbackStart).toBe("2024-07-08");
 
         const rent = report.monthly[0];
         expect(rent.payee).toBe("Oakview Properties");
+        expect(rent.commodity).toBe("$");
         expect(rent.cadence).toBe("monthly");
         expect(rent.typicalAmount).toEqual({m: 187500n, p: 2});
         expect(rent.annualizedCost).toEqual({m: 22500n, p: 0});
@@ -1577,6 +1699,11 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
         expect(rent.nextExpected).toBe("2026-08-01");
         expect(rent.accounts).toEqual(["expenses:housing:rent"]);
         expect(rent.manual).toBe(false);
+        // Each list's yearly cost, one entry per commodity, and the control's choices.
+        expect(report.monthlyTotals).toEqual([{commodity: "$", perYear: {m: 2286564n, p: 2}}]);
+        expect(report.annualTotals).toEqual([{commodity: "$", perYear: {m: 13900n, p: 2}}]);
+        expect(report.meta).toEqual({unpriced: [], fromCosts: []});
+        expect(report.commodities?.present).toEqual(["$", "EUR"]);
     });
 
     it("finds Prime as the only annual subscription, and that is deliberate", () => {
@@ -1607,13 +1734,13 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
     // flag is `false` everywhere in the golden.
     it("decodes a manually-tagged subscription", () => {
         const report = decodeSubscriptionsReport({
-            base: "",
             asOf: "2026-07-08",
             lookbackStart: "2024-07-08",
             monthly: [],
             annual: [
                 {
                     payee: "Domain Registrar",
+                    commodity: "",
                     cadence: "annual",
                     typicalAmount: dec(1800, 2),
                     annualizedCost: dec(1800, 2),
@@ -1625,24 +1752,32 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
                     manual: true,
                 },
             ],
+            monthlyTotals: [],
+            annualTotals: [{commodity: "", perYear: dec(1800, 2)}],
         });
         expect(report.annual[0].cadence).toBe("annual");
         expect(report.annual[0].manual).toBe(true);
-        // The bare-number commodity is a base like any other, not a missing one.
-        expect(report.base).toBe("");
+        // The bare-number commodity is a commodity like any other, not a missing one.
+        expect(report.annual[0].commodity).toBe("");
+        expect(report.annualTotals[0].commodity).toBe("");
     });
 
     it("rejects an unknown cadence", () => {
-        const bad = {base: "$", asOf: "2026-07-08", lookbackStart: "2024-07-08", monthly: [{...(raw as {monthly: object[]}).monthly[0], cadence: "weekly"}]};
+        const bad = {...(raw as object), monthly: [{...(raw as {monthly: object[]}).monthly[0], cadence: "weekly"}]};
         expect(() => decodeSubscriptionsReport(bad)).toThrow(/unknown cadence/);
     });
 
     it("throws ApiShapeError when lookbackStart is missing", () => {
-        expect(() => decodeSubscriptionsReport({base: "$", asOf: "2026-07-08"})).toThrow(ApiShapeError);
+        expect(() => decodeSubscriptionsReport({asOf: "2026-07-08"})).toThrow(ApiShapeError);
     });
 
-    it("throws ApiShapeError when base is missing, rather than assuming dollars", () => {
-        expect(() => decodeSubscriptionsReport({asOf: "2026-07-08", lookbackStart: "2024-07-08"})).toThrow(/base/);
+    it("throws ApiShapeError when a charge has no commodity, rather than assuming dollars", () => {
+        const row = without((raw as {monthly: object[]}).monthly[0] as {commodity: string}, "commodity");
+        expect(() => decodeSubscriptionsReport({...(raw as object), monthly: [row]})).toThrow(/commodity/);
+    });
+
+    it("throws ApiShapeError when a list's totals are missing, rather than reading nothing spent", () => {
+        expect(() => decodeSubscriptionsReport(without(raw as {monthlyTotals: object}, "monthlyTotals"))).toThrow(/monthlyTotals/);
     });
 });
 
@@ -2047,6 +2182,7 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
     const DECODED_META = {
         reportStyles: new Map(),
         dominantCommodity: "$",
+        money: new Set(),
         txnCount: 0,
         firstDate: null,
         lastDate: null,
@@ -2134,6 +2270,13 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         expect(decodeJournalInfo({...META}).outsideFiles).toEqual([]);
         expect(decodeJournalInfo({...META, outsideFiles: "../x.journal"}).outsideFiles).toEqual([]);
         expect(decodeJournalInfo({...META, outsideFiles: [7, "/Volumes/Shared/x.journal", null]}).outsideFiles).toEqual(["/Volumes/Shared/x.journal"]);
+    });
+
+    it("decodes the money a chart leads with, leniently", () => {
+        expect([...decodeJournalInfo({...META, money: ["$", "₹"]}).money]).toEqual(["$", "₹"]);
+        // An older engine sends none, and a chart then draws the most figures.
+        expect(decodeJournalInfo({...META}).money.size).toBe(0);
+        expect([...decodeJournalInfo({...META, money: ["€", 7, null]}).money]).toEqual(["€"]);
     });
 
     it("throws rather than labelling the screen with whatever a non-string stringifies to", () => {
@@ -2768,6 +2911,26 @@ describe("UNIT nativeDecode — a scenario's auto rules", () => {
     });
 });
 
+describe("UNIT nativeDecode — a scenario amount's cost and lot", () => {
+    const raw = golden("projections-seed") as {lines: Record<string, unknown>[]};
+    const withAnnotation = (annotation: unknown) => ({
+        ...raw,
+        lines: raw.lines.map((line, i) => (i === 0 ? {...line, amount: {...(line.amount as Record<string, unknown>), annotation}} : line)),
+    });
+
+    it("keeps the annotation exactly as served, and leaves it out when the server sent none", () => {
+        const scenario = decodeScenario(withAnnotation("{$250.00} @ $260.00"));
+        expect(scenario.lines[0].amount.annotation).toBe("{$250.00} @ $260.00");
+        expect(Object.isFrozen(scenario.lines[0].amount)).toBe(true);
+        expect("annotation" in scenario.lines[1].amount).toBe(false);
+    });
+
+    it("an annotation that is not a string throws rather than being dropped", () => {
+        expect(() => decodeScenario(withAnnotation(1.15))).toThrow(ApiShapeError);
+        expect(() => decodeScenario(withAnnotation(null))).toThrow(ApiShapeError);
+    });
+});
+
 describe("UNIT nativeDecode — the projection seed over its golden", () => {
     const raw = golden("projections-seed");
 
@@ -3167,6 +3330,208 @@ describe("UNIT nativeDecode — a projection run", () => {
     });
 });
 
+describe("UNIT nativeDecode — a prices update", () => {
+    const updated = (extra: Record<string, unknown> = {}) => ({
+        files: [{journalId: "prices.journal", label: "prices.journal", writable: true, priceCount: 4}],
+        results: [
+            {
+                symbol: "SAP",
+                yahooTicker: "SAP.DE",
+                outcome: "updated",
+                journalId: "prices.journal",
+                date: "2026-06-30",
+                price: {mantissa: "18000", places: 2},
+                ...extra,
+            },
+        ],
+    });
+
+    it("reads the commodity a price was written in, when it is not the base", () => {
+        expect(decodePricesUpdateResponse(updated({commodity: "€"})).results[0]!.commodity).toBe("€");
+    });
+
+    it("reads an absent commodity as the base", () => {
+        expect(decodePricesUpdateResponse(updated()).results[0]!.commodity).toBeNull();
+    });
+
+    it("refuses a commodity that is not a string", () => {
+        expect(() => decodePricesUpdateResponse(updated({commodity: 3}))).toThrow(ApiShapeError);
+    });
+
+    it("reads an exchange rate apart from a security's price, absent as a price", () => {
+        expect(decodePricesUpdateResponse(updated({symbol: "€", yahooTicker: "EURUSD=X", commodity: "$", rate: true})).results[0]).toMatchObject({
+            symbol: "€",
+            commodity: "$",
+            rate: true,
+        });
+        expect(decodePricesUpdateResponse(updated()).results[0]!.rate).toBe(false);
+    });
+});
+
+describe("UNIT nativeDecode — the prices status's exchange rates", () => {
+    // The shape `prices_api.rs` answers for a ₹ book that also holds $ and €
+    // (fixtures/conversions/multi-currency.journal); one currency can't be
+    // fetched, so it has a note and no pair.
+    const status = (extra: Record<string, unknown> = {}) => ({
+        editable: true,
+        quoteCommodity: "$",
+        symbols: [],
+        routes: [],
+        files: [],
+        ratesIn: "₹",
+        rates: [
+            {
+                commodity: "$",
+                code: "USD",
+                ticked: true,
+                from: "$",
+                to: "₹",
+                yahooTicker: "USDINR=X",
+                lastHeld: "2026-12-20",
+                due: true,
+                journalId: "prices/USD.prices",
+                create: true,
+                note: null,
+            },
+            {
+                commodity: "¥",
+                code: null,
+                ticked: false,
+                from: null,
+                to: null,
+                yahooTicker: null,
+                lastHeld: null,
+                due: false,
+                journalId: null,
+                create: false,
+                note: "¥ has no currency code Ledgeline knows.",
+            },
+        ],
+        ...extra,
+    });
+
+    it("reads each currency with its pair, ticker, file and note", () => {
+        const decoded = decodePricesStatus(status());
+        expect(decoded.ratesIn).toBe("₹");
+        expect(decoded.rates).toEqual([
+            {
+                commodity: "$",
+                code: "USD",
+                ticked: true,
+                from: "$",
+                to: "₹",
+                yahooTicker: "USDINR=X",
+                lastHeld: "2026-12-20",
+                due: true,
+                journalId: "prices/USD.prices",
+                create: true,
+                note: null,
+            },
+            {
+                commodity: "¥",
+                code: null,
+                ticked: false,
+                from: null,
+                to: null,
+                yahooTicker: null,
+                lastHeld: null,
+                due: false,
+                journalId: null,
+                create: false,
+                note: "¥ has no currency code Ledgeline knows.",
+            },
+        ]);
+    });
+
+    it("reads an engine older than exchange rates as offering none", () => {
+        const older: Record<string, unknown> = status();
+        delete older.ratesIn;
+        delete older.rates;
+        expect(decodePricesStatus(older)).toMatchObject({ratesIn: null, rates: []});
+    });
+
+    it("refuses rates it cannot read", () => {
+        expect(() => decodePricesStatus(status({rates: "€"}))).toThrow(ApiShapeError);
+        expect(() => decodePricesStatus(status({rates: [{commodity: 3}]}))).toThrow(ApiShapeError);
+        expect(() => decodePricesStatus(status({rates: [{commodity: "€", yahooTicker: 5}]}))).toThrow(ApiShapeError);
+    });
+});
+
+describe("UNIT nativeDecode — the Commodities block and the prices taken from costs", () => {
+    // Literals in the shape of fixtures/conversions/multi-currency.journal:
+    // the engine goldens (sample.journal) carry the block once the engine
+    // writes it, but not the cost-inferred prices this needs.
+    const BLOCK = {present: ["₹", "$", "€", "POINTS", "TOK", "AAPL", "SAP", "VTI"], showIn: ["₹", "$", "€"], hasCosts: true};
+    const FROM_COSTS = [
+        {commodity: "VTI", target: "$", date: "2026-05-01", price: dec(25000, 2)},
+        {commodity: "TOK", target: "$", date: "2026-04-10", price: dec(25, 7)},
+    ];
+    const ACCOUNTS = {buckets: ["2026-06"], periods: periodsOf(["2026-06"]), sections: []};
+
+    it("decodes the block beside meta on every report that offers the control", () => {
+        const reports = [
+            decodeBalanceSheetReport({...(GROUPED_BALANCE_SHEET as object), commodities: BLOCK}),
+            decodeBalanceSheetColumns({...(golden("balancesheet-columns") as object), commodities: BLOCK}),
+            decodeIncomeStatementReport({...(GROUPED_INCOME_STATEMENT as object), commodities: BLOCK}),
+            decodeFlowReport({...(FLOW_REPORT as object), commodities: BLOCK}),
+            decodeAccountReport({...ACCOUNTS, commodities: BLOCK}),
+        ];
+        for (const report of reports) {
+            expect(report.commodities).toEqual(BLOCK);
+            expect(Object.isFrozen(report.commodities)).toBe(true);
+            expect(Object.isFrozen(report.commodities?.present)).toBe(true);
+        }
+    });
+
+    it("reads no block as no control: Projections and an older engine send none", () => {
+        expect(decodeBalanceSheetReport(GROUPED_BALANCE_SHEET).commodities).toBeUndefined();
+        expect(decodeIncomeStatementReport(GROUPED_INCOME_STATEMENT).commodities).toBeUndefined();
+        expect(decodeAccountReport(ACCOUNTS).commodities).toBeUndefined();
+        expect(decodeAccountReport({...ACCOUNTS, commodities: null}).commodities).toBeUndefined();
+    });
+
+    it("demands every member of a block that is sent", () => {
+        for (const key of ["present", "showIn", "hasCosts"] as const) {
+            const partial = without(BLOCK, key);
+            expect(() => decodeBalanceSheetReport({...(GROUPED_BALANCE_SHEET as object), commodities: partial}), key).toThrow(ApiShapeError);
+        }
+        expect(() => decodeIncomeStatementReport({...(GROUPED_INCOME_STATEMENT as object), commodities: {...BLOCK, present: [1]}})).toThrow(/present/);
+    });
+
+    it("refuses Accounts' old per-commodity list rather than reading it as no block", () => {
+        const old = [{commodity: "AAPL", valueTargets: ["$"]}];
+        expect(() => decodeAccountReport({...ACCOUNTS, commodities: old})).toThrow(ApiShapeError);
+    });
+
+    it("decodes meta.fromCosts, each price exact", () => {
+        const report = decodeBalanceSheetReport({...(GROUPED_BALANCE_SHEET as object), meta: {unpriced: ["POINTS"], fromCosts: FROM_COSTS}});
+        expect(report.meta?.unpriced).toEqual(["POINTS"]);
+        expect(report.meta?.fromCosts).toEqual([
+            {commodity: "VTI", target: "$", date: "2026-05-01", price: {m: 25000n, p: 2}},
+            {commodity: "TOK", target: "$", date: "2026-04-10", price: {m: 25n, p: 7}},
+        ]);
+        expect(Object.isFrozen(report.meta?.fromCosts)).toBe(true);
+    });
+
+    it("reads an absent fromCosts as none, on every report's meta", () => {
+        expect(decodeBalanceSheetReport(GROUPED_BALANCE_SHEET).meta?.fromCosts).toEqual([]);
+        const flows = decodeFlowReport({...(FLOW_REPORT as object), meta: {unpriced: ["BTC"]}});
+        expect(flows.meta).toEqual({unpriced: ["BTC"], fromCosts: []});
+        const accounts = decodeAccountReport({...ACCOUNTS, meta: {unpriced: [], fromCosts: FROM_COSTS.slice(0, 1)}});
+        expect(accounts.meta?.fromCosts.map((price) => price.commodity)).toEqual(["VTI"]);
+    });
+
+    it("refuses a price from a cost that does not say what, in what, when and how much", () => {
+        const meta = (entry: Record<string, unknown>) => ({...(GROUPED_BALANCE_SHEET as object), meta: {unpriced: [], fromCosts: [entry]}});
+        const whole = FROM_COSTS[0];
+        for (const key of ["commodity", "target", "date", "price"] as const) {
+            expect(() => decodeBalanceSheetReport(meta(without(whole, key))), key).toThrow(ApiShapeError);
+        }
+        expect(() => decodeBalanceSheetReport(meta({...whole, date: "May 1"}))).toThrow(/YYYY-MM-DD/);
+        expect(() => decodeBalanceSheetReport({...(GROUPED_BALANCE_SHEET as object), meta: {unpriced: [], fromCosts: {}}})).toThrow(/fromCosts/);
+    });
+});
+
 describe("UNIT nativeDecode — renaming any wire key is detected, not absorbed", () => {
     // `[name, decoder, body]`. The body is `golden(name)` for everything the
     // `fixtures/native/v1` manifest can replay, which is almost all of it.
@@ -3249,6 +3614,30 @@ describe("UNIT nativeDecode — renaming any wire key is detected, not absorbed"
         // fixture to be a marked `projection-*.journal`, which would put a
         // second heading in the e2e picker (see that fixture's own comment).
         "projections-asset $.isDefault",
+        // An ABSENT `meta.fromCosts` must decode as none: the reports that
+        // could send no key once, and `decodeReportMeta` is shared by all
+        // of them. sample.journal's statements, budget, subscriptions,
+        // as-recorded sheet and as-recorded cash flow value nothing through
+        // a cost, so
+        // the list is `[]` on both sides of a rename. The balance-sheet
+        // columns golden, shown in $, and the net-worth golden, always
+        // valued, do use cost-implied prices, so a rename IS caught there,
+        // by the same decoder. The projection run reuses the cash-flow
+        // golden, so it inherits that golden's gap.
+        "balancesheet-grouped $.meta.fromCosts",
+        "cashflow $.meta.fromCosts",
+        "cashflow-range $.meta.fromCosts",
+        "cashflow-total $.meta.fromCosts",
+        "projections-run $.cashFlow.meta.fromCosts",
+        "projections-run $.compare.cashFlow.meta.fromCosts",
+        "budget $.meta.fromCosts",
+        "budget-gaps $.meta.fromCosts",
+        "subscriptions $.meta.fromCosts",
+        "incomestatement-flows $.meta.fromCosts",
+        "incomestatement-grouped $.meta.fromCosts",
+        "incomestatement-grouped-monthly $.meta.fromCosts",
+        "projections-run $.compare.incomeStatement.meta.fromCosts",
+        "projections-run $.incomeStatement.meta.fromCosts",
         // `incomestatement-grouped $.meta.unpriced` used to sit here: no income
         // or expense account in sample.journal holds an unpriced commodity at
         // ANY range, so the list is `[]` on both sides of that rename. It is

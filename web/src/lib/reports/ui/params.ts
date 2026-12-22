@@ -12,8 +12,27 @@
 // `end`/`count` but no `from` is translated to the from/to range it showed.
 // A balance-sheet link with no `interval` is the single-date sheet it always
 // was; its multi-period mode adds `interval` and `from`.
+//
+// The balance sheet, P&L and Accounts each carry their own Commodities choice
+// as `in`, `cost`, `only`/`except` (see `commodityChoiceToSearch`). An older
+// Accounts link's `commodity=X&as=Y` reads as `only=X&in=Y`.
 
+import {
+    AS_RECORDED,
+    AS_RECORDED_LABEL,
+    choiceLabel,
+    cleanCommodityChoice,
+    isAsRecorded,
+    isOnly,
+    listKey,
+    MARKET_VALUE_LABEL,
+    offersChoice,
+    followRemembered,
+    parseList,
+    type CommodityChoice,
+} from "#lib/components/commodityChoice.js";
 import type {ISODate} from "#lib/domain/types.js";
+import type {ReportCommodities} from "#lib/reports/types.js";
 import type {DepthCommand, DepthSpec} from "#lib/settings/hledgerConfTypes.js";
 import {bucketEnd, bucketStart, lastNBuckets, today} from "#lib/reports/periods.js";
 import {clampedInt, isIsoDate} from "#lib/url/params.js";
@@ -76,6 +95,44 @@ const PERIODIC_INTERVALS: readonly ReportInterval[] = ["monthly", "quarterly", "
 // Insights is the first (default) tab — the dashboard shown when Reports opens.
 export const TAB_ORDER: ReportTab[] = ["insights", "bs", "is", "cf", "nw", "accounts", "subs"];
 
+/**
+ * The tabs with a Commodities control, each with a choice of its own.
+ * ReportControls shows it on the statements; Insights and Subscriptions
+ * carry their own, inside their panels.
+ */
+export type CommodityTab = "bs" | "is" | "cf" | "nw" | "accounts" | "insights" | "subs";
+export const COMMODITY_TABS: readonly CommodityTab[] = ["bs", "is", "cf", "nw", "accounts", "insights", "subs"];
+
+/** Whether `tab` has a Commodities control. */
+export function hasCommodityChoice(tab: ReportTab): tab is CommodityTab {
+    return (COMMODITY_TABS as readonly string[]).includes(tab);
+}
+
+/**
+ * What `showIn: null` reads as on `tab`: "Market value" on Net worth, which
+ * always values (each holding at its latest price, as hledger's `-V`, or else
+ * at what it cost), and "As recorded" everywhere else.
+ */
+export function unconvertedLabel(tab: CommodityTab): string {
+    return tab === "nw" ? MARKET_VALUE_LABEL : AS_RECORDED_LABEL;
+}
+
+/**
+ * Every view with a remembered Commodities choice: the Reports tabs, then
+ * Budget, Projections, Holdings and the Home charts. A Reports tab offers the
+ * control once it is in `COMMODITY_TABS`.
+ */
+export type CommodityView = CommodityTab | "nw" | "cf" | "insights" | "subs" | "budget" | "projections" | "holdings" | "home";
+export const COMMODITY_VIEWS: readonly CommodityView[] = ["bs", "is", "accounts", "nw", "cf", "insights", "subs", "budget", "projections", "holdings", "home"];
+
+/** Every view's Commodities choice. */
+export type CommodityChoices = Readonly<Record<CommodityView, CommodityChoice>>;
+
+/** "As recorded" on every view: the default before anything is remembered. */
+export function asRecordedChoices(): CommodityChoices {
+    return Object.fromEntries(COMMODITY_VIEWS.map((view) => [view, AS_RECORDED])) as unknown as CommodityChoices;
+}
+
 export const TAB_LABELS: Record<ReportTab, string> = {
     insights: "Insights",
     bs: "Balance Sheet",
@@ -127,18 +184,12 @@ export interface ReportParams {
     /** Accounts: whether declared and known accounts with nothing in any column are rows too. */
     empty: boolean;
     /**
-     * Accounts: the one commodity every cell is narrowed to, and charted in;
-     * null for all of them. Client-side only (the report already carries
-     * every commodity), so it is not part of the report query.
+     * The balance sheet's, P&L's and Accounts' Commodities choices, one per
+     * tab: which commodities each keeps and what it shows them in. Part of the
+     * report query (the engine filters and converts). Only the active tab's is
+     * written to the URL.
      */
-    commodity: string | null;
-    /**
-     * Accounts: show `commodity` as this one instead, valued at each period's
-     * end (hledger's `--value=end,COMMODITY`); null shows it as written. Only
-     * with a commodity chosen. Unlike `commodity`, this IS part of the report
-     * query: the engine holds the prices.
-     */
-    showAs: string | null;
+    commodities: CommodityChoices;
     /** Insights: inclusive comparison-span start (split at its midpoint by the engine). */
     insStart: ISODate;
     /** Insights: inclusive comparison-span end. */
@@ -201,10 +252,11 @@ export const TAB_CONTROLS: Record<ReportTab, ControlsConfig> = {
 /**
  * What the controls bar is set to, in a line: the folded bar's summary below
  * `sm` (`FoldedControls`). Only what the tab's bar shows, in its order: the
- * dates, then the Interval (and Periods), then the depth. `""` for a tab with
- * no controls.
+ * dates, then the Interval (and Periods), then the depth, then the
+ * Commodities choice when the control shows (`offered`, the report's block)
+ * and is not "As recorded". `""` for a tab with no controls.
  */
-export function controlsSummary(p: ReportParams): string {
+export function controlsSummary(p: ReportParams, offered: ReportCommodities | null = null): string {
     const config = TAB_CONTROLS[p.tab];
     const range = rangeKeys(p.tab);
     const parts: string[] = [];
@@ -217,6 +269,9 @@ export function controlsSummary(p: ReportParams): string {
     // The P&L names its own depth.
     if (config.depth) parts.push(p.tab === "is" ? (p.isDepth === null ? "all depths" : `depth ${p.isDepth}`) : `depth ${p.depth}`);
     if (config.budget && p.isBudget) parts.push("budget");
+    if (hasCommodityChoice(p.tab) && offersChoice(offered) && !isAsRecorded(p.commodities[p.tab])) {
+        parts.push(choiceLabel(p.commodities[p.tab], offered.present, unconvertedLabel(p.tab)));
+    }
     return parts.join(" · ");
 }
 
@@ -340,8 +395,7 @@ export function defaultReportParams(now: ISODate = today()): ReportParams {
         isDepth: null,
         isBudget: false,
         empty: false,
-        commodity: null,
-        showAs: null,
+        commodities: asRecordedChoices(),
         insStart: ins.start,
         insEnd: ins.end,
     };
@@ -454,6 +508,7 @@ export function paramsToSearch(p: ReportParams): string {
     if (p.tab === "insights") {
         q.set("istart", p.insStart);
         q.set("iend", p.insEnd);
+        commodityChoiceToSearch(p.commodities.insights, q);
         return q.toString();
     }
     const c = TAB_CONTROLS[p.tab];
@@ -464,6 +519,7 @@ export function paramsToSearch(p: ReportParams): string {
             q.set("from", p.bsFrom);
             q.set("interval", p.interval);
         }
+        if (hasCommodityChoice(p.tab)) commodityChoiceToSearch(p.commodities[p.tab], q);
         return q.toString();
     }
     if (c.range) {
@@ -480,9 +536,47 @@ export function paramsToSearch(p: ReportParams): string {
     } else if (c.depth) q.set("depth", String(p.depth));
     if (c.budget && p.isBudget) q.set("budget", "1");
     if (p.tab === "accounts") q.set("empty", p.empty ? "1" : "0");
-    if (p.tab === "accounts" && p.commodity !== null) q.set("commodity", p.commodity);
-    if (p.tab === "accounts" && p.commodity !== null && p.showAs !== null) q.set("as", p.showAs);
+    if (hasCommodityChoice(p.tab)) commodityChoiceToSearch(p.commodities[p.tab], q);
     return q.toString();
+}
+
+// --- The Commodities choice in the URL -------------------------------------
+
+/** Every URL param that states a Commodities choice. The old Accounts `as` counted only beside its `commodity`. */
+const COMMODITY_URL_PARAMS = ["in", "cost", "only", "except", "commodity"] as const;
+
+/**
+ * Write `choice` into `q`: `in=₹`, `cost=1`, and `only=$,€` or `except=POINTS`
+ * (sorted, comma-separated). "As recorded" writes nothing, so a plain link is
+ * the one it always was.
+ */
+export function commodityChoiceToSearch(choice: CommodityChoice, q: URLSearchParams): void {
+    if (choice.showIn !== null) q.set("in", choice.showIn);
+    if (choice.atCost) q.set("cost", "1");
+    if (isOnly(choice)) {
+        if (choice.only.length > 0) q.set("only", listKey(choice.only));
+    } else if (choice.except.length > 0) q.set("except", listKey(choice.except));
+}
+
+/**
+ * The choice a URL states, or null when it states none (the remembered
+ * choice applies then). `only` wins over `except`, as on the engine. An
+ * Accounts link from before the control, `commodity=X&as=Y`, reads as
+ * `only=X&in=Y`.
+ */
+export function searchCommodityChoice(q: URLSearchParams): CommodityChoice | null {
+    if (!COMMODITY_URL_PARAMS.some((name) => q.has(name))) return null;
+    const legacy = q.get("commodity");
+    if (legacy !== null && !q.has("only") && !q.has("except")) {
+        return cleanCommodityChoice({showIn: q.get("in") ?? q.get("as"), atCost: q.get("cost") === "1", only: [legacy]});
+    }
+    const only = q.get("only");
+    const except = q.get("except");
+    return cleanCommodityChoice({
+        showIn: q.get("in"),
+        atCost: q.get("cost") === "1",
+        ...(only !== null ? {only: parseList(only)} : {except: except === null ? [] : parseList(except)}),
+    });
 }
 
 const isTab = (v: string): v is ReportTab => (TAB_ORDER as string[]).includes(v);
@@ -527,6 +621,24 @@ function cashFlowRange(q: URLSearchParams, interval: ReportInterval, dflt: Repor
     return {cfFrom: parseDate(q.get("from"), dflt.cfFrom), cfTo: parseDate(q.get("to"), dflt.cfTo)};
 }
 
+/** `dflt` with the active tab's choice replaced by the one the URL states, when it states one. */
+function commoditiesFromSearch(q: URLSearchParams, tab: ReportTab, dflt: CommodityChoices): CommodityChoices {
+    if (!hasCommodityChoice(tab)) return dflt;
+    const stated = searchCommodityChoice(q);
+    return stated === null ? dflt : {...dflt, [tab]: stated};
+}
+
+/**
+ * `followRemembered` for every view at once: the views whose remembered
+ * choice changed take it, and the rest keep what they show. Returns `shown`
+ * itself when no view moved, as on a reconnect.
+ */
+export function followRememberedChoices(shown: CommodityChoices, before: CommodityChoices, after: CommodityChoices): CommodityChoices {
+    const moved = COMMODITY_VIEWS.filter((view) => followRemembered(shown[view], before[view], after[view]) !== shown[view]);
+    if (moved.length === 0) return shown;
+    return Object.freeze({...shown, ...Object.fromEntries(moved.map((view) => [view, after[view]]))});
+}
+
 /** A P&L link's `depth`: null (unlimited) when absent or malformed. 0 is the sentinel, below the clamp's floor of 1. */
 function isDepthParam(q: URLSearchParams): number | null {
     const depth = clampedInt(q.get("depth"), 1, 99, 0);
@@ -562,8 +674,8 @@ export function searchToParams(search: string, dflt: ReportParams): ReportParams
         isDepth: tab === "is" ? isDepthParam(q) : dflt.isDepth,
         isBudget: tab === "is" ? q.get("budget") === "1" : dflt.isBudget,
         empty: tab === "accounts" ? q.get("empty") === "1" : dflt.empty,
-        commodity: tab === "accounts" ? q.get("commodity") : dflt.commodity,
-        showAs: tab === "accounts" && q.get("commodity") !== null ? q.get("as") : dflt.showAs,
+        // The URL states the active tab's choice only; the others keep theirs.
+        commodities: commoditiesFromSearch(q, tab, dflt.commodities),
         insStart: parseDate(q.get("istart"), dflt.insStart),
         insEnd: parseDate(q.get("iend"), dflt.insEnd),
     };

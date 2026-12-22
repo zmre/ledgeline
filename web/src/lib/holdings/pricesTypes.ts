@@ -71,6 +71,35 @@ export interface AutoPricesStatus {
     backoffUntil: number | null;
 }
 
+/**
+ * One of the books' currencies other than `PricesStatus.ratesIn`, which
+ * Settings → Prices offers an exchange rate for. Only books with two or more
+ * currencies have any.
+ */
+export interface PriceRate {
+    /** The currency as the books write it (`€`). */
+    commodity: string;
+    /** Its ISO code (`EUR`), when Ledgeline knows it. */
+    code: string | null;
+    /** The effective `exchangeRates` setting names it. */
+    ticked: boolean;
+    /** What its `P` lines price, and what in: `€` and `$` for `P DATE € $1.08`. Null with a `note`. */
+    from: string | null;
+    to: string | null;
+    /** The Yahoo Finance ticker its rate is looked up as (`EURUSD=X`). Null with a `note`. */
+    yahooTicker: string | null;
+    /** The last date on or before today it was held or used: today while an account holds it. Null: never. */
+    lastHeld: string | null;
+    /** Held or used on or after the latest completed close, so Update prices fetches it when ticked. */
+    due: boolean;
+    /** The file its next rate goes to, whether or not it exists yet; null when an update has nowhere to write. */
+    journalId: string | null;
+    /** That file does not exist yet; the update creates it. */
+    create: boolean;
+    /** Why no rate can be fetched for it (no currency code, say). */
+    note: string | null;
+}
+
 /** `GET /api/prices/status`. */
 export interface PricesStatus {
     editable: boolean;
@@ -82,12 +111,20 @@ export interface PricesStatus {
     /** Every file already holding prices, most first; with none, the files a first price could go to. */
     files: PricesFile[];
     auto: AutoPricesStatus;
+    /** The books' most-used currency, which exchange rates are priced in unless the books already price a currency another way. Null with fewer than two currencies. */
+    ratesIn: string | null;
+    /** The books' other currencies, most used first. Empty with fewer than two currencies. */
+    rates: PriceRate[];
 }
 
-/** What happened to one symbol during an update — the structured equivalent of what the bash scripts printed per symbol. */
 /**
- * `refused`: Yahoo answered a coin-tagged commodity's ticker with something
- * that is not a coin, so nothing was written; `warning` says why.
+ * What happened to one symbol during an update — the structured equivalent of
+ * what the bash scripts printed per symbol.
+ *
+ * `refused`: Yahoo answered, but nothing was written because the answer can't
+ * be recorded as asked: a coin-tagged commodity's ticker that is not a coin, a
+ * rate that is not the pair asked for, or a price Yahoo names no currency for
+ * (Ledgeline won't guess one). `warning` says which.
  */
 export type PriceOutcome = "updated" | "duplicate" | "not-found" | "fetch-error" | "refused";
 
@@ -101,8 +138,15 @@ export interface PriceResult {
     date: string | null;
     /** Present for `updated` and `duplicate`. */
     price: Dec | null;
+    /**
+     * The commodity `price` is in, when it is not the Holdings base: `EUR`
+     * for SAP.DE in a `$` book, `£` for a London stock. Null is the base.
+     */
+    commodity: string | null;
     /** What Yahoo says it priced ("Bitcoin USD"), when it says. */
     name: string | null;
+    /** An exchange rate, not a security's price: `symbol` (a currency) priced in `commodity`. */
+    rate: boolean;
     /**
      * Something to tell the user about this symbol: priced as
      * something other than the coin its symbol suggests, refused for that

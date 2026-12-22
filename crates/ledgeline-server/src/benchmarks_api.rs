@@ -49,7 +49,7 @@ use axum::response::Response;
 use futures::stream::{self, StreamExt};
 use ledgeline_core::edit::render_dec;
 use ledgeline_core::holdings::benchmark::{Close, benchmark_returns, simulate_benchmark};
-use ledgeline_core::holdings::{DatedFlow, HoldingsPoint, holdings_series_and_flows, is_us_dollar};
+use ledgeline_core::holdings::{CurrencyCodes, DatedFlow, HoldingsPoint};
 use ledgeline_core::parse_journal;
 use ledgeline_core::reports::periods::{add_days, weekday_on_or_before};
 use serde::{Deserialize, Serialize};
@@ -58,7 +58,10 @@ use std::sync::Arc;
 
 use crate::AppState;
 use crate::error::AppError;
-use crate::reports_api::{HoldingsSeriesQuery, compute, stocks_series_request, today_utc};
+use crate::reports_api::{
+    HoldingsSeriesQuery, compute, live_report_prices, shown_stocks_series, stocks_series_request,
+    today_utc,
+};
 use crate::security::no_store_json;
 use crate::sidecar::{FETCH_CONCURRENCY, Sidecar, parse_symbol_list};
 use crate::yahoo::{FetchedPrice, YahooError};
@@ -346,6 +349,9 @@ fn parse_cache(text: &str) -> Result<BenchmarkCache, String> {
 /// Everything the blocking pool computes before any network call.
 struct Prepared {
     base: String,
+    /// The base is the US dollar in this journal: `$` untagged, or anything
+    /// its `currency:` tag says is `USD`.
+    base_is_usd: bool,
     points: Vec<HoldingsPoint>,
     flows: Vec<DatedFlow>,
     wanted: Vec<&'static str>,
@@ -397,18 +403,22 @@ fn prepare(
     // `series_query.symbols` read THIS route's `symbols` — the benchmark list
     // — so the holdings filter is swapped in from `holdings`.
     let series_query = series_query.with_symbols(symbols.holdings);
-    let (scope, window) =
+    let request =
         stocks_series_request(journal, series_query, crate::ui_prefs::return_income(state))?;
-    let (series, flows) = holdings_series_and_flows(
-        &journal.transactions,
+    // The holdings the chart draws, in the currency it draws them in.
+    let (shown, flows) = shown_stocks_series(
+        journal,
         &journal.prices,
-        &journal.accounts,
-        &journal.commodity_tags,
-        &scope,
-        &window,
+        &live_report_prices(journal, &journal.prices)?,
+        &request,
+        &request.window,
     )?;
+    let series = shown.series;
+    let base_is_usd =
+        CurrencyCodes::from_tags(&journal.commodity_tags).iso_code(&series.base) == Some("USD");
     Ok(Prepared {
         base: series.base,
+        base_is_usd,
         points: series.points,
         flows: flows.flows,
         wanted,
@@ -429,7 +439,7 @@ pub(crate) async fn benchmarks(
             benchmarks: Vec::new(),
         }));
     };
-    if !is_us_dollar(&prepared.base) {
+    if !prepared.base_is_usd {
         let message = format!(
             "Benchmarks are priced in US dollars, and these holdings are valued in {}.",
             prepared.base

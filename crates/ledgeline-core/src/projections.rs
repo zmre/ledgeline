@@ -102,8 +102,8 @@ mod unusual;
 
 pub use backtest::{
     ComparedStatements, PROJECTED_KEY_PREFIX, backtest_warnings, compared_accounts,
-    compared_statements, project_backtest, reference_compared_accounts,
-    reference_compared_statements,
+    compared_income_statement, compared_statements, project_backtest, reference_compared_accounts,
+    reference_compared_income_statement, reference_compared_statements,
 };
 pub use discovery::{
     CreateRefusal, DiscoveredProjection, Discovery, ProjectionPath, default_conflict, discover,
@@ -117,8 +117,8 @@ pub use forecast::{
 };
 pub use real_side::{
     AccountsOpts, JournalFacts, ProjectedStatements, RealKey, RealSide, StatementOpts,
-    project_cached, projected_accounts, projected_statements, reference_accounts,
-    reference_statements,
+    project_cached, projected_accounts, projected_income_statement, projected_statements,
+    reference_accounts, reference_income_statement, reference_statements,
 };
 pub use unusual::{LineRate, Unusual, UnusualKind};
 

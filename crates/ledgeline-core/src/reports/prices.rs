@@ -278,6 +278,18 @@ impl<'a> Hit<'a> {
             style: view.style(),
         }
     }
+
+    /// The price as an owned [`UsedPrice`].
+    fn used(&self) -> UsedPrice {
+        UsedPrice {
+            layer: self.layer,
+            commodity: self.table.commodity(self.pair.from).clone(),
+            target: self.target().clone(),
+            date: self.date().to_string(),
+            price: self.quote().quantity,
+            reversed: false,
+        }
+    }
 }
 
 /// The newer of two hits.
@@ -317,39 +329,6 @@ impl PriceDb {
     ) -> PriceDb {
         PriceDb::layered(
             std::iter::once(PriceLayer::all(PriceTable::from(inferred)))
-                .chain(explicit.price_layers()),
-        )
-    }
-
-    /// `explicit`'s prices over one fixed price per unit alias
-    /// (`commodity TOK ; alias: 1e-3 kTOK` prices `TOK` at `0.001 kTOK` from
-    /// the earliest date), as hledger 2's `-X kTOK` converts through the
-    /// alias. The alias prices are the lowest layer. Kept to valuations that
-    /// offer "show as": nothing here is a directive of the journal's.
-    #[must_use]
-    pub fn with_unit_aliases(
-        aliases: &[crate::model::CommodityAlias],
-        explicit: &(impl PriceSet + ?Sized),
-    ) -> PriceDb {
-        let style = crate::view::wire::default_style();
-        let directives: Vec<PriceDirective> = crate::parse::unit_alias_rates(aliases)
-            .into_iter()
-            .map(|(canonical, symbol, rate)| PriceDirective {
-                date: "0000-01-01".to_string(),
-                commodity: canonical,
-                price: Amount {
-                    commodity: Commodity(symbol),
-                    quantity: rate,
-                    style: style.clone(),
-                    cost: None,
-                    lot: None,
-                    commodity_as_written: None,
-                },
-                source_file: std::path::PathBuf::new(),
-            })
-            .collect();
-        PriceDb::layered(
-            std::iter::once(PriceLayer::all(PriceTable::from(directives.as_slice())))
                 .chain(explicit.price_layers()),
         )
     }
@@ -438,20 +417,7 @@ impl PriceDb {
         &self,
         commodities: impl IntoIterator<Item = &'a Commodity>,
     ) -> BTreeMap<Commodity, Vec<Commodity>> {
-        let mut edges: BTreeMap<&Commodity, BTreeSet<&Commodity>> = BTreeMap::new();
-        for layer in self.layers.iter() {
-            for pair in layer.table.pairs() {
-                if layer.count(pair) == 0 {
-                    continue;
-                }
-                let (from, to) = (
-                    layer.table.commodity(pair.from),
-                    layer.table.commodity(pair.to),
-                );
-                edges.entry(from).or_default().insert(to);
-                edges.entry(to).or_default().insert(from);
-            }
-        }
+        let edges = self.undirected_edges();
         let rank = |commodity: &Commodity| {
             self.targets
                 .iter()
@@ -479,6 +445,70 @@ impl PriceDb {
                 (root.clone(), reached)
             })
             .collect()
+    }
+
+    /// Of `candidates`, each that [`PriceDb::value_targets`] lists for at
+    /// least one commodity of `from` other than itself: the union of their
+    /// lists, narrowed to `candidates`, in one walk of the price graph rather
+    /// than one per commodity (a journal holding forty funds among thousands
+    /// would walk the same thousands forty times).
+    #[must_use]
+    pub fn connected_targets(
+        &self,
+        from: &BTreeSet<Commodity>,
+        candidates: &BTreeSet<Commodity>,
+    ) -> BTreeSet<Commodity> {
+        let edges = self.undirected_edges();
+        // Label the connected part of the graph around each commodity of
+        // `from`, counting how many of `from` each part holds.
+        let mut part_of: BTreeMap<&Commodity, usize> = BTreeMap::new();
+        let mut held_in: Vec<usize> = Vec::new();
+        for root in from {
+            if let Some(&part) = part_of.get(root) {
+                held_in[part] += 1;
+                continue;
+            }
+            let part = held_in.len();
+            held_in.push(1);
+            part_of.insert(root, part);
+            let mut queue = vec![root];
+            while let Some(node) = queue.pop() {
+                for next in edges.get(node).into_iter().flatten() {
+                    if !part_of.contains_key(next) {
+                        part_of.insert(next, part);
+                        queue.push(next);
+                    }
+                }
+            }
+        }
+        candidates
+            .iter()
+            .filter(|candidate| {
+                part_of
+                    .get(candidate)
+                    .is_some_and(|&part| held_in[part] > usize::from(from.contains(*candidate)))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Every pair some layer prices, as neighbours both ways.
+    fn undirected_edges(&self) -> BTreeMap<&Commodity, BTreeSet<&Commodity>> {
+        let mut edges: BTreeMap<&Commodity, BTreeSet<&Commodity>> = BTreeMap::new();
+        for layer in self.layers.iter() {
+            for pair in layer.table.pairs() {
+                if layer.count(pair) == 0 {
+                    continue;
+                }
+                let (from, to) = (
+                    layer.table.commodity(pair.from),
+                    layer.table.commodity(pair.to),
+                );
+                edges.entry(from).or_default().insert(to);
+                edges.entry(to).or_default().insert(from);
+            }
+        }
+        edges
     }
 
     /// Every commodity some price in the database prices, ascending.
@@ -552,6 +582,135 @@ impl PriceDb {
         target: &Commodity,
         as_of: &str,
     ) -> Option<PriceQuote<'_>> {
+        self.direct_hit(commodity, target, as_of)
+            .map(|hit| hit.quote())
+    }
+
+    /// What one unit of `from` is worth in `to` at `as_of`, and the prices it
+    /// took — [`value_at`]'s rate (a direct price when there is one, else the
+    /// [`PriceGraph`]'s chain), with its provenance. `None` when nothing
+    /// connects them, and for `from == to`, which needs no price.
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow while combining a chain.
+    pub fn route(
+        &self,
+        from: &Commodity,
+        to: &Commodity,
+        as_of: &str,
+    ) -> Result<Option<Route>, DecError> {
+        if from == to {
+            return Ok(None);
+        }
+        if let Some(hit) = self.direct_hit(from, to, as_of) {
+            return Ok(Some(Route {
+                rate: hit.quote().quantity,
+                used: vec![hit.used()],
+            }));
+        }
+        self.graph_at(as_of).route(from, to)
+    }
+
+    /// The latest price of `commodity` at `as_of`, in whatever it is priced
+    /// in, reading only the layers at index `min_layer` and above: hledger's
+    /// "default valuation commodity" for `-V`, with the lower layers (unit
+    /// alias rates, which are no market price) left out.
+    #[must_use]
+    pub fn latest_from(
+        &self,
+        commodity: &Commodity,
+        as_of: &str,
+        min_layer: usize,
+    ) -> Option<UsedPrice> {
+        self.latest_from_where(commodity, as_of, min_layer, |_| true)
+    }
+
+    /// [`PriceDb::latest_from`], over the prices whose target `target_ok`
+    /// accepts.
+    #[must_use]
+    pub fn latest_from_where(
+        &self,
+        commodity: &Commodity,
+        as_of: &str,
+        min_layer: usize,
+        target_ok: impl Fn(&Commodity) -> bool,
+    ) -> Option<UsedPrice> {
+        self.hits(commodity, as_of)
+            .filter(|hit| hit.layer >= min_layer && target_ok(hit.target()))
+            .fold(None, |best, hit| Some(newer(best, hit)))
+            .map(|hit| hit.used())
+    }
+
+    /// The latest price INTO `commodity` at `as_of` in the layer at index
+    /// `layer` alone, from a commodity `from_ok` accepts, marked
+    /// [`UsedPrice::reversed`]: what a price of something else says one unit
+    /// of `commodity` is worth, read backwards. As stored, so its `commodity`
+    /// is the other one and its `price` is per unit of that.
+    #[must_use]
+    pub fn latest_into(
+        &self,
+        commodity: &Commodity,
+        as_of: &str,
+        layer: usize,
+        from_ok: impl Fn(&Commodity) -> bool,
+    ) -> Option<UsedPrice> {
+        let price_layer = self.layers.get(layer)?;
+        let id = price_layer.table.commodity_id(commodity)?;
+        let bound = price_layer.bound(as_of);
+        price_layer
+            .table
+            .pairs_to(id)
+            .filter(|pair| from_ok(price_layer.table.commodity(pair.from)))
+            .filter_map(|pair| {
+                price_layer.latest(pair, bound).map(|row| Hit {
+                    layer,
+                    table: &price_layer.table,
+                    pair,
+                    row,
+                })
+            })
+            .fold(None, |best, hit| Some(newer(best, hit)))
+            .map(|hit| UsedPrice {
+                reversed: true,
+                ..hit.used()
+            })
+    }
+
+    /// Whether some price in a layer at index `min_layer` or above is dated on
+    /// or before `as_of`.
+    #[must_use]
+    pub fn any_by(&self, as_of: &str, min_layer: usize) -> bool {
+        self.layers
+            .iter()
+            .skip(min_layer)
+            .any(|layer| layer.bound(as_of) > 0)
+    }
+
+    /// Every commodity something is priced IN, at any date, by a price in a
+    /// layer at index `min_layer` or above.
+    #[must_use]
+    pub fn targets_from(&self, min_layer: usize) -> BTreeSet<Commodity> {
+        self.layers
+            .iter()
+            .skip(min_layer)
+            .flat_map(|layer| {
+                layer
+                    .table
+                    .pairs()
+                    .iter()
+                    .filter(|pair| layer.count(pair) > 0)
+                    .map(|pair| layer.table.commodity(pair.to).clone())
+            })
+            .collect()
+    }
+
+    /// [`PriceDb::lookup_in`]'s row, with its layer.
+    fn direct_hit(
+        &self,
+        commodity: &Commodity,
+        target: &Commodity,
+        as_of: &str,
+    ) -> Option<Hit<'_>> {
         self.layers
             .iter()
             .enumerate()
@@ -566,7 +725,6 @@ impl PriceDb {
                 })
             })
             .fold(None, |best, hit| Some(newer(best, hit)))
-            .map(|hit| hit.quote())
     }
 
     /// Default valuation target (most frequent price commodity; `None` when
@@ -614,6 +772,31 @@ impl PriceDb {
         memo.insert(as_of.to_string(), Arc::clone(&graph));
         graph
     }
+}
+
+/// One fixed price per unit alias: `commodity TOK ; alias: 1e-3 kTOK` prices
+/// `TOK` at `0.001 kTOK` from the earliest date, as hledger 2's `-X kTOK`
+/// converts through the alias. None of these is a directive of the journal's.
+pub(crate) fn unit_alias_directives(
+    aliases: &[crate::model::CommodityAlias],
+) -> Vec<PriceDirective> {
+    let style = crate::view::wire::default_style();
+    crate::parse::unit_alias_rates(aliases)
+        .into_iter()
+        .map(|(canonical, symbol, rate)| PriceDirective {
+            date: "0000-01-01".to_string(),
+            commodity: canonical,
+            price: Amount {
+                commodity: Commodity(symbol),
+                quantity: rate,
+                style: style.clone(),
+                cost: None,
+                lot: None,
+                commodity_as_written: None,
+            },
+            source_file: std::path::PathBuf::new(),
+        })
+        .collect()
 }
 
 /// The prefix of `items` — sorted ascending by `date_of` — dated on or before
@@ -666,8 +849,66 @@ impl std::fmt::Debug for PriceGraph {
     }
 }
 
-/// A node's outgoing edges: `(node, rate)` in hledger's edge order.
-type Edges = Arc<[(usize, Dec)]>;
+/// A node's outgoing edges, in hledger's edge order.
+type Edges = Arc<[Edge]>;
+
+/// One edge out of a node: one unit of it is worth `rate` units of `to`.
+#[derive(Debug, Clone, Copy)]
+struct Edge {
+    to: usize,
+    rate: Dec,
+    kind: EdgeKind,
+}
+
+/// Where an [`Edge`] came from, so a route can name the prices it used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EdgeKind {
+    /// A price of the node itself, in `to`.
+    Forward,
+    /// A price of `to` in the node, read backwards (`1/rate`).
+    Reverse,
+    /// A commodity alias's fixed rate.
+    Alias,
+}
+
+/// One hop of a chain [`PriceGraph::shortest_path`] found.
+#[derive(Debug, Clone, Copy)]
+struct Step {
+    from: usize,
+    to: usize,
+    rate: Dec,
+    kind: EdgeKind,
+}
+
+/// A price a valuation was made with: one unit of `commodity` was worth
+/// `price` units of `target` from `date`, as the price layer at index
+/// `layer` of its [`PriceDb`] said.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct UsedPrice {
+    /// The [`PriceDb`] layer the price is in, lowest precedence first.
+    pub layer: usize,
+    /// The commodity priced.
+    pub commodity: Commodity,
+    /// The commodity it is priced in.
+    pub target: Commodity,
+    /// The price's own date.
+    pub date: String,
+    /// Units of `target` per unit of `commodity`.
+    pub price: Dec,
+    /// Whether the route read it backwards, from `target` to `commodity`.
+    pub reversed: bool,
+}
+
+/// What one unit of a commodity is worth in another, and the prices that
+/// rate was made from ([`PriceDb::route`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Route {
+    /// Units of the target per unit of the commodity.
+    pub rate: Dec,
+    /// Every market price on the way, in order. Alias rates are not prices
+    /// and are not listed.
+    pub used: Vec<UsedPrice>,
+}
 
 /// What a [`PriceGraph`] has found so far.
 #[derive(Default)]
@@ -725,10 +966,56 @@ impl PriceGraph {
                     })
                     .flatten()
             })
-            .map(|chain| chain_rate(&chain))
+            .map(|chain| chain_rate(&chain.iter().map(|step| step.rate).collect::<Vec<_>>()))
             .transpose()?;
         state.rates.insert((start, end), rate);
         Ok(rate)
+    }
+
+    /// [`PriceGraph::rate`], with the market prices the chain is made of.
+    /// Not memoized: callers that ask often keep their own cache.
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow while combining a chain.
+    pub fn route(&self, from: &Commodity, to: &Commodity) -> Result<Option<Route>, DecError> {
+        if from == to {
+            return Ok(None);
+        }
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let (start, end) = (state.id(from), state.id(to));
+        let Some(chain) = self
+            .shortest_path(&mut state, start, end, false, false)
+            .or_else(|| self.shortest_path(&mut state, start, end, true, false))
+            .or_else(|| {
+                (!self.aliases.is_empty())
+                    .then(|| {
+                        self.shortest_path(&mut state, start, end, false, true)
+                            .or_else(|| self.shortest_path(&mut state, start, end, true, true))
+                    })
+                    .flatten()
+            })
+        else {
+            return Ok(None);
+        };
+        let rate = chain_rate(&chain.iter().map(|step| step.rate).collect::<Vec<_>>())?;
+        let used = chain
+            .iter()
+            .filter_map(|step| {
+                let (priced, target, reversed) = match step.kind {
+                    EdgeKind::Alias => return None,
+                    EdgeKind::Forward => (step.from, step.to, false),
+                    EdgeKind::Reverse => (step.to, step.from, true),
+                };
+                let (priced, target) = (state.names[priced].clone(), state.names[target].clone());
+                self.forward_hits(&priced)
+                    .get(&target)
+                    .map(|hit| UsedPrice {
+                        reversed,
+                        ..hit.used()
+                    })
+            })
+            .collect();
+        Ok(Some(Route { rate, used }))
     }
 
     /// The forward edges out of `node`: each target's latest price across the
@@ -767,9 +1054,13 @@ impl PriceGraph {
         }
         let name = state.names[node].clone();
         let forward = self.forward_hits(&name);
-        let mut edges: Vec<(usize, Dec)> = forward
+        let mut edges: Vec<Edge> = forward
             .iter()
-            .map(|(target, hit)| (state.id(target), hit.quote().quantity))
+            .map(|(target, hit)| Edge {
+                to: state.id(target),
+                rate: hit.quote().quantity,
+                kind: EdgeKind::Forward,
+            })
             .collect();
         let forward_edges: Edges = edges.clone().into();
         if reverse {
@@ -797,7 +1088,11 @@ impl PriceGraph {
             }
             for (source, hit) in back {
                 if let Some(rate) = reverse_rate(hit.quote().quantity) {
-                    edges.push((state.id(source), rate));
+                    edges.push(Edge {
+                        to: state.id(source),
+                        rate,
+                        kind: EdgeKind::Reverse,
+                    });
                 }
             }
             let all: Edges = edges.into();
@@ -816,7 +1111,7 @@ impl PriceGraph {
     /// units, and the reverse.
     fn alias_edges(&self, state: &mut GraphState, node: usize, reverse: bool) -> Edges {
         let market = self.edges(state, node, true);
-        let mut edges: Vec<(usize, Dec)> = self.edges(state, node, reverse).to_vec();
+        let mut edges: Vec<Edge> = self.edges(state, node, reverse).to_vec();
         let name = state.names[node].clone();
         for alias in self.aliases.iter() {
             let (other, rate) = if alias.canonical == name {
@@ -828,10 +1123,14 @@ impl PriceGraph {
             };
             let other = state.id(other);
             if let Some(rate) = rate
-                && !market.iter().any(|&(next, _)| next == other)
-                && !edges.iter().any(|&(next, _)| next == other)
+                && !market.iter().any(|edge| edge.to == other)
+                && !edges.iter().any(|edge| edge.to == other)
             {
-                edges.push((other, rate));
+                edges.push(Edge {
+                    to: other,
+                    rate,
+                    kind: EdgeKind::Alias,
+                });
             }
         }
         edges.into()
@@ -843,9 +1142,10 @@ impl PriceGraph {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (start, end) = (state.id(from), state.id(to));
         self.shortest_path(&mut state, start, end, false, false)
+            .map(|chain| chain.iter().map(|step| step.rate).collect())
     }
 
-    /// The rates along the shortest chain from `start` to `end`, or `None` when
+    /// The hops of the shortest chain from `start` to `end`, or `None` when
     /// there is none — hledger's `pricesShortestPath`, in `O(V+E)` over the
     /// nodes it actually reaches.
     ///
@@ -862,8 +1162,8 @@ impl PriceGraph {
         end: usize,
         reverse: bool,
         aliases: bool,
-    ) -> Option<Vec<Dec>> {
-        let mut reached_by: HashMap<usize, (usize, Dec)> = HashMap::new();
+    ) -> Option<Vec<Step>> {
+        let mut reached_by: HashMap<usize, Step> = HashMap::new();
         let mut seen: HashSet<usize> = HashSet::from([start]);
         let mut queue = std::collections::VecDeque::from([start]);
         while let Some(node) = queue.pop_front() {
@@ -872,20 +1172,29 @@ impl PriceGraph {
             } else {
                 self.edges(state, node, reverse)
             };
-            for &(next, rate) in edges.iter() {
+            for edge in edges.iter() {
+                let next = edge.to;
                 if !seen.insert(next) {
                     continue;
                 }
-                reached_by.insert(next, (node, rate));
+                reached_by.insert(
+                    next,
+                    Step {
+                        from: node,
+                        to: next,
+                        rate: edge.rate,
+                        kind: edge.kind,
+                    },
+                );
                 if next == end {
                     let mut chain = Vec::new();
                     let mut at = end;
-                    while let Some(&(previous, rate)) = reached_by.get(&at) {
-                        chain.push(rate);
-                        if previous == start {
+                    while let Some(&step) = reached_by.get(&at) {
+                        chain.push(step);
+                        if step.from == start {
                             break;
                         }
-                        at = previous;
+                        at = step.from;
                     }
                     chain.reverse();
                     return Some(chain);
@@ -961,7 +1270,7 @@ fn padded(value: Dec, min_places: u32) -> Result<Dec, DecError> {
 /// prime factor of 11 and never terminates, so `10 AAPL @ $220.00` used to
 /// leave the `-$2,200.00` cash leg unvalued. hledger reverses a zero rate to
 /// zero rather than dropping the edge; we match that.
-fn reverse_rate(unit: Dec) -> Option<Dec> {
+pub(crate) fn reverse_rate(unit: Dec) -> Option<Dec> {
     if unit.mantissa == 0 {
         return Some(Dec::zero());
     }
@@ -1051,24 +1360,42 @@ pub(crate) fn div_round_half_even(numerator: i128, denominator: i128) -> Result<
     Ok(if negative { -q } else { q })
 }
 
-/// Per-unit price from a `@@` total: `total / |qty|`, rounded half-even to
-/// `total.p + qty.p` decimal places (port of the TS `perUnitFromTotal`). Shared
-/// by the holdings engine and net-worth cost inference.
+/// Per-unit price from a `@@` total: `total / |qty|`. Shared by the holdings
+/// engine and cost inference ([`infer_market_prices`]).
+///
+/// hledger divides `Data.Decimal`s, so its unit price is effectively exact and
+/// `unit × qty` gives back the total. `Dec` is `i128`-backed, so, as for the
+/// rates we derive ([`MAX_RATE_PLACES`]), the quotient is kept to
+/// [`MAX_RATE_PLACES`] places (or `total.p + qty.p`, when that is more) and
+/// rounded half-even beyond. Trailing zeros are then dropped down to
+/// `total.p + qty.p`, so a total that divides evenly reads as it always has:
+/// `$2,000.00 @@ €1,700.00` is `€0.85`, while `$1,850.00 @@ €1,700.00` is
+/// `€0.9189189189`, not `€0.92`.
 pub(crate) fn per_unit_from_total(total: Dec, qty: Dec) -> Result<Dec, DecError> {
-    let places = total
+    let floor = total
         .places
         .checked_add(qty.places)
         .ok_or(DecError::Overflow)?;
-    let factor = pow10(qty.places.checked_mul(2).ok_or(DecError::Overflow)?)?;
+    let places = floor.max(MAX_RATE_PLACES);
+    // total / |qty| = (total.m / 10^total.p) / (|qty.m| / 10^qty.p), so the
+    // quotient's mantissa at `places` is total.m · 10^(places − total.p + qty.p)
+    // / |qty.m|.
+    let exponent = places
+        .checked_add(qty.places)
+        .and_then(|sum| sum.checked_sub(total.places))
+        .ok_or(DecError::Overflow)?;
     let scaled_total = total
         .mantissa
-        .checked_mul(factor)
+        .checked_mul(pow10(exponent)?)
         .ok_or(DecError::Overflow)?;
     let abs_qty = qty.mantissa.checked_abs().ok_or(DecError::Overflow)?;
-    Ok(Dec::new(
-        div_round_half_even(scaled_total, abs_qty)?,
-        places,
-    ))
+    let mut mantissa = div_round_half_even(scaled_total, abs_qty)?;
+    let mut kept = places;
+    while kept > floor && mantissa % 10 == 0 {
+        mantissa /= 10;
+        kept -= 1;
+    }
+    Ok(Dec::new(mantissa, kept))
 }
 
 /// The exact multiplicative reciprocal of `unit` as a terminating `Dec`, or
@@ -1125,13 +1452,35 @@ pub fn infer_market_prices(txns: &[Transaction]) -> Result<Vec<PriceDirective>, 
     Ok(inferred)
 }
 
+/// [`infer_market_prices`] without the reverse directives: exactly the prices
+/// hledger's `--infer-market-prices` adds, one per posting amount that carries
+/// a cost, priced in the cost's commodity. A commodity seen only as a cost
+/// DENOMINATOR is still reached, through the [`PriceGraph`]'s reversed edges,
+/// as in hledger — but it is never a price target of its own, so a `$` paid
+/// for tokens does not make tokens something `$` is "priced in".
+///
+/// # Errors
+/// Returns [`DecError`] on decimal overflow (never for realistic journals).
+pub fn infer_cost_prices(txns: &[Transaction]) -> Result<Vec<PriceDirective>, DecError> {
+    let mut ordered: Vec<&Transaction> = txns.iter().collect();
+    ordered.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.index.0.cmp(&b.index.0)));
+    let mut inferred: Vec<PriceDirective> = Vec::new();
+    for txn in ordered {
+        infer_from_txn(txn, &mut |price| {
+            if !price.reverse {
+                inferred.push(price.to_directive());
+            }
+        })?;
+    }
+    Ok(inferred)
+}
+
 /// One directive [`infer_market_prices`] would infer, as BORROWED pieces.
 ///
-/// Handing these out instead of a built [`PriceDirective`] is what lets
-/// [`base_target`] tally the price targets without allocating a `String` per
-/// inference — [`Inferred::to_directive`] is the only place that pays. That is
-/// also why `source_file` is a `&Path` here: counting targets must not pay for
-/// a `PathBuf` clone it will throw away.
+/// Handing these out instead of a built [`PriceDirective`] lets a caller that
+/// only counts or filters skip allocating a `String` per inference —
+/// [`Inferred::to_directive`] is the only place that pays. That is also why
+/// `source_file` is a `&Path` here.
 struct Inferred<'a> {
     date: &'a str,
     /// The commodity being priced.
@@ -1143,6 +1492,9 @@ struct Inferred<'a> {
     /// The transaction's own file — see [`PriceDirective::source_file`], which
     /// documents why an inferred directive belongs to the file that implied it.
     source_file: &'a Path,
+    /// The cost commodity priced in the posting's, `1/unit cost`, rather than
+    /// the posting's commodity priced in the cost's.
+    reverse: bool,
 }
 
 impl Inferred<'_> {
@@ -1196,6 +1548,7 @@ fn infer_from_txn<'a>(
                 priced_in: cost.amount,
                 quantity: unit,
                 source_file: &txn.source_file,
+                reverse: false,
             });
             // Reverse (only when 1/unit terminates): lets a commodity that
             // appears solely as a cost denominator still be valued.
@@ -1206,49 +1559,12 @@ fn infer_from_txn<'a>(
                     priced_in: amount,
                     quantity: reciprocal,
                     source_file: &txn.source_file,
+                    reverse: true,
                 });
             }
         }
     }
     Ok(())
-}
-
-/// The valuation base [`PriceDb::base_commodity`] would report for the
-/// cost-inferred prices of `txns` followed by the `explicit` `P` directives —
-/// without building either list.
-///
-/// Only a frequency tally over the price TARGETS decides that answer, and a
-/// tally does not care what order the directives arrive in, so neither the
-/// transaction sort nor the directives themselves have to exist: this counts
-/// [`infer_from_txn`]'s borrowed emissions in journal order and allocates
-/// nothing. `infer_market_prices` + [`PriceDb::build`] pay an `O(N log N)` sort
-/// of the whole journal and then clone every directive twice to answer the same
-/// question — measured at 11.5 ms + 1.7 ms on the 200k corpus, which is all
-/// `subscriptions` ever wanted from them.
-///
-/// The winner is the most frequent target, lexical ties broken smallest-first,
-/// which is exactly [`PriceDb::build`]'s stable descending-count sort of a
-/// `BTreeMap`'s already-lexical keys.
-///
-/// # Errors
-/// Returns [`DecError`] on decimal overflow (never for realistic journals).
-pub(super) fn base_target(
-    txns: &[Transaction],
-    explicit: &PriceTable,
-) -> Result<Option<Commodity>, DecError> {
-    let mut counts: BTreeMap<&Commodity, usize> = BTreeMap::new();
-    for txn in txns {
-        infer_from_txn(txn, &mut |price| {
-            *counts.entry(&price.priced_in.commodity).or_insert(0) += 1;
-        })?;
-    }
-    for pair in explicit.pairs() {
-        *counts.entry(explicit.commodity(pair.to)).or_insert(0) += explicit.rows(pair).len();
-    }
-    Ok(counts
-        .into_iter()
-        .max_by_key(|&(commodity, count)| (count, std::cmp::Reverse(commodity)))
-        .map(|(commodity, _)| commodity.clone()))
 }
 
 /// Value a [`MixedAmount`] in `target` at `as_of`: identity for `target` itself,
@@ -1302,9 +1618,8 @@ pub fn value_at(
 }
 
 /// How many of `held` a valuation into `target` at `as_of` actually converts —
-/// the numerator of the grouped reports' `valueIn` admission tests
-/// (`balance_sheet::prices_any_on_sheet`,
-/// `income_statement::prices_any_on_statement`). One unit of each commodity is
+/// the numerator of the reports' `valueIn` admission test
+/// ([`super::conversion::CommodityTally::admits`]). One unit of each commodity is
 /// pushed through [`value_at`] itself — the same routes, at the same date — so
 /// the count can never disagree with the valuation it admits.
 ///
@@ -1503,57 +1818,6 @@ mod tests {
         assert_eq!(meta.unpriced, vec![c("$"), c("AAPL"), c("EUR"), c("ZZZ")]);
     }
 
-    /// [`base_target`] counts price targets instead of materializing every
-    /// inferred directive and indexing it, so it must name EXACTLY what building
-    /// the database names — the same winner, the same lexical tie-break, the
-    /// same `None` for a journal that prices nothing.
-    #[test]
-    fn base_target_agrees_with_a_built_price_db() {
-        let aapl_buy = vec![txn(
-            1,
-            "2024-09-16",
-            vec![
-                (
-                    "assets:broker",
-                    vec![unit_cost("AAPL", 10, 0, "$", 22000, 2)],
-                ),
-                ("assets:cash", vec![usd(-220_000)]),
-            ],
-        )];
-        let mut inference_and_directives = gld_gift();
-        inference_and_directives.extend(aapl_buy.clone());
-        // Lexically LAST but used twice: frequency has to beat the tie-break.
-        let count_beats_lexical = vec![
-            price("2026-01-01", "A", amount("ZZZ", 1, 0)),
-            price("2026-01-02", "B", amount("ZZZ", 2, 0)),
-            price("2026-01-03", "C", amount("AAA", 3, 0)),
-        ];
-        // Equal counts: `$` wins on lexical order, as `PriceDb::build` does.
-        let tie = vec![
-            price("2026-01-01", "EUR", amount("GBP", 85, 2)),
-            price("2026-01-02", "AAPL", amount("$", 25500, 2)),
-        ];
-        for (txns, explicit) in [
-            (Vec::new(), Vec::new()),
-            (Vec::new(), directives()),
-            (Vec::new(), count_beats_lexical),
-            (Vec::new(), tie),
-            (aapl_buy, Vec::new()),
-            (gld_gift(), Vec::new()),
-            (inference_and_directives, directives()),
-        ] {
-            let mut all = infer_market_prices(&txns).expect("inference does not overflow");
-            all.extend_from_slice(&explicit);
-            assert_eq!(
-                base_target(&txns, &PriceTable::from(explicit.as_slice()))
-                    .expect("counting does not overflow")
-                    .as_ref(),
-                PriceDb::build(&all).base_commodity(),
-                "{explicit:?}"
-            );
-        }
-    }
-
     /// `graph_at` builds a date's graph once and hands every later caller the
     /// same one; another date gets its own, and the memo stays bounded.
     #[test]
@@ -1616,6 +1880,45 @@ mod tests {
         assert_eq!(PriceDb::build(&[]).base_commodity(), None);
     }
 
+    /// One walk answers what a walk per commodity does: the union of each
+    /// commodity's targets, never a commodity reached only from itself.
+    #[test]
+    fn connected_targets_is_the_union_of_value_targets() {
+        let directives = vec![
+            price("2026-01-01", "EUR", amount("$", 110, 2)),
+            price("2026-01-01", "AAPL", amount("$", 20000, 2)),
+            price("2026-01-01", "GBP", amount("CHF", 115, 2)),
+        ];
+        let db = PriceDb::build(&directives);
+        let every: BTreeSet<Commodity> = ["$", "EUR", "AAPL", "GBP", "CHF", "XYZ"]
+            .iter()
+            .map(|symbol| c(symbol))
+            .collect();
+        let sets: [&[&str]; 6] = [
+            &["EUR"],
+            &["$"],
+            &["$", "EUR"],
+            &["EUR", "GBP"],
+            &["XYZ"],
+            &["AAPL", "CHF", "XYZ"],
+        ];
+        for set in sets {
+            let held: BTreeSet<Commodity> = set.iter().map(|symbol| c(symbol)).collect();
+            let union: BTreeSet<Commodity> = db
+                .value_targets(&held)
+                .into_values()
+                .flatten()
+                .filter(|reached| every.contains(reached))
+                .collect();
+            assert_eq!(db.connected_targets(&held, &every), union, "{set:?}");
+        }
+        assert!(
+            !db.connected_targets(&BTreeSet::from([c("$")]), &every)
+                .contains(&c("$")),
+            "a commodity is no target of itself"
+        );
+    }
+
     /// A unit alias is a conversion: TOK shows as kTOK (and on through a
     /// chain to $), and the plain alias (`minutes`) is no target.
     #[test]
@@ -1626,7 +1929,13 @@ mod tests {
             "t.journal",
         )
         .expect("parses");
-        let db = PriceDb::with_unit_aliases(&journal.commodity_aliases, &journal.prices);
+        let prices = crate::reports::ReportPrices::new(
+            &journal.transactions,
+            &journal.prices,
+            &journal.commodity_aliases,
+        )
+        .expect("prices");
+        let db = prices.db();
         let targets = db.value_targets([&c("TOK"), &c("MIN")]);
         assert!(targets[&c("TOK")].contains(&c("kTOK")) && targets[&c("TOK")].contains(&c("$")));
         assert!(
@@ -1636,11 +1945,11 @@ mod tests {
         let mut ma = MixedAmount::new();
         ma.accumulate(&c("TOK"), Dec::new(2000, 0)).unwrap();
         assert_eq!(
-            value_at(&ma, &c("kTOK"), &db, "2026-01-15", None).unwrap(),
+            value_at(&ma, &c("kTOK"), db, "2026-01-15", None).unwrap(),
             Dec::new(2, 0)
         );
         assert_eq!(
-            value_at(&ma, &c("$"), &db, "2026-01-15", None).unwrap(),
+            value_at(&ma, &c("$"), db, "2026-01-15", None).unwrap(),
             Dec::new(2, 2)
         );
     }
@@ -2015,6 +2324,35 @@ mod tests {
         assert_eq!(reverse_rate(Dec::zero()), Some(Dec::zero()));
     }
 
+    /// A `@@` total keeps enough places that `unit × qty` gives back the total,
+    /// as hledger's `Data.Decimal` division does; one that divides evenly reads
+    /// as it always has.
+    #[test]
+    fn a_total_cost_keeps_the_places_its_unit_price_needs() {
+        // `$1,850.00 @@ €1,700.00`: 1700/1850 never terminates.
+        let unit = per_unit_from_total(Dec::new(1700, 0), Dec::new(185_000, 2)).expect("fits");
+        assert_eq!(unit, Dec::new(9_189_189_189, 10));
+        let back = unit
+            .mul(Dec::new(185_000, 2))
+            .expect("fits")
+            .rounded_even(2);
+        assert_eq!(back, Dec::new(170_000, 2));
+        // Even divisions keep the places they had: `$2,000.00 @@ €1,700.00`.
+        assert_eq!(
+            per_unit_from_total(Dec::new(1700, 0), Dec::new(200_000, 2)),
+            Ok(Dec::new(85, 2))
+        );
+        assert_eq!(
+            per_unit_from_total(Dec::new(-30_000, 2), Dec::new(-3, 0)),
+            Ok(Dec::new(-10_000, 2))
+        );
+        // More places written than MAX_RATE_PLACES are never cut.
+        assert_eq!(
+            per_unit_from_total(Dec::new(1, 6), Dec::new(3, 6)),
+            Ok(Dec::new(333_333_333_333, 12))
+        );
+    }
+
     /// The MEDIUM half of RPT-3: `10 AAPL @ $220.00` must value the `-$2,200.00`
     /// cash leg back into AAPL instead of dropping it.
     #[test]
@@ -2108,5 +2446,153 @@ mod tests {
             value_at(&ma, &c("$"), &db, "2026-01-01", None).unwrap(),
             Dec::new(1000, 0)
         );
+    }
+
+    #[test]
+    fn cost_prices_are_forward_only() {
+        let inferred = infer_cost_prices(&gld_gift()).unwrap();
+        // `$-1,000.00 @ 0.005 GLD` prices $ in GLD, and only that: GLD is
+        // reached through the graph's reversed edge, never as a target of $.
+        assert_eq!(inferred.len(), 1);
+        assert_eq!(inferred[0].commodity, c("$"));
+        assert_eq!(inferred[0].price.commodity, c("GLD"));
+        let db = PriceDb::build(&inferred);
+        let ma = MixedAmount::single(c("GLD"), Dec::new(5, 0));
+        assert_eq!(
+            value_at(&ma, &c("$"), &db, "2026-01-01", None).unwrap(),
+            Dec::new(1000, 0)
+        );
+    }
+
+    #[test]
+    fn a_route_names_every_price_on_its_chain() {
+        let db = PriceDb::layered([
+            PriceLayer::all(PriceTable::from(
+                [price("2026-03-01", "SAP", amount("EUR", 17000, 2))].as_slice(),
+            )),
+            PriceLayer::all(PriceTable::from(
+                [
+                    price("2026-01-01", "EUR", amount("$", 108, 2)),
+                    price("2026-01-01", "$", amount("INR", 8300, 2)),
+                ]
+                .as_slice(),
+            )),
+        ]);
+        let route = db
+            .route(&c("SAP"), &c("INR"), "2026-06-30")
+            .unwrap()
+            .expect("SAP → EUR → $ → INR");
+        assert_eq!(
+            route.rate,
+            Dec::new(17000, 2)
+                .mul(Dec::new(108, 2))
+                .unwrap()
+                .mul(Dec::new(8300, 2))
+                .unwrap()
+        );
+        let named: Vec<(usize, &str, &str, &str)> = route
+            .used
+            .iter()
+            .map(|used| {
+                (
+                    used.layer,
+                    used.commodity.0.as_str(),
+                    used.target.0.as_str(),
+                    used.date.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            named,
+            vec![
+                (0, "SAP", "EUR", "2026-03-01"),
+                (1, "EUR", "$", "2026-01-01"),
+                (1, "$", "INR", "2026-01-01"),
+            ]
+        );
+        // A reversed hop names the price it read backwards.
+        let back = db
+            .route(&c("INR"), &c("$"), "2026-06-30")
+            .unwrap()
+            .expect("INR → $ through the reversed $ price");
+        assert_eq!(back.used.len(), 1);
+        assert_eq!(back.used[0].commodity, c("$"));
+        assert_eq!(back.used[0].target, c("INR"));
+        assert!(back.used[0].reversed);
+        assert!(route.used.iter().all(|used| !used.reversed));
+        assert_eq!(db.route(&c("SAP"), &c("SAP"), "2026-06-30").unwrap(), None);
+        assert_eq!(db.route(&c("SAP"), &c("INR"), "2026-02-01").unwrap(), None);
+    }
+
+    #[test]
+    fn latest_from_and_targets_from_skip_the_lower_layers() {
+        let db = PriceDb::layered([
+            PriceLayer::all(PriceTable::from(
+                [price("2026-05-01", "VTI", amount("$", 25000, 2))].as_slice(),
+            )),
+            PriceLayer::all(PriceTable::from(
+                [price("2026-01-15", "AAPL", amount("$", 18500, 2))].as_slice(),
+            )),
+        ]);
+        assert_eq!(db.latest_from(&c("VTI"), "2026-06-30", 1), None);
+        assert_eq!(
+            db.latest_from(&c("VTI"), "2026-06-30", 0).map(|p| p.target),
+            Some(c("$"))
+        );
+        assert_eq!(
+            db.latest_from(&c("AAPL"), "2026-06-30", 1).map(|p| p.price),
+            Some(Dec::new(18500, 2))
+        );
+        assert_eq!(db.targets_from(1), BTreeSet::from([c("$")]));
+        assert!(db.targets_from(2).is_empty());
+    }
+
+    #[test]
+    fn latest_from_where_skips_the_targets_it_refuses() {
+        let db = PriceDb::layered([PriceLayer::all(PriceTable::from(
+            [
+                price("2026-01-01", "$", amount("INR", 8300, 2)),
+                price("2026-02-01", "$", amount("GLD", 5, 3)),
+            ]
+            .as_slice(),
+        ))]);
+        assert_eq!(
+            db.latest_from(&c("$"), "2026-06-30", 0).map(|p| p.target),
+            Some(c("GLD"))
+        );
+        assert_eq!(
+            db.latest_from_where(&c("$"), "2026-06-30", 0, |t| *t != c("GLD"))
+                .map(|p| p.target),
+            Some(c("INR"))
+        );
+    }
+
+    #[test]
+    fn latest_into_reads_the_newest_price_of_another_commodity_in_this_one() {
+        let db = PriceDb::layered([
+            PriceLayer::all(PriceTable::from(
+                [price("2026-03-01", "€", amount("GLD", 4, 3))].as_slice(),
+            )),
+            PriceLayer::all(PriceTable::from(
+                [
+                    price("2025-08-20", "$", amount("GLD", 5, 3)),
+                    price("2025-09-01", "POINTS", amount("GLD", 1, 4)),
+                ]
+                .as_slice(),
+            )),
+        ]);
+        let into = db
+            .latest_into(&c("GLD"), "2026-06-30", 1, |from| *from != c("POINTS"))
+            .expect("the dollars' price in GLD");
+        assert_eq!(
+            (into.commodity, into.target, into.date.as_str(), into.price),
+            (c("$"), c("GLD"), "2025-08-20", Dec::new(5, 3))
+        );
+        assert!(into.reversed);
+        assert_eq!(into.layer, 1);
+        // Before it, and in a layer with no such price, nothing.
+        assert_eq!(db.latest_into(&c("GLD"), "2025-08-19", 1, |_| true), None);
+        assert_eq!(db.latest_into(&c("GLD"), "2026-06-30", 2, |_| true), None);
+        assert_eq!(db.latest_into(&c("VTI"), "2026-06-30", 1, |_| true), None);
     }
 }

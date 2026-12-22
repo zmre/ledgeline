@@ -82,13 +82,23 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
     // reports the /reports page actually renders, and their decoders are the ones
     // carrying the `Amounts`/`prior` present-vs-absent convention that no type
     // system checks across the language boundary.
-    it("grouped balance sheet ties out and names its unpriced commodities", async () => {
-        const report = decodeBalanceSheetReport(await new LedgelineApi(url).balanceSheetGrouped({asOf: AS_OF}));
+    it("grouped balance sheet ties out, and market value names the purchase prices it read", async () => {
+        const api = new LedgelineApi(url);
+        const report = decodeBalanceSheetReport(await api.balanceSheetGrouped({asOf: AS_OF}));
         expect(report.asOf).toBe(AS_OF);
         expect(report.sections.map((s) => s.kind)).toEqual(["assets", "liabilities", "equity"]);
         expect(report.balanced).toBe(true);
-        // GLD and TSLA have no `P` directive at any date — the genuinely unpriced path.
-        expect(report.meta?.unpriced).toEqual(["GLD", "TSLA"]);
+        // As recorded (the default) nothing is converted, so nothing is unpriced.
+        expect(report.meta?.unpriced).toEqual([]);
+        // GLD and TSLA have no `P` directive at any date. Market value reads a
+        // purchase price where there is none: GLD's from the dollars its gift
+        // was written against, TSLA's from its sale. So nothing is unpriced,
+        // and both prices are named.
+        const market = decodeBalanceSheetReport(await api.balanceSheetGrouped({asOf: AS_OF, value: "market"}));
+        expect(market.balanced).toBe(true);
+        expect(market.meta?.unpriced).toEqual([]);
+        const fromCosts = (market.meta?.fromCosts ?? []).map((entry) => [entry.commodity, entry.target].join("→"));
+        expect(fromCosts).toEqual(expect.arrayContaining(["GLD→$", "TSLA→$"]));
     });
 
     it("multi-period balance sheet ends a column at each quarter's end and the last at As of", async () => {
@@ -104,7 +114,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
 
     it("grouped P&L groups by segment, valued, against the prior equal-length window", async () => {
         const styles = decodeJournalInfo(await new LedgelineApi(url).journalInfo()).reportStyles;
-        const report = decodeIncomeStatementReport(await new LedgelineApi(url).incomeStatementGrouped({from: "2026-01-01", to: AS_OF}));
+        const report = decodeIncomeStatementReport(await new LedgelineApi(url).incomeStatementGrouped({from: "2026-01-01", to: AS_OF, valueIn: "$"}));
 
         // Untagged journal ⇒ the simple two-box shape, no GAAP ladder.
         expect(report.multiStep).toBe(false);
@@ -112,22 +122,23 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         expect(report.sections.map((s) => s.title)).toEqual(["Revenue", "Expenses"]);
         expect(report.sections.flatMap((s) => s.trailing)).toEqual([]);
 
-        // hledger 1.52: `is -V -b 2026-01-01 -e 2026-07-09 --depth 2`. Expenses
+        // hledger 2.0.99: `is -X '$' --value=then --infer-market-prices -b 2026-01-01
+        // -e 2026-07-09 --depth 2`, each posting valued at its own date. Expenses
         // INCLUDE the vehicle write-downs — `expenses:depreciation` is a declared
         // expense account, so the 2026-06-30 $3,500.00 vehicle depreciation is
         // in the current column and the 2025-06-30 $4,000.00 one is in prior.
         const [revenue, expenses] = report.sections;
         expect(dollarLine(revenue.total.current, styles)).toBe("$34,010.00");
-        expect(dollarLine(expenses.total.current, styles)).toBe("$28,824.79");
-        expect(dollarLine(report.netIncome.current, styles)).toBe("$5,185.21");
+        expect(dollarLine(expenses.total.current, styles)).toBe("$28,822.50");
+        expect(dollarLine(report.netIncome.current, styles)).toBe("$5,187.50");
         expect(revenue.groups.map((g) => g.name)).toEqual(["Dividends", "Salary"]);
         expect(revenue.groups.every((g) => g.source === "segment")).toBe(true);
 
         // The prior window is equal-LENGTH, not the prior calendar year:
-        // `is -V -b 2025-06-26 -e 2026-01-01 --depth 2`.
+        // the same command with `-b 2025-06-26 -e 2026-01-01`.
         expect(report.prior).toEqual({from: "2025-06-26", to: "2025-12-31"});
         expect(dollarLine(revenue.total.prior!, styles)).toBe("$39,397.50");
-        expect(dollarLine(report.netIncome.prior!, styles)).toBe("$10,402.97");
+        expect(dollarLine(report.netIncome.prior!, styles)).toBe("$10,395.93");
     });
 
     it("omits every prior figure, not just the header, when compare=none", async () => {
@@ -141,14 +152,24 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         ).toBe(true);
     });
 
-    // GLD and TSLA used to land here as unpriced. Since net worth started inferring
-    // market prices from @/@@ purchase costs, the sample journal prices everything and
-    // the server omits `meta` entirely. `reports_golden.rs` asserts the same thing on
-    // the Rust side (`report.meta.is_none()`); keep the two in step.
-    it("net worth leaves nothing unpriced", async () => {
-        const report = decodePeriodReport(await new LedgelineApi(url).netWorth({end: AS_OF, interval: "monthly", count: 3}));
-        expect(report.buckets[report.buckets.length - 1]).toBe("2026-07");
-        expect(report.meta).toBeUndefined();
+    // Net worth always values, so it always says how: `meta` is always there.
+    // The gifted GLD and the TSLA short have no `P` line, so market value reads
+    // their purchase prices, and names each the way it was read: GLD in $, though
+    // the gift's cost is written on the dollar leg. Everything on the sample
+    // lands in dollars, so market value is Show in $ (`hledger -f
+    // fixtures/sample.journal bal type:AL -X $ --infer-market-prices`).
+    // `report_endpoints.rs` asserts the same on the Rust side; keep the two in step.
+    it("net worth values what has no market price from its cost, and names each cost", async () => {
+        const market = decodePeriodReport(await new LedgelineApi(url).netWorth({end: AS_OF, interval: "monthly", count: 3}));
+        expect(market.buckets[market.buckets.length - 1]).toBe("2026-07");
+        const dollars = decodePeriodReport(await new LedgelineApi(url).netWorth({end: AS_OF, interval: "monthly", count: 3, valueIn: "$"}));
+        expect(market.totals).toEqual(dollars.totals);
+        for (const report of [market, dollars]) {
+            expect(report.meta?.unpriced).toEqual([]);
+            const fromCosts = (report.meta?.fromCosts ?? []).map((entry) => [entry.commodity, entry.target].join("→"));
+            expect(fromCosts).toEqual(expect.arrayContaining(["GLD→$", "TSLA→$"]));
+            expect(fromCosts).not.toContain("$→GLD");
+        }
     });
 
     it("cash flow buckets end at the as-of month, and the statement reconciles", async () => {
@@ -169,15 +190,17 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
             await new LedgelineApi(url).accounts({from: "2026-01-01", to: "2026-06-30", interval: "monthly", depth: 3, empty: true})
         );
         expect(empty.sections.flatMap((s) => s.rows).some((row) => row.account === "expenses:shopping")).toBe(true);
-        // The engine lists what each commodity can be shown as: AAPL has $ prices.
-        expect(report.commodities.find((entry) => entry.commodity === "AAPL")?.valueTargets).toContain("$");
-        expect(report.meta).toBeUndefined();
+        // The engine lists the commodities present and what they can be shown in: AAPL has $ prices.
+        expect(report.commodities?.present).toContain("AAPL");
+        expect(report.commodities?.showIn).toContain("$");
+        // As recorded: nothing converted, so nothing unpriced or taken from a cost.
+        expect(report.meta).toEqual({unpriced: [], fromCosts: []});
     });
 
-    it("Reports › Accounts shows AAPL as $: every figure in dollars, the picker's list unchanged", async () => {
+    it("Reports › Accounts shows only AAPL, in $: every figure in dollars, the Commodities list unchanged", async () => {
         const window = {from: "2026-01-01", to: "2026-06-30", interval: "monthly", depth: 3} as const;
         const plain = decodeAccountReport(await new LedgelineApi(url).accounts(window));
-        const shown = decodeAccountReport(await new LedgelineApi(url).accounts({...window, commodity: "AAPL", valueIn: "$"}));
+        const shown = decodeAccountReport(await new LedgelineApi(url).accounts({...window, only: ["AAPL"], valueIn: "$"}));
         const cells = shown.sections.flatMap((s) => s.rows.flatMap((row) => [...row.values, row.summary]));
         for (const cell of cells) expect([...cell.keys()].every((commodity) => commodity === "$")).toBe(true);
         expect(cells.some((cell) => cell.has("$"))).toBe(true);

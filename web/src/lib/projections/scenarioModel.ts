@@ -26,11 +26,12 @@
 // list does too: [`scenarioClasses`].
 
 import {encodeDec, parseAmountInput} from "#lib/api/editMapping.js";
-import type {RenderProjectionBody, RunProjectionBody, WireCommentIn, WireLayoutItemIn, WireScenarioIn} from "#lib/api/native.js";
+import type {RenderProjectionBody, RunProjectionBody, WireAmountIn, WireCommentIn, WireLayoutItemIn, WireScenarioIn} from "#lib/api/native.js";
 import {add, cmp, isZero, type Dec} from "#lib/domain/money.js";
 import {blankRuleForm, cloneRuleForm, ruleFormComplete, ruleFormToWire, type AutoRuleForm, type RuleAmount} from "#lib/autoRules/ruleForm.js";
 import {isAccountType, type AccountClasses, type AccountType} from "#lib/domain/accountClass.js";
 import type {ISODate} from "#lib/domain/types.js";
+import {parseList, type CommodityQuery} from "#lib/components/commodityChoice.js";
 import {isIsoDate as isIsoDateExact} from "#lib/url/params.js";
 import type {
     AccountsRequest,
@@ -88,11 +89,19 @@ export function parseSignedInput(raw: string): Dec | null {
  * cosmetic edit.
  */
 export function withQuantity(line: ScenarioLine, quantity: Dec): ScenarioLine {
-    return {
-        ...line,
-        served: line.served ?? line.amount.quantity,
-        amount: {...line.amount, quantity, precision: Math.max(line.amount.precision, quantity.p)},
-    };
+    return {...line, served: line.served ?? line.amount.quantity, amount: amountWithQuantity(line.amount, quantity)};
+}
+
+/**
+ * The amount at `quantity`, its precision raised to fit and never lowered (see
+ * `withQuantity`). A cost or lot stays on it, and the quantity it was served on
+ * is remembered once (`annotatedQuantity`), so the engine keeps a total's unit
+ * price: `€20.00 @@ $23.50` retyped as 25 is written `€25.00 @@ $29.38`,
+ * not €25 bought for the $23.50 that €20 cost.
+ */
+export function amountWithQuantity(amount: ScenarioAmount, quantity: Dec): ScenarioAmount {
+    const moved = {...amount, quantity, precision: Math.max(amount.precision, quantity.p)};
+    return amount.annotation === undefined || amount.annotatedQuantity !== undefined ? moved : {...moved, annotatedQuantity: amount.quantity};
 }
 
 // ---------------------------------------------------------------------------
@@ -631,7 +640,27 @@ function layoutId(kind: ItemKind, key: string): string {
 }
 
 function cloneAmount(amount: ScenarioAmount): ScenarioAmount {
-    return {commodity: amount.commodity, quantity: {m: amount.quantity.m, p: amount.quantity.p}, precision: amount.precision};
+    const bare = {commodity: amount.commodity, quantity: {m: amount.quantity.m, p: amount.quantity.p}, precision: amount.precision};
+    if (amount.annotation === undefined) return bare;
+    const on = amount.annotatedQuantity;
+    return {...bare, annotation: amount.annotation, ...(on === undefined ? {} : {annotatedQuantity: {m: on.m, p: on.p}})};
+}
+
+/** An opening balance on the way out: a balance, so never a cost or lot (the engine refuses one). */
+function balanceToWire(amount: ScenarioAmount): WireAmountIn {
+    return {commodity: amount.commodity, quantity: encodeDec(amount.quantity), precision: amount.precision};
+}
+
+/**
+ * An amount on the way out, its cost and lot (`annotation`) sent back exactly
+ * as served, with the quantity they were served on once that has been edited:
+ * the run and the preview then price it as the file does.
+ */
+function amountToWire(amount: ScenarioAmount): WireAmountIn {
+    const bare = balanceToWire(amount);
+    if (amount.annotation === undefined) return bare;
+    const on = amount.annotatedQuantity;
+    return {...bare, annotation: amount.annotation, ...(on === undefined ? {} : {annotatedQuantity: encodeDec(on)})};
 }
 
 /**
@@ -657,16 +686,13 @@ export function scenarioToWire(full: Scenario): WireScenarioIn {
             // contribution.
             role: line.role,
             account: line.account,
-            amount: {commodity: line.amount.commodity, quantity: encodeDec(line.amount.quantity), precision: line.amount.precision},
+            amount: amountToWire(line.amount),
             // Signed as the file writes it, edited or not: the engine takes
             // it as is. (The wire's optional `entry`, a magnitude the engine
             // signs by account type, is never sent.)
             period: {raw: line.period.raw},
             growth: line.growth === null ? null : {rate: encodeDec(line.growth.rate), unit: line.growth.unit},
-            opening:
-                line.opening === null
-                    ? null
-                    : {commodity: line.opening.commodity, quantity: encodeDec(line.opening.quantity), precision: line.opening.precision},
+            opening: line.opening === null ? null : balanceToWire(line.opening),
             note: line.note,
             // Blank is "none" on the wire too, but trimmed here so a
             // half-cleared box is never sent as an account named " ".
@@ -684,7 +710,7 @@ export function scenarioToWire(full: Scenario): WireScenarioIn {
             description: event.description,
             postings: event.postings.map((posting) => ({
                 account: posting.account,
-                amount: {commodity: posting.amount.commodity, quantity: encodeDec(posting.amount.quantity), precision: posting.amount.precision},
+                amount: amountToWire(posting.amount),
                 comment: posting.comment,
             })),
             counter: accountOrNull(event.counter),
@@ -824,7 +850,16 @@ export function renderBody(scenario: Scenario, key: string, item?: WireLayoutIte
  */
 export function runBody(
     scenario: Scenario,
-    window: {interval: string; count: number; lookback: number; depth: number; accounts?: AccountsRequest | null; journal?: boolean; compare?: boolean}
+    window: {
+        interval: string;
+        count: number;
+        lookback: number;
+        depth: number;
+        accounts?: AccountsRequest | null;
+        journal?: boolean;
+        compare?: boolean;
+        commodities?: CommodityQuery | null;
+    }
 ): RunProjectionBody {
     return {
         scenario: scenarioToWire(projectable(scenario)),
@@ -836,6 +871,22 @@ export function runBody(
         ...(window.accounts != null ? {accounts: {empty: window.accounts.empty}} : {}),
         ...(window.journal === true ? {journal: true} : {}),
         ...(window.compare === true ? {compare: true} : {}),
+        ...runCommodities(window.commodities),
+    };
+}
+
+/**
+ * The income statement's Commodities fields of a run body: only what differs
+ * from as recorded (the engine's default), so a run as recorded is the body
+ * it always was.
+ */
+function runCommodities(query: CommodityQuery | null | undefined): Pick<RunProjectionBody, "valueIn" | "atCost" | "only" | "except"> {
+    if (query == null) return {};
+    return {
+        ...(query.valueIn !== null ? {valueIn: query.valueIn} : {}),
+        ...(query.atCost ? {atCost: true} : {}),
+        ...(query.only !== null ? {only: parseList(query.only)} : {}),
+        ...(query.except !== null ? {except: parseList(query.except)} : {}),
     };
 }
 

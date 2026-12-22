@@ -23,45 +23,51 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::Json;
 use axum::extract::{Query, State};
 use ledgeline_core::Dec;
-use ledgeline_core::holdings::engine::prices_any_held_other;
 use ledgeline_core::holdings::{
     AnchorHorizon, ClosedPosition, Holding, HoldingPrice, HoldingsPoint, HoldingsReport,
     HoldingsScope, HoldingsSeries, HoldingsTotals, HoldingsWarning, OtherHolding,
     OtherHoldingsReport, OtherHoldingsTotals, OtherHoldingsWarning, OtherInputs, OtherWarningKind,
     PriceSource, ReturnIncome, ReturnRange, ScopeMode, SeriesWindow, ValueRange, WarningKind,
-    anchor_range, anchor_window, auto_interval, compute_holdings, first_holding_date,
-    holdings_series, last_held_dates, other_holdings, prices_any_held, return_anchor_range,
-    series_count,
+    anchor_range, anchor_window, auto_interval, first_holding_date_with, last_held_dates_with,
+    return_anchor_range, series_count,
+};
+use ledgeline_core::holdings::{
+    CurrencyTotals, HoldingsFlows, HoldingsView, ShownHoldings, ShownOtherHoldings, ShownSeries,
+    shown_holdings, shown_holdings_series, shown_other_holdings, shown_other_holdings_series,
 };
 use ledgeline_core::model::{Commodity, Journal};
+use ledgeline_core::price_table::PriceSet;
 use ledgeline_core::reports::outline::{OutlineKind, account_names};
 use ledgeline_core::reports::periods;
 use ledgeline_core::reports::periods::MAX_BUCKETS;
 use ledgeline_core::reports::prices::{PriceLayer, PriceStack};
 use ledgeline_core::reports::{
     Amounts, BalanceSheetColumns, BalanceSheetReport, BarLabel, BsColumnGroup, BsColumnRow,
-    BsColumnSection, BsColumnSubsection, BsGroup, BsOpts, BsRow, BsSection, BsSectionKind,
-    BsSubsection, BsTerm, BucketSpan, BudgetBar, BudgetCell, BudgetGaps, BudgetHealth, BudgetOpts,
-    BudgetReport, BudgetRow, BudgetSection, BudgetSectionKind, BudgetSummary, Cadence,
-    CashFlowStatement, CfLineSource, CfOpts, CfTags, ChangeKind, ChangeRow, Columns, CostOfLiving,
-    DEFAULT_EXCLUDE_DESC, DateRange, FlowGraph, FlowLink, FlowNode, FlowOpts, FlowReport, FlowSide,
-    GapRow, GroupSource, IS_GROUP_TAG, IncomeStatementReport, InsightsOpts, InsightsPeriod,
-    InsightsReport, Interval, InvestmentPerf, IsGroup, IsOpts, IsRow, IsSection, IsSectionKind,
-    IsSubtotal, IsSubtotalKind, LabelKind, MetricDelta, MixedAmount, MoverRow, NetWorthOpts,
-    PayeeRow, PerfPoint, PeriodReport, PeriodRow, PriceDb, ReportError, ReportMeta, ReportRow,
-    RowKind, Section, SectionedReport, Subscription, SubscriptionOpts, SubscriptionsReport, TopTxn,
-    Valuation, ValuationMeta, account_decls, account_sections, balance_sheet,
-    balance_sheet_columns, balance_sheet_grouped, budget_gaps, budget_report, budget_summary,
-    cash_flow_statement, compared_windows, declared_groups, declared_types, detect_subscriptions,
-    gap_totals, income_statement, income_statement_columns, income_statement_flows,
-    income_statement_grouped, insights, interval_windows, net_worth, pivot_balance_sheets,
-    prices_any_on_sheet, prices_any_on_sheets, prices_any_on_statement, range_buckets, range_goals,
+    BsColumnSection, BsColumnSubsection, BsGroup, BsRow, BsSection, BsSectionKind, BsSubsection,
+    BsTerm, BucketSpan, BudgetBar, BudgetCell, BudgetGaps, BudgetHealth, BudgetOpts, BudgetReport,
+    BudgetRow, BudgetSection, BudgetSectionKind, BudgetSummary, Cadence, CashFlowStatement,
+    CfLineSource, CfOpts, CfTags, ChangeKind, ChangeRow, Columns, CommodityCost, CommodityFilter,
+    Conversion, Converted, CostOfLiving, DEFAULT_EXCLUDE_DESC, DateRange, FlowGraph, FlowLink,
+    FlowNode, FlowOpts, FlowReport, FlowSide, FromCost, GapRow, GroupSource, IS_GROUP_TAG,
+    IncomeStatementReport, InsightsOpts, InsightsPeriod, InsightsReport, Interval, InvestmentPerf,
+    IsGroup, IsOpts, IsRow, IsSection, IsSectionKind, IsSubtotal, IsSubtotalKind, LabelKind,
+    MetricDelta, MixedAmount, Money, MoverRow, NetWorthOpts, PayeeRow, PerfPoint, PeriodReport,
+    PeriodRow, ReportCommodities, ReportError, ReportMeta, ReportPrices, ReportRow, RowKind,
+    Section, SectionedReport, ShowIn, Subscription, SubscriptionOpts, SubscriptionsReport, TopTxn,
+    Valuation, account_decls, account_report_converted, account_sections, balance_sheet,
+    balance_sheet_columns_converted, balance_sheet_converted, budget_gaps_converted,
+    budget_report_converted, budget_summary, declared_groups, declared_types,
+    detect_subscriptions_converted, gap_totals, income_statement,
+    income_statement_columns_converted, income_statement_converted,
+    income_statement_flows_converted, insights_converted, pivot_balance_sheets, range_buckets,
+    range_goals,
 };
 use ledgeline_core::reports::{
     BillingCustomers, Bridge, BridgeCustomers, COVERAGE_MIN_DEFAULT, CustomerMove, CustomerRow,
     DIMENSION_KEYS_DEFAULT, HiddenReason, RunwayBasis, SaasAvailability, SaasMonth, SaasOpts,
     SaasPeriodMetrics, SaasReport, SegmentBreakdown, TOP_N_DEFAULT, saas_metrics,
 };
+use ledgeline_core::reports::{cash_flow_statement_converted, net_worth_converted};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -366,6 +372,9 @@ pub(crate) struct WireBalanceSheetReport {
     /// Always present here (unlike `WirePeriodReport`'s), because the balance
     /// sheet's unpriced banner keys off it on every request.
     meta: WireReportMeta,
+    /// The Commodities control's choices (see [`WireCommodities`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commodities: Option<WireCommodities>,
 }
 
 impl WireBalanceSheetReport {
@@ -389,7 +398,8 @@ impl WireBalanceSheetReport {
             net_worth: wire_mixed(&report.net_worth),
             check: wire_mixed(&report.check),
             balanced: report.balanced,
-            meta: WireReportMeta::from(&report.meta),
+            meta: WireReportMeta::converted(&report.meta),
+            commodities: None,
         })
     }
 }
@@ -488,6 +498,10 @@ pub(crate) struct WireBalanceSheetColumns {
     /// The engine's verdict, per column.
     balanced: Vec<bool>,
     meta: WireReportMeta,
+    /// Reports only: the Commodities control's choices. Absent on a
+    /// projection's sheet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commodities: Option<WireCommodities>,
 }
 
 impl WireBalanceSheetColumns {
@@ -512,6 +526,22 @@ impl WireBalanceSheetColumns {
             check: report.check.iter().map(wire_mixed).collect(),
             balanced: report.balanced.clone(),
             meta: WireReportMeta::from(&report.meta),
+            commodities: None,
+        }
+    }
+
+    /// The Reports sheet: [`Self::new`] with the convertible reports' meta and
+    /// the Commodities control's choices.
+    fn converted(
+        report: &BalanceSheetColumns,
+        spans: &[BucketSpan],
+        value: &'static str,
+        commodities: &ReportCommodities,
+    ) -> Self {
+        Self {
+            meta: WireReportMeta::converted(&report.meta),
+            commodities: Some(WireCommodities::from(commodities)),
+            ..Self::new(report, spans, value)
         }
     }
 }
@@ -867,6 +897,10 @@ pub(crate) struct WireIncomeStatementReport {
     net_income_budget: Option<Option<WireMixed>>,
     /// Always present, because the unpriced banner keys off it on every request.
     meta: WireReportMeta,
+    /// Reports only: the Commodities control's choices. Absent on a
+    /// projection's statement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commodities: Option<WireCommodities>,
 }
 
 impl WireIncomeStatementReport {
@@ -893,13 +927,30 @@ impl WireIncomeStatementReport {
             net_income: WireAmounts::from(&report.net_income),
             net_income_budget: wire_budget(report.budgeted, report.net_income_budget.as_ref()),
             meta: WireReportMeta::from(&report.meta),
+            commodities: None,
         }
     }
 
-    /// An interval-mode statement, for a caller outside this module (the
-    /// projected statements).
-    pub(crate) fn columns(report: &IncomeStatementReport<Columns>, value: &'static str) -> Self {
-        Self::new(report, value)
+    /// The Reports statement: [`Self::new`] with the convertible reports' meta
+    /// and the Commodities control's choices.
+    fn converted<A>(converted: &Converted<IncomeStatementReport<A>>, value: &'static str) -> Self
+    where
+        for<'a> WireAmounts: From<&'a A>,
+    {
+        Self {
+            meta: WireReportMeta::converted(&converted.report.meta),
+            commodities: Some(WireCommodities::from(&converted.commodities)),
+            ..Self::new(&converted.report, value)
+        }
+    }
+
+    /// An interval-mode converted statement, for a caller outside this
+    /// module (the projected statements).
+    pub(crate) fn columns(
+        converted: &Converted<IncomeStatementReport<Columns>>,
+        value: &'static str,
+    ) -> Self {
+        Self::converted(converted, value)
     }
 }
 
@@ -1000,17 +1051,30 @@ pub(crate) struct WireFlowReport {
     outflows: WireFlowGraph,
     /// Always present, because the unpriced banner keys off it on every request.
     meta: WireReportMeta,
+    /// The Commodities control's choices (see [`WireCommodities`]).
+    commodities: WireCommodities,
+    /// As recorded: the commodities the widths leave out because a width is
+    /// one number, so the panel can name them. Always sent, empty when there
+    /// are none and whenever the report is valued (those are in `unpriced`).
+    not_drawn: Vec<String>,
 }
 
-impl From<&FlowReport> for WireFlowReport {
-    fn from(report: &FlowReport) -> Self {
+impl From<&Converted<FlowReport>> for WireFlowReport {
+    fn from(converted: &Converted<FlowReport>) -> Self {
+        let report = &converted.report;
         Self {
             from: report.from.clone(),
             to: report.to.clone(),
             base: report.base.as_ref().map(|base| base.0.clone()),
             inflows: WireFlowGraph::from(&report.inflows),
             outflows: WireFlowGraph::from(&report.outflows),
-            meta: WireReportMeta::from(&report.meta),
+            meta: WireReportMeta::converted(&report.meta),
+            commodities: WireCommodities::from(&converted.commodities),
+            not_drawn: report
+                .not_drawn
+                .iter()
+                .map(|commodity| commodity.0.clone())
+                .collect(),
         }
     }
 }
@@ -1046,17 +1110,83 @@ impl From<&PeriodRow> for WirePeriodRow {
     }
 }
 
-/// Extra result info (currently only unpriced commodities in net worth).
+/// Extra result info: the commodities a valuation left as they were, and —
+/// on the reports a reader can convert — the cost-implied prices it used.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WireReportMeta {
+pub(crate) struct WireReportMeta {
     unpriced: Vec<String>,
+    /// The prices taken from costs (hledger's `--infer-market-prices`) some
+    /// figure was valued with: each is only as current as its purchase, which
+    /// is what a reader is told. Present (possibly empty) exactly on the
+    /// convertible reports — the grouped balance sheet and its columns, the
+    /// grouped income statement and its flows, and Reports › Accounts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from_costs: Option<Vec<WireFromCost>>,
 }
 
 impl From<&ReportMeta> for WireReportMeta {
     fn from(meta: &ReportMeta) -> Self {
         Self {
             unpriced: meta.unpriced.iter().map(|c| c.0.clone()).collect(),
+            from_costs: None,
+        }
+    }
+}
+
+impl WireReportMeta {
+    /// A convertible report's meta: `fromCosts` always present.
+    pub(crate) fn converted(meta: &ReportMeta) -> Self {
+        Self {
+            from_costs: Some(meta.from_costs.iter().map(WireFromCost::from).collect()),
+            ..Self::from(meta)
+        }
+    }
+}
+
+/// One cost-implied price: one unit of `commodity` was worth `price` units of
+/// `target` on `date`, the date of the transaction whose cost says so.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireFromCost {
+    commodity: String,
+    target: String,
+    date: String,
+    price: WireDec,
+}
+
+impl From<&FromCost> for WireFromCost {
+    fn from(price: &FromCost) -> Self {
+        Self {
+            commodity: price.commodity.0.clone(),
+            target: price.target.0.clone(),
+            date: price.date.clone(),
+            price: WireDec::from(price.price),
+        }
+    }
+}
+
+/// What a convertible report can be filtered by and shown in, beside its
+/// `meta`: the SPA's Commodities control reads it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireCommodities {
+    /// Every commodity in the report before any filter or conversion, most
+    /// used first.
+    present: Vec<String>,
+    /// The valid `valueIn` targets for the commodities kept, most used first.
+    show_in: Vec<String>,
+    /// Whether a kept amount carries a cost, so `atCost=1` means something.
+    has_costs: bool,
+}
+
+impl From<&ReportCommodities> for WireCommodities {
+    fn from(block: &ReportCommodities) -> Self {
+        let symbols = |commodities: &[Commodity]| commodities.iter().map(|c| c.0.clone()).collect();
+        Self {
+            present: symbols(&block.present),
+            show_in: symbols(&block.show_in),
+            has_costs: block.has_costs,
         }
     }
 }
@@ -1077,6 +1207,24 @@ pub(crate) struct WirePeriodReport {
     grand_total: Option<WireMixed>,
     #[serde(skip_serializing_if = "Option::is_none")]
     meta: Option<WireReportMeta>,
+    /// Net worth: the Commodities control's choices (see [`WireCommodities`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commodities: Option<WireCommodities>,
+}
+
+impl WirePeriodReport {
+    /// Net worth: its figures, its meta (always present, `fromCosts`
+    /// included) and its commodities block.
+    fn converted(converted: &Converted<PeriodReport>) -> Self {
+        let report = &converted.report;
+        Self {
+            meta: Some(WireReportMeta::converted(
+                &report.meta.clone().unwrap_or_default(),
+            )),
+            commodities: Some(WireCommodities::from(&converted.commodities)),
+            ..Self::from(report)
+        }
+    }
 }
 
 impl From<&PeriodReport> for WirePeriodReport {
@@ -1088,6 +1236,7 @@ impl From<&PeriodReport> for WirePeriodReport {
             totals: report.totals.iter().map(wire_mixed).collect(),
             grand_total: report.grand_total.as_ref().map(wire_mixed),
             meta: report.meta.as_ref().map(WireReportMeta::from),
+            commodities: None,
         }
     }
 }
@@ -1104,21 +1253,14 @@ pub(crate) struct WireAccountReport {
     /// One entry per `buckets` key: its label and bounds.
     periods: Vec<WirePeriodInfo>,
     sections: Vec<WireAccountSection>,
-    /// Reports › Accounts only: every commodity of the UNVALUED report, most
-    /// used first, each with the commodities its prices can show it in — the
-    /// "Show as" choices. Absent on the Projections tab.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    commodities: Vec<WireAccountCommodity>,
-    /// Commodities a `valueIn` valuation had to leave out of some figure.
+    /// Reports › Accounts only: what a conversion left as it was and the
+    /// cost-implied prices it used. Absent on the Projections tab.
     #[serde(skip_serializing_if = "Option::is_none")]
     meta: Option<WireReportMeta>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WireAccountCommodity {
-    commodity: String,
-    value_targets: Vec<String>,
+    /// Reports › Accounts only: the Commodities control's choices (see
+    /// [`WireCommodities`]). Absent on the Projections tab.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commodities: Option<WireCommodities>,
 }
 
 #[derive(Serialize)]
@@ -1170,8 +1312,8 @@ impl From<&ledgeline_core::reports::AccountReport> for WireAccountReport {
                     summary: wire_mixed(&section.summary),
                 })
                 .collect(),
-            commodities: Vec::new(),
             meta: None,
+            commodities: None,
         }
     }
 }
@@ -1226,16 +1368,24 @@ pub(crate) struct WireBudgetReport {
     totals: Vec<WireBudgetCell>,
     /// The span totals, pace, health and labels.
     summary: WireBudgetSummary,
+    /// What the conversion could not convert, and the cost-implied prices it
+    /// used. Always present.
+    meta: WireReportMeta,
+    /// The Commodities control's choices (see [`WireCommodities`]).
+    commodities: WireCommodities,
 }
 
 impl WireBudgetReport {
-    fn new(report: &BudgetReport, summary: &BudgetSummary) -> Self {
+    fn new(converted: &Converted<BudgetReport>, summary: &BudgetSummary) -> Self {
+        let report = &converted.report;
         Self {
             buckets: report.buckets.clone(),
             periods: WirePeriodInfo::all(&report.buckets),
             rows: report.rows.iter().map(WireBudgetRow::from).collect(),
             totals: report.totals.iter().map(WireBudgetCell::from).collect(),
             summary: WireBudgetSummary::from(summary),
+            meta: WireReportMeta::converted(&report.meta),
+            commodities: WireCommodities::from(&converted.commodities),
         }
     }
 }
@@ -1394,6 +1544,9 @@ pub(crate) struct WireBudgetGaps {
     expense_total: WireMixed,
     /// `|Σ revenue| + |Σ expense|` — summed separately, never netted.
     headline: WireMixed,
+    /// What the conversion could not convert, and the cost-implied prices it
+    /// used. Always present.
+    meta: WireReportMeta,
 }
 
 impl WireBudgetGaps {
@@ -1415,6 +1568,7 @@ impl WireBudgetGaps {
             revenue_total: wire_mixed(&totals.revenue),
             expense_total: wire_mixed(&totals.expense),
             headline: wire_mixed(&totals.headline),
+            meta: WireReportMeta::converted(&gaps.meta),
         })
     }
 }
@@ -1627,6 +1781,8 @@ impl From<&PayeeRow> for WirePayeeRow {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireInsightsReport {
     period: WireInsightsPeriod,
+    /// The one commodity every single figure, list row and percent is drawn
+    /// in: the Show in target, else the most used.
     base: String,
     /// Earliest transaction date in the journal — lets the SPA warn when the
     /// previous period is only partly covered by the data.
@@ -1645,13 +1801,14 @@ pub(crate) struct WireInsightsReport {
     /// Anything held at the end of either half — the SPA hides Investment
     /// Performance when false.
     has_holdings: bool,
-    /// Commodities the valuation had to skip, exactly as `/api/reports/networth`
-    /// reports them. Without it the dashboard showed an UNDERSTATED net worth
-    /// with no indication at all, while the net-worth endpoint warned about the
-    /// same journal (DRY-5). Omitted when nothing is unpriced, so a clean
-    /// journal's payload is unchanged.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    meta: Option<WireReportMeta>,
+    /// The commodities besides `base` that a single figure or list leaves out,
+    /// less those `meta.unpriced` already names.
+    not_shown: Vec<String>,
+    /// What the conversion could not convert (net worth's part as of the
+    /// current end), and the cost-implied prices it used.
+    meta: WireReportMeta,
+    /// What the dashboard can be filtered by and shown in.
+    commodities: WireCommodities,
 }
 
 /// Investment performance for both periods.
@@ -1671,8 +1828,9 @@ impl From<&InvestmentPerf> for WireInvestmentPerf {
     }
 }
 
-impl From<&InsightsReport> for WireInsightsReport {
-    fn from(report: &InsightsReport) -> Self {
+impl From<&Converted<InsightsReport>> for WireInsightsReport {
+    fn from(converted: &Converted<InsightsReport>) -> Self {
+        let report = &converted.report;
         Self {
             period: (&report.period).into(),
             base: report.base.clone(),
@@ -1697,7 +1855,9 @@ impl From<&InsightsReport> for WireInsightsReport {
             top_txns: report.top_txns.iter().map(WireTopTxn::from).collect(),
             top_payees: report.top_payees.iter().map(WirePayeeRow::from).collect(),
             has_holdings: report.has_holdings,
-            meta: report.meta.as_ref().map(WireReportMeta::from),
+            not_shown: report.not_shown.iter().map(|c| c.0.clone()).collect(),
+            meta: WireReportMeta::converted(&report.meta),
+            commodities: WireCommodities::from(&converted.commodities),
         }
     }
 }
@@ -2221,11 +2381,13 @@ impl From<&SaasReport> for WireSaasReport {
 // Wire representation of the subscriptions report
 // ===========================================================================
 
-/// One detected recurring charge. `cadence` is `"monthly" | "annual"`.
+/// One detected recurring charge. `cadence` is `"monthly" | "annual"`; every
+/// amount is in `commodity`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireSubscription {
     payee: String,
+    commodity: String,
     cadence: &'static str,
     typical_amount: WireDec,
     annualized_cost: WireDec,
@@ -2242,6 +2404,7 @@ impl From<&Subscription> for WireSubscription {
     fn from(subscription: &Subscription) -> Self {
         Self {
             payee: subscription.payee.clone(),
+            commodity: subscription.commodity.0.clone(),
             cadence: match subscription.cadence {
                 Cadence::Monthly => "monthly",
                 Cadence::Annual => "annual",
@@ -2258,26 +2421,61 @@ impl From<&Subscription> for WireSubscription {
     }
 }
 
-/// Detected subscriptions split by cadence, each sorted by annual cost desc.
+/// One commodity's yearly cost over a list: `{commodity, perYear}`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireCommodityCost {
+    commodity: String,
+    per_year: WireDec,
+}
+
+impl From<&CommodityCost> for WireCommodityCost {
+    fn from(cost: &CommodityCost) -> Self {
+        Self {
+            commodity: cost.commodity.0.clone(),
+            per_year: cost.per_year.into(),
+        }
+    }
+}
+
+/// Detected subscriptions split by cadence, each grouped by commodity and
+/// sorted by annual cost desc within one, with each list's yearly cost per
+/// commodity.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireSubscriptionsReport {
-    /// The commodity every amount is in (`""` for bare numbers).
-    base: String,
     as_of: String,
     lookback_start: String,
     monthly: Vec<WireSubscription>,
     annual: Vec<WireSubscription>,
+    monthly_totals: Vec<WireCommodityCost>,
+    annual_totals: Vec<WireCommodityCost>,
+    /// What the conversion could not convert. Always present.
+    meta: WireReportMeta,
+    /// The Commodities control's choices (see [`WireCommodities`]).
+    commodities: WireCommodities,
 }
 
-impl From<&SubscriptionsReport> for WireSubscriptionsReport {
-    fn from(report: &SubscriptionsReport) -> Self {
+impl From<&Converted<SubscriptionsReport>> for WireSubscriptionsReport {
+    fn from(converted: &Converted<SubscriptionsReport>) -> Self {
+        let report = &converted.report;
         Self {
-            base: report.base.0.clone(),
             as_of: report.as_of.clone(),
             lookback_start: report.lookback_start.clone(),
             monthly: report.monthly.iter().map(WireSubscription::from).collect(),
             annual: report.annual.iter().map(WireSubscription::from).collect(),
+            monthly_totals: report
+                .monthly_totals
+                .iter()
+                .map(WireCommodityCost::from)
+                .collect(),
+            annual_totals: report
+                .annual_totals
+                .iter()
+                .map(WireCommodityCost::from)
+                .collect(),
+            meta: WireReportMeta::converted(&report.meta),
+            commodities: WireCommodities::from(&converted.commodities),
         }
     }
 }
@@ -2328,6 +2526,18 @@ struct WireHolding {
     /// `gainSince` window; null when unknowable. `gain` is the unrealised
     /// part, so `gain + realised` is hledger's `bal --gain`.
     realised: Option<WireDec>,
+    /// The commodity this row's money is in: the report's `base`, or as
+    /// recorded the currency the holding is quoted in.
+    currency: String,
+    /// Shown in a currency the holding is not quoted in: the part of `gain`
+    /// the holding's own price made (its gain in its quote currency, at the
+    /// valuation date's rate). Absent where nothing was converted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    price_gain: Option<WireDec>,
+    /// The rest of `gain`: what the exchange rate's move since purchase made.
+    /// Present exactly when `priceGain` is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    currency_gain: Option<WireDec>,
 }
 
 impl From<&Holding> for WireHolding {
@@ -2344,6 +2554,9 @@ impl From<&Holding> for WireHolding {
             gain: holding.gain.map(WireDec::from),
             gain_pct: holding.gain_pct,
             realised: holding.realised.map(WireDec::from),
+            currency: holding.currency.clone(),
+            price_gain: holding.price_gain.map(WireDec::from),
+            currency_gain: holding.currency_gain.map(WireDec::from),
         }
     }
 }
@@ -2356,6 +2569,8 @@ struct WireClosedPosition {
     symbol: String,
     name: String,
     realised: Option<WireDec>,
+    /// The commodity `realised` is in, as [`WireHolding`]'s `currency`.
+    currency: String,
 }
 
 impl From<&ClosedPosition> for WireClosedPosition {
@@ -2364,6 +2579,7 @@ impl From<&ClosedPosition> for WireClosedPosition {
             symbol: position.symbol.clone(),
             name: position.name.clone(),
             realised: position.realised.map(WireDec::from),
+            currency: position.currency.clone(),
         }
     }
 }
@@ -2436,6 +2652,12 @@ struct WireHoldingsTotals {
     gain_pct: Option<f64>,
     /// Every known realised gain, held rows and closed positions alike.
     realised: Option<WireDec>,
+    /// `gain` split as each row's is ([`WireHolding`]): present only when
+    /// some row's gain is split, and then over the same rows as `gain`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    price_gain: Option<WireDec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    currency_gain: Option<WireDec>,
 }
 
 impl From<&HoldingsTotals> for WireHoldingsTotals {
@@ -2446,6 +2668,45 @@ impl From<&HoldingsTotals> for WireHoldingsTotals {
             gain: totals.gain.map(WireDec::from),
             gain_pct: totals.gain_pct,
             realised: totals.realised.map(WireDec::from),
+            price_gain: totals.price_gain.map(WireDec::from),
+            currency_gain: totals.currency_gain.map(WireDec::from),
+        }
+    }
+}
+
+/// One currency's totals on a holdings report whose rows are in several:
+/// `{currency, totals}`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireCurrencyTotals<T> {
+    currency: String,
+    totals: T,
+}
+
+/// What a holdings route adds as the Holdings page shows it: the totals per
+/// currency, the Commodities control's offer, and the conversion's meta
+/// (`unpriced`: the currencies a Show in left as they were).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireShown<T> {
+    totals_by_currency: Vec<WireCurrencyTotals<T>>,
+    commodities: WireCommodities,
+    meta: WireReportMeta,
+}
+
+impl<T> WireShown<T> {
+    fn new<R, S>(shown: &ledgeline_core::holdings::Shown<R, S>) -> Self
+    where
+        for<'s> T: From<&'s S>,
+    {
+        let totals = |entry: &CurrencyTotals<S>| WireCurrencyTotals {
+            currency: entry.currency.0.clone(),
+            totals: T::from(&entry.totals),
+        };
+        Self {
+            totals_by_currency: shown.by_currency.iter().map(totals).collect(),
+            commodities: WireCommodities::from(&shown.commodities),
+            meta: WireReportMeta::converted(&shown.meta),
         }
     }
 }
@@ -2467,6 +2728,9 @@ pub(crate) struct WireHoldingsReport {
     /// `live=1`: the newest intraday quote time (Unix seconds) that
     /// valued a row of this report, or `null` when none did.
     live_at: Option<i64>,
+    /// `/api/holdings`: the report as the Holdings page shows it.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    shown: Option<WireShown<WireHoldingsTotals>>,
 }
 
 impl From<&HoldingsReport> for WireHoldingsReport {
@@ -2482,6 +2746,16 @@ impl From<&HoldingsReport> for WireHoldingsReport {
             top_losers: report.top_losers.iter().map(WireHolding::from).collect(),
             warnings: report.warnings.iter().map(WireWarning::from).collect(),
             live_at: None,
+            shown: None,
+        }
+    }
+}
+
+impl From<&ShownHoldings> for WireHoldingsReport {
+    fn from(shown: &ShownHoldings) -> Self {
+        Self {
+            shown: Some(WireShown::new(shown)),
+            ..Self::from(&shown.report)
         }
     }
 }
@@ -2536,6 +2810,11 @@ pub(crate) struct WireHoldingsSeries {
     /// `live=1`: the newest intraday quote time (Unix seconds) that
     /// valued the last point, or `null` when none did.
     live_at: Option<i64>,
+    /// The currencies of the holdings the series leaves out, because a
+    /// chart is drawn in one: as recorded, every currency but `base`; under
+    /// a Show in, the ones nothing converts into it. Absent when none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_shown: Vec<String>,
 }
 
 impl From<&HoldingsSeries> for WireHoldingsSeries {
@@ -2547,6 +2826,16 @@ impl From<&HoldingsSeries> for WireHoldingsSeries {
             anchor: None,
             return_anchor: None,
             live_at: None,
+            not_shown: Vec::new(),
+        }
+    }
+}
+
+impl From<&ShownSeries> for WireHoldingsSeries {
+    fn from(shown: &ShownSeries) -> Self {
+        Self {
+            not_shown: shown.not_shown.iter().map(|c| c.0.clone()).collect(),
+            ..Self::from(&shown.series)
         }
     }
 }
@@ -2599,6 +2888,9 @@ struct WireOtherHolding {
     cost: Option<WireDec>,
     change: Option<WireDec>,
     change_pct: Option<f64>,
+    /// The commodity `value`, `cost` and `change` are in, as
+    /// [`WireHolding`]'s `currency`.
+    currency: String,
 }
 
 impl From<&OtherHolding> for WireOtherHolding {
@@ -2611,6 +2903,7 @@ impl From<&OtherHolding> for WireOtherHolding {
             cost: holding.cost.map(WireDec::from),
             change: holding.change.map(WireDec::from),
             change_pct: holding.change_pct,
+            currency: holding.currency.clone(),
         }
     }
 }
@@ -2675,6 +2968,9 @@ pub(crate) struct WireOtherHoldingsReport {
     warnings: Vec<WireOtherWarning>,
     /// As [`WireHoldingsReport`]'s.
     live_at: Option<i64>,
+    /// As [`WireHoldingsReport`]'s.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    shown: Option<WireShown<WireOtherHoldingsTotals>>,
 }
 
 impl From<&OtherHoldingsReport> for WireOtherHoldingsReport {
@@ -2687,6 +2983,16 @@ impl From<&OtherHoldingsReport> for WireOtherHoldingsReport {
             totals: (&report.totals).into(),
             warnings: report.warnings.iter().map(WireOtherWarning::from).collect(),
             live_at: None,
+            shown: None,
+        }
+    }
+}
+
+impl From<&ShownOtherHoldings> for WireOtherHoldingsReport {
+    fn from(shown: &ShownOtherHoldings) -> Self {
+        Self {
+            shown: Some(WireShown::new(shown)),
+            ..Self::from(&shown.report)
         }
     }
 }
@@ -2874,26 +3180,126 @@ fn parse_depth(raw: Option<usize>) -> Result<Option<usize>, AppError> {
     }
 }
 
-/// Parse the grouped balance sheet's `value` basis, defaulting to market.
+/// The query parameters a convertible report reads (the grouped balance
+/// sheet and its columns, the grouped income statement and its flows, and
+/// Reports › Accounts), as sent.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ConversionQuery<'a> {
+    /// `none` (default) | `market` | `cost`.
+    pub(crate) value: Option<&'a str>,
+    /// A commodity to show everything in (hledger's `-X`); implies `market`.
+    pub(crate) value_in: Option<&'a str>,
+    /// `1` | `0`: amounts with a cost become that cost first (hledger's `-B`).
+    pub(crate) at_cost: Option<&'a str>,
+    /// Comma list: keep only amounts in these (hledger's `cur:`).
+    pub(crate) only: Option<&'a str>,
+    /// Comma list: drop amounts in these.
+    pub(crate) except: Option<&'a str>,
+}
+
+/// Parse a convertible report's [`ConversionQuery`] into a [`Conversion`],
+/// with the `value` spelling the response echoes.
 ///
-/// Returns the spelling alongside the basis so the handler can echo back
-/// exactly what it computed from ONE table — the request and the response
-/// cannot end up disagreeing about which basis produced the numbers.
-fn parse_valuation(raw: Option<&str>) -> Result<(Valuation, &'static str), AppError> {
-    match raw {
-        None | Some("market") => Ok((Valuation::Market, "market")),
-        Some("cost") => Ok((Valuation::Cost, "cost")),
-        Some("none") => Ok((Valuation::None, "none")),
-        Some(other) => Err(AppError::BadRequest(format!(
-            "unknown value '{other}' (expected market|cost|none)"
-        ))),
-    }
+/// - `value`: `none` (as recorded, the default), `market` (market value:
+///   each commodity in its own latest `P` price's commodity, as hledger's
+///   `-V`, or else its purchase price's, see [`ShowIn::Market`]), or `cost`
+///   (the older spelling of `atCost=1` with nothing converted).
+/// - `valueIn`, trimmed: show everything in it, hledger's `-X`. It implies
+///   `market` whatever `value` says, and composes with `cost`/`atCost=1` as
+///   `-B -X` does. Admission (does it convert anything here?) is the report's
+///   own question, asked over its own postings. Present but empty
+///   (`valueIn=`) is the bare-number commodity `""`; only an absent one
+///   converts nothing.
+/// - `atCost`: `1`/`true` or `0`/`false`.
+/// - `only` / `except`: comma lists, each entry trimmed; applied to each
+///   amount's own commodity before anything else. An entry that is empty is
+///   the bare-number commodity `""`, so `only=` keeps the bare amounts alone
+///   and `only=$,` keeps them beside `$`. Both at once is a `400`.
+///
+/// The echo is `market` whenever something is valued, else `cost` for
+/// at-cost amounts, else `none`, so the response says which basis produced
+/// the numbers it carries.
+pub(crate) fn parse_conversion(
+    query: ConversionQuery<'_>,
+) -> Result<(Conversion, &'static str), AppError> {
+    let (market, cost) = match query.value {
+        None | Some("none") => (false, false),
+        Some("market") => (true, false),
+        Some("cost") => (false, true),
+        Some(other) => {
+            return Err(AppError::BadRequest(format!(
+                "unknown value '{other}' (expected market|cost|none)"
+            )));
+        }
+    };
+    let at_cost = match query.at_cost {
+        None | Some("0" | "false") => cost,
+        Some("1" | "true") => true,
+        Some(other) => {
+            return Err(AppError::BadRequest(format!(
+                "atCost={other}: expected 1 or 0"
+            )));
+        }
+    };
+    let target = query
+        .value_in
+        .map(|symbol| Commodity(symbol.trim().to_string()));
+    let show_in = match target {
+        Some(target) => ShowIn::In(target),
+        None if market => ShowIn::Market,
+        None => ShowIn::AsRecorded,
+    };
+    let filter = match (
+        parse_commodity_list(query.only),
+        parse_commodity_list(query.except),
+    ) {
+        (Some(_), Some(_)) => {
+            return Err(AppError::BadRequest(
+                "only and except cannot be combined: send one of them".to_string(),
+            ));
+        }
+        (Some(kept), None) => CommodityFilter::Only(kept),
+        (None, Some(dropped)) => CommodityFilter::Except(dropped),
+        (None, None) => CommodityFilter::All,
+    };
+    let label = match (&show_in, at_cost) {
+        (ShowIn::Market | ShowIn::In(_), _) => "market",
+        (ShowIn::AsRecorded, true) => "cost",
+        (ShowIn::AsRecorded, false) => "none",
+    };
+    Ok((
+        Conversion {
+            filter,
+            at_cost,
+            show_in,
+        },
+        label,
+    ))
+}
+
+/// A comma list of commodity symbols, each trimmed; `None` when absent. An
+/// entry that is empty is the bare-number commodity `""` (hledger reads a
+/// bare `2,500.00` as one commodity with an empty name), so a present but
+/// empty list names it alone.
+fn parse_commodity_list(raw: Option<&str>) -> Option<BTreeSet<Commodity>> {
+    raw.map(|list| {
+        list.split(',')
+            .map(|symbol| Commodity(symbol.trim().to_string()))
+            .collect()
+    })
+}
+
+/// The price source every convertible report reads: the journal's `P`
+/// directives, the prices its costs imply, and its unit aliases' rates, with
+/// which commodities the journal uses as money.
+pub(crate) fn report_prices(journal: &Journal) -> Result<ReportPrices, ReportError> {
+    Ok(ReportPrices::of(journal)?)
 }
 
 /// Parse the grouped income statement's `compare` mode, defaulting to the
 /// preceding equal-length window.
 ///
-/// Rejects rather than defaults, exactly as [`parse_valuation`] does: `compare`
+/// Rejects rather than defaults, exactly as [`parse_conversion`] does: `compare`
 /// decides whether a whole column of figures is on the page, so quietly serving
 /// the default for `compare=yoy` would answer a question the caller did not ask.
 fn parse_compare(raw: Option<&str>) -> Result<bool, AppError> {
@@ -3107,147 +3513,36 @@ fn parse_mode(raw: Option<&str>) -> Result<ScopeMode, AppError> {
     }
 }
 
-/// Which Holdings tab a request serves — and so which held set its `valueIn`
-/// (and demoted `D` default) admission test must measure price coverage over.
-///
-/// The two tabs hold DISJOINT rows (`holdings::engine::scope_predicate` drops
-/// every `holdings: other`/`none` account), so `/api/holdings/other[/series]`
-/// validating through the stocks-scoped `prices_any_held` answered a question
-/// about rows those endpoints never serve: a commodity pricing every Other row
-/// was a 400 because it priced no stock, and a journal with no stocks at all
-/// vacuously admitted any typo — the plausible-zero HOLD-3 exists to prevent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HoldingsTab {
-    /// `/api/holdings[/series]` — commodity-keyed securities.
-    Stocks,
-    /// `/api/holdings/other[/series]` — account-keyed everything else.
-    Other,
+/// The `400` for a holdings `valueIn` nothing in scope converts into: an
+/// [`AppError::Unconvertible`], as on the reports.
+fn unvaluable(target: &Commodity) -> AppError {
+    AppError::Unconvertible(format!(
+        "cannot value these holdings in '{}': no price directive or cost annotation connects \
+         any holding in scope to it",
+        target.0
+    ))
 }
 
-/// Resolve the commodity a holdings request is valued in, in precedence order:
-/// the explicit `valueIn` param, then the journal's own `D` default-commodity
-/// directive, then `None` — which hands the choice to the engine (see
-/// `holdings::valuation_base`, which picks the candidate that actually prices
-/// the portfolio).
-///
-/// An explicit `valueIn` that prices NONE of the in-scope holdings is a `400`,
-/// matching [`parse_interval`]/[`parse_count`]/[`parse_date`]: a typo, or a real
-/// commodity with no route to the portfolio, would otherwise be answered with an
-/// all-zero total and one `unpriced` warning per row — a plausible-looking
-/// number in place of an error, which is exactly the failure HOLD-3 is about.
-///
-/// The `D` fallback is held to the same test but DEMOTED rather than rejected:
-/// nobody asked for it on this request, so a journal whose declared commodity
-/// happens not to price its securities falls through to the engine's own choice
-/// instead of being refused. `scope` is the request's scope with `value_in` not
-/// yet filled in; only its accounts/mode/`as_of` are read.
-///
-/// `tab` picks WHICH held set the test (and the `D` demotion, which is the same
-/// test) measures coverage over — see [`HoldingsTab`].
-fn resolve_value_in(
-    journal: &Journal,
-    scope: &HoldingsScope,
-    tab: HoldingsTab,
-    raw: Option<&str>,
-) -> Result<Option<Commodity>, AppError> {
-    let prices_anything = |target: &Commodity| -> Result<bool, AppError> {
-        let admits = match tab {
-            HoldingsTab::Stocks => prices_any_held(
-                &journal.transactions,
-                &journal.prices,
-                &journal.accounts,
-                scope,
-                target,
-            )?,
-            HoldingsTab::Other => prices_any_held_other(
-                &journal.transactions,
-                &journal.prices,
-                &journal.accounts,
-                scope,
-                target,
-            )?,
-        };
-        Ok(admits)
-    };
-    match raw.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(symbol) => {
-            let target = Commodity(symbol.to_string());
-            if prices_anything(&target)? {
-                Ok(Some(target))
-            } else {
-                Err(AppError::BadRequest(format!(
-                    "cannot value these holdings in '{symbol}': no price directive or cost \
-                     annotation connects any holding in scope to it"
-                )))
-            }
-        }
-        None => match journal.default_commodity.clone() {
-            Some(declared) if prices_anything(&declared)? => Ok(Some(declared)),
-            _ => Ok(None),
-        },
+/// A Holdings view's error as the holdings routes answer it: a Show in
+/// nothing converts into is [`unvaluable`].
+fn holdings_error(error: ReportError) -> AppError {
+    match error {
+        ReportError::Unconvertible(target) => unvaluable(&target),
+        other => other.into(),
     }
 }
 
-/// [`resolve_value_in`]'s contract for the two grouped statements, with the
-/// admission question asked by `prices_anything` — which measures price
-/// coverage over the requesting REPORT's own rows
-/// ([`prices_any_on_sheet`] / [`prices_any_on_statement`]), the same way each
-/// Holdings tab measures its own held set (see [`HoldingsTab`] for why a
-/// borrowed set answers the wrong question).
-///
-/// Same precedence, same demotion: an explicit `valueIn` (trimmed, as holdings
-/// trims — `valueIn=%20$` is `$`, not the unpriceable `Commodity(" $")`) that
-/// prices nothing the report values is a `400` naming the value, because the
-/// alternative is a `200` echoing `base: "USDD"` over numbers the basis never
-/// touched, with every commodity in `meta.unpriced`. The journal's own `D`
-/// default is held to the same test but DEMOTED rather than rejected — nobody
-/// asked for it on this request — and `None` hands the choice to the report's
-/// own default, the price table's base commodity.
-///
-/// The refusal names the statement (`what`) and, unlike holdings', mentions
-/// only price directives: the grouped statements value through explicit `P`
-/// directives alone (see [`balance_sheet_grouped`]'s valuation notes), so a
-/// cost annotation genuinely cannot connect anything here.
-fn resolve_grouped_value_in(
-    journal: &Journal,
-    what: &str,
-    raw: Option<&str>,
-    prices_anything: impl Fn(&Commodity) -> Result<bool, ReportError>,
-) -> Result<Option<Commodity>, AppError> {
-    match raw.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(symbol) => {
-            let target = Commodity(symbol.to_string());
-            if prices_anything(&target)? {
-                Ok(Some(target))
-            } else {
-                Err(AppError::BadRequest(format!(
-                    "cannot value {what} in '{symbol}': no price directive connects any \
-                     commodity on it to it"
-                )))
-            }
-        }
-        None => match journal.default_commodity.clone() {
-            Some(declared) if prices_anything(&declared)? => Ok(Some(declared)),
-            _ => Ok(None),
-        },
-    }
-}
-
-/// The scope shared by a tab's report and series endpoints: the same account
-/// selection, date and valuation commodity, validated the same way — with the
-/// `valueIn` admission test measured over `tab`'s own rows.
-#[allow(clippy::too_many_arguments)] // each is one query parameter or setting
-pub(crate) fn holdings_scope(
-    journal: &Journal,
-    tab: HoldingsTab,
+/// The scope a holdings route reads: its accounts, date and gain window,
+/// with no valuation commodity — on the Holdings page's routes the view
+/// ([`holdings_view`]) says what the money is shown in.
+fn request_scope(
     accounts: Option<&str>,
     mode: Option<&str>,
     as_of: Option<String>,
     gain_since: Option<String>,
-    value_in: Option<&str>,
     return_income: ReturnIncome,
 ) -> Result<HoldingsScope, AppError> {
-    let scope = HoldingsScope {
+    Ok(HoldingsScope {
         accounts: parse_accounts(accounts),
         mode: parse_mode(mode)?,
         as_of: parse_date("asOf", as_of, today_utc)?,
@@ -3255,10 +3550,49 @@ pub(crate) fn holdings_scope(
         value_in: None,
         selection: BTreeSet::new(),
         return_income,
-    };
-    Ok(HoldingsScope {
-        value_in: resolve_value_in(journal, &scope, tab, value_in)?,
-        ..scope
+    })
+}
+
+/// What the Holdings page's Commodities control asks of a holdings route,
+/// read as every convertible report reads it ([`parse_conversion`]):
+///
+/// - `valueIn`, trimmed: show everything in it, each price converted at the
+///   valuation date's rate and each lot's basis at its purchase date's, by
+///   any chain of `P` directives and cost-implied prices. Nothing in scope
+///   converting into it is a `400`. Absent: as recorded, each holding in the
+///   currency it is quoted in. Present but empty is the bare-number
+///   commodity `""`, as on the reports.
+/// - `value`: `none` or `market`, both as recorded (Holdings is always at
+///   market). `cost`, like `atCost=1`, is a `400`: a holding's basis is its
+///   cost already.
+/// - `only` / `except`: keep, or drop, the holdings quoted (on Other, held)
+///   in these currencies, matched by currency identity. Both at once is a
+///   `400`.
+fn holdings_view(
+    value: Option<&str>,
+    value_in: Option<&str>,
+    at_cost: Option<&str>,
+    only: Option<&str>,
+    except: Option<&str>,
+) -> Result<HoldingsView, AppError> {
+    let (conversion, _) = parse_conversion(ConversionQuery {
+        value,
+        value_in,
+        at_cost,
+        only,
+        except,
+    })?;
+    if conversion.at_cost {
+        return Err(AppError::BadRequest(
+            "holdings have no at-cost view: each holding's basis is its cost already".to_string(),
+        ));
+    }
+    Ok(HoldingsView {
+        show_in: match conversion.show_in {
+            ShowIn::In(target) => Some(target),
+            ShowIn::Market | ShowIn::AsRecorded => None,
+        },
+        filter: conversion.filter,
     })
 }
 
@@ -3391,23 +3725,29 @@ pub(crate) struct BalanceSheetQuery {
     depth: Option<usize>,
 }
 
-/// `?asOf=&depth=&value=&valueIn=` — grouped balance sheet.
+/// `?asOf=&depth=&value=&valueIn=&atCost=&only=&except=` — grouped balance
+/// sheet.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BalanceSheetGroupedQuery {
     as_of: Option<String>,
     depth: Option<usize>,
-    /// `market` (default) | `cost` | `none`.
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
     value: Option<String>,
-    /// Commodity to value into; trimmed and admitted against the sheet's own
-    /// rows (a value pricing nothing there is a `400`), defaulting to the
-    /// journal's `D` commodity when that prices something, else the price
-    /// table's base commodity. See [`resolve_grouped_value_in`].
+    /// Show every figure in this commodity (hledger's `-X`), implying
+    /// `market`. A commodity nothing on the report converts into is a `400`.
     value_in: Option<String>,
+    /// `1`: amounts with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only amounts in these, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop amounts in these, before any conversion.
+    except: Option<String>,
 }
 
-/// `?from=&to=&interval=&depth=&value=&valueIn=` — the grouped balance sheet
-/// at the end of each period (see [`balancesheet_columns`]).
+/// `?from=&to=&interval=&depth=&value=&valueIn=&atCost=&only=&except=` — the
+/// grouped balance sheet at the end of each period (see
+/// [`balancesheet_columns`]).
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BalanceSheetColumnsQuery {
@@ -3416,8 +3756,17 @@ pub(crate) struct BalanceSheetColumnsQuery {
     /// `total` | `monthly` (default) | `quarterly` | `yearly` (also daily/weekly).
     interval: Option<String>,
     depth: Option<usize>,
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
     value: Option<String>,
+    /// Show every figure in this commodity (hledger's `-X`), implying
+    /// `market`. A commodity nothing on the report converts into is a `400`.
     value_in: Option<String>,
+    /// `1`: amounts with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only amounts in these, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop amounts in these, before any conversion.
+    except: Option<String>,
 }
 
 /// `?from=&to=&depth=` — income statement.
@@ -3429,7 +3778,8 @@ pub(crate) struct IncomeStatementQuery {
     depth: Option<usize>,
 }
 
-/// `?from=&to=&value=&valueIn=&compare=` — grouped income statement.
+/// `?from=&to=&value=&valueIn=&atCost=&only=&except=&compare=` — grouped
+/// income statement.
 ///
 /// Deliberately NO `depth`: this report has none. Groups are the reading and the
 /// accounts inside one are a drill-down, so a clamp could only hide accounts the
@@ -3440,12 +3790,17 @@ pub(crate) struct IncomeStatementQuery {
 pub(crate) struct IncomeStatementGroupedQuery {
     from: Option<String>,
     to: Option<String>,
-    /// `market` (default) | `cost` | `none`.
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
     value: Option<String>,
-    /// Commodity to value into; same trim + admission + `D` default contract
-    /// as [`BalanceSheetGroupedQuery`]'s, measured over THIS statement's own
-    /// windows. See [`resolve_grouped_value_in`].
+    /// Show every figure in this commodity (hledger's `-X`), implying
+    /// `market`. A commodity nothing on the report converts into is a `400`.
     value_in: Option<String>,
+    /// `1`: amounts with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only amounts in these, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop amounts in these, before any conversion.
+    except: Option<String>,
     /// `previous` (default) | `none`. Must be absent or `none` when `interval`
     /// is not `total`: an interval statement has no prior comparison.
     compare: Option<String>,
@@ -3461,25 +3816,61 @@ pub(crate) struct IncomeStatementGroupedQuery {
     budget: Option<String>,
 }
 
-/// `?from=&to=&valueIn=` for the income statement's flow graphs.
+/// `?from=&to=&value=&valueIn=&atCost=&only=&except=` for the income
+/// statement's flow graphs: the statement's own conversion, so the diagrams
+/// and the table beside them read the same figures.
 ///
-/// No `depth` for [`IncomeStatementGroupedQuery`]'s reason, no `compare` because
-/// neither graph has a comparison column, and no `value` because a link's width
-/// is one number: see [`WireFlowNode`].
+/// No `depth` for [`IncomeStatementGroupedQuery`]'s reason, and no `compare`
+/// because neither graph has a comparison column.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct IncomeStatementFlowsQuery {
     from: Option<String>,
     to: Option<String>,
-    /// Commodity to draw the widths in; same trim and admission contract as
-    /// [`IncomeStatementGroupedQuery`]'s, measured over the same accounts, so the
-    /// diagram and the statement cannot be refused for different reasons.
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    value: Option<String>,
+    /// Show every figure in this commodity (hledger's `-X`), implying
+    /// `market`. A commodity nothing on the report converts into is a `400`.
     value_in: Option<String>,
+    /// `1`: amounts with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only amounts in these, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop amounts in these, before any conversion.
+    except: Option<String>,
 }
 
-/// `?from=&to=&interval=&depth=` — cash flow — or the legacy
-/// `?end=&interval=&count=&depth=` window when `from` is absent.
-#[derive(Deserialize)]
+/// Each convertible report's query, read as a [`ConversionQuery`].
+macro_rules! conversion_query {
+    ($($query:ty),+) => {$(
+        impl $query {
+            fn conversion(&self) -> ConversionQuery<'_> {
+                ConversionQuery {
+                    value: self.value.as_deref(),
+                    value_in: self.value_in.as_deref(),
+                    at_cost: self.at_cost.as_deref(),
+                    only: self.only.as_deref(),
+                    except: self.except.as_deref(),
+                }
+            }
+        }
+    )+};
+}
+
+conversion_query!(
+    BalanceSheetGroupedQuery,
+    BalanceSheetColumnsQuery,
+    IncomeStatementGroupedQuery,
+    IncomeStatementFlowsQuery,
+    AccountsQuery,
+    CashFlowQuery,
+    NetWorthQuery
+);
+
+/// `?from=&to=&interval=&depth=&value=&valueIn=&atCost=&only=&except=` —
+/// cash flow — or the legacy `?end=&interval=&count=&depth=` window when
+/// `from` is absent.
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CashFlowQuery {
     from: Option<String>,
@@ -3488,9 +3879,20 @@ pub(crate) struct CashFlowQuery {
     interval: Option<String>,
     count: Option<usize>,
     depth: Option<usize>,
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    value: Option<String>,
+    /// Show everything in this commodity (hledger's `-X`).
+    value_in: Option<String>,
+    /// `1`: cash with a cost is taken at that cost too (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only amounts in these, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop amounts in these, before any conversion.
+    except: Option<String>,
 }
 
-/// `?end=&interval=&count=&depth=&valueIn=` — net worth.
+/// `?end=&interval=&count=&depth=&value=&valueIn=&atCost=&only=&except=` —
+/// net worth, which is always valued (see [`networth`]).
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct NetWorthQuery {
@@ -3498,10 +3900,20 @@ pub(crate) struct NetWorthQuery {
     interval: Option<String>,
     count: Option<usize>,
     depth: Option<usize>,
+    /// `market` (the default) | `cost`. `none` is refused: net worth values.
+    value: Option<String>,
+    /// Show everything in this commodity (hledger's `-X`).
     value_in: Option<String>,
+    /// `1`: amounts with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only amounts in these, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop amounts in these, before any conversion.
+    except: Option<String>,
 }
 
-/// `?end=&interval=&count=&depth=&budgetDesc=&asOf=` — budget report.
+/// `?end=&interval=&count=&depth=&budgetDesc=&asOf=` plus the conversion
+/// params — budget report.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BudgetQuery {
@@ -3514,14 +3926,27 @@ pub(crate) struct BudgetQuery {
     /// server's time zone cannot move a bar (as `?today=` on diagnostics).
     /// Defaults to the server's UTC date.
     as_of: Option<String>,
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    value: Option<String>,
+    /// Show every actual and goal in this commodity, implying `market`. A
+    /// commodity nothing on the report converts into is a `400`.
+    value_in: Option<String>,
+    /// `1`: amounts with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only amounts in these, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop amounts in these, before any conversion.
+    except: Option<String>,
 }
 
-/// `?end=&interval=&count=&depth=` — the budget's unbudgeted categories.
+/// `?end=&interval=&count=&depth=` plus the conversion params — the budget's
+/// unbudgeted categories.
 ///
-/// The same four params as [`BudgetQuery`], resolved through the same
+/// The same window params as [`BudgetQuery`], resolved through the same
 /// [`Window`], so the bars and the gaps under them cannot be given different
-/// spans. No `budgetDesc`: the question is "what does my budget not mention",
-/// which a description filter over the rules cannot narrow.
+/// spans, and the same conversion, so they read in the same commodity. No
+/// `budgetDesc`: the question is "what does my budget not mention", which a
+/// description filter over the rules cannot narrow.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GapsQuery {
@@ -3529,7 +3954,19 @@ pub(crate) struct GapsQuery {
     interval: Option<String>,
     count: Option<usize>,
     depth: Option<usize>,
+    /// As [`BudgetQuery::value`].
+    value: Option<String>,
+    /// As [`BudgetQuery::value_in`].
+    value_in: Option<String>,
+    /// As [`BudgetQuery::at_cost`].
+    at_cost: Option<String>,
+    /// As [`BudgetQuery::only`].
+    only: Option<String>,
+    /// As [`BudgetQuery::except`].
+    except: Option<String>,
 }
+
+conversion_query!(BudgetQuery, GapsQuery);
 
 /// `?start=&end=&exclude=` — insights dashboard.
 #[derive(Deserialize)]
@@ -3541,7 +3978,20 @@ pub(crate) struct InsightsQuery {
     exclude: Option<String>,
     /// Minimum base-commodity magnitude for a "biggest change" row (e.g. `10`).
     change_min: Option<String>,
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    value: Option<String>,
+    /// Show the dashboard in this commodity: flows at their dates, balances at
+    /// each period's end. A commodity nothing converts into is a `400`.
+    value_in: Option<String>,
+    /// `1`: amounts with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only these commodities, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop these commodities, before any conversion.
+    except: Option<String>,
 }
+
+conversion_query!(InsightsQuery);
 
 /// `?start=&end=&dims=&detail=` — startup metrics.
 #[derive(Deserialize)]
@@ -3577,7 +4027,20 @@ pub(crate) struct SubscriptionsQuery {
     /// (default [`DEFAULT_EXCLUDE_DESC`]). An explicit empty value excludes
     /// nothing.
     exclude_desc: Option<String>,
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    value: Option<String>,
+    /// Show every charge in this commodity, each valued at its own date. A
+    /// commodity no charge converts into is a `400`.
+    value_in: Option<String>,
+    /// `1`: charges with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only charges in these, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop charges in these, before any conversion.
+    except: Option<String>,
 }
+
+conversion_query!(SubscriptionsQuery);
 
 /// `?asOf=&accounts=&mode=&gainSince=&valueIn=` — holdings snapshot.
 #[derive(Deserialize)]
@@ -3586,10 +4049,20 @@ pub(crate) struct HoldingsQuery {
     as_of: Option<String>,
     accounts: Option<String>,
     mode: Option<String>,
-    /// Commodity to value the portfolio in (e.g. `$`, `EUR`), overriding both
-    /// the journal's `D` directive and the engine's own choice. See
-    /// [`resolve_value_in`].
+    /// Commodity to show the holdings in (e.g. `$`, `EUR`), the Commodities
+    /// control's Show in: see [`holdings_view`]. Absent, each holding is in
+    /// the currency it is quoted in.
     value_in: Option<String>,
+    /// `none` | `market`: both as recorded on Holdings, which is always
+    /// valued at market. `cost` is a `400`. See [`holdings_view`].
+    value: Option<String>,
+    /// `1` is a `400`: a holding's basis is already its cost.
+    at_cost: Option<String>,
+    /// Comma list: keep only the holdings quoted (Other: held) in these
+    /// currencies, matched by currency, so `EUR` keeps `€`.
+    only: Option<String>,
+    /// Comma list: drop the holdings quoted (Other: held) in these.
+    except: Option<String>,
     /// Gain-measurement window start (`YYYY-MM-DD`). Absent/empty = all-time
     /// average-cost gain (unchanged). When set, `gain`/`gainPct` (and totals +
     /// gainers/losers) become `marketValue(asOf) − valueAtStart`; `basis` stays
@@ -3620,10 +4093,18 @@ pub(crate) struct HoldingsSeriesQuery {
     /// `YYYY-MM-DD`, or `inception` for the scope's first holding activity on
     /// this tab. See [`series_window`].
     since: Option<String>,
-    /// Commodity to value the trend in. Same contract as [`HoldingsQuery`]'s,
+    /// Commodity to show the trend in. Same contract as [`HoldingsQuery`]'s,
     /// and validated against the same scope, so the chart and the table beside
     /// it can never end up in different commodities.
     value_in: Option<String>,
+    /// As [`HoldingsQuery`]'s.
+    value: Option<String>,
+    /// As [`HoldingsQuery`]'s.
+    at_cost: Option<String>,
+    /// As [`HoldingsQuery`]'s.
+    only: Option<String>,
+    /// As [`HoldingsQuery`]'s.
+    except: Option<String>,
     /// As [`HoldingsQuery`]'s. On `/api/holdings/benchmarks` this param name
     /// already lists the BENCHMARKS, so there the filter is read from
     /// `holdings=` instead ([`Self::with_symbols`]).
@@ -3730,21 +4211,21 @@ pub(crate) async fn balancesheet(
 ///   as groups, the accounts inside one are a drill-down, and a drill-down
 ///   that stops part-way down the tree just hides accounts with no way to ask
 ///   for them.
-/// - `value=market|cost|none` (default: `market`)
-/// - `valueIn=$` (default: the journal's `D` commodity when it prices
-///   something on the sheet, else the price table's own base commodity). A
-///   `valueIn` pricing NOTHING the sheet displays is a `400`; see
-///   [`resolve_grouped_value_in`].
+/// - `value`, `valueIn`, `atCost`, `only`, `except`: what the sheet shows
+///   and what it shows it in ([`parse_conversion`]). As recorded by default.
+///   Balances are valued at `asOf`; retained earnings is the income
+///   statement's net income on the same basis, each posting valued at its own
+///   date. A `valueIn` nothing on the sheet converts into is a `400`.
 ///
 /// Each group's `rows` are the readable outline (`{kind, label, account, level,
 /// amount}`): headings only over two or more of the group's accounts, labels
 /// from the account's own `name:` tag else its humanized last segment.
 ///
-/// Prices come from the journal's `P` directives alone, matching `hledger bs
-/// -V`. Commodities no price reaches stay on the row as share counts and are
-/// listed in `meta.unpriced`, rather than being valued from a stale cost
-/// annotation — `/api/reports/networth` makes the opposite choice on purpose,
-/// because it is modelling `--infer-market-prices`.
+/// Prices are the journal's `P` directives and the prices its costs imply
+/// (hledger's `--infer-market-prices`); a figure valued through a
+/// cost-implied price lists it in `meta.fromCosts`. Commodities no price
+/// reaches stay on the row as they are and are listed in `meta.unpriced`.
+/// `commodities` carries the Commodities control's choices.
 ///
 /// `/api/reports/balancesheet` is untouched and still serves the flat
 /// hledger-parity shape.
@@ -3753,49 +4234,29 @@ pub(crate) async fn balancesheet_grouped(
     Query(query): Query<BalanceSheetGroupedQuery>,
 ) -> Result<Json<WireBalanceSheetReport>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, label) = parse_conversion(query.conversion())?;
     let as_of = parse_date("asOf", query.as_of, today_utc)?;
     let depth = parse_depth(query.depth)?;
-    let (value, label) = parse_valuation(query.value.as_deref())?;
-    let raw_value_in = query.value_in;
 
     compute(move || {
         let journal = &snapshot.journal;
         let shape = StatementShape::of(journal);
-        // Like `holdings_scope`, admitting `valueIn` scans the whole journal
-        // for a price route, so it belongs on the blocking side with the
-        // report.
-        let value_in = resolve_grouped_value_in(
-            journal,
-            "this balance sheet",
-            raw_value_in.as_deref(),
-            |target| {
-                prices_any_on_sheet(
-                    &journal.transactions,
-                    &journal.prices,
-                    &as_of,
-                    &shape.declared,
-                    target,
-                )
-            },
-        )?;
-        let report = balance_sheet_grouped(
+        // Inferring prices and admitting `valueIn` both walk the whole
+        // journal, so they belong on the blocking side with the report.
+        let converted = balance_sheet_converted(
             &journal.transactions,
-            &journal.prices,
-            &BsOpts {
-                as_of: &as_of,
-                depth,
-                value,
-                value_in,
-            },
+            &report_prices(journal)?,
+            &conversion,
+            &as_of,
+            depth,
             &shape.declared,
             &shape.bs_groups,
             &shape.bs_terms,
         )?;
-        Ok(WireBalanceSheetReport::new(
-            &report,
-            label,
-            &account_names(journal),
-        )?)
+        Ok(WireBalanceSheetReport {
+            commodities: Some(WireCommodities::from(&converted.commodities)),
+            ..WireBalanceSheetReport::new(&converted.report, label, &account_names(journal))?
+        })
     })
     .await
 }
@@ -3813,10 +4274,10 @@ pub(crate) async fn balancesheet_grouped(
 ///   sheet as of `to`.
 /// - `interval=total|monthly|quarterly|yearly` (also `daily`/`weekly`;
 ///   default `monthly`). `total` is ONE column, at `to`.
-/// - `depth`, `value`, `valueIn`: exactly as on
-///   [`balancesheet_grouped`], applied to every column. `valueIn` is admitted
-///   if it prices something the sheet displays in ANY column, each measured at
-///   its own end ([`prices_any_on_sheets`]), and is otherwise a `400`.
+/// - `depth`, `value`, `valueIn`, `atCost`, `only`, `except`: exactly as on
+///   [`balancesheet_grouped`], applied to every column, each valued at its own
+///   end. `valueIn` is admitted if it converts something on the sheet at ANY
+///   column's end, and is otherwise a `400`.
 ///
 /// A backwards range, or one splitting into more than `MAX_BUCKETS` columns,
 /// is a `400`, as on the other ranged reports.
@@ -3825,54 +4286,36 @@ pub(crate) async fn balancesheet_columns(
     Query(query): Query<BalanceSheetColumnsQuery>,
 ) -> Result<Json<WireBalanceSheetColumns>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, label) = parse_conversion(query.conversion())?;
     let to = parse_date("to", query.to, today_utc)?;
     let from = match query.from {
         Some(raw) => checked_date("from", &raw)?,
         None => trailing_year_start(&to)?,
     };
     let depth = parse_depth(query.depth)?;
-    let (value, label) = parse_valuation(query.value.as_deref())?;
     let grain = parse_grain(query.interval.as_deref(), Some(Interval::Monthly))?;
     check_range(&from, &to, grain)?;
-    let raw_value_in = query.value_in;
 
     compute(move || {
         let journal = &snapshot.journal;
         let shape = StatementShape::of(journal);
         let spans = range_buckets(&from, &to, grain)?;
         let ends: Vec<String> = spans.iter().map(|span| span.to.clone()).collect();
-        let value_in = resolve_grouped_value_in(
-            journal,
-            "this balance sheet",
-            raw_value_in.as_deref(),
-            |target| {
-                prices_any_on_sheets(
-                    &journal.transactions,
-                    &journal.prices,
-                    &ends,
-                    &shape.declared,
-                    target,
-                )
-            },
-        )?;
-        let sheets = balance_sheet_columns(
+        let converted = balance_sheet_columns_converted(
             &journal.transactions,
-            &journal.prices,
-            &BsOpts {
-                as_of: &to,
-                depth,
-                value,
-                value_in,
-            },
+            &report_prices(journal)?,
+            &conversion,
             &ends,
+            depth,
             &shape.declared,
             &shape.bs_groups,
             &shape.bs_terms,
         )?;
-        Ok(WireBalanceSheetColumns::new(
-            &pivot_balance_sheets(&sheets, &account_names(journal))?,
+        Ok(WireBalanceSheetColumns::converted(
+            &pivot_balance_sheets(&converted.report, &account_names(journal))?,
             &spans,
             label,
+            &converted.commodities,
         ))
     })
     .await
@@ -3914,25 +4357,25 @@ pub(crate) async fn incomestatement(
 }
 
 /// `GET /api/reports/incomestatement/grouped` — the adaptive-GAAP income
-/// statement: revenue and expense accounts collapsed into named lines, valued
-/// into one commodity, with a subtotal ladder that materialises rung by rung as
-/// the journal's `issection:` tags ask for it.
+/// statement: revenue and expense accounts collapsed into named lines, with a
+/// subtotal ladder that materialises rung by rung as the journal's
+/// `issection:` tags ask for it.
 ///
 /// - `from=YYYY-MM-DD` (default: Jan 1 of the current year)
 /// - `to=YYYY-MM-DD` (default: today) — both INCLUSIVE
-/// - `value=market|cost|none` (default: `market`)
-/// - `valueIn=$` (default: the journal's `D` commodity when it prices
-///   something on the statement, else the price table's own base commodity).
-///   A `valueIn` pricing NOTHING in either window is a `400`; see
-///   [`resolve_grouped_value_in`].
+/// - `value`, `valueIn`, `atCost`, `only`, `except`: what the statement shows
+///   and what it shows it in ([`parse_conversion`]). As recorded by default.
+///   Each posting is valued at its own date (hledger's `--value=then`), the
+///   Budget column's goals at `to`. A `valueIn` nothing on the statement
+///   converts into, in any of its windows, is a `400`. Prices as on
+///   [`balancesheet_grouped`]; `commodities` carries the Commodities
+///   control's choices.
 /// - `compare=previous|none` (default: `previous`) — the immediately preceding
-///   window of EQUAL length, each period valued at its OWN end so the prior
-///   column agrees with the `hledger is -V` that would have been run over it.
+///   window of EQUAL length.
 /// - `interval=total|monthly|quarterly|yearly` (also `daily`/`weekly`; default
 ///   `total`). `total` is the statement above. Anything else is INTERVAL mode:
 ///   one column per bucket across `[from, to]` (the first clamped to `from`,
-///   the last to `to`), each valued at its own end, plus a Total that is the SUM
-///   of the columns. Interval mode has no comparison, so `compare` must be
+///   the last to `to`), plus a Total that is the SUM of the columns. Interval mode has no comparison, so `compare` must be
 ///   absent or `none` (`previous` is a `400`), and the range may not be
 ///   backwards or span more than `MAX_BUCKETS` columns.
 /// - `depth=N` (default: unlimited) — clip each group's outline rows to `N`
@@ -3961,12 +4404,12 @@ pub(crate) async fn incomestatement_grouped(
     Query(query): Query<IncomeStatementGroupedQuery>,
 ) -> Result<Json<WireIncomeStatementReport>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, label) = parse_conversion(query.conversion())?;
     let today = today_utc();
     let from = parse_date("from", query.from, || {
         format!("{}-01-01", periods::bucket_key(&today, Interval::Yearly))
     })?;
     let to = parse_date("to", query.to, || today)?;
-    let (value, label) = parse_valuation(query.value.as_deref())?;
     let grain = parse_grain(query.interval.as_deref(), None)?;
     let compare = match (grain, query.compare.as_deref()) {
         (None, raw) => parse_compare(raw)?,
@@ -3980,7 +4423,6 @@ pub(crate) async fn incomestatement_grouped(
     if grain.is_some() {
         check_range(&from, &to, grain)?;
     }
-    let raw_value_in = query.value_in;
     let depth = query.depth;
     let with_budget = match query.budget.as_deref() {
         None | Some("0") => false,
@@ -4001,33 +4443,7 @@ pub(crate) async fn incomestatement_grouped(
             names,
             ..
         } = StatementShape::of(journal);
-        // The admission test asks about exactly the windows the statement will
-        // value, so a `valueIn` is refused or admitted for the report it is for.
-        let windows = match grain {
-            None => compared_windows(
-                &DateRange {
-                    from: from.clone(),
-                    to: to.clone(),
-                },
-                compare,
-            ),
-            Some(interval) => interval_windows(&from, &to, interval)?,
-        };
-        let value_in = resolve_grouped_value_in(
-            journal,
-            "this income statement",
-            raw_value_in.as_deref(),
-            |target| {
-                prices_any_on_statement(
-                    &journal.transactions,
-                    &journal.prices,
-                    &windows,
-                    &declared,
-                    &sections,
-                    target,
-                )
-            },
-        )?;
+        let prices = report_prices(journal)?;
         // The Budget column covers the Total column's span.
         let goals = with_budget
             .then(|| {
@@ -4042,18 +4458,19 @@ pub(crate) async fn incomestatement_grouped(
         let opts = IsOpts {
             from: &from,
             to: &to,
-            value,
-            value_in,
+            value: Valuation::None,
+            value_in: None,
             compare,
             depth,
             names: &names,
             budget: goals.as_ref(),
         };
         Ok(match grain {
-            None => WireIncomeStatementReport::new(
-                &income_statement_grouped(
+            None => WireIncomeStatementReport::converted(
+                &income_statement_converted(
                     &journal.transactions,
-                    &journal.prices,
+                    &prices,
+                    &conversion,
                     &opts,
                     &declared,
                     &sections,
@@ -4061,10 +4478,11 @@ pub(crate) async fn incomestatement_grouped(
                 )?,
                 label,
             ),
-            Some(interval) => WireIncomeStatementReport::new(
-                &income_statement_columns(
+            Some(interval) => WireIncomeStatementReport::converted(
+                &income_statement_columns_converted(
                     &journal.transactions,
-                    &journal.prices,
+                    &prices,
+                    &conversion,
                     &opts,
                     interval,
                     &declared,
@@ -4083,10 +4501,13 @@ pub(crate) async fn incomestatement_grouped(
 ///
 /// - `from=YYYY-MM-DD` (default: Jan 1 of the current year)
 /// - `to=YYYY-MM-DD` (default: today), both INCLUSIVE
-/// - `valueIn=$` (default: the journal's `D` commodity when it prices something
-///   on the statement, else the price table's base commodity, else the one
-///   commodity the window is written in). A `valueIn` pricing NOTHING is a `400`,
-///   the same refusal on the same test as the statement's.
+/// - `value`, `valueIn`, `atCost`, `only`, `except`: the statement's own
+///   conversion ([`incomestatement_grouped`]), each posting valued at its own
+///   date. A link's width is one number, so the widths are in `valueIn`, or,
+///   without one, in the commodity most of the statement's postings come out
+///   in; anything else is left out of the widths and named in
+///   `meta.unpriced`. A `valueIn` the statement would refuse is refused here
+///   too, on the same postings.
 ///
 /// **Money in** decomposes Revenue: each revenue line to the accounts its money
 /// landed in. **Money out** decomposes the cost boxes: the accounts that funded
@@ -4105,52 +4526,29 @@ pub(crate) async fn incomestatement_flows(
     Query(query): Query<IncomeStatementFlowsQuery>,
 ) -> Result<Json<WireFlowReport>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, _) = parse_conversion(query.conversion())?;
     let today = today_utc();
     let from = parse_date("from", query.from, || {
         format!("{}-01-01", periods::bucket_key(&today, Interval::Yearly))
     })?;
     let to = parse_date("to", query.to, || today)?;
-    let raw_value_in = query.value_in;
 
     compute(move || {
         let journal = &snapshot.journal;
-        let declared = declared_types(&account_decls(journal));
-        let sections = account_sections(journal);
-        let window = DateRange {
-            from: from.clone(),
-            to: to.clone(),
-        };
-        // The statement's own admission test, over the statement's own windows.
-        // Asking a different question here would let the diagram be refused for a
-        // `valueIn` the table beside it accepts.
-        let value_in = resolve_grouped_value_in(
-            journal,
-            "this income statement",
-            raw_value_in.as_deref(),
-            |target| {
-                prices_any_on_statement(
-                    &journal.transactions,
-                    &journal.prices,
-                    &compared_windows(&window, true),
-                    &declared,
-                    &sections,
-                    target,
-                )
-            },
-        )?;
-        let report = income_statement_flows(
+        let converted = income_statement_flows_converted(
             &journal.transactions,
-            &journal.prices,
+            &report_prices(journal)?,
+            &conversion,
             &FlowOpts {
                 from: &from,
                 to: &to,
-                value_in,
+                value_in: None,
             },
-            &declared,
-            &sections,
+            &declared_types(&account_decls(journal)),
+            &account_sections(journal),
             &declared_groups(journal, IS_GROUP_TAG),
         )?;
-        Ok(WireFlowReport::from(&report))
+        Ok(WireFlowReport::from(&converted))
     })
     .await
 }
@@ -4222,37 +4620,56 @@ pub(crate) struct AccountsQuery {
     /// all-zero one (hledger's `-E --declared`).
     #[serde(default)]
     empty: Option<String>,
-    /// With `valueIn`: narrow every figure to this commodity before valuing.
+    /// The older spelling of `only` with one commodity, still read for one
+    /// release. Combined with `only` or `except` it is a `400`.
     commodity: Option<String>,
-    /// Show every figure in this commodity, valued at each period's end
-    /// (hledger's `--value=end,COMMODITY`).
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    value: Option<String>,
+    /// Show every figure in this commodity (hledger's `-X`), implying
+    /// `market`. A commodity nothing on the report converts into is a `400`.
     value_in: Option<String>,
+    /// `1`: amounts with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only amounts in these, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop amounts in these, before any conversion.
+    except: Option<String>,
 }
 
 /// `GET /api/reports/accounts` — every account per period, each section read
 /// its own way (see [`WireAccountReport`]), natural signs. Window parameters
 /// as `/api/reports/cashflow`.
 ///
-/// As written by default. `valueIn=C` shows every figure in `C`, valued at
-/// each period's end through the journal's `P` directives (hledger's
-/// `--value=end,C`, see [`value_account_report`]); `commodity=X` narrows to
-/// `X` first, so `commodity=AAPL&valueIn=$` is the AAPL holdings' market
-/// value. A `valueIn` no price connects `commodity` to is a `400`.
+/// As written by default. `value`, `valueIn`, `atCost`, `only` and `except`
+/// filter and convert as on the other convertible reports
+/// ([`parse_conversion`], [`account_report_converted`]): a balance section is
+/// valued at each period's end, a change section posting by posting at its
+/// own date, so `only=AAPL&valueIn=$` is the AAPL holdings' market value. A
+/// `valueIn` nothing in the report converts into is a `400`. The older
+/// `commodity=X` still reads as `only=X`. `meta` and `commodities` are always
+/// present.
 ///
-/// [`value_account_report`]: ledgeline_core::reports::value_account_report
+/// [`account_report_converted`]: ledgeline_core::reports::account_report_converted
 pub(crate) async fn accounts(
     State(state): State<AppState>,
     Query(query): Query<AccountsQuery>,
 ) -> Result<Json<WireAccountReport>, AppError> {
     let snapshot = state.snapshot();
     let empty = matches!(query.empty.as_deref(), Some("1" | "true"));
-    let trimmed = |raw: Option<String>| {
-        raw.map(|raw| raw.trim().to_string())
-            .filter(|raw| !raw.is_empty())
-            .map(Commodity)
-    };
-    let only = trimmed(query.commodity);
-    let value_in = trimmed(query.value_in);
+    let legacy_only = query
+        .commodity
+        .as_deref()
+        .map(str::trim)
+        .filter(|symbol| !symbol.is_empty());
+    if legacy_only.is_some() && (query.only.is_some() || query.except.is_some()) {
+        return Err(AppError::BadRequest(
+            "commodity is the older spelling of only: send only or except, not both".to_string(),
+        ));
+    }
+    let (conversion, _) = parse_conversion(ConversionQuery {
+        only: legacy_only.or(query.only.as_deref()),
+        ..query.conversion()
+    })?;
     let window = CashFlowWindow::resolve(CashFlowQuery {
         from: query.from,
         to: query.to,
@@ -4260,6 +4677,7 @@ pub(crate) async fn accounts(
         interval: query.interval,
         count: query.count,
         depth: query.depth,
+        ..CashFlowQuery::default()
     })?;
     compute(move || {
         let (from, to, interval, depth) = match window {
@@ -4307,59 +4725,16 @@ pub(crate) async fn accounts(
             known: known.as_deref(),
             types: &types,
         };
-        let report = ledgeline_core::reports::account_report(&journal.transactions, &opts)?;
-        // Unit aliases (`alias: 1e-3 kTOK`) are conversions too, as in hledger.
-        let prices = PriceDb::with_unit_aliases(&journal.commodity_aliases, &journal.prices);
-        let ranked = report.commodities();
-        let mut targets = prices.value_targets(ranked.iter().chain(only.as_ref()));
-        let (shown, meta) = match &value_in {
-            None => (report, None),
-            Some(target) => {
-                if let Some(source) = &only
-                    && source != target
-                    && !targets
-                        .get(source)
-                        .is_some_and(|reach| reach.contains(target))
-                {
-                    return Err(AppError::BadRequest(format!(
-                        "cannot show '{}' as '{}': no price directive connects them",
-                        source.0, target.0
-                    )));
-                }
-                let mut meta = ValuationMeta::default();
-                let valued = ledgeline_core::reports::value_account_report(
-                    &report,
-                    &opts,
-                    &ledgeline_core::reports::AccountValuation {
-                        only: only.as_ref(),
-                        target,
-                        prices: &prices,
-                    },
-                    &mut meta,
-                )?;
-                (
-                    valued,
-                    Some(ReportMeta {
-                        unpriced: meta.unpriced,
-                    }),
-                )
-            }
-        };
+        let converted = account_report_converted(
+            &journal.transactions,
+            &report_prices(journal)?,
+            &conversion,
+            &opts,
+        )?;
         Ok(WireAccountReport {
-            commodities: ranked
-                .into_iter()
-                .map(|commodity| WireAccountCommodity {
-                    value_targets: targets
-                        .remove(&commodity)
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|target| target.0)
-                        .collect(),
-                    commodity: commodity.0,
-                })
-                .collect(),
-            meta: meta.as_ref().map(WireReportMeta::from),
-            ..WireAccountReport::from(&shown)
+            meta: Some(WireReportMeta::converted(&converted.report.meta)),
+            commodities: Some(WireCommodities::from(&converted.commodities)),
+            ..WireAccountReport::from(&converted.report)
         })
     })
     .await
@@ -4377,6 +4752,13 @@ pub(crate) async fn accounts(
 ///   `monthly`). `total` is ONE column over the whole range.
 /// - `depth=N` (default 2): account lines without a `cfgroup:` roll up to it.
 ///
+/// - `value`, `valueIn`, `atCost`, `only`, `except`: what the statement shows
+///   and what it shows it in ([`parse_conversion`]). As recorded by default.
+///   Converted, the activities are valued at each posting's date and the
+///   cash balances at their own dates; the effect of exchange rates keeps
+///   the reconciliation. A `valueIn` nothing on the statement converts into
+///   is a `400`.
+///
 /// Without `from`, the legacy `end=&count=&interval=` window is converted to
 /// the range it covers: the first of the `count` buckets ending with the one
 /// containing `end`, through `end`.
@@ -4385,6 +4767,7 @@ pub(crate) async fn cashflow(
     Query(query): Query<CashFlowQuery>,
 ) -> Result<Json<WireCashFlow>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, _) = parse_conversion(query.conversion())?;
     let window = CashFlowWindow::resolve(query)?;
 
     compute(move || {
@@ -4406,8 +4789,11 @@ pub(crate) async fn cashflow(
                 (from, window.end, Some(window.interval), window.depth)
             }
         };
-        let report = cash_flow_statement(
+        let prices = report_prices(&snapshot.journal)?;
+        let converted = cash_flow_statement_converted(
             &snapshot.journal.transactions,
+            &prices,
+            &conversion,
             &CfOpts {
                 from: &from,
                 to: &to,
@@ -4416,7 +4802,7 @@ pub(crate) async fn cashflow(
             },
             &CfTags::from_journal(&snapshot.journal),
         )?;
-        Ok(WireCashFlow::from(&report))
+        Ok(WireCashFlow::converted(&converted))
     })
     .await
 }
@@ -4529,6 +4915,31 @@ pub(crate) struct WireCashFlow {
     reconciles: bool,
     /// Segments in the deepest account behind any line: the Depth control's max.
     max_depth: usize,
+    /// Reports only: the commodity a `valueIn` shows everything in, `null`
+    /// as recorded. Absent on a projection's statement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base: Option<Option<String>>,
+    /// Reports only: what a conversion left as it was, and the cost-implied
+    /// prices it used. Absent on a projection's statement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    meta: Option<WireReportMeta>,
+    /// Reports only: the Commodities control's choices (see
+    /// [`WireCommodities`]). Absent on a projection's statement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commodities: Option<WireCommodities>,
+}
+
+impl WireCashFlow {
+    /// The Reports statement: its figures, base, meta and commodities block.
+    fn converted(converted: &Converted<CashFlowStatement>) -> Self {
+        let report = &converted.report;
+        Self {
+            base: Some(report.base.as_ref().map(|base| base.0.clone())),
+            meta: Some(WireReportMeta::converted(&report.meta)),
+            commodities: Some(WireCommodities::from(&converted.commodities)),
+            ..Self::from(report)
+        }
+    }
 }
 
 impl From<&CashFlowStatement> for WireCashFlow {
@@ -4599,57 +5010,91 @@ impl From<&CashFlowStatement> for WireCashFlow {
             ending_cash: WireCfColumns::from(&report.ending_cash),
             reconciles: report.reconciles,
             max_depth: report.max_depth,
+            base: None,
+            meta: None,
+            commodities: None,
         }
     }
 }
 
-/// `GET /api/reports/networth` — market-valued net worth per bucket. Prices come
-/// from the journal's explicit `P` directives PLUS prices inferred from `@`/`@@`
-/// cost annotations (hledger `--infer-market-prices`); `depth` clamps the account
-/// rows; `valueIn` overrides the target commodity.
+/// `GET /api/reports/networth` — net worth per bucket, always valued. Prices
+/// come from the journal's `P` directives, the prices its costs imply (hledger
+/// `--infer-market-prices`) and its unit aliases; `depth` clamps the account
+/// rows.
+///
+/// - `value`: `market` (the default) is market value, as on every report
+///   ([`parse_conversion`]): each commodity in the commodity of its own latest
+///   `P` price, or else of its purchase price; `cost` is the older spelling of
+///   `atCost=1`. `none` is a `400`: net worth always values.
+/// - `valueIn`, `atCost`, `only`, `except`: as on the balance sheet
+///   ([`parse_conversion`]): `-X`, `-B`, and the commodity filter.
+///
+/// What isn't money and has no price or cost is left out of the figures and
+/// named in `meta.unpriced`, over every bucket, so a row never shows a stock
+/// symbol; an account left out entirely, in every bucket, has no row. Each
+/// price taken from a cost is named in `meta.fromCosts`. A `valueIn` nothing
+/// in net worth converts into is a `400`.
 pub(crate) async fn networth(
     State(state): State<AppState>,
     Query(query): Query<NetWorthQuery>,
 ) -> Result<Json<WirePeriodReport>, AppError> {
     let snapshot = state.snapshot();
+    if query.value.as_deref() == Some("none") {
+        return Err(AppError::BadRequest(
+            "net worth is always valued: send value=market or value=cost".to_string(),
+        ));
+    }
+    let (conversion, _) = parse_conversion(query.conversion())?;
+    let conversion = match conversion.show_in {
+        ShowIn::AsRecorded => Conversion {
+            show_in: ShowIn::Market,
+            ..conversion
+        },
+        ShowIn::Market | ShowIn::In(_) => conversion,
+    };
     let window = Window::resolve(
         query.end,
         query.interval.as_deref(),
         query.count,
         query.depth,
     )?;
-    let value_in = query
-        .value_in
-        .filter(|symbol| !symbol.is_empty())
-        .map(Commodity);
 
     compute(move || {
         let declared = declared_types(&account_decls(&snapshot.journal));
-        let report = net_worth(
+        let prices = report_prices(&snapshot.journal)?;
+        let converted = net_worth_converted(
             &snapshot.journal.transactions,
-            &snapshot.journal.prices,
+            &prices,
+            &conversion,
             &NetWorthOpts {
                 end: &window.end,
                 interval: window.interval,
                 count: window.count,
                 depth: window.depth,
-                value_in,
+                value_in: None,
                 declared: &declared,
             },
         )?;
-        Ok(WirePeriodReport::from(&report))
+        Ok(WirePeriodReport::converted(&converted))
     })
     .await
 }
 
-/// `GET /api/budget` — actuals vs. periodic-rule goals per bucket. The
-/// per-bucket cells are unvalued (`hledger bal -M --budget`); the summary's
-/// bars value each actual in its goal's commodity at the span end.
+/// `GET /api/budget` — actuals vs. periodic-rule goals per bucket, as recorded
+/// by default (`hledger bal -M --budget`).
+///
+/// The conversion params filter and convert both sides: actuals are flows,
+/// each posting valued at its own date, and goals on the day their rule fires,
+/// as `bal --budget --value=then,X` values both. The summary's bars compare
+/// each leaf's actual with its goal in the report's basis; a part in another
+/// commodity withholds the verdict and is named. `meta` and `commodities` are always
+/// present.
 pub(crate) async fn budget(
     State(state): State<AppState>,
     Query(query): Query<BudgetQuery>,
 ) -> Result<Json<WireBudgetReport>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, _) = parse_conversion(query.conversion())?;
     let window = Window::resolve(
         query.end,
         query.interval.as_deref(),
@@ -4668,16 +5113,15 @@ pub(crate) async fn budget(
             depth: window.depth,
             budget_desc: budget_desc.as_deref(),
         };
-        let report = budget_report(
+        let converted = budget_report_converted(
             &snapshot.journal.transactions,
             &snapshot.journal.periodic_transactions,
+            &report_prices(&snapshot.journal)?,
+            &conversion,
             &opts,
         )?;
-        // Valued like `hledger bal --budget -V`: explicit `P` prices only, at
-        // the span's last day (see `budget_summary`'s module docs).
-        let prices = PriceDb::from_table(&snapshot.journal.prices);
-        let summary = budget_summary(&report, &declared, &prices, &window.end, &as_of)?;
-        Ok(WireBudgetReport::new(&report, &summary))
+        let summary = budget_summary(&converted.report, &declared, &window.end, &as_of)?;
+        Ok(WireBudgetReport::new(&converted, &summary))
     })
     .await
 }
@@ -4689,11 +5133,15 @@ pub(crate) async fn budget(
 /// refetched on every control change AND after every goal save, while this is
 /// read by a section the UI opens collapsed. A collapsed section must not make
 /// any of those refetches slower.
+///
+/// Takes the budget's conversion params, each posting valued at its own date,
+/// so the list reads in the bars' commodity.
 pub(crate) async fn budget_gaps_report(
     State(state): State<AppState>,
     Query(query): Query<GapsQuery>,
 ) -> Result<Json<WireBudgetGaps>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, _) = parse_conversion(query.conversion())?;
     let window = Window::resolve(
         query.end,
         query.interval.as_deref(),
@@ -4710,10 +5158,12 @@ pub(crate) async fn budget_gaps_report(
             depth: window.depth,
             budget_desc: None,
         };
-        let gaps = budget_gaps(
+        let gaps = budget_gaps_converted(
             &snapshot.journal.transactions,
             &snapshot.journal.periodic_transactions,
             &declared,
+            &report_prices(&snapshot.journal)?,
+            &conversion,
             &opts,
         )?;
         Ok(WireBudgetGaps::new(&gaps)?)
@@ -4725,11 +5175,17 @@ pub(crate) async fn budget_gaps_report(
 /// the whole comparison span (default: a trailing 24 months ending today); the
 /// engine splits it at its midpoint into a previous and current period.
 /// `exclude` overrides the cost-of-living exclusion list.
+///
+/// As recorded by default; the conversion params filter and convert as on the
+/// statements. Each single figure and list is drawn in `base` and the
+/// commodities it leaves out are named in `notShown`; net worth is always
+/// valued, in `base` when nothing else is chosen.
 pub(crate) async fn insights_report(
     State(state): State<AppState>,
     Query(query): Query<InsightsQuery>,
 ) -> Result<Json<WireInsightsReport>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, _) = parse_conversion(query.conversion())?;
     let end = parse_date("end", query.end, today_utc)?;
     let start = parse_date("start", query.start, || default_insights_start(&end))?;
     // Both are normalised `YYYY-MM-DD`, so text order is date order.
@@ -4747,8 +5203,13 @@ pub(crate) async fn insights_report(
             cost_exclude: &cost_exclude,
             change_min,
         };
-        let report = insights(&snapshot.journal, &opts)?;
-        Ok(WireInsightsReport::from(&report))
+        let converted = insights_converted(
+            &snapshot.journal,
+            &report_prices(&snapshot.journal)?,
+            &conversion,
+            &opts,
+        )?;
+        Ok(WireInsightsReport::from(&converted))
     })
     .await
 }
@@ -4811,11 +5272,17 @@ pub(crate) async fn saas_report(
 /// `GET /api/subscriptions` — recurring monthly/annual charges inferred from
 /// the journal's expense history. Independent of the insights comparison period:
 /// it always scans the trailing `lookback` months ending at `asOf`.
+///
+/// As recorded by default: each charge in the commodity it was billed in, and
+/// each list's yearly cost totalled per commodity. The conversion params
+/// filter the charges and convert them, each at its own date; a charge nothing
+/// converts stays in its own commodity and is named in `meta.unpriced`.
 pub(crate) async fn subscriptions(
     State(state): State<AppState>,
     Query(query): Query<SubscriptionsQuery>,
 ) -> Result<Json<WireSubscriptionsReport>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, _) = parse_conversion(query.conversion())?;
     let as_of = parse_date("asOf", query.as_of, today_utc)?;
     let defaults = SubscriptionOpts::default();
     let exclude_desc = parse_csv(query.exclude_desc.as_deref(), DEFAULT_EXCLUDE_DESC);
@@ -4833,8 +5300,13 @@ pub(crate) async fn subscriptions(
             exclude_desc: &exclude_desc,
             ..SubscriptionOpts::default()
         };
-        let report = detect_subscriptions(&snapshot.journal, &opts)?;
-        Ok(WireSubscriptionsReport::from(&report))
+        let converted = detect_subscriptions_converted(
+            &snapshot.journal,
+            &report_prices(&snapshot.journal)?,
+            &conversion,
+            &opts,
+        )?;
+        Ok(WireSubscriptionsReport::from(&converted))
     })
     .await
 }
@@ -4853,11 +5325,13 @@ pub(crate) async fn subscriptions(
 /// time; `topGainers`/`topLosers` rank by the windowed `gainPct`. The JSON keys
 /// are unchanged — only the meaning of `gain`/`gainPct` shifts.
 ///
-/// `valueIn=COMMODITY` (optional) fixes the commodity everything is reported in
-/// — the `base` field, every `marketValue`, every `basis`. Absent, the journal's
-/// `D` default-commodity directive is used, and failing that the engine picks
-/// the price target that actually prices the portfolio. A commodity that prices
-/// nothing in scope is a `400`; see [`resolve_value_in`].
+/// The money is shown as the Holdings page's Commodities control asks
+/// ([`holdings_view`]): as recorded, each row is in the currency its holding
+/// is quoted in (`currency`), with `totalsByCurrency` beside `totals` (the
+/// first currency's); with `valueIn`, everything converts, and a row quoted in
+/// another currency splits its `gain` into `priceGain` and `currencyGain`. A
+/// holding nothing converts stays in its own currency, named in
+/// `meta.unpriced`. `commodities` is the control's offer.
 pub(crate) async fn holdings(
     State(state): State<AppState>,
     Query(query): Query<HoldingsQuery>,
@@ -4871,17 +5345,13 @@ pub(crate) async fn holdings(
     compute(move || {
         let journal = &snapshot.journal;
         let want_live = parse_live(query.live.as_deref())? && intraday;
-        // `holdings_scope` validates `valueIn` by scanning the whole journal for
-        // a price route, so it belongs on the blocking side with the report.
+        let view = query.view()?;
         let scope = with_selection(
-            holdings_scope(
-                journal,
-                HoldingsTab::Stocks,
+            request_scope(
                 query.accounts.as_deref(),
                 query.mode.as_deref(),
                 query.as_of,
                 query.gain_since,
-                query.value_in.as_deref(),
                 return_income,
             )?,
             query.symbols.as_deref(),
@@ -4889,13 +5359,18 @@ pub(crate) async fn holdings(
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
-        let report = compute_holdings(
+        let prices = Live::prices(live.as_ref(), journal);
+        let shown = shown_holdings(
             &journal.transactions,
-            &Live::prices(live.as_ref(), journal),
+            &prices,
             &journal.accounts,
             &journal.commodity_tags,
+            &live_report_prices(journal, &prices)?,
             &scope,
-        )?;
+            &view,
+        )
+        .map_err(holdings_error)?;
+        let report = &shown.report;
         let live_at = live.as_ref().and_then(|live| {
             live.newest(
                 report
@@ -4904,9 +5379,9 @@ pub(crate) async fn holdings(
                     .map(|holding| holding.symbol.as_str()),
             )
         });
-        let mut wire = WireHoldingsReport::from(&report);
+        let mut wire = WireHoldingsReport::from(&shown);
         wire.warnings
-            .extend(ticker_warnings(&quotes, journal, &report));
+            .extend(ticker_warnings(&quotes, journal, report));
         Ok(WireHoldingsReport { live_at, ..wire })
     })
     .await
@@ -4931,11 +5406,18 @@ struct WireHeldLot {
     cost: WireDec,
     /// Gains realised so far by disposals from this lot, in `costCommodity`.
     realised: Option<WireDec>,
-    /// The commodity's price in `base` on `asOf`, as `/api/holdings` priced it.
+    /// What `price`, `value`, `basis` and `unrealised` are in: the lot's
+    /// holding's row currency on `/api/holdings` for the same view.
+    currency: String,
+    /// The commodity's price in `currency` on `asOf`, as `/api/holdings`
+    /// priced it.
     price: Option<WireHoldingPrice>,
     /// `units × price`, when priced.
     value: Option<WireDec>,
-    /// `value − cost`, when both are in `base`.
+    /// `cost` in `currency`: as written when the lot was bought in it, else
+    /// converted at the rate on the lot's date. `null` when no rate then.
+    basis: Option<WireDec>,
+    /// `value − basis`, when both are known.
     unrealised: Option<WireDec>,
 }
 
@@ -4959,11 +5441,18 @@ pub(crate) struct WireHoldingsLots {
     realised: Vec<WireRealisedGain>,
 }
 
-/// `GET /api/holdings/lots?asOf=&accounts=&mode=&valueIn=` — every lot held
-/// on `asOf` in the scope, with its cost basis, the gain realised from it, and
-/// its value and unrealised gain at `/api/holdings`' prices; and the gains
-/// realised per account (hledger 2's `holdings --lots`). Empty
-/// for a book that tracks no lots. Additive.
+/// `GET /api/holdings/lots?asOf=&accounts=&mode=&valueIn=&only=&except=` —
+/// every lot held on `asOf` in the scope, with its cost basis, the gain
+/// realised from it, and its value and unrealised gain at `/api/holdings`'
+/// prices for the same view ([`holdings_view`]); and the gains realised per
+/// account (hledger 2's `holdings --lots`). Empty for a book that tracks no
+/// lots.
+///
+/// Each lot is in its holding's row currency: as recorded, the one the
+/// holding is quoted in; with `valueIn`, that one unless nothing converts.
+/// A lot bought in another currency has its cost converted at the rate on
+/// its date (`basis`), as `/api/holdings` converts a basis. A lot of a
+/// holding `only`/`except` leaves out is left out too.
 pub(crate) async fn holdings_lots(
     State(state): State<AppState>,
     Query(query): Query<HoldingsQuery>,
@@ -4972,14 +5461,12 @@ pub(crate) async fn holdings_lots(
     let snapshot = state.snapshot();
     compute(move || {
         let journal = &snapshot.journal;
-        let scope = holdings_scope(
-            journal,
-            HoldingsTab::Stocks,
+        let view = query.view()?;
+        let scope = request_scope(
             query.accounts.as_deref(),
             query.mode.as_deref(),
             query.as_of,
             None,
-            query.value_in.as_deref(),
             return_income,
         )?;
         let in_scope = |account: &str| {
@@ -4994,51 +5481,71 @@ pub(crate) async fn holdings_lots(
                 ledgeline_core::holdings::ScopeMode::Exclude => !matches,
             }
         };
-        let report = compute_holdings(
+        let report_prices = live_report_prices(journal, &journal.prices)?;
+        let shown = shown_holdings(
             &journal.transactions,
             &journal.prices,
             &journal.accounts,
             &journal.commodity_tags,
+            &report_prices,
             &scope,
-        )?;
-        let prices: BTreeMap<&str, &ledgeline_core::holdings::HoldingPrice> = report
+            &view,
+        )
+        .map_err(holdings_error)?;
+        let report = &shown.report;
+        let rows: BTreeMap<&str, &ledgeline_core::holdings::Holding> = report
             .holdings
             .iter()
-            .filter_map(|holding| {
-                holding
-                    .price
-                    .as_ref()
-                    .map(|price| (holding.symbol.as_str(), price))
-            })
+            .map(|holding| (holding.symbol.as_str(), holding))
             .collect();
+        let filtered = view.filter != ledgeline_core::reports::CommodityFilter::All;
         let overflow = |_| AppError::Internal("lot arithmetic overflowed".to_string());
-        let lots = ledgeline_core::lots::holdings::held_lots(journal, &scope.as_of)
-            .map_err(overflow)?
-            .into_iter()
-            .filter(|lot| in_scope(&lot.account))
-            .map(|lot| {
-                let price = prices.get(lot.commodity.0.as_str()).copied();
-                let value = price.and_then(|price| lot.units.mul(price.qty).ok());
-                let unrealised = value
-                    .filter(|_| lot.unit_cost.commodity.0 == report.base)
-                    .and_then(|value| value.sub(lot.cost).ok());
-                WireHeldLot {
-                    account: lot.account,
-                    lot_account: lot.lot_account,
-                    commodity: lot.commodity.0,
-                    date: lot.date,
-                    label: lot.label,
-                    units: lot.units.into(),
-                    unit_cost: lot.unit_cost.quantity.into(),
-                    cost_commodity: lot.unit_cost.commodity.0,
-                    cost: lot.cost.into(),
-                    realised: lot.realised.map(|gain| gain.quantity.into()),
-                    price: price.map(WireHoldingPrice::from),
-                    value: value.map(WireDec::from),
-                    unrealised: unrealised.map(WireDec::from),
-                }
-            })
-            .collect();
+        let mut lots = Vec::new();
+        for lot in
+            ledgeline_core::lots::holdings::held_lots(journal, &scope.as_of).map_err(overflow)?
+        {
+            if !in_scope(&lot.account) {
+                continue;
+            }
+            let row = rows.get(lot.commodity.0.as_str()).copied();
+            if row.is_none() && filtered {
+                continue; // its holding is one the view leaves out
+            }
+            let currency = row.map_or_else(
+                || lot.unit_cost.commodity.clone(),
+                |row| Commodity(row.currency.clone()),
+            );
+            let price = row.and_then(|row| row.price.as_ref());
+            let value = price.and_then(|price| lot.units.mul(price.qty).ok());
+            let basis = if lot.unit_cost.commodity == currency {
+                Some(lot.cost)
+            } else {
+                report_prices
+                    .rate(&lot.unit_cost.commodity, &currency, &lot.date)
+                    .map_err(ReportError::from)?
+                    .and_then(|(rate, _)| lot.cost.mul(rate).ok())
+            };
+            let unrealised = value
+                .zip(basis)
+                .and_then(|(value, basis)| value.sub(basis).ok());
+            lots.push(WireHeldLot {
+                account: lot.account,
+                lot_account: lot.lot_account,
+                commodity: lot.commodity.0,
+                date: lot.date,
+                label: lot.label,
+                units: lot.units.into(),
+                unit_cost: lot.unit_cost.quantity.into(),
+                cost_commodity: lot.unit_cost.commodity.0,
+                cost: lot.cost.into(),
+                realised: lot.realised.map(|gain| gain.quantity.into()),
+                currency: currency.0,
+                price: price.map(WireHoldingPrice::from),
+                value: value.map(WireDec::from),
+                basis: basis.map(WireDec::from),
+                unrealised: unrealised.map(WireDec::from),
+            });
+        }
         let realised = ledgeline_core::lots::holdings::realised_gains(
             &journal.transactions,
             None,
@@ -5066,8 +5573,10 @@ pub(crate) async fn holdings_lots(
 
 /// `GET /api/holdings/series` — portfolio market value (and basis) at each of the
 /// last `count` period boundaries ending at `asOf`, or at every boundary from
-/// `since` (see [`series_window`]). Same scope — and same `valueIn` contract —
-/// as `/api/holdings`.
+/// `since` (see [`series_window`]). Same scope — and same view
+/// ([`holdings_view`]) — as `/api/holdings`. A chart is drawn in one currency:
+/// as recorded the first of `/api/holdings`' `totalsByCurrency`, under a Show
+/// in everything that converts; `notShown` names the currencies left out.
 pub(crate) async fn holdings_series_report(
     State(state): State<AppState>,
     Query(query): Query<HoldingsSeriesQuery>,
@@ -5082,34 +5591,42 @@ pub(crate) async fn holdings_series_report(
         let journal = &snapshot.journal;
         let want_live = parse_live(query.live.as_deref())? && intraday;
         let anchor = parse_anchor(query.anchor.as_deref())?;
-        let (scope, window) = stocks_series_request(journal, query, return_income)?;
+        let request = stocks_series_request(journal, query, return_income)?;
+        let scope = &request.scope;
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
         let prices = Live::prices(live.as_ref(), journal);
+        let report_prices = live_report_prices(journal, &prices)?;
         let series_over = |window: &SeriesWindow| {
-            holdings_series(
-                &journal.transactions,
-                &prices,
-                &journal.accounts,
-                &journal.commodity_tags,
-                &scope,
-                window,
-            )
+            shown_stocks_series(journal, &prices, &report_prices, &request, window)
+                .map(|(series, _)| series)
         };
-        let series = series_over(&window)?;
+        let shown = series_over(&request.window)?;
         let (anchor, return_anchor) = anchor_for(
             anchor,
             &scope.as_of,
-            &series,
-            || first_holding_date(&journal.transactions, &journal.accounts, &scope),
-            |window| Ok(series_over(window)?),
+            &shown.series,
+            || {
+                first_holding_date_with(
+                    &journal.transactions,
+                    &journal.accounts,
+                    &journal.commodity_tags,
+                    scope,
+                )
+            },
+            |window| Ok(series_over(window)?.series),
         )?;
         let live_at = match &live {
             None => None,
             Some(live) => {
                 // Held at `asOf` = still open then: its last-held date IS `asOf`.
-                let held = last_held_dates(&journal.transactions, &journal.accounts, &scope)?;
+                let held = last_held_dates_with(
+                    &journal.transactions,
+                    &journal.accounts,
+                    &journal.commodity_tags,
+                    scope,
+                )?;
                 live.newest(
                     held.iter()
                         .filter(|(_, last)| **last == scope.as_of)
@@ -5121,30 +5638,36 @@ pub(crate) async fn holdings_series_report(
             anchor,
             return_anchor,
             live_at,
-            ..WireHoldingsSeries::from(&series)
+            ..WireHoldingsSeries::from(&shown)
         })
     })
     .await
 }
 
-/// The Stocks tab's series scope and window, resolved from its query. Shared by
-/// `/api/holdings/series` and `/api/holdings/benchmarks`, so the benchmark
-/// overlay is always computed for exactly the window the base chart was.
+/// The Stocks tab's series request, resolved from its query: scope, view and
+/// window. Shared by `/api/holdings/series` and `/api/holdings/benchmarks`, so
+/// the benchmark overlay is always computed for exactly the window, and over
+/// exactly the holdings, the base chart was.
+pub(crate) struct StocksSeriesRequest {
+    pub(crate) scope: HoldingsScope,
+    pub(crate) view: HoldingsView,
+    pub(crate) window: SeriesWindow,
+}
+
+/// Resolve a [`StocksSeriesRequest`] from its query.
 pub(crate) fn stocks_series_request(
     journal: &Journal,
     query: HoldingsSeriesQuery,
     return_income: ReturnIncome,
-) -> Result<(HoldingsScope, SeriesWindow), AppError> {
+) -> Result<StocksSeriesRequest, AppError> {
+    let view = query.view()?;
     let scope = with_selection(
-        holdings_scope(
-            journal,
-            HoldingsTab::Stocks,
+        request_scope(
             query.accounts.as_deref(),
             query.mode.as_deref(),
             query.as_of,
             // The trend tracks market value/basis only — no per-point gain window.
             None,
-            query.value_in.as_deref(),
             return_income,
         )?,
         query.symbols.as_deref(),
@@ -5155,24 +5678,92 @@ pub(crate) fn stocks_series_request(
         query.count,
         query.since.as_deref(),
         || {
-            Ok(first_holding_date(
+            Ok(first_holding_date_with(
                 &journal.transactions,
                 &journal.accounts,
+                &journal.commodity_tags,
                 &scope,
             ))
         },
     )?;
-    Ok((scope, window))
+    Ok(StocksSeriesRequest {
+        scope,
+        view,
+        window,
+    })
+}
+
+/// The Stocks tab's chart over `window` as `request` shows it, with the flows
+/// behind it (for a benchmark), valued with `prices`.
+pub(crate) fn shown_stocks_series(
+    journal: &Journal,
+    prices: &(impl PriceSet + ?Sized),
+    report_prices: &ReportPrices,
+    request: &StocksSeriesRequest,
+    window: &SeriesWindow,
+) -> Result<(ShownSeries, HoldingsFlows), AppError> {
+    shown_holdings_series(
+        &journal.transactions,
+        prices,
+        &journal.accounts,
+        &journal.commodity_tags,
+        report_prices,
+        &request.scope,
+        &request.view,
+        window,
+    )
+    .map_err(holdings_error)
+}
+
+/// [`report_prices`] over `prices`, the journal's `P` directives with any
+/// live quotes laid over them: the rates a Holdings view converts with.
+pub(crate) fn live_report_prices(
+    journal: &Journal,
+    prices: &(impl PriceSet + ?Sized),
+) -> Result<ReportPrices, AppError> {
+    Ok(
+        ReportPrices::new(&journal.transactions, prices, &journal.commodity_aliases)
+            .map_err(ReportError::from)?
+            .with_money(Money::of(journal)),
+    )
+}
+
+impl HoldingsQuery {
+    /// This query's [`holdings_view`].
+    fn view(&self) -> Result<HoldingsView, AppError> {
+        holdings_view(
+            self.value.as_deref(),
+            self.value_in.as_deref(),
+            self.at_cost.as_deref(),
+            self.only.as_deref(),
+            self.except.as_deref(),
+        )
+    }
+}
+
+impl HoldingsSeriesQuery {
+    /// This query's [`holdings_view`].
+    fn view(&self) -> Result<HoldingsView, AppError> {
+        holdings_view(
+            self.value.as_deref(),
+            self.value_in.as_deref(),
+            self.at_cost.as_deref(),
+            self.only.as_deref(),
+            self.except.as_deref(),
+        )
+    }
 }
 
 /// `GET /api/holdings/other` — the assets you own that are neither securities
 /// nor cash: a house, a car, a partnership interest.
 ///
-/// Same scope, same `asOf`/`gainSince`/`valueIn` contract as `/api/holdings`, so
-/// the page's one scope bar drives both tabs — but `valueIn` is admitted against
-/// THIS tab's rows, not the stock portfolio's (see [`HoldingsTab`]). What differs
-/// is the KEY: rows here are accounts, not commodities — see `holdings::other`
-/// for why that cannot be a filter over the stock engine.
+/// Same scope, same `asOf`/`gainSince` and view ([`holdings_view`]) as
+/// `/api/holdings`, so the page's one scope bar and one Commodities control
+/// drive both tabs — but the view is read over THIS tab's rows: each row is
+/// in the currency its balance is in (a `1 HOUSE` row in the currency of its
+/// price), and a `valueIn` must convert one of them. What differs is the KEY:
+/// rows here are accounts, not commodities — see `holdings::other` for why
+/// that cannot be a filter over the stock engine.
 pub(crate) async fn other_holdings_report(
     State(state): State<AppState>,
     Query(query): Query<HoldingsQuery>,
@@ -5186,15 +5777,13 @@ pub(crate) async fn other_holdings_report(
     compute(move || {
         let journal = &snapshot.journal;
         let want_live = parse_live(query.live.as_deref())? && intraday;
+        let view = query.view()?;
         let scope = with_selection(
-            holdings_scope(
-                journal,
-                HoldingsTab::Other,
+            request_scope(
                 query.accounts.as_deref(),
                 query.mode.as_deref(),
                 query.as_of,
                 query.gain_since,
-                query.value_in.as_deref(),
                 return_income,
             )?,
             query.rows.as_deref(),
@@ -5202,14 +5791,18 @@ pub(crate) async fn other_holdings_report(
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
-        let report = other_holdings(
+        let prices = Live::prices(live.as_ref(), journal);
+        let shown = shown_other_holdings(
             &journal.transactions,
-            &Live::prices(live.as_ref(), journal),
+            &prices,
             &journal.accounts,
+            &journal.commodity_tags,
             &scope,
-        )?;
+            &view,
+        )
+        .map_err(holdings_error)?;
         let live_at = live.as_ref().and_then(|live| {
-            live.newest(report.holdings.iter().flat_map(|row| {
+            live.newest(shown.report.holdings.iter().flat_map(|row| {
                 row.commodities
                     .iter()
                     .map(|(commodity, _)| commodity.0.as_str())
@@ -5217,14 +5810,15 @@ pub(crate) async fn other_holdings_report(
         });
         Ok(WireOtherHoldingsReport {
             live_at,
-            ..WireOtherHoldingsReport::from(&report)
+            ..WireOtherHoldingsReport::from(&shown)
         })
     })
     .await
 }
 
 /// `GET /api/holdings/other/series` — total Other-holdings value (and cost) at
-/// each of the last `count` period boundaries ending at `asOf`.
+/// each of the last `count` period boundaries ending at `asOf`, in one
+/// currency as `/api/holdings/series` draws the Stocks one (`notShown`).
 ///
 /// Returns a `WireHoldingsSeries`, the same shape `/api/holdings/series` does,
 /// so one decoder and one chart component serve both tabs.
@@ -5242,16 +5836,14 @@ pub(crate) async fn other_holdings_series_report(
         let journal = &snapshot.journal;
         let want_live = parse_live(query.live.as_deref())? && intraday;
         let anchor = parse_anchor(query.anchor.as_deref())?;
+        let view = query.view()?;
         let scope = with_selection(
-            holdings_scope(
-                journal,
-                HoldingsTab::Other,
+            request_scope(
                 query.accounts.as_deref(),
                 query.mode.as_deref(),
                 query.as_of,
                 // The trend tracks value/cost only — no per-point change window.
                 None,
-                query.value_in.as_deref(),
                 return_income,
             )?,
             query.rows.as_deref(),
@@ -5259,11 +5851,14 @@ pub(crate) async fn other_holdings_series_report(
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
-        // Built once: `since=inception`, the series and the anchor all read them.
-        let inputs = OtherInputs::build(
+        let prices = Live::prices(live.as_ref(), journal);
+        // Built once for `since=inception` and the live check; the shown
+        // series builds its own.
+        let inputs = OtherInputs::build_with(
             &journal.transactions,
-            &Live::prices(live.as_ref(), journal),
+            &prices,
             &journal.accounts,
+            &journal.commodity_tags,
         )?;
         let window = series_window(
             &scope,
@@ -5272,13 +5867,25 @@ pub(crate) async fn other_holdings_series_report(
             query.since.as_deref(),
             || Ok(inputs.first_holding_date(&scope)?),
         )?;
-        let series = inputs.series(&scope, &window)?;
+        let series_over = |window: &SeriesWindow| {
+            shown_other_holdings_series(
+                &journal.transactions,
+                &prices,
+                &journal.accounts,
+                &journal.commodity_tags,
+                &scope,
+                &view,
+                window,
+            )
+            .map_err(holdings_error)
+        };
+        let shown = series_over(&window)?;
         let (anchor, return_anchor) = anchor_for(
             anchor,
             &scope.as_of,
-            &series,
+            &shown.series,
             || inputs.first_holding_date(&scope).ok().flatten(),
-            |window| Ok(inputs.series(&scope, window)?),
+            |window| Ok(series_over(window)?.series),
         )?;
         let live_at = match &live {
             None => None,
@@ -5291,7 +5898,7 @@ pub(crate) async fn other_holdings_series_report(
             anchor,
             return_anchor,
             live_at,
-            ..WireHoldingsSeries::from(&series)
+            ..WireHoldingsSeries::from(&shown)
         })
     })
     .await
@@ -5376,7 +5983,13 @@ impl Live {
         }
         let cached = crate::intraday::cached_quotes(cache, journal);
         let quotes: Vec<_> = cached.iter().map(|(quote, _)| quote.clone()).collect();
-        let live = ledgeline_core::holdings::live_price_directives(&journal.prices, &quotes, as_of);
+        let codes = ledgeline_core::holdings::CurrencyCodes::from_tags(&journal.commodity_tags);
+        let live = ledgeline_core::holdings::live_price_directives(
+            &journal.prices,
+            &quotes,
+            as_of,
+            &codes,
+        );
         if live.is_empty() {
             return None;
         }
@@ -5413,6 +6026,74 @@ impl Live {
 mod tests {
     use super::*;
     use axum::http::StatusCode;
+
+    fn bare() -> Commodity {
+        Commodity(String::new())
+    }
+
+    fn commodities<const N: usize>(symbols: [&str; N]) -> BTreeSet<Commodity> {
+        symbols
+            .into_iter()
+            .map(|symbol| Commodity(symbol.to_string()))
+            .collect()
+    }
+
+    fn conversion_of(query: ConversionQuery<'_>) -> Conversion {
+        parse_conversion(query).expect("parses").0
+    }
+
+    /// Bare numbers are the commodity `""`, so a list entry that is present
+    /// but empty names it: `only=` keeps the bare amounts alone, `except=`
+    /// drops them, and `only=$,` keeps both. They used to be dropped as
+    /// blanks, which read `only=` as everything and lost the bare amounts
+    /// from `only=$,`.
+    #[test]
+    fn an_empty_list_entry_is_the_bare_number_commodity() {
+        let only = |raw| {
+            conversion_of(ConversionQuery {
+                only: Some(raw),
+                ..ConversionQuery::default()
+            })
+            .filter
+        };
+        assert_eq!(only(""), CommodityFilter::Only(BTreeSet::from([bare()])));
+        assert_eq!(only("$,"), CommodityFilter::Only(commodities(["$", ""])));
+        assert_eq!(only(" $ , "), CommodityFilter::Only(commodities(["$", ""])));
+        assert_eq!(only("$"), CommodityFilter::Only(commodities(["$"])));
+        let except = conversion_of(ConversionQuery {
+            except: Some(""),
+            ..ConversionQuery::default()
+        });
+        assert_eq!(
+            except.filter,
+            CommodityFilter::Except(BTreeSet::from([bare()]))
+        );
+        assert_eq!(
+            conversion_of(ConversionQuery::default()).filter,
+            CommodityFilter::All,
+            "absent lists filter nothing"
+        );
+    }
+
+    /// A `valueIn` that is present but empty shows everything in bare
+    /// numbers; only an absent one leaves the report unconverted.
+    #[test]
+    fn an_empty_value_in_is_the_bare_number_commodity() {
+        let empty = conversion_of(ConversionQuery {
+            value_in: Some(""),
+            ..ConversionQuery::default()
+        });
+        assert_eq!(empty.show_in, ShowIn::In(bare()));
+        let padded = conversion_of(ConversionQuery {
+            value_in: Some("  "),
+            ..ConversionQuery::default()
+        });
+        assert_eq!(padded.show_in, ShowIn::In(bare()));
+        assert_eq!(
+            conversion_of(ConversionQuery::default()).show_in,
+            ShowIn::AsRecorded
+        );
+    }
 
     /// The forms `hledger 1.52` itself accepts for `-b`/`-e`, all normalizing to
     /// the same fixed-width ISO date the report engine's lexical ordering needs.

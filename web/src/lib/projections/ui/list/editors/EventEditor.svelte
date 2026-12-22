@@ -11,7 +11,7 @@
     import {decToInput} from "#lib/api/editMapping.js";
     import type {AccountClasses} from "#lib/domain/accountClass.js";
     import AccountInput from "#ui/components/AccountInput.svelte";
-    import {accountOrNull, eventBalances, isIsoDate, noteProblem, parseSignedInput} from "../../../scenarioModel";
+    import {accountOrNull, amountWithQuantity, eventBalances, isIsoDate, noteProblem, parseSignedInput} from "../../../scenarioModel";
     import type {ForecastDefaults, ScenarioEvent} from "../../../types";
     import TypeBadge from "../TypeBadge.svelte";
 
@@ -52,7 +52,7 @@
         const parsed = parseSignedInput(raw);
         const posting = event.postings[at];
         if (parsed === null || posting === undefined) return;
-        posting.amount = {...posting.amount, quantity: parsed, precision: Math.max(posting.amount.precision, parsed.p)};
+        posting.amount = amountWithQuantity(posting.amount, parsed);
         onEdit();
     }
 

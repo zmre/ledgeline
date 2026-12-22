@@ -9,6 +9,7 @@
    immutable snapshots: every change replaces `value` wholesale, so plain Set
    is correct (and the contract exposes ReadonlySet). */
 import {LedgelineApi} from "#lib/api/native.js";
+import {AS_RECORDED, isOnly, type CommodityChoice} from "#lib/components/commodityChoice.js";
 import {decodeHoldingsReport, decodeHoldingsSeries, decodeOtherHoldingsReport} from "#lib/api/nativeDecode.js";
 import type {ISODate} from "#lib/domain/types.js";
 import {toggleSubtreeRoot} from "#lib/filters/treeSelect.js";
@@ -16,18 +17,36 @@ import {DEFAULT_CHART_VIEW, TAB_ORDER, type ChartView, type HoldingsTab} from "#
 import type {GainPeriod, HoldingsReport, HoldingsScope, HoldingsSeries, OtherHoldingsReport} from "#lib/holdings/types.js";
 import {DEFAULT_GAIN_PERIOD, anchorFor, gainSinceFor, isIntradayWindow, trendWindowFor} from "#lib/holdings/ui/gainPeriod.js";
 import {filterParam, sameScope, toggledSelection} from "#lib/holdings/ui/selection.js";
-import type {HoldingsUrlState} from "#lib/holdings/ui/urlCodec.js";
+import {holdingsChoice, type HoldingsUrlState} from "#lib/holdings/ui/urlCodec.js";
 import {localToday} from "./filters.svelte";
 import {settings} from "./settings.svelte";
 import type {DataView, LoadStatus} from "./loadState";
 import {createResource} from "./resource.svelte";
 
+/** What the Commodities choice asks a holdings route for. Each key is left out when unused, so an as-recorded request is the one it always was. */
+export interface HoldingsChoiceParams {
+    valueIn?: string;
+    only?: readonly string[];
+    except?: readonly string[];
+}
+
+/** The engine params for `choice` (never `atCost`: see `holdingsChoice`). */
+export function choiceParams(choice: CommodityChoice): HoldingsChoiceParams {
+    const params: HoldingsChoiceParams = {};
+    if (choice.showIn !== null) params.valueIn = choice.showIn;
+    if (isOnly(choice)) {
+        if (choice.only.length > 0) params.only = choice.only;
+    } else if (choice.except.length > 0) params.except = choice.except;
+    return params;
+}
+
 /**
- * The value-over-time query for `scope`: its accounts, mode and asOf, and the
- * window its GAIN PERIOD names (`trendWindowFor`). One function because three
- * requests must agree on it byte for byte — the Stocks series, the Other
- * series, and the benchmark overlay drawn over the Stocks one, whose points
- * are only meaningful index-aligned to the chart beneath them.
+ * The value-over-time query for `scope`: its accounts, mode and asOf, the
+ * window its GAIN PERIOD names (`trendWindowFor`), and its Commodities
+ * choice. One function because three requests must agree on it byte for
+ * byte — the Stocks series, the Other series, and the benchmark overlay drawn
+ * over the Stocks one, whose points are only meaningful index-aligned to the
+ * chart beneath them.
  */
 export function trendQuery(scope: HoldingsScope): {
     asOf: ISODate;
@@ -35,14 +54,25 @@ export function trendQuery(scope: HoldingsScope): {
     mode: HoldingsScope["mode"];
     interval: string;
     since: string;
-} {
+} & HoldingsChoiceParams {
     const window = trendWindowFor(scope.gainPeriod, scope.asOf);
-    return {asOf: scope.asOf, accounts: [...scope.accounts].join(","), mode: scope.mode, ...window};
+    return {asOf: scope.asOf, accounts: [...scope.accounts].join(","), mode: scope.mode, ...window, ...choiceParams(scope.commodities)};
 }
 
-/** Fresh-visit default: everything included, as of today, the last 12 months, no holdings filter (recomputed per call, never remembered). */
+/**
+ * Fresh-visit default: everything included, as of today, the last 12 months,
+ * no holdings filter, as recorded (recomputed per call, never remembered). The
+ * URL sync puts the remembered Commodities choice in on restore.
+ */
 export function defaultScope(): HoldingsScope {
-    return {accounts: new Set<string>(), mode: "include", asOf: localToday(), gainPeriod: DEFAULT_GAIN_PERIOD, holdings: new Set<string>()};
+    return {
+        accounts: new Set<string>(),
+        mode: "include",
+        asOf: localToday(),
+        gainPeriod: DEFAULT_GAIN_PERIOD,
+        holdings: new Set<string>(),
+        commodities: AS_RECORDED,
+    };
 }
 
 let value = $state<HoldingsScope>(defaultScope());
@@ -154,7 +184,21 @@ export const holdingsScope = {
     },
     /** Replace the whole scope at once (URL-sync startup restore). */
     replace(s: HoldingsScope): void {
-        value = {accounts: new Set(s.accounts), mode: s.mode, asOf: s.asOf, gainPeriod: s.gainPeriod, holdings: new Set(s.holdings)};
+        value = {
+            accounts: new Set(s.accounts),
+            mode: s.mode,
+            asOf: s.asOf,
+            gainPeriod: s.gainPeriod,
+            holdings: new Set(s.holdings),
+            commodities: holdingsChoice(s.commodities),
+        };
+    },
+    /**
+     * Show the money as the Commodities control says. The holdings filter is
+     * kept: the rows it names are still there, perhaps in another currency.
+     */
+    setCommodities(choice: CommodityChoice): void {
+        value = {...value, commodities: holdingsChoice(choice)};
     },
     /** Add or remove one row (a symbol on Stocks, an account on Other) from the holdings filter — the dropdown's checkbox. */
     toggleHolding(key: string): void {
@@ -239,9 +283,10 @@ const resource = createResource<HoldingsScope, HoldingsPayload>(async (serverUrl
     const gainSince = gainSinceFor(scope.gainPeriod, scope.asOf);
     const live = liveFor(scope);
     const holdings = filterParam(scope.holdings);
+    const view = choiceParams(scope.commodities);
     const [rawReport, rawFiltered, rawSeries] = await Promise.all([
-        api.holdings({asOf: scope.asOf, accounts, mode: scope.mode, gainSince, live}),
-        holdings === undefined ? Promise.resolve(null) : api.holdings({asOf: scope.asOf, accounts, mode: scope.mode, gainSince, live, holdings}),
+        api.holdings({asOf: scope.asOf, accounts, mode: scope.mode, gainSince, live, ...view}),
+        holdings === undefined ? Promise.resolve(null) : api.holdings({asOf: scope.asOf, accounts, mode: scope.mode, gainSince, live, holdings, ...view}),
         api.holdingsSeries(seriesQuery(scope)),
     ]);
     return {
@@ -302,8 +347,8 @@ interface OtherHoldingsPayload {
  * lands a payload in one assignment or not at all, which is exactly the property
  * we want WITHIN a tab and exactly the wrong one across two.
  *
- * `valueIn` is not sent: the engine values in the journal's own base commodity,
- * which is what the screen wants and what the Stocks tab already shows.
+ * The Commodities choice is the Stocks tab's: one control, meaning the same
+ * thing on both tabs.
  */
 const otherResource = createResource<HoldingsScope, OtherHoldingsPayload>(async (serverUrl, scope) => {
     const api = new LedgelineApi(serverUrl);
@@ -312,7 +357,7 @@ const otherResource = createResource<HoldingsScope, OtherHoldingsPayload>(async 
     const gainSince = gainSinceFor(scope.gainPeriod, scope.asOf);
     // The holdings filter narrows the chart only: the table keeps every row.
     const [rawReport, rawSeries] = await Promise.all([
-        api.otherHoldings({asOf: scope.asOf, accounts, mode: scope.mode, gainSince, live: liveFor(scope)}),
+        api.otherHoldings({asOf: scope.asOf, accounts, mode: scope.mode, gainSince, live: liveFor(scope), ...choiceParams(scope.commodities)}),
         api.otherHoldingsSeries(seriesQuery(scope)),
     ]);
     // The series wire shape is the stock series', byte for byte — hence no second decoder.

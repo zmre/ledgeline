@@ -106,3 +106,36 @@ fn date_span_brackets_every_transaction() {
     assert_eq!(info["txnCount"], 0);
     assert_eq!(info["dominantCommodity"], "$");
 }
+
+/// `money` names the posted commodities that are money, so a chart of one
+/// commodity can lead with what the accounts hold: currencies by glyph or
+/// code, never a share, a token or reward points.
+#[test]
+fn money_names_the_posted_currencies_and_nothing_else() {
+    let path = fixtures_dir()
+        .join("conversions")
+        .join("multi-currency.journal");
+    let text = std::fs::read_to_string(&path).expect("fixture readable");
+    let journal = parse_journal(&text, &path.to_string_lossy()).expect("parses");
+    let info = serde_json::to_value(wire::journal_to_info(&journal)).expect("serializes");
+    assert_eq!(info["money"], json!(["$", "€", "₹"]));
+}
+
+/// A `currency:` tag makes a symbol money, as it does for Show in.
+#[test]
+fn money_honours_a_currency_tag() {
+    let text = "commodity Rs1,000.00 ; currency: INR\n\n\
+                2026-01-01 pay\n    assets:bank  Rs100.00\n    income:salary\n\n\
+                2026-01-02 points\n    assets:rewards  5 PTS\n    income:rewards\n";
+    let journal = parse_journal(text, "tagged.journal").expect("parses");
+    let info = serde_json::to_value(wire::journal_to_info(&journal)).expect("serializes");
+    assert_eq!(info["money"], json!(["Rs"]));
+}
+
+/// An empty journal holds no money.
+#[test]
+fn money_is_empty_for_an_empty_journal() {
+    let empty = parse_journal("", "empty.journal").expect("parses");
+    let info = serde_json::to_value(wire::journal_to_info(&empty)).expect("serializes");
+    assert_eq!(info["money"], json!([]));
+}
