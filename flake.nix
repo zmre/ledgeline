@@ -307,7 +307,16 @@
       #     invoicer's release builds have their own chained layer
       #     (`cargoArtifactsInvoicer`, below).
       mobileFeature = "--features ledgeline-ffi/mobile";
+      # A dependency layer compiles crane's dummy source: every crate an empty
+      # `main`, its manifest stripped of package metadata. So cargo's manifest
+      # lints call every dependency of the selected package unused, and
+      # `workspace.package`'s authors, license and repository too. Nothing in
+      # a dummy build can warn about real code, so the layers print no
+      # warnings; the real builds still lint. Display only: the fingerprints
+      # are the same, so the real builds reuse the layers as before.
+      quietDummyBuild = {CARGO_BUILD_WARNINGS = "allow";};
       cargoArtifacts = craneLib.buildDepsOnly (commonArgs
+        // quietDummyBuild
         // {
           src = craneLib.cleanCargoSource ./.;
           doCheck = false;
@@ -316,6 +325,7 @@
       ciProfile = {CARGO_PROFILE = "ci";};
       cargoArtifactsCi = craneLib.buildDepsOnly (commonArgs
         // ciProfile
+        // quietDummyBuild
         // {
           src = craneLib.cleanCargoSource ./.;
           # `ledgeline-ci-deps-<version>`, told apart from the release layer.
@@ -726,6 +736,7 @@
         cargoSrc = craneLib.cleanCargoSource ./.;
       in
         craneLib.cargoBuild (commonArgs
+          // quietDummyBuild
           // {
             inherit cargoArtifacts;
             pname = "ledgeline-invoicer-deps";
@@ -776,6 +787,7 @@
         cargoSrc = craneLib.cleanCargoSource ./.;
       in
         craneLib.cargoBuild (commonArgs
+          // quietDummyBuild
           // {
             cargoArtifacts = cargoArtifactsInvoicer;
             pname = "ledgeline-reporter-deps";
