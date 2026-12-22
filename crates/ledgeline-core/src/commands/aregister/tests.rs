@@ -308,20 +308,59 @@ fn an_account_pattern_is_required_and_must_match() {
     }
 }
 
+/// Marked entries and a virtual one, for `status:` and `real:` terms.
+const MARKED: &str = "\
+2026-01-01 * opening
+    assets:bank             $100
+    equity:opening
+
+2026-01-05 lunch
+    expenses:food            $15
+    * assets:bank
+
+2026-01-20 ! move
+    assets:bank:savings      $40
+    assets:bank
+
+2026-02-03 rent
+    expenses:rent            $50
+    assets:bank
+
+2026-03-01 fund
+    [assets:bank]            $10
+    [income:gift]
+";
+
+/// Positive `status:` and `real:` terms narrow the account's postings that
+/// pick the transactions, as the flags do; negated ones don't. Each row
+/// then shows the postings every term selects.
 #[test]
-fn what_it_cannot_compute_yet_is_refused_by_name() {
-    for words in [
-        &["assets:bank", "status:*"][..],
-        &["assets:bank", "real:1"][..],
-    ] {
-        match run(BOOKS, words) {
-            Err(CommandError::Unsupported(what)) => {
-                assert!(
-                    what.contains("aregister with a status: or real:"),
-                    "{words:?}: {what}"
-                );
-            }
-            other => panic!("{words:?} should be refused, got {other:?}"),
-        }
-    }
+fn status_and_real_terms_pick_by_the_accounts_own_postings() {
+    let cleared = [
+        "2026-01-01 | opening | equity:opening | $100 | $100",
+        "2026-01-05 | lunch | assets:bank | $-15 | $85",
+    ];
+    assert_eq!(rows(MARKED, &["assets:bank", "status:*"]), cleared);
+    // Status terms are ORed: the pending move is picked, and hidden for
+    // changing nothing.
+    assert_eq!(
+        rows(MARKED, &["assets:bank", "status:*", "status:!"]),
+        cleared
+    );
+    assert_eq!(
+        rows(MARKED, &["assets:bank", "not:status:*"]),
+        [
+            "2026-01-05 | lunch | expenses:food | $-15 | $-15",
+            "2026-02-03 | rent | expenses:rent | $-50 | $-65",
+            "2026-03-01 | fund | income:gift | $10 | $-55",
+        ]
+    );
+    let virtual_only = ["2026-03-01 | fund | income:gift | $10 | $10"];
+    assert_eq!(rows(MARKED, &["assets:bank", "real:0"]), virtual_only);
+    assert_eq!(rows(MARKED, &["assets:bank", "not:real:1"]), virtual_only);
+    assert!(rows(MARKED, &["assets:bank", "--pending", "status:*"]).is_empty());
+    assert_eq!(
+        rows(MARKED, &["assets:bank", "status:*", "--begin=2026-01-02"]),
+        ["2026-01-05 | lunch | assets:bank | $-15 | $85"]
+    );
 }

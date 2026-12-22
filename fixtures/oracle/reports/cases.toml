@@ -1360,6 +1360,28 @@ source = "aregister assets:bank:checking real:1"
 notes = "Transactions picked by the account's real postings."
 
 [[case]]
+name = "areg-not-status-term"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank:checking not:status:*"
+notes = "A negated term doesn't narrow the pick; the rows show the uncleared postings."
+
+[[case]]
+name = "areg-virtual-term"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank:checking real:0"
+
+[[case]]
+name = "areg-status-terms-ored"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank status:* status:!"
+
+[[case]]
+name = "areg-status-term-start"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank:checking status:* -b 2026-02-01"
+notes = "The balance brought forward counts only the cleared postings."
+
+[[case]]
 name = "related-bal"
 journals = ["fixtures/oracle/reports/reading/register.journal"]
 source = "balance -r assets:bank:checking"

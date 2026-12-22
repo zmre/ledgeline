@@ -11,7 +11,8 @@
 //!   it or its subaccounts (case-sensitively); with `--pivot`, by the
 //!   pivoted name or the posting's own account.
 //! - **Transactions** are those with a posting to the account (among the
-//!   postings `-C`/`-P`/`-U` and `-R` keep, when given). Positive `cur:` and
+//!   postings `-C`/`-P`/`-U`, `-R` and the positive `status:` and `real:`
+//!   terms keep, when given; negated ones don't narrow it). Positive `cur:` and
 //!   `amt:` terms then keep only matching amounts in every posting, and drop
 //!   postings left with none. A transaction shows when the query, the flags
 //!   and the date terms select one of its postings, each term by its own
@@ -78,9 +79,11 @@ pub fn aregister(
         .iter()
         .zip(&named)
         .filter(|(txn, postings)| {
-            postings
-                .iter()
-                .any(|(posting, names)| in_account(names) && matcher.flags_keep(txn, posting))
+            postings.iter().any(|(posting, names)| {
+                in_account(names)
+                    && matcher.flags_keep(txn, posting)
+                    && options.query.status_and_real_keep(txn, posting)
+            })
         })
         .collect();
     let valuer = Valuer::over(&journal, options, account_txns.iter().map(|(txn, _)| *txn))?;
@@ -115,38 +118,15 @@ pub fn aregister(
 
 /// What `aregister` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    let refused: [(bool, &str); 2] = [
-        (
-            options.calculation != Calculation::Sum,
-            "aregister with a calculation other than --sum",
-        ),
-        // hledger picks the transactions by the account's postings that
-        // these terms keep, and the rows by every term: not followed yet.
-        (
-            has_status_or_real_term(options),
-            "aregister with a status: or real: query term",
-        ),
-    ];
-    if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
-        return Err(CommandError::Unsupported((*what).to_string()));
+    if options.calculation != Calculation::Sum {
+        return Err(CommandError::Unsupported(
+            "aregister with a calculation other than --sum".to_string(),
+        ));
     }
     match options.query.unsupported() {
         Some(why) => Err(CommandError::Unsupported(why.to_string())),
         None => Ok(()),
     }
-}
-
-/// Whether the query has a `status:` or `real:` term, negated or not.
-fn has_status_or_real_term(options: &ReportOptions) -> bool {
-    crate::query::tokens(options.query.raw()).is_ok_and(|terms| {
-        terms.iter().any(|term| {
-            let mut rest = term.as_str();
-            while let Some(after) = rest.strip_prefix("not:") {
-                rest = after;
-            }
-            rest.starts_with("status:") || rest.starts_with("real:")
-        })
-    })
 }
 
 /// Whether the balance runs from before the period: by default, but not

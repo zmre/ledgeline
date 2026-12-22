@@ -334,6 +334,24 @@ impl Query {
             })
     }
 
+    /// Whether the query's positive `status:` and `real:` terms keep
+    /// `posting` of `txn`, every other term (negated ones included) set
+    /// aside: how hledger's `aregister` narrows the account's postings
+    /// before picking the transactions that have one. An unsupported query
+    /// keeps nothing.
+    #[must_use]
+    pub(crate) fn status_and_real_keep(&self, txn: &Transaction, posting: &Posting) -> bool {
+        let Ok(compiled) = &self.compiled else {
+            return false;
+        };
+        (compiled.statuses.is_empty()
+            || compiled.statuses.contains(&effective_status(txn, posting)))
+            && compiled.others.iter().all(|(negated, term)| match term {
+                Term::Real(real) if !negated => (posting.ptype == PostingType::Regular) == *real,
+                _ => true,
+            })
+    }
+
     /// Whether `amount` is one a report keeps of a matched posting
     /// (hledger's `filterJournalAmounts`): it passes every positive `cur:`
     /// and `amt:` term. Negated ones keep everything here (they only
