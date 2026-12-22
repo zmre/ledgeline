@@ -3,6 +3,8 @@
 //! in Ledgeline's order (see `crates/ledgeline-server/src/gui.rs`):
 //!
 //! 1. Open the books (the positional journal, then recents) and reconcile.
+//!    On macOS, start Ledgeline Timer behind the window when it is kept in
+//!    the menu bar ([`super::timer::start_on_launch`], off the main thread).
 //! 2. [`shell::spawn_server`]: the server on `127.0.0.1:0`, the router
 //!    built for the port actually bound.
 //! 3. On the main thread: menus (with "Settings…", ⌘, / Ctrl+, opening
@@ -115,6 +117,13 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
     if let Some(unopened) = unopened {
         state.set_unopened(unopened);
     }
+    // Ledgeline Timer behind the window, when the user keeps it in the menu
+    // bar (`menuBarTimer = "on"`) and it isn't running.
+    #[cfg(all(target_os = "macos", not(feature = "mobile")))]
+    let _timer_start = {
+        let state = state.clone();
+        runtime.spawn_blocking(move || super::timer::start_on_launch(&state))
+    };
     // One check for a newer release, only when the user said yes
     // (`checkForUpdates = "on"`) and this isn't a nix install.
     let _update_check = runtime.spawn(super::api::run_update_check(state.clone()));

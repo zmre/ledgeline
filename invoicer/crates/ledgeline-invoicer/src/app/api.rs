@@ -36,7 +36,7 @@
 //! | `POST /api/session`         | The cookie MBR's pages need ([`super::mbr`]).  |
 //! | the invoice editor's routes | Form, compute, save, new, void, rebook…: [`super::editor`]. |
 //! | `/api/time/…`               | Time tracking: [`super::time`].      |
-//! | `GET /api/timer`, `POST /api/timer/open` | Ledgeline Timer, the macOS menu bar timer: whether it can open here; open it ([`super::timer`]). |
+//! | `GET /api/timer`, `POST /api/timer/open` | Ledgeline Timer, the macOS menu bar timer: whether it can open here; open it with its panel showing ([`super::timer`]). |
 //!
 //! Every route answers errors in one envelope ([`ApiError`]):
 //! `{"error": "…", "code": "…"}` with a status, plus any detail the case

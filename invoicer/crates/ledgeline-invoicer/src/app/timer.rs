@@ -1,13 +1,14 @@
 //! Ledgeline Timer: the macOS menu bar timer that ships inside the
 //! Invoicer's bundle, at `Contents/Library/LoginItems/Ledgeline Timer.app`.
 //! It is an app of its own, with its own settings (`[timer]` in
-//! `ui-prefs.toml`); the Invoicer only opens it, from the tracker's
-//! first-use card and from Settings.
+//! `ui-prefs.toml`); the Invoicer only opens it: from the tracker's
+//! first-use card, from Settings and from the app menu's Open Menu Bar
+//! Timer, and as its window starts.
 //!
 //! | Route | Answers |
 //! | --- | --- |
 //! | `GET /api/timer` | `{"available": bool}`: whether this process can open the Timer |
-//! | `POST /api/timer/open` | `{"books": "<main journal>" \| null}`: gives the Timer the open books if it has none yet, then opens it |
+//! | `POST /api/timer/open` | `{"books": "<main journal>" \| null}`: gives the Timer the open books if it has none yet, then opens it with its panel showing |
 //!
 //! The Timer is available only in the macOS desktop window, and only while
 //! its bundle is there. Never under `--server` (a browser), in the iOS app,
@@ -19,7 +20,21 @@
 //! The Timer is opened by its path with `/usr/bin/open`. Never by bundle id,
 //! which Launch Services may not know for a nested app before its first
 //! run, and never by running its binary, which macOS would then count as
-//! part of the Invoicer.
+//! part of the Invoicer. The bundle id ([`BUNDLE_ID`]) only tells whether
+//! it is running.
+//!
+//! It opens one of two ways ([`Opening`]):
+//!
+//! - [`Opening::Show`], when asked for (the route, the app menu's item): it
+//!   comes forward with its panel showing. A running Timer opens its panel
+//!   on the reopen `open` sends it; a fresh one is passed [`OPEN_PANEL_ARG`]
+//!   and opens it once its status item has a place on screen.
+//! - [`Opening::Background`], as the window starts ([`start_on_launch`]):
+//!   `open -g`, behind the window and with no panel (except the welcome of
+//!   its first launch ever). Only while `menuBarTimer` in `ui-prefs.toml`
+//!   is `on` (a books folder's `ledgeline.toml` never chooses it), the
+//!   Timer is available, and no app with its bundle id is running. A
+//!   failure is logged, nothing more.
 //!
 //! Opening it sets `timer.books` to the open books' main journal (absolute)
 //! when it is unset. The value lives in `ui-prefs.toml` only, never in a
@@ -49,6 +64,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
+use invoicer_core::prefs::{MenuBarTimer, menu_bar_timer};
 use ledgeline_core::ui_prefs::Patch;
 use ledgeline_shell::app_dirs::{CONFIG_DIR_ENV, DATA_DIR_ENV};
 use serde_json::json;
@@ -64,6 +80,16 @@ const APP_ENV: &str = "LEDGELINE_TIMER_APP";
 /// The Timer's bundle name, inside the Invoicer's `Contents/Library/LoginItems`.
 const BUNDLE_NAME: &str = "Ledgeline Timer.app";
 
+/// The Timer's bundle id, its `CFBundleIdentifier` in
+/// `apple/timer/Info.plist.in`: what [`Launcher::running`] looks for.
+#[cfg(all(target_os = "macos", feature = "gui", not(feature = "mobile")))]
+const BUNDLE_ID: &str = "com.zmre.ledgeline.invoicer.timer";
+
+/// The argument a fresh Timer opens its panel for
+/// (`apple/timer/Sources/AppDelegate.swift`). A running one never sees it:
+/// `open` reopens it instead, and the reopen opens the panel.
+const OPEN_PANEL_ARG: &str = "--open-panel";
+
 /// The routes (merged into the token routes).
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -71,14 +97,32 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/timer/open", post(open))
 }
 
-/// Opens an app bundle. The window's runs `/usr/bin/open`; the tests pass a
-/// fake, so they never launch anything.
+/// How the Timer is opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Opening {
+    /// Asked for (the route, the app menu's item): forward, with its panel
+    /// showing, running or not.
+    Show,
+    /// The window's start ([`start_on_launch`]): behind the window, with no
+    /// panel. Only for a Timer that isn't running: `open` would reopen a
+    /// running one, and the reopen opens its panel.
+    Background,
+}
+
+/// Opens Ledgeline Timer, and tells whether it is running. The window's
+/// runs `/usr/bin/open`; the tests pass a fake, so they never launch
+/// anything.
 pub(crate) trait Launcher: Send + Sync {
-    /// Open the app bundle at `app`, an absolute path to a `.app`.
+    /// Open the app bundle at `app`, an absolute path to a `.app`, as
+    /// `opening` says.
     ///
     /// # Errors
     /// A sentence for the user when it didn't open.
-    fn open(&self, app: &Path) -> Result<(), String>;
+    fn open(&self, app: &Path, opening: Opening) -> Result<(), String>;
+
+    /// Whether an app with the Timer's bundle id is running, from whatever
+    /// path. Safe off the main thread.
+    fn running(&self) -> bool;
 }
 
 /// Whether, and how, this process opens Ledgeline Timer.
@@ -176,17 +220,17 @@ fn override_app(value: &Path) -> Result<PathBuf, String> {
     Ok(value.to_path_buf())
 }
 
-/// `/usr/bin/open <bundle>`: Launch Services starts the Timer, or brings the
-/// running one forward, and `open` returns once it has handed it over.
+/// `/usr/bin/open <bundle>` ([`open_args`]): Launch Services starts the
+/// Timer, or reopens the running one, and `open` returns once it has handed
+/// it over. And Launch Services' list of running apps, by bundle id.
 #[cfg(all(target_os = "macos", feature = "gui", not(feature = "mobile")))]
 struct OpenCommand;
 
 #[cfg(all(target_os = "macos", feature = "gui", not(feature = "mobile")))]
 impl Launcher for OpenCommand {
-    fn open(&self, app: &Path) -> Result<(), String> {
+    fn open(&self, app: &Path, opening: Opening) -> Result<(), String> {
         let output = std::process::Command::new("/usr/bin/open")
-            .args(env_args(|name| std::env::var_os(name)))
-            .arg(app)
+            .args(open_args(app, opening, |name| std::env::var_os(name)))
             .output()
             .map_err(|e| format!("couldn't open Ledgeline Timer: {e}"))?;
         if output.status.success() {
@@ -199,6 +243,42 @@ impl Launcher for OpenCommand {
             format!("Ledgeline Timer didn't open: {why}")
         })
     }
+
+    /// `NSRunningApplication`, which is thread safe (objc2 marks it `Send`
+    /// and `Sync` and asks no `MainThreadMarker` for the lookup), in a pool
+    /// of its own: off the main thread nothing else drains one.
+    fn running(&self) -> bool {
+        use objc2_app_kit::NSRunningApplication;
+        use objc2_foundation::NSString;
+        objc2::rc::autoreleasepool(|_| {
+            !NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(
+                BUNDLE_ID,
+            ))
+            .is_empty()
+        })
+    }
+}
+
+/// `/usr/bin/open`'s arguments for the bundle at `app`, opened as `opening`
+/// says, with [`env_args`] (`lookup`, the environment): `-g` (stay behind)
+/// for [`Opening::Background`], [`OPEN_PANEL_ARG`] after `--args` for
+/// [`Opening::Show`].
+fn open_args(
+    app: &Path,
+    opening: Opening,
+    lookup: impl Fn(&str) -> Option<OsString>,
+) -> Vec<OsString> {
+    let (before, after): (&[&str], &[&str]) = match opening {
+        Opening::Show => (&[], &["--args", OPEN_PANEL_ARG]),
+        Opening::Background => (&["-g"], &[]),
+    };
+    before
+        .iter()
+        .map(OsString::from)
+        .chain(env_args(lookup))
+        .chain([app.as_os_str().to_os_string()])
+        .chain(after.iter().map(OsString::from))
+        .collect()
 }
 
 /// `open`'s `--env NAME=value` for each of the config and data folder
@@ -231,18 +311,50 @@ async fn status(State(state): State<AppState>) -> ApiResult {
 /// `POST /api/timer/open`.
 async fn open(State(state): State<AppState>) -> ApiResult {
     blocking(StatusCode::OK, move || {
-        let (app, launcher) = state.timer().ready().ok_or_else(|| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "timer-unavailable",
-                "The menu bar timer comes with the Invoicer's macOS app, and isn't available here",
-            )
-        })?;
-        let books = hand_over_books(&state)?;
-        launcher.open(app).map_err(ApiError::internal)?;
-        Ok(json!({"books": books}))
+        open_timer(&state, Opening::Show).map(|books| json!({"books": books}))
     })
     .await
+}
+
+/// Open the Timer as `opening` says, after handing it the open books if it
+/// has none yet ([`hand_over_books`]): the route's open, the app menu's and
+/// the window's start. Answers the Timer's books. Blocks (it may save
+/// `ui-prefs.toml`, and runs `open`).
+///
+/// # Errors
+/// `409` `timer-unavailable` when the Timer isn't available here; the
+/// save's error; `500` with the launcher's sentence when it didn't open.
+pub(crate) fn open_timer(state: &AppState, opening: Opening) -> Result<Option<String>, ApiError> {
+    let (app, launcher) = state.timer().ready().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "timer-unavailable",
+            "The menu bar timer comes with the Invoicer's macOS app, and isn't available here",
+        )
+    })?;
+    let books = hand_over_books(state)?;
+    launcher.open(app, opening).map_err(ApiError::internal)?;
+    Ok(books)
+}
+
+/// The window's start: start the Timer behind it ([`Opening::Background`])
+/// when the answer to "Keep the timer in the menu bar?" is `on` in
+/// `ui-prefs.toml` ([`prefs::current_global`]: never a books folder's
+/// `ledgeline.toml`), the Timer is available, and it isn't running. A
+/// failure is logged, nothing more. Blocks: the window runs it off the main
+/// thread.
+pub(crate) fn start_on_launch(state: &AppState) {
+    let wanted = state.timer().ready().is_some_and(|(_, launcher)| {
+        menu_bar_timer(prefs::current_global(state).prefs()) == MenuBarTimer::On
+            && !launcher.running()
+    });
+    if wanted && let Err(error) = open_timer(state, Opening::Background) {
+        eprintln!(
+            "{}: Ledgeline Timer didn't start: {}",
+            super::APP.log_prefix,
+            error.message
+        );
+    }
 }
 
 /// The Timer's books after this open: `timer.books` as saved, or, while it
@@ -273,7 +385,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::Path;
 
-    use super::{env_args, nested_app, override_app};
+    use super::{Opening, env_args, nested_app, open_args, override_app};
 
     #[test]
     fn the_timer_sits_in_the_bundles_login_items() {
@@ -345,6 +457,38 @@ mod tests {
                 .to_vec()
         );
         assert!(env_args(|_| None).is_empty());
+    }
+
+    #[test]
+    fn a_shown_timer_opens_its_panel_and_a_background_one_stays_behind() {
+        let app =
+            "/Applications/Ledgeline Invoicer.app/Contents/Library/LoginItems/Ledgeline Timer.app";
+        let config = |name: &str| (name == "LEDGELINE_CONFIG_DIR").then(|| OsString::from("/c"));
+        let args = |opening, lookup: &dyn Fn(&str) -> Option<OsString>| {
+            open_args(Path::new(app), opening, lookup)
+                .into_iter()
+                .map(|arg| arg.into_string().expect("utf-8"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            args(Opening::Show, &config),
+            [
+                "--env",
+                "LEDGELINE_CONFIG_DIR=/c",
+                app,
+                "--args",
+                "--open-panel"
+            ]
+        );
+        assert_eq!(
+            args(Opening::Background, &config),
+            ["-g", "--env", "LEDGELINE_CONFIG_DIR=/c", app]
+        );
+        assert_eq!(
+            args(Opening::Show, &|_| None),
+            [app, "--args", "--open-panel"]
+        );
+        assert_eq!(args(Opening::Background, &|_| None), ["-g", app]);
     }
 
     #[test]
