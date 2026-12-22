@@ -22,6 +22,8 @@ protocol PanelActions: AnyObject {
     func searchAccounts(_ query: String) -> [TimerAccount]
     func openInvoicer()
     func openSettings()
+    /// Quits the Timer, as the right-click menu's Quit does.
+    func quit()
     func chooseBooks()
     func setStartAtLogin(_ on: Bool)
     func finishWelcome()
@@ -557,11 +559,12 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     /// The panel's foot in the slot list and the "can't time these books"
     /// message: menu-like lines, as the menu bar's own panels end. Out of the
     /// arrow keys' reach (they move through the slots); ⌘, still opens
-    /// Settings.
+    /// Settings. Quit shows no key: there is no ⌘Q (see `installMainMenu`).
     private func addFooter() {
         add(UI.separator(), fullWidth: true)
         add(UI.menuItem("Open Invoicer") { [weak self] in self?.actions?.openInvoicer() }, fullWidth: true)
         add(UI.menuItem("Settings…", shortcut: "⌘,") { [weak self] in self?.actions?.openSettings() }, fullWidth: true)
+        add(UI.menuItem("Quit Ledgeline Timer") { [weak self] in self?.actions?.quit() }, fullWidth: true)
     }
 
     private func renderWelcome() {

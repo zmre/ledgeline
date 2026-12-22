@@ -358,6 +358,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         controller.show()
     }
 
+    func quit() {
+        NSApp.terminate(nil)
+    }
+
     func chooseBooks() {
         panel.close()
         chooseBooks(for: nil)
@@ -464,7 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         menu.addItem(item("Open Invoicer", #selector(openInvoicerFromMenu)))
         menu.addItem(item("Settings…", #selector(openSettingsFromMenu)))
         menu.addItem(.separator())
-        menu.addItem(item("Quit Ledgeline Timer", #selector(quit)))
+        menu.addItem(item("Quit Ledgeline Timer", #selector(quitFromMenu)))
         return menu
     }
 
@@ -477,7 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     @objc private func stopFromMenu() { stop() }
     @objc private func openInvoicerFromMenu() { openInvoicer() }
     @objc private func openSettingsFromMenu() { openSettings() }
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quitFromMenu() { quit() }
 
     // MARK: The hidden main menu
 
