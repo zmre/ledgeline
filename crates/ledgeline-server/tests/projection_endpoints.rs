@@ -360,6 +360,241 @@ async fn run_projects_the_scenario_in_the_body() {
     assert_eq!(projection["warnings"], json!([]));
     // sample.journal has plenty of cash, so three months of rent is no runway.
     assert_eq!(projection["runway"], Value::Null);
+    // `expenses:rent` has no history to be unusual against, and the key is
+    // sent all the same.
+    assert_eq!(projection["unusual"], json!([]));
+}
+
+/// **A rule far from its account's history is named on the run.** An extra
+/// zero on the rent comes back as one `high` entry, monthly figures at the
+/// journal's precision, beside the rule it came from; the groceries rule in
+/// line with the sample's own spending does not.
+#[tokio::test]
+async fn a_rule_ten_times_its_accounts_history_is_flagged() {
+    let line = |group: &str, account: &str, mantissa: &str| {
+        json!({
+            "id": group,
+            "group": group,
+            "account": account,
+            "amount": {"commodity": "$", "quantity": {"mantissa": mantissa, "places": 2}, "precision": 2},
+            "period": {"raw": "monthly"},
+            "growth": null,
+            "counter": "assets:bank:checking",
+            "note": "",
+            "source": "journal"
+        })
+    };
+    let body = |lines: Vec<Value>| {
+        json!({
+            "scenario": scenario_with(lines, vec![]),
+            "asOf": "2026-07-08",
+            "interval": "monthly",
+            "count": 3
+        })
+    };
+    let groceries = line("rule:1", "expenses:food:groceries", "21000");
+
+    let clean = run(body(vec![
+        line("rule:0", "expenses:housing:rent", "187500"),
+        groceries.clone(),
+    ]))
+    .await;
+    assert_eq!(clean["unusual"], json!([]));
+
+    let tenfold = run(body(vec![
+        line("rule:0", "expenses:housing:rent", "1875000"),
+        groceries,
+    ]))
+    .await;
+    // July 2025 through June 2026: one month at $1,800, eleven at $1,875.
+    assert_eq!(
+        tenfold["unusual"],
+        json!([{
+            "account": "expenses:housing:rent",
+            "commodity": "$",
+            "kind": "high",
+            "projected": {"mantissa": "1875000", "places": 2},
+            "usual": {"mantissa": "186875", "places": 2},
+            "months": 12,
+            "groups": ["rule:0"]
+        }])
+    );
+}
+
+/// **A rule written twice is named on the run.** Two copies of the rent are
+/// about twice its history, too little for `high`: they come back as one
+/// `doubled` entry naming both rules, the total against the history. One copy
+/// beside the groceries is clean.
+#[tokio::test]
+async fn a_rule_written_twice_is_flagged_doubled() {
+    let line = |group: &str, account: &str, mantissa: &str| {
+        json!({
+            "id": group,
+            "group": group,
+            "account": account,
+            "amount": {"commodity": "$", "quantity": {"mantissa": mantissa, "places": 2}, "precision": 2},
+            "period": {"raw": "monthly"},
+            "growth": null,
+            "counter": "assets:bank:checking",
+            "note": "",
+            "source": "journal"
+        })
+    };
+    let body = |lines: Vec<Value>| {
+        json!({
+            "scenario": scenario_with(lines, vec![]),
+            "asOf": "2026-07-08",
+            "interval": "monthly",
+            "count": 3
+        })
+    };
+    let rent = |group: &str| line(group, "expenses:housing:rent", "187500");
+    let groceries = line("rule:2", "expenses:food:groceries", "21000");
+
+    let once = run(body(vec![rent("rule:0"), groceries.clone()])).await;
+    assert_eq!(once["unusual"], json!([]));
+
+    let twice = run(body(vec![rent("rule:0"), rent("rule:1"), groceries])).await;
+    // July 2025 through June 2026: one month at $1,800, eleven at $1,875.
+    assert_eq!(
+        twice["unusual"],
+        json!([{
+            "account": "expenses:housing:rent",
+            "commodity": "$",
+            "kind": "doubled",
+            "projected": {"mantissa": "375000", "places": 2},
+            "usual": {"mantissa": "186875", "places": 2},
+            "months": 12,
+            "groups": ["rule:0", "rule:1"]
+        }])
+    );
+}
+
+/// **Every recurring line's rate is on the run**, in scenario order: a
+/// fortnightly salary fires 26 times a year and reads 26 × its amount / 12
+/// a month, rounded to the cent and in its own sign; a monthly rule 12 and a
+/// yearly one 1. A disabled rule, a dated one-off (an event, or a line with a
+/// single-date period) and an asset row have none, and a scenario with only
+/// those sends `[]`. Compare mode sends the same rates.
+#[tokio::test]
+async fn every_recurring_line_s_rate_is_on_the_run() {
+    let line = |id: &str, group: &str, period: &str, account: &str, mantissa: &str| {
+        json!({
+            "id": id,
+            "group": group,
+            "account": account,
+            "amount": {"commodity": "$", "quantity": {"mantissa": mantissa, "places": 2}, "precision": 2},
+            "period": {"raw": period},
+            "growth": null,
+            "counter": "assets:bank:checking",
+            "note": "",
+            "source": "journal"
+        })
+    };
+    let mut asset = asset_row("assets:broker:taxable", "7");
+    asset["group"] = json!("rule:5");
+    let laptop = json!({
+        "id": "laptop",
+        "date": "2026-08-20",
+        "description": "new laptop",
+        "postings": [{
+            "account": "expenses:equipment",
+            "amount": {"commodity": "$", "quantity": {"mantissa": "2000", "places": 0}, "precision": 0}
+        }],
+        "counter": "assets:bank:checking"
+    });
+    let rule = |key: &str| json!({"kind": "rule", "key": key});
+    let mut scenario = scenario_with(
+        vec![
+            line(
+                "salary",
+                "rule:0",
+                "every 2 weeks",
+                "income:salary",
+                "-400000",
+            ),
+            line(
+                "rent",
+                "rule:1",
+                "monthly",
+                "expenses:housing:rent",
+                "187500",
+            ),
+            line(
+                "insurance",
+                "rule:2",
+                "yearly",
+                "expenses:insurance",
+                "120000",
+            ),
+            line(
+                "paused",
+                "rule:3",
+                "monthly",
+                "expenses:food:groceries",
+                "21000",
+            ),
+            line("trip", "rule:4", "2026-09-15", "expenses:travel", "90000"),
+            asset.clone(),
+        ],
+        vec![laptop.clone()],
+    );
+    scenario["layout"] = json!([
+        rule("rule:0"),
+        rule("rule:1"),
+        rule("rule:2"),
+        {"kind": "rule", "key": "rule:3", "disabled": true},
+        rule("rule:4"),
+        rule("rule:5"),
+        {"kind": "event", "key": "laptop"}
+    ]);
+    let body = |scenario: &Value, compare: bool| {
+        json!({
+            "scenario": scenario,
+            "asOf": "2026-07-08",
+            "interval": "monthly",
+            "count": 3,
+            "compare": compare
+        })
+    };
+
+    let projection = run(body(&scenario, false)).await;
+    assert_eq!(
+        projection["rates"],
+        json!([
+            // 26 × $-4,000.00 / 12 is $-8,666.666…
+            {"group": "rule:0", "line": "salary", "firesPerYear": 26,
+             "perMonth": {"mantissa": "-866667", "places": 2}},
+            {"group": "rule:1", "line": "rent", "firesPerYear": 12,
+             "perMonth": {"mantissa": "187500", "places": 2}},
+            {"group": "rule:2", "line": "insurance", "firesPerYear": 1,
+             "perMonth": {"mantissa": "10000", "places": 2}}
+        ])
+    );
+
+    // Compare vs actuals: the forward run's rates, as they are.
+    let compared = run(body(&scenario, true)).await;
+    assert!(compared["compare"].is_object(), "{compared}");
+    assert_eq!(compared["rates"], projection["rates"]);
+
+    // Nothing recurring: always sent, empty.
+    let mut none = scenario_with(
+        vec![
+            line("trip", "rule:0", "2026-09-15", "expenses:travel", "90000"),
+            asset,
+        ],
+        vec![laptop],
+    );
+    none["layout"] = json!([
+        rule("rule:0"),
+        rule("rule:5"),
+        {"kind": "event", "key": "laptop"}
+    ]);
+    assert_eq!(run(body(&none, false)).await["rates"], json!([]));
+    assert_eq!(
+        run(body(&scenario_with(vec![], vec![]), false)).await["rates"],
+        json!([])
+    );
 }
 
 /// **The asset wire, end to end.** A `role: "asset"` row with a rate and no

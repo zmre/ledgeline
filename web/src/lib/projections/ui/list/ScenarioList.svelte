@@ -16,6 +16,16 @@
      reordering is off — a move relative to entries you cannot see would be a
      guess — and the list says so.
 
+     # Filters
+
+     Two, and an entry must pass both: a chip (a type, a kind, or Unusual —
+     the rules the engine flagged against the journal's recent history) and an
+     account filter (`a` opens it), a tree of the accounts the entries post to.
+     The account filter keeps an entry posting to any account in a chosen
+     subtree, its counter-account included, and the chip counts follow it. The page sets it
+     when a report row is clicked, which is how a number in a statement leads
+     to the rules that make it.
+
      # Keyboard
 
      j/k (↓/↑) move the cursor, g g / G jump to the ends, Enter or e edit, J/K
@@ -35,6 +45,8 @@
     import type {AccountClasses} from "#lib/domain/accountClass.js";
     import type {AmountStyle, ISODate} from "#lib/domain/types.js";
     import AccountInput from "#ui/components/AccountInput.svelte";
+    import AccountTreeSelect from "#lib/filters/AccountTreeSelect.svelte";
+    import {toggleSubtreeRoot} from "#lib/filters/treeSelect.js";
     import DateInput from "#ui/components/DateInput.svelte";
     import type {RenderProjectionBody} from "#lib/api/native.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -44,6 +56,8 @@
         canDisable,
         ENTRY_FILTERS,
         entriesOf,
+        entryAccounts,
+        entryCoversAccounts,
         entryMatches,
         entryVisible,
         filterCounts,
@@ -51,6 +65,7 @@
         mergeSteps,
         moveEntry,
         moveEntryBy,
+        nearestCoveredAncestor,
         removeEntry,
         stepProblem,
         toggleDisabled,
@@ -60,7 +75,7 @@
     } from "../../entries";
     import {addDraft, draftOf, duplicateDraft, stepDraft, type Draft} from "../../entryDraft.svelte";
     import {accountOrNull, periodWords, scenarioClasses, sectionPrefix} from "../../scenarioModel";
-    import type {AssetRow, ForecastDefaults, Scenario} from "../../types";
+    import type {AssetRow, ForecastDefaults, LineRate, Scenario, UnusualAmount} from "../../types";
     import RowMenu from "../RowMenu.svelte";
     import AutoEntry from "./AutoEntry.svelte";
     import CommentEntry from "./CommentEntry.svelte";
@@ -82,6 +97,9 @@
         seeded = false,
         readOnly = false,
         filter = $bindable("all"),
+        accounts = $bindable(new Set()),
+        unusual = [],
+        rates = [],
         render,
         onCommit,
     }: {
@@ -104,6 +122,16 @@
         readOnly?: boolean;
         /** The filter chip; mirrored to the URL by the page (`?show=`). */
         filter?: EntryFilter;
+        /**
+         * The account filter: chosen subtree roots, empty for every account.
+         * Held by the page, which sets it from a report row, and kept out of
+         * the URL with the rest of the scenario's account names.
+         */
+        accounts?: ReadonlySet<string>;
+        /** The engine's verdicts against recent history (`Projection.unusual`), off the last good run; `[]` before one. */
+        unusual?: readonly UnusualAmount[];
+        /** Every recurring line's rate (`Projection.rates`), off the last good run: the monthly equivalent beside a rule that is not monthly. `[]` before one. */
+        rates?: readonly LineRate[];
         /** The dialog's render call (tests); the engine's by default. */
         render?: (body: RenderProjectionBody) => Promise<string>;
         /** One edit, as the whole next scenario. */
@@ -112,14 +140,21 @@
 
     /** The journal's account types with the scenario file's own on top, as the engine reads the scenario. */
     const classes = $derived(scenarioClasses(declared, scenario));
-    const entries = $derived(entriesOf(scenario, classes, defaults));
-    const counts = $derived(filterCounts(entries));
-    const filtered = $derived(filter !== "all");
-    const visible = $derived(entries.filter((entry) => entryVisible(entry, filter)));
+    const entries = $derived(entriesOf(scenario, classes, defaults, unusual, rates));
+    /** The entries the account filter keeps; section headings stay, as under every chip, so the context survives. */
+    const scoped = $derived(accounts.size === 0 ? entries : entries.filter((entry) => isSection(entry) || entryCoversAccounts(entry, accounts)));
+    const counts = $derived(filterCounts(scoped.filter((entry) => !isSection(entry) || accounts.size === 0)));
+    const filtered = $derived(filter !== "all" || accounts.size > 0);
+    const visible = $derived(scoped.filter((entry) => entryVisible(entry, filter)));
     const matching = $derived(visible.filter((entry) => entryMatches(entry, filter) && !(filter !== "notes" && isSection(entry))));
+    /** What the account tree offers: every account an entry posts to, plus any chosen from a report that none does. */
+    const accountChoices = $derived([...new Set([...entryAccounts(entries), ...accounts])].sort());
+    /** With one account chosen and nothing under it: the nearest parent something posts under, which the empty state offers. */
+    const nearerAccount = $derived(accounts.size === 1 && matching.length === 0 ? nearestCoveredAncestor(entries, [...accounts][0]) : null);
 
     const FILTER_LABEL: Record<EntryFilter, string> = {
         all: "All",
+        unusual: "Unusual",
         income: "Income",
         expense: "Expense",
         asset: "Asset",
@@ -136,6 +171,7 @@
     /** "No {kind} entries", in words. */
     const EMPTY_WORD: Record<EntryFilter, string> = {
         all: "",
+        unusual: "unusual",
         income: "income",
         expense: "expense",
         asset: "asset",
@@ -171,6 +207,25 @@
         const at = visible.findIndex((entry) => entry.key === key);
         if (at >= 0) cursor.to(at);
         void tick().then(reveal);
+    }
+
+    /**
+     * Put the cursor on `key` and scroll its card into view, clearing both
+     * filters first when they hide it: the page's way in from a generated
+     * transaction on the Journal tab.
+     */
+    export function showEntry(key: string): void {
+        const entry = entries.find((candidate) => candidate.key === key);
+        if (entry === undefined) return;
+        if (!visible.some((candidate) => candidate.key === key)) {
+            filter = "all";
+            accounts = new Set();
+        }
+        void tick().then(() => {
+            cursorTo(key);
+            cardOf(key)?.scrollIntoView?.({block: "center"});
+            announce(`Showing ${entry.name}`);
+        });
     }
 
     // --- Announcements -----------------------------------------------------
@@ -551,7 +606,33 @@
     {/if}
 
     {#if entries.length > 0}
-        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Show entries">
+        <!-- `relative`: below `md` the account tree's panel hangs from this row. -->
+        <div class="relative flex flex-wrap items-center gap-1.5" role="group" aria-label="Show entries" data-testid="projection-filters">
+            <AccountTreeSelect
+                accountNames={accountChoices}
+                selected={accounts}
+                searchKey="a"
+                onToggle={(name) => (accounts = toggleSubtreeRoot(accounts, name))}
+                onClear={() => (accounts = new Set())}
+            />
+            {#each [...accounts].sort() as root (root)}
+                <span
+                    class="inline-flex h-7 items-center gap-1 rounded-full border border-primary/60 bg-primary/15 pr-1 pl-3 font-mono text-xs"
+                    data-testid="projection-account-filter"
+                    data-account={root}
+                >
+                    <span class="max-w-64 truncate" title={root}>{root}</span>
+                    <button
+                        type="button"
+                        class="btn size-5 min-h-5 rounded-full btn-ghost p-0 btn-xs"
+                        aria-label="Stop filtering by {root}"
+                        onclick={() => (accounts = new Set([...accounts].filter((name) => name !== root)))}
+                    >
+                        <span aria-hidden="true">✕</span>
+                    </button>
+                </span>
+            {/each}
+            <span class="mx-1 h-4 w-px bg-base-content/10" aria-hidden="true"></span>
             {#each ENTRY_FILTERS as chip (chip)}
                 {#if chip === "all" || counts[chip] > 0 || filter === chip}
                     <button
@@ -664,8 +745,28 @@
         </div>
         {#if matching.length === 0}
             <p class="rounded-box border border-dashed border-base-content/12 px-4 py-4 text-center text-sm text-muted" data-testid="projection-filter-empty">
-                No {EMPTY_WORD[filter]} entries.
-                <button type="button" class="link link-primary" onclick={() => (filter = "all")}>Clear filter</button>
+                {#if accounts.size > 0}
+                    No {EMPTY_WORD[filter] === "" ? "" : `${EMPTY_WORD[filter]} `}entries post to
+                    <span class="font-mono text-base-content/80">{[...accounts].sort().join(", ")}</span>.
+                    {#if nearerAccount !== null}
+                        {@const nearer = nearerAccount}
+                        <button type="button" class="link link-primary" data-testid="projection-filter-nearer" onclick={() => (accounts = new Set([nearer]))}>
+                            Show {nearer}
+                        </button>
+                    {/if}
+                {:else}
+                    No {EMPTY_WORD[filter]} entries.
+                {/if}
+                <button
+                    type="button"
+                    class="link link-primary"
+                    onclick={() => {
+                        filter = "all";
+                        accounts = new Set();
+                    }}
+                >
+                    Clear filter
+                </button>
             </p>
         {/if}
     {/if}

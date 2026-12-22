@@ -968,7 +968,7 @@ pub(super) fn expand(
 
 /// [`Scenario::active`], borrowed when it would change nothing — the usual
 /// case, and the one a run should not pay a clone for.
-fn active(scenario: &Scenario) -> std::borrow::Cow<'_, Scenario> {
+pub(super) fn active(scenario: &Scenario) -> std::borrow::Cow<'_, Scenario> {
     if scenario.has_inactive_or_reordered() {
         std::borrow::Cow::Owned(scenario.active())
     } else {
@@ -2844,6 +2844,7 @@ mod tests {
                     lookback: 0,
                     depth: 99,
                     declared: &declared,
+                    styles: &[],
                     value_in: None,
                 },
             )
@@ -3061,6 +3062,7 @@ mod tests {
                 lookback: 0,
                 depth: 99,
                 declared: &declared,
+                styles: &[],
                 value_in: None,
             },
         )

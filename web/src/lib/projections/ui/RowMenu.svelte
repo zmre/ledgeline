@@ -75,10 +75,14 @@
     let trigger = $state<HTMLButtonElement | null>(null);
     let menu = $state<HTMLUListElement | null>(null);
     let placement = $state({top: 0, left: 0, width: remToPx(WIDTH_REM), maxHeight: 0, below: true});
+    /** Where the trigger was when the menu was placed. Plain, not `$state`: only the scroll guard reads it. */
+    let anchoredAt = {top: 0, left: 0};
 
     function reposition(): void {
         if (trigger === null) return;
-        placement = menuPosition(trigger.getBoundingClientRect(), liveViewport(), {
+        const rect = trigger.getBoundingClientRect();
+        anchoredAt = {top: rect.top, left: rect.left};
+        placement = menuPosition(rect, liveViewport(), {
             width: remToPx(WIDTH_REM),
             height: remToPx(items.length * ITEM_HEIGHT_REM + PADDING_REM),
         });
@@ -86,6 +90,26 @@
 
     function close(): void {
         open = false;
+    }
+
+    /**
+     * Close on a scroll only if the scroll MOVED the trigger, so the menu never
+     * sits away from its row.
+     *
+     * Closing on every scroll event closed the menu as soon as it opened when
+     * its trigger started off screen. Reaching it (`n` focusing the Add menu
+     * from the top of the page, a click that scrolls it in) scrolls the page,
+     * and the browser sends that scroll event a frame LATER, after the menu
+     * has opened and started listening. The menu was placed from the
+     * already-scrolled position, so that late event finds the trigger where
+     * the menu expects it and is ignored. Scroll anchoring, which shifts the
+     * page to hold the trigger still while something above it resizes, is
+     * ignored for the same reason.
+     */
+    function closeIfMoved(): void {
+        const rect = trigger?.getBoundingClientRect();
+        if (rect !== undefined && Math.abs(rect.top - anchoredAt.top) < 1 && Math.abs(rect.left - anchoredAt.left) < 1) return;
+        close();
     }
 
     function toggle(): void {
@@ -141,6 +165,7 @@
     //     inside `overflow-x-auto`, and `<svelte:window onscroll>` never sees
     //     that scroller; a capturing listener sees every scroller there is, and
     //     a menu that closes can never drift away from the row it belongs to.
+    //     Only a scroll that moved the trigger counts (`closeIfMoved`).
     $effect(() => {
         if (!open) return;
         const onPointerDown = (event: PointerEvent): void => {
@@ -150,10 +175,10 @@
             close();
         };
         document.addEventListener("pointerdown", onPointerDown, true);
-        document.addEventListener("scroll", close, true);
+        document.addEventListener("scroll", closeIfMoved, true);
         return () => {
             document.removeEventListener("pointerdown", onPointerDown, true);
-            document.removeEventListener("scroll", close, true);
+            document.removeEventListener("scroll", closeIfMoved, true);
         };
     });
 </script>

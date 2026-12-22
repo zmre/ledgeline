@@ -32,7 +32,7 @@ import {MAX_COUNT, commodityChoiceToSearch, searchCommodityChoice, type PeriodIn
 import {clampedInt, oneOf} from "#lib/url/params.js";
 import {ENTRY_FILTERS, type EntryFilter} from "./entries";
 
-/** Which reading the bottom half is showing. */
+/** Which reading the top half is showing. */
 export type ProjectionTab = "cash" | "bs" | "is" | "cf" | "accounts" | "journal";
 
 /**

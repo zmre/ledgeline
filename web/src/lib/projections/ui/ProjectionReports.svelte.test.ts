@@ -32,7 +32,11 @@ const STYLES: ReadonlyMap<string, AmountStyle> = new Map([["$", DEFAULT_AMOUNT_S
 
 const projection = (overrides: Partial<Projection> = {}): Projection => projectionFixture(overrides);
 
-function mount(tab: ProjectionTab, value: Projection = projection(), extra: {emptyAccounts?: boolean; scrollTarget?: HTMLElement} = {}) {
+function mount(
+    tab: ProjectionTab,
+    value: Projection = projection(),
+    extra: {emptyAccounts?: boolean; scrollTarget?: HTMLElement; onAccount?: (account: string) => void; onOrigin?: (key: string) => void} = {}
+) {
     return render(ProjectionReports, {tab, projection: value, interval: "monthly" as const, styles: STYLES, fallbackCommodity: "$", ...extra});
 }
 
@@ -230,9 +234,9 @@ describe("COMPONENT ProjectionReports — the tab strip", () => {
         }
     });
 
-    it("is at least a window tall, so a short panel cannot pull the strip back down", () => {
+    it("reserves no window of its own: the scenario list below holds the page's scroll, so no gap opens above it", () => {
         mount("journal");
-        expect(screen.getByRole("tablist").closest(".min-h-dvh")).not.toBeNull();
+        expect(screen.getByRole("tablist").closest(".min-h-dvh")).toBeNull();
     });
 
     it("marks the active tab for a screen reader, not only with a class", () => {
@@ -623,5 +627,51 @@ describe("COMPONENT ProjectionReports — Compare vs actuals", () => {
         });
         expect(screen.getByTestId("projection-is").querySelector('[data-testid="projected-label"]')?.textContent).toBe("Projected");
         expect(screen.getByTestId("projection-is").querySelector('[data-column="delta"]')).toBeNull();
+    });
+});
+
+describe("COMPONENT ProjectionReports — an account leads to its entries", () => {
+    it("hands a clicked account name in the Accounts table to the page, its disclosure left to the arrow", async () => {
+        const clicked: string[] = [];
+        mount("accounts", projection({accounts: accountsFixture()}), {onAccount: (account) => clicked.push(account)});
+        const rent = screen.getAllByTestId("report-account-link").find((link) => link.dataset.linkAccount === "expenses:rent");
+        expect(rent).toBeDefined();
+        await fireEvent.click(rent as HTMLElement);
+        expect(clicked).toEqual(["expenses:rent"]);
+        // The parent's name filters too; folding it is the arrow's job now.
+        const parent = screen.getAllByTestId("report-account-link").find((link) => link.dataset.linkAccount === "expenses");
+        await fireEvent.click(parent as HTMLElement);
+        expect(clicked).toEqual(["expenses:rent", "expenses"]);
+        expect(screen.getByRole("button", {name: "Collapse expenses"}).getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("says the accounts can be clicked on the statements, and not on the runway or the journal", () => {
+        mount("is", projection(), {onAccount: () => {}});
+        expect(screen.getByTestId("projection-account-hint").textContent).toContain("Click an account");
+        cleanup();
+        mount("cash", projection(), {onAccount: () => {}});
+        expect(screen.queryByTestId("projection-account-hint")).toBeNull();
+    });
+
+    it("on the Journal tab, a transaction's origin leads to the entry that generated it", async () => {
+        const origins: string[] = [];
+        mount("journal", projection({journal: journalFixture()}), {onOrigin: (key) => origins.push(key)});
+        const buttons = screen.getAllByTestId("forecast-origin");
+        expect(buttons).toHaveLength(3);
+        await fireEvent.click(buttons[0]);
+        await fireEvent.click(buttons[2]);
+        expect(origins).toEqual(["rule:0", "laptop"]);
+        // Each its own name, the badge's words first: three "~ monthly" buttons are no help to a screen reader.
+        const names = buttons.map((button) => button.getAttribute("aria-label") ?? "");
+        expect(new Set(names).size).toBe(3);
+        names.forEach((name, at) => expect(name.startsWith(buttons[at].textContent?.replace("↓", "").trim() ?? "")).toBe(true));
+    });
+
+    it("leaves the labels plain text where nothing listens", () => {
+        mount("accounts", projection({accounts: accountsFixture()}));
+        expect(screen.queryAllByTestId("report-account-link")).toHaveLength(0);
+        cleanup();
+        mount("journal", projection({journal: journalFixture()}));
+        expect(screen.queryAllByTestId("forecast-origin")).toHaveLength(0);
     });
 });

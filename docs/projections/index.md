@@ -9,164 +9,30 @@ tags: [projections]
 
 The Projections tab answers one question: _if things carry on like this, when
 does the cash run out?_ You can change the assumptions and watch the answer
-change. The top half is the
-scenario, a list of what you expect, seeded from your budget plus whatever your
-budget does not cover. The bottom half is that list read forward in time: the runway, and
-the same balance sheet, income statement and cash flow statement the Reports
-tab shows, run forward. Press <kbd>g</kbd> <kbd>p</kbd> to get here from
-anywhere, and <kbd>1</kbd> to <kbd>6</kbd> to switch between those readings
-(see [Keyboard shortcuts](../journal/keyboard.md)).
+change. The top half is the answer: the runway, and the same balance sheet,
+income statement and cash flow statement the Reports tab shows, run forward.
+Below it is the scenario those readings are made of, a list of what you
+expect, seeded from your budget plus whatever your budget does not cover.
+Start with the readings, then work down to the entries behind a number
+([From a number to the entries behind it](#from-a-number-to-the-entries-behind-it)).
+Press <kbd>g</kbd> <kbd>p</kbd> to get here from anywhere, and <kbd>1</kbd> to
+<kbd>6</kbd> to switch between the readings (see
+[Keyboard shortcuts](../journal/keyboard.md)).
 
 A scenario is **an ordinary hledger journal file that nothing includes**, so it
 can be edited in your own editor, diffed, committed, and read by `hledger`
 itself. Editing a what-if scenario never changes your main journal or your
 budget.
 
-![The Projections tab seeded from the journal: the scenario picker, the Default cash account box, the filter chips, and the first seeded rules with their counter-accounts](images/seeded.png)
+![The Projections tab seeded from the journal: the scenario picker, the controls bar, the six reading tabs and the runway sentence and chart, with the scenario list starting below them](images/seeded.png)
 
 This section has five pages:
 
-- this one: the scenario list, the editor, where scenario files live and how saving works;
+- this one: the readings, the scenario list, the editor, where scenario files live and how saving works;
 - [The scenario file format](file-format.md): the `~` rules, the tag vocabulary, growth, and reading a scenario with hledger;
 - [What moves cash](cash.md): counter-accounts, the defaults Ledgeline picks, and where a projection starts;
 - [Asset rows](asset-rows.md): balances that compound, contributions, and `opening:` overrides;
 - [Comparing with actuals](compare.md): re-running the scenario from the first actual period and setting it beside what happened.
-
-## The scenario list
-
-The list is the scenario file, top to bottom, in the file's order. Each entry is
-one piece of the file, shown the way the file writes it:
-
-- a **rule** (`~ monthly`, `~ yearly from 2027-01-01`) with its postings, their
-  amounts, any growth rate, and the counter-account last, after a `→`;
-- a **one-off** (`~ 2027-04-15`), badged `one-off`;
-- an **automatic posting** (`=`), read as a sentence ("When income:salary is
-  projected") and badged `auto`. **rule text** under it shows the rule as the
-  file has it;
-- a **section heading** or a **note**: comments that stand on their own;
-- **file text**: anything else the file holds, such as `account` directives.
-  It is read-only here and never moves. Edit it in the file.
-
-A comment directly above a rule is shown on that rule's card, in italics, and
-belongs to it. [Comments and section headings](file-format.md#comments-and-section-headings)
-has the rules.
-
-![A scenario file in the list: the filter chips, the file's account declarations as read-only file text, the Income, Spending and Saving and investing headings, a turned-off alternative, a step change, an automatic posting, a one-off, a note and an asset rule](images/list.png)
-
-**Every posting is badged by its account's type**: income, expense, asset,
-cash, liability, equity, gain or conversion. The counter-account line is
-badged too. The types are your journal's `account` declarations, with the
-scenario file's own declarations on top. An account with no type gets a `?`
-badge; hover over it to see how to declare one.
-
-**Amounts are signed as the file writes them.** Income reads `−$5,660.00`,
-because hledger writes revenue negative. A minus means money moves out of that
-account. It is not a warning, so it is not red.
-
-**A rule with no `→` line balances on its own.** Its postings sum to zero, as
-a transfer from checking to savings does, so nothing goes to a counter-account.
-A rule that doesn't balance shows its counter-account. Ledgeline's default is
-shown greyed with "(default)" after it. [What moves cash](cash.md) explains how
-Ledgeline picks one.
-
-A turned-off entry is dimmed, its first line struck through, and badged `off`.
-A step change is two cards, each with a `step 1 of 2` chip. The chip jumps to
-the other step, and hovering one card outlines the other.
-
-### Filters
-
-The chips above the list count the entries of each kind in the file. There is
-one chip per account type present, then One-off, Auto, Off and Notes. A chip with
-nothing under it is hidden. Choosing one shows only the matching entries.
-Section headings stay, so you can still see where you are. An entry matches a
-type when any of its postings has that type, the counter-account included, so a
-deferred-revenue rule is under both Income and Liability. The chip you choose is
-kept in the address bar (`?show=liability`).
-
-While a filter is on, entries can't be moved, because Ledgeline cannot tell
-where you want an entry to go relative to ones you can't see. Choose **All** to reorder.
-
-### Changing the list
-
-Each card has an **Edit** button and a `⋯` menu with Edit, Duplicate,
-Duplicate as alternative, Turn off (or Turn on), Add a step change…, Merge with
-the other step, Move up, Move down and Delete. Double-clicking a card opens it
-too. Drag a card by its grip (`⠿`) to move it anywhere in the file.
-
-**+ Add** adds a recurring flow, an asset, a one-off, an automatic posting, a
-note or a section heading. The new entry goes below the selected entry, or at
-the end of the list.
-
-- **Duplicate** opens the editor on a copy, placed directly below the original.
-- **Duplicate as alternative** does the same and turns the original off when
-  you press Done. [Duplicate as alternative](file-format.md#duplicate-as-alternative)
-  shows what that is for.
-- **Turn off** comments the entry out in the file, so neither Ledgeline nor
-  hledger uses it. **Turn on** puts it back exactly as it was.
-- **Add a step change…** asks for a date and splits the rule there. The rule
-  as it is runs up to that date. The new step starts on it and opens in the
-  editor, so you can change its amount. An asset rule has no step change.
-
-### The editor
-
-The editor is a dialog over one entry. It edits a draft. Nothing in the list or
-the readings below changes until you press **Done** (or <kbd>⌘</kbd> <kbd>Enter</kbd>),
-and then the whole change is one edit and one new projection. **Cancel**,
-<kbd>Escape</kbd> or a click outside the dialog throws the draft away. Cancel on
-a duplicate leaves no copy, and Cancel on Duplicate as alternative leaves the
-original turned on.
-
-![The editor open on an asset rule: Enabled, Comment above this entry, Repeats/From/To, Description, two asset postings with their balance and gains account, the Counter-account and Header comment boxes, and the Writes box showing the rule's text](images/editor.png)
-
-For a rule, the editor has:
-
-- **Enabled**, the same switch as Turn off;
-- **Comment above this entry**, the comment that sits above the rule in the
-  file and moves with it. Type it without `;` prefixes;
-- **Repeats**, **From** and **To** (exclusive). A period these controls can't
-  state is shown as hledger text, which you can edit;
-- **Description**, the text after the period;
-- the **postings**: account, amount, growth rate, and the **asset** switch. An
-  asset posting also has **Balance** and a gains account ([Asset
-  rows](asset-rows.md)). Each posting has an optional comment, and ↑ and ↓
-  reorder them;
-- **Counter-account**, the rule's posting with no amount;
-- **Header comment**, a comment on the `~` line.
-
-Type amounts as the file writes them, with a minus for money out of an account:
-`-5660` on `income:salary`, `1150` on `expenses:taxes:federal`. Changing an
-account never changes its amount's sign. When the postings balance, the
-Counter-account box says "None needed", and none is written unless you type
-one.
-
-A one-off has a date, a description, postings and a counter-account. An
-automatic posting has the rule form described in [Automatic
-postings](file-format.md#editing-rules-on-the-projections-page). A note or
-section heading is a text box, with a switch between the two.
-
-**Writes** shows the exact text a save puts in the file for this entry. Until
-you change something, it is the entry's text from the file. After a change, the
-engine renders the draft with the same code a save uses, so the box and the
-saved file can't disagree. If the engine refuses the draft, the box says why in
-red and Done stays disabled until you fix it.
-
-### Keys
-
-With focus outside any text box, these keys work on the list (<kbd>?</kbd>
-lists them all):
-
-| Keys | Action |
-|---|---|
-| <kbd>j</kbd> / <kbd>↓</kbd>, <kbd>k</kbd> / <kbd>↑</kbd> | next or previous entry |
-| <kbd>g</kbd> <kbd>g</kbd> / <kbd>G</kbd> | first or last entry |
-| <kbd>Enter</kbd> or <kbd>e</kbd> | edit the entry (expand it, for file text) |
-| <kbd>J</kbd> / <kbd>K</kbd> | move the entry down or up |
-| <kbd>c</kbd> | duplicate |
-| <kbd>C</kbd> | duplicate as alternative |
-| <kbd>t</kbd> | turn off or on |
-| <kbd>x</kbd> then <kbd>x</kbd> | delete (the first press asks) |
-| <kbd>n</kbd> | open the **+ Add** menu |
-| <kbd>Escape</kbd> | cancel a delete, or clear the selection |
 
 ## The six readings
 
@@ -280,7 +146,8 @@ This reading lists only the generated transactions, never your real ones. It is
 by date, then by where each rule sits in the file. Each transaction shows
 its date, its description (the rule's note, or `projection`), and a badge for
 what produced it: the rule's period (`~ monthly`), `event` for a dated event,
-or `growth` for an asset row's appreciation. Every posting follows on its own
+or `growth` for an asset row's appreciation. Click the badge to go to that
+entry in the scenario list. Every posting follows on its own
 line with its account and amount. The list is read-only and shows 100
 transactions per page. Over a very long horizon it stops at the first 5,000 and
 says so.
@@ -300,6 +167,230 @@ the list. If you haven't edited the seed yet, and it didn't come from a file,
 a **Re-seed at depth N** button appears beside the slider.
 
 A link to an older `tab=net` or `tab=worth` reading opens Runway.
+
+## From a number to the entries behind it
+
+When a projected figure looks wrong, there are three ways from it to the
+entries that make it.
+
+**Click an account** in the balance sheet, the income statement, the cash flow
+statement or the Accounts reading. The scenario list below then shows only the
+entries that post to that account or one of its subaccounts, the
+counter-account included, and scrolls to them. The account shows as a chip
+beside the filter chips; its ✕ shows everything again. In the three statements
+you can also move to the row with <kbd>j</kbd> and <kbd>k</kbd> and press
+<kbd>Enter</kbd>. After that, <kbd>j</kbd>, <kbd>k</kbd> and <kbd>Enter</kbd>
+work the list, until you click a reading or pick one with <kbd>1</kbd> to
+<kbd>6</kbd>. A statement can have a
+row the scenario plans nothing for, such as `expenses:housing:rent` when the
+scenario plans `expenses:housing`. The list then says no entries post there and
+offers the nearest parent account that has some. On the Reports tab, the same
+click and <kbd>Enter</kbd> open the journal instead.
+
+**The Journal reading's badges** (`~ monthly`, `event`, `growth`) are buttons:
+each one goes to the scenario entry that generated the transaction.
+
+**Amounts that look out of line** get a pill. Ledgeline compares each recurring
+rule with what your journal did in the whole months before the projection
+starts, up to 12 of them. When a posting moves its account at least three times
+as much as usual (`10× usual`) or at most a third as much (`8% of usual`), or
+an income or expense posting moves the opposite way to everything its account
+did (`sign reversed`), the posting carries a pill, and a note above the
+readings lists the accounts with a **Show them** button. Hover over a pill to
+see both monthly figures. An extra zero on a mortgage payment, a dropped digit,
+a yearly premium entered on a `~ monthly` rule, and income typed as a positive
+amount all show up this way.
+
+Two or more rules on one account that each move it about as much as usual get
+a pill too (`2 rules, 2× usual`), on every rule that posts to the account. That
+is usually a copy: a rule duplicated and not turned off, or one you wrote
+beside the seeded rule for the same bill. Together they come to about twice the
+history, which is under the three times that counts as high.
+
+How the comparison works:
+
+- Both figures are per month. A rule counts at its own frequency, so a
+  `~ yearly` rule is a twelfth of its amount a month, `~ every 2 weeks` pays 26
+  times a year, and a rule that ends soon still counts at its full monthly
+  rate. A rule that fires less than once a year, such as `~ every 2 years`, is
+  not checked.
+- An account is read with its subaccounts, and every rule on it that runs at
+  the same time is added up, so two rules that split one category between them
+  are compared together. Rules that follow one another are not added up: a
+  raise written as `~ monthly to 2027-01-01` and `~ monthly from 2027-01-01`
+  counts only the rule running when the projection starts (or, if neither is,
+  the first to start), whether or not the two share a `; line:` tag.
+- The two-rule pill needs at least two rules that each come to three quarters
+  of the usual amount or more on their own, so a split such as $600 of
+  groceries and $300 of dining against $900 of history is not flagged.
+- Money in and money out are compared separately. A credit card payment rule
+  is compared with the card's past payments, not with its balance, which
+  charges also move. On asset and liability accounts money moving both ways is
+  normal (borrowing and repaying, saving and withdrawing), so they never get a
+  `sign reversed` pill.
+- Only recurring rules are checked. One-offs, asset rows and automatic
+  postings are not. Neither are cash, equity and conversion accounts, accounts
+  with no type (none declared, and none a name such as `expenses:` implies),
+  the engine's default counter-account, or an account with no history in that
+  commodity.
+- History is your real transactions, opening and closing entries left out. An
+  account is averaged over the months since it first moved, so a lease that
+  began two months ago is not compared with a year in which it didn't exist,
+  and over at least a year for an account with a yearly rule on it. An account
+  with less than three months of history is not compared at all, and a
+  difference smaller than 1% of your monthly spending is never flagged.
+
+A pill is a hint, not an error. A planned raise or a spending cut you mean to
+make shows up the same way, and stays until the plan and your history agree.
+
+## The scenario list
+
+The list is the scenario file, top to bottom, in the file's order. Each entry is
+one piece of the file, shown the way the file writes it:
+
+- a **rule** (`~ monthly`, `~ yearly from 2027-01-01`) with its postings, their
+  amounts, any growth rate, and the counter-account last, after a `→`. A rule
+  that isn't monthly also says what each amount comes to a month:
+  `~ every 2 weeks` at $4,000.00 shows `≈ $8,666.67/mo`, because it pays 26
+  times a year, not 24. Hover over it to see the count. The figure appears once
+  the projection has run;
+- a **one-off** (`~ 2027-04-15`), badged `one-off`;
+- an **automatic posting** (`=`), read as a sentence ("When income:salary is
+  projected") and badged `auto`. **rule text** under it shows the rule as the
+  file has it;
+- a **section heading** or a **note**: comments that stand on their own;
+- **file text**: anything else the file holds, such as `account` directives.
+  It is read-only here and never moves. Edit it in the file.
+
+A comment directly above a rule is shown on that rule's card, in italics, and
+belongs to it. [Comments and section headings](file-format.md#comments-and-section-headings)
+has the rules.
+
+![A scenario file in the list: the filter chips, the file's account declarations as read-only file text, the Income, Spending and Saving and investing headings, a turned-off alternative, a step change, an automatic posting, a one-off, a note and an asset rule](images/list.png)
+
+**Every posting is badged by its account's type**: income, expense, asset,
+cash, liability, equity, gain or conversion. The counter-account line is
+badged too. The types are your journal's `account` declarations, with the
+scenario file's own declarations on top. An account with no type gets a `?`
+badge; hover over it to see how to declare one.
+
+**Amounts are signed as the file writes them.** Income reads `−$5,660.00`,
+because hledger writes revenue negative. A minus means money moves out of that
+account. It is not a warning, so it is not red.
+
+**A rule with no `→` line balances on its own.** Its postings sum to zero, as
+a transfer from checking to savings does, so nothing goes to a counter-account.
+A rule that doesn't balance shows its counter-account. Ledgeline's default is
+shown greyed with "(default)" after it. [What moves cash](cash.md) explains how
+Ledgeline picks one.
+
+A turned-off entry is dimmed, its first line struck through, and badged `off`.
+A step change is two cards, each with a `step 1 of 2` chip. The chip jumps to
+the other step, and hovering one card outlines the other.
+
+### Filters
+
+The chips above the list count the entries of each kind in the file. After
+All comes **Unusual**, the rules with an [out-of-line amount](#from-a-number-to-the-entries-behind-it),
+then one chip per account type present, then One-off, Auto, Off and Notes. A
+chip with nothing under it is hidden. Choosing one shows only the matching entries.
+Section headings stay, so you can still see where you are. An entry matches a
+type when any of its postings has that type, the counter-account included, so a
+deferred-revenue rule is under both Income and Liability. The chip you choose is
+kept in the address bar (`?show=liability`).
+
+The **Accounts** dropdown before the chips narrows the list to the entries that
+post to the accounts you tick, counter-accounts included, and the chips then
+count only those. Press <kbd>a</kbd> to open it. It is what a click on an
+account in a reading sets. Unlike the chip, the accounts you choose are not
+kept in the address bar.
+
+While a filter is on, entries can't be moved, because Ledgeline cannot tell
+where you want an entry to go relative to ones you can't see. Choose **All** and
+clear the account filter to reorder.
+
+### Changing the list
+
+Each card has an **Edit** button and a `⋯` menu with Edit, Duplicate,
+Duplicate as alternative, Turn off (or Turn on), Add a step change…, Merge with
+the other step, Move up, Move down and Delete. Double-clicking a card opens it
+too. Drag a card by its grip (`⠿`) to move it anywhere in the file.
+
+**+ Add** adds a recurring flow, an asset, a one-off, an automatic posting, a
+note or a section heading. The new entry goes below the selected entry, or at
+the end of the list.
+
+- **Duplicate** opens the editor on a copy, placed directly below the original.
+- **Duplicate as alternative** does the same and turns the original off when
+  you press Done. [Duplicate as alternative](file-format.md#duplicate-as-alternative)
+  shows what that is for.
+- **Turn off** comments the entry out in the file, so neither Ledgeline nor
+  hledger uses it. **Turn on** puts it back exactly as it was.
+- **Add a step change…** asks for a date and splits the rule there. The rule
+  as it is runs up to that date. The new step starts on it and opens in the
+  editor, so you can change its amount. An asset rule has no step change.
+
+### The editor
+
+The editor is a dialog over one entry. It edits a draft. Nothing in the list or
+the readings below changes until you press **Done** (or <kbd>⌘</kbd> <kbd>Enter</kbd>),
+and then the whole change is one edit and one new projection. **Cancel**,
+<kbd>Escape</kbd> or a click outside the dialog throws the draft away. Cancel on
+a duplicate leaves no copy, and Cancel on Duplicate as alternative leaves the
+original turned on.
+
+![The editor open on an asset rule: Enabled, Comment above this entry, Repeats/From/To, Description, two asset postings with their balance and gains account, the Counter-account and Header comment boxes, and the Writes box showing the rule's text](images/editor.png)
+
+For a rule, the editor has:
+
+- **Enabled**, the same switch as Turn off;
+- **Comment above this entry**, the comment that sits above the rule in the
+  file and moves with it. Type it without `;` prefixes;
+- **Repeats**, **From** and **To** (exclusive). A period these controls can't
+  state is shown as hledger text, which you can edit;
+- **Description**, the text after the period;
+- the **postings**: account, amount, growth rate, and the **asset** switch. An
+  asset posting also has **Balance** and a gains account ([Asset
+  rows](asset-rows.md)). Each posting has an optional comment, and ↑ and ↓
+  reorder them;
+- **Counter-account**, the rule's posting with no amount;
+- **Header comment**, a comment on the `~` line.
+
+Type amounts as the file writes them, with a minus for money out of an account:
+`-5660` on `income:salary`, `1150` on `expenses:taxes:federal`. Changing an
+account never changes its amount's sign. When the postings balance, the
+Counter-account box says "None needed", and none is written unless you type
+one.
+
+A one-off has a date, a description, postings and a counter-account. An
+automatic posting has the rule form described in [Automatic
+postings](file-format.md#editing-rules-on-the-projections-page). A note or
+section heading is a text box, with a switch between the two.
+
+**Writes** shows the exact text a save puts in the file for this entry. Until
+you change something, it is the entry's text from the file. After a change, the
+engine renders the draft with the same code a save uses, so the box and the
+saved file can't disagree. If the engine refuses the draft, the box says why in
+red and Done stays disabled until you fix it.
+
+### Keys
+
+With focus outside any text box, these keys work on the list (<kbd>?</kbd>
+lists them all):
+
+| Keys | Action |
+|---|---|
+| <kbd>j</kbd> / <kbd>↓</kbd>, <kbd>k</kbd> / <kbd>↑</kbd> | next or previous entry |
+| <kbd>g</kbd> <kbd>g</kbd> / <kbd>G</kbd> | first or last entry |
+| <kbd>Enter</kbd> or <kbd>e</kbd> | edit the entry (expand it, for file text) |
+| <kbd>J</kbd> / <kbd>K</kbd> | move the entry down or up |
+| <kbd>c</kbd> | duplicate |
+| <kbd>C</kbd> | duplicate as alternative |
+| <kbd>t</kbd> | turn off or on |
+| <kbd>x</kbd> then <kbd>x</kbd> | delete (the first press asks) |
+| <kbd>n</kbd> | open the **+ Add** menu |
+| <kbd>a</kbd> | open the **Accounts** filter |
+| <kbd>Escape</kbd> | cancel a delete, or clear the selection |
 
 ## Where the files live, and what Ledgeline will write
 

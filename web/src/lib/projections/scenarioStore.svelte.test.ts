@@ -277,6 +277,26 @@ describe("COMPONENT scenarioStore — the debounced recompute", () => {
     });
 });
 
+describe("COMPONENT scenarioStore — an answer about the scenario on screen", () => {
+    it("is the held answer while the same scenario is edited", async () => {
+        await scenarioStore.runNow(FAKE_ENGINE, WINDOW);
+        expect(scenarioStore.adoptedProjection).not.toBeNull();
+        scenarioStore.touch();
+        // One edit old: rule keys have not moved, so it still applies.
+        expect(scenarioStore.adoptedProjection).toBe(scenarioStore.projection.value);
+    });
+
+    it("is nothing once another scenario is adopted, until a run on it lands", async () => {
+        await scenarioStore.runNow(FAKE_ENGINE, WINDOW);
+        scenarioStore.adopt(decodeScenario(SEED_BODY));
+        // Still held for the charts, but its rule keys name the old file's rules.
+        expect(scenarioStore.projection.value).not.toBeNull();
+        expect(scenarioStore.adoptedProjection).toBeNull();
+        await scenarioStore.runNow(FAKE_ENGINE, WINDOW);
+        expect(scenarioStore.adoptedProjection).not.toBeNull();
+    });
+});
+
 describe("COMPONENT scenarioStore — the payload and the question it answers", () => {
     it("carries the scenario revision it was computed for", async () => {
         await scenarioStore.runNow(FAKE_ENGINE, WINDOW);

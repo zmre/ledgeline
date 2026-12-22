@@ -696,3 +696,71 @@ test("projections: a comparison too wide for the page says it scrolls, and the c
     await expect(page.getByTestId("is-scroller-left")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
+
+test("projections: the readings come first, and an account clicked in one lists the scenario entries that post to it", async ({page}) => {
+    await page.goto("/projections?tab=accounts");
+    const readings = page.getByTestId("projection-accounts");
+    await expect(readings.getByTestId("accounts-table")).toBeVisible();
+    // The answer above, what makes it below.
+    const tabsBox = await page.getByRole("tablist", {name: "Projection report"}).boundingBox();
+    const listBox = await page.getByTestId("projection-list-section").boundingBox();
+    expect(tabsBox !== null && listBox !== null && tabsBox.y < listBox.y).toBe(true);
+
+    const link = readings.locator('[data-testid="report-account-link"][data-link-account^="expenses:"]').first();
+    const account = await link.getAttribute("data-link-account");
+    expect(account).not.toBeNull();
+    await link.click();
+    await expect(page.getByTestId("projection-account-filter")).toHaveAttribute("data-account", account ?? "");
+    // Every entry still shown names the account, or an account under it.
+    const shown = page.getByTestId("projection-list").locator('[data-testid="projection-entry"]:not([data-kind="comment"])');
+    await expect(shown.first()).toBeVisible();
+    for (const entry of await shown.all()) await expect(entry).toContainText(account ?? "");
+    await expect(page.getByTestId("projection-list-section")).toBeInViewport();
+
+    // Its ✕ shows everything again.
+    const filtered = await shown.count();
+    await page.getByRole("button", {name: `Stop filtering by ${account}`}).click();
+    await expect.poll(() => shown.count()).toBeGreaterThan(filtered);
+});
+
+test("projections: a generated transaction's badge goes to the entry that made it", async ({page}) => {
+    await page.goto("/projections?tab=journal");
+    const origin = page.getByTestId("forecast-origin").first();
+    await expect(origin).toBeVisible();
+    const key = await page.getByTestId("forecast-entry").first().getAttribute("data-key");
+    await origin.click();
+    const entry = page.locator(`[data-testid="projection-entry"][data-key="${key}"]`);
+    await expect(entry).toHaveAttribute("aria-current", "true");
+    await expect(entry).toBeInViewport();
+});
+
+test("projections: a yearly rule says what it comes to a month", async ({page}) => {
+    await page.goto("/projections");
+    // sample.journal's `~ yearly  travel fund` budgets $1,500.00 on expenses:travel.
+    const travel = page.locator('[data-testid="projection-entry"][data-key="rule:1"]');
+    await expect(travel.getByTestId("entry-monthly")).toContainText("≈ $125.00/mo", {timeout: 20_000});
+    await expect(travel.getByTestId("entry-monthly")).toHaveAttribute("title", "Once a year: about $125.00 a month.");
+    // A monthly rule adds nothing.
+    await expect(page.locator('[data-testid="projection-entry"][data-key="rule:0"]').getByTestId("entry-monthly")).toHaveCount(0);
+});
+
+test("projections: Enter on a statement's account hands j and k to the scenario list", async ({page}) => {
+    await page.goto("/projections?tab=bs");
+    const sheet = page.getByTestId("projection-bs");
+    // Groups start closed: the first group, opened, then its first account.
+    await expect(sheet.locator("[data-bs-row]").first()).toBeVisible();
+    await page.keyboard.press("j");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("j");
+    const current = sheet.locator("[aria-current='true']");
+    const account = await current.getAttribute("data-account");
+    expect(account).not.toBeNull();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("projection-account-filter")).toHaveAttribute("data-account", account ?? "");
+
+    // Now the list's: `j` puts its cursor on an entry, and the page stays on the list.
+    await page.keyboard.press("j");
+    await expect(page.getByTestId("projection-list").locator('[data-testid="projection-entry"][aria-current="true"]')).toHaveCount(1);
+    await expect(page.getByTestId("projection-list-section")).toBeInViewport();
+    await expect(current).toHaveAttribute("data-account", account ?? "");
+});

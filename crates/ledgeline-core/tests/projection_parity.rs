@@ -140,6 +140,7 @@ fn run(body: &str, interval: Interval, count: usize) -> Projection {
             lookback: 0,
             depth: 99,
             declared: &declared,
+            styles: &journal.commodity_styles,
             value_in: None,
         },
     )

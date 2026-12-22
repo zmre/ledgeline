@@ -829,6 +829,7 @@ fn bench_projections(c: &mut Criterion, fixtures: &[Fixture]) {
             lookback: 2,
             depth: DEPTH,
             declared: &fx.declared,
+            styles: &fx.journal.commodity_styles,
             value_in: None,
         };
         let projection = project(
@@ -1022,6 +1023,7 @@ fn full_scan_run(fx: &Fixture, scenario: &Scenario) -> usize {
             lookback: 2,
             depth: DEPTH,
             declared: &declared,
+            styles: &journal.commodity_styles,
             value_in: None,
         },
     )

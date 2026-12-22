@@ -520,6 +520,39 @@ fn the_projected_block_is_a_projection_made_on_the_first_day() {
     );
 }
 
+/// A backtest checks no amounts, its history being the very periods it
+/// projects, but every line still has its rate, which reads no history: the
+/// rates the forward run has.
+#[test]
+fn a_backtest_has_every_lines_rate_and_no_unusual_amounts() {
+    let journal = journal(MAIN);
+    let sides = Sides::new(&journal, 3);
+    let s = scenario(EXPLICIT, &sides.facts);
+    let backtest = sides.project(&s);
+    let forward = project_cached(&s, &sides.main, 3, 2).unwrap();
+    let rates = |projection: &Projection| -> Vec<String> {
+        projection
+            .rates
+            .iter()
+            .map(|rate| {
+                format!(
+                    "{} {} {}x {}",
+                    rate.group,
+                    rate.line,
+                    rate.fires_per_year,
+                    dec(&rate.per_month)
+                )
+            })
+            .collect()
+    };
+    assert!(backtest.unusual.is_empty());
+    assert_eq!(
+        rates(&backtest),
+        ["rule:0 rule:0:0 12x -4000.00", "rule:1 rule:1:0 12x 100.00"]
+    );
+    assert_eq!(rates(&backtest), rates(&forward));
+}
+
 #[test]
 fn a_counterless_line_takes_todays_default_not_one_inferred_at_the_window_start() {
     let journal = journal(MAIN);

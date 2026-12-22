@@ -70,6 +70,8 @@ export function projectionFixture(overrides: Partial<Projection> = {}): Projecti
         incomeStatement: MONTHLY_INCOME,
         cashFlow: CASH_FLOW,
         defaults: {cash: "assets:bank:checking", gains: "equity:unrealized gains", lines: new Map(), events: new Map()},
+        unusual: [],
+        rates: [],
         accounts: null,
         journal: null,
         compare: null,
@@ -109,6 +111,9 @@ export function rawProjectionRun(): Record<string, unknown> {
         incomeStatement: golden("incomestatement-grouped-monthly"),
         cashFlow: golden("cashflow"),
         defaults: {cash: "assets:bank:checking", gains: "equity:unrealized gains", lines: {}, events: {}},
+        // Always sent; nothing here looks out of line.
+        unusual: [],
+        rates: [],
         // Asked for by neither: `null`, never absent.
         accounts: null,
         journal: null,
