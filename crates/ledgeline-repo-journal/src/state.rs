@@ -33,9 +33,24 @@ pub struct State {
     pub accounts: HashMap<String, AccountState>,
     /// Declared accounts (full names).
     pub declared: HashSet<String>,
+    /// Declared commodities (`commodity` directives), by symbol.
+    pub declared_commodities: HashSet<String>,
+    /// Releases already marked (`release:` tag of an `event:released`).
+    pub releases: HashSet<String>,
+    /// Per release tag, the latest date downloads were recorded for it.
+    pub release_downloads: HashMap<String, NaiveDate>,
+    /// Per asset id, the downloads recorded so far (postings tagged
+    /// `asset:ID`).
+    pub asset_downloads: HashMap<u64, i64>,
+    /// Per crate, the days of crates.io downloads recorded. A crate with a
+    /// baseline but no day yet is present with no days: its baseline is
+    /// dated on a day crates.io may still report later.
+    pub crate_days: HashMap<String, HashSet<NaiveDate>>,
+    /// Per crate, every crates.io download recorded, baselines included.
+    pub crate_downloads: HashMap<String, i64>,
 }
 
-fn tag<'a>(tx: &'a Transaction, name: &str) -> Option<&'a str> {
+pub(crate) fn tag<'a>(tx: &'a Transaction, name: &str) -> Option<&'a str> {
     tx.tags
         .iter()
         .find(|(k, _)| k == name)
@@ -62,6 +77,15 @@ impl State {
             .collect();
         let mut state = State {
             declared: journal.accounts.iter().map(|a| a.name.0.clone()).collect(),
+            // A symbol-only `commodity X` declares no style; one with tags is
+            // still listed among the tagged ones.
+            declared_commodities: journal
+                .commodity_styles
+                .iter()
+                .map(|(c, _)| &c.0)
+                .chain(journal.commodity_tags.iter().map(|(c, _)| &c.0))
+                .cloned()
+                .collect(),
             ..State::default()
         };
         for tx in &journal.transactions {
@@ -86,11 +110,44 @@ impl State {
             {
                 state.traffic_days.insert((kind, tx_date));
             }
+            match (event, tag(tx, "release"), tag(tx, "crate")) {
+                (Some("released"), Some(release), _) => {
+                    state.releases.insert(release.to_string());
+                }
+                (Some("downloads"), Some(release), _) => {
+                    let last = state
+                        .release_downloads
+                        .entry(release.to_string())
+                        .or_insert(tx_date);
+                    *last = (*last).max(tx_date);
+                }
+                (Some("crate-downloads"), _, Some(name)) => {
+                    let days = state.crate_days.entry(name.to_string()).or_default();
+                    if tag(tx, "baseline").is_none() {
+                        days.insert(tx_date);
+                    }
+                    *state.crate_downloads.entry(name.to_string()).or_default() += tx
+                        .postings
+                        .iter()
+                        .flat_map(|p| &p.amounts)
+                        .map(|a| quantity(&a.quantity))
+                        .sum::<i64>();
+                }
+                _ => {}
+            }
             let user = tag(tx, "user");
             for p in &tx.postings {
                 let date = p.date.as_deref().and_then(parse_date).unwrap_or(tx_date);
                 let qty: i64 = p.amounts.iter().map(|a| quantity(&a.quantity)).sum();
                 let account = &p.account.0;
+                if let Some(id) = p
+                    .tags
+                    .iter()
+                    .find(|(k, _)| k == "asset")
+                    .and_then(|(_, v)| v.trim().parse().ok())
+                {
+                    *state.asset_downloads.entry(id).or_default() += qty;
+                }
                 let slot = state
                     .accounts
                     .entry(account.clone())
@@ -185,6 +242,44 @@ mod tests {
         );
         assert_eq!(s.lines_by_ext(P).get("rs"), Some(&9));
         assert!(s.declared.contains("github:o:r:stars"));
+    }
+
+    #[test]
+    fn reads_releases_downloads_and_crates() {
+        let s = state(
+            "commodity 1. release\ncommodity download\ncommodity 1. issue  ; note:x\n\n\
+             2026-12-06 github-actions | Released v0.5.0  ; release:v0.5.0, event:released\n    \
+             (github:o:r:releases)  1 release\n\n\
+             2026-12-13 github | Downloads of v0.5.0 to date  ; release:v0.5.0, event:downloads, baseline:\n    \
+             (github:o:r:downloads:macos:L-arm64.dmg)  11 download  ; asset:842989670\n    \
+             (github:o:r:checksums:SHA256SUMS.txt)      2 download  ; asset:842989815\n\n\
+             2026-12-22 github | Downloads of v0.5.0 since 2026-12-13  ; release:v0.5.0, event:downloads\n    \
+             (github:o:r:downloads:macos:L-arm64.dmg)  3 download  ; asset:842989670\n\n\
+             2026-09-23 crates.io | crates.io downloads of a before 2026-09-24  ; crate:a, event:crate-downloads, baseline:\n    \
+             (github:o:r:crates:a)  46 download\n\n\
+             2026-12-18 crates.io | crates.io downloads of a  ; crate:a, event:crate-downloads\n    \
+             (github:o:r:crates:a)  1 download  ; version:0.5.0\n\n\
+             2026-09-23 crates.io | crates.io downloads of b before 2026-09-24  ; crate:b, event:crate-downloads, baseline:\n    \
+             (github:o:r:crates:b)  4 download\n",
+        );
+        assert_eq!(s.releases, HashSet::from(["v0.5.0".to_string()]));
+        assert_eq!(
+            s.release_downloads.get("v0.5.0"),
+            parse_date("2026-12-22").as_ref()
+        );
+        assert_eq!(s.asset_downloads.get(&842989670), Some(&14));
+        assert_eq!(s.asset_downloads.get(&842989815), Some(&2));
+        assert_eq!(
+            s.crate_days.get("a"),
+            Some(&HashSet::from([parse_date("2026-12-18").unwrap()])),
+            "a baseline is not a recorded day"
+        );
+        assert_eq!(s.crate_days.get("b"), Some(&HashSet::new()));
+        assert_eq!(s.crate_days.get("c"), None);
+        // Declared with a style, symbol-only with tags, or neither.
+        assert!(s.declared_commodities.contains("release"));
+        assert!(s.declared_commodities.contains("issue"));
+        assert_eq!(s.balance("github:o:r:crates:a"), 47);
     }
 
     #[test]

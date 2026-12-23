@@ -351,7 +351,9 @@ that writes a git and GitHub activity journal
 ([crates/ledgeline-repo-journal](../../crates/ledgeline-repo-journal/README.md)).
 `.#ledgeline-repo-journal` builds it alone, and `nix run
 .#ledgeline-repo-journal -- sync --file PATH` runs it. It isn't in the DMG
-or MSI.
+or MSI. Its `user` subcommand writes one GitHub user's year of activity
+across repos, leaving out what the other journals in a root include tree
+already record.
 
 `just package-mac` wraps `.#macApp` and copies a writable copy to `dist/Ledgeline.app`.
 `just package-dmg` goes one step further and builds an **unsigned**

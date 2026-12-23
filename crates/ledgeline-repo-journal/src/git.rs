@@ -211,6 +211,19 @@ impl Git {
         )?;
         Ok(tree_lines_from_numstat(&out, exclude))
     }
+
+    /// Every file path in `rev`'s tree (`-z`, so any name comes through
+    /// whole).
+    pub fn files_at(&self, rev: &str) -> Result<Vec<String>> {
+        Ok(split_nul(
+            &self.run(&["ls-tree", "-r", "-z", "--name-only", rev], None)?,
+        ))
+    }
+
+    /// The text of the file at `path` in `rev`'s tree.
+    pub fn show_file(&self, rev: &str, path: &str) -> Result<String> {
+        self.run(&["show", &format!("{rev}:{path}")], None)
+    }
 }
 
 /// `owner/repo` of a GitHub remote URL, in any of the forms git accepts:
@@ -365,6 +378,15 @@ fn parse_log_record(record: &str) -> Result<Commit> {
     })
 }
 
+/// The entries of a `-z` listing.
+pub fn split_nul(listing: &str) -> Vec<String> {
+    listing
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(String::from)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -500,5 +522,14 @@ mod tests {
         assert_eq!(trailer_name("Claude <noreply@anthropic.com>"), "Claude");
         assert_eq!(trailer_name("<only@mail>"), "only@mail");
         assert_eq!(trailer_name("Plain"), "Plain");
+    }
+
+    #[test]
+    fn nul_listings() {
+        assert_eq!(
+            split_nul("Cargo.toml\0dir/odd\nname.rs\0"),
+            vec!["Cargo.toml", "dir/odd\nname.rs"]
+        );
+        assert!(split_nul("").is_empty());
     }
 }

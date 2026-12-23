@@ -93,6 +93,16 @@ pub fn account_segment(s: &str) -> String {
         .collect()
 }
 
+/// `prefix:account`, or `account` alone when there is no prefix (a batch
+/// whose accounts are already full names).
+pub fn full_account(prefix: &str, account: &str) -> String {
+    if prefix.is_empty() {
+        account.to_string()
+    } else {
+        format!("{prefix}:{account}")
+    }
+}
+
 pub fn header(owner_repo: &str, prefix: &str) -> String {
     let commodities: String = Unit::ALL
         .iter()
@@ -130,7 +140,7 @@ pub fn assertions(
                 .iter()
                 .map(|p| {
                     let slot = running
-                        .entry(format!("{prefix}:{}", p.account))
+                        .entry(full_account(prefix, &p.account))
                         .or_insert((0, None));
                     slot.0 += p.qty;
                     let in_order = slot.1.is_none_or(|last| e.date >= last);
@@ -148,13 +158,33 @@ pub fn new_accounts(prefix: &str, entries: &[Entry], declared: &HashSet<String>)
     entries
         .iter()
         .flat_map(|e| &e.posts)
-        .map(|p| format!("{prefix}:{}", p.account))
+        .map(|p| full_account(prefix, &p.account))
         .fold(Vec::new(), |mut acc, a| {
             if !declared.contains(&a) && !acc.contains(&a) {
                 acc.push(a);
             }
             acc
         })
+}
+
+/// Commodity directives for the units `entries` post in that `declared`
+/// lacks, in [`Unit::ALL`] order: a journal begun before a unit existed
+/// declares only the units of its day, and `check --strict` wants them all.
+pub fn commodity_declarations(entries: &[Entry], declared: &HashSet<String>) -> String {
+    Unit::ALL
+        .iter()
+        .filter(|u| !declared.contains(u.symbol()))
+        .filter(|u| entries.iter().flat_map(|e| &e.posts).any(|p| p.unit == **u))
+        .map(|u| format!("commodity 1. {}\n", u.symbol()))
+        .collect()
+}
+
+/// `k:v, k2:v2`, values through [`tag_value`].
+fn tag_list(tags: &[(String, String)]) -> String {
+    tags.iter()
+        .map(|(k, v)| format!("{k}:{}", tag_value(v)))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn render_entry(prefix: &str, e: &Entry, asserts: &[Option<i64>]) -> String {
@@ -164,12 +194,7 @@ fn render_entry(prefix: &str, e: &Entry, asserts: &[Option<i64>]) -> String {
     } else {
         note
     };
-    let tags = e
-        .tags
-        .iter()
-        .map(|(k, v)| format!("{k}:{}", tag_value(v)))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let tags = tag_list(&e.tags);
     let mut out = format!("{} {} | {}", e.date.format("%Y-%m-%d"), e.payee, note);
     if !tags.is_empty() {
         let _ = write!(out, "  ; {tags}");
@@ -178,7 +203,7 @@ fn render_entry(prefix: &str, e: &Entry, asserts: &[Option<i64>]) -> String {
     let accounts: Vec<String> = e
         .posts
         .iter()
-        .map(|p| format!("({prefix}:{})", p.account))
+        .map(|p| format!("({})", full_account(prefix, &p.account)))
         .collect();
     let width = accounts.iter().map(String::len).max().unwrap_or(0);
     let qty_width = e
@@ -196,6 +221,9 @@ fn render_entry(prefix: &str, e: &Entry, asserts: &[Option<i64>]) -> String {
         );
         if let Some(total) = assert {
             let _ = write!(out, " = {total} {}", p.unit.symbol());
+        }
+        if !p.tags.is_empty() {
+            let _ = write!(out, "  ; {}", tag_list(&p.tags));
         }
         out.push('\n');
     }
@@ -372,5 +400,64 @@ mod tests {
             new_accounts("P", &entries, &declared),
             vec!["P:loc:added:rs", "P:loc:added:ts"]
         );
+    }
+
+    #[test]
+    fn posting_tags_follow_the_amount() {
+        let mut e = entry(
+            "2026-12-22",
+            vec![
+                Post::flow("downloads:macos:Ledgeline-arm64.dmg", 11, Unit::Download)
+                    .tagged("asset", "842989670"),
+                Post::flow("checksums:SHA256SUMS.txt", 2, Unit::Download)
+                    .tagged("asset", "842989815")
+                    .tagged("note", "a,b"),
+                Post::flow("releases", 1, Unit::Release),
+            ],
+        );
+        e.payee = "github".into();
+        e.tags = vec![
+            ("release".into(), "v0.5.0".into()),
+            ("baseline".into(), String::new()),
+        ];
+        assert_eq!(
+            render_entry("P", &e, &[None, None, None]),
+            "2026-12-22 github | n  ; release:v0.5.0, baseline:\n    \
+             (P:downloads:macos:Ledgeline-arm64.dmg)  11 download  ; asset:842989670\n    \
+             (P:checksums:SHA256SUMS.txt)              2 download  ; asset:842989815, note:a-b\n    \
+             (P:releases)                              1 release\n"
+        );
+    }
+
+    #[test]
+    fn full_accounts() {
+        assert_eq!(full_account("P", "stars"), "P:stars");
+        assert_eq!(full_account("", "github:o:r:stars"), "github:o:r:stars");
+    }
+
+    #[test]
+    fn commodities_only_for_undeclared_units_in_use() {
+        let entries = vec![
+            entry(
+                "2026-12-22",
+                vec![Post::flow("crates:x", 3, Unit::Download)],
+            ),
+            entry(
+                "2026-12-22",
+                vec![
+                    Post::flow("releases", 1, Unit::Release),
+                    Post::flow("commits", 1, Unit::Commit),
+                    Post::flow("crates:x", 1, Unit::Download),
+                ],
+            ),
+        ];
+        let old: HashSet<String> = ["issue", "commit"].map(String::from).into();
+        assert_eq!(
+            commodity_declarations(&entries, &old),
+            "commodity 1. release\ncommodity 1. download\n"
+        );
+        let all: HashSet<String> = Unit::ALL.map(|u| u.symbol().to_string()).into();
+        assert_eq!(commodity_declarations(&entries, &all), "");
+        assert_eq!(commodity_declarations(&[], &old), "");
     }
 }

@@ -25,6 +25,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # Canonical paths without Windows' \\?\ prefix, to tell whether the journal
 # lives inside the repository it records. Already a workspace dependency.
 dunce = { workspace = true }
+# Reads the tree's Cargo.toml files to find the crates it publishes. Already
+# in Cargo.lock through ledgeline-server, with the same (default) features.
+toml = "1"
 
 [dev-dependencies]
 # Temp repos and journals for the end-to-end test. Already in the lock.

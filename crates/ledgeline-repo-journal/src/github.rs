@@ -106,7 +106,7 @@ fn run_gh(args: &[String]) -> std::result::Result<String, GhFailure> {
 }
 
 /// The item fields the issue and pull-request queries share.
-const ITEM_FIELDS: &str = "number title createdAt updatedAt author { login } \
+pub(crate) const ITEM_FIELDS: &str = "number title createdAt updatedAt author { login } \
     labels(first: 30) { nodes { name } }";
 
 impl Gh {
@@ -119,7 +119,7 @@ impl Gh {
 
     /// One GraphQL call. `vars` are string variables (`-f`, so a numeric-
     /// looking repo name stays a string); absent ones are null in GraphQL.
-    fn graphql(&self, query: &str, vars: &[(&str, String)]) -> Result<Value> {
+    pub(crate) fn graphql(&self, query: &str, vars: &[(&str, String)]) -> Result<Value> {
         let base = [("owner", self.owner.clone()), ("name", self.name.clone())];
         let args: Vec<String> = ["api", "graphql", "-f"]
             .into_iter()
@@ -146,7 +146,7 @@ impl Gh {
     /// select `pageInfo { hasNextPage endCursor }` on the connection found at
     /// `path` under `data`. `on_page` gets each page's connection and says
     /// whether to keep going.
-    fn paged(
+    pub(crate) fn paged(
         &self,
         query: &str,
         vars: &[(&str, String)],
@@ -327,6 +327,29 @@ impl Gh {
             Err(GhFailure::Forbidden) => Ok(None),
             Err(GhFailure::Other(msg)) => Err(Error::new(msg)),
         }
+    }
+
+    /// Every published release, through REST: GraphQL's `ReleaseAsset` has
+    /// no numeric id, and the id is what ties a running count to one upload.
+    /// Paged until a short page.
+    pub fn releases(&self) -> Result<Vec<Release>> {
+        let mut out = Vec::new();
+        for page in 1.. {
+            let path = format!(
+                "repos/{}/{}/releases?per_page={RELEASES_PER_PAGE}&page={page}",
+                self.owner, self.name
+            );
+            let text = run_gh(&["api".to_string(), path]).map_err(|f| match f {
+                GhFailure::Forbidden => Error::new("gh api releases: HTTP 403"),
+                GhFailure::Other(msg) => Error::new(msg),
+            })?;
+            let json: Value = serde_json::from_str(&text)?;
+            out.extend(parse_releases(&json)?);
+            if json.as_array().map_or(0, Vec::len) < RELEASES_PER_PAGE {
+                return Ok(out);
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -515,6 +538,74 @@ pub fn parse_traffic(json: &Value, endpoint: &str) -> Result<Vec<TrafficDay>> {
         .collect()
 }
 
+/// A published release and its uploaded assets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Release {
+    pub tag: String,
+    pub prerelease: bool,
+    pub published: DateTime<Utc>,
+    pub author: String,
+    pub assets: Vec<Asset>,
+}
+
+/// A release asset and GitHub's running download total for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asset {
+    pub id: u64,
+    pub name: String,
+    pub downloads: i64,
+}
+
+const RELEASES_PER_PAGE: usize = 100;
+
+/// One `/releases` page. Drafts (no `published_at`) are dropped, and so are
+/// assets still uploading (`state` other than `uploaded`).
+pub fn parse_releases(json: &Value) -> Result<Vec<Release>> {
+    json.as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r["draft"].as_bool() != Some(true))
+        .filter(|r| r["published_at"].is_string())
+        .map(|r| {
+            Ok(Release {
+                tag: r["tag_name"]
+                    .as_str()
+                    .ok_or_else(|| Error::new("GitHub release without a tag_name"))?
+                    .to_string(),
+                prerelease: r["prerelease"].as_bool() == Some(true),
+                published: time_at(r, "published_at")?,
+                author: login_of(&r["author"]),
+                assets: r["assets"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|a| a["state"].as_str() == Some("uploaded"))
+                    .filter_map(|a| {
+                        Some(Asset {
+                            id: a["id"].as_u64()?,
+                            name: a["name"].as_str()?.to_string(),
+                            downloads: a["download_count"].as_i64().unwrap_or(0),
+                        })
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+/// One REST GET through `gh api` (`path` may carry a query string), as JSON.
+pub(crate) fn rest_json(path: &str) -> Result<Value> {
+    let text = run_gh(&["api".to_string(), path.to_string()]).map_err(|f| match f {
+        GhFailure::Forbidden => Error::new(format!(
+            "gh api {path}: HTTP 403 (no access, or a rate limit)"
+        )),
+        GhFailure::Other(msg) => Error::new(msg),
+    })?;
+    Ok(serde_json::from_str(&text)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -648,5 +739,49 @@ mod tests {
             ]
         );
         assert!(parse_traffic(&j, "clones").unwrap().is_empty());
+    }
+
+    #[test]
+    fn releases_skip_drafts_and_unfinished_assets() {
+        let j = json!([
+            {"tag_name": "v0.5.0", "draft": false, "prerelease": false,
+             "published_at": "2026-12-06T23:22:21Z", "author": {"login": "github-actions[bot]"},
+             "assets": [
+                {"id": 842989670, "name": "Ledgeline-0.5.0-arm64.dmg", "download_count": 11, "state": "uploaded"},
+                {"id": 842989671, "name": "half.zip", "download_count": 0, "state": "starter"}]},
+            {"tag_name": "v0.6.0", "draft": true, "prerelease": false,
+             "published_at": null, "author": {"login": "zmre"}, "assets": []},
+            {"tag_name": "v0.6.0-rc1", "draft": false, "prerelease": true,
+             "published_at": "2026-12-10T00:00:00Z", "author": null, "assets": []}
+        ]);
+        let got = parse_releases(&j).unwrap();
+        assert_eq!(
+            got,
+            vec![
+                Release {
+                    tag: "v0.5.0".into(),
+                    prerelease: false,
+                    published: parse_time("2026-12-06T23:22:21Z").unwrap(),
+                    author: "github-actions[bot]".into(),
+                    assets: vec![Asset {
+                        id: 842989670,
+                        name: "Ledgeline-0.5.0-arm64.dmg".into(),
+                        downloads: 11
+                    }],
+                },
+                Release {
+                    tag: "v0.6.0-rc1".into(),
+                    prerelease: true,
+                    published: parse_time("2026-12-10T00:00:00Z").unwrap(),
+                    author: "ghost".into(),
+                    assets: vec![],
+                },
+            ]
+        );
+        assert!(parse_releases(&json!([])).unwrap().is_empty());
+        assert!(
+            parse_releases(&json!([{"published_at": "2026-12-10T00:00:00Z"}])).is_err(),
+            "a release without a tag"
+        );
     }
 }
