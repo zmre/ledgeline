@@ -26,6 +26,8 @@ pub struct Record {
     pub fields: Vec<String>,
     /// The 1-based line the record starts on.
     pub line: usize,
+    /// The line after its last one: a quoted value can span lines.
+    pub end: usize,
 }
 
 /// Why the data could not be read.
@@ -112,6 +114,7 @@ pub fn records(text: &str, separator: char, skip: usize) -> Result<Vec<Record>, 
             out.push(Record {
                 fields: record.fields,
                 line: record.line,
+                end: record.end,
             });
         }
     }
@@ -143,6 +146,7 @@ struct RawRecord {
     fields: Vec<String>,
     quoted: Vec<bool>,
     line: usize,
+    end: usize,
 }
 
 struct Csv<'t> {
@@ -186,7 +190,11 @@ impl Csv<'_> {
                     self.line += 1;
                     break;
                 }
-                None => break,
+                None => {
+                    // The last line has no line break of its own.
+                    self.line += 1;
+                    break;
+                }
                 Some((_, c)) => return self.error(&format!("unexpected {c:?}")),
             }
         }
@@ -194,6 +202,7 @@ impl Csv<'_> {
             fields,
             quoted,
             line,
+            end: self.line,
         }))
     }
 
@@ -272,6 +281,12 @@ mod tests {
             .map(|r| r.line)
             .collect();
         assert_eq!(lines, vec![1, 3]);
+        let ends: Vec<usize> = records(text.trim_end(), ',', 0)
+            .unwrap()
+            .iter()
+            .map(|r| r.end)
+            .collect();
+        assert_eq!(ends, vec![3, 4]);
     }
 
     #[test]
