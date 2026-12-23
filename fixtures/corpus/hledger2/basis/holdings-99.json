@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 99,
   "title": "99. With a report interval, the XIRR column is shown when some period has an XIRR:",
   "journal": "holdings-99.journal",

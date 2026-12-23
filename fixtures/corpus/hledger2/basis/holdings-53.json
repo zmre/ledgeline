@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 53,
   "title": "53. An AVERAGEALL pool's average cost is over all of its accounts' lots,",
   "journal": "holdings-53.journal",

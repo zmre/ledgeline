@@ -31,7 +31,7 @@
    immutable snapshot replaced wholesale (`$state.raw`), so a SvelteMap would
    add per-key signals nothing reads; `pending` is plain bookkeeping that no
    template or effect observes. */
-import {LedgelineApi, type JournalQueryFilter, type RecognitionRowsQuery, type RunningPinQuery} from "#lib/api/native.js";
+import {EngineRefusalError, LedgelineApi, type JournalQueryFilter, type RecognitionRowsQuery, type RunningPinQuery} from "#lib/api/native.js";
 import {decodeJournalLayout, decodeJournalSummary, decodeRowPosition, decodeRowsPage} from "#lib/api/journalViewDecode.js";
 import type {Transaction} from "#lib/domain/types.js";
 import type {JournalLayout, JournalRow, JournalSummary, RowPosition} from "#lib/journalView/types.js";
@@ -105,6 +105,8 @@ let blocks = $state.raw<ReadonlyMap<number, Block>>(new Map());
  * a table whose first block failed sat on "Loading transactions" for good.
  */
 let rowsError = $state<string | null>(null);
+/** Whether `rowsError` is the engine refusing the request (a search it can't read, say): asking again gets the same answer. */
+let rowsRefused = $state(false);
 /** The last failure of the summary or layout request, cleared by the next one that loads. */
 let summaryError = $state<string | null>(null);
 
@@ -186,11 +188,15 @@ async function loadBlock(target: ViewQuery, block: number): Promise<void> {
         blocks = next;
         total = page.total;
         rowsError = null;
+        rowsRefused = false;
         // The engine moved on (an edit elsewhere, a file change) before the
         // metadata poll noticed: catch the metadata up, which re-keys the view.
         if (page.generation !== target.generation) void journal.refresh();
     } catch (cause) {
-        if (startedEpoch === epoch) rowsError = messageOf(cause);
+        if (startedEpoch === epoch) {
+            rowsError = messageOf(cause);
+            rowsRefused = cause instanceof EngineRefusalError;
+        }
     } finally {
         pending.delete(ticket);
     }
@@ -243,6 +249,10 @@ export const journalView = {
     get rowsError(): string | null {
         return rowsError;
     },
+    /** Whether the rows failure is the engine refusing the request (a 400), which asking again won't change: a search it can't read. */
+    get rowsRefused(): boolean {
+        return rowsRefused;
+    },
     /** The last failure to load the summary (or layout), or null. */
     get summaryError(): string | null {
         return summaryError;
@@ -256,6 +266,7 @@ export const journalView = {
         const target = query;
         if (target === null || key === null) return;
         rowsError = null;
+        rowsRefused = false;
         summaryError = null;
         void loadSummary(target, key);
         if (wantLayout) void loadLayout(target, key);
@@ -297,6 +308,7 @@ export const journalView = {
             layout = null;
             // The failure was the old list's; this one is being asked for now.
             rowsError = null;
+            rowsRefused = false;
         }
         query = target;
         void loadSummary(target, nextKey);
@@ -382,6 +394,7 @@ export function resetJournalView(): void {
     total = null;
     blocks = new Map();
     rowsError = null;
+    rowsRefused = false;
     summaryError = null;
     focusBlock = 0;
     pending.clear();

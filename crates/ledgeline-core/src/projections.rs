@@ -132,7 +132,7 @@ use crate::model::{
 };
 use crate::price_table::PriceTable;
 use crate::reports::ReportError;
-use crate::reports::account_types::{AccountType, AccountTypes};
+use crate::reports::account_types::{AccountType, AccountTypes, is_category};
 use crate::reports::aggregate::{PostingFilter, account_totals, at_depth, roll_up};
 use crate::reports::balance_sheet::valued_keeping_unpriced;
 use crate::reports::budget::{BudgetOpts, budget_gaps, step_from};
@@ -1165,17 +1165,20 @@ pub(crate) fn roll_forward(
         let totals = account_totals(&generated[cursor..upto], &PostingFilter::default())?;
         cursor = upto;
 
+        // A generated posting's account is a line's, and a line may sit on a
+        // parent standing for the accounts beneath it, so the group rule
+        // types it, as it types the line ([`line_section`]).
         let mut income_own: BTreeMap<String, MixedAmount> = BTreeMap::new();
         for (account, ma) in &totals {
-            if types.is_cash(account) {
+            let ty = types.resolve_group(account);
+            let is = |category| is_category(ty, category);
+            if ty == Some(AccountType::Cash) {
                 cash_running.ma_add_assign(ma)?;
             }
-            if is_balance_sheet_side(types, account) {
+            if is(AccountType::Asset) || is(AccountType::Liability) {
                 net_worth_running.ma_add_assign(ma)?;
             }
-            if types.is_type(account, AccountType::Revenue)
-                || types.is_type(account, AccountType::Expense)
-            {
+            if is(AccountType::Revenue) || is(AccountType::Expense) {
                 // Cash-flow orientation: revenue up, expenses down.
                 income_own.insert(account.clone(), ma.ma_neg()?);
             }
@@ -1807,7 +1810,7 @@ pub(crate) fn lines_from_rule(
                 _ => None,
             };
             let role = if has_tag(&posting.tags, "growth")
-                && types.is_type(&posting.account.0, AccountType::Asset)
+                && types.is_group_type(&posting.account.0, AccountType::Asset)
             {
                 LineRole::Asset
             } else {

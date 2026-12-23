@@ -1,0 +1,13 @@
+; check accounts: a zero posting that only carries a balance assertion still
+; names its account, and is checked.
+commodity $1000.00
+account assets:bank
+account equity
+
+2026-01-01 opening
+    assets:bank  $100
+    equity
+
+2026-01-02 cash count
+    assets:cash  0 = $0
+    assets:bank  0

@@ -48,7 +48,9 @@ fn filter(accounts: &[&str], query: &str) -> JournalFilter {
         None,
         accounts.iter().map(|account| (*account).to_string()),
         query,
+        "2026-01-01",
     )
+    .expect("a search the filter reads")
 }
 
 #[test]

@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 46,
   "title": "46. The cost column's heading matches what is shown: with --lots it is",
   "journal": "holdings-46.journal",

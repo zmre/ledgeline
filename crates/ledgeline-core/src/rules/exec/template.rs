@@ -169,15 +169,29 @@ impl FieldRef {
         }
     }
 
-    /// The merged row this names with a `_N` suffix, N being 2 or more
-    /// (`%amount_2`), whether or not a field by the whole name exists. This is
-    /// the test hledger's warnings use.
-    pub(crate) fn later_row(&self) -> Option<usize> {
-        let (_, row) = self.name.rsplit_once('_')?;
-        if row.is_empty() || !row.bytes().all(|b| b.is_ascii_digit()) {
+    /// The name split at a `_N` row suffix (`amount_2` is `("amount", 2)`),
+    /// as hledger splits it: a base that isn't empty, then only digits, N at
+    /// least 1.
+    pub(crate) fn row_suffix(&self) -> Option<(&str, usize)> {
+        let (base, row) = self.name.rsplit_once('_')?;
+        if base.is_empty() || row.is_empty() || !row.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        row.parse::<usize>().ok().filter(|row| *row >= 2)
+        row.parse::<usize>()
+            .ok()
+            .filter(|row| *row >= 1)
+            .map(|row| (base, row))
+    }
+
+    /// The row of a merged record this names (1-based): N for a `_N` suffix
+    /// (`%amount_2`), unless `fields` declares the whole name, which is then
+    /// just that field, on row 1. The suffix's base need not be declared. This
+    /// is the test hledger's warnings use.
+    pub(crate) fn row(&self, fields: &[String]) -> usize {
+        if fields.contains(&self.name) {
+            return 1;
+        }
+        self.row_suffix().map_or(1, |(_, row)| row)
     }
 }
 
@@ -202,6 +216,19 @@ impl Template {
         Some(out)
     }
 
+    /// The CSV fields the value reads, `%{...}` expressions included.
+    pub(crate) fn csv_refs(&self) -> Vec<&FieldRef> {
+        let mut out = Vec::new();
+        for part in &self.parts {
+            match part {
+                Part::Csv(field) => out.push(field),
+                Part::Expr(expr) => expr.csv_refs(&mut out),
+                Part::Text(_) | Part::Group(_) => {}
+            }
+        }
+        out
+    }
+
     /// Whether the value reads an hledger field (`%{description}`) or a match
     /// group.
     pub(crate) fn reads_beyond_csv(&self) -> bool {
@@ -214,6 +241,14 @@ impl Expr {
         match self {
             Self::Hledger(name) => out.push(name.clone()),
             Self::Call(_, args) => args.iter().for_each(|arg| arg.hledger_refs(out)),
+            _ => {}
+        }
+    }
+
+    fn csv_refs<'e>(&'e self, out: &mut Vec<&'e FieldRef>) {
+        match self {
+            Self::Csv(field) => out.push(field),
+            Self::Call(_, args) => args.iter().for_each(|arg| arg.csv_refs(out)),
             _ => {}
         }
     }

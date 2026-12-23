@@ -103,22 +103,24 @@ pub const AUTO_POSTED_ASSIGNMENT: &str = "Balance assignments and auto postings 
      explicitly (or remove the auto posting rule(s)).";
 
 /// Resolve every balance assignment in a freshly parsed `journal`, refusing
-/// the ones hledger refuses. A journal without one is untouched.
+/// the ones hledger refuses, and say whether there was one. A journal without
+/// one is untouched.
 ///
 /// # Errors
 /// [`ParseError::BalanceAssignment`] (located) for a refused assignment;
 /// [`ParseError::Decimal`] on overflow.
-pub(crate) fn resolve_journal(journal: &mut Journal) -> Result<(), ParseError> {
+pub(crate) fn resolve_journal(journal: &mut Journal) -> Result<bool, ParseError> {
     if !journal.transactions.iter().any(|transaction| {
         transaction
             .postings
             .iter()
             .any(Posting::is_balance_assignment)
     }) {
-        return Ok(());
+        return Ok(false);
     }
     let auto_posted = auto_posted_accounts(journal);
-    resolve_balance_assignments(&mut journal.transactions, &auto_posted)
+    resolve_balance_assignments(&mut journal.transactions, &auto_posted)?;
+    Ok(true)
 }
 
 /// The accounts the journal's `=` rules post to, which no assignment may
@@ -309,18 +311,20 @@ fn refused(
 }
 
 /// The transaction `rule` generates on `date`, as hledger's forecast and
-/// budget generate one: the rule's description, comment and tags, and its
+/// budget generate one: the rule's mark, code, description, comment and
+/// tags ([`PeriodicTransaction::header`]), and its
 /// postings as parsed — an assignment and its elided leg still EMPTY, for
 /// [`resolve_balance_assignments`].
 #[must_use]
 pub fn rule_transaction(rule: &PeriodicTransaction, date: &str) -> Transaction {
+    let (status, code, description) = rule.header();
     Transaction {
         index: Tindex(0),
         date: date.to_string(),
         date2: None,
-        status: crate::model::Status::Unmarked,
-        code: String::new(),
-        description: rule.description.clone(),
+        status,
+        code,
+        description: description.to_string(),
         comment: rule.comment.clone(),
         preceding_comment: String::new(),
         tags: rule.tags.clone(),

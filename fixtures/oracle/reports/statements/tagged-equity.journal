@@ -1,0 +1,18 @@
+; Invented books where equity declares a tag, which the retained earnings
+; balancesheetequity adds would inherit.
+
+account assets:bank:checking   ; type: C
+account equity                 ; entity: home
+account revenues:salary        ; entity: work
+
+2026-01-02 * opening
+    assets:bank:checking    $500.00
+    equity:opening
+
+2026-01-05 * pay
+    assets:bank:checking  $2,000.00
+    revenues:salary
+
+2026-01-07 groceries
+    expenses:food            $80.00
+    assets:bank:checking

@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 70,
   "title": "70. With the value's commodity symbol, its Total value. An unpriced line (C) has none. Totals follow the lines shown.",
   "journal": "holdings-68.journal",

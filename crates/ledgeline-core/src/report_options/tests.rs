@@ -10,7 +10,7 @@
 
 use super::dates::{period_expression, smart_date};
 use super::*;
-use crate::reports::periods::Interval;
+use crate::reports::periods::{Interval, add_days};
 
 const TODAY: &str = "2026-12-07";
 
@@ -103,6 +103,83 @@ fn smart_dates_read_as_hledger_reads_them() {
     }
 }
 
+/// `last`, `this` and `next` with a month or weekday name, on several
+/// days: hledger 2.0.99's first and last day for each, from `print -b` and
+/// `print -p` over a journal with an entry every day (`--today` as given).
+#[test]
+fn relative_month_and_weekday_names_read_as_hledger_reads_them() {
+    let cases: &[(&str, &str, &str, &str)] = &[
+        ("2025-12-15", "last tuesday", "2025-12-09", "2025-12-09"),
+        ("2025-12-15", "next tuesday", "2025-12-16", "2025-12-16"),
+        ("2025-12-15", "this tuesday", "2025-12-16", "2025-12-16"),
+        ("2025-12-15", "lasttue", "2025-12-09", "2025-12-09"),
+        ("2025-12-15", "next feb", "2026-02-01", "2026-02-28"),
+        ("2025-12-15", "last february", "2025-02-01", "2025-02-28"),
+        ("2025-12-15", "this february", "2026-02-01", "2026-02-28"),
+        ("2025-12-15", "last december", "2024-12-01", "2024-12-31"),
+        ("2025-12-15", "next december", "2026-12-01", "2026-12-31"),
+        ("2025-12-15", "this mar", "2026-03-01", "2026-03-31"),
+        ("2025-12-15", "nextmon", "2025-12-22", "2025-12-22"),
+        ("2025-12-15", "last sun", "2025-12-14", "2025-12-14"),
+        ("2026-02-12", "last tuesday", "2026-02-10", "2026-02-10"),
+        ("2026-02-12", "next tuesday", "2026-02-17", "2026-02-17"),
+        ("2026-02-12", "this tuesday", "2026-02-17", "2026-02-17"),
+        ("2026-02-12", "lasttue", "2026-02-10", "2026-02-10"),
+        ("2026-02-12", "next feb", "2027-02-01", "2027-02-28"),
+        ("2026-02-12", "last february", "2025-02-01", "2025-02-28"),
+        ("2026-02-12", "this february", "2027-02-01", "2027-02-28"),
+        ("2026-02-12", "last december", "2025-12-01", "2025-12-31"),
+        ("2026-02-12", "next december", "2026-12-01", "2026-12-31"),
+        ("2026-02-12", "this mar", "2026-03-01", "2026-03-31"),
+        ("2026-02-12", "nextmon", "2026-02-16", "2026-02-16"),
+        ("2026-02-12", "last sun", "2026-02-08", "2026-02-08"),
+        ("2026-02-10", "last tuesday", "2026-02-03", "2026-02-03"),
+        ("2026-02-10", "next tuesday", "2026-02-17", "2026-02-17"),
+        ("2026-02-10", "this tuesday", "2026-02-17", "2026-02-17"),
+        ("2026-02-10", "lasttue", "2026-02-03", "2026-02-03"),
+        ("2026-02-10", "next feb", "2027-02-01", "2027-02-28"),
+        ("2026-02-10", "last february", "2025-02-01", "2025-02-28"),
+        ("2026-02-10", "this february", "2027-02-01", "2027-02-28"),
+        ("2026-02-10", "last december", "2025-12-01", "2025-12-31"),
+        ("2026-02-10", "next december", "2026-12-01", "2026-12-31"),
+        ("2026-02-10", "this mar", "2026-03-01", "2026-03-31"),
+        ("2026-02-10", "nextmon", "2026-02-16", "2026-02-16"),
+        ("2026-02-10", "last sun", "2026-02-08", "2026-02-08"),
+        ("2026-03-01", "last tuesday", "2026-02-24", "2026-02-24"),
+        ("2026-03-01", "next tuesday", "2026-03-03", "2026-03-03"),
+        ("2026-03-01", "this tuesday", "2026-03-03", "2026-03-03"),
+        ("2026-03-01", "lasttue", "2026-02-24", "2026-02-24"),
+        ("2026-03-01", "next feb", "2027-02-01", "2027-02-28"),
+        ("2026-03-01", "last february", "2026-02-01", "2026-02-28"),
+        ("2026-03-01", "this february", "2027-02-01", "2027-02-28"),
+        ("2026-03-01", "last december", "2025-12-01", "2025-12-31"),
+        ("2026-03-01", "next december", "2026-12-01", "2026-12-31"),
+        ("2026-03-01", "this mar", "2027-03-01", "2027-03-31"),
+        ("2026-03-01", "nextmon", "2026-03-02", "2026-03-02"),
+        ("2026-03-01", "last sun", "2026-02-22", "2026-02-22"),
+        ("2026-01-31", "last tuesday", "2026-01-27", "2026-01-27"),
+        ("2026-01-31", "next tuesday", "2026-02-03", "2026-02-03"),
+        ("2026-01-31", "this tuesday", "2026-02-03", "2026-02-03"),
+        ("2026-01-31", "lasttue", "2026-01-27", "2026-01-27"),
+        ("2026-01-31", "next feb", "2026-02-01", "2026-02-28"),
+        ("2026-01-31", "last february", "2025-02-01", "2025-02-28"),
+        ("2026-01-31", "this february", "2026-02-01", "2026-02-28"),
+        ("2026-01-31", "last december", "2025-12-01", "2025-12-31"),
+        ("2026-01-31", "next december", "2026-12-01", "2026-12-31"),
+        ("2026-01-31", "this mar", "2026-03-01", "2026-03-31"),
+        ("2026-01-31", "nextmon", "2026-02-02", "2026-02-02"),
+        ("2026-01-31", "last sun", "2026-01-25", "2026-01-25"),
+    ];
+    for (today, text, first, last) in cases {
+        let span = smart_date(text, today).unwrap_or_else(|e| panic!("`{text}`: {e}"));
+        assert_eq!(
+            (span.start.as_str(), add_days(&span.end, -1).as_str()),
+            (*first, *last),
+            "`{text}` on {today}"
+        );
+    }
+}
+
 #[test]
 fn period_expressions_set_the_bounds_they_name() {
     // `bs -p … --today 2026-12-07 -O json`; an open bound is the journal's
@@ -143,7 +220,7 @@ fn period_expressions_set_the_bounds_they_name() {
 
 #[test]
 fn intervals_in_a_period_expression() {
-    let every = |unit, every| Some(ReportInterval { unit, every });
+    let every = |unit, every| Some(ReportInterval::Every { unit, every });
     let cases: &[(&str, Option<ReportInterval>, Option<&str>)] = &[
         ("monthly in 2026", monthly(), Some("2026-01-01")),
         ("monthly", monthly(), None),
@@ -175,10 +252,6 @@ fn intervals_in_a_period_expression() {
 #[test]
 fn dates_hledger_rejects_or_reads_by_rules_not_covered_are_refused() {
     for text in [
-        // hledger reads these relative to the weekday or month of today.
-        "last tuesday",
-        "this tuesday",
-        "next february",
         // hledger rejects these.
         "mon",
         "from 2026-03 until 2026-05",
@@ -199,20 +272,115 @@ fn dates_hledger_rejects_or_reads_by_rules_not_covered_are_refused() {
 }
 
 #[test]
-fn intervals_on_a_custom_day_are_refused_by_name() {
-    // hledger starts `every 15th day` on 2026-01-15 for F (after its first
-    // date) but `every 2nd monday` on 2025-12-08 (before it): no one rule.
-    for text in [
-        "every 15th day",
-        "every 2nd monday",
-        "every tue",
-        "every 11/05",
-        "every mon,wed,fri",
-    ] {
-        let error = period_expression(text, TODAY).expect_err(text);
-        assert!(
-            matches!(&error, OptionsError::Unsupported(m) if m.contains("custom day")),
-            "`{text}`: {error}"
+fn intervals_on_a_custom_day_read_as_hledger_reads_them() {
+    use ReportInterval::{DaysOfWeek, MonthAndDay, MonthDay, NthWeekdayOfMonth};
+    let cases: &[(&str, ReportInterval, Option<&str>)] = &[
+        ("every 15th day", MonthDay(15), None),
+        (
+            "every 15th day of month in 2026",
+            MonthDay(15),
+            Some("2026-01-01"),
+        ),
+        (
+            "every 2nd monday",
+            NthWeekdayOfMonth { nth: 2, weekday: 1 },
+            None,
+        ),
+        (
+            "every 3rd fri of month from 2026-02",
+            NthWeekdayOfMonth { nth: 3, weekday: 5 },
+            Some("2026-02-01"),
+        ),
+        ("every 11/05", MonthAndDay { month: 11, day: 5 }, None),
+        ("every 29th nov", MonthAndDay { month: 11, day: 29 }, None),
+        ("every nov 29th", MonthAndDay { month: 11, day: 29 }, None),
+        ("every tue", DaysOfWeek(0b000_0010), None),
+        ("every 2nd day of week", DaysOfWeek(0b000_0010), None),
+        ("every fri,mon", DaysOfWeek(0b001_0001), None),
+        ("every weekday", DaysOfWeek(0b001_1111), None),
+        ("every weekendday", DaysOfWeek(0b110_0000), None),
+    ];
+    for (text, interval, begin) in cases {
+        let parts = period_expression(text, TODAY).unwrap_or_else(|e| panic!("`{text}`: {e}"));
+        assert_eq!(parts.interval, Some(*interval), "`{text}`");
+        assert_eq!(parts.begin.as_deref(), *begin, "`{text}`");
+    }
+}
+
+#[test]
+fn intervals_on_a_custom_day_split_as_hledger_splits_them() {
+    // `bal -p PERIOD -O json` (prDates) with hledger 2.0.99 on a journal
+    // dated 2026-01-07 (a Wednesday) to 2026-03-31.
+    let data = range("2026-01-07", "2026-03-31");
+    let cases: &[(&str, &str)] = &[
+        // Moves forward from an inferred start, past the journal's first date.
+        (
+            "every 15th day",
+            "2026-01-15..2026-02-15 2026-02-15..2026-03-15 2026-03-15..2026-04-15",
+        ),
+        (
+            "every 15th day to 2026-03-01",
+            "2026-01-15..2026-02-15 2026-02-15..2026-03-15",
+        ),
+        // Forward past the end: nothing.
+        ("every 15th day from 2026-01-20 to 2026-02-10", "empty"),
+        (
+            "every 15th day from 2026-01-10 to 2026-02-10",
+            "2026-01-15..2026-02-15",
+        ),
+        // The 31st is the last day of a shorter month, and comes back.
+        (
+            "every 31st day",
+            "2026-01-31..2026-02-28 2026-02-28..2026-03-31 2026-03-31..2026-04-30",
+        ),
+        (
+            "every 30th day from 2026-01-31",
+            "2026-02-28..2026-03-30 2026-03-30..2026-04-30",
+        ),
+        // Back when inferred, forward when given.
+        (
+            "every 2nd monday",
+            "2025-12-08..2026-01-12 2026-01-12..2026-02-09 2026-02-09..2026-03-09 \
+             2026-03-09..2026-04-13",
+        ),
+        (
+            "every 2nd monday from 2026-01-07",
+            "2026-01-12..2026-02-09 2026-02-09..2026-03-09 2026-03-09..2026-04-13",
+        ),
+        // A fifth Monday a month lacks falls in the next month, and the start
+        // rule applies twice.
+        (
+            "every 5th monday",
+            "2025-12-29..2026-02-02 2026-02-02..2026-03-02 2026-03-02..2026-03-30 \
+             2026-03-30..2026-05-04",
+        ),
+        ("every 5th monday from 2026-01-01", "2026-03-02..2026-05-04"),
+        // Once a year; a day past the month's end runs on.
+        ("every 1/20", "2026-01-20..2027-01-20"),
+        ("every 29th feb", "2026-03-01..2027-03-01"),
+        // Weekdays move back, given a start or not.
+        (
+            "every tue from 2026-02-01 to 2026-02-20",
+            "2026-01-27..2026-02-03 2026-02-03..2026-02-10 2026-02-10..2026-02-17 \
+             2026-02-17..2026-02-24",
+        ),
+        (
+            "every fri,mon to 2026-01-20",
+            "2026-01-05..2026-01-09 2026-01-09..2026-01-12 2026-01-12..2026-01-16 \
+             2026-01-16..2026-01-19 2026-01-19..2026-01-23",
+        ),
+        (
+            "every weekendday to 2026-01-12",
+            "2026-01-03..2026-01-04 2026-01-04..2026-01-10 2026-01-10..2026-01-11 \
+             2026-01-11..2026-01-17",
+        ),
+    ];
+    for (period, expected) in cases {
+        let flag = format!("--period={period}");
+        assert_eq!(
+            columns(Command::Balance, &[flag.as_str()], &[], Some(&data)),
+            *expected,
+            "`{period}`"
         );
     }
 }
@@ -439,6 +607,58 @@ fn calculation_is_the_last_of_sum_budget_count_valuechange_gain() {
 }
 
 #[test]
+fn valuechange_and_gain_value_at_period_end_unless_told_otherwise() {
+    use Accumulation::{Change, Historical};
+    let at = |date: ValuationDate, commodity: Option<&str>| {
+        Some(Valuation {
+            date,
+            commodity: commodity.map(str::to_string),
+        })
+    };
+    let change = bal(&["--valuechange"], &[]);
+    assert_eq!(change.valuation, at(ValuationDate::End, None));
+    assert_eq!(change.accumulation, Change);
+    assert_eq!(
+        bal(&["--valuechange", "--exchange=€"], &[]).valuation,
+        at(ValuationDate::End, Some("€"))
+    );
+    assert_eq!(
+        bal(&["--gain"], &[]).valuation,
+        at(ValuationDate::End, None)
+    );
+    assert_eq!(
+        bal(&["--gain", "--value=then"], &[]).valuation,
+        at(ValuationDate::Then, None)
+    );
+    // hledger 2.0.99: `bs --valuechange` shows changes ("Period-End Value
+    // Changes"), unless -H keeps the balances.
+    let bs = |flags: &[&str]| {
+        opts(Command::BalanceSheet, flags, &[])
+            .expect("reads")
+            .accumulation
+    };
+    assert_eq!(bs(&["--valuechange"]), Change);
+    assert_eq!(bs(&["--valuechange", "--historical"]), Historical);
+    // hledger: "--valuechange only produces sensible results with
+    // --value=end", "--gain cannot be combined with --cost".
+    for refused in [
+        &["--valuechange", "--value=now"][..],
+        &["--value=then", "--valuechange"],
+        &["--gain", "--cost"],
+        &["--cost", "--gain"],
+        &["--gain", "--value=transacted"],
+    ] {
+        assert!(
+            matches!(
+                opts(Command::Balance, refused, &[]),
+                Err(OptionsError::Invalid(_))
+            ),
+            "{refused:?}"
+        );
+    }
+}
+
+#[test]
 fn cost_and_valuation_are_separate_axes() {
     // `bal assets:broker` on F: 10 ACME bought @ 50 USD, priced 60 USD
     // later. Cost is 500 USD, end value 600 USD; cost-then-value is 500 USD.
@@ -531,15 +751,37 @@ fn value_takes_hledgers_words_abbreviations_and_exact_dates() {
             "--value={bad}"
         );
     }
-    for refused in [&["--value=cost,USD"][..], &["--cost", "--value=transacted"]] {
-        assert!(
-            matches!(
-                opts(Command::Balance, refused, &[]),
-                Err(OptionsError::Unsupported(_))
-            ),
-            "{refused:?}"
-        );
-    }
+}
+
+#[test]
+fn cost_with_a_commodity_values_at_period_end_and_the_last_cost_flag_wins() {
+    // Checked on hledger 2.0.99, 2026-12-20: `--value=cost,€` reports as
+    // `-B -X €`; of `-B` and `--value=transacted`, the later one counts.
+    let both = |flags: &[&str]| {
+        let o = bal(flags, &[]);
+        (o.cost, o.valuation.map(|v| (v.date, v.commodity)))
+    };
+    let in_usd = Some((ValuationDate::End, Some("USD".to_string())));
+    assert_eq!(
+        both(&["--value=cost,USD"]),
+        (Some(CostMode::Cost), in_usd.clone())
+    );
+    assert_eq!(
+        both(&["--value=transacted,USD"]),
+        (Some(CostMode::Transacted), in_usd)
+    );
+    assert_eq!(
+        both(&["--market", "--value=cost"]),
+        (Some(CostMode::Cost), Some((ValuationDate::End, None)))
+    );
+    assert_eq!(
+        both(&["--cost", "--value=transacted"]),
+        (Some(CostMode::Transacted), None)
+    );
+    assert_eq!(
+        both(&["--value=transacted", "--cost"]),
+        (Some(CostMode::Cost), None)
+    );
 }
 
 #[test]
@@ -615,19 +857,45 @@ fn depth_combines_as_hledger_combines_it() {
         depth(&["--depth=2"], &["depth:assets=1"], "assets:bank"),
         Some(1)
     );
-    // hledger drops every other row for `--depth 0 --depth expenses=1`.
-    for (flags, query) in [
-        (&["--depth=0", "--depth=expenses=1"][..], &[][..]),
-        (&["--depth=assets=1"], &["depth:food=2"]),
-    ] {
-        assert!(
-            matches!(
-                opts(Command::Balance, flags, query),
-                Err(OptionsError::Unsupported(_))
-            ),
-            "{flags:?} {query:?}"
-        );
-    }
+    // `--depth 0 --depth expenses=1`: expenses at 1, every other account at
+    // 0 (folded into the total, no row).
+    let zero_and_rule = |account| depth(&["--depth=0", "--depth=expenses=1"], &[], account);
+    assert_eq!(zero_and_rule("expenses:food"), Some(1));
+    assert_eq!(zero_and_rule("assets:bank"), Some(0));
+    // Flag and query rules together, the query's after the flags': of two
+    // equally specific rules the query's wins (hledger 2.0.99,
+    // `bal --depth expenses=2 depth:expenses=1` shows `expenses`).
+    let both = |flags: &[&str], query: &[&str], account| depth(flags, query, account);
+    assert_eq!(
+        both(
+            &["--depth=assets=1"],
+            &["depth:food=2"],
+            "expenses:food:dining"
+        ),
+        Some(2)
+    );
+    assert_eq!(
+        both(&["--depth=assets=1"], &["depth:food=2"], "assets:bank"),
+        Some(1)
+    );
+    assert_eq!(
+        both(
+            &["--depth=expenses=2"],
+            &["depth:expenses=1"],
+            "expenses:food"
+        ),
+        Some(1)
+    );
+    assert_eq!(
+        both(
+            &["--depth=expenses=1"],
+            &["depth:expenses=2"],
+            "expenses:food"
+        ),
+        Some(2)
+    );
+    // A negated depth limits nothing.
+    assert_eq!(both(&[], &["not:depth:1"], "expenses:food:dining"), None);
 }
 
 #[test]
@@ -680,6 +948,48 @@ fn repeated_flags_last_wins_or_accumulate() {
     );
 }
 
+/// `date2:` terms narrow the requested span for `register` always and for
+/// the others only with `--date2` (hledger 2.0.99's `reportSpan`, checked
+/// 2026-12-21); each kind of term is also kept apart, and a negated
+/// `date2:` stays in the query.
+#[test]
+fn date2_terms_narrow_the_span_for_register_or_with_date2() {
+    let query = [
+        "date:2026-01..2026-06",
+        "date2:2026-02..2026-04",
+        "not:date2:2026-03",
+    ];
+    let bounded = |begin: &str, end: &str| Bounds {
+        begin: Some(begin.to_string()),
+        end: Some(end.to_string()),
+    };
+    let balance = bal(&["--begin=2026-01-15"], &query);
+    assert_eq!(bounds(&balance), (Some("2026-01-15"), Some("2026-06-01")));
+    assert_eq!(
+        balance.dates,
+        DateTerms {
+            period: Some(Bounds {
+                begin: Some("2026-01-15".to_string()),
+                end: None,
+            }),
+            date: Some(bounded("2026-01-01", "2026-06-01")),
+            date2: vec![bounded("2026-02-01", "2026-04-01")],
+        }
+    );
+    assert!(
+        balance
+            .query
+            .raw()
+            .contains("not:date2:from 2026-03-01 to 2026-04-01"),
+        "{}",
+        balance.query.raw()
+    );
+    let narrowed = (Some("2026-02-01"), Some("2026-04-01"));
+    assert_eq!(bounds(&bal(&["--date2"], &query)), narrowed);
+    let register = opts(Command::Register, &[], &query).expect("reads");
+    assert_eq!(bounds(&register), narrowed);
+}
+
 #[test]
 fn query_terms_become_a_core_query_and_aregister_takes_its_account() {
     let o = bal(
@@ -687,21 +997,19 @@ fn query_terms_become_a_core_query_and_aregister_takes_its_account() {
         &["expenses", "not:desc:transfer", "type:RX", "date2:2026-02"],
     );
     assert_eq!(o.query.unsupported(), None);
-    assert!(
-        o.query
-            .raw()
-            .contains("date2:from 2026-02-01 to 2026-03-01")
-    );
+    assert!(!o.query.raw().contains("date2"), "{}", o.query.raw());
     let areg = opts(Command::Aregister, &[], &["assets:checking", "desc:x"]).expect("reads");
     assert_eq!(areg.account.as_deref(), Some("assets:checking"));
     assert_eq!(areg.query.raw(), "desc:x");
     for (term, refused) in [
-        ("expr:'a and b'", true),
-        ("any:cash", true),
-        ("change:>100", true),
-        ("::amazon", true),
-        ("find:amazon", true),
-        ("not:date:2026", true),
+        ("expr:'a and b'", false),
+        ("any:cash", false),
+        ("change:>100", false),
+        ("::amazon", false),
+        ("find:amazon", false),
+        ("inacct:cash", true),
+        ("expr:cash or change:>100", true),
+        ("not:date:2026", false),
     ] {
         let result = opts(Command::Balance, &[], &[term]);
         assert_eq!(result.is_err(), refused, "{term}: {result:?}");
@@ -1048,10 +1356,13 @@ fn the_data_range_counts_posting_dates_not_prices_and_date2_on_request() {
     );
     let empty = crate::parse_journal("account assets:x\n", "e.journal").expect("parses");
     assert_eq!(DataRange::of_journal(&empty, false), None);
-    // The P date is kept apart, for reports valued at period end.
-    let dates = JournalDates::of_journal(&journal, false);
+    // The P date is kept apart, for reports valued at period end; a price
+    // dated after today doesn't count.
+    let dates = JournalDates::of_journal(&journal, false, "2026-12-20");
     assert_eq!(dates.last_price.as_deref(), Some("2026-09-15"));
     assert_eq!(dates.range, Some(g()));
+    let dates = JournalDates::of_journal(&journal, false, "2026-09-14");
+    assert_eq!(dates.last_price, None);
 }
 
 /// The columns of `bal FLAGS` over `journal`, its dates read as a report
@@ -1059,7 +1370,7 @@ fn the_data_range_counts_posting_dates_not_prices_and_date2_on_request() {
 fn columns_over(journal: &str, flags: &[&str]) -> String {
     let journal = crate::parse_journal(journal, "v.journal").expect("parses");
     let o = bal(flags, &[]);
-    let dates = JournalDates::of_journal(&journal, o.date2);
+    let dates = JournalDates::of_journal(&journal, o.date2, &o.today);
     match o.span(&dates).expect("a span") {
         ReportSpan::Empty => "empty".to_string(),
         ReportSpan::Columns(columns) => columns
@@ -1174,4 +1485,27 @@ fn every_allowed_hledger_flag_has_a_meaning() {
         let hledgers = def.applies.contains(flags::Commands::HLEDGER);
         assert_eq!(result.is_ok(), hledgers, "--{}: {result:?}", def.long);
     }
+}
+
+/// hledger reads a year of any length (`--end=10000`); dates here have four
+/// digits, so a later year is refused by name rather than misread.
+#[test]
+fn a_year_after_9999_is_refused_by_name() {
+    for flags in [
+        &["--end=10000"][..],
+        &["--begin=12345-06-07"],
+        &["--period=from 2026 to 10000"],
+    ] {
+        let error = opts(Command::Register, flags, &[]).expect_err("refused");
+        assert!(
+            error.to_string().contains("years after 9999"),
+            "{flags:?}: {error}"
+        );
+    }
+    assert!(opts(Command::Register, &["--end=20260305"], &[]).is_ok());
+    let unreadable = opts(Command::Register, &["--end=02026x"], &[]).expect_err("refused");
+    assert!(
+        !unreadable.to_string().contains("years after 9999"),
+        "{unreadable}"
+    );
 }

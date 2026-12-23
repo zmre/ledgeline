@@ -153,7 +153,8 @@ fn as_recorded_is_the_view_it_always_was() {
         let books = Books::load(rel);
         for filter in [
             everything(),
-            JournalFilter::new(None, None, ["expenses".to_string()], ""),
+            JournalFilter::new(None, None, ["expenses".to_string()], "", "2026-01-01")
+                .expect("a filter with no search"),
         ] {
             let shown = books.shown(&filter, &Conversion::default());
             assert!(shown.amounts.is_none(), "{rel}: nothing to convert");
@@ -298,7 +299,8 @@ fn a_filter_keeps_only_its_commodities() {
 fn the_account_selection_bounds_what_is_converted_and_named() {
     // Expenses alone hold no reward points, so none are left unpriced.
     let books = Books::load(FIXTURE);
-    let expenses = JournalFilter::new(None, None, ["expenses".to_string()], "");
+    let expenses = JournalFilter::new(None, None, ["expenses".to_string()], "", "2026-01-01")
+        .expect("a filter with no search");
     let shown = books.shown(&expenses, &in_("₹"));
     assert!(shown.meta.unpriced.is_empty(), "{:?}", shown.meta.unpriced);
     assert!(!shown.commodities.present.contains(&c("POINTS")));

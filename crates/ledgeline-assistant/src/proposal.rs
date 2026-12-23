@@ -12,7 +12,9 @@
 //! 3. no amount names a commodity the books don't have;
 //! 4. `hledger check` (basic, accounts, commodities) on a scratch copy of the
 //!    staged include tree: a check that passed before and fails after fails
-//!    the proposal;
+//!    the proposal. Without hledger (iOS) or a scratch copy, the same three
+//!    checks are answered from the parsed journals
+//!    ([`ledgeline_core::hledger_check`]);
 //! 5. each declared invariant, by running hledger on the old and new trees
 //!    and comparing exact amounts.
 //!
@@ -26,6 +28,7 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use ledgeline_core::edit::{EditOp, InsertPosition};
+use ledgeline_core::hledger_check::Command as HledgerCommand;
 use ledgeline_core::model::{Journal, Status, Tindex, Transaction};
 use ledgeline_core::vault::VaultPath;
 use ledgeline_core::{JournalEditor, parse_journal};
@@ -1015,6 +1018,12 @@ fn expand_bulk(
     if let Some(reason) = parsed.unsupported() {
         return Err(format!("the query \"{query}\" can't be used: {reason}"));
     }
+    if !parsed.rows().is_empty() {
+        return Err(format!(
+            "the query \"{query}\" can't be used: change: and balance: test a report's rows, \
+             not transactions"
+        ));
+    }
     // Each posting with the tags its account declarations give it, so `tag:`
     // and `type:` see what hledger's `print` query sees.
     let account_tags = ledgeline_core::wire::account_tag_map(&books.accounts);
@@ -1023,9 +1032,9 @@ fn expand_bulk(
         .iter()
         .filter(|txn| {
             txn.postings.iter().any(|p| {
-                let inherited =
-                    ledgeline_core::wire::inherited_account_tags(&p.account, &account_tags);
-                parsed.matches(txn, p, &inherited)
+                parsed.matches(txn, p, &|p: &ledgeline_core::model::Posting| {
+                    ledgeline_core::wire::inherited_account_tags(&p.account, &account_tags)
+                })
             })
         })
         .collect();
@@ -1956,31 +1965,87 @@ impl Trees {
 
 /// Built-in check 4: hledger's own checks, before and after.
 fn hledger_checks(trees: &Trees) -> Vec<Check> {
-    [
-        ("hledger check", vec!["check"]),
-        ("hledger check accounts", vec!["check", "accounts"]),
-        ("hledger check commodities", vec!["check", "commodities"]),
-    ]
-    .into_iter()
-    .map(|(name, args)| {
-        let args: Vec<String> = args.into_iter().map(str::to_string).collect();
-        let (ok, detail) = match trees.run(&args) {
-            Err(error) => (None, format!("not run: {error}")),
-            Ok((before, after)) => match (before.success(), after.success()) {
-                (_, true) => (Some(true), String::new()),
-                (true, false) => (Some(false), trees.tidy(&after.stderr_lossy())),
-                (false, false) => (None, "already failing before this change".to_string()),
-            },
-        };
-        Check {
-            name: name.to_string(),
-            ok,
-            detail,
-            declared: false,
-            note: false,
-        }
-    })
-    .collect()
+    HledgerCommand::ALL
+        .into_iter()
+        .map(|command| {
+            let args: Vec<String> = command.args().iter().map(|arg| arg.to_string()).collect();
+            let (ok, detail) = match trees.run(&args) {
+                Err(error) => (None, format!("not run: {error}")),
+                Ok((before, after)) => match (before.success(), after.success()) {
+                    (_, true) => (Some(true), String::new()),
+                    (true, false) => (Some(false), trees.tidy(&after.stderr_lossy())),
+                    (false, false) => (None, ALREADY_FAILING.to_string()),
+                },
+            };
+            hledger_check(command, ok, detail)
+        })
+        .collect()
+}
+
+/// Built-in check 4 with no hledger to run (iOS) or no scratch copy to run
+/// it on: the same three commands, answered from the parsed journals before
+/// and after ([`ledgeline_core::hledger_check`]), by the same rule. A command
+/// the native checks can't answer exactly after the change is not run, never
+/// passed. One that can't be answered before but fails after fails the
+/// proposal: the failure is certain, and nothing shows it was already there.
+fn native_hledger_checks(
+    base: &JournalEditor,
+    staged: &JournalEditor,
+    root: Option<&VaultPath>,
+) -> Vec<Check> {
+    use ledgeline_core::hledger_check::{Outcome, Problem, check_journal};
+    // `assert` directives' relative dates resolve against today, as on
+    // hledger's clock.
+    let today = super::tools::data::today().format("%Y-%m-%d").to_string();
+    let before = check_journal(base.journal(), &today, base);
+    let after = check_journal(staged.journal(), &today, staged);
+    HledgerCommand::ALL
+        .into_iter()
+        .map(|command| {
+            let (ok, detail) = match (before.get(command), after.get(command)) {
+                (_, Outcome::Pass) => (Some(true), String::new()),
+                (Outcome::Fail(_), Outcome::Fail(_)) => (None, ALREADY_FAILING.to_string()),
+                (_, Outcome::Fail(problem)) => {
+                    // The file as the user knows it, not the parse's key.
+                    let file = staged.source_path(&problem.file).map_or_else(
+                        || problem.file.clone(),
+                        |path| PathBuf::from(shown_path(root, &path)),
+                    );
+                    let shown = Problem {
+                        file,
+                        ..problem.clone()
+                    };
+                    (Some(false), super::tools::clip(&shown.to_string(), 1_500).0)
+                }
+                (_, Outcome::Unchecked(why)) => (None, format!("not run: {why}")),
+            };
+            hledger_check(command, ok, detail)
+        })
+        .collect()
+}
+
+/// What check 4 says of a command that failed before the change too.
+const ALREADY_FAILING: &str = "already failing before this change";
+
+/// Check 4's entry for one `hledger check` command.
+fn hledger_check(command: HledgerCommand, ok: Option<bool>, detail: String) -> Check {
+    Check {
+        name: format!("hledger {}", command.args().join(" ")),
+        ok,
+        detail,
+        declared: false,
+        note: false,
+    }
+}
+
+/// `path` as the user knows it: relative to the books' folder `root` when
+/// it is inside it.
+fn shown_path(root: Option<&VaultPath>, path: &VaultPath) -> String {
+    root.and_then(|root| path.as_str().strip_prefix(root.as_str()))
+        .map_or_else(
+            || path.as_str().to_string(),
+            |rest| rest.trim_start_matches('/').to_string(),
+        )
 }
 
 /// A dataset's rows keyed by their first cell, for comparing old and new.
@@ -2048,7 +2113,50 @@ fn compare_report(
             .and_then(|json| datasets::from_hledger_json(command, &json))
             .ok_or_else(|| "hledger's answer could not be read".to_string())
     };
-    let ((old_cols, old_rows), (new_cols, new_rows)) = (parse(&before)?, parse(&after)?);
+    Ok(table_differences(
+        command,
+        parse(&before)?,
+        parse(&after)?,
+        styles,
+    ))
+}
+
+/// [`compare_report`] with core's report engine in hledger's place, where
+/// there is no hledger: the same command and words over both journals as
+/// their files spell them.
+fn compare_native(
+    base: &Journal,
+    staged: &Journal,
+    command: &str,
+    args: Vec<String>,
+    styles: &Styles,
+) -> Result<Vec<String>, String> {
+    let mut argv = vec![command.to_string()];
+    argv.extend(args);
+    let options = super::tools::books::report_options(&argv, &super::tools::books::today())
+        .map_err(|e| e.to_string())?;
+    let table = |journal: &Journal| {
+        let answer =
+            ledgeline_core::commands::run(&[journal], &options).map_err(|e| e.to_string())?;
+        datasets::from_answer(&answer)
+            .ok_or_else(|| format!("core's {command} answer has no table"))
+    };
+    Ok(table_differences(
+        command,
+        table(base)?,
+        table(staged)?,
+        styles,
+    ))
+}
+
+/// Where two answers to one report differ: `register`'s rows gone or new,
+/// otherwise each cell that changed, as `row column: before → after`.
+fn table_differences(
+    command: &str,
+    (old_cols, old_rows): (Vec<datasets::Column>, Vec<Vec<Cell>>),
+    (new_cols, new_rows): (Vec<datasets::Column>, Vec<Vec<Cell>>),
+    styles: &Styles,
+) -> Vec<String> {
     if command == "register" {
         let rows = |rows: &[Vec<Cell>]| -> HashMap<String, i64> {
             rows.iter().fold(HashMap::new(), |mut counts, row| {
@@ -2074,14 +2182,13 @@ fn compare_report(
             )
             .collect();
         differences.sort();
-        return Ok(differences);
+        return differences;
     }
     let (old, new) = (keyed(&old_cols, &old_rows), keyed(&new_cols, &new_rows));
     let mut keys: Vec<&(String, String)> = old.keys().chain(new.keys()).collect();
     keys.sort();
     keys.dedup();
-    Ok(keys
-        .into_iter()
+    keys.into_iter()
         .filter(|key| !same(old.get(*key), new.get(*key)))
         .map(|(row, column)| {
             let show = |cell: Option<&Cell>| {
@@ -2093,7 +2200,7 @@ fn compare_report(
                 show(new.get(&(row.clone(), column.clone())))
             )
         })
-        .collect())
+        .collect()
 }
 
 fn touched_accounts(base: &Journal, staged: &Journal, styles: &Styles) -> Vec<String> {
@@ -2135,6 +2242,53 @@ fn covered(account: &str, patterns: &[String]) -> bool {
             None => account == pattern || account.starts_with(&format!("{pattern}:")),
         }
     })
+}
+
+/// How a `balance_unchanged` promise values balances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Valuing {
+    AsWritten,
+    Cost,
+    Market,
+}
+
+impl Valuing {
+    /// The promise's `valuation`: none, `cost` or `market`.
+    fn of(valuation: Option<&str>) -> Result<Self, String> {
+        match valuation.map(str::trim) {
+            None | Some("" | "none") => Ok(Self::AsWritten),
+            Some("cost") => Ok(Self::Cost),
+            Some("market") => Ok(Self::Market),
+            Some(other) => Err(format!("valuation \"{other}\" is not cost/market/none")),
+        }
+    }
+}
+
+/// The `balance` words a `balance_unchanged` promise is checked with:
+/// the query's `terms`, historical balances (each month end's, when
+/// `monthly`), rolled up to `depth`, over both journals' dates, valued.
+fn balance_args(
+    mut terms: Vec<String>,
+    monthly: bool,
+    depth: Option<u32>,
+    valuing: Valuing,
+    base: &Journal,
+    staged: &Journal,
+) -> Vec<String> {
+    terms.push("-H".to_string());
+    if let Some(depth) = depth {
+        terms.push(format!("--depth={}", depth.clamp(1, 20)));
+    }
+    if monthly {
+        terms.push("-M".to_string());
+    }
+    terms.extend(span(base, staged));
+    match valuing {
+        Valuing::AsWritten => {}
+        Valuing::Cost => terms.push("-B".to_string()),
+        Valuing::Market => terms.push("-V".to_string()),
+    }
+    terms
 }
 
 /// `-b FIRST -e LAST+1` covering every dated item of both journals, so a
@@ -2190,41 +2344,42 @@ fn invariant_check(
             monthly,
             valuation,
             depth,
-        } => match trees {
-            // No hledger here (the iOS app): the same promise, checked natively.
-            // Both sides as hledger reads them (lot tracking, inferred
-            // conversion costs), so a balance at cost is hledger's `-B`.
-            None => query_terms(query).map_err(|e| e.0).and_then(|terms| {
-                native::balance_differences(
-                    &ledgeline_core::pipeline::processed(base.journal(), false),
-                    &ledgeline_core::pipeline::processed(staged.journal(), false),
-                    &terms,
-                    *monthly,
-                    valuation.as_deref(),
-                    *depth,
-                    styles,
-                )
-            }),
-            Some(trees) => query_terms(query).map_err(|e| e.0).and_then(|mut args| {
-                args.push("-H".to_string());
-                if let Some(depth) = depth {
-                    args.push(format!("--depth={}", (*depth).clamp(1, 20)));
-                }
-                if *monthly {
-                    args.push("-M".to_string());
-                }
-                args.extend(span(base.journal(), staged.journal()));
-                match valuation.as_deref().map(str::trim) {
-                    None | Some("" | "none") => {}
-                    Some("market") => args.push("-V".to_string()),
-                    Some("cost") => args.push("-B".to_string()),
-                    Some(other) => {
-                        return Err(format!("valuation \"{other}\" is not cost/market/none"));
+        } => query_terms(query)
+            .map_err(|e| e.0)
+            .and_then(|terms| Ok((terms, Valuing::of(valuation.as_deref())?)))
+            .and_then(|(terms, valuing)| {
+                let args = || {
+                    balance_args(
+                        terms.clone(),
+                        *monthly,
+                        *depth,
+                        valuing,
+                        base.journal(),
+                        staged.journal(),
+                    )
+                };
+                match (trees, valuing) {
+                    (Some(trees), _) => compare_report(trees, "balance", args(), styles),
+                    // No hledger here (the iOS app): the same promise,
+                    // checked natively. Both sides as hledger reads them (lot
+                    // tracking, inferred conversion costs), so a balance at
+                    // cost is hledger's `-B`.
+                    (None, Valuing::AsWritten | Valuing::Cost) => native::balance_differences(
+                        &ledgeline_core::pipeline::processed(base.journal(), false),
+                        &ledgeline_core::pipeline::processed(staged.journal(), false),
+                        &terms,
+                        *monthly,
+                        valuing == Valuing::Cost,
+                        *depth,
+                        styles,
+                    ),
+                    // At market value: core's own `balance`, asked what
+                    // hledger would be.
+                    (None, Valuing::Market) => {
+                        compare_native(base.journal(), staged.journal(), "balance", args(), styles)
                     }
                 }
-                compare_report(trees, "balance", args, styles)
             }),
-        },
         InvariantInput::RegisterUnchanged { query } => match trees {
             None => query_terms(query).map_err(|e| e.0).and_then(|terms| {
                 native::register_differences(base.journal(), staged.journal(), &terms, styles)
@@ -2314,13 +2469,7 @@ pub(crate) fn stage(
     let files: Vec<FileChange> = changed
         .into_iter()
         .map(|(path, before, after)| {
-            let id = root
-                .as_ref()
-                .and_then(|root| path.as_str().strip_prefix(root.as_str()))
-                .map_or_else(
-                    || path.as_str().to_string(),
-                    |rest| rest.trim_start_matches('/').to_string(),
-                );
+            let id = shown_path(root.as_ref(), &path);
             let diff = similar::TextDiff::from_lines(&before, &after)
                 .unified_diff()
                 .context_radius(3)
@@ -2350,13 +2499,7 @@ pub(crate) fn stage(
     let trees = Trees::new(state, &base, &staged);
     match &trees {
         Ok(trees) => checks.extend(hledger_checks(trees)),
-        Err(error) => checks.push(Check {
-            name: "hledger check".to_string(),
-            ok: None,
-            detail: format!("not run: {error}"),
-            declared: false,
-            note: false,
-        }),
+        Err(_) => checks.extend(native_hledger_checks(&base, &staged, root.as_ref())),
     }
     checks.extend(
         input.invariants.iter().take(12).map(|invariant| {
@@ -2462,6 +2605,35 @@ mod tests {
     }
 
     const BOOKS: &str = "commodity $1,000.00\n\n2026-03-14 Apple\n    liabilities:card  -$30.21\n    expenses:apple\n";
+
+    /// Without hledger, a promise at market value is checked with core's
+    /// `balance -H -V`: shares bought at another price keep their value at
+    /// the month-end price but not their cost; more shares change both.
+    #[test]
+    fn a_market_value_promise_is_checked_without_hledger() {
+        let before = "commodity $1,000.00\n\nP 2026-03-31 ACME $60.00\n\n\
+                      2026-03-01 shares\n    assets:broker  2 ACME @ $50.00\n    assets:bank\n";
+        let base = JournalEditor::from_text("/tmp/x.journal", before).expect("editor");
+        let styles = Styles::of(base.journal());
+        let check = |after: &str, valuation: &str| {
+            let staged = JournalEditor::from_text("/tmp/x.journal", after).expect("editor");
+            let promise = InvariantInput::BalanceUnchanged {
+                query: vec!["assets:broker".to_string()],
+                monthly: false,
+                valuation: Some(valuation.to_string()),
+                depth: None,
+            };
+            invariant_check(&promise, None, &base, &staged, &styles)
+        };
+        let repriced = before.replace("2 ACME @ $50.00", "2 ACME @ $55.00");
+        let kept = check(&repriced, "market");
+        assert_eq!(kept.ok, Some(true), "{}", kept.detail);
+        assert_eq!(check(&repriced, "cost").ok, Some(false));
+        let more = check(&before.replace("2 ACME", "3 ACME"), "market");
+        assert_eq!(more.ok, Some(false));
+        assert!(more.detail.contains("assets:broker"), "{}", more.detail);
+        assert!(more.detail.contains("$120 → $180"), "{}", more.detail);
+    }
 
     fn books() -> Journal {
         parse_journal(BOOKS, "test").expect("parses")
@@ -3607,5 +3779,142 @@ mod tests {
             .expect_err(bad);
             assert!(split.contains("virtual"), "{split}");
         }
+    }
+
+    /// With no hledger to run (the test host has none, like iOS), the three
+    /// `hledger check` commands are still answered, natively, by the same
+    /// before/after rule: a new problem fails the proposal at its own line,
+    /// and one the books already had doesn't.
+    #[test]
+    fn without_hledger_the_hledger_checks_run_natively() {
+        let folder = tempfile::tempdir().expect("temp dir");
+        let stage_on = |books: &str, postings: Vec<PostingInput>| -> Staged {
+            let main = folder.path().join("main.journal");
+            std::fs::write(&main, books).expect("writes");
+            let state = crate::testing::host();
+            *state.lock_editor().expect("editor slot") =
+                Some(JournalEditor::open(&main).expect("opens"));
+            let input = ProposalInput {
+                title: "Lunch".into(),
+                rationale: "test".into(),
+                edits: vec![add(postings)],
+                invariants: Vec::new(),
+            };
+            stage(&state, &input, None).expect("stages")
+        };
+        let verdicts = |staged: &Staged| -> Vec<(String, Option<bool>, String)> {
+            staged
+                .checks
+                .iter()
+                .filter(|check| check.name.starts_with("hledger check"))
+                .map(|check| (check.name.clone(), check.ok, check.detail.clone()))
+                .collect()
+        };
+        let declared = "account assets:bank\naccount expenses:food\ncommodity $1,000.00\n\n\
+                        2026-03-14 Grocer\n    expenses:food  $30.21\n    assets:bank\n";
+
+        let fine = stage_on(
+            declared,
+            vec![
+                posting("expenses:food", Some("$5")),
+                posting("assets:bank", None),
+            ],
+        );
+        assert_eq!(
+            verdicts(&fine),
+            [
+                ("hledger check".to_string(), Some(true), String::new()),
+                (
+                    "hledger check accounts".to_string(),
+                    Some(true),
+                    String::new()
+                ),
+                (
+                    "hledger check commodities".to_string(),
+                    Some(true),
+                    String::new()
+                ),
+            ]
+        );
+        assert!(fine.approvable());
+
+        let undeclared = stage_on(
+            declared,
+            vec![
+                posting("expenses:nowhere", Some("$5")),
+                posting("assets:bank", None),
+            ],
+        );
+        let after = &undeclared.files[0].after;
+        let line = after
+            .lines()
+            .position(|text| text.contains("expenses:nowhere"))
+            .expect("written")
+            + 1;
+        let checks = verdicts(&undeclared);
+        assert_eq!(checks[0].1, Some(true), "{checks:?}");
+        assert_eq!(checks[2].1, Some(true), "{checks:?}");
+        let (name, ok, detail) = &checks[1];
+        assert_eq!(
+            (name.as_str(), *ok),
+            ("hledger check accounts", Some(false))
+        );
+        assert!(
+            detail.starts_with(&format!("main.journal:{line}: "))
+                && detail.contains("expenses:nowhere"),
+            "{detail}"
+        );
+        assert!(!undeclared.approvable());
+
+        // The books already post to an undeclared account: still failing
+        // after is no fault of the proposal.
+        let failing =
+            format!("{declared}\n2026-03-15 Cafe\n    expenses:cafe  $4\n    assets:bank\n");
+        let already = stage_on(
+            &failing,
+            vec![
+                posting("expenses:nowhere", Some("$5")),
+                posting("assets:bank", None),
+            ],
+        );
+        assert_eq!(
+            verdicts(&already)[1],
+            (
+                "hledger check accounts".to_string(),
+                None,
+                "already failing before this change".to_string()
+            )
+        );
+        assert!(already.approvable());
+
+        // Included CSV data the native checks can't read: not run, never
+        // passed, and not blocking.
+        std::fs::write(
+            folder.path().join("bank.csv"),
+            "date,description,amount\n2026-01-03,cafe,-4.50\n",
+        )
+        .expect("writes");
+        std::fs::write(
+            folder.path().join("bank.csv.rules"),
+            "skip 1\nfields date, description, amount\ncurrency $\naccount1 assets:bank\n",
+        )
+        .expect("writes");
+        let csv = stage_on(
+            &format!("include bank.csv\n{declared}"),
+            vec![
+                posting("expenses:food", Some("$5")),
+                posting("assets:bank", None),
+            ],
+        );
+        let checks = verdicts(&csv);
+        assert_eq!(checks.len(), 3, "{checks:?}");
+        for (name, ok, detail) in &checks {
+            assert_eq!(*ok, None, "{name}");
+            assert!(
+                detail.starts_with("not run: ") && detail.contains("CSV"),
+                "{name}: {detail}"
+            );
+        }
+        assert!(csv.approvable());
     }
 }

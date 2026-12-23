@@ -1,0 +1,37 @@
+; Invented books: shares bought twice, sold from both lots with a balance
+; assertion, the rest moved to another account; a fund pooled at average
+; cost.
+
+commodity ACME  ; lots:
+commodity FUND  ; lots: AVERAGE
+
+P 2026-03-31 ACME $75
+P 2026-03-31 FUND $12
+
+2026-01-01 Buy ACME
+    assets:broker              10 ACME @ $50
+    assets:cash
+
+2026-01-02 Buy ACME again
+    assets:broker              10 ACME @ $60
+    assets:cash
+
+2026-01-05 Buy FUND
+    assets:broker             100 FUND @ $10
+    assets:cash
+
+2026-01-20 Buy more FUND
+    assets:broker              50 FUND @ $11.50
+    assets:cash
+
+2026-02-01 Sell ACME
+    assets:broker             -15 ACME @ $70 = 5 ACME
+    assets:cash
+
+2026-02-15 Sell some FUND
+    assets:broker             -30 FUND @ $12
+    assets:cash
+
+2026-03-01 Move the rest
+    assets:broker              -5 ACME
+    assets:retirement           5 ACME

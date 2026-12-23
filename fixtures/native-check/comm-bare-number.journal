@@ -1,0 +1,9 @@
+; check commodities: an amount with no symbol is in the no-symbol commodity,
+; which must be declared too.
+commodity $1000.00
+account assets:bank
+account expenses:food
+
+2026-01-01 groceries
+    assets:bank  -10
+    expenses:food  10

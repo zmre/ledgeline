@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 4,
   "title": "4. Tree mode: positions are grouped into account sections. An account",
   "journal": "holdings-01.journal",

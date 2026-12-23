@@ -1456,12 +1456,16 @@ impl<'a> Expansion<'a> {
     /// postings on the unpriced part and price trends on the priced part.
     fn place_asset(&mut self, line: &ScenarioLine, label: &str) -> Result<(), ReportError> {
         // Liabilities are out of scope.
-        if !self.types.is_type(&line.account.0, AccountType::Asset) {
+        // The row may sit on a parent standing for the accounts beneath it.
+        if !self
+            .types
+            .is_group_type(&line.account.0, AccountType::Asset)
+        {
             self.warnings.push(format!(
                 "{label}: an asset row needs an account of type asset, and '{}' is {}, \
                  so the row contributes nothing (liabilities are out of scope)",
                 line.account.0,
-                describe_type(self.types.resolve(&line.account.0)),
+                describe_type(self.types.resolve_group(&line.account.0)),
             ));
             return Ok(());
         }

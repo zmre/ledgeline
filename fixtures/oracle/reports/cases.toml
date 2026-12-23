@@ -17,7 +17,9 @@
 #             fixed dates, never relative periods or a bare --forecast: a
 #             golden must not depend on the day it was made.
 #
-# Optional keys: `notes`, and `upstream` for a case taken from one of
+# Optional keys: `notes`; `differs`, why Ledgeline's answer is meant to
+# differ from hledger's (the case must differ, and fails once it agrees); and
+# `upstream` for a case taken from one of
 # hledger's own test files (e.g. "hledger/test/balance/budget.test"). The
 # generated section at the end is written by
 # scripts/extract-upstream-report-tests.sh; rerun it rather than editing.
@@ -183,6 +185,1605 @@ name = "reports-fx-valued"
 journals = ["fixtures/reports/fx-cross-rates.journal"]
 source = "bal -X EUR -e 2027-01-01"
 
+# --- the reading step: several -f files, time entries, --alias ---------------
+
+[[case]]
+name = "reading-two-files"
+journals = ["fixtures/oracle/reports/reading/a.journal", "fixtures/oracle/reports/reading/b.journal"]
+source = "print"
+notes = "each file's alias and balance assertion apply to its own entries; same-day entries in -f order"
+
+[[case]]
+name = "reading-two-files-auto-forecast"
+journals = ["fixtures/oracle/reports/reading/a.journal", "fixtures/oracle/reports/reading/b.journal"]
+source = "print --auto --forecast -b 2026-01-01 -e 2026-06-01"
+notes = "each file's = rule and ~ rule reach only its own entries; each forecast starts after its own file's last entry, and a's forecast comes before b's own entries on the same day"
+
+[[case]]
+name = "reading-two-files-alias"
+journals = ["fixtures/oracle/reports/reading/a.journal", "fixtures/oracle/reports/reading/b.journal"]
+source = "print --alias assets:cash=wallet --alias assets:bank=bank --alias /^bank/=checking"
+notes = "--alias after each file's own alias directive, each one rewriting the previous one's result"
+
+[[case]]
+name = "reading-time-entries"
+journals = ["fixtures/oracle/reports/reading/time/main.journal"]
+source = "print"
+notes = "timedot and timeclock entries print where they were included among same-day transactions"
+
+[[case]]
+name = "reading-time-entries-query"
+journals = ["fixtures/oracle/reports/reading/time/main.journal"]
+source = "print client:beta"
+
+[[case]]
+name = "reading-two-files-bal-tree"
+journals = ["fixtures/oracle/reports/reading/a.journal", "fixtures/oracle/reports/reading/b.journal"]
+source = "bal -t"
+
+[[case]]
+name = "reading-two-files-bal-auto-forecast"
+journals = ["fixtures/oracle/reports/reading/a.journal", "fixtures/oracle/reports/reading/b.journal"]
+source = "bal -M --auto --forecast -b 2026-01-01 -e 2026-06-01"
+
+[[case]]
+name = "reading-two-files-bal-alias-historical"
+journals = ["fixtures/oracle/reports/reading/a.journal", "fixtures/oracle/reports/reading/b.journal"]
+source = "bal -Q -H -b 2026-02-01 --alias assets:cash=wallet"
+
+[[case]]
+name = "reading-time-entries-bal-daily"
+journals = ["fixtures/oracle/reports/reading/time/main.journal"]
+source = "bal -D"
+
+[[case]]
+name = "reading-time-entries-bal-pivot"
+journals = ["fixtures/oracle/reports/reading/time/main.journal"]
+source = "bal --pivot client"
+notes = "entries with no client tag add up under -"
+
+[[case]]
+name = "reading-declared-bal-tree"
+journals = ["fixtures/oracle/reports/reading/declared.journal"]
+source = "bal -t --auto"
+notes = "declared accounts first; $0.001 as written is shown, the auto posting's $40.00 * 0.0001 looks zero"
+
+[[case]]
+name = "reading-declared-bal-empty"
+journals = ["fixtures/oracle/reports/reading/declared.journal"]
+source = "bal --declared -E --auto -M"
+
+[[case]]
+name = "reading-declared-bal-type"
+journals = ["fixtures/oracle/reports/reading/declared.journal"]
+source = "bal type:C"
+notes = "checking is declared Cash, so savings is not guessed Cash from its name"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
+
+[[case]]
+name = "reading-base-type-bal"
+journals = ["fixtures/oracle/reports/reading/base-type.journal"]
+source = "bal type:C"
+notes = "with the base type declared, a declared Cash account and one named like it agree with hledger"
+
+[[case]]
+name = "reading-base-type-cf"
+journals = ["fixtures/oracle/reports/reading/base-type.journal"]
+source = "cf"
+
+[[case]]
+name = "reading-lot-labels"
+journals = ["fixtures/corpus/hledger2/lots/lots-acquire-40.journal"]
+source = "print"
+notes = "an acquisition written without a label shows the one generated to keep same-date lots apart, with the lot's date"
+
+# --- register and aregister ---------------------------------------------------
+
+[[case]]
+name = "register-plain"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg"
+notes = "dated postings sort by their own date; a zero entry is hidden; €0 stays in the running total"
+
+[[case]]
+name = "register-empty"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -E"
+
+[[case]]
+name = "register-auto"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --auto"
+notes = "an auto posting is dated like the posting it matched"
+
+[[case]]
+name = "register-historical"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg checking -b 2026-02-01 -H"
+
+[[case]]
+name = "register-cumulative"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg checking -b 2026-02-01 --cumulative"
+
+[[case]]
+name = "register-monthly"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -M"
+notes = "summary postings per account, in name order"
+
+[[case]]
+name = "register-monthly-empty"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -M -E -b 2026-01-01 -e 2026-07-01 food"
+notes = "an empty month is one row with no account"
+
+[[case]]
+name = "register-quarterly-depth"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -Q --depth 1"
+
+[[case]]
+name = "register-depth-zero"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --depth 0 -M"
+notes = "a month adding up to zero is hidden"
+
+[[case]]
+name = "register-monthly-partial-end"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -M -e 2026-02-15"
+notes = "the last month runs to its end"
+
+[[case]]
+name = "register-related"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -r checking -b 2026-03-01"
+notes = "a transaction selected by a posting before the start shows a later sibling"
+
+[[case]]
+name = "register-pivot-desc"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --pivot desc food"
+
+[[case]]
+name = "register-pivot-tag-monthly"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --pivot trip -M"
+
+[[case]]
+name = "register-average"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -A checking"
+
+[[case]]
+name = "register-average-historical"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -A -H -b 2026-02-01 checking"
+
+[[case]]
+name = "register-invert-historical"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --invert -H -b 2026-02-01 checking"
+
+[[case]]
+name = "register-commodity"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg cur:€"
+
+[[case]]
+name = "register-amount"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg 'amt:>50'"
+
+[[case]]
+name = "register-related-commodity"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -r 'cur:€' travel"
+
+[[case]]
+name = "register-statuses"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -C"
+notes = "a posting's own mark, else its transaction's"
+
+[[case]]
+name = "register-unmarked-real"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -U -R"
+
+[[case]]
+name = "register-depth-two"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --depth 2 food"
+
+[[case]]
+name = "register-alias"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --alias assets:bank=bank checking"
+
+[[case]]
+name = "register-type"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg type:C"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
+
+[[case]]
+name = "register-tag"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg tag:trip=b"
+
+[[case]]
+name = "register-tiny"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg interest"
+notes = "$0.004 as written is not zero"
+
+[[case]]
+name = "register-depth-rule"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --depth 1 --depth food=2 -M expenses"
+
+[[case]]
+name = "aregister-plain"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking"
+notes = "a pattern picks the first matching account name"
+
+[[case]]
+name = "aregister-begin"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -b 2026-02-01"
+
+[[case]]
+name = "aregister-invert"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -b 2026-02-01 --invert"
+notes = "the balance brought forward is not inverted"
+
+[[case]]
+name = "aregister-average"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -b 2026-02-01 -A -H"
+
+[[case]]
+name = "aregister-average-cumulative"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -b 2026-02-01 -A"
+
+[[case]]
+name = "aregister-cumulative"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -b 2026-02-01 --cumulative"
+
+[[case]]
+name = "aregister-other-side"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg travel"
+notes = "one other account per posting"
+
+[[case]]
+name = "aregister-parent"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg bank"
+notes = "a parent account and its subaccounts"
+
+[[case]]
+name = "aregister-virtual"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg misc"
+
+[[case]]
+name = "aregister-empty"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -E"
+
+[[case]]
+name = "aregister-interval-ignored"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -M -b 2026-01-15"
+
+[[case]]
+name = "aregister-commodity"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking cur:€"
+
+[[case]]
+name = "aregister-other-query"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking expenses"
+notes = "the change is the other postings' negated sum"
+
+[[case]]
+name = "aregister-cleared"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -C"
+
+[[case]]
+name = "aregister-dated"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg groceries -e 2026-03-01"
+notes = "a posting dated after the end leaves its transaction out"
+
+[[case]]
+name = "aregister-auto"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg budget --auto"
+
+[[case]]
+name = "aregister-pivot"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg b --pivot trip"
+
+[[case]]
+name = "aregister-pivot-payee"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg food --pivot payee"
+
+[[case]]
+name = "aregister-alias"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg bank --alias assets:bank=bank"
+
+[[case]]
+name = "aregister-type"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking type:X"
+
+[[case]]
+name = "aregister-amount"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking 'amt:>100'"
+
+[[case]]
+name = "aregister-declared-type"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg savings type:C"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
+
+[[case]]
+name = "register-date2"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --date2 -M checking"
+
+# --- statements: bs, bse, is and cf sections, signs, retained earnings and titles ---
+
+[[case]]
+name = "statements-bs-tree-depth"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs -t --depth 2"
+notes = "liabilities show positive; the net row is assets minus liabilities"
+
+[[case]]
+name = "statements-bs-sort-amount"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs -S"
+notes = "liabilities sort by their normal (negative) balance, so the larger debt comes first"
+
+[[case]]
+name = "statements-is-monthly-tree-sorted"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "is -t -S -M"
+
+[[case]]
+name = "statements-bs-percent"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs -M -%"
+notes = "each section is a percentage of its own total; the net row adds them"
+
+[[case]]
+name = "statements-bse-count"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bse --count -M"
+notes = "counts are positive in every section and add up in the net row; no retained earnings"
+
+[[case]]
+name = "statements-bse-retained-earnings-tag"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bse tag:entity=work"
+notes = "retained earnings copies keep the income and expense accounts' inherited tags"
+
+[[case]]
+name = "statements-is-declared-empty"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "is --declared -E"
+notes = "expenses:travel is declared and unused"
+
+[[case]]
+name = "statements-bs-declared-empty-tree"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs --declared -E -t"
+notes = "liabilities:mortgage is declared and unused; expenses:travel stays out of the balance sheet"
+
+[[case]]
+name = "statements-bs-pivot-payee"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs --pivot payee"
+notes = "postings keep the section of their own account"
+
+[[case]]
+name = "statements-is-cumulative"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "is -M --cumulative"
+notes = "the title says (Cumulative Ending Balances) because the flag was given"
+
+[[case]]
+name = "statements-bs-change"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs -M --change -b 2026-01-01 -e 2026-04-01"
+
+[[case]]
+name = "statements-cf-status"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "cf -C -R"
+notes = "only checking is declared Cash, so savings stays out"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
+
+[[case]]
+name = "statements-bse-auto-forecast"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bse -M --auto --forecast -b 2026-01-01 -e 2026-06-01"
+notes = "retained earnings include auto postings and forecast rent; the tax leg lands in liabilities"
+
+[[case]]
+name = "statements-is-unmarked-real"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "is -U -R"
+
+[[case]]
+name = "statements-bse-drop"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bse -t --drop 1"
+
+[[case]]
+name = "statements-is-yearly-totals"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "is -Y --depth 1 -T -A"
+
+[[case]]
+name = "statements-bs-empty-period"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs -b 2027-01-01"
+notes = "an empty report span leaves the title with no dates"
+
+[[case]]
+name = "statements-bse-weekly-historical"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bse -H -W -b 2026-02-02 -e 2026-02-23"
+notes = "historical titles show the first and last column end dates"
+
+[[case]]
+name = "statements-cf-every-two-weeks"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "cf -p 'every 2 weeks from 2026-01-05 to 2026-03-02'"
+notes = "an interval with no title word reads Periodic"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
+
+[[case]]
+name = "statements-bse-two-files-alias"
+journals = ["fixtures/oracle/reports/reading/a.journal", "fixtures/oracle/reports/reading/b.journal"]
+source = "bse -M --alias assets:cash=wallet"
+
+[[case]]
+name = "statements-is-two-files-quarterly-forecast"
+journals = ["fixtures/oracle/reports/reading/a.journal", "fixtures/oracle/reports/reading/b.journal"]
+source = "is -Q --auto --forecast -b 2026-01-01 -e 2026-07-01"
+
+[[case]]
+name = "statements-bse-declared-auto"
+journals = ["fixtures/oracle/reports/reading/declared.journal"]
+source = "bse --declared -E --auto -t"
+
+[[case]]
+name = "statements-cf-declared-cash"
+journals = ["fixtures/oracle/reports/reading/declared.journal"]
+source = "cf --auto"
+notes = "checking is declared Cash, so savings is not guessed Cash from its name"
+differs = "hledger stops guessing Cash from a name once an account declares type C, so it leaves assets:bank:savings out; Ledgeline reads the name. Declaring the base type agrees: see reading-base-type-bal and reading-base-type-cf"
+
+[[case]]
+name = "statements-is-time-pivot"
+journals = ["fixtures/oracle/reports/reading/time/main.journal"]
+source = "is --pivot client"
+
+
+[[case]]
+name = "costs-bal"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal -B"
+notes = "Lots at their basis, a sale from two lots, conversion postings left out; the exchange with no rate written leaves the total unbalanced, as hledger does."
+
+[[case]]
+name = "costs-bal-transacted"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal --value=transacted"
+notes = "A sale at its price, a lot bought with no price at its basis."
+
+[[case]]
+name = "costs-bal-monthly-historical"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal -B -M -H assets"
+notes = "Balances at cost carried across months."
+
+[[case]]
+name = "costs-reg-broker"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg -B assets:broker"
+notes = "A sale from two lots at the sum of their bases."
+
+[[case]]
+name = "costs-reg-cur"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg -B cur:AAPL"
+notes = "With -B a sale from several lots is matched by its cost, so cur:AAPL leaves it out."
+
+[[case]]
+name = "costs-reg-cur-dollar"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg -B cur:[$] assets:broker"
+notes = "And cur:$ selects it."
+
+[[case]]
+name = "costs-reg-transacted-cur"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg --value=transacted cur:AAPL"
+notes = "With --value=transacted the sale is matched as written."
+
+[[case]]
+name = "costs-areg-eur"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "areg assets:eur -B"
+notes = "aregister at cost: the conversion postings are left out of each transaction."
+
+[[case]]
+name = "costs-areg-broker"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "areg assets:broker --value=transacted"
+notes = "aregister at the transacted cost."
+
+[[case]]
+name = "costs-print"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "print -B"
+notes = "Each amount at cost, at its cost's precision; conversion postings left out."
+
+[[case]]
+name = "costs-print-transacted"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "print --value=transacted"
+notes = "Each amount at its transacted cost."
+
+[[case]]
+name = "costs-bs"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bs -B"
+notes = "The balance sheet title says converted to cost."
+
+[[case]]
+name = "costs-is-monthly"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "is -B -M"
+notes = "Income statement at cost, monthly."
+
+[[case]]
+name = "costs-cf"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "cf --value=transacted"
+notes = "--value=transacted adds nothing to the title."
+
+[[case]]
+name = "values-bs"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bs -V"
+notes = "Balances added up, then valued on the report's last day, which the latest P date before today sets; the future price is ignored. Titled valued at period ends."
+
+[[case]]
+name = "values-bs-monthly"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bs -V -M"
+notes = "Each month's balance valued on its own last day."
+
+[[case]]
+name = "values-bs-dated"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bs --value=2026-03-15"
+notes = "Every balance valued on one date, before the second euro price."
+
+[[case]]
+name = "values-is-monthly"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "is -V -M"
+notes = "Changes valued posting by posting at their month's end."
+
+[[case]]
+name = "values-cf-now"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "cf --value=now"
+notes = "Valued on today; titled current value."
+
+[[case]]
+name = "values-bse-then"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bse --value=then"
+notes = "Valued at posting dates, bse adds no unrealised gains."
+
+[[case]]
+name = "values-bal-monthly"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal -V -M"
+notes = "The columns end with the latest P date before today, not the future one."
+
+[[case]]
+name = "values-bal-cumulative"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal -V -M --cumulative assets"
+notes = "Cumulative sums of changes each valued at its own month's end, not revalued."
+
+[[case]]
+name = "values-bal-cost-then-value"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal -B -V"
+notes = "Converted to cost first: the shares become dollars and stay so."
+
+[[case]]
+name = "values-reg-exchange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "reg assets -X €"
+notes = "Dollars into euros by reading the euro's price backwards; after May at a rate that doesn't end."
+
+[[case]]
+name = "values-reg-monthly-unaligned"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "reg assets:broker -V -M -b 2026-01-25"
+notes = "Columns start on the 25th, but hledger values each posting at the end of its calendar month, from the journal's first date; the earlier posting counts in the running total."
+
+[[case]]
+name = "values-reg-historical"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "reg assets:broker -V -H -b 2026-03-01"
+notes = "The posting before the start is valued too, as it adds to the running total."
+
+[[case]]
+name = "values-areg-broker"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "areg assets:broker -V"
+notes = "Each change valued on the span's last day."
+
+[[case]]
+name = "values-areg-then"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "areg assets:eur --value=then,$"
+notes = "Euros valued in dollars on each posting's date: the first euro price is before them."
+
+[[case]]
+name = "values-print-exchange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "print -X € date:2026-05"
+notes = "A dollar posting valued in euros at a rate that doesn't end."
+
+[[case]]
+name = "values-bal-gain-monthly"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal --gain -M"
+notes = "Each month's change in gain: shares at their @ cost, euros at theirs; accounts with no cost add nothing."
+
+[[case]]
+name = "values-bal-gain-historical"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal --gain -H -M assets"
+notes = "Gain on the balance at each month end."
+
+[[case]]
+name = "values-bal-gain-then"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal --gain --value=then"
+notes = "Gain valued at posting dates: shares bought before any price stay in shares."
+
+[[case]]
+name = "values-bal-valuechange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal --valuechange -M assets"
+notes = "Each month's change in the month-end value, from the balance the month before."
+
+[[case]]
+name = "values-bal-valuechange-cumulative"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal --valuechange --cumulative -M -X €"
+notes = "Changes in value added up from the start, in euros through a price read backwards; January has no price yet."
+
+[[case]]
+name = "values-bs-gain"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bs --gain -M"
+notes = "A balance sheet's gain is historical: (Historical Gain) in the title."
+
+[[case]]
+name = "values-is-valuechange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "is --valuechange -Q"
+notes = "--valuechange shows changes even where the command shows changes anyway; the title says Period-End Value Changes and no valuation."
+
+[[case]]
+name = "costs-bal-gain"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal --gain"
+notes = "Gain after a sale split across lots: each lot at its own basis."
+
+[[case]]
+name = "costs-bal-gain-monthly"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal --gain -M -b 2026-02"
+notes = "Gain by month from a start inside the books, with months that have no price."
+
+[[case]]
+name = "values-bse"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bse -V"
+notes = "Valued, the equity section gains an unrealised gain row that keeps the sheet balanced."
+
+[[case]]
+name = "values-bse-monthly-exchange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bse -M -X €"
+notes = "Unrealised gains by month in euros, with January not yet priced."
+
+[[case]]
+name = "values-bse-now"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bse --value=now"
+notes = "Valued today, unrealised gains too."
+
+[[case]]
+name = "costs-bse"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bse -V"
+notes = "A sale from two lots is offset at its lots' basis; conversion postings need no offset; a retained earnings copy with a cost gets one."
+
+[[case]]
+name = "values-bse-declared-gain-account"
+journals = ["fixtures/oracle/reports/values/declared-gain.journal"]
+source = "bse -V"
+notes = "An account declared with type U takes the unrealised gains, before one named like it."
+
+[[case]]
+name = "values-bse-named-gain-account"
+journals = ["fixtures/oracle/reports/values/named-gain.journal"]
+source = "bse -V"
+notes = "With no account typed U, the one named like unrealised gains takes them."
+
+[[case]]
+name = "costs-print-infer-costs"
+journals = ["fixtures/oracle/reports/costs/conversions.journal"]
+source = "print --infer-costs"
+notes = "The posting an equity conversion pair stands for gets the other amount as its @@ cost: the first that matches, here the euros."
+
+[[case]]
+name = "costs-bal-infer-costs-at-cost"
+journals = ["fixtures/oracle/reports/costs/conversions.journal"]
+source = "bal -B --infer-costs"
+notes = "At cost through the inferred cost; the conversion postings drop out."
+
+[[case]]
+name = "costs-print-infer-costs-and-equity"
+journals = ["fixtures/oracle/reports/costs/conversions.journal"]
+source = "print --infer-costs --infer-equity"
+notes = "Conversion pairs for every cost not already written, in the account declared type V, after each costful posting; status and date copied."
+
+[[case]]
+name = "costs-bal-infer-equity-transacted"
+journals = ["fixtures/oracle/reports/costs/conversions.journal"]
+source = "bal --value=transacted --infer-equity"
+notes = "--value=transacted keeps --infer-equity, then drops the conversion postings it added, which have no cost."
+
+[[case]]
+name = "costs-reg-infer-equity-cleared"
+journals = ["fixtures/oracle/reports/costs/conversions.journal"]
+source = "reg -C --infer-equity"
+notes = "Inferred conversion postings take the costful posting's status and date."
+
+[[case]]
+name = "costs-bse-infer-equity"
+journals = ["fixtures/oracle/reports/costs/conversions.journal"]
+source = "bse --infer-equity"
+notes = "Inferred conversion postings show in the equity section."
+
+[[case]]
+name = "costs-bse-infer-equity-at-cost"
+journals = ["fixtures/oracle/reports/costs/conversions.journal"]
+source = "bse --infer-equity -B"
+notes = "With -B, --infer-equity is ignored."
+
+[[case]]
+name = "costs-bal-infer-equity-two-files"
+journals = ["fixtures/oracle/reports/costs/conversions.journal", "fixtures/oracle/reports/costs/books.journal"]
+source = "bal --infer-equity equity"
+notes = "Each file uses its own conversion account: the first declares one, the second gets equity:conversion."
+
+[[case]]
+name = "costs-bal-infer-costs-lots"
+journals = ["fixtures/oracle/reports/costs/conversion-lots.journal"]
+source = "bal -B --infer-costs"
+notes = "Shares bought with conversion postings and no cost: the inferred cost gives the lot its basis, so the sale gains against it."
+
+[[case]]
+name = "costs-print-infer-costs-and-equity-lots"
+journals = ["fixtures/oracle/reports/costs/conversion-lots.journal"]
+source = "print --infer-costs --infer-equity"
+notes = "The buy gets its cost and basis; the sale gets conversion postings at its basis, the gain posting keeping the rest."
+
+[[case]]
+name = "costs-reg-infer-costs-lots"
+journals = ["fixtures/oracle/reports/costs/conversion-lots.journal"]
+source = "reg -B --infer-costs assets:broker"
+notes = "The lot at its inferred basis, in and out."
+
+[[case]]
+name = "values-bal-value-cost-commodity"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal --value=cost,€ -M"
+notes = "--value=cost,COMM is still read: at cost, then in euros at each month's end, as -B -X €."
+
+[[case]]
+name = "costs-bal-cost-then-transacted"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal -B --value=transacted"
+notes = "Of -B and --value=transacted the last wins: a sale counts at its sale price, not its lots' basis."
+
+[[case]]
+name = "costs-bal-transacted-then-cost"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal --value=transacted -B"
+notes = "And the other way round: at cost basis."
+
+[[case]]
+name = "costs-print-lots"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "print --lots"
+notes = "Lot subaccounts back in the entries; a sale from two lots shows each, then the zero posting carrying its balance assertion; an AVERAGE pool's lots are named by date."
+
+[[case]]
+name = "costs-bal-lots-empty"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "bal --lots -E"
+notes = "The parent shows at zero with -E: the assertion's carrier posts to it."
+
+[[case]]
+name = "costs-reg-lots"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "reg --lots assets"
+notes = "Register leaves out the carrier's zero posting."
+
+[[case]]
+name = "costs-reg-lots-empty"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "reg --lots -E assets:broker"
+notes = "And shows it with -E."
+
+[[case]]
+name = "costs-reg-lots-commodity"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "reg --lots cur:ACME"
+notes = "A commodity query picks lot postings."
+
+[[case]]
+name = "costs-bal-lots-tree"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "bal --lots -t"
+notes = "Lot subaccounts sit under their account in a tree."
+
+[[case]]
+name = "costs-bal-lots-cost"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "bal --lots -B"
+notes = "At cost, each lot at its own basis."
+
+[[case]]
+name = "costs-bal-lots-gain"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "bal --lots --gain"
+notes = "Gain per lot."
+
+[[case]]
+name = "costs-bse-lots-valued"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "bse --lots -V"
+notes = "Valued, with unrealised gains, lot by lot."
+
+[[case]]
+name = "costs-bs-lots-monthly"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "bs --lots -M"
+notes = "A monthly balance sheet keeps the lots apart."
+
+[[case]]
+name = "costs-areg-lots"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "aregister --lots assets:broker"
+notes = "The account register lists its lots' postings."
+
+[[case]]
+name = "costs-print-lots-infer-equity"
+journals = ["fixtures/oracle/reports/costs/lot-detail.journal"]
+source = "print --lots --infer-equity desc:sell"
+notes = "A sale from two lots: one conversion pair after both lots' postings."
+
+[[case]]
+name = "days-bal-15th"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "balance '--period=every 15th day'"
+notes = "Starts on the first 15th after the journal's first date, leaving earlier entries out."
+
+[[case]]
+name = "days-bal-15th-empty"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "balance '--period=every 15th day from 2026-01-20 to 2026-02-10'"
+notes = "The start moves forward past the end: no columns."
+
+[[case]]
+name = "days-bal-2nd-monday-historical"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "balance '--period=every 2nd monday' -H"
+notes = "An inferred start moves back to the 2nd Monday before it; balances from the start of time."
+
+[[case]]
+name = "days-reg-tue"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "register expenses '--period=every tue'"
+notes = "A register summary per week starting Tuesday."
+
+[[case]]
+name = "days-reg-15th-average"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "register '--period=every 15th day' -A assets:bank"
+notes = "Running average per column."
+
+[[case]]
+name = "days-bs-5th-monday"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "balancesheet '--period=every 5th monday'"
+notes = "A fifth Monday a month lacks falls in the next month; title says Periodic."
+
+[[case]]
+name = "days-is-2nd-monday-given"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "incomestatement '--period=every 2nd monday from 2026-01-01' -T"
+notes = "An explicit start moves forward to the next 2nd Monday."
+
+[[case]]
+name = "days-cf-mon-fri"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "cashflow '--period=every fri,mon to 2026-01-20'"
+notes = "Two weekdays per week, from the earliest one named."
+
+[[case]]
+name = "days-bal-budget-15th"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "balance --budget '--period=every 15th day'"
+notes = "Goals from a monthly rule in columns that start on the 15th."
+
+[[case]]
+name = "days-bal-value-31st"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "balance -V '--period=every 31st day' assets:broker"
+notes = "Valued at each column's end; the 31st is the last day of shorter months."
+
+[[case]]
+name = "days-bal-date-query"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "balance 'date:every 2nd monday from 2026-01-07'"
+notes = "The interval from a date: query."
+
+[[case]]
+name = "days-bal-weekday"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "balance '--period=every weekday from 2026-03-13 to 2026-03-18' -E"
+notes = "Weekdays only: Friday's column runs over the weekend."
+
+[[case]]
+name = "days-bse-yearly-day"
+journals = ["fixtures/oracle/reports/reading/custom-days.journal"]
+source = "balancesheetequity '--period=every 1/20' -V"
+notes = "Once a year from Jan 20, valued at the column end."
+
+[[case]]
+name = "pivot-print-amt"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "print --pivot amt"
+notes = "Each posting named by its quantity's own digits; an inferred product drops trailing zeros."
+
+[[case]]
+name = "pivot-print-cost"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "print --pivot cost"
+notes = "Costs in the commodity's style with their written digits and sign; no cost reads -."
+
+[[case]]
+name = "pivot-print-comm"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "print --pivot comm"
+notes = "The commodity of a one-amount posting."
+
+[[case]]
+name = "pivot-print-type"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "print --pivot type"
+notes = "Declared type values as their codes, inherited from parents; untyped accounts read -."
+
+[[case]]
+name = "pivot-print-status"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "print --pivot status"
+notes = "The transaction's status, not the posting's own mark; - when unmarked."
+
+[[case]]
+name = "pivot-print-code"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "print --pivot code"
+notes = "The transaction's code, - when it has none."
+
+[[case]]
+name = "pivot-bal-type"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "balance --pivot type"
+notes = "Rows by type code."
+
+[[case]]
+name = "pivot-bal-type-amt"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "balance --pivot type:amt -t"
+notes = "Two fields joined with :, as a tree."
+
+[[case]]
+name = "pivot-bal-cost-B"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "balance --pivot cost -B"
+notes = "Named by cost before converting to cost."
+
+[[case]]
+name = "pivot-reg-cost"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "register --pivot cost"
+notes = "Register rows named by cost."
+
+[[case]]
+name = "pivot-reg-amt"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "register --pivot amt expenses"
+notes = "An account query matches the posting's own account."
+
+[[case]]
+name = "pivot-areg-amt"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "aregister assets:bank --pivot amt"
+notes = "The other postings named by amount."
+
+[[case]]
+name = "pivot-bs-type"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "balancesheet --pivot type"
+notes = "Sections by the pivoted name's type or the posting's own account's."
+
+[[case]]
+name = "pivot-is-amt"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "incomestatement --pivot amt"
+notes = "Revenue and expense postings named by amount."
+
+[[case]]
+name = "pivot-cf-cost"
+journals = ["fixtures/oracle/reports/reading/pivots.journal"]
+source = "cashflow --pivot cost -M"
+notes = "Cash postings named by cost, monthly."
+
+[[case]]
+name = "date2-print-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "print --date2"
+notes = "Entries by their secondary dates, which print shows as the date."
+
+[[case]]
+name = "date2-reg-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register date2:2026-02"
+notes = "Postings whose secondary date is in February, shown by primary date."
+
+[[case]]
+name = "date2-reg-query-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register --date2 date2:2026-02"
+notes = "Postings whose secondary date is in February, shown by it."
+
+[[case]]
+name = "date2-reg-not-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register not:date2:2026-02"
+notes = "Postings whose secondary date isn't in February."
+
+[[case]]
+name = "date2-bal-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balance date2:2026-02"
+notes = "Without --date2, balance drops the date2: term."
+
+[[case]]
+name = "date2-bal-query-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balance --date2 date2:2026-02"
+notes = "With --date2, the date2: term narrows the report period."
+
+[[case]]
+name = "date2-bal-query-monthly"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balance -M --date2 date2:2026-01..2026-03"
+notes = "Monthly columns over the date2: term's period."
+
+[[case]]
+name = "date2-bs-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balancesheet date2:2026-02"
+notes = "A balance sheet with a date2: term and no --date2."
+
+[[case]]
+name = "date2-is-query-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "incomestatement --date2 date2:2026-02"
+notes = "An income statement over the date2: term's period."
+
+[[case]]
+name = "date2-areg-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking date2:2026-02"
+notes = "The account's transactions with a secondary date in February."
+
+[[case]]
+name = "date2-areg-flag-period"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking --date2 -p 2026-02"
+notes = "--date2 with a report period."
+
+[[case]]
+name = "date2-areg-flag-date"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking --date2 date:2026-02"
+notes = "--date2 with a date: term."
+
+[[case]]
+name = "areg-status-term"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank:checking status:*"
+notes = "Transactions picked by the account's cleared postings."
+
+[[case]]
+name = "areg-real-term"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank:checking real:1"
+notes = "Transactions picked by the account's real postings."
+
+[[case]]
+name = "areg-not-status-term"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank:checking not:status:*"
+notes = "A negated term doesn't narrow the pick; the rows show the uncleared postings."
+
+[[case]]
+name = "areg-virtual-term"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank:checking real:0"
+
+[[case]]
+name = "areg-status-terms-ored"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank status:* status:!"
+
+[[case]]
+name = "areg-status-term-start"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "aregister assets:bank:checking status:* -b 2026-02-01"
+notes = "The balance brought forward counts only the cleared postings."
+
+[[case]]
+name = "related-bal"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r assets:bank:checking"
+notes = "The other postings of the entries that touch checking."
+
+[[case]]
+name = "related-bal-monthly"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r -M expenses:food"
+notes = "What paid for food, by month."
+
+[[case]]
+name = "related-bal-cleared"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r -C assets:bank:checking"
+notes = "The status is part of the match: the rent entry's cleared checking leg selects its unmarked rent leg."
+
+[[case]]
+name = "related-bal-commodity"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r 'cur:€' travel"
+notes = "The dollar travel leg doesn't match, so it is related, but cur: then keeps only the euros."
+
+[[case]]
+name = "related-bal-dated-sibling"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r -M -e 2026-03-01 assets:bank:checking"
+notes = "A grocery leg dated after the end is related to its checking leg and lands in the last column."
+
+[[case]]
+name = "related-bal-historical"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r -H -b 2026-03-01 expenses:food:groceries"
+
+[[case]]
+name = "related-bal-real"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r -R assets:bank:savings"
+notes = "The virtual savings leg doesn't match --real, so its entry adds nothing."
+
+[[case]]
+name = "related-bal-pivot"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r --pivot trip expenses"
+
+[[case]]
+name = "related-bal-type"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance -r type:C"
+differs = "hledger matches --related postings without account types, so a type: term matches no posting and a not:type: term every one; Ledgeline matches type: as it does without --related"
+
+[[case]]
+name = "related-reg-not-type"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -r not:type:C assets:bank:checking"
+differs = "hledger matches --related postings without account types, so a type: term matches no posting and a not:type: term every one; Ledgeline matches type: as it does without --related"
+
+[[case]]
+name = "depth0-bal-flag"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance --depth expenses=0"
+notes = "A per-account depth of 0 from the flag."
+
+[[case]]
+name = "depth0-bal-query"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance depth:expenses=0"
+notes = "A per-account depth of 0 from the query."
+
+[[case]]
+name = "depth0-is"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "incomestatement --depth expenses=0"
+notes = "A per-account depth of 0 in a statement."
+
+[[case]]
+name = "depth0-bs-query"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "balancesheet depth:assets=0"
+notes = "A per-account depth of 0 in a statement, from the query."
+
+[[case]]
+name = "depth-rules-both-ways"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance --depth assets=1 depth:expenses=1"
+notes = "Per-account depths from the flag and from the query."
+
+[[case]]
+name = "depth0-with-rules"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance --depth 0 --depth expenses=1"
+notes = "Depth 0 with a per-account depth."
+
+[[case]]
+name = "depth-negated"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance not:depth:1"
+notes = "A negated depth: term."
+
+[[case]]
+name = "date-negated"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "balance not:date:2026-01"
+notes = "A negated date: term."
+
+[[case]]
+name = "dates-next-month-name"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "register '--begin=next february' --today=2025-12-15"
+notes = "The next February after today."
+
+[[case]]
+name = "dates-last-weekday"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "register '--end=last tuesday' --today=2026-02-12"
+notes = "The last Tuesday before today."
+
+[[case]]
+name = "dates-long-year"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "register --end=10000"
+notes = "A five-digit year."
+
+[[case]]
+name = "bse-pivot"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "balancesheetequity --pivot payee"
+notes = "Retained earnings with the postings pivoted."
+
+[[case]]
+name = "bse-pivot-typed-names"
+journals = ["fixtures/oracle/reports/statements/pivot-equity.journal"]
+source = "balancesheetequity --pivot kind"
+notes = "Retained earnings copy the postings whose pivoted name is a revenue or expense, and the copies aren't pivoted."
+
+[[case]]
+name = "bse-pivot-typed-names-monthly"
+journals = ["fixtures/oracle/reports/statements/pivot-equity.journal"]
+source = "balancesheetequity --pivot kind -M"
+
+[[case]]
+name = "bse-pivot-valued"
+journals = ["fixtures/oracle/reports/statements/pivot-equity.journal"]
+source = "balancesheetequity --pivot kind -V"
+notes = "Unrealised gains for the postings in a section by their pivoted name or their own account."
+
+[[case]]
+name = "bse-pivot-query"
+journals = ["fixtures/oracle/reports/statements/pivot-equity.journal"]
+source = "balancesheetequity --pivot kind equity"
+notes = "The query sees a copy as a posting to equity:retained earnings."
+
+[[case]]
+name = "bse-tag-tagged-equity"
+journals = ["fixtures/oracle/reports/statements/tagged-equity.journal"]
+source = "balancesheetequity tag:entity=work"
+notes = "A tag: query when the retained earnings account inherits a tag."
+
+[[case]]
+name = "bse-tag-tagged-gain"
+journals = ["fixtures/oracle/reports/statements/tagged-gain.journal"]
+source = "balancesheetequity -V tag:entity=home"
+notes = "A tag: query when the unrealised gain account declares a tag."
+
+[[case]]
+name = "bse-tag-equity-only"
+journals = ["fixtures/oracle/reports/statements/tagged-equity.journal"]
+source = "balancesheetequity tag:entity=home"
+notes = "Only the postings to equity's own accounts have its tag; the retained earnings copies don't."
+
+[[case]]
+name = "bse-tag-commodity-stock"
+journals = ["fixtures/oracle/reports/statements/tagged-commodity.journal"]
+source = "balancesheetequity -V tag:class=stock"
+notes = "A gain copy keeps the stock's tag though its amount is in dollars."
+
+[[case]]
+name = "bse-tag-commodity-cash"
+journals = ["fixtures/oracle/reports/statements/tagged-commodity.journal"]
+source = "balancesheetequity -V tag:class=cash"
+
+[[case]]
+name = "bse-tag-commodity-entity"
+journals = ["fixtures/oracle/reports/statements/tagged-commodity.journal"]
+source = "balancesheetequity -V -M tag:entity"
+
+[[case]]
+name = "budget-pivot"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "balance --budget --pivot desc"
+notes = "Actual postings pivoted by description; the goals keep their accounts."
+
+[[case]]
+name = "budget-rule-nth-weekday"
+journals = ["fixtures/oracle/reports/budget/nth-weekday.journal"]
+source = "balance --budget -M -b 2026-01 -e 2026-03"
+notes = "A goal on the second Monday of each month."
+
+[[case]]
+name = "budget-rule-weekdays"
+journals = ["fixtures/oracle/reports/budget/weekdays.journal"]
+source = "balance --budget -M -b 2026-01 -e 2026-03"
+notes = "A goal on two weekdays of each week."
+
+[[case]]
+name = "budget-rule-posting-date"
+journals = ["fixtures/oracle/reports/budget/posting-date.journal"]
+source = "balance --budget -M -b 2026-01 -e 2026-03"
+notes = "A goal whose posting carries its own date."
+
+[[case]]
+name = "budget-rule-assertion"
+journals = ["fixtures/oracle/reports/budget/assertion.journal"]
+source = "balance --budget -M -b 2026-01 -e 2026-02"
+notes = "A goal whose posting carries a balance assertion, checked over the goals."
+
+[[case]]
+name = "time-asserted-bal"
+journals = ["fixtures/oracle/reports/reading/time/asserted.journal"]
+source = "balance"
+notes = "Clocked time posts to an account a balance assertion checks."
+
+[[case]]
+name = "time-assert-directive-bal"
+journals = ["fixtures/oracle/reports/reading/time/assert-directive.journal"]
+source = "balance"
+notes = "An assert directive among clocked time."
+
+[[case]]
+name = "date2-reg-two-terms"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register date2:2026-01..2026-03 date2:2026-02..2026-04"
+notes = "Two date2: terms: their span, selected by primary dates."
+
+[[case]]
+name = "date2-reg-with-period"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register -p 2026-02 date2:2026-02"
+notes = "A period and a date2: term: selected by primary dates."
+
+[[case]]
+name = "date2-reg-flag-period-date"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register --date2 -p 2026-02 date:2026-01..2026-03"
+notes = "With --date2, a period and a date: term: selected by primary dates, shown by secondary ones."
+
+[[case]]
+name = "date2-reg-monthly"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register -M date2:2026-01..2026-03"
+notes = "Selected by secondary dates, grouped by primary ones."
+
+[[case]]
+name = "date2-reg-monthly-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register -M --date2 date2:2026-01..2026-03"
+notes = "Selected and grouped by secondary dates."
+
+[[case]]
+name = "date2-reg-historical"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "register -H assets date2:2026-02"
+notes = "The running total from the postings before the first in the span."
+
+[[case]]
+name = "date2-print-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "print date2:2026-02"
+notes = "Entries whose secondary date is in February."
+
+[[case]]
+name = "date2-print-flag-period"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "print --date2 -p 2026-02"
+notes = "The period by secondary dates."
+
+[[case]]
+name = "date2-print-flag-date"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "print --date2 date:2026-02"
+notes = "A date: term by primary dates, in secondary date order."
+
+[[case]]
+name = "date2-print-period-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "print -p 2026-02 date2:2026-01"
+notes = "A period by primary dates and a date2: term by secondary ones."
+
+[[case]]
+name = "date2-areg-flag-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking --date2 date2:2026-02"
+notes = "Rows by secondary date, the balance from before it."
+
+[[case]]
+name = "date2-areg-begin-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking -b 2026-02 date2:2026-01..2026-03"
+notes = "The balance brought forward by primary date."
+
+[[case]]
+name = "date2-areg-flag-date-term"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking --date2 date:2026-02"
+notes = "A date: term by primary dates, rows by secondary ones."
+
+[[case]]
+name = "date2-areg-two-terms"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "aregister assets:bank:checking date2:2026-02 date2:2026-01..2026-03"
+notes = "Two date2: terms, each by secondary dates."
+
+[[case]]
+name = "date2-cf-query-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "cashflow --date2 date2:2026-02"
+notes = "A cash flow statement over the date2: term's period."
+
+[[case]]
+name = "date2-bal-flag-period-query"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balance --date2 -p 2026-01..2026-03 date2:2026-02..2026-04"
+notes = "The period and the date2: term intersected, by secondary dates."
+
+[[case]]
+name = "date2-budget-query-flag"
+journals = ["fixtures/oracle/reports/reading/date2.journal"]
+source = "balance --budget --date2 date2:2026-02"
+notes = "A budget over the date2: term's period."
+
+[[case]]
+name = "budget-fifth-weekday"
+journals = ["fixtures/oracle/reports/budget/fifth-weekday.journal"]
+source = "balance --budget -M -b 2026-01 -e 2026-07"
+notes = "A fifth weekday a month lacks falls in the next month, with and without a from."
+
+[[case]]
+name = "forecast-fifth-weekday-print"
+journals = ["fixtures/oracle/reports/budget/fifth-weekday.journal"]
+source = "print --forecast=2026-01..2026-07"
+notes = "The same rules forecast."
+
+[[case]]
+name = "forecast-fifth-weekday-reg"
+journals = ["fixtures/oracle/reports/budget/fifth-weekday.journal"]
+source = "register --forecast=2026-01..2026-07 expenses"
+notes = "The forecast postings among the journal's."
+
+[[case]]
+name = "budget-mixed-rules"
+journals = ["fixtures/oracle/reports/budget/mixed-rules.journal"]
+source = "balance --budget -M"
+notes = "The weekday set is the longest rule: goals start on the Monday before the journal."
+
+[[case]]
+name = "budget-mixed-rules-period"
+journals = ["fixtures/oracle/reports/budget/mixed-rules.journal"]
+source = "balance --budget -M -b 2026-01 -e 2026-03"
+notes = "The goal start from the report's start."
+
+[[case]]
+name = "budget-mixed-rules-historical"
+journals = ["fixtures/oracle/reports/budget/mixed-rules.journal"]
+source = "balance --budget -M -H -b 2026-02 -e 2026-03"
+notes = "Goals before the report count with -H."
+
+[[case]]
+name = "budget-pivot-payee-monthly"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "balance --budget -M --pivot payee -e 2026-06"
+notes = "Actual postings pivoted, the goals not."
+
+[[case]]
+name = "budget-pivot-acct-query"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "balance --budget -M --pivot acct -e 2026-06 expenses"
+notes = "Pivoted by account, with an account query."
+
+[[case]]
+name = "budget-weekly-beside-monthly"
+journals = ["fixtures/oracle/reports/budget/weekly-beside-monthly.journal"]
+source = "balance --budget -M -b 2026-01 -e 2026-03"
+notes = "A weekly rule beside a monthly one is phased from the goal start, a Thursday."
+
+[[case]]
+name = "budget-weekly-beside-monthly-weeks"
+journals = ["fixtures/oracle/reports/budget/weekly-beside-monthly.journal"]
+source = "balance --budget -W -b 2026-01 -e 2026-02"
+notes = "Thursday goals in Monday weeks."
+
+[[case]]
+name = "budget-yearly-mid-year"
+journals = ["fixtures/oracle/reports/budget/yearly-mid-year.journal"]
+source = "balance --budget -b 2026-02 -e 2026-03"
+notes = "Budgeted in February by a rule phased from the report start, with no goal there."
+
+[[case]]
+name = "budget-yearly-mid-year-historical"
+journals = ["fixtures/oracle/reports/budget/yearly-mid-year.journal"]
+source = "balance --budget -M -H -b 2026-02 -e 2026-03"
+notes = "The January goal counts with -H."
+
 # --- upstream: hledger/test (generated by scripts/extract-upstream-report-tests.sh; do not edit) ---
 
 [[case]]
@@ -273,6 +1874,13 @@ notes = "18. With -H, -A also includes the transactions before the report start 
 name = "upstream-balance-1148-01"
 journals = ["fixtures/oracle/reports/upstream/balance/1148/01.journal"]
 source = "balance --flat --no-total assets"
+upstream = "hledger/test/balance/1148.test"
+notes = "balance: long commodity names widen the default amount column (#1148)"
+
+[[case]]
+name = "upstream-balance-1148-02"
+journals = ["fixtures/oracle/reports/upstream/balance/1148/02.journal"]
+source = "balance --no-total"
 upstream = "hledger/test/balance/1148.test"
 notes = "balance: long commodity names widen the default amount column (#1148)"
 
@@ -1817,6 +3425,587 @@ upstream = "hledger/test/journal/auto-postings.test"
 notes = "21. Redundant costs are still detected properly with --auto. (#2110)"
 
 [[case]]
+name = "upstream-journal-costs-04"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/02.journal"]
+source = "print --cost --infer-equity"
+upstream = "hledger/test/journal/costs.test"
+notes = "4. With --cost, --infer-equity is ignored"
+
+[[case]]
+name = "upstream-journal-costs-09"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/07.journal"]
+source = "balance --cost"
+upstream = "hledger/test/journal/costs.test"
+notes = "9. another"
+
+[[case]]
+name = "upstream-journal-costs-10"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/08.journal"]
+source = "balance --cost"
+upstream = "hledger/test/journal/costs.test"
+notes = "10. transaction in two commodities should balance out properly"
+
+[[case]]
+name = "upstream-journal-costs-11"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/08.journal"]
+source = "balance --value=cost,XXX"
+upstream = "hledger/test/journal/costs.test"
+notes = "11. --value=cost,XXX is deprecated, but should still work (for now)."
+
+[[case]]
+name = "upstream-journal-costs-12"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/08.journal"]
+source = "balance --infer-equity"
+upstream = "hledger/test/journal/costs.test"
+notes = "12. conversion postings should be generated when called --infer-equity"
+
+[[case]]
+name = "upstream-journal-costs-14"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/09.journal"]
+source = "balance --no-total"
+upstream = "hledger/test/journal/costs.test"
+notes = "14. The balancing cost should still be inferred properly, with proper sign,"
+
+[[case]]
+name = "upstream-journal-costs-17"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/11.journal"]
+source = "balance"
+upstream = "hledger/test/journal/costs.test"
+notes = "17. Differently-priced amounts of a commodity should be merged in balance report"
+
+[[case]]
+name = "upstream-journal-costs-18"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/12.journal"]
+source = "balance --no-total"
+upstream = "hledger/test/journal/costs.test"
+notes = "18. this should balance"
+
+[[case]]
+name = "upstream-journal-costs-29"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/17.journal"]
+source = "print --infer-equity"
+upstream = "hledger/test/journal/costs.test"
+notes = "29. The equity account used by --infer-equity can be customised"
+
+[[case]]
+name = "upstream-journal-costs-30"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/18.journal"]
+source = "aregister --infer-equity equity:conversion"
+upstream = "hledger/test/journal/costs.test"
+notes = "30. Inferred equity postings are generated early enough to match filters"
+
+[[case]]
+name = "upstream-journal-costs-31"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/19.journal"]
+source = "print --infer-costs"
+upstream = "hledger/test/journal/costs.test"
+notes = "31. Infer cost with first matching posting when equity postings are present"
+
+[[case]]
+name = "upstream-journal-costs-32"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/19.journal"]
+source = "print --infer-costs --cost"
+upstream = "hledger/test/journal/costs.test"
+notes = "32. Infer cost and convert to cost when equity postings are present"
+
+[[case]]
+name = "upstream-journal-costs-33"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/19.journal"]
+source = "print --infer-equity --infer-costs"
+upstream = "hledger/test/journal/costs.test"
+notes = "33. Do not infer equity postings when they are specified manually"
+
+[[case]]
+name = "upstream-journal-costs-34"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/20.journal"]
+source = "print --infer-costs"
+upstream = "hledger/test/journal/costs.test"
+notes = "34. Inferred equity postings with non-standard conversion account"
+
+[[case]]
+name = "upstream-journal-costs-35"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/21.journal"]
+source = "print --infer-costs"
+upstream = "hledger/test/journal/costs.test"
+notes = "35. Can manually make another posting match"
+
+[[case]]
+name = "upstream-journal-costs-36"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/22.journal"]
+source = "print --infer-costs"
+upstream = "hledger/test/journal/costs.test"
+notes = "36. Can manually match the corresponding amounts of different conversion posting groups so long as there is no conflict"
+
+[[case]]
+name = "upstream-journal-costs-37"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/22.journal"]
+source = "print --infer-costs --cost"
+upstream = "hledger/test/journal/costs.test"
+notes = "37. And convert to cost"
+
+[[case]]
+name = "upstream-journal-costs-38"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/23.journal"]
+source = "print --infer-costs"
+upstream = "hledger/test/journal/costs.test"
+notes = "38. Transaction posts and equity conversion postings are fine"
+
+[[case]]
+name = "upstream-journal-costs-39"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/24.journal"]
+source = "print"
+upstream = "hledger/test/journal/costs.test"
+notes = "39. A multicommodity transaction with conversion postings that we can't"
+
+[[case]]
+name = "upstream-journal-costs-40"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/25.journal"]
+source = "print --infer-costs"
+upstream = "hledger/test/journal/costs.test"
+notes = "40. We can combine ‘other’ amounts into one posting, if they still match up."
+
+[[case]]
+name = "upstream-journal-costs-41"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/26.journal"]
+source = "print"
+upstream = "hledger/test/journal/costs.test"
+notes = "41. Matching costful postings and conversion postings is done at the precision"
+
+[[case]]
+name = "upstream-journal-costs-42"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/27.journal"]
+source = "balance --monthly '--exchange=$' --end=2025-04 --no-total"
+upstream = "hledger/test/journal/costs.test"
+notes = "42. Make sure --cost interacts properly with interval reports with an early end date (#2385)"
+
+[[case]]
+name = "upstream-journal-costs-44"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/29.journal"]
+source = "print --infer-costs"
+upstream = "hledger/test/journal/costs.test"
+notes = "44. --infer-costs can infer costs for several conversion groups whose postings have the same amount,"
+
+[[case]]
+name = "upstream-journal-costs-45"
+journals = ["fixtures/oracle/reports/upstream/journal/costs/30.journal"]
+source = "print --cost"
+upstream = "hledger/test/journal/costs.test"
+notes = "45. Costful postings and conversion postings in different commodities are not matched,"
+
+[[case]]
+name = "upstream-journal-gain-01"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --no-total"
+upstream = "hledger/test/journal/gain.test"
+notes = "1. multicolumn balance report showing changes in gain"
+
+[[case]]
+name = "upstream-journal-gain-02"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --begin=2000 --no-total"
+upstream = "hledger/test/journal/gain.test"
+notes = "2. multibalance report showing changes in gain including some historical postings"
+
+[[case]]
+name = "upstream-journal-gain-03"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --begin=2000 --no-total --historical"
+upstream = "hledger/test/journal/gain.test"
+notes = "3. historical gain report"
+
+[[case]]
+name = "upstream-journal-gain-04"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --begin=2000 --no-total --cumulative"
+upstream = "hledger/test/journal/gain.test"
+notes = "4. cumulative gain report"
+
+[[case]]
+name = "upstream-journal-gain-05"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --no-total --value=2000-02-01"
+upstream = "hledger/test/journal/gain.test"
+notes = "5. use a different valuation strategy"
+
+[[case]]
+name = "upstream-journal-gain-06"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balance --monthly --gain --no-total --value=2000-02-01 --begin=2000 --historical"
+upstream = "hledger/test/journal/gain.test"
+notes = "6. use a different valuation strategy for historical"
+
+[[case]]
+name = "upstream-journal-gain-07"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/01.journal"]
+source = "balancesheet --monthly --gain --no-total"
+upstream = "hledger/test/journal/gain.test"
+notes = "7. also works in balancesheet"
+
+[[case]]
+name = "upstream-journal-gain-08"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/02.journal"]
+source = "balance --gain --end=2024 assets:stock"
+upstream = "hledger/test/journal/gain.test"
+notes = "8. With bare @ (no lot notation), --gain accumulates realised gain"
+
+[[case]]
+name = "upstream-journal-gain-09"
+journals = ["fixtures/oracle/reports/upstream/journal/gain/03.journal"]
+source = "balance --gain --end=2024 assets:stock"
+upstream = "hledger/test/journal/gain.test"
+notes = "9. Once the position is fully disposed, --gain reports realised gain only."
+
+[[case]]
+name = "upstream-journal-lots-dispose-02"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/02.journal"]
+source = "balance --lots --no-total assets:stocks"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "2. Simple single-lot disposal: the sell posting selects the appropriate lot subaccount."
+
+[[case]]
+name = "upstream-journal-lots-dispose-03"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/03.journal"]
+source = "balance --lots --no-total assets:stocks"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "3. Full lot consumption: the lot is fully consumed."
+
+[[case]]
+name = "upstream-journal-lots-dispose-04"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/04.journal"]
+source = "balance --lots --no-total assets:stocks"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "4. FIFO multi-lot disposal: sell with {} can select multiple lots, oldest first."
+
+[[case]]
+name = "upstream-journal-lots-dispose-07"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/07.journal"]
+source = "balance --lots --no-total assets:stocks"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "7. Multiple disposals reduce lots correctly."
+
+[[case]]
+name = "upstream-journal-lots-dispose-08"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/08.journal"]
+source = "balance --lots --no-total"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "8. A disposal-like posting without a transacted cost (selling price),"
+
+[[case]]
+name = "upstream-journal-lots-dispose-09"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/09.journal"]
+source = "print --lots"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "9. Explicit lot subaccount on dispose posting is accepted when it matches the resolved lot."
+
+[[case]]
+name = "upstream-journal-lots-dispose-14"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/14.journal"]
+source = "print desc:sell"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "14. Plain print (no --lots) on a multi-lot disposal collapses the per-lot"
+
+[[case]]
+name = "upstream-journal-lots-dispose-16"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/14.journal"]
+source = "print --lots desc:sell"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "16. print --lots on the same disposal shows the per-lot split with lot"
+
+[[case]]
+name = "upstream-journal-lots-dispose-17"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/15.journal"]
+source = "balance --lots --no-total assets:stocks"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "17. Bare negative lotful posting without selling price gets a lot subaccount"
+
+[[case]]
+name = "upstream-journal-lots-dispose-29"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/27.journal"]
+source = "balance --lots --no-total"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "29. Expense posting with cost basis does not get a lot subaccount."
+
+[[case]]
+name = "upstream-journal-lots-dispose-31"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/29.journal"]
+source = "print --lots --infer-equity"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "31. Disposal balance check works with --infer-equity."
+
+[[case]]
+name = "upstream-journal-lots-dispose-32"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/30.journal"]
+source = "print --infer-equity"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "32. Equity conversion amounts are rounded to the transaction's local display precision."
+
+[[case]]
+name = "upstream-journal-lots-dispose-34"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/32.journal"]
+source = "print --lots"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "34. An imprecise per-unit cost basis produces sub-Rs0.005 noise in"
+
+[[case]]
+name = "upstream-journal-lots-dispose-35"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/33.journal"]
+source = "print --lots"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "35. {{ }} total cost basis syntax works around test 25's imprecision:"
+
+[[case]]
+name = "upstream-journal-lots-dispose-36"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/34.journal"]
+source = "balance --lots --end=2026-01-03 assets cur:AAAA"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "36. When a declared commodity display style widens an inferred cost"
+
+[[case]]
+name = "upstream-journal-lots-dispose-39"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/37.journal"]
+source = "balance --lots --no-total"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "39. A priceless disposal is allowed when it is an in-kind outflow:"
+
+[[case]]
+name = "upstream-journal-lots-dispose-40"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/38.journal"]
+source = "balance --lots --no-total"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "40. Also with several priceless disposals feeding one receiving posting. #2692"
+
+[[case]]
+name = "upstream-journal-lots-dispose-41"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/39.journal"]
+source = "balance --lots --no-total"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "41. A multi-lot stock split in one transaction. The equal-quantity"
+
+[[case]]
+name = "upstream-journal-lots-dispose-42"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/40.journal"]
+source = "balance"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "42. Disposals balance at cost basis, with a single realised-gain posting"
+
+[[case]]
+name = "upstream-journal-lots-dispose-47"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/45.journal"]
+source = "balance --no-total"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "47. But an unrealised-gain posting with its own asset-side counterpart"
+
+[[case]]
+name = "upstream-journal-lots-dispose-48"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/46.journal"]
+source = "print --auto"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "48. An explicit gain posting also works with --auto (whose preliminary"
+
+[[case]]
+name = "upstream-journal-lots-dispose-50"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/48.journal"]
+source = "balance --lots --no-total"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "50. print shows the cost basis annotations inferred by lot processing,"
+
+[[case]]
+name = "upstream-journal-lots-dispose-51"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/49.journal"]
+source = "print desc:sell"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "51. And a multi-lot disposal is printed with the unspecified basis `{}`."
+
+[[case]]
+name = "upstream-journal-lots-dispose-57"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/55.journal"]
+source = "balance --cost --no-total assets:stocks"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "57. -B converts lot postings at cost basis: after a partial sale the"
+
+[[case]]
+name = "upstream-journal-lots-dispose-58"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/55.journal"]
+source = "balance --value=transacted --no-total assets:stocks"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "58. --value=transacted shows the transacted amounts (net cash invested) instead."
+
+[[case]]
+name = "upstream-journal-lots-dispose-59"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/56.journal"]
+source = "balance --cost"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "59. So cost reports balance, like the entries: after selling everything"
+
+[[case]]
+name = "upstream-journal-lots-dispose-60"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/57.journal"]
+source = "register --cost assets:stocks"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "60. Also for a disposal from several lots, whose per-lot fragments are"
+
+[[case]]
+name = "upstream-journal-lots-dispose-61"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/58.journal"]
+source = "print --cost desc:sell"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "61. print -B shows lot postings converted too."
+
+[[case]]
+name = "upstream-journal-lots-dispose-63"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/60.journal"]
+source = "print --infer-equity desc:sell"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "63. --infer-equity on a lot disposal: the conversion postings record the"
+
+[[case]]
+name = "upstream-journal-lots-dispose-64"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/61.journal"]
+source = "balance --infer-equity"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "64. And the whole journal's balance is zero with --infer-equity."
+
+[[case]]
+name = "upstream-journal-lots-dispose-65"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/62.journal"]
+source = "print --infer-equity desc:sell"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "65. A disposal from several lots gets one pair of conversion postings,"
+
+[[case]]
+name = "upstream-journal-lots-dispose-68"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/65.journal"]
+source = "balance --infer-equity"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "68. With an unspecified {} basis (as in collapsed multi-lot output), the pair"
+
+[[case]]
+name = "upstream-journal-lots-dispose-71"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/68.journal"]
+source = "print --infer-costs"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "71. --infer-costs adds the cost to the lot acquire posting, wherever it is in the entry."
+
+[[case]]
+name = "upstream-journal-lots-dispose-81"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/78.journal"]
+source = "balance --no-total type:G"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "81. A lot selector agrees with a lot's cost at the selector's own"
+
+[[case]]
+name = "upstream-journal-lots-dispose-83"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/80.journal"]
+source = "print desc:sell"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "83. With several accounts declared with the G/Gain type, inferred gain postings use the first one declared."
+
+[[case]]
+name = "upstream-journal-lots-dispose-85"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/82.journal"]
+source = "print desc:sell"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "85. And a written gain is checked against the apportioned total (#2839)."
+
+[[case]]
+name = "upstream-journal-lots-dispose-89"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/83.journal"]
+source = "register tag:lotsplit"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "89."
+
+[[case]]
+name = "upstream-journal-lots-dispose-90"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/83.journal"]
+source = "register --lots tag:lotsplit"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "90. With --lots, the per-lot fragments have the tag."
+
+[[case]]
+name = "upstream-journal-lots-dispose-93"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/86.journal"]
+source = "balance --no-total type:G"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "93. Likewise a lot selector's trailing zeros: {$46.00} selects only the"
+
+[[case]]
+name = "upstream-journal-lots-dispose-95"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/87.journal"]
+source = "print date:2018-02"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "95. print shows the entries as written."
+
+[[case]]
+name = "upstream-journal-lots-dispose-96"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/87.journal"]
+source = "balance --cost"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "96. The balance report at cost balances."
+
+[[case]]
+name = "upstream-journal-lots-dispose-97"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-dispose/87.journal"]
+source = "register tag:_atcost-disposal cur:FOO"
+upstream = "hledger/test/journal/lots-dispose.test"
+notes = "97. The postings priced at cost have the _atcost-disposal hidden tag, for review."
+
+[[case]]
+name = "upstream-journal-lots-short-07"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-short/07.journal"]
+source = "balance --lots --no-total"
+upstream = "hledger/test/journal/lots-short.test"
+notes = "7. Covering with LIFO."
+
+[[case]]
+name = "upstream-journal-lots-short-08"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-short/08.journal"]
+source = "balance --lots --no-total"
+upstream = "hledger/test/journal/lots-short.test"
+notes = "8. Covering with HIFO takes the highest short-sale price first (realising the largest gain first)."
+
+[[case]]
+name = "upstream-journal-lots-short-09"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-short/09.journal"]
+source = "balance --lots --no-total"
+upstream = "hledger/test/journal/lots-short.test"
+notes = "9. Covering part of a specific lot with SPECID."
+
+[[case]]
+name = "upstream-journal-lots-short-16"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-short/16.journal"]
+source = "balancesheet --cost --end=2026-02"
+upstream = "hledger/test/journal/lots-short.test"
+notes = "16. At cost, a short position offsets the cash received."
+
+[[case]]
+name = "upstream-journal-lots-short-17"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-short/17.journal"]
+source = "balancesheet --market --end=2026-02"
+upstream = "hledger/test/journal/lots-short.test"
+notes = "17. At market value, the difference is the unrealised gain."
+
+[[case]]
+name = "upstream-journal-lots-short-18"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-short/18.journal"]
+source = "balance --gain --end=2026-02"
+upstream = "hledger/test/journal/lots-short.test"
+notes = "18. bal --gain shows a short's unrealised gain (positive when the price has fallen)."
+
+[[case]]
+name = "upstream-journal-lots-short-19"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-short/19.journal"]
+source = "balancesheetequity"
+upstream = "hledger/test/journal/lots-short.test"
+notes = "19. After covering, the realised gain is revenue (shown in bse as retained earnings) and the liability is gone."
+
+[[case]]
+name = "upstream-journal-lots-short-27"
+journals = ["fixtures/oracle/reports/upstream/journal/lots-short/27.journal"]
+source = "balance --no-total --lots"
+upstream = "hledger/test/journal/lots-short.test"
+notes = "27. Long lots (in asset accounts) and short lots (in liability accounts) of a commodity are separate pools, which may use different methods even when one is global."
+
+[[case]]
 name = "upstream-journal-status-01"
 journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
 source = "print"
@@ -2403,6 +4592,34 @@ journals = ["fixtures/oracle/reports/upstream/journal/valuation2/18.journal"]
 source = "balance --no-total --exchange=XYZ"
 upstream = "hledger/test/journal/valuation2.test"
 notes = "35. A valuation commodity that is known but has no conversion prices"
+
+[[case]]
+name = "upstream-journal-valuechange-01"
+journals = ["fixtures/oracle/reports/upstream/journal/valuechange/01.journal"]
+source = "balance --monthly --valuechange --begin=2000"
+upstream = "hledger/test/journal/valuechange.test"
+notes = "1. multicolumn balance report showing changes in period-end values"
+
+[[case]]
+name = "upstream-journal-valuechange-02"
+journals = ["fixtures/oracle/reports/upstream/journal/valuechange/01.journal"]
+source = "balance --monthly --valuechange --cumulative --begin=2000"
+upstream = "hledger/test/journal/valuechange.test"
+notes = "2. Cumulative multicolumn balance report showing changes in period-end values"
+
+[[case]]
+name = "upstream-journal-valuechange-03"
+journals = ["fixtures/oracle/reports/upstream/journal/valuechange/01.journal"]
+source = "balance --monthly --valuechange --historical --begin=2000"
+upstream = "hledger/test/journal/valuechange.test"
+notes = "3. Historical multicolumn balance report showing changes in period-end values is"
+
+[[case]]
+name = "upstream-journal-valuechange-04"
+journals = ["fixtures/oracle/reports/upstream/journal/valuechange/01.journal"]
+source = "balancesheet --monthly --no-total --valuechange --begin=2000"
+upstream = "hledger/test/journal/valuechange.test"
+notes = "4. Balance sheet also reports on value change, and --valuechange overrides"
 
 [[case]]
 name = "upstream-journal-virtual-postings-01"

@@ -346,9 +346,11 @@ On the days `hledger --forecast` fires it, from the first projected day:
   full list of forms is in [Budget](../budget.md).
 - A dated rule, `~ 2027-03-01` or `~ 2027q2`, fires once.
 
-`hledger balance --budget` places a bare `~ weekly` goal on Mondays instead.
-The Budget tab follows that report, and the Projections tab follows
-`--forecast`.
+`hledger balance --budget` counts a bare `~ weekly` goal from the start of
+the budget instead: a Monday when it is the only rule, the 1st of the month
+beside a `~ monthly` one (see
+[Budget](../budget.md#periods-that-are-more-than-an-interval)). The Budget
+tab follows that report, and the Projections tab follows `--forecast`.
 
 ## Amounts follow your main journal's commodity styles
 
@@ -404,8 +406,8 @@ transactions.
   their own works too. The Projections page warns when this applies.
 - A bare number, such as `2`, is written with no commodity, as hledger 2.0 and 1.52
   write it.
-- Queries Ledgeline does not evaluate yet (`expr:`, `type:`, `date2:`) keep the
-  rule in the file but it never fires, and the page says why.
+- Queries Ledgeline does not evaluate yet (`inacct:`, or a `date:` inside an
+  `expr:`) keep the rule in the file but it never fires, and the page says why.
 
 ### Editing rules on the Projections page
 

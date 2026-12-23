@@ -1,7 +1,7 @@
-fields date, desc, amt
+fields id, date, desc, acct, amt
+merge while %id ^$
 description %desc
-account1 assets:cash
-amount1  -%amt
 each row
- account expenses:food
+ account %acct
  amount  %amt
+ comment invoice %id_1, row 2 has %acct_2

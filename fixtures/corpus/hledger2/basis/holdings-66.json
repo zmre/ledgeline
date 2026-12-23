@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 66,
   "title": "66. A holding held for less than a year has no XIRR: annualising a shorter period's return",
   "journal": "holdings-66.journal",

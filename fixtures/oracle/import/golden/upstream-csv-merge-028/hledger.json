@@ -2,22 +2,22 @@
   {
     "tcode": "",
     "tcomment": "",
-    "tdate": "2026-01-01",
+    "tdate": "2026-01-05",
     "tdate2": null,
-    "tdescription": "coffee",
+    "tdescription": "invoice",
     "tindex": 1,
     "tpostings": [
       {
-        "paccount": "assets:cash",
+        "paccount": "assets:receivable",
         "pamount": [
           {
             "acommodity": "",
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": -3,
+              "decimalMantissa": 100,
               "decimalPlaces": 0,
-              "floatingPoint": -3
+              "floatingPoint": 100
             },
             "astyle": {
               "ascommodityside": "L",
@@ -30,26 +30,31 @@
           }
         ],
         "pbalanceassertion": null,
-        "pcomment": "",
+        "pcomment": "invoice 1001, row 2 has assets:receivable",
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
         "preal": "RealPosting",
         "pstatus": "Unmarked",
-        "ptags": [],
+        "ptags": [
+          [
+            "assets",
+            "receivable"
+          ]
+        ],
         "ptransaction_": "1"
       },
       {
-        "paccount": "expenses:food",
+        "paccount": "income:sales",
         "pamount": [
           {
             "acommodity": "",
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 3,
+              "decimalMantissa": -100,
               "decimalPlaces": 0,
-              "floatingPoint": 3
+              "floatingPoint": -100
             },
             "astyle": {
               "ascommodityside": "L",
@@ -62,13 +67,18 @@
           }
         ],
         "pbalanceassertion": null,
-        "pcomment": "",
+        "pcomment": "invoice 1001, row 2 has assets:receivable",
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
         "preal": "RealPosting",
         "pstatus": "Unmarked",
-        "ptags": [],
+        "ptags": [
+          [
+            "assets",
+            "receivable"
+          ]
+        ],
         "ptransaction_": "1"
       }
     ],
@@ -81,96 +91,7 @@
       },
       {
         "sourceColumn": 1,
-        "sourceLine": 2,
-        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/028.csv"
-      }
-    ],
-    "tstatus": "Unmarked",
-    "ttags": []
-  },
-  {
-    "tcode": "",
-    "tcomment": "",
-    "tdate": "2026-01-02",
-    "tdate2": null,
-    "tdescription": "tea",
-    "tindex": 2,
-    "tpostings": [
-      {
-        "paccount": "assets:cash",
-        "pamount": [
-          {
-            "acommodity": "",
-            "acost": null,
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": -2,
-              "decimalPlaces": 0,
-              "floatingPoint": -2
-            },
-            "astyle": {
-              "ascommodityside": "L",
-              "ascommodityspaced": false,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 0,
-              "asrounding": "NoRounding"
-            }
-          }
-        ],
-        "pbalanceassertion": null,
-        "pcomment": "",
-        "pdate": null,
-        "pdate2": null,
-        "poriginal": null,
-        "preal": "RealPosting",
-        "pstatus": "Unmarked",
-        "ptags": [],
-        "ptransaction_": "2"
-      },
-      {
-        "paccount": "expenses:food",
-        "pamount": [
-          {
-            "acommodity": "",
-            "acost": null,
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": 2,
-              "decimalPlaces": 0,
-              "floatingPoint": 2
-            },
-            "astyle": {
-              "ascommodityside": "L",
-              "ascommodityspaced": false,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 0,
-              "asrounding": "NoRounding"
-            }
-          }
-        ],
-        "pbalanceassertion": null,
-        "pcomment": "",
-        "pdate": null,
-        "pdate2": null,
-        "poriginal": null,
-        "preal": "RealPosting",
-        "pstatus": "Unmarked",
-        "ptags": [],
-        "ptransaction_": "2"
-      }
-    ],
-    "tprecedingcomment": "",
-    "tsourcepos": [
-      {
-        "sourceColumn": 1,
-        "sourceLine": 2,
-        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/028.csv"
-      },
-      {
-        "sourceColumn": 1,
-        "sourceLine": 3,
+        "sourceLine": 4,
         "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/028.csv"
       }
     ],

@@ -1,0 +1,10 @@
+; check commodities: a commodity alias declared after the amounts still
+; applies to them.
+account assets:bank
+account equity
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity  $-10
+
+commodity USD 1000.00  ; alias: $

@@ -1,0 +1,12 @@
+; Invented: a monthly goal whose posting carries its own date.
+
+~ monthly from 2026-01
+    (expenses:rent)    $900  ; date: 2026-01-15
+
+2026-01-03 rent
+    expenses:rent   $900
+    assets:bank
+
+2026-02-03 rent
+    expenses:rent   $950
+    assets:bank

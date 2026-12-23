@@ -24,6 +24,23 @@ The first word of a block's source is its command. It is either an hledger comma
 
 Query terms work as in hledger: account names and patterns, `desc:`, `payee:`, `tag:`, `amt:`, `cur:`, `date:`, `not:` and the rest. A query term may not start with `-` or `@`, may not hold control characters, and may be at most 300 characters long.
 
+### Computed without hledger
+
+Reporter computes some hledger commands itself, giving hledger's answer, so they work where hledger can't run. On a computer it still runs hledger for everything else, and whenever its own reading of the books stops with an error, so you see hledger's message. Its answers are checked against hledger's for the same commands over hundreds of test journals.
+
+| Command | Computed by Reporter | Still needs hledger |
+| --- | --- | --- |
+| `print` | Queries (including `find:`, `change:` and `balance:`), periods, `-C`/`-P`/`-U`/`-R`, `-B`, `-V`, `-X`, `--value`, `--infer-costs`, `--infer-equity`, `--lots`, `--auto`, `--forecast`, `--alias`, `--pivot` on any field or tag, `--invert`, `--date2` and `date2:`, several journals, timedot and timeclock files | journals that include a CSV file |
+| `balance` | With or without an interval (`-D`, `-W`, `-M`, `-Q`, `-Y`, or one in a period, such as `every 15th day` or `every tue`), periods, queries (including `type:`, `cur:`, `amt:`, `find:`, `change:` and `balance:`), `-C`/`-P`/`-U`/`-R`, `-B`, `-V`, `-X`, `--value`, `--infer-costs`, `--infer-equity`, `--lots`, `--valuechange`, `--gain`, list and tree (`-l`, `-t`), `--depth` and `depth:`, `--drop`, `-H`, `--cumulative`, `--change`, `-T`, `-A`, `-N`, `-E`, `--declared`, `-S`, `-%`, `--invert`, `-r`, `--count`, `--transpose`, `--summary-only`, `--budget` and `--budget=DESCPAT` (with `--pivot`, and with every rule hledger reads), `--auto`, `--forecast`, `--alias`, `--pivot` on any field or tag, `--date2` and `date2:`, several journals, timedot and timeclock files | `--budget` with `-r`, and journals that include a CSV file |
+| `register` | With or without an interval (`-D`, `-W`, `-M`, `-Q`, `-Y`, or one in a period, such as `every 15th day` or `every tue`), periods, queries (including `type:`, `cur:`, `amt:`, `find:`, `change:` and `balance:`), `-C`/`-P`/`-U`/`-R`, `-B`, `-V`, `-X`, `--value`, `--infer-costs`, `--infer-equity`, `--lots`, `--depth` and `depth:`, `--drop`, `-H`, `--cumulative`, `-A`, `-E`, `-r`, `--invert`, `--auto`, `--forecast`, `--alias`, `--pivot` on any field or tag, `--date2` and `date2:`, several journals, timedot and timeclock files | journals that include a CSV file |
+| `aregister` | The account and a query after it (including `type:`, `cur:`, `amt:`, `status:`, `real:`, `find:`, `change:` and `balance:`), periods, `-C`/`-P`/`-U`/`-R`, `-B`, `-V`, `-X`, `--value`, `--infer-costs`, `--infer-equity`, `--lots`, `-H`, `--cumulative`, `-A`, `-E`, `--invert`, `--auto`, `--forecast`, `--alias`, `--pivot` on any field or tag, `--date2` and `date2:`, several journals, timedot and timeclock files | journals that include a CSV file |
+| `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow` | Each section as `balance` computes it: intervals, periods, queries (including `type:`, `cur:`, `amt:`, `find:`, `change:` and `balance:`), `-C`/`-P`/`-U`/`-R`, `-B`, `-V`, `-X`, `--value`, `--infer-costs`, `--infer-equity`, `--lots`, `--valuechange`, `--gain`, list and tree (`-l`, `-t`), `--depth` and `depth:`, `--drop`, `-H`, `--cumulative`, `--change`, `-T`, `-A`, `-N`, `-E`, `--declared`, `-S`, `-%`, `--count`, `--summary-only`, `--auto`, `--forecast`, `--alias`, `--pivot` on any field or tag, `--date2` and `date2:`, several journals, timedot and timeclock files. Also the sections, their signs, the net row, the title, and `balancesheetequity`'s retained earnings and, valued, its unrealised gains | journals that include a CSV file |
+| Every other hledger command | | All of it, for now |
+
+Every command reads boolean queries too (`expr:`, `any:` and `all:`). Each still needs hledger for an `inacct:` or `inacctonly:` term, a `date:`, `date2:` or `depth:` inside a boolean query, and a year after 9999.
+
+Where hledger can't run, a block that needs it says what it needs.
+
 ### Flags
 
 | Group | Flags |

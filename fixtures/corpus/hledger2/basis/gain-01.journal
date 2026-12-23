@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/journal/gain.test, input of case 1: 1. multicolumn balance report showing changes in gain
+; hledger main hledger/test/journal/gain.test, input of case 1: 1. multicolumn balance report showing changes in gain
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 P 1999/12/01 stock  1 A
 P 2000/01/01 stock  2 A

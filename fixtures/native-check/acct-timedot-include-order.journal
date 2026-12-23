@@ -1,0 +1,11 @@
+; check accounts: a timedot file's entries are checked where its include
+; sits, so its undeclared account is named before a later entry's.
+commodity $1000.00
+commodity 1.00
+account assets:bank
+
+include include/hours.timedot
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

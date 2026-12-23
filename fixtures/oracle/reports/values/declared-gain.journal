@@ -1,0 +1,20 @@
+; Invented books whose unrealised gain account is declared with type U, beside
+; an account whose name alone reads as unrealised gains: the declaration wins.
+
+commodity $1,000.00
+
+account assets:broker
+account assets:checking
+account equity:opening
+account equity:unrealized gains
+account equity:paper gains  ; type: U
+
+P 2026-06-30 ACME $12.00
+
+2026-01-02 opening
+    assets:checking       $5,000.00
+    equity:opening
+
+2026-02-10 buy shares
+    assets:broker        100 ACME @ $10.00
+    assets:checking

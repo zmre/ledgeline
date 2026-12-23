@@ -47,6 +47,7 @@ pub mod saas;
 mod sections;
 mod statement_shape;
 pub mod subscriptions;
+pub mod type_words;
 pub mod types;
 
 // `pub(crate)`, not private: `crate::projections` builds the same fixtures
@@ -73,7 +74,8 @@ pub use account_report::{
 pub use account_types::{
     ACCOUNT_TYPE_TAG, AccountDecl, AccountType, AccountTypes, accepted_type_tags, account_decls,
     account_decls_from, cash_predicate, declared_types, entered_negated, is_account_type,
-    parse_account_type_tag, resolve_account_type, signed_entry,
+    is_group_type, listed_account_type, parse_account_type_tag, resolve_account_type,
+    resolve_group_type, signed_entry,
 };
 pub use accounts::{RootCategory, account_matches, categorize};
 pub use aggregate::{PostingFilter, account_totals, at_depth, effective_date, roll_up};
@@ -143,6 +145,7 @@ pub use subscriptions::{
     Cadence, CommodityCost, DEFAULT_EXCLUDE_DESC, Subscription, SubscriptionOpts,
     SubscriptionsReport, detect_subscriptions, detect_subscriptions_converted,
 };
+pub use type_words::{NameHint, languages_text, name_hint};
 pub use types::{
     FromCost, PeriodReport, PeriodRow, ReportMeta, ReportRow, RowKind, Section, SectionedReport,
 };

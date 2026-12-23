@@ -33,7 +33,7 @@ Reporter is part of the Ledgeline repository and is released with it. Until the 
 cargo run -p ledgeline-reporter -- ~/books
 ```
 
-Reporter runs hledger 2 for most reports. It looks for `$LEDGELINE_HLEDGER`, then an `hledger` beside its own program, then `hledger` on your `PATH`. Reporter's own [report commands](commands.md#commands-reporter-computes) and the Metrics tab work without hledger.
+Reporter runs hledger 2 for most reports. It looks for `$LEDGELINE_HLEDGER`, then an `hledger` beside its own program, then `hledger` on your `PATH`. Reporter's own [report commands](commands.md#commands-reporter-computes), the Metrics tab and [some hledger commands](commands.md#computed-without-hledger) work without hledger.
 
 ## Opening a folder
 

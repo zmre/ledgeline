@@ -1,0 +1,9 @@
+commodity AAA  ; lots:
+
+2026-01-01 buy
+    assets:a    7 AAA {$7.14} @@ $50
+    assets:c
+
+2026-02-01 sell
+    assets:a   -7 AAA {$7.14} @@ $70
+    assets:c

@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 34,
   "title": "34. -E/--empty also shows zero-units lines for fully disposed",
   "journal": "holdings-33.journal",

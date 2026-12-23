@@ -1,3 +1,2 @@
 fields id, date
-if %id 1
- merge while %id < x
+merge while

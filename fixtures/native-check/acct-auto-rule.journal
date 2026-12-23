@@ -1,0 +1,12 @@
+; check accounts: plain check runs without --auto, so an account that only an
+; auto posting rule names is not checked.
+commodity $1000.00
+account assets:bank
+account expenses:food
+
+= expenses:food
+    (budget:food)  *-1
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

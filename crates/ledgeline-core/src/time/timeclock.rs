@@ -165,6 +165,14 @@ impl Session {
     }
 }
 
+/// The longest session hledger reads, in days from its clock-in date to its
+/// clock-out date. One day more is refused at the `o` line ("This session is
+/// too long"), which also keeps a typo in a year from splitting one session
+/// into millions of daily pieces. Measured on hledger 2.0.99: an `o` exactly
+/// 1,000,000 days after its `i` reads, 1,000,001 days is refused, whatever
+/// the times of day.
+pub const MAX_SESSION_DAYS: i64 = 1_000_000;
+
 /// The time from `start` to `end` cut at each midnight: `(date, duration)`
 /// per day, in order; empty when `end` is not after `start`.
 #[must_use]
@@ -286,10 +294,22 @@ pub fn parse(text: &str) -> TimeclockFile {
                     Some(slot) => {
                         let at = open[slot];
                         let session = &mut file.sessions[at];
+                        let days =
+                            days_from_iso(&clock_out.at.date) - days_from_iso(&session.start.date);
                         if clock_out.at.epoch_seconds() < session.start.epoch_seconds() {
                             problem = Some((
                                 FindingKind::Pairing,
                                 "clock-out is before its clock-in".to_string(),
+                            ));
+                            ClockLineKind::Invalid
+                        } else if days > MAX_SESSION_DAYS {
+                            problem = Some((
+                                FindingKind::Pairing,
+                                format!(
+                                    "this session spans {days} days; hledger refuses sessions \
+                                     longer than {MAX_SESSION_DAYS} days (check its dates for a \
+                                     typo)"
+                                ),
                             ));
                             ClockLineKind::Invalid
                         } else {
@@ -513,6 +533,28 @@ i 2026-09-04 08:00 a\ni 2026-09-04 08:30 b\no 2026-09-04 09:00 a\no 2026-09-04 0
         );
         assert!(parse("o 2026-09-06 08:00\n").has_errors());
         assert!(parse("i 2026-09-06 08:00 a\no 2026-09-05 08:00\n").has_errors());
+    }
+
+    /// hledger 2.0.99 reads an `o` 1,000,000 days after its `i` (4737-11-28
+    /// is 1,000,000 days after 2000-01-01) and refuses one day more at the
+    /// `o` line, whatever the times of day.
+    #[test]
+    fn refuses_a_session_longer_than_a_million_days() {
+        let longest = parse("i 2000-01-01 12:00:00 a\no 4737-11-28 00:00:01\n");
+        assert!(!longest.has_errors(), "{:?}", longest.findings);
+        assert_eq!(longest.sessions[0].end, Some(Moment::new("4737-11-28", 1)));
+
+        let too_long = parse("i 2000-01-01 00:00:00 a\no 4737-11-29 00:00:00\n");
+        assert!(too_long.has_errors());
+        assert_eq!(too_long.findings[0].line, 2);
+        assert_eq!(too_long.findings[0].kind, FindingKind::Pairing);
+        assert!(
+            too_long.findings[0].message.contains("1000001 days"),
+            "{}",
+            too_long.findings[0].message
+        );
+        assert_eq!(too_long.lines[1].kind, ClockLineKind::Invalid);
+        assert!(too_long.sessions[0].end.is_none());
     }
 
     /// As hledger 1.52 printed each (2026-11-26, /tmp/p46w): indented `;`

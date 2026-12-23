@@ -1,0 +1,10 @@
+commodity ABC ; lots:
+
+2020-03-08 buy
+    assets:cash        -$20
+    assets:broker1      5 ABC
+
+2020-06-01 donate from two programs
+    assets:broker1       -5 ABC {}
+    expenses:charity:a    3 ABC
+    expenses:charity:b    2 ABC

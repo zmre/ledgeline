@@ -97,7 +97,28 @@ fn books_with_no_receivable_account_say_how_to_declare_one() {
 
 #[test]
 fn hledger_reports_need_hledger() {
-    let error = run(&books(), "bal").expect_err("hledger");
+    let error = run(&books(), "reg inacct:a").expect_err("hledger");
+    assert!(
+        matches!(error, EngineError::NeedsHledger { .. }),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn core_computes_register_blocks() {
+    let table = run(&books(), "reg").expect("computed by core");
+    assert!(!table.rows.is_empty());
+    let table = run(&books(), "areg bank").expect("computed by core");
+    assert!(!table.rows.is_empty());
+}
+
+#[test]
+fn core_computes_balance_blocks() {
+    let table = run(&books(), "bal -t").expect("computed by core");
+    assert!(!table.rows.is_empty());
+    let table = run(&books(), "bal --budget").expect("computed by core");
+    assert!(table.totals.is_some());
+    let error = run(&books(), "bal inacct:a").expect_err("hledger");
     assert!(
         matches!(error, EngineError::NeedsHledger { .. }),
         "{error:?}"

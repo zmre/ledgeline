@@ -339,7 +339,31 @@ fn check_conversion_postings(
     if looks_zero(&residual) {
         return Ok(());
     }
+    if !real.iter().any(|w| is_gain(w)) {
+        return fail(no_gain_posting_error(cfg, &gain));
+    }
     fail(conversion_basis_error(cfg, &basis, None)?)
+}
+
+/// `noGainPostingErr`: a disposal with equity conversion postings and a
+/// realised gain, but no posting to a Gain account.
+fn no_gain_posting_error(cfg: &Config, gain: &BTreeMap<Commodity, Amount>) -> String {
+    let shown: Vec<String> = gain
+        .values()
+        .filter(|amount| !amount.quantity.is_zero())
+        .map(|amount| {
+            let style = cfg.style(&amount.commodity).unwrap_or(&amount.style);
+            show_amount(&Amount {
+                style: style.clone(),
+                ..amount.clone()
+            })
+        })
+        .collect();
+    format!(
+        "This disposal has a realised gain of {}, but no gain posting.\nWith equity conversion \
+         postings, the gain posting must use a Gain account\n(declare it with \"type: G\").",
+        shown.join(", ")
+    )
 }
 
 /// `conversionBasisErr`: the basis the conversion postings should record,

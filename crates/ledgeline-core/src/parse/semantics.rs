@@ -19,7 +19,40 @@
 //! before the directive included (hledger 1.52 too): its symbol side and
 //! spacing, decimal mark and digit groups, with each amount's precision as
 //! written. Only the decimal mark used to READ a number is positional, and
-//! the parser has already used it. [`apply_declared_styles`].
+//! the parser has already used it. [`apply_styles`].
+//!
+//! # An undeclared commodity has one style too
+//!
+//! A commodity no directive styles gets one display style, settled from its
+//! amounts the way hledger's `canonicalStyle` settles it, and that styles
+//! every amount of it like a declared style would ([`settled_styles`],
+//! [`settle_style`]). `EUR10.00` then `1.000,00 EUR` show as `EUR10,00` and
+//! `EUR1.000,00`. Verified with hledger 2.0.99 (and 1.52) `print -O json`
+//! on invented journals, 2026-12-19:
+//!
+//! - The amounts that count, in this order: `P` directive amounts, then every
+//!   posting amount in file order, an inferred one included. Costs, lot costs
+//!   and balance assertions are styled but do not count (`5 EUR`, `-5 EUR`
+//!   and `@ 1.000,50 EUR` show the cost as `@ 1000.50 EUR`).
+//! - The symbol's side and spacing are the first amount's.
+//! - The digit groups (mark and sizes) are the first ones written.
+//! - The decimal mark is the one those groups imply (`,` beside `.` groups,
+//!   else `.`); with no groups, the first decimal mark written, else `.`.
+//! - Only a written mark counts. `decimal-mark ,` says how to read numbers,
+//!   so under it `2 AAA` and `-2 AAA` settle to a `.` mark, while `3,5 BBB`
+//!   keeps its `,`.
+//! - A commodity with only one amount keeps that amount's style as written,
+//!   so `-1712 D` has no decimal mark at all (JSON `asdecimalmark: null`).
+//! - Each amount keeps its own precision (`print` does not round).
+//! - hledger settles the styles once more after balancing, so the amount a
+//!   balance assignment posts and the leg inferred beside it count, and so
+//!   do the legs lot tracking infers (the `-2 AAA` an equity leg takes
+//!   opposite `2 AAA {1.500 EUR}`), but not the gain posting it adds
+//!   ([`settle_again`], [`settle_after_lots`]).
+//!
+//! hledger reads each `-f` file on its own and the first file's style wins
+//! for every file; Ledgeline reads one file tree, whose `include`s settle one
+//! style together, as hledger's do.
 //!
 //! # Commodity aliases canonicalise
 //!
@@ -51,11 +84,13 @@
 use super::ParseError;
 use crate::decimal::Dec;
 use crate::model::{
-    Amount, AmountStyle, AutoAmount, Commodity, CommodityAlias, CostKind, Journal, Posting,
-    WrittenCommodity,
+    Amount, AmountStyle, AutoAmount, Commodity, CommodityAlias, CostKind, DigitGroups, Journal,
+    Posting, WrittenCommodity,
 };
-use crate::price_table::AliasRate;
-use std::collections::{BTreeMap, HashMap};
+use crate::price_table::{AliasRate, PriceTable};
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// The places a non-terminating unit-alias conversion is kept at (hledger
 /// 2's JSON reports such a quantity at ten).
@@ -65,14 +100,49 @@ pub(crate) const UNIT_PLACES: u32 = 10;
 const REPEATING_PRECISION: u32 = 8;
 
 /// Apply every journal-wide commodity rule to a freshly parsed journal.
+/// `declared` holds every commodity whose amounts were read with a declared
+/// style (the journal's own, or one lent by the journal it is read beside);
+/// the rest get the style hledger settles from their amounts.
 ///
 /// # Errors
 /// [`ParseError`] on decimal overflow while converting or re-inferring.
-pub(super) fn finish(journal: &mut Journal) -> Result<(), ParseError> {
+pub(super) fn finish(
+    journal: &mut Journal,
+    declared: &HashSet<Commodity>,
+) -> Result<(), ParseError> {
     merge_declarations(journal);
     canonicalise(journal)?;
-    apply_declared_styles(journal);
+    apply_styles(journal, declared);
     Ok(())
+}
+
+/// Settle each undeclared commodity's style again, as hledger does once it
+/// has balanced the journal: amounts inferred since [`finish`] (a balance
+/// assignment's, and the leg inferred beside it) count as amounts of their
+/// commodity too. `declared` as for [`finish`].
+pub(super) fn settle_again(journal: &mut Journal, declared: &HashSet<Commodity>) {
+    apply_styles(journal, declared);
+}
+
+/// [`settle_again`] once lot tracking has balanced the journal the hledger 2
+/// way: an amount it infers (the `-2 AAA` an equity leg takes, where the
+/// parser inferred a cost) counts as one more amount of its commodity, and a
+/// cost it adds takes its commodity's style. A style lent by another journal
+/// is not known here and settles like an undeclared one; its amounts all
+/// share it, so it settles to itself.
+///
+/// This only adds to what [`finish`] counted: a leg the parser inferred at
+/// cost (`-$275` opposite `5 AAPL {$55}`) has already counted towards its
+/// commodity, though lot tracking replaces it and hledger never sees it.
+/// Such a commodity can show a `.` mark where hledger leaves it unset, which
+/// it shows as `.` too.
+pub(crate) fn settle_after_lots(journal: &mut Journal) {
+    let declared: HashSet<Commodity> = journal
+        .commodity_styles
+        .iter()
+        .map(|(commodity, _)| commodity.clone())
+        .collect();
+    settle_again(journal, &declared);
 }
 
 /// One entry per commodity in `commodity_styles` (the last declared style, at
@@ -407,16 +477,19 @@ fn reinfer(postings: &mut [Posting]) -> Result<(), ParseError> {
     super::infer_elided(postings, |posting| posting.elided)
 }
 
-/// Style every amount of a declared commodity with its (merged) declared
-/// style, keeping each amount's own precision.
-fn apply_declared_styles(journal: &mut Journal) {
-    if journal.commodity_styles.is_empty() {
+/// Style every amount of a commodity with its one display style, keeping each
+/// amount's own precision: the (merged) declared style, else the style
+/// settled from the commodity's amounts ([`settled_styles`]). A commodity in
+/// `declared` that the journal does not declare itself was read with a style
+/// lent from outside, and keeps it.
+fn apply_styles(journal: &mut Journal, declared: &HashSet<Commodity>) {
+    let mut styles = settled_styles(journal, declared);
+    styles.extend(journal.commodity_styles.iter().cloned());
+    if styles.is_empty() {
         return;
     }
-    let declared: BTreeMap<Commodity, AmountStyle> =
-        journal.commodity_styles.iter().cloned().collect();
     let _ = visit_amounts(journal, &mut |amount| {
-        if let Some(style) = declared.get(&amount.commodity) {
+        if let Some(style) = styles.get(&amount.commodity) {
             amount.style = AmountStyle {
                 precision: amount.style.precision,
                 ..style.clone()
@@ -425,11 +498,183 @@ fn apply_declared_styles(journal: &mut Journal) {
         Ok(())
     });
     journal.prices.restyle(|commodity, style| {
-        declared.get(commodity).map(|declared| AmountStyle {
+        styles.get(commodity).map(|settled| AmountStyle {
             precision: style.precision,
-            ..declared.clone()
+            ..settled.clone()
         })
     });
+}
+
+/// The display style of each commodity outside `declared`, settled from its
+/// amounts in hledger's order: `P` directive amounts in declaration order,
+/// then every written posting amount in file order. A commodity only costs,
+/// lot costs or balance assertions mention has none, and those amounts keep
+/// their own styles, as in hledger.
+///
+/// An inferred posting amount counts as one more amount of its commodity
+/// (so `10 X` with an inferred `-10 X` shows with `.`), but lends no format
+/// to a commodity some written amount gives one: hledger styles the written
+/// amounts before it balances an entry, so an inferred amount already has
+/// their style, while here it has the style of the amount it was inferred
+/// from, which may be a cost (`$5 @@ 4 EUR` with an amountless leg, then
+/// `EUR 5,00`: the leg is `EUR -4`). For a commodity only inferred amounts
+/// show, their styles settle it.
+///
+/// Periodic (`~`) rule amounts settle only a commodity nothing above does,
+/// after the inferred amounts: hledger counts them once `--forecast` turns
+/// them into entries, and a projection file may hold nothing else.
+fn settled_styles(
+    journal: &Journal,
+    declared: &HashSet<Commodity>,
+) -> HashMap<Commodity, AmountStyle> {
+    let undeclared = |amount: &&Amount| !declared.contains(&amount.commodity);
+    let postings = || {
+        journal
+            .transactions
+            .iter()
+            .flat_map(|transaction| &transaction.postings)
+            // A posting lot tracking generates (a gain) is added after
+            // hledger settles its styles.
+            .filter(|posting| posting.generated.is_none())
+            .flat_map(|posting| {
+                posting
+                    .amounts
+                    .iter()
+                    .map(|amount| (posting.elided, amount))
+            })
+            .filter(|(_, amount)| undeclared(amount))
+    };
+    // One entry per distinct price style; how many prices share it is
+    // counted below, only where it decides anything.
+    let written = journal
+        .prices
+        .target_styles()
+        .filter(|(commodity, _)| !declared.contains(*commodity))
+        .chain(
+            postings()
+                .filter(|(inferred, _)| !inferred)
+                .map(|(_, amount)| (&amount.commodity, &amount.style)),
+        );
+    let mut settling = gather(written);
+    let mut fallback: HashMap<&Commodity, Settling> = HashMap::new();
+    for (_, amount) in postings().filter(|(inferred, _)| *inferred) {
+        match settling.get_mut(&amount.commodity) {
+            Some(written) => written.several = true,
+            None => add(&mut fallback, &amount.commodity, &amount.style),
+        }
+    }
+    let periodic = journal
+        .periodic_transactions
+        .iter()
+        .flat_map(|periodic| &periodic.postings)
+        .flat_map(|posting| &posting.amounts)
+        .filter(|amount| undeclared(amount) && !settling.contains_key(&amount.commodity));
+    for amount in periodic {
+        add(&mut fallback, &amount.commodity, &amount.style);
+    }
+    settling.extend(fallback);
+    settling
+        .into_iter()
+        .map(|(commodity, mut settling)| {
+            // A lone price style may be shared by several prices.
+            settling.several |= quoted_in(&journal.prices, commodity) > 1;
+            (commodity.clone(), settle_style(settling))
+        })
+        .collect()
+}
+
+/// Each commodity's [`Settling`] over `amounts`, in their order.
+fn gather<'a>(
+    amounts: impl IntoIterator<Item = (&'a Commodity, &'a AmountStyle)>,
+) -> HashMap<&'a Commodity, Settling> {
+    let mut settling = HashMap::new();
+    for (commodity, style) in amounts {
+        add(&mut settling, commodity, style);
+    }
+    settling
+}
+
+/// Fold one more amount of `commodity` into `settling`.
+fn add<'a>(
+    settling: &mut HashMap<&'a Commodity, Settling>,
+    commodity: &'a Commodity,
+    style: &AmountStyle,
+) {
+    match settling.entry(commodity) {
+        Entry::Occupied(mut entry) => entry.get_mut().add(style),
+        Entry::Vacant(entry) => {
+            entry.insert(Settling::new(style));
+        }
+    }
+}
+
+/// How many `P` directive amounts are in `commodity`.
+fn quoted_in(prices: &PriceTable, commodity: &Commodity) -> usize {
+    prices.commodity_id(commodity).map_or(0, |id| {
+        prices
+            .pairs_to(id)
+            .map(|pair| prices.rows(pair).len())
+            .sum()
+    })
+}
+
+/// What [`settle_style`] needs to know about a commodity's amounts, gathered
+/// in order.
+struct Settling {
+    /// The first amount's style.
+    first: AmountStyle,
+    /// The first digit groups written.
+    groups: Option<Arc<DigitGroups>>,
+    /// The first decimal mark written.
+    mark: Option<char>,
+    /// Whether there was more than one amount.
+    several: bool,
+}
+
+impl Settling {
+    fn new(style: &AmountStyle) -> Self {
+        Self {
+            first: style.clone(),
+            groups: style.digit_groups.clone(),
+            mark: style.decimal_mark,
+            several: false,
+        }
+    }
+
+    fn add(&mut self, style: &AmountStyle) {
+        self.several = true;
+        if self.groups.is_none() {
+            self.groups.clone_from(&style.digit_groups);
+        }
+        self.mark = self.mark.or(style.decimal_mark);
+    }
+}
+
+/// hledger's `canonicalStyle` folded over a commodity's amounts. One amount:
+/// its style as written. More: the first one's side and spacing, the first
+/// digit groups written, and the decimal mark those groups imply (`,` beside
+/// `.` groups, else `.`), or with no groups the first decimal mark written,
+/// else `.`.
+///
+/// Groups that are neither `.` nor `,` (a space, `_`, `'`) pick the mark as
+/// though there were none, so `1 000,00 kr` shows as written. hledger pairs
+/// `.` with them once the commodity has a second amount, showing
+/// `1 000.00 kr` for a number it read with a decimal comma.
+fn settle_style(settling: Settling) -> AmountStyle {
+    if !settling.several {
+        return settling.first;
+    }
+    let decimal_mark = match settling.groups.as_deref() {
+        Some(groups) if matches!(groups.mark, '.' | ',') => {
+            super::default_display_mark(Some(groups))
+        }
+        _ => settling.mark.unwrap_or('.'),
+    };
+    AmountStyle {
+        decimal_mark: Some(decimal_mark),
+        digit_groups: settling.groups,
+        ..settling.first
+    }
 }
 
 /// Call `visit` on every amount the journal holds: posting amounts with their
@@ -491,15 +736,19 @@ fn visit_amounts(
     }
     // `P` prices are NOT visited here: they live in a compact table that
     // cannot lend out `&mut Amount`s. `canonicalise` and
-    // `apply_declared_styles` handle them on their own.
+    // `apply_styles` handle them on their own.
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use crate::decimal::Dec;
-    use crate::model::{AutoAmount, Commodity, CostKind, FindingKind};
-    use crate::parse::{check_transaction_balances, parse_journal};
+    use crate::model::{
+        Amount, AmountStyle, AutoAmount, Commodity, CommoditySide, CostKind, DigitGroups,
+        FindingKind, Journal,
+    };
+    use crate::parse::{check_transaction_balances, parse_journal, parse_journal_with_styles};
+    use std::sync::Arc;
 
     fn journal(text: &str) -> crate::model::Journal {
         parse_journal(text, "t.journal").expect("parses")
@@ -624,5 +873,331 @@ mod tests {
         let amounts = &j.transactions[0].postings;
         assert_eq!(amounts[0].amounts[0].commodity, Commodity("USD".into()));
         assert_eq!(amounts[1].amounts[0].commodity, Commodity("D".into()));
+    }
+
+    /// Every posting amount of `j` (inferred ones too), in file order.
+    fn posted(j: &Journal) -> Vec<&Amount> {
+        j.transactions
+            .iter()
+            .flat_map(|txn| &txn.postings)
+            .flat_map(|posting| &posting.amounts)
+            .collect()
+    }
+
+    /// A style's format: side, spacing, decimal mark, group mark and sizes.
+    type Format = (CommoditySide, bool, Option<char>, Option<(char, Vec<u8>)>);
+
+    fn format(style: &AmountStyle) -> Format {
+        (
+            style.side,
+            style.spaced,
+            style.decimal_mark,
+            style
+                .digit_groups
+                .as_deref()
+                .map(|groups| (groups.mark, groups.sizes.clone())),
+        )
+    }
+
+    #[test]
+    fn an_undeclared_commodity_takes_one_style_from_its_amounts() {
+        // The side from the first amount, the groups (and so the mark) from
+        // the first that has them; each amount keeps its value and places.
+        let j = journal(concat!(
+            "2026-01-01 a\n    x  EUR10.0\n    y\n",
+            "2026-01-02 b\n    x  1.000,123 EUR\n    y\n",
+        ));
+        let amounts = posted(&j);
+        for amount in &amounts {
+            assert_eq!(
+                format(&amount.style),
+                (CommoditySide::Left, false, Some(','), Some(('.', vec![3])))
+            );
+        }
+        let values: Vec<(Dec, u32)> = amounts
+            .iter()
+            .map(|amount| (amount.quantity, amount.style.precision))
+            .collect();
+        assert_eq!(
+            values,
+            [
+                (Dec::new(100, 1), 1),
+                (Dec::new(-100, 1), 1),
+                (Dec::new(1_000_123, 3), 3),
+                (Dec::new(-1_000_123, 3), 3),
+            ]
+        );
+    }
+
+    #[test]
+    fn without_groups_the_first_written_mark_wins_and_groups_imply_one() {
+        let first_mark = journal(concat!(
+            "2026-01-01 a\n    x  10 EUR\n    y\n",
+            "2026-01-02 b\n    x  EUR3,5\n    y\n",
+        ));
+        assert!(
+            posted(&first_mark).iter().all(
+                |amount| format(&amount.style) == (CommoditySide::Right, true, Some(','), None)
+            )
+        );
+        let grouped = journal(concat!(
+            "2026-01-01 a\n    x  10,5 EUR\n    y\n",
+            "2026-01-02 b\n    x  EUR 1,000.00\n    y\n",
+        ));
+        assert!(posted(&grouped).iter().all(|amount| format(&amount.style)
+            == (CommoditySide::Right, true, Some('.'), Some((',', vec![3])))));
+        assert_eq!(posted(&grouped)[0].quantity, Dec::new(105, 1));
+        let unmarked = journal("2026-01-01 a\n    x  10 EUR\n    y  -20 EUR\n    z\n");
+        assert!(
+            posted(&unmarked)
+                .iter()
+                .all(|amount| amount.style.decimal_mark == Some('.'))
+        );
+    }
+
+    #[test]
+    fn a_lone_amount_keeps_its_style_and_styles_its_costs() {
+        // hledger: `-1712 D` has no decimal mark, and the `D` cost takes that
+        // style with its own eight places.
+        let j = journal("2010-01-01 x\n    A  55.3653 C @ 30.92189512 D\n    A  -1712 D\n");
+        let amounts = posted(&j);
+        assert_eq!(amounts[0].style.decimal_mark, Some('.'));
+        assert_eq!(amounts[1].style.decimal_mark, None);
+        let cost = amounts[0].cost.as_deref().expect("cost");
+        assert_eq!(format(&cost.amount.style), format(&amounts[1].style));
+        assert_eq!(cost.amount.style.precision, 8);
+        // One amount written with groups and no mark keeps them, markless.
+        let grouped = journal("2026-01-01 a\n    x  1,000,000 X @@ $2\n    y  $-2\n");
+        assert_eq!(
+            format(&posted(&grouped)[0].style),
+            (CommoditySide::Right, true, None, Some((',', vec![3, 3])))
+        );
+    }
+
+    #[test]
+    fn an_inferred_amount_counts_but_lends_no_format() {
+        // `10 X` with an inferred `-10 X` is two amounts: a mark is settled.
+        let counted = journal("2026-01-01 a\n    x  10 X\n    y\n");
+        assert!(
+            posted(&counted)
+                .iter()
+                .all(|amount| amount.style.decimal_mark == Some('.'))
+        );
+        // The inferred `-4 EUR` comes first but has the cost's style; the
+        // written `EUR 5,00` gives the commodity its style, cost included.
+        let j = journal(concat!(
+            "2026-01-01 swap\n    assets:from  $5 @@ 4 EUR\n    equity\n",
+            "2026-01-02 opening\n    assets:to  EUR 5,00\n    equity\n",
+        ));
+        let euro = (CommoditySide::Left, true, Some(','), None);
+        let txn = &j.transactions[0];
+        assert_eq!(format(&txn.postings[1].amounts[0].style), euro);
+        let cost = txn.postings[0].amounts[0].cost.as_deref().expect("cost");
+        assert_eq!(format(&cost.amount.style), euro);
+    }
+
+    #[test]
+    fn prices_count_first_and_are_styled_too() {
+        let j = journal(concat!(
+            "P 2026-01-01 X 2000 EUR\n",
+            "2026-01-02 b\n    x  EUR 1.000,00\n    y\n",
+        ));
+        let euro = (CommoditySide::Right, true, Some(','), Some(('.', vec![3])));
+        assert!(
+            posted(&j)
+                .iter()
+                .all(|amount| format(&amount.style) == euro)
+        );
+        assert_eq!(format(&j.prices.to_directives()[0].price.style), euro);
+    }
+
+    #[test]
+    fn costs_and_assertions_are_styled_but_do_not_count() {
+        let j = journal(concat!(
+            "2026-01-01 a\n    x  5 EUR\n    y  -5 EUR\n",
+            "2026-01-02 b\n    x  2 X @ 1.000,50 EUR\n    y  -2 X @ 1.000,50 EUR\n",
+            "2026-01-03 c\n    x  0 X = 5,00 EUR\n",
+        ));
+        let plain = (CommoditySide::Right, true, Some('.'), None);
+        let cost = j.transactions[1].postings[0].amounts[0]
+            .cost
+            .as_deref()
+            .expect("cost");
+        assert_eq!(format(&cost.amount.style), plain);
+        assert_eq!(cost.amount.quantity, Dec::new(100_050, 2));
+        let assertion = j.transactions[2].postings[0]
+            .balance_assertion
+            .as_ref()
+            .expect("assertion");
+        assert_eq!(format(&assertion.amount.style), plain);
+        // A commodity only costs mention keeps each cost's own style.
+        let only_costs = journal("2026-01-01 a\n    x  2 X @ 1,5 GBP\n    y  -2 X @ 1.50 GBP\n");
+        let marks: Vec<Option<char>> = only_costs.transactions[0]
+            .postings
+            .iter()
+            .map(|posting| {
+                posting.amounts[0]
+                    .cost
+                    .as_deref()
+                    .expect("cost")
+                    .amount
+                    .style
+                    .decimal_mark
+            })
+            .collect();
+        assert_eq!(marks, [Some(','), Some('.')]);
+    }
+
+    #[test]
+    fn space_groups_keep_the_written_decimal_mark() {
+        // hledger would pair `.` with the space groups here (`1 000.00 kr`).
+        let j = journal("2026-01-01 a\n    x  1 000,00 kr\n    y\n");
+        assert!(posted(&j).iter().all(|amount| format(&amount.style)
+            == (CommoditySide::Right, true, Some(','), Some((' ', vec![3])))));
+    }
+
+    #[test]
+    fn periodic_amounts_settle_only_a_commodity_nothing_else_does() {
+        let j = journal(concat!(
+            "~ monthly\n    expenses:rent  $1,000.00\n    assets:cash  $-1000\n",
+            "~ monthly\n    expenses:food  10 EUR\n    assets:cash\n",
+            "2026-01-01 a\n    x  EUR 5,5\n    y\n",
+        ));
+        let rules = &j.periodic_transactions;
+        let dollars = (CommoditySide::Left, false, Some('.'), Some((',', vec![3])));
+        assert_eq!(format(&rules[0].postings[1].amounts[0].style), dollars);
+        // `EUR` is posted: its entries settle it, and they style the rule.
+        assert_eq!(
+            format(&rules[1].postings[0].amounts[0].style),
+            (CommoditySide::Left, true, Some(','), None)
+        );
+    }
+
+    #[test]
+    fn only_a_written_mark_counts_under_a_decimal_mark_directive() {
+        // hledger 2.0.99 and 1.52: `decimal-mark ,` says how to read a
+        // number, not how a commodity shows.
+        let j = journal(concat!(
+            "decimal-mark ,\n",
+            "2026-01-01 a\n    x  2 AAA\n    y  -2 AAA\n",
+            "2026-01-02 b\n    x  3,5 BBB\n    y  -3 BBB\n    z\n",
+            "2026-01-03 c\n    x  1.000 CCC\n    y  -1000 CCC\n",
+            "2026-01-04 d\n    x  7 DDD\n    y  -7 EEE\n",
+        ));
+        let mark_of = |commodity: &str| -> Vec<Format> {
+            posted(&j)
+                .iter()
+                .filter(|amount| amount.commodity.0 == commodity)
+                .map(|amount| format(&amount.style))
+                .collect()
+        };
+        let plain = |mark| (CommoditySide::Right, true, mark, None);
+        assert_eq!(mark_of("AAA"), vec![plain(Some('.')); 2]);
+        assert_eq!(mark_of("BBB"), vec![plain(Some(',')); 3]);
+        let grouped = (CommoditySide::Right, true, Some(','), Some(('.', vec![3])));
+        assert_eq!(mark_of("CCC"), [grouped.clone(), grouped]);
+        assert_eq!(posted(&j)[5].quantity, Dec::new(1000, 0));
+        // A lone amount keeps its own style: no mark at all.
+        assert_eq!(mark_of("DDD"), [plain(None)]);
+        assert_eq!(mark_of("EEE"), [plain(None)]);
+    }
+
+    #[test]
+    fn a_balance_assignment_counts_once_assigned() {
+        // hledger settles its styles again after balancing: the assigned
+        // `2000 USD` and the leg inferred beside it are two amounts.
+        let j = journal("2026-01-01 opening\n    equity:opening\n    assets:cash  = 2000 USD\n");
+        let amounts = posted(&j);
+        assert_eq!(amounts.len(), 2);
+        assert!(
+            amounts
+                .iter()
+                .all(|amount| amount.style.decimal_mark == Some('.'))
+        );
+    }
+
+    #[test]
+    fn lot_tracking_settles_the_legs_it_infers() {
+        // The parser balances this at cost (`-3000 EUR`); lot tracking, as
+        // hledger 2 does, gives the equity leg `-2 AAA`, a second AAA amount.
+        let raw = journal(concat!(
+            "decimal-mark ,\n",
+            "2026-01-15\n",
+            "    assets:broker:{2026-01-15, 1.500 EUR}    2 AAA\n",
+            "    equity:opening-balances\n",
+        ));
+        assert_eq!(posted(&raw)[0].style.decimal_mark, None);
+        let served = crate::lots::apply_journal(&raw);
+        let amounts = posted(&served);
+        let units: Vec<(Dec, Option<char>)> = amounts
+            .iter()
+            .map(|amount| (amount.quantity, amount.style.decimal_mark))
+            .collect();
+        assert_eq!(
+            units,
+            [(Dec::new(2, 0), Some('.')), (Dec::new(-2, 0), Some('.'))]
+        );
+    }
+
+    #[test]
+    fn a_generated_gain_does_not_count() {
+        // hledger adds the gain posting after it settles its styles: `$` has
+        // one amount, the inferred cash leg, and keeps its markless style.
+        // hledger 2.0.99 prints `$-100` and `$-2.50` with no mark.
+        let raw = journal(concat!(
+            "commodity A  ; lots:\n",
+            "2026-01-15 buy\n    assets:x1    1 A {$100}\n    assets:cash\n",
+            "2026-02-17 transfer with priced fee\n    assets:x1  -1 A\n",
+            "    expenses:fees  0.05 A @ $150\n    assets:x2  0.95 A\n",
+        ));
+        let served = crate::lots::apply_journal(&raw);
+        let gain = served.transactions[1]
+            .postings
+            .iter()
+            .find(|posting| posting.account.0 == "revenues:gain")
+            .expect("a gain posting");
+        assert!(gain.generated.is_some());
+        assert_eq!(gain.amounts[0].quantity, Dec::new(-250, 2));
+        let dollars: Vec<Option<char>> = posted(&served)
+            .iter()
+            .filter(|amount| amount.commodity.0 == "$")
+            .map(|amount| amount.style.decimal_mark)
+            .collect();
+        assert_eq!(dollars, [None, None]);
+    }
+
+    #[test]
+    fn a_declared_or_lent_style_is_not_settled_again() {
+        let declared = journal(concat!(
+            "commodity 1000 EUR\n",
+            "2026-01-01 a\n    x  5 EUR\n    y\n",
+        ));
+        assert!(
+            posted(&declared)
+                .iter()
+                .all(|amount| amount.style.decimal_mark
+                    == declared.commodity_styles[0].1.decimal_mark)
+        );
+        let lent = AmountStyle {
+            side: CommoditySide::Left,
+            spaced: false,
+            decimal_mark: Some(','),
+            digit_groups: Some(Arc::new(DigitGroups {
+                mark: '.',
+                sizes: vec![3],
+            })),
+            precision: 2,
+        };
+        let j = parse_journal_with_styles(
+            "2026-01-01 a\n    x  $5\n    y  $-5\n",
+            "s.journal",
+            &[(Commodity("$".into()), lent.clone())],
+        )
+        .expect("parses");
+        assert!(
+            posted(&j)
+                .iter()
+                .all(|amount| format(&amount.style) == format(&lent))
+        );
     }
 }

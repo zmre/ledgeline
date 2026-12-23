@@ -1,0 +1,9 @@
+; check accounts: regex aliases rewrite posting accounts before the check.
+commodity $1000.00
+alias /^fo+d$/ = expenses:food
+account expenses:food
+account assets:bank
+
+2026-01-01 groceries
+    assets:bank  $-10
+    food  $10

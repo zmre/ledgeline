@@ -1,0 +1,13 @@
+; check commodities: timedot hours have no symbol, and the no-symbol commodity
+; is checked (a declared h commodity doesn't cover them).
+commodity $1000.00
+commodity 1.00 h
+account assets:bank
+account expenses:food
+account client:beta
+
+include include/hours.timedot
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

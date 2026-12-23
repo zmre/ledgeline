@@ -532,11 +532,13 @@ pub fn parse(
     })
 }
 
-/// `(to, from)` for two accounts typed `first` then `second`.
+/// `(to, from)` for two accounts typed `first` then `second`. Either may be a
+/// parent the user means as the group beneath it, so the group rule types
+/// them.
 fn pair(journal: &Journal, first: &str, second: &str) -> (String, String) {
     let types = AccountTypes::new(&account_decls(journal));
     let is = |account: &str, wanted: AccountType| {
-        types.resolve(account).is_some_and(|t| match wanted {
+        types.resolve_group(account).is_some_and(|t| match wanted {
             AccountType::Revenue => matches!(t, AccountType::Revenue | AccountType::Gain),
             other => t == other,
         })

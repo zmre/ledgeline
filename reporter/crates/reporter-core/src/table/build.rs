@@ -38,19 +38,7 @@ impl DataTable {
     /// [`TableError::Json`] when the output isn't the JSON that command writes.
     pub fn from_hledger_json(spec: &HledgerSpec, json: &[u8]) -> Result<Self, TableError> {
         let has = |long: &str| spec.flags.iter().any(|f| f.flag.long == long);
-        // The LAST of `-t`/`-l` wins, as on hledger's command line.
-        let tree = spec
-            .flags
-            .iter()
-            .rev()
-            .find(|f| f.flag.long == "tree" || f.flag.long == "flat")
-            .is_some_and(|f| f.flag.long == "tree");
-        let show = Show {
-            row_total: has("row-total"),
-            row_average: has("average"),
-            grand_total: !has("no-total"),
-            tree,
-        };
+        let show = Show::of_spec(spec);
         let table = match spec.command {
             HledgerCommand::Balance => {
                 let object = json
@@ -78,19 +66,27 @@ impl DataTable {
             | HledgerCommand::IncomeStatement
             | HledgerCommand::Cashflow => Self::from_compound(&decode(json, "compound")?, show),
         };
+        Ok(table.with_pivot_header(spec))
+    }
+
+    /// This table with `spec`'s `--pivot` field (the last one given) as its
+    /// row header, as hledger names the column it pivoted. `aregister`
+    /// keeps its own.
+    #[must_use]
+    pub fn with_pivot_header(self, spec: &HledgerSpec) -> Self {
         let pivot = spec
             .flags
             .iter()
             .rev()
             .find(|f| f.flag.long == "pivot")
             .and_then(|f| f.value.clone());
-        Ok(match pivot {
-            Some(field) if table.kind != TableKind::Aregister => Self {
+        match pivot {
+            Some(field) if self.kind != TableKind::Aregister => Self {
                 row_header: field,
-                ..table
+                ..self
             },
-            _ => table,
-        })
+            _ => self,
+        }
     }
 
     /// A plain `balance` (no interval): one `Amount` column.
@@ -358,6 +354,27 @@ impl DataTable {
             })
             .collect();
         detail_table(TableKind::Transactions, ACCOUNT, &["Amount"], rows, styles)
+    }
+}
+
+impl Show {
+    /// What `spec`'s flags ask hledger to show: `-T`, `-A`, not `-N`, and
+    /// the LAST of `-t`/`-l` (as on hledger's command line).
+    #[must_use]
+    pub fn of_spec(spec: &HledgerSpec) -> Self {
+        let has = |long: &str| spec.flags.iter().any(|f| f.flag.long == long);
+        let tree = spec
+            .flags
+            .iter()
+            .rev()
+            .find(|f| f.flag.long == "tree" || f.flag.long == "flat")
+            .is_some_and(|f| f.flag.long == "tree");
+        Self {
+            row_total: has("row-total"),
+            row_average: has("average"),
+            grand_total: !has("no-total"),
+            tree,
+        }
     }
 }
 

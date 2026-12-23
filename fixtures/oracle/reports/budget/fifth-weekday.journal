@@ -1,0 +1,20 @@
+; Invented: goals on a fifth weekday, which some months lack: hledger
+; then fires in the next month.
+
+~ every 5th monday from 2026-01
+    (expenses:cleaning)    $80
+
+~ every 5th friday
+    (expenses:windows)     $30
+
+2026-01-05 opening
+    assets:cash   $1000
+    equity:opening
+
+2026-03-02 cleaning
+    expenses:cleaning   $75
+    assets:cash
+
+2026-05-29 windows
+    expenses:windows    $30
+    assets:cash

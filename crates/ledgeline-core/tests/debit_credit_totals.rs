@@ -42,7 +42,9 @@ fn totals(journal: &Journal, accounts: &[&str]) -> Value {
         None,
         accounts.iter().map(|account| (*account).to_string()),
         "",
-    );
+        "2026-01-01",
+    )
+    .expect("a filter with no search");
     let positions: Vec<u32> =
         (0..u32::try_from(journal.transactions.len()).expect("small")).collect();
     let totals = debit_credit_totals(journal, &positions, &filter, &report_styles(journal));
@@ -92,6 +94,7 @@ fn a_selection_counts_only_its_accounts_postings() {
 #[test]
 fn an_empty_view_has_no_totals() {
     let journal = parse();
-    let filter = JournalFilter::new(None, None, Vec::<String>::new(), "");
+    let filter = JournalFilter::new(None, None, Vec::<String>::new(), "", "2026-01-01")
+        .expect("a filter with no search");
     assert!(debit_credit_totals(&journal, &[], &filter, &report_styles(&journal)).is_empty());
 }

@@ -1,0 +1,10 @@
+; check (parseable): a bad type tag on a comment line under the directive is
+; named at the directive.
+commodity $1000.00
+account assets:bank
+account equity
+  ; type: Q
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity

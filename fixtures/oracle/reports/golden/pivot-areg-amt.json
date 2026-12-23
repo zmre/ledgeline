@@ -1,0 +1,2660 @@
+[
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-02",
+      "tdate2": null,
+      "tdescription": "Opening",
+      "tindex": 9,
+      "tpostings": [
+        {
+          "paccount": "5000",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 5000,
+                "decimalPlaces": 0,
+                "floatingPoint": 5000
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "9"
+        },
+        {
+          "paccount": "-5000",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -5000,
+                "decimalPlaces": 0,
+                "floatingPoint": -5000
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "e"
+            ]
+          ],
+          "ptransaction_": "9"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 47,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 50,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-02",
+      "tdate2": null,
+      "tdescription": "Opening",
+      "tindex": 9,
+      "tpostings": [
+        {
+          "paccount": "5000",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 5000,
+                "decimalPlaces": 0,
+                "floatingPoint": 5000
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "9"
+        },
+        {
+          "paccount": "-5000",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -5000,
+                "decimalPlaces": 0,
+                "floatingPoint": -5000
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "e"
+            ]
+          ],
+          "ptransaction_": "9"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 47,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 50,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    false,
+    [
+      "-5000"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 5000,
+          "decimalPlaces": 0,
+          "floatingPoint": 5000
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 5000,
+          "decimalPlaces": 0,
+          "floatingPoint": 5000
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-05",
+      "tdate2": null,
+      "tdescription": "Coffee",
+      "tindex": 1,
+      "tpostings": [
+        {
+          "paccount": "4.50",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 450,
+                "decimalPlaces": 2,
+                "floatingPoint": 4.5
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "1"
+        },
+        {
+          "paccount": "-4.50",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -450,
+                "decimalPlaces": 2,
+                "floatingPoint": -4.5
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Pending",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "1"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 12,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 15,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-05",
+      "tdate2": null,
+      "tdescription": "Coffee",
+      "tindex": 1,
+      "tpostings": [
+        {
+          "paccount": "4.50",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 450,
+                "decimalPlaces": 2,
+                "floatingPoint": 4.5
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "1"
+        },
+        {
+          "paccount": "-4.50",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -450,
+                "decimalPlaces": 2,
+                "floatingPoint": -4.5
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Pending",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "1"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 12,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 15,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    false,
+    [
+      "4.50"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -450,
+          "decimalPlaces": 2,
+          "floatingPoint": -4.5
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 499550,
+          "decimalPlaces": 2,
+          "floatingPoint": 4995.5
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "C1",
+      "tcomment": "",
+      "tdate": "2026-01-06",
+      "tdate2": null,
+      "tdescription": "Lunch",
+      "tindex": 2,
+      "tpostings": [
+        {
+          "paccount": "12",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 12,
+                "decimalPlaces": 0,
+                "floatingPoint": 12
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "2"
+        },
+        {
+          "paccount": "-12",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -12,
+                "decimalPlaces": 0,
+                "floatingPoint": -12
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "2"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 16,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 19,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    {
+      "tcode": "C1",
+      "tcomment": "",
+      "tdate": "2026-01-06",
+      "tdate2": null,
+      "tdescription": "Lunch",
+      "tindex": 2,
+      "tpostings": [
+        {
+          "paccount": "12",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 12,
+                "decimalPlaces": 0,
+                "floatingPoint": 12
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "2"
+        },
+        {
+          "paccount": "-12",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -12,
+                "decimalPlaces": 0,
+                "floatingPoint": -12
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "2"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 16,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 19,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    false,
+    [
+      "12"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -12,
+          "decimalPlaces": 0,
+          "floatingPoint": -12
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 498350,
+          "decimalPlaces": 2,
+          "floatingPoint": 4983.5
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-09",
+      "tdate2": null,
+      "tdescription": "Buy ACME",
+      "tindex": 3,
+      "tpostings": [
+        {
+          "paccount": "10",
+          "pamount": [
+            {
+              "acommodity": "ACME",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 10,
+                "decimalPlaces": 0,
+                "floatingPoint": 10
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ".",
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "3"
+        },
+        {
+          "paccount": "-12505",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -12505,
+                "decimalPlaces": 0,
+                "floatingPoint": -12505
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "3"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 20,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 23,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-09",
+      "tdate2": null,
+      "tdescription": "Buy ACME",
+      "tindex": 3,
+      "tpostings": [
+        {
+          "paccount": "10",
+          "pamount": [
+            {
+              "acommodity": "ACME",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 10,
+                "decimalPlaces": 0,
+                "floatingPoint": 10
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ".",
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "3"
+        },
+        {
+          "paccount": "-12505",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -12505,
+                "decimalPlaces": 0,
+                "floatingPoint": -12505
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "3"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 20,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 23,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    false,
+    [
+      "10"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -12505,
+          "decimalPlaces": 0,
+          "floatingPoint": -12505
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -752150,
+          "decimalPlaces": 2,
+          "floatingPoint": -7521.5
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-12",
+      "tdate2": null,
+      "tdescription": "Sell ACME",
+      "tindex": 4,
+      "tpostings": [
+        {
+          "paccount": "-3",
+          "pamount": [
+            {
+              "acommodity": "ACME",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -3,
+                "decimalPlaces": 0,
+                "floatingPoint": -3
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ".",
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "4"
+        },
+        {
+          "paccount": "165",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 165,
+                "decimalPlaces": 0,
+                "floatingPoint": 165
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "4"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 24,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 27,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-12",
+      "tdate2": null,
+      "tdescription": "Sell ACME",
+      "tindex": 4,
+      "tpostings": [
+        {
+          "paccount": "-3",
+          "pamount": [
+            {
+              "acommodity": "ACME",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -3,
+                "decimalPlaces": 0,
+                "floatingPoint": -3
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ".",
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "4"
+        },
+        {
+          "paccount": "165",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 165,
+                "decimalPlaces": 0,
+                "floatingPoint": 165
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "4"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 24,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 27,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    false,
+    [
+      "-3"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 165,
+          "decimalPlaces": 0,
+          "floatingPoint": 165
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -735650,
+          "decimalPlaces": 2,
+          "floatingPoint": -7356.5
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-13",
+      "tdate2": null,
+      "tdescription": "Give back",
+      "tindex": 5,
+      "tpostings": [
+        {
+          "paccount": "-1",
+          "pamount": [
+            {
+              "acommodity": "ACME",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -1,
+                "decimalPlaces": 0,
+                "floatingPoint": -1
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ".",
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "5"
+        },
+        {
+          "paccount": "-90",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -90,
+                "decimalPlaces": 0,
+                "floatingPoint": -90
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "5"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 28,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 31,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-13",
+      "tdate2": null,
+      "tdescription": "Give back",
+      "tindex": 5,
+      "tpostings": [
+        {
+          "paccount": "-1",
+          "pamount": [
+            {
+              "acommodity": "ACME",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -1,
+                "decimalPlaces": 0,
+                "floatingPoint": -1
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ".",
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "5"
+        },
+        {
+          "paccount": "-90",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -90,
+                "decimalPlaces": 0,
+                "floatingPoint": -90
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "5"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 28,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 31,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    false,
+    [
+      "-1"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -90,
+          "decimalPlaces": 0,
+          "floatingPoint": -90
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -744650,
+          "decimalPlaces": 2,
+          "floatingPoint": -7446.5
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-15",
+      "tdate2": null,
+      "tdescription": "Change euros",
+      "tindex": 6,
+      "tpostings": [
+        {
+          "paccount": "1234.5",
+          "pamount": [
+            {
+              "acommodity": "EUR",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 12345,
+                "decimalPlaces": 1,
+                "floatingPoint": 1234.5
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ",",
+                "asdigitgroups": [
+                  ".",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "6"
+        },
+        {
+          "paccount": "-1357.95",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -135795,
+                "decimalPlaces": 2,
+                "floatingPoint": -1357.95
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "6"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 32,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 35,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-15",
+      "tdate2": null,
+      "tdescription": "Change euros",
+      "tindex": 6,
+      "tpostings": [
+        {
+          "paccount": "1234.5",
+          "pamount": [
+            {
+              "acommodity": "EUR",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 12345,
+                "decimalPlaces": 1,
+                "floatingPoint": 1234.5
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ",",
+                "asdigitgroups": [
+                  ".",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "6"
+        },
+        {
+          "paccount": "-1357.95",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -135795,
+                "decimalPlaces": 2,
+                "floatingPoint": -1357.95
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "6"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 32,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 35,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    false,
+    [
+      "1234.5"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -135795,
+          "decimalPlaces": 2,
+          "floatingPoint": -1357.95
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -880445,
+          "decimalPlaces": 2,
+          "floatingPoint": -8804.45
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-25",
+      "tdate2": null,
+      "tdescription": "Mixed",
+      "tindex": 8,
+      "tpostings": [
+        {
+          "paccount": "1",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 1,
+                "decimalPlaces": 0,
+                "floatingPoint": 1
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "8"
+        },
+        {
+          "paccount": "2",
+          "pamount": [
+            {
+              "acommodity": "EUR",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 2,
+                "decimalPlaces": 0,
+                "floatingPoint": 2
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ",",
+                "asdigitgroups": [
+                  ".",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "8"
+        },
+        {
+          "paccount": "-2",
+          "pamount": [
+            {
+              "acommodity": "EUR",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -2,
+                "decimalPlaces": 0,
+                "floatingPoint": -2
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ",",
+                "asdigitgroups": [
+                  ".",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "8"
+        },
+        {
+          "paccount": "-1",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -1,
+                "decimalPlaces": 0,
+                "floatingPoint": -1
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "8"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 41,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 46,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-25",
+      "tdate2": null,
+      "tdescription": "Mixed",
+      "tindex": 8,
+      "tpostings": [
+        {
+          "paccount": "1",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 1,
+                "decimalPlaces": 0,
+                "floatingPoint": 1
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "8"
+        },
+        {
+          "paccount": "2",
+          "pamount": [
+            {
+              "acommodity": "EUR",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 2,
+                "decimalPlaces": 0,
+                "floatingPoint": 2
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ",",
+                "asdigitgroups": [
+                  ".",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "8"
+        },
+        {
+          "paccount": "-2",
+          "pamount": [
+            {
+              "acommodity": "EUR",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -2,
+                "decimalPlaces": 0,
+                "floatingPoint": -2
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": true,
+                "asdecimalmark": ",",
+                "asdigitgroups": [
+                  ".",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "8"
+        },
+        {
+          "paccount": "-1",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -1,
+                "decimalPlaces": 0,
+                "floatingPoint": -1
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "8"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 41,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 46,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    true,
+    [
+      "1",
+      "2",
+      "-2"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -1,
+          "decimalPlaces": 0,
+          "floatingPoint": -1
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -880545,
+          "decimalPlaces": 2,
+          "floatingPoint": -8805.45
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-31",
+      "tdate2": null,
+      "tdescription": "Salary",
+      "tindex": 10,
+      "tpostings": [
+        {
+          "paccount": "2400.00",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 240000,
+                "decimalPlaces": 2,
+                "floatingPoint": 2400
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "10"
+        },
+        {
+          "paccount": "-2400.00",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -240000,
+                "decimalPlaces": 2,
+                "floatingPoint": -2400
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "revenue"
+            ]
+          ],
+          "ptransaction_": "10"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 51,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 54,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-31",
+      "tdate2": null,
+      "tdescription": "Salary",
+      "tindex": 10,
+      "tpostings": [
+        {
+          "paccount": "2400.00",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 240000,
+                "decimalPlaces": 2,
+                "floatingPoint": 2400
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "cash"
+            ],
+            [
+              "type",
+              "Asset"
+            ]
+          ],
+          "ptransaction_": "10"
+        },
+        {
+          "paccount": "-2400.00",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -240000,
+                "decimalPlaces": 2,
+                "floatingPoint": -2400
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "revenue"
+            ]
+          ],
+          "ptransaction_": "10"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 51,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 54,
+          "sourceName": "fixtures/oracle/reports/reading/pivots.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    false,
+    [
+      "-2400.00"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 240000,
+          "decimalPlaces": 2,
+          "floatingPoint": 2400
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -640545,
+          "decimalPlaces": 2,
+          "floatingPoint": -6405.45
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

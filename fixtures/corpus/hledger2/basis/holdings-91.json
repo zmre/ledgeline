@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 91,
   "title": "91. A chart shows cost and value as of the report date, also when the period's gains are unknown (no price at the start).",
   "journal": "holdings-91.journal",

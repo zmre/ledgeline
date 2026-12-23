@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 71,
   "title": "71. Negated: lines without such a value, including unpriced ones.",
   "journal": "holdings-68.journal",

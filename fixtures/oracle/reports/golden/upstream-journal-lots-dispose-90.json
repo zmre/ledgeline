@@ -1,0 +1,142 @@
+[
+  [
+    "2026-03-01",
+    null,
+    "sell",
+    {
+      "paccount": "assets:stocks:{2026-01-01, \"0001\", $50}",
+      "pamount": [
+        {
+          "acommodity": "AAPL",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -20,
+            "decimalPlaces": 0,
+            "floatingPoint": -20
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [
+        [
+          "_ptype",
+          "dispose"
+        ],
+        [
+          "lots",
+          ""
+        ],
+        [
+          "_lotsplit-posting",
+          ""
+        ]
+      ],
+      "ptransaction_": "3"
+    },
+    [
+      {
+        "acommodity": "AAPL",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -20,
+          "decimalPlaces": 0,
+          "floatingPoint": -20
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    null,
+    null,
+    null,
+    {
+      "paccount": "assets:stocks:{2026-01-01, \"0002\", $50}",
+      "pamount": [
+        {
+          "acommodity": "AAPL",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -11,
+            "decimalPlaces": 0,
+            "floatingPoint": -11
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [
+        [
+          "_ptype",
+          "dispose"
+        ],
+        [
+          "lots",
+          ""
+        ],
+        [
+          "_lotsplit-posting",
+          ""
+        ]
+      ],
+      "ptransaction_": "3"
+    },
+    [
+      {
+        "acommodity": "AAPL",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -31,
+          "decimalPlaces": 0,
+          "floatingPoint": -31
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

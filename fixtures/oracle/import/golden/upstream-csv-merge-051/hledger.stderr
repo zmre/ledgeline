@@ -1,0 +1,6 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/051.csv.rules:2:1:
+  |
+2 | amount %amt
+  | ^
+amount can't be used outside the each row block, in a rules file which has one
+(there, amount is for each row's postings); move it into the each row block, or use a numbered name like amount1

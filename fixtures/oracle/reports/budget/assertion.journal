@@ -1,0 +1,13 @@
+; Invented: a monthly goal whose posting carries a balance assertion.
+
+~ monthly from 2026-01
+    expenses:savings    $100 = $100
+    assets:bank
+
+2026-01-03 save
+    expenses:savings   $100
+    assets:bank
+
+2026-02-03 save
+    expenses:savings   $120
+    assets:bank

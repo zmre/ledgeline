@@ -157,13 +157,93 @@ fn usage_and_io_errors_exit_2() {
 }
 
 #[test]
-fn a_missing_hledger_is_a_usage_error_naming_the_setting() {
-    let money = fixtures().join("books/reports/money.md");
-    let (code, _, stderr) = run(reporter()
+fn a_block_core_refuses_on_reading_the_books_names_the_hledger_setting() {
+    // Every block's flags and query are ones core computes, so the report
+    // runs; the `bal assets:vault` block is refused only once the books are
+    // read (the vault's postings add up past what core adds exactly), so
+    // that block fails and names the setting, and the other still shows.
+    let books = tempfile::tempdir().expect("tempdir");
+    std::fs::write(books.path().join("ledgeline.toml"), "[reporter]\n").expect("write");
+    let big = "60000000000000000000000000000";
+    std::fs::write(
+        books.path().join("all.journal"),
+        format!(
+            "2026-01-02 opening\n    assets:checking  $500.00\n    equity:opening\n\n\
+             2026-01-03 vault\n    assets:vault  {big}\n    equity:vault\n\n\
+             2026-01-04 vault\n    assets:vault  {big}\n    equity:vault\n\n\
+             2026-01-07 Corner Market\n    expenses:food  $80.00\n    assets:checking\n"
+        ),
+    )
+    .expect("write");
+    let report = books.path().join("r.md");
+    std::fs::write(
+        &report,
+        "---\ntype: report\njournal: all.journal\n---\n\n\
+         ```ledgeline-report\nbal expenses\n```\n\n\
+         ```ledgeline-report\nbal assets:vault\n```\n",
+    )
+    .expect("write");
+    let (code, stdout, stderr) = run(reporter()
         .arg("query")
-        .arg(&money)
+        .arg(&report)
         .env("LEDGELINE_HLEDGER", "/no/such/hledger")
         .env("PATH", ""));
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("too large") && stderr.contains("LEDGELINE_HLEDGER"),
+        "{stderr}"
+    );
+    assert!(stdout.contains("| expenses:food | $80.00 |"), "{stdout}");
+}
+
+#[test]
+fn a_print_block_runs_without_hledger() {
+    // Core computes `print`, `bal` and `reg`, so a computer without hledger
+    // still shows them; a block that needs hledger says what and why it
+    // isn't there.
+    let books = tempfile::tempdir().expect("tempdir");
+    std::fs::write(books.path().join("ledgeline.toml"), "[reporter]\n").expect("write");
+    std::fs::write(
+        books.path().join("all.journal"),
+        "2026-01-02 Corner Market\n    expenses:food  $12.50\n    assets:checking\n",
+    )
+    .expect("write");
+    let report = books.path().join("r.md");
+    let write_report = |source: &str| {
+        std::fs::write(
+            &report,
+            format!(
+                "---\ntype: report\njournal: all.journal\n---\n\n```ledgeline-report\n{source}\n```\n"
+            ),
+        )
+        .expect("write");
+    };
+    let without_hledger = || {
+        run(reporter()
+            .arg("query")
+            .arg(&report)
+            .env("LEDGELINE_HLEDGER", "/no/such/hledger")
+            .env("PATH", ""))
+    };
+    write_report("print food");
+    let (code, stdout, stderr) = without_hledger();
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.contains("expenses:food") && stdout.contains("$12.50"),
+        "{stdout}"
+    );
+    write_report("bal");
+    let (code, stdout, stderr) = without_hledger();
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("expenses:food"), "{stdout}");
+    write_report("reg");
+    let (code, stdout, stderr) = without_hledger();
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("assets:checking"), "{stdout}");
+    // A block whose query needs hledger is a usage error before anything
+    // runs: a missing hledger is the machine's problem, not the report's.
+    write_report("bal inacct:a");
+    let (code, _, stderr) = without_hledger();
     assert_eq!(code, 2, "{stderr}");
     assert!(stderr.contains("LEDGELINE_HLEDGER"), "{stderr}");
 }
@@ -298,13 +378,24 @@ mod refused {
         // nothing is refused, so its silence there means something.
         let tools = tempfile::tempdir().expect("tempdir");
         let (script, log) = fake_hledger(tools.path());
-        // The report's first block, a plain `balance`, whose JSON the
-        // stand-in's `[[],[]]` is.
-        let money = fixtures().join("books/reports/money.md");
+        // A `balance` with an `inacct:` query, which core doesn't compute (so hledger runs),
+        // and whose JSON the stand-in's `[[],[]]` is.
+        let books = tempfile::tempdir().expect("tempdir");
+        std::fs::write(books.path().join("ledgeline.toml"), "[reporter]\n").expect("write");
+        std::fs::write(
+            books.path().join("all.journal"),
+            "2026-01-02 Corner Market\n    expenses:food  $12.50\n    assets:checking\n",
+        )
+        .expect("write");
+        let report = books.path().join("r.md");
+        std::fs::write(
+            &report,
+            "---\ntype: report\njournal: all.journal\n---\n\n```ledgeline-report\nbal inacct:a\n```\n",
+        )
+        .expect("write");
         let (code, stdout, stderr) = run(reporter()
             .arg("query")
-            .arg(&money)
-            .args(["--block", "lr-8d491868"])
+            .arg(&report)
             .env("LEDGELINE_HLEDGER", &script));
         assert_eq!(code, 0, "{stdout}{stderr}");
         let runs = std::fs::read_to_string(&log).expect("hledger ran");

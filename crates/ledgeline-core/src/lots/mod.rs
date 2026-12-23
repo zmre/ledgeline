@@ -12,6 +12,9 @@
 //! files write it (the editor writes from it), and the journal Ledgeline
 //! serves and reports from is the processed one. hledger 2 tracks lots on
 //! every read, so the server applies it always (before `--auto`).
+//! The same pass balances an entry with no lots whose equity conversion
+//! postings stand for a posting's cost, which hledger 2 also does on every
+//! read ([`balance::prebalance_conversions`]).
 //!
 //! The processed journal is hledger's view without `--lots`, as `hledger
 //! print -O json` shows it:
@@ -48,8 +51,8 @@ pub mod track;
 mod work;
 
 use crate::model::{
-    Amount, FindingKind, Generated, Journal, LotFragment, LotRole, ParseFinding, PostingLot,
-    Transaction,
+    AccountName, Amount, FindingKind, Generated, Journal, LotFragment, LotRole, ParseFinding,
+    PostingLot, Transaction,
 };
 use config::{Config, Method, TagSite};
 use std::collections::BTreeMap;
@@ -83,7 +86,8 @@ pub fn is_gain_account_name(account: &str) -> bool {
 }
 
 /// Does `journal` use lots at all (a `lots:` tag, or a lot annotation)? When
-/// it does not, [`apply_journal`] returns it unchanged.
+/// it does not, [`apply_journal`] only balances the entries whose equity
+/// conversion postings stand for a cost, as every hledger 2 read does.
 #[must_use]
 pub fn uses_lots(journal: &Journal) -> bool {
     config::has_lot_features(journal)
@@ -168,13 +172,35 @@ pub fn tracked_commodities(journal: &Journal) -> Vec<(crate::model::Commodity, &
 /// The journal with hledger 2's lot tracking applied (see the module docs).
 #[must_use]
 pub fn apply_journal(journal: &Journal) -> Journal {
+    apply(journal, false)
+}
+
+/// [`apply_journal`] as hledger 2 reads with `--infer-costs`: once an
+/// entry is balanced (and its lot postings classified), a posting its
+/// equity conversion postings stand for that has no cost gets the one they
+/// record ([`conversion::infer_costs_from_equity`]), before lot
+/// calculation, so an acquisition written that way gets its basis.
+#[must_use]
+pub fn apply_journal_inferring_costs(journal: &Journal) -> Journal {
+    apply(journal, true)
+}
+
+fn apply(journal: &Journal, infer_costs: bool) -> Journal {
     // The cheap checks first: most journals use no lots, and a `Config`
     // (account types, commodity styles) costs a pass over every posting.
-    if !config::has_lot_features(journal) || already_applied(journal) {
+    let lots = config::has_lot_features(journal);
+    if already_applied(journal) || !(lots || config::may_have_conversion_postings(journal)) {
         return journal.clone();
     }
     let cfg = Config::new(journal);
+    let converted = conversion_entries(&cfg, &journal.transactions, infer_costs);
+    if !lots {
+        return converted_journal(journal, converted).unwrap_or_else(|| journal.clone());
+    }
     let mut out = journal.clone();
+    for (index, postings) in converted {
+        out.transactions[index].postings = postings;
+    }
     let mut findings: Vec<ParseFinding> = Vec::new();
     let fail = |findings: &mut Vec<ParseFinding>, index: usize, message: String| {
         let txn = &journal.transactions[index];
@@ -195,9 +221,15 @@ pub fn apply_journal(journal: &Journal) -> Journal {
             continue;
         }
         let mut t = WorkTxn::new(txn);
-        match balance::prebalance(&cfg, &mut t) {
+        let read = balance::prebalance(&cfg, &mut t).and_then(|()| {
+            classify::classify(&cfg, &mut t);
+            if infer_costs {
+                conversion::infer_costs_from_equity(&cfg, &mut t)?;
+            }
+            Ok(())
+        });
+        match read {
             Ok(()) => {
-                classify::classify(&cfg, &mut t);
                 work.insert(index, t);
             }
             Err(LotError(message)) => fail(&mut findings, index, message),
@@ -262,8 +294,99 @@ pub fn apply_journal(journal: &Journal) -> Journal {
         out.transactions[index].postings = collapse(t);
     }
     findings.extend(lot_subaccount_assertions(journal, &mut out));
+    crate::parse::settle_after_lots(&mut out);
     out.findings.extend(findings);
     out
+}
+
+/// The journal as hledger 2 reads it with `--ignore-lots`: what an import
+/// shows, the entries as the rules wrote them. hledger still reads every lot
+/// and balances lot entries its lot-aware way, and does no more:
+///
+/// - A lot subaccount stays in the account name, spelled as hledger writes a
+///   lot name (`assets:b:{2026-01-15, 1500 EUR}` for `{2026-01-15, 1.500
+///   EUR}` under `decimal-mark ,`), and its lot is on the amount too, as
+///   `print` then shows it (`2 AAA {2026-01-15, 1500 EUR}`).
+/// - An amountless leg is inferred as lot tracking infers it: in units
+///   opposite an equity posting (`-2 AAA`), else at the basis, which becomes
+///   the lot posting's `@` (inferred: `print` leaves it out).
+/// - No lot is selected or collapsed and no gain posting is added. An entry
+///   whose lot stages fail is kept as read, as hledger skips the error.
+///
+/// Verified with hledger 2.0.99 `--ignore-lots print -O json` and `import
+/// --dry-run`, 2026-12-19.
+#[must_use]
+pub fn ignoring_lots(journal: &Journal) -> Journal {
+    if !(config::has_lot_features(journal) || config::may_have_conversion_postings(journal)) {
+        return journal.clone();
+    }
+    let cfg = Config::new(journal);
+    let mut out = journal.clone();
+    for (index, postings) in conversion_entries(&cfg, &journal.transactions, false) {
+        out.transactions[index].postings = postings;
+    }
+    for (index, txn) in journal.transactions.iter().enumerate() {
+        if !has_lotful_amounts(&cfg, txn) {
+            continue;
+        }
+        let mut t = WorkTxn::new(txn);
+        let mut postings = match balance::prebalance_ignoring_lots(&cfg, &mut t) {
+            Ok(()) => as_balanced(t),
+            Err(LotError(_)) => txn.postings.clone(),
+        };
+        for posting in &mut postings {
+            keep_lot_subaccount(posting);
+        }
+        out.transactions[index].postings = postings;
+    }
+    crate::parse::settle_after_lots(&mut out);
+    out
+}
+
+/// The postings of an entry lot-aware balancing has been through, without
+/// lot tracking's roles: a cost it inferred is marked inferred (the file
+/// writes none), and a basis it copied onto an amountless leg is dropped.
+fn as_balanced(t: WorkTxn) -> Vec<crate::model::Posting> {
+    t.postings
+        .into_iter()
+        .map(|work| {
+            let mut posting = work.posting;
+            if work.generated {
+                posting.generated = Some(Arc::new(Generated::Lots));
+                posting.elided = false;
+            }
+            if work.written.len() == posting.amounts.len() {
+                for (amount, written) in posting.amounts.iter_mut().zip(&work.written) {
+                    if written.cost.is_none()
+                        && let Some(cost) = amount.cost.as_deref_mut()
+                    {
+                        cost.inferred = true;
+                    }
+                }
+            }
+            strip_copied_basis(&work.written, work.role, &mut posting.amounts);
+            posting.lot = None;
+            posting
+        })
+        .collect()
+}
+
+/// A posting that wrote its lot as a subaccount keeps it in its account name
+/// (see [`ignoring_lots`]); the lot stays on the amount, in hledger's
+/// notation.
+fn keep_lot_subaccount(posting: &mut crate::model::Posting) {
+    let [amount] = posting.amounts.as_mut_slice() else {
+        return;
+    };
+    let Some(lot) = amount
+        .lot
+        .as_deref_mut()
+        .filter(|lot| lot.notation == crate::model::LotNotation::Subaccount)
+    else {
+        return;
+    };
+    posting.account.0 = format!("{}:{}", posting.account.0, work::Basis::of(lot).name());
+    lot.notation = crate::model::LotNotation::Hledger;
 }
 
 /// A balance assertion on a posting that writes its lot subaccount
@@ -353,14 +476,109 @@ fn already_applied(journal: &Journal) -> bool {
     })
 }
 
-/// [`apply_journal`], sharing the journal when it uses no lots.
+/// [`apply_journal`], sharing the journal when it changes nothing: it uses
+/// no lots and no entry's equity conversion postings stand for a cost.
 #[must_use]
 pub fn apply_shared(journal: &Arc<Journal>) -> Arc<Journal> {
-    if uses_lots(journal) && !already_applied(journal) {
-        Arc::new(apply_journal(journal))
-    } else {
-        Arc::clone(journal)
+    if uses_lots(journal) {
+        return if already_applied(journal) {
+            Arc::clone(journal)
+        } else {
+            Arc::new(apply_journal(journal))
+        };
     }
+    if !config::may_have_conversion_postings(journal) {
+        return Arc::clone(journal);
+    }
+    converted_journal(
+        journal,
+        conversion_entries(&Config::new(journal), &journal.transactions, false),
+    )
+    .map_or_else(|| Arc::clone(journal), Arc::new)
+}
+
+/// A journal with no lots, with its [`conversion_entries`] in place; `None`
+/// when there are none, so the caller can keep the journal it has.
+fn converted_journal(
+    journal: &Journal,
+    converted: Vec<(usize, Vec<crate::model::Posting>)>,
+) -> Option<Journal> {
+    if converted.is_empty() {
+        return None;
+    }
+    let mut out = journal.clone();
+    for (index, postings) in converted {
+        out.transactions[index].postings = postings;
+    }
+    crate::parse::settle_after_lots(&mut out);
+    Some(out)
+}
+
+/// `journal` with each of its [`conversion_entries`] balanced in place, as
+/// every read balances them, and nothing else of lot tracking done: what a
+/// check of its entries' balance reads. Borrowed when no entry changes.
+pub(crate) fn conversions_balanced(journal: &Journal) -> std::borrow::Cow<'_, Journal> {
+    if !config::may_have_conversion_postings(journal) {
+        return std::borrow::Cow::Borrowed(journal);
+    }
+    let converted = conversion_entries(&Config::new(journal), &journal.transactions, false);
+    if converted.is_empty() {
+        return std::borrow::Cow::Borrowed(journal);
+    }
+    let mut out = journal.clone();
+    for (index, postings) in converted {
+        out.transactions[index].postings = postings;
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+/// `txn`'s postings balanced as [`conversion_entries`] balances an entry of
+/// `journal` (with its declared account types and lot commodities), when
+/// its equity conversion postings stand for a posting's cost; `None` when
+/// they don't. For an entry the editor is about to write, which no read has
+/// balanced yet.
+pub(crate) fn conversion_balanced_postings(
+    journal: &Journal,
+    txn: &Transaction,
+) -> Option<Vec<crate::model::Posting>> {
+    let txns = std::slice::from_ref(txn);
+    if !config::conversion_postings_possible(&journal.accounts, txns) {
+        return None;
+    }
+    let cfg = Config::from_parts(txns, &journal.accounts, &journal.commodity_tags);
+    conversion_entries(&cfg, txns, false)
+        .into_iter()
+        .next()
+        .map(|(_, postings)| postings)
+}
+
+/// The entries with no lots whose equity conversion postings stand for a
+/// posting's cost, by index, with their postings balanced as hledger 2
+/// balances them ([`balance::prebalance_conversions`]). An entry the stage
+/// refuses keeps the parser's balancing, and its balance check reports it.
+/// With `infer_costs`, also those where `--infer-costs` adds a cost to the
+/// balanced entry ([`conversion::infer_costs_from_equity`]).
+fn conversion_entries(
+    cfg: &Config,
+    txns: &[Transaction],
+    infer_costs: bool,
+) -> Vec<(usize, Vec<crate::model::Posting>)> {
+    txns.iter()
+        .enumerate()
+        .filter(|(_, txn)| {
+            !has_lotful_amounts(cfg, txn)
+                && txn
+                    .postings
+                    .iter()
+                    .any(|posting| cfg.is_conversion(&posting.account.0))
+        })
+        .filter_map(|(index, txn)| {
+            let mut t = WorkTxn::new(txn);
+            let balanced = balance::prebalance_conversions(cfg, &mut t).ok()?;
+            let costed = infer_costs && conversion::infer_costs_from_equity(cfg, &mut t).ok()?;
+            (balanced || costed).then(|| (index, as_balanced(t)))
+        })
+        .collect()
 }
 
 /// Could this entry involve lots (`transactionHasLotfulAmounts`)?
@@ -568,6 +786,75 @@ fn collapse(t: WorkTxn) -> Vec<crate::model::Posting> {
     out
 }
 
+/// The lot detail hledger shows with `--lots`, the journal before
+/// `journalCollapseLotDetail`: each lot posting back in its lot subaccount
+/// (`assets:broker:{2026-01-15, $50}`), one posting per lot it moved
+/// (marked [`LotMarks::lot_split`](crate::model::LotMarks) when several),
+/// and the carrier of a balance assertion moved off it shown right after
+/// them (after any conversion postings `--infer-equity` added there, as
+/// hledger adds those before collapsing). For a report's journal; nothing
+/// re-reads it.
+pub(crate) fn expand_lot_detail(journal: &mut Journal) {
+    for txn in &mut journal.transactions {
+        if !txn.postings.iter().any(|posting| posting.lot.is_some()) {
+            continue;
+        }
+        let (mut carriers, postings): (Vec<crate::model::Posting>, Vec<crate::model::Posting>) =
+            std::mem::take(&mut txn.postings)
+                .into_iter()
+                .partition(is_assertion_carrier);
+        for carrier in &mut carriers {
+            carrier
+                .tags
+                .retain(|(name, _)| name != PARENT_ASSERTION_TAG);
+            carrier.lot_marks.parent_assertion = true;
+        }
+        let mut out = Vec::with_capacity(postings.len() + carriers.len());
+        // A carrier follows its posting's lots and any conversion postings
+        // `--infer-equity` added after them.
+        let mut pending: Option<crate::model::Posting> = None;
+        for posting in postings {
+            if !matches!(posting.generated.as_deref(), Some(Generated::Conversion)) {
+                out.extend(pending.take());
+            }
+            let Some(lot) = posting.lot.clone().filter(|lot| !lot.fragments.is_empty()) else {
+                out.push(posting);
+                continue;
+            };
+            let split = lot.fragments.len() > 1;
+            let moved = lot
+                .fragments
+                .iter()
+                .any(|fragment| fragment.account != posting.account.0);
+            for fragment in &lot.fragments {
+                let mut part = posting.clone();
+                part.account = AccountName(fragment.account.clone());
+                part.amounts = vec![fragment.amount.clone()];
+                part.lot = Some(Arc::new(PostingLot {
+                    role: lot.role,
+                    fragments: vec![fragment.clone()],
+                    written: lot.written.clone(),
+                }));
+                part.lot_marks.lot_split = split;
+                if split {
+                    part.balance_assertion = None;
+                }
+                out.push(part);
+            }
+            if moved
+                && let Some(at) = carriers
+                    .iter()
+                    .position(|carrier| carrier.account == posting.account)
+            {
+                pending = Some(carriers.remove(at));
+            }
+        }
+        out.extend(pending);
+        out.extend(carriers);
+        txn.postings = out;
+    }
+}
+
 /// hledger's hidden tag on a balance assertion's carrier posting.
 const PARENT_ASSERTION_TAG: &str = "_lot-parent-assertion";
 
@@ -687,18 +974,319 @@ fn unit_cost_to_total(amount: &Amount) -> Amount {
     else {
         return amount.clone();
     };
-    let infinite = cost.amount.quantity.normalized().places > cost.amount.style.precision;
-    let precision = if infinite {
-        work::MAX_DISPLAY_PRECISION
-    } else {
-        cost.amount.style.precision.max(total.normalized().places)
-    };
     let mut total_cost = cost.clone();
     total_cost.kind = crate::model::CostKind::Total;
     total_cost.amount.quantity = total;
-    total_cost.amount.style.precision = precision;
+    total_cost.amount.style.precision = cost.amount.product_precision(total);
     Amount {
         cost: Some(Box::new(total_cost)),
         ..amount.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::decimal::Dec;
+    use crate::model::{LotNotation, Posting};
+    use crate::parse::parse_journal;
+
+    fn read(text: &str) -> Journal {
+        parse_journal(text, "t.journal").expect("parses")
+    }
+
+    fn accounts(txn: &Transaction) -> Vec<&str> {
+        txn.postings
+            .iter()
+            .map(|posting| posting.account.0.as_str())
+            .collect()
+    }
+
+    fn only(posting: &Posting) -> &Amount {
+        match posting.amounts.as_slice() {
+            [amount] => amount,
+            other => panic!("one amount, got {other:?}"),
+        }
+    }
+
+    /// hledger 2.0.99 `--ignore-lots print -O json`: the name stays, in
+    /// hledger's spelling, and the equity leg takes the units.
+    #[test]
+    fn ignoring_lots_keeps_a_lot_subaccount_and_balances_in_units() {
+        let raw = read(concat!(
+            "decimal-mark ,\n\n2026-01-15\n",
+            "    assets:b:{2026-01-15, 1.500 EUR}    2 AAA\n",
+            "    equity:x\n",
+        ));
+        let view = ignoring_lots(&raw);
+        let txn = &view.transactions[0];
+        assert_eq!(
+            accounts(txn),
+            ["assets:b:{2026-01-15, 1500 EUR}", "equity:x"]
+        );
+        let lotted = only(&txn.postings[0]);
+        let lot = lotted.lot.as_deref().expect("the lot stays on the amount");
+        assert_eq!(lot.notation, LotNotation::Hledger);
+        assert_eq!(lot.date.as_deref(), Some("2026-01-15"));
+        assert!(lotted.cost.is_none(), "opposite equity, no `@` is inferred");
+        let units = only(&txn.postings[1]);
+        assert_eq!(
+            (units.commodity.0.as_str(), units.quantity),
+            ("AAA", Dec::new(-2, 0))
+        );
+        assert!(units.lot.is_none() && units.cost.is_none());
+        // Journal reading is unchanged: lot tracking collapses the name.
+        assert_eq!(
+            accounts(&apply_journal(&raw).transactions[0]),
+            ["assets:b", "equity:x"]
+        );
+    }
+
+    /// Opposite any other account the basis becomes the `@`, inferred, and
+    /// the leg is balanced at it.
+    #[test]
+    fn ignoring_lots_infers_the_cost_opposite_cash() {
+        let raw = read(concat!(
+            "2026-01-15\n",
+            "    assets:b:{2026-01-15, EUR 1,500.00}    2 AAA\n",
+            "    assets:cash\n",
+        ));
+        let view = ignoring_lots(&raw);
+        let txn = &view.transactions[0];
+        assert_eq!(
+            accounts(txn),
+            ["assets:b:{2026-01-15, EUR 1500.00}", "assets:cash"]
+        );
+        let cost = only(&txn.postings[0]).cost.as_deref().expect("a cost");
+        assert!(cost.inferred, "the file writes no `@`");
+        assert_eq!(cost.amount.quantity, Dec::new(150_000, 2));
+        let cash = only(&txn.postings[1]);
+        assert_eq!(cash.quantity, Dec::new(-300_000, 2));
+        // Written as `hledger import` writes it, without the `@`.
+        let text = crate::import::engine::print_text(&view);
+        assert!(
+            text.contains("{2026-01-15, EUR 1500.00}") && !text.contains('@'),
+            "{text}"
+        );
+    }
+
+    /// A lot annotation balances the same way, and keeps its account.
+    #[test]
+    fn ignoring_lots_balances_an_annotated_lot_in_units_too() {
+        let raw = read(concat!(
+            "2026-01-15\n",
+            "    assets:b    2 AAA {2026-01-15, 1500 EUR}\n",
+            "    equity:x\n",
+        ));
+        // The parser alone balances at the basis.
+        assert_eq!(
+            only(&raw.transactions[0].postings[1]).quantity,
+            Dec::new(-3000, 0)
+        );
+        let view = ignoring_lots(&raw);
+        let txn = &view.transactions[0];
+        assert_eq!(accounts(txn), ["assets:b", "equity:x"]);
+        assert_eq!(only(&txn.postings[1]).quantity, Dec::new(-2, 0));
+    }
+
+    #[test]
+    fn ignoring_lots_leaves_a_journal_without_lots_alone() {
+        let raw = read("2026-01-15\n    assets:b:{x}    $5\n    assets:cash\n");
+        let view = ignoring_lots(&raw);
+        assert_eq!(view.transactions, raw.transactions);
+    }
+
+    /// An exchange recorded with equity conversion postings beside its cost,
+    /// the amountless leg last.
+    const CONVERTED: &str = concat!(
+        "2026-01-01\n",
+        "    assets:euros    €100 @ $1.35\n",
+        "    equity:conversion:$-€:€    €-100\n",
+        "    equity:conversion:$-€:$    $135\n",
+        "    assets:dollars\n",
+    );
+
+    /// Each posting's amounts as `quantity commodity`, and whether it is
+    /// marked as a cost or a conversion posting.
+    fn shown(txn: &Transaction) -> Vec<(String, bool, bool)> {
+        txn.postings
+            .iter()
+            .map(|posting| {
+                let amounts: Vec<String> = posting
+                    .amounts
+                    .iter()
+                    .map(|amount| {
+                        let q = amount.quantity.normalized();
+                        match q.places {
+                            0 => format!("{} {}", q.mantissa, amount.commodity.0),
+                            places => format!("{}e-{places} {}", q.mantissa, amount.commodity.0),
+                        }
+                    })
+                    .collect();
+                (
+                    amounts.join(", "),
+                    posting.lot_marks.cost_posting,
+                    posting.lot_marks.conversion_posting,
+                )
+            })
+            .collect()
+    }
+
+    fn row(amounts: &str, cost: bool, conversion: bool) -> (String, bool, bool) {
+        (amounts.to_string(), cost, conversion)
+    }
+
+    /// hledger 2.0.99 `print -x` infers `$-135`: the conversion postings
+    /// stand for the euros' cost, so it is left out of balancing. The parser
+    /// alone balances at cost, as hledger 1.52 does.
+    #[test]
+    fn conversion_postings_stand_for_a_cost_outside_lots() {
+        let raw = read(CONVERTED);
+        assert_eq!(
+            shown(&raw.transactions[0])[3],
+            row("-270 $, 100 €", false, false)
+        );
+        let expected = [
+            row("100 €", true, false),
+            row("-100 €", false, true),
+            row("135 $", false, true),
+            row("-135 $", false, false),
+        ];
+        assert_eq!(shown(&apply_journal(&raw).transactions[0]), expected);
+        let shared = apply_shared(&Arc::new(raw.clone()));
+        assert_eq!(shown(&shared.transactions[0]), expected);
+        assert_eq!(shown(&ignoring_lots(&raw).transactions[0]), expected);
+    }
+
+    /// Written out, the same entry balances: hledger 2.0.99 and 1.52 accept it.
+    #[test]
+    fn a_written_out_conversion_balances() {
+        let raw = read(&CONVERTED.replace("assets:dollars\n", "assets:dollars    $-135\n"));
+        assert!(
+            !crate::parse::check_transaction_balances(&raw)
+                .expect("checks")
+                .is_empty(),
+            "the parser alone balances at cost"
+        );
+        let served = apply_journal(&raw);
+        assert!(
+            crate::parse::check_transaction_balances(&served)
+                .expect("checks")
+                .is_empty()
+        );
+    }
+
+    /// hledger 2.0.99: a cost the conversion postings do not match is
+    /// balanced at cost (`$-275, €100`), and the journal is shared as it is.
+    #[test]
+    fn an_unmatched_cost_is_balanced_at_cost() {
+        let raw = Arc::new(read(&CONVERTED.replace("@ $1.35", "@ $1.40")));
+        let served = apply_shared(&raw);
+        assert!(Arc::ptr_eq(&served, &raw));
+        assert_eq!(
+            shown(&served.transactions[0])[3],
+            row("-275 $, 100 €", false, false)
+        );
+    }
+
+    /// hledger 2.0.99 `print -O json`: a costless posting a conversion amount
+    /// matches is marked too, and nothing else changes.
+    #[test]
+    fn a_costless_match_is_only_marked() {
+        let raw = read(
+            &CONVERTED
+                .replace(" @ $1.35", "")
+                .replace("assets:dollars\n", "assets:dollars    $-135\n"),
+        );
+        let served = apply_journal(&raw);
+        assert_eq!(
+            shown(&served.transactions[0]),
+            [
+                row("100 €", true, false),
+                row("-100 €", false, true),
+                row("135 $", false, true),
+                row("-135 $", false, false),
+            ]
+        );
+    }
+
+    /// An account declared `type: V` is a conversion account whatever its
+    /// name, and `equity:conversion` still is by its name (hledger stops that
+    /// guess once some account declares `V`).
+    #[test]
+    fn declared_conversion_accounts() {
+        let raw = read(concat!(
+            "account fx  ; type: V\n\n",
+            "2026-01-01\n",
+            "    assets:euros    €100 @@ $135\n",
+            "    fx:eur    €-100\n",
+            "    fx:usd    $135\n",
+            "    assets:dollars\n\n",
+            "2026-01-02\n",
+            "    assets:euros    €50 @ $1.30\n",
+            "    equity:conversion:a    €-50\n",
+            "    equity:conversion:b    $65\n",
+            "    assets:dollars\n",
+        ));
+        let served = apply_journal(&raw);
+        assert_eq!(
+            shown(&served.transactions[0])[3],
+            row("-135 $", false, false)
+        );
+        assert_eq!(
+            shown(&served.transactions[1])[3],
+            row("-65 $", false, false)
+        );
+    }
+
+    #[test]
+    fn conversion_candidates_need_a_pair_beside_another_posting() {
+        let candidate = |text: &str| config::may_have_conversion_postings(&read(text));
+        assert!(candidate(CONVERTED));
+        assert!(!candidate(
+            "2026-01-01\n    equity:trade:a    €1\n    equity:trade:b    €-1\n"
+        ));
+        assert!(!candidate(
+            "2026-01-01\n    assets:a    €1\n    equity:opening    €-1\n    equity:x    €0\n"
+        ));
+        assert!(candidate(concat!(
+            "account fx  ; type: Conversion\n\n2026-01-01\n",
+            "    assets:a    €1\n    fx:a    €-1\n    fx:b:c    $1\n    assets:b\n",
+        )));
+    }
+
+    /// hledger 2.0.99: without `--infer-costs` the buy is refused ("AAPL is
+    /// lotful but this acquire posting has no cost basis or price"); with
+    /// it, `print` shows `10 AAPL {$100} @@ $1000`.
+    #[test]
+    fn infer_costs_gives_an_acquisition_written_with_conversion_postings_its_basis() {
+        let raw = read(concat!(
+            "commodity AAPL  ; lots:\n\n2026-01-02 buy\n",
+            "    assets:cash          $-1000\n",
+            "    equity:conversion     $1000\n",
+            "    equity:conversion  -10 AAPL\n",
+            "    assets:stock        10 AAPL\n",
+        ));
+        let refused = apply_journal(&raw);
+        assert!(
+            refused
+                .findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::Lots)
+        );
+        let read = apply_journal_inferring_costs(&raw);
+        assert!(
+            read.findings
+                .iter()
+                .all(|finding| finding.kind != FindingKind::Lots)
+        );
+        let bought = only(&read.transactions[0].postings[3]);
+        let cost = bought.cost.as_deref().expect("the inferred cost");
+        assert_eq!(
+            (cost.kind, cost.amount.quantity, cost.inferred),
+            (crate::model::CostKind::Total, Dec::new(1000, 0), false)
+        );
+        let basis = bought.lot_cost().expect("a basis");
+        assert_eq!(basis.basis.quantity, Dec::new(100, 0));
     }
 }

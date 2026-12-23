@@ -1,0 +1,9 @@
+; check (assertions): time entries count toward balance assertions.
+commodity $1000.00
+commodity 1.00
+account client:beta
+
+include include/hours.timedot
+
+2026-01-07 count
+    (client:beta)  0 = 2

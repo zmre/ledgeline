@@ -70,6 +70,7 @@ function info(over: Partial<AccountInfo> = {}): AccountInfo {
         closed: null,
         recentTags: [],
         goal: null,
+        nameHint: null,
         ...over,
     };
 }

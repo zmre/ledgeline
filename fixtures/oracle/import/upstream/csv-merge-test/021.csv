@@ -1,2 +1,4 @@
-1,2026-01-01,coffee,food,-3
-1,2026-01-01,bus,travel,-2
+1,2026-01-01,invoice,,
+1,,item,income:sales,-100
+1,,tax,liabilities:tax,-8
+1,,total,assets:receivable,108

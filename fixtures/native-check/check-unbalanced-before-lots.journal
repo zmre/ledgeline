@@ -1,0 +1,16 @@
+; check: an unbalanced entry is reported before a lot error, though it is
+; later in the file.
+commodity $1000.00
+commodity ACME
+account assets:bank
+account assets:cash
+account assets:broker
+account equity
+
+2026-01-15 sell
+    assets:broker  -10 ACME {$50} @ $70
+    assets:bank  $700
+
+2026-03-01 unbalanced
+    assets:cash  $10
+    equity  $-8

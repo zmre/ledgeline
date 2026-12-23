@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 78,
   "title": "78. and change: tests the cost of the change in units (5 A at $60).",
   "journal": "holdings-68.journal",

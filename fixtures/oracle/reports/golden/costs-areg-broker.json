@@ -1,0 +1,879 @@
+[
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-10",
+      "tdate2": null,
+      "tdescription": "buy shares",
+      "tindex": 2,
+      "tpostings": [
+        {
+          "paccount": "assets:broker",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 1500,
+                "decimalPlaces": 0,
+                "floatingPoint": 1500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "_ptype",
+              "acquire"
+            ]
+          ],
+          "ptransaction_": "2"
+        },
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -1500,
+                "decimalPlaces": 0,
+                "floatingPoint": -1500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "2"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 23,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 26,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-10",
+      "tdate2": null,
+      "tdescription": "buy shares",
+      "tindex": 2,
+      "tpostings": [
+        {
+          "paccount": "assets:broker",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 1500,
+                "decimalPlaces": 0,
+                "floatingPoint": 1500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "_ptype",
+              "acquire"
+            ]
+          ],
+          "ptransaction_": "2"
+        },
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -1500,
+                "decimalPlaces": 0,
+                "floatingPoint": -1500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "2"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 23,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 26,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    false,
+    [
+      "assets:checking"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 1500,
+          "decimalPlaces": 0,
+          "floatingPoint": 1500
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 1500,
+          "decimalPlaces": 0,
+          "floatingPoint": 1500
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-02-10",
+      "tdate2": null,
+      "tdescription": "buy more shares",
+      "tindex": 3,
+      "tpostings": [
+        {
+          "paccount": "assets:broker",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 5000000000000,
+                "decimalPlaces": 10,
+                "floatingPoint": 500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "_ptype",
+              "acquire"
+            ]
+          ],
+          "ptransaction_": "3"
+        },
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -5000000000000,
+                "decimalPlaces": 10,
+                "floatingPoint": -500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "3"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 27,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 30,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-02-10",
+      "tdate2": null,
+      "tdescription": "buy more shares",
+      "tindex": 3,
+      "tpostings": [
+        {
+          "paccount": "assets:broker",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 5000000000000,
+                "decimalPlaces": 10,
+                "floatingPoint": 500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "_ptype",
+              "acquire"
+            ]
+          ],
+          "ptransaction_": "3"
+        },
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -5000000000000,
+                "decimalPlaces": 10,
+                "floatingPoint": -500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "3"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 27,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 30,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    false,
+    [
+      "assets:checking"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 5000000000000,
+          "decimalPlaces": 10,
+          "floatingPoint": 500
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 20000000000000,
+          "decimalPlaces": 10,
+          "floatingPoint": 2000
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-03-15",
+      "tdate2": null,
+      "tdescription": "sell shares from both lots",
+      "tindex": 4,
+      "tpostings": [
+        {
+          "paccount": "assets:broker",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -2090,
+                "decimalPlaces": 0,
+                "floatingPoint": -2090
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "_ptype",
+              "dispose"
+            ]
+          ],
+          "ptransaction_": "4"
+        },
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 209000,
+                "decimalPlaces": 2,
+                "floatingPoint": 2090
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "4"
+        },
+        {
+          "paccount": "revenue:gains",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -4233333333333,
+                "decimalPlaces": 10,
+                "floatingPoint": -423.3333333333
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "_ptype",
+              "gain"
+            ]
+          ],
+          "ptransaction_": "4"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 31,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 35,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-03-15",
+      "tdate2": null,
+      "tdescription": "sell shares from both lots",
+      "tindex": 4,
+      "tpostings": [
+        {
+          "paccount": "assets:broker",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -2090,
+                "decimalPlaces": 0,
+                "floatingPoint": -2090
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "_ptype",
+              "dispose"
+            ]
+          ],
+          "ptransaction_": "4"
+        },
+        {
+          "paccount": "assets:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 209000,
+                "decimalPlaces": 2,
+                "floatingPoint": 2090
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [],
+          "ptransaction_": "4"
+        },
+        {
+          "paccount": "revenue:gains",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -4233333333333,
+                "decimalPlaces": 10,
+                "floatingPoint": -423.3333333333
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "_ptype",
+              "gain"
+            ]
+          ],
+          "ptransaction_": "4"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 31,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 35,
+          "sourceName": "fixtures/oracle/reports/costs/books.journal"
+        }
+      ],
+      "tstatus": "Unmarked",
+      "ttags": []
+    },
+    true,
+    [
+      "assets:checking",
+      "revenue:gains"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -2090,
+          "decimalPlaces": 0,
+          "floatingPoint": -2090
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -900000000000,
+          "decimalPlaces": 10,
+          "floatingPoint": -90
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

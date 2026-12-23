@@ -13,6 +13,10 @@
 //!   posting, so the rule fires once per posting.
 //! - `*N` multiplies the matched amount exactly — `$333.33 * 0.1` is
 //!   `$33.333` — and a TOTAL cost (`@@`) with it; a unit cost is unchanged.
+//!   Of a posting in several commodities, only the amounts the query's
+//!   `cur:` and `amt:` terms admit are multiplied (`= assets cur:USD` with
+//!   `*1` on `10 EUR + 10 USD` writes `10 USD`); when none is, the generated
+//!   posting is amountless zero. Checked on hledger 2.0.99, 2026-12-19.
 //!   `*N CUR` also re-denominates. A bare `N` is written as is, with no
 //!   commodity — the manual says it takes the matched one, the binary does
 //!   not (verified), and this follows the binary.
@@ -32,6 +36,7 @@ use crate::model::{
     AccountName, Amount, AmountStyle, AutoAmount, AutoPosting, AutoPostingRule, Commodity,
     CostKind, Generated, Journal, Posting, PostingType, RuleRef, Transaction,
 };
+use crate::query::Query;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -82,15 +87,24 @@ fn apply_counted_with(
         // journal) costs one scan and no copy.
         // A posting lot tracking generated did not exist when hledger ran the
         // rules (it adds auto postings first), so no rule sees it.
+        // `any:` and `all:` read a posting's siblings: the transaction as the
+        // rules before this one left it, as hledger hands each rule.
+        let view = rule.query.reads_siblings().then(|| Transaction {
+            postings: postings.clone(),
+            ..txn.clone()
+        });
+        let (seen, candidates) = view.as_ref().map_or((txn, postings.as_slice()), |view| {
+            (view, view.postings.as_slice())
+        });
         let matches = |posting: &Posting| {
             !matches!(posting.generated.as_deref(), Some(Generated::Lots))
-                && rule.query.matches(txn, posting, &inherited(posting))
+                && rule.query.matches(seen, posting, inherited)
         };
-        if rule.query.unsupported().is_some() || !postings.iter().any(matches) {
+        if rule.query.unsupported().is_some() || !candidates.iter().any(matches) {
             continue;
         }
         let mut out = Vec::with_capacity(postings.len());
-        for posting in &postings {
+        for posting in candidates {
             out.push(posting.clone());
             if matches(posting) {
                 out.extend(generate(rule, index, posting)?);
@@ -143,6 +157,7 @@ pub fn apply_journal(journal: &Journal) -> Journal {
         commodity_styles,
         commodity_tags,
         commodity_aliases,
+        declared_commodities,
         assert_rules,
         findings,
         prices,
@@ -197,6 +212,7 @@ pub fn apply_journal(journal: &Journal) -> Journal {
         commodity_styles: commodity_styles.clone(),
         commodity_tags: commodity_tags.clone(),
         commodity_aliases: commodity_aliases.clone(),
+        declared_commodities: declared_commodities.clone(),
         assert_rules: assert_rules.clone(),
         findings: findings.clone(),
         prices: prices.clone(),
@@ -482,7 +498,7 @@ fn generate(
                 status: auto.status,
                 ptype: auto.ptype,
                 account: AccountName(auto.account.replace("%account", &matched.account.0)),
-                amounts: amounts(auto, matched)?,
+                amounts: amounts(auto, matched, &rule.query)?,
                 balance_assertion: auto.balance_assertion.clone(),
                 date: matched.date.clone(),
                 date2: matched.date2.clone(),
@@ -544,13 +560,16 @@ fn generate(
     Ok(generated)
 }
 
-/// What one rule posting writes for `matched`, before inference.
-fn amounts(auto: &AutoPosting, matched: &Posting) -> Result<Vec<Amount>, DecError> {
+/// What one rule posting writes for `matched`, before inference. A `*N`
+/// multiplier scales only the matched posting's amounts that the rule's
+/// `cur:` and `amt:` terms admit ([`Query::matches_amount`]).
+fn amounts(auto: &AutoPosting, matched: &Posting, query: &Query) -> Result<Vec<Amount>, DecError> {
     match &auto.amount {
         AutoAmount::Fixed(amount) => Ok(vec![amount.clone()]),
         AutoAmount::Scale { factor, commodity } => matched
             .amounts
             .iter()
+            .filter(|amount| query.matches_amount(amount))
             .map(|amount| {
                 let quantity = amount.quantity.mul(*factor)?;
                 Ok(match commodity {
@@ -709,6 +728,27 @@ mod tests {
         );
     }
 
+    /// `*N` scales only the matched posting's amounts the query's `cur:` and
+    /// `amt:` terms admit; none admitted leaves the generated posting
+    /// amountless. `hledger print --auto` over each (2.0.99, 2026-12-19).
+    #[test]
+    fn a_multiplier_scales_only_the_amounts_the_query_admits() {
+        let entry = "\n2017-12-14\n  revenue:job   -10 USD\n  revenue:job  -100 EUR\n  \
+                     revenue:job  -300 CAD\n  assets\n";
+        let generated = |query: &str| {
+            applied(&format!("= assets {query}\n  (b)  *2\n{entry}"))
+                .into_iter()
+                .filter(|(account, _)| account == "b")
+                .map(|(_, amounts)| amounts)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(generated("cur:USD"), ["USD20"]);
+        assert_eq!(generated("amt:>50"), ["EUR200+CAD600"]);
+        assert_eq!(generated("not:amt:>500 cur:(EUR|CAD)"), ["EUR200+CAD600"]);
+        assert_eq!(generated("cur:USD amt:>50"), [""]);
+        assert_eq!(generated(""), ["USD20+EUR200+CAD600"]);
+    }
+
     /// `%account`, a bare number staying commodity-less, and a rule firing
     /// once per posting on a transaction-level query — `hledger print --auto`
     /// over this journal (2026-10-28).
@@ -766,7 +806,7 @@ mod tests {
     #[test]
     fn an_unsupported_rule_never_fires() {
         let journal = parse_journal(
-            "= expr:'food and not lunch'\n    (x)  1\n\n2026-01-01 x\n    expenses:food  $5\n    assets:cash\n",
+            "= inacct:food\n    (x)  1\n\n2026-01-01 x\n    expenses:food  $5\n    assets:cash\n",
             "u.journal",
         )
         .expect("parses");
@@ -774,6 +814,28 @@ mod tests {
         assert!(journal.auto_rules[0].query.unsupported().is_some());
         let txn = &journal.transactions[0];
         assert_eq!(&apply(&journal.auto_rules, txn).expect("applies"), txn);
+    }
+
+    /// `change:` and `balance:` test report rows, not postings, so a rule
+    /// holding one fires as if it weren't there: `hledger print --auto`
+    /// adds `(budget:food) $-5` to this $5 lunch under `= food change:>100`
+    /// (hledger 2.0.99, 2026-12-22).
+    #[test]
+    fn a_row_term_in_a_rule_matches_every_posting() {
+        let journal = parse_journal(
+            "= food change:>100\n    (budget:food)  *-1\n\n2026-01-01 lunch\n    expenses:food  $5\n    assets:cash\n",
+            "c.journal",
+        )
+        .expect("parses");
+        assert!(journal.auto_rules[0].query.unsupported().is_none());
+        let applied = apply(&journal.auto_rules, &journal.transactions[0]).expect("applies");
+        let added = applied
+            .postings
+            .iter()
+            .find(|p| p.account.0 == "budget:food")
+            .expect("the rule fired");
+        assert_eq!(added.amounts[0].commodity.0, "$");
+        assert_eq!(show(added.amounts[0].quantity), "-5");
     }
 
     /// A factor followed by an exponent, a cost or an assertion still names

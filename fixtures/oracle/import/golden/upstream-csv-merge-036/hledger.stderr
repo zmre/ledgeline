@@ -1,5 +1,0 @@
-hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/036.csv.rules:4:3:
-  |
-4 |   if %date .
-  |   ^
-an if rule in an each row block can't contain another if rule or ifs table

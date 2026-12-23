@@ -50,7 +50,7 @@ export function generatedBy(tags: readonly (readonly [string, string])[]): strin
 
 /**
  * The entries a search matches: one case-insensitive substring of the engine's
- * `haystack`, as the main journal's filter matches — every entry for a blank
+ * `haystack`, as the main journal's plain-text search matches — every entry for a blank
  * query.
  */
 export function matchingEntries(entries: readonly ForecastEntry[], query: string): readonly ForecastEntry[] {

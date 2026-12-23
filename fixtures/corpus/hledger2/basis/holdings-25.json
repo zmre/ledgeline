@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 25,
   "title": "25. HTML output: an HTML table like the text table, with single-line",
   "journal": "holdings-24.journal",

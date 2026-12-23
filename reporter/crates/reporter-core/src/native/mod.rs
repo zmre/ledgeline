@@ -55,6 +55,7 @@ mod tests;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use ledgeline_core::commands::{Answer, CommandError};
 use ledgeline_core::model::{Journal, Posting, Status, Transaction};
 use ledgeline_core::parse::ParsedJournal;
 use ledgeline_core::query::Query;
@@ -63,8 +64,8 @@ use ledgeline_core::wire::{account_tag_map, inherited_account_tags};
 
 use crate::engine::{Engine, EngineError, check_cells};
 use crate::root::Inputs;
-use crate::spec::{DataSpec, NativeCommand, NativeSpec};
-use crate::table::{DataTable, Mixed, Quantity, Styles};
+use crate::spec::{DataSpec, HledgerSpec, NativeCommand, NativeSpec};
+use crate::table::{DataTable, Mixed, Quantity, Show, Styles};
 
 pub use period::Window;
 
@@ -168,10 +169,59 @@ impl Engine for NativeEngine {
     fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, EngineError> {
         match spec {
             DataSpec::Native(native) => self.run_native(native, inputs),
-            DataSpec::Hledger(hledger) => Err(EngineError::NeedsHledger {
-                command: hledger.to_source_string(),
-            }),
+            DataSpec::Hledger(hledger) => self.run_hledger(hledger, inputs),
         }
+    }
+}
+
+impl NativeEngine {
+    /// An hledger report command, computed by core's
+    /// [`ledgeline_core::commands`] over each journal as parsed on its own
+    /// (hledger reads each `-f` file on its own).
+    ///
+    /// # Errors
+    /// [`EngineError::NeedsHledger`] for a command, flag or query term core
+    /// doesn't compute yet; [`EngineError::Command`] where hledger would
+    /// refuse too (a failed balance assertion, a bad option);
+    /// [`EngineError::TooManyCells`].
+    pub fn run_hledger(
+        &self,
+        spec: &HledgerSpec,
+        inputs: &Inputs,
+    ) -> Result<DataTable, EngineError> {
+        let needs = |reason: String| EngineError::NeedsHledger {
+            command: spec.to_source_string(),
+            reason,
+        };
+        let refusal = |error: CommandError| match error {
+            CommandError::Unsupported(what) => needs(what),
+            CommandError::Invalid(message) => EngineError::Command(message),
+        };
+        let options = spec
+            .report_options(&self.today())
+            .map_err(|error| refusal(error.into()))?;
+        let files: Vec<&Journal> = inputs.parsed().iter().map(|p| &p.journal).collect();
+        let table = match ledgeline_core::commands::run(&files, &options).map_err(refusal)? {
+            Answer::Transactions(transactions) => DataTable::from_transactions(&transactions),
+            Answer::Balance(report) => DataTable::from_balance(&report, Show::of_spec(spec)),
+            Answer::PeriodicBalance(report) => {
+                DataTable::from_periodic(&report, Show::of_spec(spec))
+            }
+            Answer::Register(lines) => DataTable::from_register(&lines, options.average),
+            Answer::Aregister(lines) => DataTable::from_aregister(&lines),
+            Answer::Budget(report) => DataTable::from_budget(&report, Show::of_spec(spec)),
+            Answer::Compound(report) => DataTable::from_compound(&report, Show::of_spec(spec)),
+        };
+        check_cells(table.with_pivot_header(spec))
+    }
+
+    /// Whether [`Self::run_hledger`] computes `spec`'s command and options
+    /// (the books can still need hledger: a CSV include). A caller with no
+    /// hledger asks this before saying it needs one.
+    #[must_use]
+    pub fn computes(&self, spec: &HledgerSpec) -> bool {
+        spec.report_options(&self.today())
+            .is_ok_and(|options| ledgeline_core::commands::supports(&options).is_ok())
     }
 }
 
@@ -321,11 +371,9 @@ impl<'a> Ctx<'a> {
     pub fn picks(&self, txn: &Transaction, posting: &Posting) -> bool {
         posting.generated.is_none()
             && self.query.as_ref().is_none_or(|query| {
-                query.matches(
-                    txn,
-                    posting,
-                    &inherited_account_tags(&posting.account, &self.account_tags),
-                )
+                query.matches(txn, posting, &|posting: &Posting| {
+                    inherited_account_tags(&posting.account, &self.account_tags)
+                })
             })
     }
 
@@ -406,6 +454,11 @@ fn query_of(terms: &[String]) -> Result<Option<Query>, String> {
         Some(why) => Err(format!(
             "Reporter's own commands can't read this query: {why}"
         )),
+        None if !query.rows().is_empty() => Err(
+            "Reporter's own commands can't read this query: change: and balance: test a \
+             report's rows"
+                .to_string(),
+        ),
         None => Ok(Some(query)),
     }
 }

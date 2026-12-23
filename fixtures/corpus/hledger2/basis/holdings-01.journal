@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 1: 1. Default: one row per account holding lots, lot subaccounts aggregated.
+; hledger main hledger/test/holdings.test, input of case 1: 1. Default: one row per account holding lots, lot subaccounts aggregated.
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAPL  ; lots:
 commodity MSFT  ; lots:

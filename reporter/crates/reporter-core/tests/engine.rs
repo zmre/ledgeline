@@ -38,6 +38,11 @@ fn real_hledger_runs_every_report_shape() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/s3");
     let root = ReportRoot::local(&fixtures);
     let inputs = root.preflight(&[vp("all.journal")]).expect("pre-flight");
+    // The two engines agree on the books' `print`.
+    let DataSpec::Hledger(print) = spec("print") else {
+        panic!("print is an hledger command");
+    };
+    assert_eq!(engine.compare_engines(&print, &inputs), Some(Vec::new()));
     for (source, kind) in [
         ("bal", TableKind::Balance),
         ("bal -M --pivot color expenses", TableKind::Periodic),
@@ -56,8 +61,15 @@ fn real_hledger_runs_every_report_shape() {
             .unwrap_or_else(|e| panic!("{source}: {e}"));
         assert_eq!(table.kind, kind, "{source}");
     }
+    // An `inacct:` query runs on hledger (core computes plain `reg` itself), so
+    // it is cached.
+    engine
+        .run(&spec("reg fitness inacct:fitness"), &inputs)
+        .expect("runs");
     let before = engine.cache_stats();
-    engine.run(&spec("bal"), &inputs).expect("cached");
+    engine
+        .run(&spec("reg fitness inacct:fitness"), &inputs)
+        .expect("cached");
     assert_eq!(engine.cache_stats().hits, before.hits + 1);
 
     // An hledger error comes back with the root redacted.
@@ -92,9 +104,19 @@ fn reporter_commands_run_natively_without_hledger() {
         .run(&spec("balances receivable -e 2026-02-01"), &inputs)
         .expect("native");
     assert_eq!(table.rows[0].name, "Acme");
-    // And an hledger command still needs hledger.
-    let error = engine.run(&spec("bal"), &inputs).expect_err("no hledger");
-    assert!(matches!(error, EngineError::Hledger(_)), "{error:?}");
+    // `print` and `bal` are computed natively too; what core doesn't
+    // compute yet still needs hledger.
+    let table = engine.run(&spec("print"), &inputs).expect("native print");
+    assert_eq!(table.kind, TableKind::Transactions);
+    let table = engine.run(&spec("bal"), &inputs).expect("native bal");
+    assert_eq!(table.kind, TableKind::Balance);
+    for source in ["bal inacct:a", "print inacct:a"] {
+        let error = engine.run(&spec(source), &inputs).expect_err("no hledger");
+        assert!(
+            matches!(error, EngineError::Hledger(_)),
+            "{source}: {error:?}"
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -122,6 +144,8 @@ mod fake {
         std::fs::read_to_string(count).map_or(0, |text| text.lines().count())
     }
 
+    /// A balance report's JSON. The tests below run `bal inacct:a`, which core
+    /// doesn't compute, so it reaches the stand-in.
     const BALANCE: &str = r#"printf '%s' '[[["a","a",0,[]]],[]]'"#;
 
     #[test]
@@ -140,21 +164,21 @@ mod fake {
             engine.run(&spec(source), &inputs).expect("runs")
         };
 
-        run("bal");
+        run("bal inacct:a");
         assert_eq!(runs(&count), 1);
-        run("bal");
+        run("bal inacct:a");
         assert_eq!(runs(&count), 1, "unchanged books: a cache hit");
-        run("bal -M");
+        run("bal inacct:a -M");
         assert_eq!(runs(&count), 2, "a different spec is a miss");
 
         // The same bytes written again are still the same books.
         std::fs::write(&included, "2026-01-01 x\n    (a)  1\n").expect("rewrite");
-        run("bal");
+        run("bal inacct:a");
         assert_eq!(runs(&count), 2);
 
         // A change to an INCLUDED file invalidates.
         std::fs::write(&included, "2026-01-01 x\n    (a)  2\n").expect("edit");
-        run("bal");
+        run("bal inacct:a");
         assert_eq!(runs(&count), 3);
         let stats = engine.cache_stats();
         assert_eq!((stats.hits, stats.misses), (2, 3));
@@ -178,7 +202,7 @@ mod fake {
             .preflight(&[vp("all.journal")])
             .expect("pre-flight");
         for expected in 1..=2 {
-            match engine.run(&spec("bal"), &inputs) {
+            match engine.run(&spec("bal inacct:a"), &inputs) {
                 Err(EngineError::Failed { stderr }) => {
                     assert_eq!(stderr, "hledger: Error: all.journal:1:1: bad");
                 }
@@ -186,6 +210,65 @@ mod fake {
             }
             assert_eq!(runs(&count), expected, "failures are never cached");
         }
+    }
+
+    #[test]
+    fn a_native_refusal_shows_hledgers_own_message() {
+        // A failed balance assertion: the native engine refuses too, but the
+        // user reads hledger's error, so hledger runs.
+        let tools = tempfile::tempdir().expect("tempdir");
+        let books = tempfile::tempdir().expect("tempdir");
+        let (script, count) = fake_hledger(
+            tools.path(),
+            "echo 'hledger: Error: balance assertion failed' >&2\nexit 1",
+        );
+        std::fs::write(
+            books.path().join("all.journal"),
+            "2026-01-01 x\n    a  $1  = $2\n    b\n",
+        )
+        .expect("write");
+        let engine = HledgerEngine::resolve([script]).expect("resolves");
+        let inputs = ReportRoot::local(books.path())
+            .preflight(&[vp("all.journal")])
+            .expect("pre-flight");
+        match engine.run(&spec("print"), &inputs) {
+            Err(EngineError::Failed { stderr }) => {
+                assert_eq!(stderr, "hledger: Error: balance assertion failed");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(runs(&count), 1);
+    }
+
+    #[test]
+    fn comparing_the_engines_shows_where_they_differ() {
+        // A stand-in that answers `print` with no transactions: the native
+        // engine's rows are the difference. An `inacct:` query isn't computed
+        // natively, so there is nothing to compare.
+        let tools = tempfile::tempdir().expect("tempdir");
+        let books = tempfile::tempdir().expect("tempdir");
+        let (script, _) = fake_hledger(tools.path(), "printf '%s' '[]'");
+        std::fs::write(
+            books.path().join("all.journal"),
+            "2026-01-01 x\n    a  $1\n    b\n",
+        )
+        .expect("write");
+        let engine = HledgerEngine::resolve([script]).expect("resolves");
+        let inputs = ReportRoot::local(books.path())
+            .preflight(&[vp("all.journal")])
+            .expect("pre-flight");
+        let hledger = |source: &str| match spec(source) {
+            DataSpec::Hledger(hledger) => hledger,
+            DataSpec::Native(_) => panic!("{source}: not an hledger command"),
+        };
+        let differences = engine
+            .compare_engines(&hledger("print"), &inputs)
+            .expect("print is computed natively");
+        assert!(!differences.is_empty());
+        assert_eq!(
+            engine.compare_engines(&hledger("reg inacct:a"), &inputs),
+            None
+        );
     }
 
     #[test]
@@ -199,7 +282,7 @@ mod fake {
             .preflight(&[vp("all.journal")])
             .expect("pre-flight");
         let error = engine
-            .run(&spec("reg"), &inputs)
+            .run(&spec("reg inacct:a"), &inputs)
             .expect_err("not JSON rows");
         assert!(matches!(error, EngineError::Decode(_)), "{error:?}");
     }

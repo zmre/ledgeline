@@ -1,0 +1,21 @@
+Warning: fixtures/oracle/import/upstream/csv-merge-test/054.csv:1-3: merge while %id ^$ joined 2 rows here, but the rules use only row 1, so the others are ignored.
+To use them, refer to their fields with a row number (eg %FIELD_2), or make postings from every row with an each row block.
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/054.csv:1-3:
+1 | 1001,,
+3 | ,2026-01-05,1
+
+While converting this record with rules file fixtures/oracle/import/upstream/csv-merge-test/054.csv.rules:
+could not parse "" as a date using date format "YYYY/M/D", "YYYY-M-D" or "YYYY.M.D"
+record (rows joined): 1001,,,,2026-01-05,1
+row 1:
+  %1 id    1001
+  %2 date  
+  %3 amt   
+row 2:
+  %1_2 id_2    
+  %2_2 date_2  2026-01-05
+  %3_2 amt_2   1
+the date rule is:   %2                       (fixtures/oracle/import/upstream/csv-merge-test/054.csv.rules:1)
+the date-format is: unspecified
+you may need to change your date rule, add a date-format rule, or add a skip rule
+for m/d/y or d/m/y dates, use date-format %-m/%-d/%Y or date-format %-d/%-m/%Y

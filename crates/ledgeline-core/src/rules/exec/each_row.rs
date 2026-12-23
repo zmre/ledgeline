@@ -1,8 +1,7 @@
 //! `each row`: postings generated from each row of a record group.
 //!
-//! The block is on hledger's csv-merge-rules branch, not yet in a release;
-//! this follows that branch's manual and its `csv-merge.test` cases, and
-//! what its binary was seen to do:
+//! The block came after hledger 2.0; this follows hledger's manual and its
+//! `csv-merge.test` cases, and what its binary was seen to do:
 //!
 //! - One `each row` block per rules file (counting included files), at top
 //!   level, its rules indented below it. Its rules are `account`, `amount`,
@@ -19,36 +18,35 @@
 //!   fields and `posting` blocks.
 //! - With no `posting` block anywhere, the block's rules make one posting
 //!   per row. With any, each `posting` block (each one inside a matching
-//!   `if`) makes one, in the order written, and the block's own rules are
-//!   defaults: a posting's own value for a field wins, `amount`, `amount-in`
-//!   and `amount-out` counting as one field, and an empty value still wins.
-//!   A row matching no `posting` block makes nothing.
-//! - Within one level, as at top level: an `if` rule's or table row's value
+//!   `if`) makes one, in the order written. A row matching no `posting`
+//!   block makes nothing.
+//! - A posting's values come from layers of rules: the posting block's own,
+//!   over the block's (its defaults), over the top-level `currency` rule,
+//!   evaluated for the current row. A field takes the first layer that
+//!   assigns it, `amount`, `amount-in` and `amount-out` counting as one
+//!   field, and an empty value still wins.
+//! - Within one layer, as at top level: an `if` rule's or table row's value
 //!   beats the unconditional one whatever their order, the last of several
 //!   wins, and an unconditional value's `\N` reads the matching blocks'
-//!   groups. A posting block doesn't see the groups of an `if` around it, or
-//!   of the block's own `if` rules.
+//!   groups. A posting block's unconditional values read the groups of the
+//!   `if` rule around it first.
+//! - In `%{...}`, the field's own name is its value before this rule (an
+//!   earlier one in the layer, else the layer below's), and another field's
+//!   name is that field's value for this posting. Transaction fields such as
+//!   `description` are empty there, and so is a reference back to a field
+//!   being worked out (only a loop makes one).
 //! - `%FIELD` is the current row's field, `%FIELD_N` row N's (`_1` the
 //!   first row's); a whole-record matcher sees the current row.
-//! - The currency is the posting's, else the block's, else the top-level
-//!   `currency` rule's.
 //! - Amounts, accounts and balances work as for a numbered posting, without
 //!   the unnumbered `amount`'s special cases (no negated copy, no cost
 //!   conversion).
 //! - Postings from numbered rules come first, then each row's in turn.
-//!
-//! Not run here, and refused as unsupported: a `%{...}` reference to an
-//! hledger field inside the block. The branch reads `amount`, `balance`,
-//! `comment` and `currency` there as the posting's own fields, but a posting
-//! block's references don't see the block's defaults, nor `currency` the
-//! top-level rule, and the other fields are empty: too many special cases to
-//! reproduce without a test for each.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use super::ExecError;
-use super::eval::{Formats, Group, Values, block_matches};
+use super::eval::{Formats, Group, Lookup, Values, block_matches};
 use super::program::{
     self, Assignment, Block, Column, Loc, Matcher, Program, err, loc, matcher_into, split_word,
 };
@@ -147,8 +145,8 @@ struct Run {
 ///
 /// # Errors
 ///
-/// An [`ExecError`] at the first line hledger's csv-merge-rules branch
-/// refuses, or one this engine doesn't run.
+/// An [`ExecError`] at the first line hledger refuses, or one this engine
+/// doesn't run.
 pub fn parse(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<EachRow, ExecError> {
     let mut body = Vec::new();
     for (i, raw) in lines.iter().enumerate().skip(1) {
@@ -189,34 +187,7 @@ pub fn parse(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<EachRo
         postings: run.postings,
         loc: header,
     };
-    refuse_hledger_references(&each)?;
     Ok(each)
-}
-
-/// Refuse a `%{...}` reference to an hledger field anywhere in the block
-/// (see the module docs).
-fn refuse_hledger_references(each: &EachRow) -> Result<(), ExecError> {
-    let levels =
-        std::iter::once(&each.rules).chain(each.postings.iter().map(|posting| &posting.rules));
-    for rules in levels {
-        let all = rules
-            .top
-            .iter()
-            .chain(rules.blocks.iter().flat_map(|b| b.assignments.iter()));
-        for assignment in all {
-            if let Some(name) = assignment.template.hledger_refs().first() {
-                return Err(err(
-                    &assignment.loc,
-                    format!(
-                        "`%{{{name}}}` in an each row block is not supported here; refer to CSV \
-                         fields instead"
-                    ),
-                )
-                .unsupported());
-            }
-        }
-    }
-    Ok(())
 }
 
 struct Parser<'t> {
@@ -364,7 +335,10 @@ impl Parser<'_> {
             self.at += 1;
         }
         program::table_rows(&lines, &self.file, |name, at| {
-            check_field(name, at).map(|()| Column::Field(name.to_string()))
+            check_field(name, at).map(|()| Column::Field {
+                field: name.to_string(),
+                unnumbered_amount: false,
+            })
         })
     }
 }
@@ -433,6 +407,7 @@ fn assignment(word: &str, rest: &str, at: &Loc) -> Result<Assignment, ExecError>
         field: word.to_string(),
         template: program::template(value, at)?,
         loc: at.clone(),
+        unnumbered_amount: false,
     })
 }
 
@@ -440,63 +415,95 @@ fn assignment(word: &str, rest: &str, at: &Loc) -> Result<Assignment, ExecError>
 // Running
 // ---------------------------------------------------------------------------
 
-/// One posting's field values, from its own rules over the block's.
+/// One posting's field values, read through hledger's layers of rules: the
+/// posting block's own (when there are posting blocks), over the block's,
+/// over the top-level `currency` rule.
 pub struct PostingValues<'v, 'a> {
-    own: Option<&'v mut Values<'a>>,
-    defaults: &'v mut Values<'a>,
-    /// The top-level `currency` rule's value.
-    currency: Option<String>,
+    /// Top layer first.
+    layers: Vec<&'v Values<'a>>,
 }
 
 impl PostingValues<'_, '_> {
-    /// `field`'s value: the posting's own when it assigns it (or, for an
-    /// amount, any amount field), else the block's.
+    /// `field`'s value, from the first layer that assigns it (for an amount,
+    /// any of the amount fields), `None` when none does. In an assignment,
+    /// `%{FIELD}` naming the field itself is its value before it (an earlier
+    /// assignment in the layer, else the layer below's), and another field's
+    /// name is that field's value for this posting.
     ///
     /// # Errors
     ///
     /// As [`Values::get`].
-    pub fn get(&mut self, field: &str) -> Result<Option<String>, ExecError> {
-        let own_has = |own: &Values<'_>| {
-            if AMOUNTS.contains(&field) {
-                AMOUNTS.iter().any(|f| own.is_assigned(f))
-            } else {
-                own.is_assigned(field)
-            }
-        };
-        match self.own.as_deref_mut() {
-            Some(own) if own_has(own) => own.get(field),
-            _ => self.defaults.get(field),
-        }
+    pub fn get(&self, field: &str) -> Result<Option<String>, ExecError> {
+        self.value(field, &[])
     }
 
-    /// The currency: the posting's, the block's, or the top-level rule's,
-    /// whichever is first not empty.
+    /// The currency, when not empty.
     ///
     /// # Errors
     ///
     /// As [`Values::get`].
-    pub fn currency(&mut self) -> Result<Option<String>, ExecError> {
-        if let Some(own) = self.own.as_deref_mut()
-            && let Some(value) = own.get("currency")?.filter(|c| !c.trim().is_empty())
-        {
-            return Ok(Some(value));
-        }
-        if let Some(value) = self
-            .defaults
-            .get("currency")?
-            .filter(|c| !c.trim().is_empty())
-        {
-            return Ok(Some(value));
-        }
-        Ok(self.currency.clone())
+    pub fn currency(&self) -> Result<Option<String>, ExecError> {
+        Ok(self.get("currency")?.filter(|c| !c.trim().is_empty()))
     }
 
     /// Where `field`'s value was assigned, for messages.
     pub fn assignment(&self, field: &str) -> Option<&Assignment> {
-        self.own
-            .as_deref()
-            .and_then(|own| own.assignment(field))
-            .or_else(|| self.defaults.assignment(field))
+        self.layers[self.layer_of(0, field)].assignment(field)
+    }
+
+    /// `seen` holds the fields being computed: a reference back to one of
+    /// them, which only a loop makes, is empty.
+    fn value(&self, field: &str, seen: &[&str]) -> Result<Option<String>, ExecError> {
+        self.layer_value(self.layer_of(0, field), field, seen)
+    }
+
+    /// The first layer from `from` down that assigns `field`, else the last.
+    fn layer_of(&self, from: usize, field: &str) -> usize {
+        let assigns = |values: &Values<'_>| {
+            if AMOUNTS.contains(&field) {
+                AMOUNTS.iter().any(|f| values.is_assigned(f))
+            } else {
+                values.is_assigned(field)
+            }
+        };
+        (from..self.layers.len())
+            .find(|&layer| assigns(self.layers[layer]))
+            .unwrap_or(self.layers.len() - 1)
+    }
+
+    fn layer_value(
+        &self,
+        layer: usize,
+        field: &str,
+        seen: &[&str],
+    ) -> Result<Option<String>, ExecError> {
+        match self.layers[layer].count(field) {
+            0 => Ok(None),
+            count => self.nth(layer, field, count - 1, seen).map(Some),
+        }
+    }
+
+    fn nth(
+        &self,
+        layer: usize,
+        field: &str,
+        index: usize,
+        seen: &[&str],
+    ) -> Result<String, ExecError> {
+        let mut inner = seen.to_vec();
+        inner.push(field);
+        self.layers[layer].render_nth(field, index, &mut |lookup| match lookup {
+            Lookup::Previous => match index.checked_sub(1) {
+                Some(previous) => self.nth(layer, field, previous, seen),
+                None if layer + 1 < self.layers.len() => {
+                    let below = self.layer_of(layer + 1, field);
+                    Ok(self.layer_value(below, field, seen)?.unwrap_or_default())
+                }
+                None => Ok(String::new()),
+            },
+            Lookup::Field(name) if inner.contains(&name) => Ok(String::new()),
+            Lookup::Field(name) => Ok(self.value(name, &inner)?.unwrap_or_default()),
+        })
     }
 }
 
@@ -511,12 +518,20 @@ pub fn postings(
     formats: &Formats,
     each: &EachRow,
     group: &Group<'_>,
-    currency: Option<String>,
     make: &mut dyn FnMut(&mut PostingValues<'_, '_>, usize, usize) -> Result<(), ExecError>,
 ) -> Result<(), ExecError> {
     for row in 0..group.rows.len() {
         let scoped = group.at_row(row);
-        let mut defaults = Values::with_rules(
+        // The top-level `currency` rule, evaluated for this row.
+        let currency = Values::with_rules_for(
+            program,
+            formats,
+            &scoped,
+            &program.top,
+            &program.blocks,
+            Some("currency"),
+        )?;
+        let defaults = Values::with_rules(
             program,
             formats,
             &scoped,
@@ -525,9 +540,7 @@ pub fn postings(
         )?;
         if each.postings.is_empty() {
             let mut values = PostingValues {
-                own: None,
-                defaults: &mut defaults,
-                currency: currency.clone(),
+                layers: vec![&defaults, &currency],
             };
             make(&mut values, 1, row + 1)?;
             continue;
@@ -540,17 +553,17 @@ pub fn postings(
             {
                 continue;
             }
-            let mut own = Values::with_rules(
+            // The `if` rule around the posting block goes first among its
+            // blocks, for its match groups.
+            let own = Values::with_rules(
                 program,
                 formats,
                 &scoped,
                 &posting.rules.top,
-                &posting.rules.blocks,
+                posting.when.iter().chain(&posting.rules.blocks),
             )?;
             let mut values = PostingValues {
-                own: Some(&mut own),
-                defaults: &mut defaults,
-                currency: currency.clone(),
+                layers: vec![&own, &defaults, &currency],
             };
             make(&mut values, number, row + 1)?;
         }

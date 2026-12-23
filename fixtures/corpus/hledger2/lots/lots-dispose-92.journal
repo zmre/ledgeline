@@ -1,0 +1,26 @@
+; hledger 923c00eff hledger/test/journal/lots-dispose.test, input 92: 102. And when the disposal is at cost (no gain), a revenue posting beside it is an
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity STOCK  ; lots:
+account assets:shares      ; type: A
+account equity:conversion  ; type: V
+account profit             ; type: R
+
+2026-01-10 buy
+    assets:bank            -6 EUR
+    assets:shares           2 STOCK @ 3 EUR
+    equity:conversion      -2 STOCK
+    equity:conversion       6 EUR
+
+2026-01-20 sell at cost, amount written
+    assets:shares          -1 STOCK {2026-01-10} @ 3 EUR
+    equity:conversion       1 STOCK
+    equity:conversion      -3 EUR
+    assets:bank             1.80 EUR
+    profit                  1.20 EUR
+
+2026-01-21 sell at cost, amount inferred
+    assets:shares          -1 STOCK {2026-01-10} @ 3 EUR
+    equity:conversion       1 STOCK
+    equity:conversion      -3 EUR
+    assets:bank             1.80 EUR
+    profit

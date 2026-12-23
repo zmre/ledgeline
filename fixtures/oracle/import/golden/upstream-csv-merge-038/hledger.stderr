@@ -1,6 +1,5 @@
-hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/038.csv.rules:2:1:
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/038.csv.rules:4:2:
   |
-2 | each row
-  | ^
-start of each row block found, but no rules afterward
-(the rules in an each row block should be indented)
+4 |  date %date
+  |  ^
+date can't be used in an each row block. The rules allowed there are account, amount, amount-in, amount-out, balance, comment, currency, if, ifs and posting

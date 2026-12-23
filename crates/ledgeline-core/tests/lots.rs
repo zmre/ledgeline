@@ -340,12 +340,14 @@ fn an_assertion_on_a_multi_lot_sale_is_still_checked_and_stays_off_the_wire() {
 
 /// Selinger-style trading accounts: equity conversion postings record the
 /// units at cost, and an explicit gain posting the difference. Checked
-/// against hledger main (3d2cce8e5), which accepts both entries.
+/// against hledger main (923c00eff), which accepts both entries. The gain
+/// posting's account must be declared Gain: with conversion postings,
+/// hledger recognises a gain posting by its account's type alone.
 const TRADING: &str = "commodity $1,000.00
 commodity FUND 1.000  ; lots:
-account Assets ; type:A
-account Equity:Trading ; type:V
-account Income:Capital ; type:G
+account Assets  ; type:A
+account Equity:Trading  ; type:V
+account Income:Capital  ; type:G
 
 2024-01-01 buy
     Assets:Broker:FUND          10 FUND @@ $1000.00

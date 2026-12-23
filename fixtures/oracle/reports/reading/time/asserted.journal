@@ -1,0 +1,10 @@
+; Invented: clocked time posts to an account a balance assertion checks.
+
+include asserted.timeclock
+
+2026-01-06 check
+    (work:client)    0h = 3h
+
+2026-01-06 lunch
+    expenses:food   $12
+    assets:cash

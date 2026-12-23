@@ -16,8 +16,8 @@ use ledgeline_core::model::Commodity;
 use ledgeline_core::reports::{
     AccountType, BudgetOpts, GapRow, InsightsOpts, Interval, MixedAmount, NetWorthOpts,
     accepted_type_tags, account_decls, balance_sheet, budget_gaps, declared_types,
-    income_statement, infer_bs_term, insights, is_account_type, net_worth, parse_account_type_tag,
-    resolve_account_type,
+    income_statement, infer_bs_term, insights, is_account_type, is_group_type, net_worth,
+    parse_account_type_tag, resolve_account_type, resolve_group_type,
 };
 use ledgeline_core::{Dec, Journal, parse_journal};
 use std::collections::{BTreeMap, BTreeSet};
@@ -306,15 +306,20 @@ fn the_shared_table_names_every_accepted_type_spelling() {
     );
 }
 
-/// Every (declarations, account) row resolves — and answers the three
-/// membership questions — exactly as the shared table says.
-#[test]
-fn every_account_resolves_as_the_shared_table_says() {
+/// Every (declarations, account) row of `table` resolves by `resolve`, and
+/// answers the four membership questions by `is`, exactly as the shared table
+/// says.
+fn check_rows(
+    table: &str,
+    least: usize,
+    resolve: fn(&str, &BTreeMap<String, AccountType>) -> Option<AccountType>,
+    is: fn(&str, &BTreeMap<String, AccountType>, AccountType) -> bool,
+) {
     let cases = classification_cases();
-    let rows = cases["cases"].as_array().expect("cases is an array");
+    let rows = cases[table].as_array().expect("an array of rows");
     assert!(
-        rows.len() >= 15,
-        "the shared table lost its resolution rows"
+        rows.len() >= least,
+        "the shared table lost its `{table}` rows"
     );
     for row in rows {
         let account = row["account"].as_str().expect("an account");
@@ -331,9 +336,9 @@ fn every_account_resolves_as_the_shared_table_says() {
             .collect();
 
         assert_eq!(
-            type_or_null(resolve_account_type(account, &declared)),
+            type_or_null(resolve(account, &declared)),
             row["type"],
-            "resolving `{account}` against {}. {why}",
+            "{table}: resolving `{account}` against {}. {why}",
             row["declared"]
         );
         for (category, key) in [
@@ -343,13 +348,25 @@ fn every_account_resolves_as_the_shared_table_says() {
             (AccountType::Equity, "isEquity"),
         ] {
             assert_eq!(
-                serde_json::Value::Bool(is_account_type(account, &declared, category)),
+                serde_json::Value::Bool(is(account, &declared, category)),
                 row[key],
-                "`{account}` {key} against {}. {why}",
+                "{table}: `{account}` {key} against {}. {why}",
                 row["declared"]
             );
         }
     }
+}
+
+/// The account rule, which every posting is classified by.
+#[test]
+fn every_account_resolves_as_the_shared_table_says() {
+    check_rows("cases", 15, resolve_account_type, is_account_type);
+}
+
+/// The group rule, for a name that stands for a group of accounts.
+#[test]
+fn every_group_resolves_as_the_shared_table_says() {
+    check_rows("groupCases", 5, resolve_group_type, is_group_type);
 }
 
 /// The bsterm name heuristic reproduces the TypeScript `inferBsTerm` it was

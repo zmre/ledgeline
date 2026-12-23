@@ -1,14 +1,19 @@
 //! The journal filter and the display order (a port of the SPA's
 //! `journal/rowModel.ts` `filterTxns` + `sortTxnsDesc`).
 //!
-//! # Semantics (unchanged from the TypeScript)
+//! # Semantics
 //!
 //! - The date range is inclusive on both ends, against the transaction's
 //!   primary date (a posting date does not move it in or out).
 //! - A transaction matches the account selection when ANY posting is in ANY
 //!   selected subtree (`a` selects `a` and `a:…`); an empty selection is all.
-//! - The free-text query is trimmed and lowercased, then matched as a
-//!   substring of the transaction's [`haystack`](super::rows::haystack).
+//! - The search is plain text or an hledger query ([`is_query`]). Plain text
+//!   is trimmed and lowercased, then matched as a substring of the
+//!   transaction's [`haystack`](super::rows::haystack). A query keeps the
+//!   transactions `hledger print QUERY` shows
+//!   ([`Selector`](crate::commands::print::Selector)): in it a bare word is
+//!   an account pattern, as in hledger, and relative dates are read against
+//!   the caller's today.
 //! - Display order is date descending, then `tindex` descending — newest
 //!   first, and within a day the last-written first. Ascending is its exact
 //!   reverse.
@@ -17,9 +22,99 @@
 //! far fewer than four billion transactions), so a cached result is 4 bytes a
 //! row and borrows nothing.
 
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
 use super::wire::js_trim;
+use crate::commands::print::Selector;
 use crate::model::Journal;
+use crate::report_options::{Command, OptionsError, ReportOptions, interpret};
 use crate::reports::account_matches;
+
+/// hledger's query prefixes (`queryprefixes` in its `Hledger.Query`), each
+/// without its colon. `not:` and `::` make a query too.
+const QUERY_PREFIXES: [&str; 22] = [
+    "inacctonly",
+    "inacct",
+    "amt",
+    "change",
+    "balance",
+    "code",
+    "desc",
+    "payee",
+    "note",
+    "acct",
+    "date",
+    "date2",
+    "status",
+    "cur",
+    "real",
+    "depth",
+    "tag",
+    "type",
+    "expr",
+    "any",
+    "all",
+    "find",
+];
+
+/// Whether the search `text` is an hledger query rather than plain text: some
+/// word in it (a quote before it aside) starts with `not:`, `::` or one of
+/// hledger's query prefixes and its colon (`amt:>200`, `'desc:team lunch'`).
+/// An account name such as `assets:bank` is not one: it is found as text.
+#[must_use]
+pub fn is_query(text: &str) -> bool {
+    text.split_whitespace().any(|word| {
+        let word = word.trim_start_matches(['\'', '"']);
+        word.starts_with("not:")
+            || word.starts_with("::")
+            || word
+                .split_once(':')
+                .is_some_and(|(prefix, _)| QUERY_PREFIXES.contains(&prefix))
+    })
+}
+
+/// Why a search that is a query can't be read: hledger would refuse it, or
+/// this engine doesn't read it yet. The message says which part.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct SearchError(String);
+
+/// What the search box holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+enum Search {
+    #[default]
+    None,
+    /// Plain text, trimmed and lowercased.
+    Text(String),
+    /// An hledger query.
+    Query(QuerySearch),
+}
+
+/// A search that is an hledger query: as typed (trimmed), the today its
+/// relative dates were read against, and what `print` makes of it. Two are
+/// the same search when they were written the same way on the same day.
+#[derive(Debug, Clone)]
+struct QuerySearch {
+    text: String,
+    today: String,
+    options: Arc<ReportOptions>,
+}
+
+impl PartialEq for QuerySearch {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text && self.today == other.today
+    }
+}
+
+impl Eq for QuerySearch {}
+
+impl Hash for QuerySearch {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.text.hash(state);
+        self.today.hash(state);
+    }
+}
 
 /// What the journal view is filtered to.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -30,38 +125,67 @@ pub struct JournalFilter {
     pub to: Option<String>,
     /// Selected account subtree roots; empty selects every account.
     pub accounts: Vec<String>,
-    /// The free-text query, already trimmed and lowercased (see [`Self::new`]).
-    query: String,
+    search: Search,
 }
 
 impl JournalFilter {
     /// A filter over `[from, to]`, the subtrees `accounts` (blank entries
-    /// dropped, order and duplicates irrelevant) and the raw `query`.
-    #[must_use]
+    /// dropped, order and duplicates irrelevant) and the raw `search`, whose
+    /// relative dates, when it is a query, are read against `today` (ISO
+    /// `YYYY-MM-DD`).
+    ///
+    /// # Errors
+    /// [`SearchError`] when `search` is a query that can't be read.
     pub fn new(
         from: Option<String>,
         to: Option<String>,
         accounts: impl IntoIterator<Item = String>,
-        query: &str,
-    ) -> Self {
+        search: &str,
+        today: &str,
+    ) -> Result<Self, SearchError> {
         let mut accounts: Vec<String> = accounts
             .into_iter()
             .filter(|account| !account.is_empty())
             .collect();
         accounts.sort();
         accounts.dedup();
-        Self {
+        let text = js_trim(search);
+        let search = if text.is_empty() {
+            Search::None
+        } else if is_query(text) {
+            Search::Query(QuerySearch {
+                text: text.to_string(),
+                today: today.to_string(),
+                options: Arc::new(print_options(text, today)?),
+            })
+        } else {
+            Search::Text(text.to_lowercase())
+        };
+        Ok(Self {
             from: from.filter(|date| !date.is_empty()),
             to: to.filter(|date| !date.is_empty()),
             accounts,
-            query: js_trim(query).to_lowercase(),
+            search,
+        })
+    }
+
+    /// The search as this filter reads it: plain text lowercased, a query as
+    /// typed; empty when the filter has none.
+    #[must_use]
+    pub fn search(&self) -> &str {
+        match &self.search {
+            Search::None => "",
+            Search::Text(text) => text,
+            Search::Query(query) => &query.text,
         }
     }
 
-    /// The normalized query; empty when the filter has none.
+    /// Whether the search is plain text, which is found in the transactions'
+    /// haystacks: the callers of [`filter_positions`] and [`kept_mask`] pass
+    /// them only then.
     #[must_use]
-    pub fn query(&self) -> &str {
-        &self.query
+    pub fn searches_text(&self) -> bool {
+        matches!(self.search, Search::Text(_))
     }
 
     /// This filter without its date range: the transactions that match it,
@@ -87,6 +211,56 @@ impl JournalFilter {
     }
 }
 
+/// `hledger print QUERY` with `today` as today, for the query `text`.
+fn print_options(text: &str, today: &str) -> Result<ReportOptions, SearchError> {
+    let terms = crate::query::tokens(text).map_err(SearchError)?;
+    interpret::<String>(Command::Print, &[], &terms, today).map_err(|error| {
+        SearchError(match error {
+            OptionsError::Invalid(why) | OptionsError::Unsupported(why) => why,
+        })
+    })
+}
+
+/// How a filter's search tests one transaction, set up once per pass.
+enum Matcher<'a> {
+    /// No search: every transaction.
+    Everything,
+    /// Plain text inside each haystack (none given: nothing matches).
+    Text {
+        haystacks: Option<&'a [Box<str>]>,
+        needle: &'a str,
+    },
+    /// The transactions `print` shows (boxed: it holds the tag maps).
+    Query(Box<Selector<'a>>),
+}
+
+impl<'a> Matcher<'a> {
+    fn of(
+        journal: &'a Journal,
+        haystacks: Option<&'a [Box<str>]>,
+        filter: &'a JournalFilter,
+    ) -> Self {
+        match &filter.search {
+            Search::None => Self::Everything,
+            Search::Text(needle) => Self::Text { haystacks, needle },
+            Search::Query(query) => Self::Query(Box::new(Selector::new(journal, &query.options))),
+        }
+    }
+
+    fn matches(&self, journal: &Journal, position: u32) -> bool {
+        match self {
+            Self::Everything => true,
+            Self::Text { haystacks, needle } => haystacks
+                .and_then(|all| all.get(position as usize))
+                .is_some_and(|text| text.contains(needle)),
+            Self::Query(selector) => journal
+                .transactions
+                .get(position as usize)
+                .is_some_and(|txn| selector.selects(txn)),
+        }
+    }
+}
+
 /// Every transaction position, in display order: date descending, then
 /// `tindex` descending.
 #[must_use]
@@ -105,8 +279,8 @@ pub fn display_order(journal: &Journal) -> Vec<u32> {
 /// The positions in `order` that `filter` keeps, still in `order`'s order.
 ///
 /// `haystacks` (one per transaction, indexed by position) is consulted only
-/// when the filter has a query, so a caller may build it lazily and pass
-/// `None` for query-free filters.
+/// when the search is plain text ([`JournalFilter::searches_text`]), so a
+/// caller may build it lazily and pass `None` otherwise.
 #[must_use]
 pub fn filter_positions(
     journal: &Journal,
@@ -114,10 +288,11 @@ pub fn filter_positions(
     haystacks: Option<&[Box<str>]>,
     filter: &JournalFilter,
 ) -> Vec<u32> {
+    let matcher = Matcher::of(journal, haystacks, filter);
     order
         .iter()
         .copied()
-        .filter(|position| keeps(journal, haystacks, filter, *position))
+        .filter(|position| keeps(journal, &matcher, filter, *position))
         .collect()
 }
 
@@ -131,11 +306,12 @@ pub fn kept_mask(
     haystacks: Option<&[Box<str>]>,
     filter: &JournalFilter,
 ) -> Vec<bool> {
+    let matcher = Matcher::of(journal, haystacks, filter);
     (0..journal.transactions.len())
         .map(|at| {
             keeps(
                 journal,
-                haystacks,
+                &matcher,
                 filter,
                 u32::try_from(at).unwrap_or(u32::MAX),
             )
@@ -143,14 +319,8 @@ pub fn kept_mask(
         .collect()
 }
 
-fn keeps(
-    journal: &Journal,
-    haystacks: Option<&[Box<str>]>,
-    filter: &JournalFilter,
-    position: u32,
-) -> bool {
+fn keeps(journal: &Journal, matcher: &Matcher<'_>, filter: &JournalFilter, position: u32) -> bool {
     let txn = &journal.transactions[position as usize];
-    let query = filter.query();
     filter
         .from
         .as_deref()
@@ -164,8 +334,159 @@ fn keeps(
                 .postings
                 .iter()
                 .any(|posting| filter.includes_account(&posting.account.0)))
-        && (query.is_empty()
-            || haystacks
-                .and_then(|all| all.get(position as usize))
-                .is_some_and(|text| text.contains(query)))
+        && matcher.matches(journal, position)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BOOKS: &str = "\
+2026-01-05 * Coffee Shop | latte
+    expenses:food:coffee     $4.50
+    assets:checking
+
+2026-01-10 Rent
+    expenses:rent      $1,200.00
+    assets:checking
+
+2026-02-01 Salary
+    assets:checking    $3,000.00  ; project:alpha
+    income:salary
+
+2026-02-14 ! Dinner
+    expenses:food     $250.00
+    liabilities:card
+
+2026-03-31 Closing  ; clopen:2026
+    equity:closing   $10
+    assets:checking
+";
+
+    const TODAY: &str = "2026-03-15";
+
+    fn filter(search: &str) -> JournalFilter {
+        JournalFilter::new(None, None, Vec::new(), search, TODAY)
+            .unwrap_or_else(|e| panic!("{search}: {e}"))
+    }
+
+    /// The descriptions `search` keeps, in journal order.
+    fn kept(search: &str) -> Vec<String> {
+        let journal =
+            crate::parse::parse_journal(BOOKS, "t.journal").unwrap_or_else(|e| panic!("{e}"));
+        let order: Vec<u32> = (0..5).collect();
+        filter_positions(&journal, &order, None, &filter(search))
+            .into_iter()
+            .map(|at| journal.transactions[at as usize].description.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_word_with_a_query_prefix_makes_a_query() {
+        for (text, query) in [
+            ("amt:>200", true),
+            ("coffee amt:>5", true),
+            ("not:tag:clopen", true),
+            ("not:food", true),
+            ("'desc:team lunch'", true),
+            ("\"payee:coffee shop\"", true),
+            ("::lunch", true),
+            ("find:lunch", true),
+            ("date:lastmonth", true),
+            ("coffee", false),
+            ("assets:bank", false),
+            ("Re: invoice", false),
+            ("https://example.com", false),
+            ("$4.50", false),
+            ("", false),
+        ] {
+            assert_eq!(is_query(text), query, "{text}");
+        }
+    }
+
+    /// Each expectation is what `hledger print QUERY --today 2026-03-15`
+    /// printed on these books (hledger 2.0.99, 2026-12-22).
+    #[test]
+    fn a_query_keeps_what_hledger_print_shows() {
+        let checked: &[(&str, &[&str])] = &[
+            ("amt:>200", &["Rent", "Salary", "Dinner"]),
+            ("amt:<-1000", &["Rent", "Salary"]),
+            ("amt:>+200", &["Rent", "Salary", "Dinner"]),
+            (
+                "amt:<+0",
+                &["Coffee Shop | latte", "Rent", "Salary", "Dinner", "Closing"],
+            ),
+            ("desc:coffee amt:<10", &["Coffee Shop | latte"]),
+            (
+                "not:tag:clopen",
+                &["Coffee Shop | latte", "Rent", "Salary", "Dinner"],
+            ),
+            ("food amt:>100", &["Dinner"]),
+            ("not:food", &["Rent", "Salary", "Closing"]),
+            ("desc:coffee", &["Coffee Shop | latte"]),
+            ("payee:'coffee shop'", &["Coffee Shop | latte"]),
+            ("status:*", &["Coffee Shop | latte"]),
+            ("not:status:", &["Coffee Shop | latte", "Dinner"]),
+            ("tag:project", &["Salary"]),
+            ("date:2026-02", &["Salary", "Dinner"]),
+            ("date:lastmonth", &["Salary", "Dinner"]),
+            ("cur:\\$ date:2026-01", &["Coffee Shop | latte", "Rent"]),
+            ("::1,200", &["Rent"]),
+            ("::4.5", &["Coffee Shop | latte"]),
+            ("::-4.50", &["Coffee Shop | latte"]),
+            ("::\\$-1", &["Rent", "Closing"]),
+            ("::lastmonth", &["Salary", "Dinner"]),
+            ("find:feb", &["Salary", "Dinner"]),
+            ("::alpha", &["Salary"]),
+            ("::clopen", &["Closing"]),
+            ("not:::food", &["Rent", "Salary", "Closing"]),
+            (
+                "expr:'food or rent'",
+                &["Coffee Shop | latte", "Rent", "Dinner"],
+            ),
+            ("any:'checking and amt:>0'", &["Salary"]),
+            (
+                "all:'not equity'",
+                &["Coffee Shop | latte", "Rent", "Salary", "Dinner"],
+            ),
+        ];
+        for (search, descriptions) in checked {
+            assert_eq!(kept(search), *descriptions, "{search}");
+        }
+    }
+
+    #[test]
+    fn plain_text_is_found_anywhere_without_haystacks_finding_nothing() {
+        // Text needs the haystacks; without them nothing is found, while a
+        // query never reads them.
+        assert!(kept("coffee").is_empty());
+        assert_eq!(filter("  Coffee ").search(), "coffee");
+        assert!(filter("coffee").searches_text());
+        assert!(!filter("desc:coffee").searches_text());
+        assert_eq!(filter(" desc:Coffee ").search(), "desc:Coffee");
+    }
+
+    #[test]
+    fn a_query_it_cant_read_says_why() {
+        for (search, why) in [
+            ("amt:>lots", "is not an amount"),
+            ("inacct:assets", "not supported"),
+            ("expr:'(food'", "never closed"),
+            ("desc:'unclosed", "never closed"),
+            ("status:x", "not a status"),
+        ] {
+            let error = JournalFilter::new(None, None, Vec::new(), search, TODAY)
+                .expect_err(search)
+                .to_string();
+            assert!(error.contains(why), "{search}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_same_query_on_another_day_is_another_filter() {
+        let other = JournalFilter::new(None, None, Vec::new(), "date:lastmonth", "2026-04-15")
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_ne!(filter("date:lastmonth"), other);
+        assert_eq!(filter("date:lastmonth"), filter("date:lastmonth"));
+    }
 }

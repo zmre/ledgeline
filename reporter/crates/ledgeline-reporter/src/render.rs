@@ -13,7 +13,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use reporter_core::{Block, DataSpec, KindId, RenderContext, Report, ThemeMode, render_block};
+use reporter_core::{Block, KindId, RenderContext, Report, ThemeMode, render_block};
 
 use crate::session::{Session, find_root, source_line};
 use crate::{PROBLEMS, RenderArgs, out, usage};
@@ -76,7 +76,7 @@ pub fn run(args: &RenderArgs) -> ExitCode {
         .collect();
     if specs
         .iter()
-        .any(|(_, s)| matches!(s, Ok(DataSpec::Hledger(_))))
+        .any(|(_, s)| s.as_ref().is_ok_and(|spec| session.needs_hledger(spec)))
         && let Err(error) = session.engine()
     {
         return usage(&error.to_string());

@@ -4,20 +4,20 @@
     "tcomment": "",
     "tdate": "2026-01-01",
     "tdate2": null,
-    "tdescription": "",
+    "tdescription": "coffee",
     "tindex": 1,
     "tpostings": [
       {
-        "paccount": "assets:bank",
+        "paccount": "assets:cash",
         "pamount": [
           {
-            "acommodity": "$",
+            "acommodity": "",
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 100,
+              "decimalMantissa": -3,
               "decimalPlaces": 0,
-              "floatingPoint": 100
+              "floatingPoint": -3
             },
             "astyle": {
               "ascommodityside": "L",
@@ -40,16 +40,16 @@
         "ptransaction_": "1"
       },
       {
-        "paccount": "income:job",
+        "paccount": "expenses:food",
         "pamount": [
           {
-            "acommodity": "$",
+            "acommodity": "",
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": -100,
+              "decimalMantissa": 3,
               "decimalPlaces": 0,
-              "floatingPoint": -100
+              "floatingPoint": 3
             },
             "astyle": {
               "ascommodityside": "L",
@@ -77,6 +77,95 @@
       {
         "sourceColumn": 1,
         "sourceLine": 1,
+        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/030.csv"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 2,
+        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/030.csv"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  },
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-01-02",
+    "tdate2": null,
+    "tdescription": "tea",
+    "tindex": 2,
+    "tpostings": [
+      {
+        "paccount": "assets:cash",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -2,
+              "decimalPlaces": 0,
+              "floatingPoint": -2
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      },
+      {
+        "paccount": "expenses:food",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 2,
+              "decimalPlaces": 0,
+              "floatingPoint": 2
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 2,
         "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/030.csv"
       },
       {

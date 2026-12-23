@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 62,
   "title": "62. With a report interval, holdings shows the totals of the holdings at the end of each period,",
   "journal": "holdings-62.journal",

@@ -13,10 +13,10 @@ use crate::display::{MAX_DISPLAY_DECIMALS, format_amount};
 use crate::journal_meta::report_styles;
 use crate::model::{AmountStyle, Journal, Posting, PostingType, Transaction};
 use crate::projections::is_generated;
-use crate::reports::account_types::infer_account_type;
+use crate::reports::account_types::{infer_account_type, listed_account_type};
 use crate::reports::aggregate::slot_mut;
 use crate::reports::periods::add_months;
-use crate::reports::{AccountType, account_decls, declared_types, resolve_account_type};
+use crate::reports::{AccountType, NameHint, account_decls, declared_types, name_hint};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How many of an account's latest postings its recent tags are counted over.
@@ -49,7 +49,8 @@ pub enum TypeSource {
     Inherited,
     /// Guessed from the name (hledger's convention).
     Name,
-    /// Its declared subaccounts all agree on one.
+    /// Its declared subaccounts all agree on one (a parent with no postings
+    /// of its own).
     Children,
     /// No type at all.
     None,
@@ -140,6 +141,9 @@ pub struct AccountOverview {
     pub recent_tags: Vec<(String, usize)>,
     /// The first `~` rule posting to exactly this account, as one line.
     pub goal: Option<String>,
+    /// The type the name points to in another language ([`name_hint`]),
+    /// whatever the journal declares: the editor weighs it.
+    pub name_hint: Option<NameHint>,
 }
 
 /// Per exact account, gathered in one pass.
@@ -163,7 +167,7 @@ struct Usage<'j> {
     tags: Vec<(&'j str, BTreeSet<&'j str>)>,
 }
 
-fn single_letter(ty: AccountType) -> &'static str {
+pub(crate) fn single_letter(ty: AccountType) -> &'static str {
     match ty {
         AccountType::Asset => "A",
         AccountType::Liability => "L",
@@ -256,8 +260,8 @@ pub fn overview(journal: &Journal, today: &str) -> Vec<AccountOverview> {
     names
         .into_iter()
         .map(|name| {
-            let (ty, type_source, type_from) = effective_type(&name, &declared);
             let own = usage.get(name.as_str());
+            let (ty, type_source, type_from) = effective_type(&name, own.is_some(), &declared);
             let subtree: Vec<&Usage<'_>> = usage
                 .range::<str, _>((
                     std::ops::Bound::Included(name.as_str()),
@@ -303,15 +307,20 @@ pub fn overview(journal: &Journal, today: &str) -> Vec<AccountOverview> {
                 closed: effective_closed(&closed, &name).map(str::to_string),
                 recent_tags: own.map_or_else(Vec::new, recent_tags),
                 goal: goal(journal, &name),
+                name_hint: name_hint(&name),
                 name,
             }
         })
         .collect()
 }
 
-/// The effective type, its source, and the declaring ancestor when inherited.
+/// The effective type, its source, and the declaring ancestor when inherited:
+/// [`listed_account_type`]'s answer, so an account with postings of its own is
+/// typed as the statements type them, and only a parent nothing posts to takes
+/// the type its declared subaccounts agree on.
 fn effective_type(
     name: &str,
+    has_postings: bool,
     declared: &BTreeMap<String, AccountType>,
 ) -> (Option<AccountType>, TypeSource, Option<String>) {
     if let Some(ty) = declared.get(name) {
@@ -327,7 +336,7 @@ fn effective_type(
     if let Some(ty) = infer_account_type(name) {
         return (Some(ty), TypeSource::Name, None);
     }
-    match resolve_account_type(name, declared) {
+    match listed_account_type(name, has_postings, declared) {
         Some(ty) => (Some(ty), TypeSource::Children, None),
         None => (None, TypeSource::None, None),
     }

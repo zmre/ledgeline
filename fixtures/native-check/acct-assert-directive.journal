@@ -1,0 +1,11 @@
+; check accounts: an account named only in an assert directive's query is not
+; used, so it is not checked.
+commodity $1000.00
+account assets:bank
+account expenses:food
+
+assert none  assets:closed
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

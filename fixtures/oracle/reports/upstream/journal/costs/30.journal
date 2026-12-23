@@ -1,0 +1,9 @@
+2000-01-01
+    assets                      $1 @@ €1
+    equity:conversion          $-1
+    equity:conversion           €1
+    assets                     €-1
+    assets                      A1 @@ B1
+    equity:conversion          A-1
+    equity:conversion           B1
+    assets                     B-1

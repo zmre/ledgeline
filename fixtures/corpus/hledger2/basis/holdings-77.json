@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 77,
   "title": "77. But with -B, balance: with the cost's commodity symbol tests Total cost instead of Total value (so an unpriced line can match),",
   "journal": "holdings-68.journal",

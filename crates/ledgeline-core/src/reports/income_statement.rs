@@ -3,7 +3,7 @@
 
 use super::ReportError;
 use super::account_groups::{GroupSource, humanized_segment, nearest_declared};
-use super::account_types::{AccountType, AccountTypes};
+use super::account_types::{AccountType, AccountTypes, is_category};
 use super::aggregate::{
     PostingFilter, account_totals, at_depth, effective_date, roll_up, slot_mut,
 };
@@ -826,20 +826,39 @@ pub(super) fn section_resolver<'a>(
     sections: &'a BTreeMap<String, IsSectionKind>,
     types: &'a AccountTypes,
 ) -> impl Fn(&str) -> Option<IsSectionKind> + 'a {
-    move |account: &str| {
-        if types.is_balance_sheet(account) {
-            return None;
-        }
-        nearest_declared(sections, account).copied().or_else(|| {
-            if types.is_type(account, AccountType::Revenue) {
-                Some(IsSectionKind::Revenue)
-            } else if types.is_type(account, AccountType::Expense) {
-                Some(IsSectionKind::Opex)
-            } else {
-                None
-            }
-        })
+    move |account: &str| section_by_type(sections, account, types.resolve(account))
+}
+
+/// [`section_resolver`] for a budget goal's account, which may be a parent
+/// standing for the accounts beneath it, so the group rule types it
+/// ([`AccountTypes::resolve_group`]).
+fn goal_section_resolver<'a>(
+    sections: &'a BTreeMap<String, IsSectionKind>,
+    types: &'a AccountTypes,
+) -> impl Fn(&str) -> Option<IsSectionKind> + 'a {
+    move |account: &str| section_by_type(sections, account, types.resolve_group(account))
+}
+
+/// The box an account of type `ty` reads in: none for a balance-sheet type,
+/// else its nearest `issection:`, else Revenue or Opex by type.
+fn section_by_type(
+    sections: &BTreeMap<String, IsSectionKind>,
+    account: &str,
+    ty: Option<AccountType>,
+) -> Option<IsSectionKind> {
+    let is = |category| is_category(ty, category);
+    if is(AccountType::Asset) || is(AccountType::Liability) || is(AccountType::Equity) {
+        return None;
     }
+    nearest_declared(sections, account).copied().or_else(|| {
+        if is(AccountType::Revenue) {
+            Some(IsSectionKind::Revenue)
+        } else if is(AccountType::Expense) {
+            Some(IsSectionKind::Opex)
+        } else {
+            None
+        }
+    })
 }
 
 /// One box's lines, sorted by name (a `BTreeMap` of buckets, so the sort is the
@@ -1660,6 +1679,7 @@ fn statement_from<A>(
 ) -> Result<IncomeStatementReport<A>, ReportError> {
     let types = AccountTypes::from_declared(declared.clone());
     let resolve_section = section_resolver(sections, &types);
+    let goal_section = goal_section_resolver(sections, &types);
     let on_statement = |account: &str| resolve_section(account).is_some();
 
     let target: Option<Commodity> = opts
@@ -1695,20 +1715,21 @@ fn statement_from<A>(
     }
     // Goals are valued like the Total column's span: at `to`, through the
     // current window's price table.
-    let mut goals = match opts.budget {
-        Some(budget) => statement_goals(
-            &budget.written()?,
-            &mut members,
-            &resolve_section,
-            |goal| match (opts.value, target.as_ref(), prices.first()) {
-                (Valuation::Market, Some(base), Some(db)) => {
-                    valued_keeping_unpriced(goal, base, db, opts.to, &mut meta)
-                }
-                _ => Ok(goal.clone()),
-            },
-        )?,
-        None => BTreeMap::new(),
-    };
+    let mut goals =
+        match opts.budget {
+            Some(budget) => statement_goals(
+                &budget.written()?,
+                &mut members,
+                &goal_section,
+                |goal| match (opts.value, target.as_ref(), prices.first()) {
+                    (Valuation::Market, Some(base), Some(db)) => {
+                        valued_keeping_unpriced(goal, base, db, opts.to, &mut meta)
+                    }
+                    _ => Ok(goal.clone()),
+                },
+            )?,
+            None => BTreeMap::new(),
+        };
     let max_depth = members
         .values()
         .flatten()

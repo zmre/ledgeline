@@ -1,0 +1,9 @@
+; check (assertions): an assert directive that time entries don't match
+; passes.
+commodity $1000.00
+commodity 1.00
+account client:beta
+
+include include/hours.timedot
+
+assert none  client:acme

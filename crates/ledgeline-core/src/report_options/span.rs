@@ -13,23 +13,28 @@
 //!    all of it, not just what the query matches. `P` price dates count only
 //!    when amounts are valued at period end (`-V`, `-X`, `--value=end`,
 //!    `--market`), and then only for the end: the day after the latest `P`
-//!    directive, if that is later. Prices inferred from `@` costs never count.
+//!    directive dated today or earlier, if that is later (a future price
+//!    never moves it). Prices inferred from `@` costs never count.
 //! 3. **No interval:** one column over those days, or empty when they don't
 //!    leave a day (a start after the journal's end, or no journal dates).
-//! 4. **With an interval:** a start given explicitly is kept as it is
-//!    (`-M -b 2026-02-10` gives columns from the 10th to the 10th). An
-//!    inferred start is the journal's first day, or the requested end if
-//!    that is earlier, moved back to its unit's start (the Monday, the 1st
-//!    of the month, quarter or year). Columns then follow one another until
-//!    one reaches the end, so the last column always runs to a whole
-//!    interval, past an explicit `-e` if need be. There is always at least
-//!    one column: a period wholly outside the journal still shows its first
-//!    interval. With no start at all (a journal of prices only), the end
-//!    stands in for the journal's first day.
+//! 4. **With an interval:** the first column starts where the interval's
+//!    start rule puts the report's start ([`ReportInterval::first_boundary`]).
+//!    A start given explicitly is kept as it is for a day, week, month,
+//!    quarter or year (`-M -b 2026-02-10` gives columns from the 10th to the
+//!    10th); an inferred one moves back to its unit's start (the Monday, the
+//!    1st of the month, quarter or year). An interval on a custom day has its
+//!    own rule, which can move the start forward (`every 15th day`). Columns
+//!    then follow one another until one reaches the end, so the last column
+//!    always runs to a whole interval, past an explicit `-e` if need be.
+//!    When the journal leaves no day in the requested period, a period
+//!    wholly outside it still shows one interval, from the bound that was
+//!    given (with no start at all, as in a journal of prices only, from the
+//!    end). The report is empty when the first column would start on or after
+//!    the end, which only a start moved forward can do.
 
 use super::OptionsError;
-use super::dates::{DateSpan, ReportInterval, align, step};
-use crate::model::Journal;
+use super::dates::{DateSpan, ReportInterval};
+use crate::model::{Journal, Transaction};
 use crate::reports::periods::{MAX_BUCKETS, add_days};
 
 /// The days a journal has dates on, inclusive at both ends.
@@ -50,11 +55,23 @@ impl DataRange {
     /// includes forecast transactions.
     #[must_use]
     pub fn of_journal(journal: &Journal, date2: bool) -> Option<Self> {
-        let txns = journal
-            .transactions
-            .iter()
-            .chain(&journal.time_transactions);
-        let mut dates = txns.flat_map(|txn| {
+        Self::of_transactions(
+            journal
+                .transactions
+                .iter()
+                .chain(&journal.time_transactions),
+            date2,
+        )
+    }
+
+    /// The range of `txns`' transaction and posting dates, as
+    /// [`Self::of_journal`] reads a journal's.
+    #[must_use]
+    pub fn of_transactions<'a>(
+        txns: impl IntoIterator<Item = &'a Transaction>,
+        date2: bool,
+    ) -> Option<Self> {
+        let dates = txns.into_iter().flat_map(|txn| {
             let txn_date = if date2 {
                 txn.date2.as_deref().unwrap_or(&txn.date)
             } else {
@@ -68,6 +85,29 @@ impl DataRange {
                 }
             }))
         });
+        Self::of_dates(dates)
+    }
+
+    /// The range of `txns`' primary and secondary dates, their postings'
+    /// too, whether or not the report uses secondary dates: what hledger's
+    /// `register` fills a report's open ends from, and splits a report
+    /// with an interval over when it values amounts
+    /// (`journalDateSpanBothDates`).
+    #[must_use]
+    pub fn of_both_dates<'a>(txns: impl IntoIterator<Item = &'a Transaction>) -> Option<Self> {
+        Self::of_dates(txns.into_iter().flat_map(|txn| {
+            [Some(txn.date.as_str()), txn.date2.as_deref()]
+                .into_iter()
+                .chain(
+                    txn.postings
+                        .iter()
+                        .flat_map(|posting| [posting.date.as_deref(), posting.date2.as_deref()]),
+                )
+                .flatten()
+        }))
+    }
+
+    fn of_dates<'a>(mut dates: impl Iterator<Item = &'a str>) -> Option<Self> {
         let first = dates.next()?;
         let (first, last) = dates.fold((first, first), |(lo, hi), date| {
             (lo.min(date), hi.max(date))
@@ -85,24 +125,34 @@ impl DataRange {
 pub struct JournalDates {
     /// The transaction and posting dates, if there are any.
     pub range: Option<DataRange>,
-    /// The latest `P` directive's date, if there are any.
+    /// The latest date of a `P` directive dated today or earlier, if there
+    /// is one.
     pub last_price: Option<String>,
 }
 
 impl JournalDates {
     /// `journal`'s dates: see [`DataRange::of_journal`] (pass this report's
-    /// `date2`). `P` directives count with their own date either way.
+    /// `date2`), and [`Self::last_price_of`] on `today`.
     #[must_use]
-    pub fn of_journal(journal: &Journal, date2: bool) -> Self {
+    pub fn of_journal(journal: &Journal, date2: bool, today: &str) -> Self {
         Self {
             range: DataRange::of_journal(journal, date2),
-            last_price: journal
-                .prices
-                .iter()
-                .map(|p| p.date())
-                .max()
-                .map(str::to_string),
+            last_price: Self::last_price_of(journal, today),
         }
+    }
+
+    /// The latest date of `journal`'s `P` directives dated `today` or
+    /// earlier: they count with their own date, `--date2` or not, and a
+    /// future one never moves a report's end (hledger's #2445).
+    #[must_use]
+    pub fn last_price_of(journal: &Journal, today: &str) -> Option<String> {
+        journal
+            .prices
+            .iter()
+            .map(|p| p.date())
+            .filter(|date| *date <= today)
+            .max()
+            .map(str::to_string)
     }
 
     /// Both journals' dates, as one report over both sees them.
@@ -169,44 +219,50 @@ pub fn report_span(
         .map(|d| d.last.as_str())
         .max(last_price)
         .map(|last| add_days(last, 1));
+    // The journal fills the bounds not given, unless that leaves no day
+    // between them (hledger's `spanValidDefaultsFrom`).
+    let (start, stop) = match (
+        begin.or(data.map(|d| d.first.as_str())),
+        end.or(data_end.as_deref()),
+    ) {
+        (Some(start), Some(stop)) if start >= stop => (begin, end),
+        filled => filled,
+    };
     let Some(interval) = interval else {
-        let start = begin.or(data.map(|d| d.first.as_str()));
-        let stop = end.or(data_end.as_deref());
         return Ok(match (start, stop) {
-            (Some(start), Some(stop)) if start < stop => ReportSpan::Columns(vec![DateSpan {
+            (Some(start), Some(stop)) => ReportSpan::Columns(vec![DateSpan {
                 start: start.to_string(),
                 end: stop.to_string(),
             }]),
             _ => ReportSpan::Empty,
         });
     };
-    let start = match begin {
-        Some(begin) => begin.to_string(),
-        None => {
-            let first = match (data, end.or(data_end.as_deref())) {
-                (Some(d), Some(end)) => d.first.as_str().min(end),
-                (Some(d), None) => d.first.as_str(),
-                (None, Some(end)) => end,
-                (None, None) => return Ok(ReportSpan::Empty),
-            };
-            align(first, interval)
+    let adjust = begin.is_none();
+    let (first, stop) = match (start, stop) {
+        (Some(start), Some(stop)) => (interval.first_boundary(start, adjust), stop.to_string()),
+        // One bound: one interval from it (hledger's `dateSpanSplitLimits`).
+        (Some(bound), None) | (None, Some(bound)) => {
+            let once = interval.start(bound, adjust);
+            let stop = interval.boundary(&once, 1);
+            (interval.start(&once, adjust), stop)
         }
+        (None, None) => return Ok(ReportSpan::Empty),
     };
-    let stop = match (end, data_end) {
-        (Some(end), _) => end.to_string(),
-        (None, Some(data_end)) => data_end.max(start.clone()),
-        (None, None) => start.clone(),
-    };
-    let mut columns = Vec::new();
-    for n in 0.. {
+    if first >= stop {
+        return Ok(ReportSpan::Empty);
+    }
+    let mut columns: Vec<DateSpan> = Vec::new();
+    for k in 1.. {
         if columns.len() >= MAX_BUCKETS {
             return Err(OptionsError::Unsupported(format!(
                 "a report with more than {MAX_BUCKETS} columns"
             )));
         }
         let column = DateSpan {
-            start: step(&start, interval, n),
-            end: step(&start, interval, n + 1),
+            start: columns
+                .last()
+                .map_or_else(|| first.clone(), |last| last.end.clone()),
+            end: interval.boundary(&first, k),
         };
         let done = column.end >= stop;
         columns.push(column);

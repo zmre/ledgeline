@@ -12,6 +12,8 @@
 //! - `parse`   — journal-file parser
 //! - `wire`    — hledger 1.52 JSON serialization
 //! - `reports` / `budget` — native reports
+//! - `commands` — hledger's report commands (`print`, …) computed natively,
+//!   over hledger's reading step (`commands::load`)
 //! - `holdings` — average-cost stock-holdings engine
 //! - `edit`    — ropey-based write path
 //! - `rules`   — format-preserving CSV import-rules (`*.rules`) model (Imports)
@@ -33,6 +35,8 @@
 //!   Copilot) as two-posting transactions with transfers paired
 //! - `qif` / `qif_import` — QIF and QMTF files read into the same multi-posting
 //!   shape, and `book_import`, which recognises every such export
+//! - `hledger_check` — what `hledger check`, `check accounts` and `check
+//!   commodities` answer, worked out natively (the iOS apps have no hledger)
 //! - `hledger_conf` — the `--alias` options an `hledger.conf` declares, and
 //!   writing one into it (Enhanced imports)
 //! - `hledger` — running the `hledger` binary (behind the `process` feature),
@@ -66,6 +70,7 @@ pub mod auto_balance;
 pub mod auto_edit;
 pub mod auto_form;
 pub mod book_import;
+pub mod commands;
 pub mod convert;
 pub mod date_shift;
 pub mod decimal;
@@ -82,6 +87,9 @@ pub mod export;
 pub mod feeds;
 pub mod grouped_csv;
 pub mod hledger;
+// hledger's `check`, `check accounts` and `check commodities`, answered
+// from the parsed journal where there is no hledger to run.
+pub mod hledger_check;
 pub mod hledger_conf;
 pub mod holdings;
 pub mod implied_costs;

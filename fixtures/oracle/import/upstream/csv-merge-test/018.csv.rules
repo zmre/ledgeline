@@ -1,6 +1,3 @@
-fields id, date, desc, acct, amt
-merge by %id
-description %desc
-each row
- account %acct
- amount  %amt
+fields id, date
+if %id 1
+ merge while %id < x

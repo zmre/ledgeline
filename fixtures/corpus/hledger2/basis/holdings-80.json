@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 80,
   "title": "80. Without a start date, the same holdings' gains since they were acquired.",
   "journal": "holdings-79.journal",

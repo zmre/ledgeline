@@ -1,0 +1,66 @@
+; Invented books for report intervals on a custom day (every 15th day,
+; every 2nd monday, every tue, every 1/20, …).
+
+account assets:bank        ; type: C
+account assets:cash        ; type: C
+account assets:broker      ; type: A
+account liabilities:card   ; type: L
+account equity:opening     ; type: E
+account revenues:salary    ; type: R
+account expenses:food      ; type: X
+account expenses:rent      ; type: X
+
+commodity $1,000.00
+
+P 2026-01-31 ACME $52
+P 2026-02-27 ACME $55.50
+P 2026-03-31 ACME $49.25
+
+~ monthly
+    expenses:food        $150
+    expenses:rent        $900
+    assets:bank
+
+2025-12-30 Opening balances
+    assets:bank          $5,000
+    equity:opening
+
+2026-01-07 Coffee
+    expenses:food        $4.50
+    assets:cash
+
+2026-01-12 Buy ACME
+    assets:broker        10 ACME @ $50
+    assets:bank
+
+2026-01-15 Salary
+    assets:bank          $3,200
+    revenues:salary
+
+2026-01-20 Groceries
+    expenses:food        $62.10
+    liabilities:card
+
+2026-02-03 Rent
+    expenses:rent        $900
+    assets:bank
+
+2026-02-15 Salary
+    assets:bank          $3,200
+    revenues:salary
+
+2026-02-28 Groceries
+    expenses:food        $48.75
+    liabilities:card
+
+2026-03-02 Pay card
+    liabilities:card     $110.85
+    assets:bank
+
+2026-03-16 Coffee
+    expenses:food        $5.25
+    assets:cash
+
+2026-03-31 Rent
+    expenses:rent        $900
+    assets:bank

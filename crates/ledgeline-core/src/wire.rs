@@ -11,11 +11,13 @@ use crate::holdings::{
 };
 use crate::journal_meta;
 use crate::model::{
-    AccountDeclaration, AccountName, Amount, AmountStyle, CommoditySide, CostKind, FindingKind,
-    Generated, Journal, Posting, PostingType, SourcePos, Status, Transaction,
+    AccountDeclaration, AccountName, Amount, AmountStyle, Commodity, CommoditySide, CostKind,
+    FindingKind, Generated, Journal, Posting, PostingType, SourcePos, Status, Transaction,
 };
 use crate::reports::account_class::account_classes_among;
-use crate::reports::account_types::{declared_descendant_types, infer_account_type, root_type};
+use crate::reports::account_types::{
+    declared_descendant_types, infer_account_type, resolve_account_type, root_type,
+};
 use crate::reports::{
     ACCOUNT_TYPE_TAG, AccountClass, AccountType, AccountTypes, BS_GROUP_TAG, BS_TERM_TAG, BsTerm,
     CF_GROUP_TAG, CF_SECTION_TAG, IS_GROUP_TAG, IS_SECTION_TAG, KPI_TAG, KpiRole, Money,
@@ -172,11 +174,7 @@ pub struct WirePos {
 #[must_use]
 pub fn journal_to_transactions(journal: &Journal) -> Vec<WireTransaction> {
     let account_tags = account_tag_map(&journal.accounts);
-    let commodity_tags: HashMap<&str, &[(String, String)]> = journal
-        .commodity_tags
-        .iter()
-        .map(|(commodity, tags)| (commodity.0.as_str(), tags.as_slice()))
-        .collect();
+    let commodity_tags = commodity_tag_map(&journal.commodity_tags);
 
     let source_names = SourceNames::new(journal);
 
@@ -187,6 +185,92 @@ pub fn journal_to_transactions(journal: &Journal) -> Vec<WireTransaction> {
             transaction_to_wire(transaction, &account_tags, &commodity_tags, &source_names)
         })
         .collect()
+}
+
+/// A journal's transactions as typed `print -O json` values
+/// ([`crate::hledger::json::Transaction`]): what [`journal_to_transactions`]
+/// serves, the same tags, costs and postings, built without a JSON round trip.
+#[must_use]
+pub fn journal_to_print(journal: &Journal) -> Vec<crate::hledger::json::Transaction> {
+    use crate::hledger::json;
+    let account_tags = account_tag_map(&journal.accounts);
+    let commodity_tags = commodity_tag_map(&journal.commodity_tags);
+    let status = |status: Status| match status {
+        Status::Unmarked => json::Status::Unmarked,
+        Status::Pending => json::Status::Pending,
+        Status::Cleared => json::Status::Cleared,
+    };
+    journal
+        .transactions
+        .iter()
+        .map(|txn| json::Transaction {
+            index: u64::from(txn.index.0),
+            date: txn.date.clone(),
+            date2: txn.date2.clone(),
+            status: status(txn.status),
+            code: txn.code.clone(),
+            description: txn.description.clone(),
+            comment: txn.comment.clone(),
+            tags: txn.tags.clone(),
+            postings: txn
+                .postings
+                .iter()
+                .filter(|posting| !crate::lots::is_assertion_carrier(posting))
+                .map(|posting| json::Posting {
+                    account: posting.account.0.clone(),
+                    amount: posting.amounts.iter().map(amount_to_json).collect(),
+                    status: status(posting.status),
+                    kind: match posting.ptype {
+                        PostingType::Regular => json::PostingKind::Real,
+                        PostingType::Virtual => json::PostingKind::Virtual,
+                        PostingType::BalancedVirtual => json::PostingKind::BalancedVirtual,
+                    },
+                    tags: posting_tags_with(
+                        posting,
+                        &account_tags,
+                        &commodity_tags,
+                        lot_hidden_tags(posting),
+                    ),
+                    comment: posting.comment.clone(),
+                    balance_assertion: posting.balance_assertion.as_ref().map(|assertion| {
+                        json::BalanceAssertion {
+                            amount: amount_to_json(&assertion.amount),
+                            inclusive: assertion.inclusive,
+                            total: assertion.total,
+                        }
+                    }),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// One amount as [`journal_to_print`] gives it; a `@@` total carries the
+/// sign of the amount it annotates, as in hledger's JSON ([`cost_to_wire`]).
+fn amount_to_json(amount: &Amount) -> crate::hledger::json::Amount {
+    use crate::hledger::json;
+    let plain = |amount: &Amount| json::Amount {
+        commodity: amount.commodity.0.clone(),
+        quantity: amount.quantity,
+        style: Some(amount.style.clone()),
+        cost: None,
+    };
+    json::Amount {
+        cost: amount.cost.as_deref().map(|cost| {
+            let mut total = plain(&cost.amount);
+            if cost.kind == CostKind::Total
+                && (amount.quantity.mantissa < 0) != (cost.amount.quantity.mantissa < 0)
+                && cost.amount.quantity.mantissa != 0
+            {
+                total.quantity.mantissa = -total.quantity.mantissa;
+            }
+            Box::new(json::Cost {
+                kind: cost.kind,
+                amount: total,
+            })
+        }),
+        ..plain(amount)
+    }
 }
 
 /// Serialize a journal's transactions to a `serde_json::Value` array.
@@ -324,8 +408,10 @@ fn amount_to_wire(amount: &Amount) -> WireAmount {
 /// alike), where the model keeps its magnitude.
 fn cost_to_wire(amount: &Amount, cost: &crate::model::Cost) -> WireAmount {
     let mut wire = amount_to_wire(&cost.amount);
+    // A total as hledger holds it: negated on a negative amount
+    // ([`crate::model::Amount::signed_total`]); a zero stays `0`.
     if cost.kind == CostKind::Total
-        && (amount.quantity.mantissa < 0) != (cost.amount.quantity.mantissa < 0)
+        && amount.quantity.mantissa < 0
         && cost.amount.quantity.mantissa != 0
     {
         wire.aquantity.decimal_mantissa = -wire.aquantity.decimal_mantissa;
@@ -362,6 +448,32 @@ pub fn account_tag_map(accounts: &[AccountDeclaration]) -> HashMap<&str, &[(Stri
         .collect()
 }
 
+/// `commodity` directive tags by commodity symbol, for [`posting_tags`].
+pub(crate) fn commodity_tag_map(
+    commodity_tags: &[(Commodity, Vec<(String, String)>)],
+) -> HashMap<&str, &[(String, String)]> {
+    commodity_tags
+        .iter()
+        .map(|(commodity, tags)| (commodity.0.as_str(), tags.as_slice()))
+        .collect()
+}
+
+/// Every tag a query sees on a posting, in hledger's order: its own, its
+/// account's (and ancestors'), the hidden ones lot tracking adds, then its
+/// commodities'. Its transaction's tags are not included.
+pub(crate) fn posting_tags_for_query(
+    posting: &Posting,
+    account_tags: &HashMap<&str, &[(String, String)]>,
+    commodity_tags: &HashMap<&str, &[(String, String)]>,
+) -> Vec<(String, String)> {
+    posting_tags_with(
+        posting,
+        account_tags,
+        commodity_tags,
+        lot_hidden_tags(posting),
+    )
+}
+
 /// The declared tags a posting on `account` inherits: the account's own declared
 /// tags, then each ancestor's, most-specific first (hledger's account-directive
 /// tag inheritance). This is the single implementation of the ancestor walk,
@@ -392,9 +504,9 @@ pub(crate) fn posting_tags(
     posting_tags_with(posting, account_tags, commodity_tags, Vec::new())
 }
 
-/// The hidden tags hledger 2's lot tracking puts on a posting
-/// (`_generated-posting` on one it generated, then `_ptype` with the
-/// posting's classification), which its JSON shows in `ptags`.
+/// The hidden tags hledger 2's lot tracking and `--infer-equity` put on a
+/// posting (`_generated-posting` on one they generated, then `_ptype` with
+/// the posting's classification), which its JSON shows in `ptags`.
 fn lot_hidden_tags(posting: &Posting) -> Vec<(String, String)> {
     let mut tags = Vec::new();
     // Tagged before balancing, so first.
@@ -404,11 +516,19 @@ fn lot_hidden_tags(posting: &Posting) -> Vec<(String, String)> {
     if posting.lot_marks.conversion_posting {
         tags.push(("_conversion-posting".to_string(), String::new()));
     }
-    if matches!(posting.generated.as_deref(), Some(Generated::Lots)) {
-        tags.push(("_generated-posting".to_string(), String::new()));
-        if !is_generated_gain(posting) {
-            tags.push(("_feesplit-posting".to_string(), String::new()));
+    match posting.generated.as_deref() {
+        Some(Generated::Lots) => {
+            tags.push(("_generated-posting".to_string(), String::new()));
+            if posting.lot_marks.parent_assertion {
+                tags.push(("_lot-parent-assertion".to_string(), String::new()));
+            } else if !is_generated_gain(posting) {
+                tags.push(("_feesplit-posting".to_string(), String::new()));
+            }
         }
+        Some(Generated::Conversion) => {
+            tags.push(("_generated-posting".to_string(), String::new()));
+        }
+        Some(Generated::Rule(_)) | None => {}
     }
     if let Some(lot) = posting.lot.as_deref() {
         tags.push(("_ptype".to_string(), lot.role.code().to_string()));
@@ -425,9 +545,10 @@ fn posting_tags_with(
     hidden: Vec<(String, String)>,
 ) -> Vec<(String, String)> {
     let mut tags: Vec<(String, String)> = posting.tags.clone();
-    // A gain posting lot tracking generated comes after hledger propagated
-    // account and commodity tags, so it carries neither.
-    let inherits = !is_generated_gain(posting);
+    // A gain posting or a balance assertion's carrier lot tracking
+    // generated comes after hledger propagated account and commodity tags,
+    // so it carries neither.
+    let inherits = !is_generated_gain(posting) && !posting.lot_marks.parent_assertion;
     if inherits {
         tags.extend(inherited_account_tags(&posting.account, account_tags));
     }
@@ -454,8 +575,12 @@ fn posting_tags_with(
             }
         }
     }
-    // Lot calculation prices an in-kind disposal at cost after hledger
-    // propagated the account and commodity tags, so its tag comes last.
+    // Lot calculation splits a posting across lots, and prices an in-kind
+    // disposal at cost, after hledger propagated the account and commodity
+    // tags, so their tags come last.
+    if posting.lot_marks.lot_split {
+        result.push(("_lotsplit-posting".to_string(), String::new()));
+    }
     if posting.lot_marks.atcost_disposal {
         result.push(("_atcost-disposal".to_string(), String::new()));
     }
@@ -606,7 +731,9 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// nothing else names ([`journal_to_auto_diagnostics`]); `account-tag` is the
 /// journal's own `account` directives and `commodity-tag` a `commodity`
 /// directive's Ledgeline-only tag (a `currency:` that isn't a code,
-/// [`journal_to_parse_diagnostics`]); `kpi-type-mismatch` is a `kpi:` role on
+/// [`journal_to_parse_diagnostics`]); `untyped-parent` an untyped account
+/// with postings whose subaccounts are typed, and `untyped-type-name` one named
+/// for its type in another language; `kpi-type-mismatch` is a `kpi:` role on
 /// an account of the wrong type; `recurring-billing-clearing` and
 /// `customer-name-variants` are the startup-metrics findings
 /// ([`journal_to_saas_diagnostics`]); the last three are the stock findings from
@@ -615,7 +742,7 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// `/api/diagnostics` follows these with the five local check rules
 /// (`crate::view::checks`). The SPA no longer allow-lists rule ids:
 /// the engine is the only producer of every rule.
-pub const DIAGNOSTIC_RULES: [&str; 17] = [
+pub const DIAGNOSTIC_RULES: [&str; 19] = [
     "unbalanced",
     "assertion",
     "assert-rule",
@@ -627,6 +754,8 @@ pub const DIAGNOSTIC_RULES: [&str; 17] = [
     "account-tag",
     "commodity-tag",
     "duplicate-account-declaration",
+    "untyped-parent",
+    "untyped-type-name",
     "kpi-type-mismatch",
     "recurring-billing-clearing",
     "customer-name-variants",
@@ -940,7 +1069,142 @@ pub fn journal_to_tag_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
         &AccountTypes::from_declared(declared.clone()),
     ));
     findings.extend(duplicate_declaration_diagnostics(journal));
+    findings.extend(untyped_parent_diagnostics(journal, &declared));
+    findings.extend(untyped_type_name_diagnostics(journal, &declared));
     findings
+}
+
+/// The rule id of [`untyped_parent_diagnostics`].
+pub const UNTYPED_PARENT: &str = "untyped-parent";
+
+/// `untyped-parent`: an account with postings of its own and no type (none
+/// declared on it or above it, and a name that implies none) whose declared
+/// subaccounts all agree on one. One warning per account, in name order.
+///
+/// A posting is classified by its own account's type, so reports leave these
+/// postings out, as hledger does, while the parent's report rows read its
+/// subaccounts' type. Declaring the parent's type puts them back.
+fn untyped_parent_diagnostics(
+    journal: &Journal,
+    declared: &BTreeMap<String, AccountType>,
+) -> Vec<WireDiagnostic> {
+    let posted: BTreeSet<&str> = journal
+        .transactions
+        .iter()
+        .flat_map(|txn| &txn.postings)
+        .map(|posting| posting.account.0.as_str())
+        .collect();
+    crate::reports::account_types::untyped_parents_with_postings(posted, declared)
+        .into_iter()
+        .map(|(name, ty)| {
+            let root = root_type(ty);
+            WireDiagnostic {
+                txn_index: None,
+                account: Some(name.to_string()),
+                rule: UNTYPED_PARENT,
+                severity: DIAGNOSTIC_WARNING,
+                message: format!(
+                    "account '{name}' has postings of its own but no type, so reports leave \
+                     them out; its declared subaccounts are {} accounts, so declare its type \
+                     (`account {name}  ; type: {}`) or move the postings to a subaccount",
+                    type_word(root),
+                    type_code(root),
+                ),
+            }
+        })
+        .collect()
+}
+
+/// The rule id of [`untyped_type_name_diagnostics`].
+pub const UNTYPED_TYPE_NAME: &str = "untyped-type-name";
+
+/// `untyped-type-name`: an account with no type whose name is a type's word
+/// in another language ([`crate::reports::name_hint`]: `ingresos` is Spanish
+/// for revenue). One warning per account the word names, in name order,
+/// counting the postings below it that reports leave out.
+///
+/// Only postings no type reaches count, so an English root (`assets:girokonto`
+/// is an asset already) and a declared ancestor never warn; nor do unbalanced
+/// `(account)` postings, Reporter's trackers (`track:`), or an account
+/// `untyped-parent` already names.
+fn untyped_type_name_diagnostics(
+    journal: &Journal,
+    declared: &BTreeMap<String, AccountType>,
+) -> Vec<WireDiagnostic> {
+    let tracked: HashSet<&str> = journal
+        .accounts
+        .iter()
+        .filter(|decl| {
+            decl.tags
+                .iter()
+                .any(|(key, _)| key.eq_ignore_ascii_case("track"))
+        })
+        .map(|decl| decl.name.0.as_str())
+        .collect();
+    let posted: BTreeSet<&str> = journal
+        .transactions
+        .iter()
+        .flat_map(|txn| &txn.postings)
+        .filter(|posting| posting.ptype != PostingType::Virtual)
+        .map(|posting| posting.account.0.as_str())
+        .collect();
+    let named_by_parent_rule = crate::reports::account_types::untyped_parents_with_postings(
+        posted.iter().copied(),
+        declared,
+    );
+    let mut named: BTreeMap<String, (crate::reports::NameHint, usize)> = BTreeMap::new();
+    for account in posted {
+        if resolve_account_type(account, declared).is_some()
+            || crate::lots::config::self_and_ancestors(account).any(|a| tracked.contains(a))
+        {
+            continue;
+        }
+        let Some(hint) = crate::reports::name_hint(account) else {
+            continue;
+        };
+        if named_by_parent_rule.contains_key(hint.account.as_str()) {
+            continue;
+        }
+        named
+            .entry(hint.account.clone())
+            .or_insert_with(|| (hint, 0))
+            .1 += 1;
+    }
+    named
+        .into_iter()
+        .map(|(name, (hint, accounts))| {
+            let whose = match accounts {
+                1 => "an account's postings".to_string(),
+                n => format!("{n} accounts' postings"),
+            };
+            WireDiagnostic {
+                txn_index: None,
+                account: Some(name.clone()),
+                rule: UNTYPED_TYPE_NAME,
+                severity: DIAGNOSTIC_WARNING,
+                message: format!(
+                    "account '{name}' has no type, so reports leave out {whose}; '{}' is the \
+                     {} word for {}, so declare its type (`account {name}  ; type: {}`)",
+                    hint.word,
+                    crate::reports::languages_text(&hint.languages),
+                    type_word_for_name(hint.account_type),
+                    crate::accounts::overview::single_letter(hint.account_type),
+                ),
+            }
+        })
+        .collect()
+}
+
+/// What a type's word means, for [`untyped_type_name_diagnostics`].
+fn type_word_for_name(ty: AccountType) -> &'static str {
+    match ty {
+        AccountType::Asset => "assets",
+        AccountType::Liability => "liabilities",
+        AccountType::Equity | AccountType::Conversion => "equity",
+        AccountType::Revenue | AccountType::Gain => "revenue",
+        AccountType::Expense => "expenses",
+        AccountType::Cash => "a bank or cash account",
+    }
 }
 
 /// The rule id of [`duplicate_declaration_diagnostics`].
@@ -1074,7 +1338,8 @@ fn kpi_type_mismatches(journal: &Journal, types: &AccountTypes) -> Vec<WireDiagn
                 .iter()
                 .find(|(key, _)| key == KPI_TAG)
                 .and_then(|(_, value)| parse_kpi_tag(value))?;
-            let actual = root_type(types.resolve(&decl.name.0)?);
+            // A tag on a parent stands for the accounts beneath it.
+            let actual = root_type(types.resolve_group(&decl.name.0)?);
             let expected = expected_type(role);
             (actual != expected).then(|| WireDiagnostic {
                 txn_index: None,
@@ -1473,8 +1738,9 @@ fn statement_tag_diagnostics(
         .iter()
         .filter(|decl| !contradicted.contains(decl.name.0.as_str()))
         .filter_map(|decl| {
+            // A tag on a parent stands for the accounts beneath it.
             types
-                .resolve(&decl.name.0)
+                .resolve_group(&decl.name.0)
                 .map(|ty| (decl, Statement::of(ty)))
         })
         .flat_map(|(decl, statement)| {

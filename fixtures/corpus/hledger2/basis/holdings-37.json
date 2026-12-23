@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 37,
   "title": "37. A fully disposed account is hidden by default, but its realised",
   "journal": "holdings-37.journal",

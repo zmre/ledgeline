@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 56: 56. Tree mode with market prices: headings also total the value,
+; hledger main hledger/test/holdings.test, input of case 56: 56. Tree mode with market prices: headings also total the value,
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAA  ; lots:
 commodity BBB  ; lots:

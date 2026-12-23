@@ -1,0 +1,8 @@
+; check commodities: `commodity EUR` with no format declares EUR.
+commodity EUR
+account assets:bank
+account equity
+
+2026-01-01 deposit
+    assets:bank  10 EUR
+    equity

@@ -1,0 +1,9 @@
+; check accounts: a posting is checked by the name its alias gives it.
+commodity $1000.00
+alias food = expenses:food
+account expenses:food
+account assets:bank
+
+2026-01-01 groceries
+    assets:bank  $-10
+    food  $10

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate the hledger 2 cost-basis parity goldens.
 #
-# Splits hledger 2.0's own shelltests into cases and captures what hledger 2
+# Splits hledger main's own shelltests into cases and captures what hledger 2
 # says about BASIS and the gains built on it, for
 # crates/ledgeline-core/tests/basis_corpus.rs to hold Ledgeline to without
 # hledger installed:
@@ -35,7 +35,7 @@ case "$("$HLEDGER2" --version)" in
 esac
 SRC=${HLEDGER2_SRC:-/tmp/hledger2-src}
 [ -d "$SRC/hledger/test" ] || {
-    echo "ERROR: no hledger 2.0 source at $SRC (git clone -b 2.0 https://github.com/hledgerorg/hledger $SRC)" >&2
+    echo "ERROR: no hledger main source at $SRC (git clone https://github.com/hledgerorg/hledger $SRC)" >&2
     exit 1
 }
 
@@ -102,7 +102,7 @@ for spec in holdings.test:holdings journal/gain.test:gain; do
         journal=$(printf '%s-%02d.journal' "$prefix" "$owner")
         if [ ! -f "$out/$journal" ]; then
             {
-                printf '; hledger 2.0 hledger/test/%s, input of case %s: %s\n' \
+                printf '; hledger main hledger/test/%s, input of case %s: %s\n' \
                     "$test_file" "$owner" "$(cat "$dir/$owner.title")"
                 printf '; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).\n'
                 cat "$dir/$owner.journal"
@@ -140,7 +140,7 @@ for spec in holdings.test:holdings journal/gain.test:gain; do
         printf '%s\n' "${args[@]}" | jq -R . | jq -s . > "$work/args.json"
         json < "$work/out.json" > "$work/output.json"
         jq -n \
-            --arg source "hledger 2.0 hledger/test/$test_file (GPL-3.0-or-later)" \
+            --arg source "hledger main hledger/test/$test_file (GPL-3.0-or-later)" \
             --argjson case "$num" \
             --arg title "$title" \
             --arg journal "$journal" \

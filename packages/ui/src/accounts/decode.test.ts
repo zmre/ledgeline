@@ -62,6 +62,22 @@ describe("decodeAccountListing", () => {
         warn.mockRestore();
     });
 
+    it("reads a name hint, and drops one whose type it doesn't know, with a warning", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const listing = decodeAccountListing({
+            files: [],
+            createFileName: "a",
+            accounts: [
+                {name: "Ingresos:Cursos", nameHint: {account: "Ingresos", type: "R", word: "Ingresos", languages: ["Spanish"]}},
+                {name: "Activo:Caja", nameHint: {account: "Activo:Caja", type: "Q", word: "Caja", languages: ["Spanish"]}},
+                {name: "assets:cash"},
+            ],
+        });
+        expect(listing.accounts.map((a) => a.nameHint)).toEqual([{account: "Ingresos", type: "R", word: "Ingresos", languages: ["Spanish"]}, null, null]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
+    });
+
     it("still refuses a listing that is not one", () => {
         expect(() => decodeAccountListing({createFileName: "a"})).toThrow(ApiShapeError);
     });

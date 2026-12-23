@@ -1,0 +1,23 @@
+; check: every type code hledger knows, in any case, letter or word.
+commodity $1000.00
+account a1  ; type: a
+account a2  ; type: L
+account a3  ; type: e
+account a4  ; type: R
+account a5  ; type: x
+account a6  ; type: C
+account a7  ; type: v
+account a8  ; type: G
+account a9  ; type: u
+account a10  ; type: M
+account b1  ; type: ASSET
+account b2  ; type: liability
+account b3  ; type: Equity
+account b4  ; type: revenue
+account b5  ; type: Expense
+account b6  ; type: cash
+account b7  ; type: Conversion
+account b8  ; type: gain
+account b9  ; type: Gains
+account b10  ; type: unrealisedgain
+account b11  ; type: Imbalance

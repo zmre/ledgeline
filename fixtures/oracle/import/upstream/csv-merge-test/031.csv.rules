@@ -1,15 +1,16 @@
-fields id, date, cat, amt
-merge by %id
+fields id, date, desc, net, tax, cur
+description %desc
+currency $
 each row
- amount %amt
- ifs | account
- %cat food   | expenses:food
- %cat travel | expenses:travel
-
+ currency %cur
+ comment  order:%id
  posting
-  comment expense
+  account income:sales
+  amount  -%net
  posting
-  account assets:cash
-  amount  -%amt
-  ifs | comment
-  %cat travel | business
+  account liabilities:tax
+  amount  -%tax
+  currency USD
+ posting
+  account assets:receivable
+  comment total

@@ -23,6 +23,7 @@
         matchesQuery,
         mergedRows,
         planBulk,
+        planEdits,
         specFor,
         tagText,
         targetFileFor,
@@ -37,7 +38,7 @@
         type AccountView,
         type RowFacts,
     } from "../model";
-    import {attentionCount, childrenIndex} from "../suggestions";
+    import {attentionCount, childrenIndex, dismissKey, languagesText, typeOffers} from "../suggestions";
     import type {AccountListing} from "../types";
     import AccountSheet from "./AccountSheet.svelte";
     import Kbd from "./Kbd.svelte";
@@ -135,6 +136,38 @@
 
     function toggle(name: string): void {
         selection = toggled(selection, name);
+    }
+
+    // ---- "Declare these types": names that are types in another language ----
+    const offers = $derived(editable ? typeOffers(rows, declared, config.dismissed) : []);
+    const offerPlan = $derived(
+        offers.length === 0
+            ? null
+            : planEdits(
+                  offers.map((offer) => ({name: offer.account, op: {key: "type", value: offer.type}})),
+                  listing.files,
+                  (name) => targetFileFor(name, listing.files, declared)
+              )
+    );
+    let offerSaving = $state(false);
+    let offerError = $state<string | null>(null);
+
+    async function declareOffers(): Promise<void> {
+        if (offerPlan === null || offerPlan.problem !== null || offerSaving || sheetDirty) return;
+        offerSaving = true;
+        offerError = null;
+        const outcome = await api.saveFiles(offerPlan.body);
+        offerSaving = false;
+        if (!outcome.ok) {
+            offerError = outcome.failure.message;
+            if (outcome.failure.conflict) conflict = true;
+            return;
+        }
+        config.reload();
+    }
+
+    function putOffersAside(): void {
+        for (const offer of offers) config.onDismiss(dismissKey("S10", offer.account));
     }
 
     async function saveBulk(): Promise<void> {
@@ -322,6 +355,40 @@
         <div class="alert flex flex-col items-start gap-2 rounded-box py-2 text-sm alert-warning" role="alert" data-testid="accounts-conflict">
             <span>This journal changed on disk since you opened it, so nothing was written. Reload it and re-apply your edit.</span>
             <button type="button" class="btn btn-sm" onclick={reloadDiscarding}>Reload and discard my changes</button>
+        </div>
+    {/if}
+
+    {#if offers.length > 0}
+        <div class="alert flex flex-col items-start gap-2 rounded-box py-2 text-sm alert-info" role="status" data-testid="accounts-type-offer">
+            <span>
+                {offers.length === 1 ? "This name is an account type" : "These names are account types"} in another language, but hledger reads only English names
+                as types, and nothing declares {offers.length === 1 ? "it" : "them"}. Until something does, reports can't tell what {offers.length === 1
+                    ? "this account is"
+                    : "these accounts are"}.
+            </span>
+            <ul class="flex flex-col gap-0.5">
+                {#each offers as offer (offer.account)}
+                    <li data-testid="accounts-type-offer-line" data-account={offer.account}>
+                        <code>{offer.account}</code> → {TYPE_LABELS[offer.type]}
+                        <span class="text-xs text-muted">({languagesText(offer.languages)})</span>
+                    </li>
+                {/each}
+            </ul>
+            <div class="flex flex-wrap items-center gap-2">
+                <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    disabled={offerSaving || sheetDirty || offerPlan === null || offerPlan.problem !== null}
+                    onclick={() => void declareOffers()}
+                    data-testid="accounts-type-offer-declare"
+                >
+                    {#if offerSaving}<span class="loading loading-xs loading-spinner"></span>{/if}
+                    Declare {offers.length === 1 ? "this type" : `these ${offers.length} types`}
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick={putOffersAside} data-testid="accounts-type-offer-dismiss">Not now</button>
+            </div>
+            {#if offerPlan?.problem}<p class="text-xs text-error-text">{offerPlan.problem}</p>{/if}
+            {#if offerError !== null}<p class="text-xs text-error-text" role="alert">{offerError}</p>{/if}
         </div>
     {/if}
 

@@ -35,6 +35,10 @@ fn query(terms: &[String]) -> Result<Query, String> {
     let query = Query::parse(&raw);
     match query.unsupported() {
         Some(why) => Err(format!("its query can't be checked here: {why}")),
+        None if !query.rows().is_empty() => Err(
+            "its query can't be checked here: change: and balance: test a report's rows"
+                .to_string(),
+        ),
         None => Ok(query),
     }
 }
@@ -116,29 +120,18 @@ fn totals(
         })
 }
 
-/// `balance_unchanged` without hledger: every difference, as
-/// `account [month]: before → after`.
+/// `balance_unchanged` without hledger, as written or (`at_cost`) at cost:
+/// every difference, as `account [month]: before → after`. At market
+/// value, the promise is checked with core's `balance` report instead.
 pub(super) fn balance_differences(
     base: &Journal,
     staged: &Journal,
     terms: &[String],
     monthly: bool,
-    valuation: Option<&str>,
+    at_cost: bool,
     depth: Option<u32>,
     styles: &Styles,
 ) -> Result<Vec<String>, String> {
-    let at_cost = match valuation.map(str::trim) {
-        None | Some("" | "none") => false,
-        Some("cost") => true,
-        Some("market") => {
-            return Err(
-                "market valuation needs hledger, which this device doesn't have; promise the \
-                 balance at cost or without valuation instead"
-                    .to_string(),
-            );
-        }
-        Some(other) => return Err(format!("valuation \"{other}\" is not cost/market/none")),
-    };
     let query = query(terms)?;
     let old = totals(base, &query, monthly, at_cost, depth)?;
     let new = totals(staged, &query, monthly, at_cost, depth)?;
@@ -248,7 +241,7 @@ mod tests {
                 &after,
                 &terms(&["expenses"]),
                 true,
-                None,
+                false,
                 depth,
                 &styles,
             )
@@ -275,7 +268,7 @@ mod tests {
                 &after,
                 &terms(&["bank"]),
                 monthly,
-                None,
+                false,
                 None,
                 &styles,
             )
@@ -286,25 +279,23 @@ mod tests {
     }
 
     #[test]
-    fn cost_valuation_sums_at_cost_and_market_is_refused() {
+    fn cost_valuation_sums_at_cost() {
         let before = journal(BEFORE);
         let after = journal(&BEFORE.replace("2 ACME @ $50", "4 ACME @ $25"));
         let styles = Styles::of(&before);
-        let check = |valuation| {
+        let check = |at_cost| {
             balance_differences(
                 &before,
                 &after,
                 &terms(&["broker"]),
                 false,
-                valuation,
+                at_cost,
                 None,
                 &styles,
             )
         };
-        assert_eq!(check(Some("cost")), Ok(vec![]));
-        assert_eq!(check(None).expect("checks").len(), 1);
-        assert!(check(Some("market")).unwrap_err().contains("hledger"));
-        assert!(check(Some("fair")).is_err());
+        assert_eq!(check(true), Ok(vec![]));
+        assert_eq!(check(false).expect("checks").len(), 1);
     }
 
     #[test]
@@ -335,9 +326,9 @@ mod tests {
             balance_differences(
                 &before,
                 &before,
-                &terms(&["expr:a OR b"]),
+                &terms(&["inacct:assets"]),
                 false,
-                None,
+                false,
                 None,
                 &styles
             )

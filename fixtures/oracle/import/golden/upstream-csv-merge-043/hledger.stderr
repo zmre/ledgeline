@@ -1,0 +1,5 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/043.csv.rules:2:1:
+  |
+2 | each row  ; postings
+  | ^
+"each row" should be alone on its line, with the block's rules indented below it

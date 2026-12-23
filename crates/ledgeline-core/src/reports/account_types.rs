@@ -1,13 +1,28 @@
-//! Declared/inferred account types — the ONE resolver. The SPA reads its
-//! answers off `/api/journal` (`account_class.rs`) rather than re-deriving
-//! them.
+//! Declared/inferred account types: the one rule for what type an account is.
+//! The SPA reads its answers off `/api/journal` (`account_class.rs`) rather
+//! than re-deriving them.
 //!
-//! An account's EFFECTIVE type is its own declared `type:`, else the nearest
-//! declared ancestor's, else inferred from the name. `Cash` is the subtype
-//! `hledger cashflow` selects on.
+//! **The account rule** ([`resolve_account_type`]): an account's type is its
+//! own declared `type:`, else the nearest declared ancestor's, else the one its
+//! name implies, else none. It classifies every posting: statements, filters'
+//! `type:` terms, `=` rules, `assert`, the native hledger commands and lot
+//! tracking all read it (the commands and lots through
+//! [`crate::lots::config`], which applies the same rule to hledger's finer
+//! subtypes). With every account typed, it is hledger's answer too; hledger
+//! alone also stops guessing a subtype that some account declares.
+//!
+//! **The group rule** ([`resolve_group_type`]) is for a name that stands for a
+//! group of accounts rather than for an account postings are classified by: a
+//! report row cut to a depth, a budget goal, a projection line or `=` rule on
+//! a parent, a parent in an account tree. It is the account rule's answer
+//! when there is one, else the one type all the group's declared subaccounts
+//! agree on. It never classifies a posting.
+//!
+//! `Cash` is the subtype `hledger cashflow` selects on.
 
 use super::accounts::ascii_or_lowercased;
 use crate::decimal::{Dec, DecError};
+use crate::lots::config::AcctType;
 use crate::model::{AccountDeclaration, Journal};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -162,71 +177,92 @@ pub(crate) fn matches_cash_name(account: &str) -> bool {
 ///
 /// Note `Gains` is accepted by hledger 1.52 but the singular `Gain` is not,
 /// despite its own error message listing `Gain`. We take both.
-/// Every accepted `type:` spelling and what it means, lowercased.
+#[must_use]
+pub fn parse_account_type_tag(value: &str) -> Option<AccountType> {
+    parse_type_code(value).map(fold_subtype)
+}
+
+/// Every accepted `type:` spelling and what it means, lowercased, with
+/// hledger 2's every subtype. The one vocabulary: [`parse_account_type_tag`]
+/// and lot tracking's [`AcctType::parse`] both read it, so no spelling can
+/// type an account in one place and not the other.
 ///
 /// A TABLE rather than a `match`, so the vocabulary can be **enumerated** — see
-/// [`accepted_type_tags`]. That is not a style preference: the browser carries
-/// the other half of this specification, the two drifted once
-/// (`fixtures/account-types/classification-cases.json` exists because of it),
-/// and a `match` cannot be asked what it accepts. Only a list both sides can
-/// compare against the shared fixture turns example-pinning into exhaustive
-/// pinning.
-const TYPE_TAGS: &[(&str, AccountType)] = &[
+/// [`accepted_type_tags`]. `fixtures/account-types/classification-cases.json`
+/// names every spelling, which turns example-pinning into exhaustive pinning:
+/// the browser carried a second copy of this list once, and the two drifted.
+const TYPE_TAGS: &[(&str, AcctType)] = &[
     // Single letters — exactly hledger's set.
-    ("a", AccountType::Asset),
-    ("l", AccountType::Liability),
-    ("e", AccountType::Equity),
-    ("r", AccountType::Revenue),
-    ("x", AccountType::Expense),
-    ("c", AccountType::Cash),
-    ("v", AccountType::Conversion),
-    ("g", AccountType::Gain),
-    // hledger 2's Imbalance (`M`) and UnrealisedGain (`U`) subtypes, both of
-    // Equity. Nothing reports them apart from Equity yet (hledger 2 itself
-    // only declares `U`), so they resolve to Equity and the wire's type codes
-    // are unchanged.
-    // Give them their own codes if the UI ever distinguishes them.
-    ("m", AccountType::Equity),
-    ("u", AccountType::Equity),
-    ("imbalance", AccountType::Equity),
-    ("unrealisedgain", AccountType::Equity),
-    // Words. The singulars are hledger's; the plurals and `income` are ours
-    // (hledger errors on them) — see the doc comment.
-    ("asset", AccountType::Asset),
-    ("assets", AccountType::Asset),
-    ("liability", AccountType::Liability),
-    ("liabilities", AccountType::Liability),
-    ("equity", AccountType::Equity),
-    ("equities", AccountType::Equity),
-    ("revenue", AccountType::Revenue),
-    ("revenues", AccountType::Revenue),
-    ("income", AccountType::Revenue),
-    ("incomes", AccountType::Revenue),
-    ("expense", AccountType::Expense),
-    ("expenses", AccountType::Expense),
-    ("cash", AccountType::Cash),
-    ("conversion", AccountType::Conversion),
-    ("conversions", AccountType::Conversion),
-    ("gain", AccountType::Gain),
-    ("gains", AccountType::Gain),
+    ("a", AcctType::Asset),
+    ("l", AcctType::Liability),
+    ("e", AcctType::Equity),
+    ("r", AcctType::Revenue),
+    ("x", AcctType::Expense),
+    ("c", AcctType::Cash),
+    ("v", AcctType::Conversion),
+    ("g", AcctType::Gain),
+    ("m", AcctType::Imbalance),
+    ("u", AcctType::UnrealisedGain),
+    // Words. The singulars and hledger 2's other spellings are hledger's; the
+    // plurals and `income` are ours (hledger errors on them) — see
+    // [`parse_account_type_tag`].
+    ("asset", AcctType::Asset),
+    ("assets", AcctType::Asset),
+    ("liability", AcctType::Liability),
+    ("liabilities", AcctType::Liability),
+    ("equity", AcctType::Equity),
+    ("equities", AcctType::Equity),
+    ("revenue", AcctType::Revenue),
+    ("revenues", AcctType::Revenue),
+    ("income", AcctType::Revenue),
+    ("incomes", AcctType::Revenue),
+    ("expense", AcctType::Expense),
+    ("expenses", AcctType::Expense),
+    ("cash", AcctType::Cash),
+    ("conversion", AcctType::Conversion),
+    ("conversions", AcctType::Conversion),
+    ("gain", AcctType::Gain),
+    ("gains", AcctType::Gain),
+    ("imbalance", AcctType::Imbalance),
+    ("unrealisedgain", AcctType::UnrealisedGain),
+    ("unrealised", AcctType::UnrealisedGain),
+    ("unrealised-gain", AcctType::UnrealisedGain),
+    ("unrealised-gains", AcctType::UnrealisedGain),
+    ("unrealizedgain", AcctType::UnrealisedGain),
+    ("unrealized", AcctType::UnrealisedGain),
+    ("unrealized-gain", AcctType::UnrealisedGain),
+    ("unrealized-gains", AcctType::UnrealisedGain),
 ];
 
 /// The spellings [`parse_account_type_tag`] accepts, lowercased.
-///
-/// The mirror of the browser's `ACCEPTED_TYPE_TAGS`. Both sides assert set
-/// equality against the shared fixture, so neither can gain a spelling the
-/// other does not know about without a test failing.
 pub fn accepted_type_tags() -> impl Iterator<Item = &'static str> {
     TYPE_TAGS.iter().map(|(word, _)| *word)
 }
 
-#[must_use]
-pub fn parse_account_type_tag(value: &str) -> Option<AccountType> {
+/// A `type:` value as one of hledger 2's types, subtypes kept; `None` when
+/// unrecognized. Case-insensitive, surrounding space ignored.
+pub(crate) fn parse_type_code(value: &str) -> Option<AcctType> {
     let key = value.trim().to_lowercase();
     TYPE_TAGS
         .iter()
         .find(|(word, _)| *word == key)
         .map(|(_, ty)| *ty)
+}
+
+/// hledger 2's type as an [`AccountType`]: its unrealised-gain and imbalance
+/// equity subtypes fold into [`AccountType::Equity`], which reports nothing
+/// apart from them yet. Give them their own variants if the UI ever does.
+pub(crate) fn fold_subtype(ty: AcctType) -> AccountType {
+    match ty {
+        AcctType::Asset => AccountType::Asset,
+        AcctType::Cash => AccountType::Cash,
+        AcctType::Liability => AccountType::Liability,
+        AcctType::Equity | AcctType::UnrealisedGain | AcctType::Imbalance => AccountType::Equity,
+        AcctType::Conversion => AccountType::Conversion,
+        AcctType::Revenue => AccountType::Revenue,
+        AcctType::Gain => AccountType::Gain,
+        AcctType::Expense => AccountType::Expense,
+    }
 }
 
 /// hledger's name-based type inference — the fallback when nothing in the
@@ -238,21 +274,25 @@ pub fn parse_account_type_tag(value: &str) -> Option<AccountType> {
 /// Conversion (`equity:trading`, `equity:conversion`, …) and Gain
 /// (`income:capital gains`, `revenues:losses`, …) by their second segment. The
 /// lots engine reads the same answer ([`crate::lots::config::infer_type`]),
-/// which this folds hledger's unrealised-gain and imbalance equity subtypes
-/// back into [`AccountType::Equity`], having no variant of its own for them.
+/// with its subtypes folded ([`fold_subtype`]).
 #[must_use]
 pub fn infer_account_type(account: &str) -> Option<AccountType> {
-    use crate::lots::config::AcctType;
-    Some(match crate::lots::config::infer_type(account)? {
-        AcctType::Asset => AccountType::Asset,
-        AcctType::Cash => AccountType::Cash,
-        AcctType::Liability => AccountType::Liability,
-        AcctType::Equity | AcctType::UnrealisedGain | AcctType::Imbalance => AccountType::Equity,
-        AcctType::Conversion => AccountType::Conversion,
-        AcctType::Revenue => AccountType::Revenue,
-        AcctType::Gain => AccountType::Gain,
-        AcctType::Expense => AccountType::Expense,
-    })
+    crate::lots::config::infer_type(account).map(fold_subtype)
+}
+
+/// The account rule over any table of declared types: `account`'s own
+/// declared type, else its nearest declared ancestor's, else `infer(account)`.
+/// [`resolve_account_type`] and lot tracking's
+/// [`Config::account_type`](crate::lots::config::Config::account_type) are
+/// this, at their two granularities.
+pub(crate) fn account_rule<T>(
+    account: &str,
+    declared: impl Fn(&str) -> Option<T>,
+    infer: impl FnOnce(&str) -> Option<T>,
+) -> Option<T> {
+    crate::lots::config::self_and_ancestors(account)
+        .find_map(declared)
+        .or_else(|| infer(account))
 }
 
 /// Declared (non-`None`) types keyed by account name.
@@ -264,47 +304,95 @@ pub fn declared_types(decls: &[AccountDecl]) -> BTreeMap<String, AccountType> {
         .collect()
 }
 
-/// Effective type of `account`: own declared → nearest declared ancestor → name
-/// inference → a declared DESCENDANT's type (`None` when untyped).
+/// The account rule: `account`'s own declared type, else its nearest declared
+/// ancestor's, else the one its name implies ([`infer_account_type`]), else
+/// `None`. What every posting is classified by; see the module docs.
 ///
-/// The descendant step is last for a reason. It exists for the parent rows a
-/// depth-clamped report invents: clamping `activo:banco` to depth 1 yields
-/// `activo`, which is declared nowhere and means nothing to the English name
-/// heuristic, so without it that row would be dropped. Running it AFTER name
-/// inference keeps every conventional chart of accounts behaving exactly as
-/// before: `assets` still infers `Asset` from its name rather than picking up
-/// `Cash` from some `assets:bank:checking ; type: C` child.
-///
-/// That step considers ALL declared descendants and requires them to agree
-/// (up to the subtype hierarchy — see [`unify`]). It used to take the lexically
-/// FIRST one, which meant a mixed subtree was classified by whichever child
-/// happened to sort first, and merely RENAMING a child silently reclassified
-/// every ancestor. A genuinely mixed subtree has no single type, so it gets
-/// `None` and is simply not a member of any section — its typed descendants
-/// still are, and section totals are summed from those (RPT-1).
+/// A type is inherited from parents, never borrowed from subaccounts: a child
+/// added or renamed under an untyped parent must not change the parent's type,
+/// and with it every posting to the parent and to its other untyped children.
+/// A name that stands for a group of accounts reads [`resolve_group_type`].
 #[must_use]
 pub fn resolve_account_type(
     account: &str,
     declared: &BTreeMap<String, AccountType>,
 ) -> Option<AccountType> {
-    let mut name = account;
-    loop {
-        if let Some(ty) = declared.get(name) {
-            return Some(*ty);
-        }
-        match name.rfind(':') {
-            Some(cut) => name = &name[..cut],
-            None => break,
-        }
+    account_rule(
+        account,
+        |name| declared.get(name).copied(),
+        infer_account_type,
+    )
+}
+
+/// The group rule: the type of the accounts `name` stands for, as a group. The
+/// account rule's answer ([`resolve_account_type`]) when there is one, else the
+/// one type ALL of `name`'s declared subaccounts agree on (up to the subtype
+/// hierarchy, see [`unify`]), else `None`.
+///
+/// For a name that stands for a group: a report row cut to a depth (cutting
+/// `activo:banco` to depth 1 yields `activo`, which is declared nowhere and
+/// means nothing to the English name heuristic), a budget goal, projection
+/// line or `=` rule on a parent, a parent in an account tree. Never for a
+/// posting.
+///
+/// The subaccounts must all agree. A genuinely mixed group has no single
+/// type, so it gets `None` and is in no section; its typed accounts still
+/// are, and section totals are summed from those. Merely renaming a child
+/// can't reclassify the group, as taking the lexically first one would.
+#[must_use]
+pub fn resolve_group_type(
+    name: &str,
+    declared: &BTreeMap<String, AccountType>,
+) -> Option<AccountType> {
+    resolve_account_type(name, declared).or_else(|| agreed_subaccount_type(name, declared))
+}
+
+/// The one type all of `name`'s declared subaccounts agree on, if any.
+fn agreed_subaccount_type(
+    name: &str,
+    declared: &BTreeMap<String, AccountType>,
+) -> Option<AccountType> {
+    declared_descendant_types(name, declared)
+        .try_fold(None::<AccountType>, |acc, ty| match acc {
+            None => Some(Some(ty)),
+            Some(seen) => unify(seen, ty).map(Some),
+        })
+        .flatten()
+}
+
+/// How a list or tree of accounts types `name`: by the account rule when
+/// `name` has postings of its own, since they are classified by it, and
+/// otherwise, as a name that only stands for its subaccounts, by the group
+/// rule. So an account tree agrees with the statements about every posting
+/// and still types a parent row that nothing posts to.
+#[must_use]
+pub fn listed_account_type(
+    name: &str,
+    has_postings: bool,
+    declared: &BTreeMap<String, AccountType>,
+) -> Option<AccountType> {
+    if has_postings {
+        resolve_account_type(name, declared)
+    } else {
+        resolve_group_type(name, declared)
     }
-    infer_account_type(account).or_else(|| {
-        declared_descendant_types(account, declared)
-            .try_fold(None::<AccountType>, |acc, ty| match acc {
-                None => Some(Some(ty)),
-                Some(seen) => unify(seen, ty).map(Some),
-            })
-            .flatten()
-    })
+}
+
+/// Accounts with postings to them that the account rule leaves untyped while
+/// the group rule types them (from their declared subaccounts), with that
+/// type. Reports leave these postings out; each wants a `type:` of its own.
+pub(crate) fn untyped_parents_with_postings<'a>(
+    posted: impl IntoIterator<Item = &'a str>,
+    declared: &BTreeMap<String, AccountType>,
+) -> BTreeMap<&'a str, AccountType> {
+    if declared.is_empty() {
+        return BTreeMap::new();
+    }
+    posted
+        .into_iter()
+        .filter(|name| resolve_account_type(name, declared).is_none())
+        .filter_map(|name| agreed_subaccount_type(name, declared).map(|ty| (name, ty)))
+        .collect()
 }
 
 /// The types DECLARED on `account`'s strict descendants, in name order.
@@ -353,6 +441,17 @@ pub fn is_account_type(
     is_category(resolve_account_type(account, declared), category)
 }
 
+/// [`is_account_type`] by the group rule ([`resolve_group_type`]), for a name
+/// that stands for a group of accounts.
+#[must_use]
+pub fn is_group_type(
+    name: &str,
+    declared: &BTreeMap<String, AccountType>,
+    category: AccountType,
+) -> bool {
+    is_category(resolve_group_type(name, declared), category)
+}
+
 /// Whether amounts on `account` are ENTERED as magnitudes but WRITTEN negated —
 /// i.e. whether it is revenue (a declared `type: G` gain included).
 ///
@@ -361,10 +460,12 @@ pub fn is_account_type(
 /// liability all read naturally with hledger's own sign. Decided by the
 /// account's resolved TYPE, never its name; the budget editor and the
 /// projections table both sign through here, so a goal and a scenario line on
-/// one account cannot disagree about which way up it is.
+/// one account cannot disagree about which way up it is. A goal or a line
+/// may sit on a parent and stand for the accounts beneath it, so this reads
+/// the group rule ([`resolve_group_type`]).
 #[must_use]
 pub fn entered_negated(account: &str, declared: &BTreeMap<String, AccountType>) -> bool {
-    is_account_type(account, declared, AccountType::Revenue)
+    is_group_type(account, declared, AccountType::Revenue)
 }
 
 /// A user-entered amount → the signed quantity the journal carries: its
@@ -406,8 +507,8 @@ pub(crate) fn is_category(resolved: Option<AccountType>, category: AccountType) 
 /// [`resolve_account_type`] memoized over one immutable set of declarations.
 ///
 /// Resolution is pure but not free: it probes a `BTreeMap` once per ancestor
-/// and, when nothing in the ancestry is declared, infers from the name and then
-/// scans for declared descendants. Reports call it once per POSTING — 840k times
+/// and, when nothing in the ancestry is declared, infers from the name.
+/// Reports call it once per POSTING — 840k times
 /// at 200k transactions in `detect_subscriptions` alone — over only a couple of
 /// hundred DISTINCT account names, so every answer after the first is a repeat
 /// (PERF-5e).
@@ -465,6 +566,28 @@ impl AccountTypes {
     /// [`is_account_type`], answered from the memo.
     pub fn is_type(&self, account: &str, category: AccountType) -> bool {
         is_category(self.resolve(account), category)
+    }
+
+    /// [`resolve_group_type`]: the memoized account rule, else the type the
+    /// declared subaccounts agree on.
+    pub fn resolve_group(&self, name: &str) -> Option<AccountType> {
+        self.resolve(name)
+            .or_else(|| agreed_subaccount_type(name, &self.declared))
+    }
+
+    /// [`is_group_type`], the account rule's half answered from the memo.
+    pub fn is_group_type(&self, name: &str, category: AccountType) -> bool {
+        is_category(self.resolve_group(name), category)
+    }
+
+    /// [`listed_account_type`], the account rule's half answered from the
+    /// memo.
+    pub fn resolve_listed(&self, name: &str, has_postings: bool) -> Option<AccountType> {
+        if has_postings {
+            self.resolve(name)
+        } else {
+            self.resolve_group(name)
+        }
     }
 
     /// True when `account`'s effective type belongs on the balance sheet: an
@@ -663,7 +786,7 @@ mod tests {
     }
 
     #[test]
-    fn descendant_fallback_requires_declared_descendants_to_agree() {
+    fn group_type_requires_declared_subaccounts_to_agree() {
         let mixed = declared_types(&[
             AccountDecl {
                 name: "Personal:Card".into(),
@@ -676,7 +799,7 @@ mod tests {
         ]);
         // Lexically first is `Personal:Card` (Liability). A mixed subtree has no
         // single type, so the parent is a member of NO section.
-        assert_eq!(resolve_account_type("Personal", &mixed), None);
+        assert_eq!(resolve_group_type("Personal", &mixed), None);
 
         // Renaming a child must not reclassify the parent.
         let renamed = declared_types(&[
@@ -689,11 +812,11 @@ mod tests {
                 account_type: Some(AccountType::Liability),
             },
         ]);
-        assert_eq!(resolve_account_type("Personal", &renamed), None);
+        assert_eq!(resolve_group_type("Personal", &renamed), None);
     }
 
     #[test]
-    fn descendant_fallback_unifies_subtypes_and_agreeing_types() {
+    fn group_type_unifies_subtypes_and_agreeing_types() {
         // All Cash → Cash.
         let all_cash = declared_types(&[
             AccountDecl {
@@ -706,9 +829,11 @@ mod tests {
             },
         ]);
         assert_eq!(
-            resolve_account_type("cuenta", &all_cash),
+            resolve_group_type("cuenta", &all_cash),
             Some(AccountType::Cash)
         );
+        // An account is never typed by its subaccounts.
+        assert_eq!(resolve_account_type("cuenta", &all_cash), None);
 
         // Cash is an Asset subtype, so a Cash+Asset subtree is an Asset subtree.
         let cash_and_asset = declared_types(&[
@@ -722,7 +847,7 @@ mod tests {
             },
         ]);
         assert_eq!(
-            resolve_account_type("activo", &cash_and_asset),
+            resolve_group_type("activo", &cash_and_asset),
             Some(AccountType::Asset)
         );
 
@@ -740,7 +865,7 @@ mod tests {
             },
         ]);
         assert_eq!(
-            resolve_account_type("patrimonio", &conversion_and_equity),
+            resolve_group_type("patrimonio", &conversion_and_equity),
             Some(AccountType::Equity)
         );
 
@@ -749,7 +874,79 @@ mod tests {
             name: "activos:banco".into(),
             account_type: Some(AccountType::Asset),
         }]);
-        assert_eq!(resolve_account_type("activo", &sibling), None);
+        assert_eq!(resolve_group_type("activo", &sibling), None);
+    }
+
+    /// The group rule runs after the whole account rule: a conventional root
+    /// keeps its name's meaning rather than taking a declared child's.
+    #[test]
+    fn group_type_starts_from_the_account_rule() {
+        let declared = declared_types(&[AccountDecl {
+            name: "assets:bank:checking".into(),
+            account_type: Some(AccountType::Cash),
+        }]);
+        assert_eq!(
+            resolve_group_type("assets", &declared),
+            Some(AccountType::Asset)
+        );
+        assert_eq!(
+            resolve_group_type("assets:bank:checking", &declared),
+            Some(AccountType::Cash)
+        );
+    }
+
+    /// A list types a name with postings by the account rule and one without
+    /// by the group rule.
+    #[test]
+    fn listed_type_follows_the_postings() {
+        let declared = declared_types(&[AccountDecl {
+            name: "ingresos:consultoria".into(),
+            account_type: Some(AccountType::Revenue),
+        }]);
+        assert_eq!(
+            listed_account_type("ingresos", false, &declared),
+            Some(AccountType::Revenue)
+        );
+        assert_eq!(listed_account_type("ingresos", true, &declared), None);
+        let types = AccountTypes::from_declared(declared.clone());
+        assert_eq!(
+            types.resolve_listed("ingresos", false),
+            Some(AccountType::Revenue)
+        );
+        assert_eq!(types.resolve_listed("ingresos", true), None);
+    }
+
+    #[test]
+    fn untyped_parents_with_postings_are_those_the_two_rules_split() {
+        let declared = declared_types(&[
+            AccountDecl {
+                name: "ingresos:consultoria".into(),
+                account_type: Some(AccountType::Revenue),
+            },
+            AccountDecl {
+                name: "mixto:a".into(),
+                account_type: Some(AccountType::Revenue),
+            },
+            AccountDecl {
+                name: "mixto:b".into(),
+                account_type: Some(AccountType::Expense),
+            },
+        ]);
+        let found = untyped_parents_with_postings(
+            [
+                "ingresos",
+                "ingresos:consultoria",
+                "mixto",
+                "expenses",
+                "otros",
+            ],
+            &declared,
+        );
+        assert_eq!(
+            found.into_iter().collect::<Vec<_>>(),
+            [("ingresos", AccountType::Revenue)]
+        );
+        assert!(untyped_parents_with_postings(["ingresos"], &BTreeMap::new()).is_empty());
     }
 
     #[test]
@@ -817,9 +1014,9 @@ mod tests {
         assert!(!matches_cash_name("expenses:BAN\u{212A}"));
     }
 
-    /// Every name in a chart that exercises all four resolution steps — own
-    /// declaration, declared ancestor, name inference, declared descendant — plus
-    /// the misses in between.
+    /// Every name in a chart that exercises the account rule's three steps —
+    /// own declaration, declared ancestor, name inference — and the group
+    /// rule's declared subaccounts, plus the misses in between.
     fn resolution_probe_chart() -> (BTreeMap<String, AccountType>, Vec<&'static str>) {
         let declared = declared_types(&[
             AccountDecl {
@@ -872,22 +1069,90 @@ mod tests {
         (declared, names)
     }
 
-    /// The descendant fallback seeks past `account` itself rather than building
-    /// an `account:` key, so a sibling sorting between the two must not be
-    /// mistaken for a descendant — nor cut the scan short before the real ones.
+    /// The group rule's scan seeks past `name` itself rather than building a
+    /// `name:` key, so a sibling sorting between the two must not be mistaken
+    /// for a subaccount — nor cut the scan short before the real ones.
     #[test]
-    fn descendant_fallback_skips_siblings_that_sort_between_parent_and_children() {
+    fn group_type_skips_siblings_that_sort_between_parent_and_children() {
         let (declared, _) = resolution_probe_chart();
         // `cuenta-vieja` (Liability) sorts before `cuenta:dos`; only the two
         // `cuenta:` children count, and they agree on Cash.
         assert_eq!(
-            resolve_account_type("cuenta", &declared),
+            resolve_group_type("cuenta", &declared),
             Some(AccountType::Cash)
         );
-        // `cuentax` has no descendants at all despite sharing a prefix.
-        assert_eq!(resolve_account_type("cuentax", &declared), None);
-        // Disagreeing descendants still collapse to `None`.
-        assert_eq!(resolve_account_type("mixto", &declared), None);
+        // `cuentax` has no subaccounts at all despite sharing a prefix.
+        assert_eq!(resolve_group_type("cuentax", &declared), None);
+        // Disagreeing subaccounts still collapse to `None`.
+        assert_eq!(resolve_group_type("mixto", &declared), None);
+    }
+
+    /// Every reader of an account's type agrees about every posting: the
+    /// reports' resolver, lot tracking's and the native commands'
+    /// (`Config::account_type`), and a `type:` query term, which journal
+    /// filters, `=` rules and `assert` directives read.
+    #[test]
+    fn every_reader_agrees_on_each_posting_s_account_type() {
+        use crate::lots::config::Config;
+        use crate::query::Query;
+        let journals = [
+            // A declared subtype; hledger alone stops guessing it elsewhere.
+            "account assets:checking  ; type: C\n\n\
+             2026-01-01 x\n    assets:checking  $100\n    assets:savings  $200\n    \
+             equity:opening\n",
+            // ...and with the base type declared above it.
+            "account assets  ; type: A\naccount assets:checking  ; type: C\n\n\
+             2026-01-01 x\n    assets:checking  $100\n    assets:savings  $200\n    \
+             equity:opening\n",
+            // An untyped parent with typed subaccounts, posted to directly.
+            "account ingresos:consultoria  ; type: R\naccount activo  ; type: A\n\n\
+             2026-01-01 x\n    activo:banco  $500\n    ingresos  $-300\n    \
+             ingresos:consultoria  $-200\n",
+            // Conversion declared on one account, and another named like one.
+            "account fx  ; type: V\n\n\
+             2026-01-01 x\n    fx:eur  1 EUR\n    equity:conversion:usd  -1 EUR\n",
+            // Spellings: a plural, an hledger 2 subtype word, an unreadable one.
+            "account cogs  ; type: expenses\naccount equity:unreal  ; type: unrealized-gains\n\
+             account income:x  ; type: nonsense\n\n\
+             2026-01-01 x\n    cogs:a  1 X\n    equity:unreal:b  1 X\n    income:x:c  -2 X\n",
+        ];
+        let terms = [
+            ("a", AccountType::Asset),
+            ("c", AccountType::Cash),
+            ("l", AccountType::Liability),
+            ("e", AccountType::Equity),
+            ("v", AccountType::Conversion),
+            ("r", AccountType::Revenue),
+            ("g", AccountType::Gain),
+            ("x", AccountType::Expense),
+        ];
+        for text in journals {
+            let journal = crate::parse_journal(text, "t.journal").expect("parses");
+            let declared = declared_types(&account_decls(&journal));
+            let config = Config::new(&journal);
+            let tags = crate::wire::account_tag_map(&journal.accounts);
+            for txn in &journal.transactions {
+                for posting in &txn.postings {
+                    let name = posting.account.0.as_str();
+                    let reports = resolve_account_type(name, &declared);
+                    assert_eq!(
+                        config.account_type(name).map(fold_subtype),
+                        reports,
+                        "lots and reports on {name} in\n{text}"
+                    );
+                    let inherited = |posting: &crate::model::Posting| {
+                        crate::wire::inherited_account_tags(&posting.account, &tags)
+                    };
+                    for (code, category) in terms {
+                        assert_eq!(
+                            Query::parse(&format!("type:{code}")).matches(txn, posting, &inherited),
+                            is_category(reports, category),
+                            "type:{code} on {name} in\n{text}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// The memo must be indistinguishable from the free function, on every
@@ -903,6 +1168,11 @@ mod tests {
                     resolve_account_type(name, &declared),
                     "pass {pass}, account {name:?}"
                 );
+                assert_eq!(
+                    types.resolve_group(name),
+                    resolve_group_type(name, &declared),
+                    "pass {pass}, group {name:?}"
+                );
                 for category in [
                     AccountType::Asset,
                     AccountType::Liability,
@@ -917,6 +1187,11 @@ mod tests {
                         types.is_type(name, category),
                         is_account_type(name, &declared, category),
                         "pass {pass}, account {name:?}, category {category:?}"
+                    );
+                    assert_eq!(
+                        types.is_group_type(name, category),
+                        is_group_type(name, &declared, category),
+                        "pass {pass}, group {name:?}, category {category:?}"
                     );
                 }
                 assert_eq!(

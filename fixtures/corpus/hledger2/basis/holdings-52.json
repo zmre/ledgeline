@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 52,
   "title": "52. Avg cost is shown with the cost commodity's display precision,",
   "journal": "holdings-52.journal",

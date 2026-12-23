@@ -1,12 +1,12 @@
 2026-02-01 Exchange
-    assets:from                          "XY 1"-1000.00 @@ 925,50 "AB C"
+    assets:from                          "XY 1"-1000.00
     assets:to                                    925,50 "AB C"
 
 2026-02-02 Again
-    assets:from                          "XY 1"-2500 @@ 2300 "AB C"
+    assets:from                          "XY 1"-2500
     assets:to                                   2300 "AB C"
 
 2026-02-03 Back
-    assets:from                           "XY 1"1234.56 @@ 1100,00 "AB C"
+    assets:from                           "XY 1"1234.56
     assets:to                                  -1100,00 "AB C"
 

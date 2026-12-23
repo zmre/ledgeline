@@ -1,0 +1,36 @@
+; Invented books for balancesheetequity --pivot: posting tags whose values
+; are account names of other types than the postings' own accounts, a
+; posting to the retained earnings account itself, and a priced holding.
+
+account assets:bank       ; type: A
+account assets:broker     ; type: A
+account expenses:food     ; type: X
+account revenues:sales    ; type: R
+
+commodity $1,000.00
+
+2026-01-02 * opening
+    assets:bank                    $1000   ; kind: assets:bank
+    equity:opening                         ; kind: equity:opening
+
+2026-01-10 sale
+    assets:bank                     $300   ; kind: assets:bank
+    revenues:sales                         ; kind: revenues:sales
+
+2026-01-15 lunch
+    expenses:food                    $20   ; kind: assets:cash
+    assets:bank                            ; kind: expenses:meals
+
+2026-01-20 untagged
+    expenses:food                    $10
+    assets:bank
+
+2026-01-25 closing
+    equity:retained earnings          $5   ; kind: revenues:other
+    assets:bank                            ; kind: assets:bank
+
+2026-02-01 buy
+    assets:broker              10 ABC @ $10   ; kind: assets:broker
+    assets:bank                               ; kind: expenses:fees
+
+P 2026-02-15 ABC $12

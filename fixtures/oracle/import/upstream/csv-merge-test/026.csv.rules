@@ -1,7 +1,6 @@
-fields id, date, desc, acct, amt
-merge while %id ^$
-description %desc
+fields id, date, acct, in, out
+merge by %id
 each row
- account %acct
- amount  %amt
- comment invoice %id_1, row 2 has %acct_2
+ account    %acct
+ amount-in  %in
+ amount-out %out

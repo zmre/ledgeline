@@ -1,5 +1,5 @@
-hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/037.csv.rules:3:2:
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/037.csv.rules:3:2:
   |
-3 |  each row
+3 |  account1 assets:a
   |  ^
-each row must be at top level, not inside an if rule
+account1 can't be used in an each row block; use account

@@ -16,7 +16,7 @@ export interface JournalFilter {
     from: ISODate | null; // inclusive
     to: ISODate | null; // inclusive
     accounts: ReadonlySet<string>; // selected account subtree roots (empty = all)
-    query: string; // free text, matched against txn.haystack lowercased
+    query: string; // the search: plain text (found in the engine's haystack) or an hledger query
     /**
      * Which preset produced from/to, or null for a hand-picked range. Presets
      * stay LIVE: the URL stores the preset name instead of frozen dates, so a

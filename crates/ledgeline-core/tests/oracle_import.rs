@@ -82,13 +82,7 @@ struct Imported {
 /// Cases where the native engine and hledger knowingly differ, each with
 /// its root cause. They are reported, and don't fail the run; one that
 /// starts passing is reported too, so the list can shrink.
-const KNOWN_DIFFERENCES: &[(&str, &str)] = &[(
-    "upstream-csv-120",
-    "a lot subaccount name in an account rule (hledger #2882, new in hledger main): read \
-     as the rules wrote it (`--ignore-lots`), hledger keeps `assets:b:{2026-01-15, 1500 EUR}` \
-     and balances the blank leg in units (-2 AAA); the parser moves the lot onto the amount \
-     and balances that leg at the basis (-3000 EUR)",
-)];
+const KNOWN_DIFFERENCES: &[(&str, &str)] = &[];
 
 /// Refusals where the native engine names a different rules line than
 /// hledger does, on purpose, each with why. See [`refused_at`].
@@ -280,21 +274,28 @@ fn refused_at(case: &Case, ours: &str) -> Option<String> {
 }
 
 /// The warnings hledger printed for a case it accepted, without their
-/// `Warning: FILE: ` prefix, sorted.
+/// `Warning: FILE: ` prefix, sorted. A line not starting `Warning: ` goes on
+/// with the warning before it.
 fn golden_warnings(name: &str) -> Vec<String> {
     let Ok(text) = std::fs::read_to_string(golden_dir(name).join("hledger.warnings")) else {
         return Vec::new();
     };
-    let mut out: Vec<String> = text
-        .lines()
-        .filter_map(|line| line.strip_prefix("Warning: "))
-        .map(|line| {
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        match (line.strip_prefix("Warning: "), out.last_mut()) {
             // The file name is the first `: `-separated piece.
-            line.split_once(": ")
-                .map_or(line, |(_, message)| message)
-                .to_string()
-        })
-        .collect();
+            (Some(line), _) => out.push(
+                line.split_once(": ")
+                    .map_or(line, |(_, message)| message)
+                    .to_string(),
+            ),
+            (None, Some(last)) => {
+                last.push('\n');
+                last.push_str(line);
+            }
+            (None, None) => {}
+        }
+    }
     out.sort();
     out
 }

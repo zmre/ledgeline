@@ -80,8 +80,9 @@
 //! and "grows" is the only reading under which typing `3` means the same thing
 //! whichever way round the two accounts are.
 //!
-//! Type resolution is [`AccountTypes::resolve`]: declared types first, then
-//! the name inference every report uses.
+//! Type resolution is [`AccountTypes::resolve_group`]: declared types first,
+//! then the name inference every report uses, then for a parent the type its
+//! declared subaccounts agree on.
 
 use std::collections::BTreeSet;
 
@@ -185,11 +186,13 @@ fn refuse<T>(why: impl Into<String>) -> Result<T, FormError> {
 
 /// Whether `account` grows with a NEGATIVE amount: liability, equity and
 /// revenue (with their subtypes). Asset, expense and untyped accounts grow
-/// with a positive one. See [sign inference](self#sign-inference).
+/// with a positive one. See [sign inference](self#sign-inference). A rule
+/// matches a parent and everything beneath it (`= ingresos`), so the group
+/// rule types it ([`AccountTypes::resolve_group`]).
 #[must_use]
 pub fn grows_negative(account: &str, types: &AccountTypes) -> bool {
     matches!(
-        types.resolve(account),
+        types.resolve_group(account),
         Some(
             AccountType::Liability
                 | AccountType::Equity
@@ -1191,7 +1194,7 @@ mod tests {
     #[test]
     fn a_query_this_engine_cannot_evaluate_is_refused_at_render() {
         let mut f = form("revenue", &[("expenses:x", pct(1, 0))], None);
-        f.extra_query = "any:cash".into();
+        f.extra_query = "inacct:cash".into();
         assert!(
             render(&f, &types(), &JournalStyles::default())
                 .unwrap_err()

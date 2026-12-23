@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 51,
   "title": "51. --round=none keeps the unrounded RGain, like the other cost columns.",
   "journal": "holdings-50.journal",

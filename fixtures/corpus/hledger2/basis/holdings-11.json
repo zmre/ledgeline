@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 11,
   "title": "11. --round can select another rounding strategy, eg none shows",
   "journal": "holdings-10.journal",

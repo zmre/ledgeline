@@ -4,14 +4,46 @@
     "tcomment": "",
     "tdate": "2026-01-01",
     "tdate2": null,
-    "tdescription": "sale",
+    "tdescription": "",
     "tindex": 1,
     "tpostings": [
       {
-        "paccount": "income:sales",
+        "paccount": "assets:bank",
         "pamount": [
           {
-            "acommodity": "EUR",
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 100,
+              "decimalPlaces": 0,
+              "floatingPoint": 100
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "bank row",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "income:job",
+        "pamount": [
+          {
+            "acommodity": "",
             "acost": null,
             "acostbasis": null,
             "aquantity": {
@@ -30,99 +62,7 @@
           }
         ],
         "pbalanceassertion": null,
-        "pcomment": "order:1",
-        "pdate": null,
-        "pdate2": null,
-        "poriginal": null,
-        "preal": "RealPosting",
-        "pstatus": "Unmarked",
-        "ptags": [
-          [
-            "order",
-            "1"
-          ]
-        ],
-        "ptransaction_": "1"
-      },
-      {
-        "paccount": "liabilities:tax",
-        "pamount": [
-          {
-            "acommodity": "USD",
-            "acost": null,
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": -8,
-              "decimalPlaces": 0,
-              "floatingPoint": -8
-            },
-            "astyle": {
-              "ascommodityside": "L",
-              "ascommodityspaced": false,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 0,
-              "asrounding": "NoRounding"
-            }
-          }
-        ],
-        "pbalanceassertion": null,
-        "pcomment": "order:1",
-        "pdate": null,
-        "pdate2": null,
-        "poriginal": null,
-        "preal": "RealPosting",
-        "pstatus": "Unmarked",
-        "ptags": [
-          [
-            "order",
-            "1"
-          ]
-        ],
-        "ptransaction_": "1"
-      },
-      {
-        "paccount": "assets:receivable",
-        "pamount": [
-          {
-            "acommodity": "EUR",
-            "acost": null,
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": 100,
-              "decimalPlaces": 0,
-              "floatingPoint": 100
-            },
-            "astyle": {
-              "ascommodityside": "L",
-              "ascommodityspaced": false,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 0,
-              "asrounding": "NoRounding"
-            }
-          },
-          {
-            "acommodity": "USD",
-            "acost": null,
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": 8,
-              "decimalPlaces": 0,
-              "floatingPoint": 8
-            },
-            "astyle": {
-              "ascommodityside": "L",
-              "ascommodityspaced": false,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 0,
-              "asrounding": "NoRounding"
-            }
-          }
-        ],
-        "pbalanceassertion": null,
-        "pcomment": "total",
+        "pcomment": "",
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
@@ -141,7 +81,7 @@
       },
       {
         "sourceColumn": 1,
-        "sourceLine": 2,
+        "sourceLine": 3,
         "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/029.csv"
       }
     ],

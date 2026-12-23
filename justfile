@@ -311,17 +311,21 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test oracle_import
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test implied_costs
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test import_written_costs
+    LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test import_written_style
+    LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test native_check
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-reporter-core --test oracle_reports
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-reporter-core --test oracle_flags
 
 # Regenerate the oracle goldens (fixtures/oracle/) from hledger: the import
-# corpus, then the report and flags corpora. Rerun after an hledger bump and review the
+# corpus, then the report and flags corpora, then the `hledger check` verdicts
+# in fixtures/native-check/. Rerun after an hledger bump and review the
 # diff. `just oracle-corpus hledger1` captures with 1.52 instead.
 # See docs/development/oracle.md.
 oracle-corpus bin="hledger":
     HLEDGER={{bin}} ./scripts/gen-import-corpus.sh
     HLEDGER={{bin}} ./scripts/gen-report-corpus.sh
     HLEDGER={{bin}} ./scripts/gen-report-corpus.sh fixtures/oracle/flags
+    HLEDGER={{bin}} ./scripts/gen-native-check-golden.sh
 
 # Snapshot raw hledger-web JSON API responses into fixtures/api/vVERSION/
 snapshot-api:

@@ -1,0 +1,61 @@
+; Invented books for the register and aregister cases: dated postings,
+; several commodities, virtual postings, a zero entry, statuses, an auto
+; posting rule and account declarations.
+
+commodity $1,000.00
+
+account assets:bank:checking   ; type: C
+account assets:bank:savings
+account expenses:food
+
+= expenses:food:groceries
+    (budget:food)   *-1
+
+2026-01-01 * opening
+    assets:bank:checking       $1000
+    assets:bank:savings         $500
+    equity:opening
+
+2026-01-05 grocery | weekly shop  ; trip: a
+    expenses:food:groceries     $50.123
+    expenses:food:snacks         $5
+    assets:bank:checking
+
+2026-01-10 ! (P-1) paycheck
+    assets:bank:checking       $2000
+    income:salary
+
+2026-01-31 * interest
+    assets:bank:savings           $0.004
+    income:interest
+
+2026-02-03 rent
+    expenses:rent             $1200
+    * assets:bank:checking
+
+2026-02-04 zero
+    expenses:misc   $0
+    assets:bank:checking   $0
+
+2026-02-10 dated postings
+    expenses:food:groceries     $20  ; date: 2026-03-02
+    assets:bank:checking
+
+2026-02-12 transfer
+    assets:bank:savings     $300
+    assets:bank:checking
+
+2026-03-15 euros  ; trip: b
+    expenses:travel   €100
+    expenses:travel   $10
+    assets:bank:checking   €-100
+    assets:bank:checking
+
+2026-03-20 virtual
+    (budget:misc)   $-30
+    [assets:bank:savings]   $100
+    [assets:bank:checking]  $-100
+
+2026-05-02 * refund
+    assets:bank:checking   $15
+    expenses:food:groceries

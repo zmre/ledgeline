@@ -1742,6 +1742,7 @@ mod tests {
             commodity_styles: Vec::new(),
             commodity_tags: Vec::new(),
             commodity_aliases: Vec::new(),
+            declared_commodities: Vec::new(),
             assert_rules: Vec::new(),
             findings: Vec::new(),
             prices: prices.into(),

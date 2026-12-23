@@ -44,8 +44,8 @@ fn filter_lines(filter: &JournalFilter) -> Vec<String> {
     if !filter.accounts.is_empty() {
         lines.push(format!("Accounts: {}", filter.accounts.join(", ")));
     }
-    if !filter.query().is_empty() {
-        lines.push(format!("Search: \"{}\"", filter.query()));
+    if !filter.search().is_empty() {
+        lines.push(format!("Search: \"{}\"", filter.search()));
     }
     lines
 }
@@ -56,13 +56,14 @@ pub(crate) async fn export_hledger(
     Query(query): Query<ExportQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    let today = parse_date("today", query.today, today_utc)?;
     let filter = journal_filter(
         query.from,
         query.to,
         query.accounts.as_deref(),
         query.q.as_deref(),
+        &today,
     )?;
-    let today = parse_date("today", query.today, today_utc)?;
     let snapshot = state.snapshot();
     let etag = dated_etag(&snapshot, &today);
     if if_none_match_hits(&headers, &etag) {

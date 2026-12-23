@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 42,
   "title": "42. An AVERAGE account's Avg cost and Total cost columns show the pool's",
   "journal": "holdings-42.journal",

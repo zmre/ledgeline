@@ -11,7 +11,19 @@
 //! - `hledger` runs an allowlisted, read-only command through the
 //!   `ledgeline_core::hledger` choke point: argv built by us from a structured object,
 //!   never a string, `--no-conf`, a timeout, and no flag the model can name.
-//!   `totals` ([`super::data`]) goes through the same checks.
+//!   `totals` ([`super::data`]) goes through the same checks and the same
+//!   engines. A report hledger answers as JSON is computed first by core's
+//!   report engine ([`ledgeline_core::commands`]) from the same argv, over the
+//!   books as their files spell them (what hledger reads with `--no-conf`),
+//!   and laid out by the same code as hledger's JSON
+//!   ([`datasets::from_answer`]), so an answer reads the same on every
+//!   device. What core can't compute exactly, and a journal or option it
+//!   refuses, goes to hledger where it runs, so the model reads hledger's own
+//!   answer or message; elsewhere (the iOS app) the refusal says what needs
+//!   hledger. Where the host compares engines (debug builds), hledger is
+//!   asked too and any difference is reported. The hidden
+//!   `engine = "hledger"` preference skips core, for comparing the two by
+//!   hand. A build without hledger offers only the commands core computes.
 //! - `accounts` reads the parsed journal; `ledgeline_report` calls the
 //!   server's own routes in-process, so every check the SPA gets applies
 //!   (its curated catalog of read-only routes is in [`super::reports`]).
@@ -19,18 +31,24 @@
 //! Every tool's text goes through the path redactor before it reaches the
 //! model, and tabular results become datasets (exact amounts).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use ledgeline_core::commands::{self, Answer, CommandError};
+use ledgeline_core::hledger::Hledger;
+use ledgeline_core::import::engine::EnginePreference;
+use ledgeline_core::report_options::flags::{self, Arity};
+use ledgeline_core::report_options::{self, Command, FlagUse, OptionsError, ReportOptions};
 use ledgeline_core::vault::VaultPath;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
 use super::{Tool, ToolContext, ToolError, ToolOutput, args, clip};
-use crate::Books;
 use crate::Host;
 use crate::config::Tier;
 use crate::datasets::{self, Cell, Column, Kind, Origin, Styles, Table};
+use crate::{Books, BooksSnapshot};
 
 /// The file kinds the assistant may list, read and search.
 fn readable(name: &str) -> bool {
@@ -419,6 +437,51 @@ const HLEDGER_COMMANDS: &[(&str, bool)] = &[
     ("roi", false),
 ];
 
+/// Whether this build can run hledger at all. Without it (the iOS app) the
+/// tool offers only the reports core computes.
+const HLEDGER_RUNS: bool = cfg!(feature = "external-tools");
+
+/// The commands the tool offers: all of [`HLEDGER_COMMANDS`] where hledger
+/// can run; else the JSON reports core computes on default options, so a
+/// report appears here as soon as core computes it.
+fn offered_commands() -> Vec<&'static str> {
+    HLEDGER_COMMANDS
+        .iter()
+        .filter(|(name, json)| HLEDGER_RUNS || (*json && computed_natively(name)))
+        .map(|(name, _)| *name)
+        .collect()
+}
+
+/// Whether core computes the command `name` at all
+/// ([`commands::supports`] on its default options).
+fn computed_natively(name: &str) -> bool {
+    report_options(&[name.to_string()], &today())
+        .is_ok_and(|options| commands::supports(&options).is_ok())
+}
+
+/// The refusal for a command the tool doesn't offer, naming those it does.
+fn refused_command(asked: &str, offered: &[&str]) -> ToolError {
+    let listed = offered.join(", ");
+    if HLEDGER_COMMANDS
+        .iter()
+        .any(|(name, _)| *name == asked.trim())
+    {
+        ToolError(format!(
+            "\"{asked}\" needs hledger, which isn't available here; the commands computed \
+             without it are: {listed}"
+        ))
+    } else {
+        ToolError(format!(
+            "\"{asked}\" isn't one of the read-only commands: {listed}"
+        ))
+    }
+}
+
+/// Today in the local time zone, as hledger reads "today".
+pub(crate) fn today() -> String {
+    super::data::today().to_string()
+}
+
 /// Serialized (absent options skipped) as the canonical arguments a saved
 /// report keeps: `period` stays as written, so `thisyear` stays relative.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -480,21 +543,12 @@ pub(crate) fn query_terms(terms: &[String]) -> Result<Vec<String>, ToolError> {
 pub(crate) fn hledger_argv(
     request: &HledgerArgs,
 ) -> Result<(&'static str, bool, Vec<String>), ToolError> {
+    let offered = offered_commands();
     let (command, json) = HLEDGER_COMMANDS
         .iter()
         .copied()
-        .find(|(name, _)| *name == request.command.trim())
-        .ok_or_else(|| {
-            ToolError(format!(
-                "\"{}\" isn't one of the read-only commands: {}",
-                request.command,
-                HLEDGER_COMMANDS
-                    .iter()
-                    .map(|(name, _)| *name)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ))
-        })?;
+        .find(|(name, _)| *name == request.command.trim() && offered.contains(name))
+        .ok_or_else(|| refused_command(&request.command, &offered))?;
     let mut argv = vec![command.to_string()];
     argv.extend(query_terms(&request.query)?);
     if let Some(period) = &request.period {
@@ -561,34 +615,228 @@ pub(crate) async fn run_hledger(
     json: bool,
 ) -> Result<String, ToolError> {
     let state = ctx.state.clone();
-    let output = blocking(move || {
-        let location = books(&state)?;
-        let main = location.local_path(location.main()).ok_or_else(|| {
-            ToolError("hledger can't run on this device; use the other tools".to_string())
-        })?;
-        let hledger = state.resolve_hledger().map_err(|_| {
-            ToolError("hledger isn't available here; use the other tools".to_string())
-        })?;
-        let mut full = argv;
-        full.push("-f".to_string());
-        full.push(main.to_string_lossy().into_owned());
-        if json {
-            full.push("-O".to_string());
-            full.push("json".to_string());
-        }
-        hledger
-            .invoke(&full)
-            .run()
-            .map_err(|error| ToolError(error.to_string()))
+    blocking(move || {
+        let found = local_hledger(&state)?;
+        hledger_stdout(&state, found, argv, json)
     })
-    .await?;
+    .await
+}
+
+/// The hledger to run and the main journal's path to hand it, or why
+/// hledger can't run on these books here. Blocking (probes the binary).
+fn local_hledger(state: &Host) -> Result<(Hledger, PathBuf), ToolError> {
+    let location = books(state)?;
+    let main = location.local_path(location.main()).ok_or_else(|| {
+        ToolError("hledger can't run on this device; use the other tools".to_string())
+    })?;
+    let hledger = state
+        .resolve_hledger()
+        .map_err(|_| ToolError("hledger isn't available here; use the other tools".to_string()))?;
+    Ok((hledger, main))
+}
+
+/// [`run_hledger`]'s work, on an hledger already found. Blocking.
+fn hledger_stdout(
+    state: &Host,
+    (hledger, main): (Hledger, PathBuf),
+    argv: Vec<String>,
+    json: bool,
+) -> Result<String, ToolError> {
+    let mut full = argv;
+    full.push("-f".to_string());
+    full.push(main.to_string_lossy().into_owned());
+    if json {
+        full.push("-O".to_string());
+        full.push("json".to_string());
+    }
+    let output = hledger
+        .invoke(&full)
+        .run()
+        .map_err(|error| ToolError(error.to_string()))?;
     if !output.success() {
         return Err(ToolError(format!(
             "hledger said: {}",
-            clip(&ctx.state.redact(output.stderr_lossy().trim()), 2_000).0
+            clip(&state.redact(output.stderr_lossy().trim()), 2_000).0
         )));
     }
     Ok(output.stdout_lossy().to_string())
+}
+
+/// What `argv` (from [`hledger_argv`]) means, as core's report engine reads
+/// it: the same words hledger is given, so the two engines answer the same
+/// request. Query terms never start with `-` ([`query_terms`]), so every
+/// word that does is one of the flags `hledger_argv` writes.
+///
+/// # Errors
+/// [`OptionsError`] from [`report_options::interpret`]; `Unsupported` for a
+/// command or flag core's interpreter doesn't know.
+pub(crate) fn report_options(argv: &[String], today: &str) -> Result<ReportOptions, OptionsError> {
+    let (name, rest) = argv
+        .split_first()
+        .ok_or_else(|| OptionsError::Invalid("no command".to_string()))?;
+    let command = Command::from_word(name)
+        .ok_or_else(|| OptionsError::Unsupported(format!("the `{name}` command")))?;
+    let unknown = |word: &str| OptionsError::Unsupported(format!("the {word} flag"));
+    let mut words = rest.iter();
+    let mut used = Vec::new();
+    let mut query = Vec::new();
+    while let Some(word) = words.next() {
+        if let Some(long) = word.strip_prefix("--") {
+            let (name, value) = match long.split_once('=') {
+                Some((name, value)) => (name, Some(value.to_string())),
+                None => (long, None),
+            };
+            let flag = flags::by_long(name).ok_or_else(|| unknown(word))?;
+            used.push(FlagUse { flag, value });
+        } else if let Some(letter) = word.strip_prefix('-') {
+            let mut letters = letter.chars();
+            let (Some(letter), None) = (letters.next(), letters.next()) else {
+                return Err(unknown(word));
+            };
+            let flag = flags::by_short(letter).ok_or_else(|| unknown(word))?;
+            let value = match flag.arity {
+                Arity::Required => Some(
+                    words
+                        .next()
+                        .cloned()
+                        .ok_or_else(|| OptionsError::Invalid(format!("{word} needs a value")))?,
+                ),
+                Arity::None | Arity::Optional => None,
+            };
+            used.push(FlagUse { flag, value });
+        } else {
+            query.push(word.as_str());
+        }
+    }
+    report_options::interpret(command, &used, &query, today)
+}
+
+/// Core's answer to `argv` over the books as their files spell them: what
+/// hledger reads from the main journal with `--no-conf` (no config file,
+/// so no `--auto` or other option from one). Blocking.
+fn native_answer(snapshot: &BooksSnapshot, argv: &[String]) -> Result<Answer, CommandError> {
+    let options = report_options(argv, &today())?;
+    commands::run(&[&snapshot.raw], &options)
+}
+
+/// hledger's JSON answer to `argv`. Blocking.
+fn hledger_json(
+    state: &Host,
+    found: (Hledger, PathBuf),
+    argv: Vec<String>,
+) -> Result<Json, ToolError> {
+    let stdout = hledger_stdout(state, found, argv, true)?;
+    serde_json::from_str(&stdout)
+        .map_err(|_| ToolError("hledger's answer could not be read".to_string()))
+}
+
+/// A JSON report's answer, from whichever engine gave it.
+pub(crate) enum Computed {
+    /// Core's report engine.
+    Native(Answer),
+    /// hledger's JSON.
+    Hledger(Json),
+}
+
+impl Computed {
+    /// The answer to `command` as columns and rows, laid out the same way
+    /// from either engine.
+    pub(crate) fn table(&self, command: &str) -> Result<(Vec<Column>, Vec<Vec<Cell>>), ToolError> {
+        match self {
+            Self::Native(answer) => datasets::from_answer(answer)
+                .ok_or_else(|| ToolError(format!("the {command} answer had an unexpected shape"))),
+            Self::Hledger(json) => datasets::from_hledger_json(command, json)
+                .ok_or_else(|| ToolError("hledger's answer had an unexpected shape".to_string())),
+        }
+    }
+
+    /// A `balance` answer's grand total.
+    pub(crate) fn balance_total(&self) -> Option<datasets::Mixed> {
+        match self {
+            Self::Native(answer) => datasets::answer_total(answer),
+            Self::Hledger(json) => datasets::balance_total(json),
+        }
+    }
+}
+
+/// A JSON report: core's answer where it computes the request exactly; else
+/// hledger's, where hledger runs (it also answers a journal or option core
+/// refuses, so the model reads hledger's own message); else the refusal,
+/// saying what needs hledger. Where the host compares engines, core's
+/// answer is checked against hledger's ([`compare_with_hledger`]). With the
+/// hidden `engine = "hledger"` preference and an hledger to run, core is
+/// skipped; with no hledger, the preference is ignored, as it is for
+/// imports. Blocking.
+pub(crate) fn json_report(
+    state: &Host,
+    command: &str,
+    argv: Vec<String>,
+) -> Result<Computed, ToolError> {
+    books(state)?;
+    if state.engine_preference() == EnginePreference::Hledger
+        && let Ok(found) = local_hledger(state)
+    {
+        return hledger_json(state, found, argv).map(Computed::Hledger);
+    }
+    let refused = match native_answer(&state.snapshot(), &argv) {
+        Ok(answer) => {
+            let computed = Computed::Native(answer);
+            if state.compare_engines() {
+                compare_with_hledger(state, command, &argv, &computed);
+            }
+            return Ok(computed);
+        }
+        Err(refused) => refused,
+    };
+    match local_hledger(state) {
+        Ok(found) => {
+            let answered = hledger_json(state, found, argv.clone());
+            if state.compare_engines()
+                && answered.is_ok()
+                && let CommandError::Invalid(message) = &refused
+            {
+                state.engine_difference(&format!(
+                    "`hledger {}`: the native engine refused the books, hledger answered: {}",
+                    argv.join(" "),
+                    state.redact(message.trim())
+                ));
+            }
+            answered.map(Computed::Hledger)
+        }
+        Err(_) => Err(match refused {
+            CommandError::Unsupported(what) => ToolError(format!(
+                "{} needs hledger, which isn't available here; use the other tools",
+                state.redact(&what)
+            )),
+            CommandError::Invalid(message) => ToolError(format!(
+                "hledger would refuse this: {}",
+                clip(&state.redact(message.trim()), 2_000).0
+            )),
+        }),
+    }
+}
+
+/// Ask hledger the request core answered as `native`, and report to the
+/// host where the two tables differ, or that hledger refused. Nothing
+/// happens where hledger can't run. Blocking.
+fn compare_with_hledger(state: &Host, command: &str, argv: &[String], native: &Computed) {
+    let Ok(found) = local_hledger(state) else {
+        return;
+    };
+    let theirs = hledger_json(state, found, argv.to_vec())
+        .and_then(|json| Computed::Hledger(json).table(command));
+    let differences = match (native.table(command), theirs) {
+        (Ok(ours), Ok(theirs)) => datasets::differences(&ours, &theirs),
+        (Ok(_), Err(refused)) => vec![format!("hledger refused: {}", refused.0)],
+        (Err(error), _) => vec![format!("the native answer: {}", error.0)],
+    };
+    if !differences.is_empty() {
+        state.engine_difference(&format!(
+            "`hledger {}`: the native engine and hledger differ:\n  {}",
+            argv.join(" "),
+            differences.join("\n  ")
+        ));
+    }
 }
 
 pub(crate) struct HledgerTool;
@@ -602,17 +850,26 @@ impl Tool for HledgerTool {
         Tier::Read
     }
     fn description(&self) -> &'static str {
-        "Run a read-only hledger command on the books. Use it only when transactions, totals \
-         and ledgeline_report don't fit: cost or market valuation, running balances, print, \
-         prices, stats and other reports. Tabular results are kept as a dataset (exact \
-         amounts). Query terms are hledger queries such as expenses, desc:coffee, amt:>100, \
-         tag:project, not:transfer."
+        if HLEDGER_RUNS {
+            "Run a read-only hledger command on the books. Use it only when transactions, \
+             totals and ledgeline_report don't fit: cost or market valuation, running \
+             balances, print, prices, stats and other reports. Tabular results are kept as a \
+             dataset (exact amounts). Query terms are hledger queries such as expenses, \
+             desc:coffee, amt:>100, tag:project, not:transfer."
+        } else {
+            "An hledger report on the books. This device can't run hledger, so only the \
+             commands listed are offered, and a request that needs hledger is refused, saying \
+             why. Use it only when \
+             transactions, totals and ledgeline_report don't fit. Tabular results are kept as \
+             a dataset (exact amounts). Query terms are hledger queries such as expenses, \
+             desc:coffee, amt:>100, tag:project, not:transfer."
+        }
     }
     fn schema(&self) -> Json {
         json!({
             "type": "object",
             "properties": {
-                "command": {"type": "string", "enum": HLEDGER_COMMANDS.iter().map(|(name, _)| *name).collect::<Vec<_>>()},
+                "command": {"type": "string", "enum": offered_commands()},
                 "query": {"type": "array", "items": {"type": "string"}, "description": "hledger query terms"},
                 "period": {"type": "string", "description": "e.g. 2026, 2026Q1, 2026-01..2026-04, \"last month\""},
                 "interval": {"type": "string", "enum": ["none", "daily", "weekly", "monthly", "quarterly", "yearly"]},
@@ -632,12 +889,10 @@ impl Tool for HledgerTool {
         let (command, json, argv) = hledger_argv(&request)?;
         let origin = Origin::call(self.name(), &request);
         let shown = format!("hledger {}", argv.join(" "));
-        let stdout = run_hledger(ctx, argv, json).await?;
         if json {
-            let parsed: Json = serde_json::from_str(&stdout)
-                .map_err(|_| ToolError("hledger's answer could not be read".to_string()))?;
-            let (columns, rows) = datasets::from_hledger_json(command, &parsed)
-                .ok_or_else(|| ToolError("hledger's answer had an unexpected shape".to_string()))?;
+            let state = ctx.state.clone();
+            let (columns, rows) =
+                blocking(move || json_report(&state, command, argv)?.table(command)).await?;
             return Ok(dataset_output(
                 ctx,
                 Table {
@@ -650,6 +905,7 @@ impl Tool for HledgerTool {
                 },
             ));
         }
+        let stdout = run_hledger(ctx, argv, false).await?;
         let text = ctx.state.redact(&stdout);
         let list_column = match command {
             "accounts" => Some("account"),
@@ -768,26 +1024,26 @@ impl Tool for Accounts {
         let journal = ctx.state.snapshot().raw.clone();
         let rows: Vec<Vec<Cell>> = {
             use ledgeline_core::reports::account_types::{
-                account_decls, declared_types, resolve_account_type,
+                account_decls, declared_types, listed_account_type,
             };
             let declared = declared_types(&account_decls(&journal));
+            let posted: std::collections::BTreeSet<&str> = journal
+                .transactions
+                .iter()
+                .flat_map(|t| t.postings.iter())
+                .map(|p| p.account.0.as_str())
+                .collect();
             let names: std::collections::BTreeSet<&str> = journal
                 .accounts
                 .iter()
                 .map(|decl| decl.name.0.as_str())
-                .chain(
-                    journal
-                        .transactions
-                        .iter()
-                        .flat_map(|t| t.postings.iter())
-                        .map(|p| p.account.0.as_str()),
-                )
+                .chain(posted.iter().copied())
                 .filter(|name| name.starts_with(prefix.trim()))
                 .collect();
             names
                 .into_iter()
                 .map(|name| {
-                    let kind = resolve_account_type(name, &declared)
+                    let kind = listed_account_type(name, posted.contains(name), &declared)
                         .map(|ty| format!("{ty:?}").to_lowercase())
                         .unwrap_or_default();
                     vec![Cell::Text(name.to_string()), Cell::Text(kind)]
@@ -900,5 +1156,502 @@ mod tests {
     #[test]
     fn query_values_are_escaped() {
         assert_eq!(query_escape("a b&c=d"), "a%20b%26c%3Dd");
+    }
+
+    // -----------------------------------------------------------------------
+    // Reports computed by core, and when hledger answers instead
+    // -----------------------------------------------------------------------
+
+    use crate::datasets::Mixed;
+    use crate::testing::{books_host, comparing_books_host, session};
+    use crate::tools::Budget;
+    use ledgeline_core::Dec;
+    use ledgeline_core::report_options::{Accumulation, CostMode, Layout, PivotField};
+    use ledgeline_core::reports::periods::Interval;
+
+    /// Invented books: types declared, a tag, two commodities, an
+    /// `include`, and an `=` rule and a `~` rule that a report without
+    /// `--auto` or `--forecast` must not apply.
+    const BOOKS: &str = "\
+account assets:bank          ; type: C
+account assets:cash          ; type: C
+account liabilities:card     ; type: L
+account income:salary        ; type: R
+account expenses:food        ; type: X
+
+commodity $1,000.00
+
+include more.journal
+
+2026-01-03 Employer | January pay
+    assets:bank            $3,000.00 = $3,000.00
+    income:salary
+
+2026-01-05 Grocer | weekly shop  ; project: home
+    expenses:food:groceries     $82.40
+    assets:bank
+
+2026-01-17 Cafe | coffee
+    expenses:food:dining        $4.50
+    assets:cash
+
+2026-02-02 Employer | February pay
+    assets:bank            $3,000.00
+    income:salary
+
+2026-02-14 Bistro | dinner  ; project: date
+    expenses:food:dining       $61.00
+    liabilities:card
+
+2026-02-20 Grocer | weekly shop
+    expenses:food:groceries     $95.10  ; project: home
+    assets:bank
+
+2026-03-01 Card company | payment
+    liabilities:card          $61.00
+    assets:bank
+
+2026-03-09 Berlin trip | hotel
+    expenses:travel           EUR 250.00
+    assets:bank               $-270.00
+
+2026-03-20 ATM
+    assets:cash                $40.00
+    assets:bank
+";
+
+    const MORE: &str = "\
+= expenses:food
+    (budget:food)  *-1
+
+~ monthly from 2026-05  rent
+    expenses:rent  $1,200.00
+    assets:bank
+
+2026-04-02 Employer | April pay
+    assets:bank            $3,000.00
+    income:salary
+";
+
+    /// The books in a new folder: `main.journal` (`main`) and `more.journal`.
+    fn folder(main: &str) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(dir.path().join("main.journal"), main).expect("writes");
+        std::fs::write(dir.path().join("more.journal"), MORE).expect("writes");
+        let path = dir.path().join("main.journal");
+        (dir, path)
+    }
+
+    /// The tool's answer to `arguments`, in a session of its own (so every
+    /// answer's dataset is `d1`), and the dataset it kept.
+    async fn ask(
+        state: &Host,
+        arguments: Json,
+    ) -> Result<(ToolOutput, Arc<datasets::Dataset>), ToolError> {
+        let ctx = ToolContext {
+            state: state.clone(),
+            session: session(),
+            budget: Budget::for_window(32_768),
+        };
+        let output = HledgerTool.call(&ctx, arguments).await?;
+        let dataset = ctx.session.datasets.get("d1").expect("a dataset");
+        Ok((output, dataset))
+    }
+
+    fn usd(mantissa: i128, places: u32) -> Cell {
+        Cell::Amount(Mixed::single("$", Dec::new(mantissa, places)))
+    }
+
+    fn row<'d>(dataset: &'d datasets::Dataset, name: &str) -> &'d [Cell] {
+        dataset
+            .rows
+            .iter()
+            .find(|row| row.first() == Some(&Cell::Text(name.to_string())))
+            .unwrap_or_else(|| panic!("no row {name}: {:?}", dataset.rows))
+    }
+
+    fn column_names(dataset: &datasets::Dataset) -> Vec<&str> {
+        dataset.columns.iter().map(|c| c.name.as_str()).collect()
+    }
+
+    /// Every flag `hledger_argv` writes is one core's interpreter reads, with
+    /// the meaning hledger gives it.
+    #[test]
+    fn the_argv_reads_as_core_report_options() {
+        let options = |value: Json| {
+            let (_, _, argv) = hledger_argv(&request(value)).expect("allowed");
+            report_options(&argv, "2026-12-20").expect("core reads it")
+        };
+        let all = options(json!({
+            "command": "balance",
+            "query": ["expenses", "not:desc:transfer"],
+            "period": "2026Q1",
+            "interval": "monthly",
+            "depth": 2,
+            "valuation": "market",
+            "pivot": "payee",
+            "sort_by_amount": true,
+            "historical": true,
+            "average": true,
+            "tree": true
+        }));
+        assert_eq!(
+            (all.begin.as_deref(), all.end.as_deref()),
+            (Some("2026-01-01"), Some("2026-04-01"))
+        );
+        assert_eq!(
+            all.interval,
+            Some(report_options::ReportInterval::one(Interval::Monthly))
+        );
+        assert_eq!(all.depth.flat, Some(2));
+        assert!(all.valuation.is_some() && all.cost.is_none());
+        assert_eq!(all.pivot, Some(vec![PivotField::Payee]));
+        assert!(all.sort_amount && all.average);
+        assert_eq!(all.accumulation, Accumulation::Historical);
+        assert_eq!(all.layout, Layout::Tree);
+        assert!(all.query.raw().contains("expenses"), "{}", all.query.raw());
+
+        let cost =
+            options(json!({"command": "balance", "valuation": "cost", "period": "last month"}));
+        assert_eq!(cost.cost, Some(CostMode::Cost));
+        assert!(cost.begin.is_some() && cost.end.is_some());
+        let interval =
+            |name: &str| options(json!({"command": "balance", "interval": name})).interval;
+        let one = |unit| Some(report_options::ReportInterval::one(unit));
+        assert_eq!(interval("daily"), one(Interval::Daily));
+        assert_eq!(interval("weekly"), one(Interval::Weekly));
+        assert_eq!(interval("quarterly"), one(Interval::Quarterly));
+        assert_eq!(interval("yearly"), one(Interval::Yearly));
+        assert_eq!(interval("none"), None);
+    }
+
+    /// Where hledger can't run, the command list is what core computes: the
+    /// JSON reports `commands::supports`, so one appears as core learns it.
+    #[test]
+    fn without_hledger_only_reports_core_computes_are_offered() {
+        let offered = offered_commands();
+        let listed = HledgerTool.schema()["properties"]["command"]["enum"].clone();
+        assert_eq!(listed, json!(offered));
+        if HLEDGER_RUNS {
+            assert_eq!(offered.len(), HLEDGER_COMMANDS.len());
+            return;
+        }
+        assert!(offered.contains(&"balance"), "{offered:?}");
+        for name in &offered {
+            assert!(
+                HLEDGER_COMMANDS.contains(&(*name, true)),
+                "{name}: a JSON report"
+            );
+            assert!(computed_natively(name), "{name}");
+        }
+        let refused = hledger_argv(&request(json!({"command": "accounts"}))).unwrap_err();
+        assert!(refused.0.contains("needs hledger"), "{refused}");
+    }
+
+    #[tokio::test]
+    async fn without_hledger_balance_answers_natively() {
+        let (_dir, main) = folder(BOOKS);
+        let state = books_host(&main, None, EnginePreference::Native);
+
+        let (output, dataset) = ask(&state, json!({"command": "balance"}))
+            .await
+            .expect("answered without hledger");
+        assert_eq!(column_names(&dataset), ["account", "amount"]);
+        assert_eq!(row(&dataset, "expenses:food:groceries")[1], usd(17_750, 2));
+        assert_eq!(row(&dataset, "income:salary")[1], usd(-900_000, 2));
+        assert!(
+            !dataset
+                .rows
+                .iter()
+                .any(|row| row[0] == Cell::Text("budget:food".into())),
+            "no `=` rule without --auto"
+        );
+        assert!(output.summary.contains("hledger balance"), "{output:?}");
+        assert_eq!(dataset.command.as_deref(), Some("hledger balance"));
+
+        let (_, monthly) = ask(
+            &state,
+            json!({"command": "balance", "query": ["expenses"], "interval": "monthly"}),
+        )
+        .await
+        .expect("answered without hledger");
+        // The columns span the journal (April's pay is in `more.journal`),
+        // as hledger's do, not just the matched postings.
+        assert_eq!(
+            column_names(&monthly),
+            [
+                "account", "2026-01", "2026-02", "2026-03", "2026-04", "total"
+            ]
+        );
+        let dining = row(&monthly, "expenses:food:dining");
+        assert_eq!(dining[1], usd(450, 2));
+        assert_eq!(dining[2], usd(6_100, 2));
+        assert_eq!(dining[5], usd(6_550, 2));
+        assert_eq!(
+            monthly.rows.last().expect("totals")[0],
+            Cell::Text("total".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn without_hledger_a_refused_request_says_what_needs_hledger() {
+        let (_dir, main) = folder(BOOKS);
+        let state = books_host(&main, None, EnginePreference::Native);
+        let refused = ask(
+            &state,
+            json!({"command": "balance", "query": ["inacct:assets"]}),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            refused.0.contains("inacct:") && refused.0.contains("needs hledger"),
+            "{refused}"
+        );
+        // Columns on a custom day and costs are computed natively.
+        assert!(
+            ask(
+                &state,
+                json!({"command": "register", "period": "every tue"})
+            )
+            .await
+            .is_ok()
+        );
+        assert!(
+            ask(&state, json!({"command": "register", "valuation": "cost"}))
+                .await
+                .is_ok()
+        );
+
+        // A journal hledger refuses (a failed balance assertion) is refused
+        // the same way, not answered.
+        let (_dir, main) = folder(&BOOKS.replace("= $3,000.00", "= $1.00"));
+        let broken = books_host(&main, None, EnginePreference::Native);
+        let refused = ask(&broken, json!({"command": "balance"}))
+            .await
+            .unwrap_err();
+        assert!(
+            refused.0.starts_with("hledger would refuse this:"),
+            "{refused}"
+        );
+    }
+
+    /// With no hledger to run, the hidden preference reads natively, as it
+    /// does for imports.
+    #[tokio::test]
+    async fn the_preference_without_hledger_reads_natively() {
+        let (_dir, main) = folder(BOOKS);
+        let state = books_host(&main, None, EnginePreference::Hledger);
+        let (_, dataset) = ask(&state, json!({"command": "balance"}))
+            .await
+            .expect("answered natively");
+        assert_eq!(row(&dataset, "assets:cash")[1], usd(3_550, 2));
+    }
+
+    /// A stand-in hledger that answers every report with one row,
+    /// `from:hledger`, so a test can tell whose answer it got.
+    #[cfg(all(unix, feature = "external-tools"))]
+    fn stand_in(dir: &std::path::Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        const ANSWER: &str = r#"[[["from:hledger","from:hledger",0,[{"acommodity":"$","acost":null,"acostbasis":null,"aquantity":{"decimalMantissa":1,"decimalPlaces":0,"floatingPoint":1},"astyle":{"ascommodityside":"L","ascommodityspaced":false,"asdecimalmark":".","asdigitgroups":null,"asprecision":0,"asrounding":"HardRounding"}}]]],[{"acommodity":"$","acost":null,"acostbasis":null,"aquantity":{"decimalMantissa":1,"decimalPlaces":0,"floatingPoint":1},"astyle":{"ascommodityside":"L","ascommodityspaced":false,"asdecimalmark":".","asdigitgroups":null,"asprecision":0,"asrounding":"HardRounding"}}]]"#;
+        let path = dir.join("hledger");
+        std::fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\ncase \"$*\" in\n*--version*) echo 'hledger 2.0.99, stand-in' ;;\n\
+                 *) printf '%s\\n' '{ANSWER}' ;;\nesac\n"
+            ),
+        )
+        .expect("writes the stand-in");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        path
+    }
+
+    #[cfg(all(unix, feature = "external-tools"))]
+    fn from_hledger(dataset: &datasets::Dataset) -> bool {
+        dataset
+            .rows
+            .iter()
+            .any(|row| row[0] == Cell::Text("from:hledger".into()))
+    }
+
+    /// The preference skips core; without it, core answers what it computes
+    /// and hledger the rest: a request core refuses, and a journal it
+    /// refuses (so the model reads hledger's own message).
+    #[cfg(all(unix, feature = "external-tools"))]
+    #[tokio::test]
+    async fn the_preference_skips_native_and_hledger_answers_what_core_refuses() {
+        let (dir, main) = folder(BOOKS);
+        let hledger = Some(stand_in(dir.path()));
+        let native = books_host(&main, hledger.clone(), EnginePreference::Native);
+        let preferred = books_host(&main, hledger.clone(), EnginePreference::Hledger);
+
+        let (_, answer) = ask(&native, json!({"command": "balance"}))
+            .await
+            .expect("answers");
+        assert!(!from_hledger(&answer), "core answered");
+        let (_, answer) = ask(&preferred, json!({"command": "balance"}))
+            .await
+            .expect("answers");
+        assert!(from_hledger(&answer), "the preference skips core");
+
+        let (_, answer) = ask(
+            &native,
+            json!({"command": "balance", "query": ["inacct:assets"]}),
+        )
+        .await
+        .expect("answers");
+        assert!(
+            from_hledger(&answer),
+            "what core can't compute goes to hledger"
+        );
+
+        let (_dir, main) = folder(&BOOKS.replace("= $3,000.00", "= $1.00"));
+        let broken = books_host(&main, hledger, EnginePreference::Native);
+        let (_, answer) = ask(&broken, json!({"command": "balance"}))
+            .await
+            .expect("answers");
+        assert!(
+            from_hledger(&answer),
+            "a journal core refuses goes to hledger"
+        );
+    }
+
+    /// A host that compares engines asks hledger too when core answers,
+    /// and is told where the two differ (here: always, as the stand-in
+    /// answers `from:hledger`); the answer is still core's. A journal core
+    /// refuses but hledger answers is a difference too.
+    #[cfg(all(unix, feature = "external-tools"))]
+    #[tokio::test]
+    async fn a_comparing_host_is_told_where_hledger_differs() {
+        let (dir, main) = folder(BOOKS);
+        let (state, differences) = comparing_books_host(&main, Some(stand_in(dir.path())));
+        let (_, answer) = ask(&state, json!({"command": "balance"}))
+            .await
+            .expect("answers");
+        assert!(!from_hledger(&answer), "core answered");
+        let told = differences.lock().expect("lock").clone();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].starts_with("`hledger balance`: the native engine and hledger differ:"),
+            "{told:?}"
+        );
+        assert!(told[0].contains("from:hledger"), "{told:?}");
+
+        let (dir, main) = folder(&BOOKS.replace("= $3,000.00", "= $1.00"));
+        let (broken, differences) = comparing_books_host(&main, Some(stand_in(dir.path())));
+        let (_, answer) = ask(&broken, json!({"command": "balance"}))
+            .await
+            .expect("answers");
+        assert!(from_hledger(&answer), "hledger answered");
+        let told = differences.lock().expect("lock").clone();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].contains("the native engine refused the books, hledger answered"),
+            "{told:?}"
+        );
+    }
+
+    /// With no hledger to run, a comparing host answers natively and is told
+    /// nothing; a request core refuses for needing hledger is no difference.
+    #[tokio::test]
+    async fn a_comparing_host_without_hledger_is_told_nothing() {
+        let (_dir, main) = folder(BOOKS);
+        let (state, differences) = comparing_books_host(&main, None);
+        let (_, dataset) = ask(&state, json!({"command": "balance"}))
+            .await
+            .expect("answered natively");
+        assert_eq!(row(&dataset, "assets:cash")[1], usd(3_550, 2));
+        ask(
+            &state,
+            json!({"command": "balance", "query": ["inacct:assets"]}),
+        )
+        .await
+        .expect_err("needs hledger");
+        assert!(differences.lock().expect("lock").is_empty());
+    }
+
+    /// The requests the live comparison asks both engines.
+    #[cfg(feature = "external-tools")]
+    fn matrix() -> Vec<Json> {
+        vec![
+            json!({"command": "balance"}),
+            json!({"command": "balance", "query": ["expenses"]}),
+            json!({"command": "balance", "interval": "monthly"}),
+            json!({"command": "balance", "interval": "quarterly", "period": "2026"}),
+            json!({"command": "balance", "interval": "yearly"}),
+            json!({"command": "balance", "interval": "weekly", "period": "2026-01"}),
+            json!({"command": "balance", "interval": "daily", "period": "2026-01-01..2026-01-10"}),
+            json!({"command": "balance", "query": ["expenses"], "interval": "monthly", "depth": 1}),
+            json!({"command": "balance", "tree": true}),
+            json!({"command": "balance", "tree": true, "depth": 2}),
+            json!({"command": "balance", "query": ["assets"], "interval": "monthly", "historical": true}),
+            json!({"command": "balance", "historical": true, "period": "2026-02..2026-04"}),
+            json!({"command": "balance", "sort_by_amount": true}),
+            json!({"command": "balance", "interval": "monthly", "average": true}),
+            json!({"command": "balance", "average": true}),
+            json!({"command": "balance", "pivot": "payee"}),
+            json!({"command": "balance", "pivot": "project", "interval": "monthly"}),
+            json!({"command": "balance", "query": ["desc:coffee"]}),
+            json!({"command": "balance", "query": ["amt:>50"]}),
+            json!({"command": "balance", "query": ["type:X"]}),
+            json!({"command": "balance", "query": ["not:expenses:food"]}),
+            json!({"command": "balance", "query": ["tag:project=home"]}),
+            json!({"command": "balance", "period": "2026-01..2026-03"}),
+            json!({"command": "register", "query": ["expenses:food"]}),
+            json!({"command": "register", "query": ["assets"], "interval": "monthly"}),
+            json!({"command": "register", "query": ["assets:bank"], "historical": true, "period": "2026-02..2026-04"}),
+            json!({"command": "aregister", "query": ["assets:bank"]}),
+            json!({"command": "aregister", "query": ["assets:bank"], "period": "2026-02..2026-04"}),
+            json!({"command": "balancesheet"}),
+            json!({"command": "balancesheet", "interval": "monthly", "tree": true}),
+            json!({"command": "balancesheetequity"}),
+            json!({"command": "incomestatement", "interval": "monthly"}),
+            json!({"command": "incomestatement", "query": ["tag:project=home"]}),
+            json!({"command": "cashflow", "period": "2026-01..2026-03"}),
+        ]
+    }
+
+    /// With hledger (`$LEDGELINE_HLEDGER`), core and hledger give the same
+    /// dataset and the same preview over [`matrix`], on [`BOOKS`] and on
+    /// core's sample journal. Opt-in: skipped without it, like the other
+    /// live checks.
+    #[cfg(feature = "external-tools")]
+    #[tokio::test]
+    async fn native_and_hledger_give_the_same_datasets() {
+        let Some(binary) = std::env::var_os("LEDGELINE_HLEDGER").filter(|value| !value.is_empty())
+        else {
+            eprintln!("skipped: $LEDGELINE_HLEDGER is not set");
+            return;
+        };
+        let hledger = Some(PathBuf::from(binary));
+        let sample = include_str!("../../../ledgeline-core/src/sample.journal");
+        for (books, text) in [("books", BOOKS), ("sample", sample)] {
+            let (_dir, main) = folder(text);
+            let native = books_host(&main, hledger.clone(), EnginePreference::Native);
+            let preferred = books_host(&main, hledger.clone(), EnginePreference::Hledger);
+            for arguments in matrix() {
+                let (_, _, argv) = hledger_argv(&request(arguments.clone())).expect("allowed");
+                if let Err(refused) = native_answer(&native.snapshot(), &argv) {
+                    panic!("{books}: core computes {arguments}: {refused}");
+                }
+                let (core_output, core) = ask(&native, arguments.clone())
+                    .await
+                    .unwrap_or_else(|e| panic!("{books} {arguments}: {e}"));
+                let (hledger_output, theirs) = ask(&preferred, arguments.clone())
+                    .await
+                    .unwrap_or_else(|e| panic!("{books} {arguments}: {e}"));
+                assert_eq!(core.columns, theirs.columns, "{books} {arguments}");
+                assert_eq!(core.rows, theirs.rows, "{books} {arguments}");
+                assert_eq!(core_output, hledger_output, "{books} {arguments}");
+            }
+            let (comparing, differences) = comparing_books_host(&main, hledger.clone());
+            for arguments in matrix() {
+                ask(&comparing, arguments.clone())
+                    .await
+                    .unwrap_or_else(|e| panic!("{books} {arguments}: {e}"));
+            }
+            let told = differences.lock().expect("lock").clone();
+            assert!(told.is_empty(), "{books}: {told:#?}");
+        }
     }
 }

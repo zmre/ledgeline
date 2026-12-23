@@ -1,6 +1,10 @@
-fields id, date, acct, amt
+fields id, date, cat, amt
 merge by %id
 each row
- amount %amt
- if %acct .
-  account %acct
+ if %cat ^(food|travel)$
+  posting
+   account expenses:\1
+   amount  %amt
+ posting
+  account assets:cash
+  amount  -%amt

@@ -24,6 +24,37 @@ pub(crate) fn prebalance(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
     rebalance(cfg, t)
 }
 
+/// [`prebalance`] as hledger 2 runs it with `--ignore-lots`: every stage but
+/// the acquire-basis check, which only runs when lots are checked.
+pub(crate) fn prebalance_ignoring_lots(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
+    super::conversion::tag_costs_and_equity(cfg, t)?;
+    infer_transacted_cost(cfg, t);
+    tag_gain_postings(cfg, t);
+    rebalance(cfg, t)
+}
+
+/// An entry with no lots that holds equity conversion postings: hledger
+/// matches them with the posting they stand for on every read, before
+/// balancing, so that posting's cost is left out and the entry balances in
+/// each commodity (an amountless leg takes `$-135`, not `$-270, €100`,
+/// opposite `€100 @ $1.35`, `€-100`, `$135`). Whether the stage matched a
+/// pair: when it did not, the parser's balancing stands.
+///
+/// Checked on hledger 2.0.99, 2026-12-20 (`print -x`, `print -O json`);
+/// hledger 1.52 infers that leg at cost, then refuses the entry.
+pub(crate) fn prebalance_conversions(cfg: &Config, t: &mut WorkTxn) -> Result<bool> {
+    super::conversion::tag_costs_and_equity(cfg, t)?;
+    if !t
+        .postings
+        .iter()
+        .any(|w| w.posting.lot_marks.conversion_posting)
+    {
+        return Ok(false);
+    }
+    rebalance(cfg, t)?;
+    Ok(true)
+}
+
 /// `journalInferPostingsTransactedCost`: an acquire-shaped amount with a lot
 /// cost and no `@` gets the basis as its `@`, unless the entry looks like a
 /// transfer.
@@ -168,7 +199,10 @@ pub(crate) fn has_dispose_shape(cfg: &Config, account: &str, amounts: &[Amount])
 
 /// `transactionTagGainPostings`: in a disposal, the user-written gain
 /// postings (a Gain-typed account, or failing that the heuristic) are tagged
-/// `gain`, so balancing sets them aside.
+/// `gain`, so balancing sets them aside. With equity conversion postings
+/// only a Gain-typed account's posting is one: the whole entry, gain
+/// included, nets to zero there, so no balance test tells a gain posting
+/// from any other revenue or expense posting.
 pub(crate) fn tag_gain_postings(cfg: &Config, t: &mut WorkTxn) {
     let real: Vec<usize> = (0..t.postings.len())
         .filter(|&at| t.postings[at].is_real())
@@ -193,10 +227,9 @@ pub(crate) fn tag_gain_postings(cfg: &Config, t: &mut WorkTxn) {
         }
         return;
     }
-    // With equity conversion postings the whole entry nets to zero, gain
-    // included, so an expense (a fee) can't be told from a loss: expense
-    // postings are not candidates there.
-    let has_cost_postings = t.has_cost_postings();
+    if t.has_cost_postings() {
+        return;
+    }
     let candidate = |at: usize| {
         let work = &t.postings[at];
         let ty = cfg.account_type(work.account());
@@ -206,7 +239,6 @@ pub(crate) fn tag_gain_postings(cfg: &Config, t: &mut WorkTxn) {
                 .amounts()
                 .iter()
                 .any(|amount| amount.lot.is_some() || cfg.is_lotful(&amount.commodity))
-            && !(has_cost_postings && ty == Some(super::config::AcctType::Expense))
     };
     let candidates: Vec<usize> = real.iter().copied().filter(|&at| candidate(at)).collect();
     if candidates.is_empty() || !real.iter().all(|&at| t.postings[at].has_amount()) {
@@ -225,12 +257,7 @@ pub(crate) fn tag_gain_postings(cfg: &Config, t: &mut WorkTxn) {
         sum
     };
     let residual = sum_of(&mut real.iter().copied().filter(|at| !candidates.contains(at)));
-    let ok = if has_cost_postings {
-        sum_of(&mut real.iter().copied()).is_zero()
-    } else {
-        residual.is_zero() || priceless_close(cfg, t, &real, &residual)
-    };
-    if ok {
+    if residual.is_zero() || priceless_close(cfg, t, &real, &residual) {
         for at in candidates {
             t.postings[at].role = Some(LotRole::Gain);
         }

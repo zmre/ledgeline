@@ -1,0 +1,4 @@
+fields id, date, acct, amt
+amount %amt
+each row
+ account %acct

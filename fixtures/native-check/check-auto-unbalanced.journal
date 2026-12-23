@@ -1,0 +1,12 @@
+; check: without --auto an auto posting rule's postings aren't balanced.
+commodity $1000.00
+account assets:bank
+account assets:cash
+account equity
+
+= assets:bank
+    assets:cash  *1
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity

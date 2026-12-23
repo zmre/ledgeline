@@ -1,6 +1,7 @@
-fields id, date, acct, amt
-merge by %id
-currency $
+fields date, desc, amt
+description %desc
+account1 assets:cash
+amount1  -%amt
 each row
- account %acct
+ account expenses:food
  amount  %amt

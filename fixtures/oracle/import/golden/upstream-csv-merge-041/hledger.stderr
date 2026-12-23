@@ -1,5 +1,5 @@
-hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/041.csv.rules:3:2:
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/041.csv.rules:3:2:
   |
-3 |  if %date .
+3 |  each row
   |  ^
-this if rule contains both posting fields and posting blocks; split it in two
+each row must be at top level, not inside an if rule

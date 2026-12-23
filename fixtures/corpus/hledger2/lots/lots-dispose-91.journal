@@ -1,0 +1,19 @@
+; hledger 923c00eff hledger/test/journal/lots-dispose.test, input 91: 101. Without a Gain account, such a disposal with a gain is an error (#2894).
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity STOCK  ; lots:
+account assets:shares      ; type: A
+account equity:conversion  ; type: V
+account profit             ; type: R
+
+2026-01-10 buy
+    assets:bank            -6 EUR
+    assets:shares           2 STOCK @ 3 EUR
+    equity:conversion      -2 STOCK
+    equity:conversion       6 EUR
+
+2026-01-20 sell at a loss
+    assets:shares          -1 STOCK {2026-01-10} @ 1.80 EUR
+    equity:conversion       1 STOCK
+    equity:conversion      -3 EUR
+    assets:bank             1.80 EUR
+    profit                  1.20 EUR

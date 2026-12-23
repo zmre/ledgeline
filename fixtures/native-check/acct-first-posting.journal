@@ -1,0 +1,6 @@
+; check accounts: within an entry, the first undeclared posting is reported.
+commodity $1000.00
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

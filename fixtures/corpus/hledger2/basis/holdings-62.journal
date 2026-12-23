@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 62: 62. With a report interval, holdings shows the totals of the holdings at the end of each period,
+; hledger main hledger/test/holdings.test, input of case 62: 62. With a report interval, holdings shows the totals of the holdings at the end of each period,
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAA ; lots:
 account revenues:gains ; type: G

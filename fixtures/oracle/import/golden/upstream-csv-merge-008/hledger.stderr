@@ -1,4 +1,4 @@
-hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/008.csv.rules:2:1:
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/008.csv.rules:2:1:
   |
 2 | merge by
   | ^

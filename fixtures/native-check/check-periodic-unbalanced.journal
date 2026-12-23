@@ -1,0 +1,12 @@
+; check: without --forecast a periodic rule's postings aren't balanced.
+commodity $1000.00
+account assets:bank
+account equity
+
+~ monthly
+    assets:bank  $10
+    equity  $-9
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity

@@ -41,7 +41,7 @@
     # move it. `flake = false`: hledger's repo has no flake.nix; only the
     # hledger-lib/ and hledger/ package directories are read.
     hledger-src = {
-      url = "github:simonmichael/hledger/3d2cce8e5320be697b3b64c198811eb53744a127";
+      url = "github:simonmichael/hledger/923c00eff14c32d76a43a1591c09cb27b350a3b0";
       flake = false;
     };
   };
@@ -307,7 +307,16 @@
       #     invoicer's release builds have their own chained layer
       #     (`cargoArtifactsInvoicer`, below).
       mobileFeature = "--features ledgeline-ffi/mobile";
+      # A dependency layer compiles crane's dummy source: every crate an empty
+      # `main`, its manifest stripped of package metadata. So cargo's manifest
+      # lints call every dependency of the selected package unused, and
+      # `workspace.package`'s authors, license and repository too. Nothing in
+      # a dummy build can warn about real code, so the layers print no
+      # warnings; the real builds still lint. Display only: the fingerprints
+      # are the same, so the real builds reuse the layers as before.
+      quietDummyBuild = {CARGO_BUILD_WARNINGS = "allow";};
       cargoArtifacts = craneLib.buildDepsOnly (commonArgs
+        // quietDummyBuild
         // {
           src = craneLib.cleanCargoSource ./.;
           doCheck = false;
@@ -316,6 +325,7 @@
       ciProfile = {CARGO_PROFILE = "ci";};
       cargoArtifactsCi = craneLib.buildDepsOnly (commonArgs
         // ciProfile
+        // quietDummyBuild
         // {
           src = craneLib.cleanCargoSource ./.;
           # `ledgeline-ci-deps-<version>`, told apart from the release layer.
@@ -726,6 +736,7 @@
         cargoSrc = craneLib.cleanCargoSource ./.;
       in
         craneLib.cargoBuild (commonArgs
+          // quietDummyBuild
           // {
             inherit cargoArtifacts;
             pname = "ledgeline-invoicer-deps";
@@ -776,6 +787,7 @@
         cargoSrc = craneLib.cleanCargoSource ./.;
       in
         craneLib.cargoBuild (commonArgs
+          // quietDummyBuild
           // {
             cargoArtifacts = cargoArtifactsInvoicer;
             pname = "ledgeline-reporter-deps";
@@ -1938,6 +1950,10 @@
           ${gitHooks.shellHook}
 
           export LEDGELINE_FIXTURE="$PWD/fixtures/sample.journal"
+          # Shadow mode: a debug build of Reporter also runs each block its
+          # native engine computes on hledger, and prints any difference to
+          # stderr (docs/development/oracle.md). Release builds ignore it.
+          export LEDGELINE_REPORTER_SHADOW=1
           export PLAYWRIGHT_BROWSERS_PATH=${pkgs.playwright-driver.browsers}
           export PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true
           ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''

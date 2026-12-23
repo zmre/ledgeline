@@ -16,8 +16,9 @@
 //! - `transactions` filters the in-memory journal (the one every Ledgeline
 //!   view reads), so amounts are the parser's exact decimals and each row
 //!   carries the transaction index the proposal tools cite.
-//! - `totals` runs `hledger balance` through the `hledger` tool's own argv
-//!   checks and JSON reader, so its numbers are exactly hledger's; the
+//! - `totals` asks for `hledger balance` through the `hledger` tool's own
+//!   argv checks and engines (core's report engine first, hledger for what
+//!   it refuses), so its numbers are exactly hledger's on every device; the
 //!   resolved accounts become anchored, escaped `acct:` terms.
 //!
 //! Each answer leads with one summary line (count, totals per commodity,
@@ -36,17 +37,18 @@ use ledgeline_core::reports::account_types::{
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value as Json, json};
 
-use super::books::{HledgerArgs, blocking, dataset_output_led, hledger_argv, run_hledger};
+use super::books::{HledgerArgs, blocking, dataset_output_led, hledger_argv, json_report};
 use super::{Tool, ToolContext, ToolError, ToolOutput, args};
-
-mod native_totals;
 use crate::config::Tier;
-use crate::datasets::{self, Cell, Column, Kind, Mixed, Origin, Styles, Table};
+use crate::datasets::{Cell, Column, Kind, Mixed, Origin, Styles, Table};
 
 /// Today, for relative periods (`lastmonth`), in the user's time zone.
 pub(crate) fn today() -> NaiveDate {
     chrono::Local::now().date_naive()
 }
+
+#[cfg(test)]
+mod totals_tests;
 
 // ---------------------------------------------------------------------------
 // Accounts
@@ -1263,35 +1265,15 @@ impl Tool for Totals {
         let state = ctx.state.clone();
         let wanted = request.accounts.clone();
         let selection = blocking(move || select(&state.snapshot().journal, &wanted)).await?;
-        let (shown, mut columns, rows, total) = if cfg!(feature = "external-tools") {
-            let (_, _, argv) = hledger_argv(&request.hledger_request(&plan, &selection))?;
-            let shown = format!("hledger {}", argv.join(" "));
-            let stdout = run_hledger(ctx, argv, true).await?;
-            let parsed: Json = serde_json::from_str(&stdout)
-                .map_err(|_| ToolError("hledger's answer could not be read".to_string()))?;
-            let (columns, rows) = datasets::from_hledger_json("balance", &parsed)
-                .ok_or_else(|| ToolError("hledger's answer had an unexpected shape".to_string()))?;
-            (shown, columns, rows, datasets::balance_total(&parsed))
-        } else {
-            // No hledger here (the iOS app): the same sums, from the books in memory.
-            let state = ctx.state.clone();
-            let (plan, depth, sort) = (
-                plan.clone(),
-                request.depth,
-                request.sort_by_amount == Some(true),
-            );
-            let selection = selection.clone();
-            let (columns, rows, total) = blocking(move || {
-                native_totals::totals(&state.snapshot().journal, &plan, &selection, depth, sort)
-            })
-            .await?;
-            (
-                format!("totals {}", request.describe()),
-                columns,
-                rows,
-                Some(total),
-            )
-        };
+        let (_, _, argv) = hledger_argv(&request.hledger_request(&plan, &selection))?;
+        let shown = format!("hledger {}", argv.join(" "));
+        let state = ctx.state.clone();
+        let (mut columns, rows, total) = blocking(move || {
+            let computed = json_report(&state, "balance", argv)?;
+            let (columns, rows) = computed.table("balance")?;
+            Ok((columns, rows, computed.balance_total()))
+        })
+        .await?;
         if plan.by != "account"
             && let Some(first) = columns.first_mut()
         {

@@ -1,0 +1,8 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/018.csv.rules:3:2:
+  |
+3 |  merge while %id < x
+  |  ^
+could not parse merge while's matcher: in a field matcher, a pattern beginning with <, > or = is a comparison, and this one's value is not valid.
+It should be a date in YYYY-MM-DD format, eg: < 2025-01-31
+or a plain number, with an optional sign, no digit group marks, and period as decimal mark, eg: > -1000.50
+(Or to match a leading <, > or = as text, write it in brackets, eg: [<])

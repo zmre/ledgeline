@@ -1,0 +1,9 @@
+; Invented: an assert directive among clocked time.
+
+assert none  assets:closed
+
+include asserted.timeclock
+
+2026-01-06 lunch
+    expenses:food   $12
+    assets:cash

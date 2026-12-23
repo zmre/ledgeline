@@ -4,20 +4,20 @@
     "tcomment": "",
     "tdate": "2026-01-01",
     "tdate2": null,
-    "tdescription": "coffee",
+    "tdescription": "invoice",
     "tindex": 1,
     "tpostings": [
       {
-        "paccount": "assets:cash",
+        "paccount": "income:sales",
         "pamount": [
           {
             "acommodity": "",
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": -5,
+              "decimalMantissa": -100,
               "decimalPlaces": 0,
-              "floatingPoint": -5
+              "floatingPoint": -100
             },
             "astyle": {
               "ascommodityside": "L",
@@ -40,16 +40,16 @@
         "ptransaction_": "1"
       },
       {
-        "paccount": "expenses:misc",
+        "paccount": "liabilities:tax",
         "pamount": [
           {
             "acommodity": "",
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 3,
+              "decimalMantissa": -8,
               "decimalPlaces": 0,
-              "floatingPoint": 3
+              "floatingPoint": -8
             },
             "astyle": {
               "ascommodityside": "L",
@@ -72,16 +72,16 @@
         "ptransaction_": "1"
       },
       {
-        "paccount": "expenses:travel",
+        "paccount": "assets:receivable",
         "pamount": [
           {
             "acommodity": "",
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 2,
+              "decimalMantissa": 108,
               "decimalPlaces": 0,
-              "floatingPoint": 2
+              "floatingPoint": 108
             },
             "astyle": {
               "ascommodityside": "L",
@@ -94,7 +94,7 @@
           }
         ],
         "pbalanceassertion": null,
-        "pcomment": "",
+        "pcomment": "total",
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
@@ -113,7 +113,7 @@
       },
       {
         "sourceColumn": 1,
-        "sourceLine": 3,
+        "sourceLine": 5,
         "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/021.csv"
       }
     ],

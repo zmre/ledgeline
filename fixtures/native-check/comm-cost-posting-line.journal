@@ -1,0 +1,9 @@
+; check commodities: the first posting carries $ only as a cost, so the line
+; named is the next posting's, whose amount is in $.
+commodity EUR
+account assets:bank
+account equity
+
+2026-01-01 exchange
+    assets:bank  10 EUR @ $1.10
+    equity  $-11

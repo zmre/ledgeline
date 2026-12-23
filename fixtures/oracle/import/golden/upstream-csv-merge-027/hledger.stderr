@@ -1,0 +1,17 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/027.csv:1:
+1 | 1,2026-01-01,assets:bank,100,5
+
+While converting this record with rules file fixtures/oracle/import/upstream/csv-merge-test/027.csv.rules:
+Multiple non-zero amounts were assigned for an amount field, for each row posting 1, row 1.
+record: 1,2026-01-01,assets:bank,100,5
+  %1 id    1
+  %2 date  2026-01-01
+  %3 acct  assets:bank
+  %4 in    100
+  %5 out   5
+rule "amount-in %in" assigned value "100"    (fixtures/oracle/import/upstream/csv-merge-test/027.csv.rules:4)
+rule "amount-out %out" assigned value "5"    (fixtures/oracle/import/upstream/csv-merge-test/027.csv.rules:5)
+
+Please ensure just one non-zero amount is assigned, perhaps with an if rule.
+See also: https://hledger.org/hledger.html#setting-amounts
+(hledger manual -> CSV format -> Tips -> Setting amounts)

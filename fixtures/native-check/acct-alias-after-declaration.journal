@@ -1,0 +1,10 @@
+; check accounts: an alias that comes after the account directive doesn't
+; rewrite it: `food` is declared, but the posting becomes expenses:food.
+commodity $1000.00
+account food
+alias food = expenses:food
+account assets:bank
+
+2026-01-01 groceries
+    assets:bank  $-10
+    food  $10

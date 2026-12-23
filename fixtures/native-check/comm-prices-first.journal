@@ -1,0 +1,11 @@
+; check commodities: P directives are checked before any posting, even one
+; earlier in the file and earlier in date.
+commodity $1000.00
+account assets:bank
+account equity
+
+2026-01-01 deposit
+    assets:bank  10 GBP
+    equity  -10 GBP
+
+P 2027-01-01 EUR $1.10

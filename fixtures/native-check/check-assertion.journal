@@ -1,0 +1,8 @@
+; check (assertions): a failed balance assertion is named at its posting.
+commodity $1000.00
+account assets:bank
+account equity
+
+2026-01-01 deposit
+    assets:bank  $10 = $11
+    equity  $-10

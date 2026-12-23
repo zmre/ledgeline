@@ -551,7 +551,7 @@ export const FORECAST_ORIGIN_KINDS: readonly ForecastOrigin["kind"][] = ["rule",
 export interface ForecastEntry {
     origin: ForecastOrigin;
     txn: Transaction;
-    /** Lowercase search text from the engine (core's `haystack`), the same text the Journal tab's free-text filter searches. */
+    /** Lowercase search text from the engine (core's `haystack`), the same text the Journal tab's plain-text search reads. */
     haystack: string;
 }
 

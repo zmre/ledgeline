@@ -1,0 +1,18 @@
+; Time entries among transactions (synthetic): hledger's commands read the
+; timedot and timeclock entries where they were included, so on one date
+; they print between the transactions around the include lines.
+
+2026-01-02 before the time files
+    expenses:misc  $1
+    assets:bank
+
+include work.timedot
+include work.timeclock
+
+2026-01-02 after the time files
+    expenses:misc  $2
+    assets:bank
+
+2026-01-03 the next day
+    expenses:misc  $3
+    assets:bank

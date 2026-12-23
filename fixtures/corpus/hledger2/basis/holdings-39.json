@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 39,
   "title": "39. Lots are valued individually, each in its own cost commodity;",
   "journal": "holdings-39.journal",

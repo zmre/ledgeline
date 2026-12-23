@@ -1,6 +1,13 @@
 //! Per-account classification served to clients: each account's resolved TYPE
 //! and balance-sheet TERM, resolved once on the engine so no client has to
-//! re-implement [`resolve_account_type`] or the `bsterm:` rules.
+//! re-implement the type rules or the `bsterm:` rules.
+//!
+//! The type is [`listed_account_type`]'s: the account rule for a name with
+//! postings of its own, which is how the statements classify them, and the
+//! group rule for a name that only stands for its subaccounts, such as a
+//! parent the table lists because a subaccount is posted to.
+//!
+//! [`listed_account_type`]: super::account_types::listed_account_type
 //!
 //! # What `term` means here
 //!
@@ -22,17 +29,18 @@ use super::account_groups::{BsTerm, declared_bs_terms, nearest_declared};
 use super::account_types::{AccountType, AccountTypes, account_decls_from};
 use crate::model::Journal;
 use crate::wire::journal_to_accountnames;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// One account's resolved classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AccountClass {
-    /// The effective type ([`resolve_account_type`](super::resolve_account_type)),
+    /// The effective type
+    /// ([`listed_account_type`](super::account_types::listed_account_type)),
     /// `None` when untyped.
     pub account_type: Option<AccountType>,
     /// Whether `account_type` came from a `type:` declaration on the account or
-    /// an ancestor (as opposed to name inference or the declared-descendant
-    /// step). A client classifying a name the engine never saw — an account a
+    /// an ancestor (as opposed to name inference or the declared
+    /// subaccounts). A client classifying a name the engine never saw — an account a
     /// user is typing into a form — inherits a DECLARED ancestor's type exactly
     /// as the engine would, and must otherwise fall back to name inference.
     pub type_declared: bool,
@@ -59,14 +67,48 @@ pub(crate) fn account_classes_among(
 ) -> BTreeMap<String, AccountClass> {
     let types = AccountTypes::new(&account_decls_from(&journal.accounts));
     let terms = declared_bs_terms(&journal.accounts);
+    let posted = untyped_parents_posted_to(journal, names, &types);
     names
         .iter()
-        .map(|name| (name.clone(), classify(name, &types, &terms)))
+        .map(|name| {
+            let has_postings = posted.contains(name.as_str());
+            (name.clone(), classify(name, has_postings, &types, &terms))
+        })
         .collect()
 }
 
-fn classify(account: &str, types: &AccountTypes, terms: &BTreeMap<String, BsTerm>) -> AccountClass {
-    let account_type = types.resolve(account);
+/// The names among `names` that the two rules type differently (untyped
+/// accounts whose declared subaccounts agree) and that have postings of their
+/// own. Only those need the postings read, and a journal with no such name
+/// skips the pass.
+fn untyped_parents_posted_to<'n>(
+    journal: &Journal,
+    names: &'n [String],
+    types: &AccountTypes,
+) -> HashSet<&'n str> {
+    let differ: HashSet<&str> = names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| types.resolve(name).is_none() && types.resolve_group(name).is_some())
+        .collect();
+    if differ.is_empty() {
+        return HashSet::new();
+    }
+    journal
+        .transactions
+        .iter()
+        .flat_map(|txn| &txn.postings)
+        .filter_map(|posting| differ.get(posting.account.0.as_str()).copied())
+        .collect()
+}
+
+fn classify(
+    account: &str,
+    has_postings: bool,
+    types: &AccountTypes,
+    terms: &BTreeMap<String, BsTerm>,
+) -> AccountClass {
+    let account_type = types.resolve_listed(account, has_postings);
     let type_declared = nearest_declared(types.declared(), account).is_some();
     let declared_term = nearest_declared(terms, account).copied();
     let guessed = match (declared_term, account_type) {

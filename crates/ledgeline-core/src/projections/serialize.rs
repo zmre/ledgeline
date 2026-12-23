@@ -1681,8 +1681,10 @@ impl ProjectionDoc {
             .map(|gains| {
                 check_account(gains)?;
                 // Equity unless the account already resolves to something else
-                // (a user who points gains at income means income).
-                let code = type_letter(types.resolve(gains).unwrap_or(AccountType::Equity));
+                // (a user who points gains at income means income), its
+                // subaccounts' agreed type included: this declaration types
+                // the parent the way they do.
+                let code = type_letter(types.resolve_group(gains).unwrap_or(AccountType::Equity));
                 Ok(format!("account {gains}  ; type: {code}"))
             })
             .collect()

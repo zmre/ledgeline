@@ -1,0 +1,29 @@
+; Invented entries with secondary dates, on entries and on postings, for the
+; date2: query and --date2. Several move to another month by their date2.
+
+account assets:bank:checking   ; type: C
+account expenses:food
+
+2026-01-02 * opening
+    assets:bank:checking    $1,000.00
+    equity:opening
+
+2026-01-28=2026-02-03 * card payment
+    expenses:food              $40.00
+    assets:bank:checking
+
+2026-02-05 groceries
+    expenses:food              $25.00  ; date2: 2026-03-01
+    assets:bank:checking
+
+2026-02-14=2026-01-30 ! rent booked early
+    expenses:rent             $900.00
+    assets:bank:checking
+
+2026-03-02 pay
+    assets:bank:checking    $2,000.00
+    revenues:salary
+
+2026-03-20 transfer
+    assets:bank:savings       $300.00  ; date: 2026-04-01, date2: 2026-04-02
+    assets:bank:checking

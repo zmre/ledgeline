@@ -931,11 +931,24 @@ export interface BulkPlan {
  * grouped by file, which the engine writes all or nothing.
  */
 export function planBulk(names: readonly string[], op: BulkOp, files: readonly AccountFile[], targetFor: (name: string) => AccountFile | null): BulkPlan {
+    return planEdits(
+        names.map((name) => ({name, op})),
+        files,
+        targetFor
+    );
+}
+
+/** {@link planBulk} with an op per account: "Declare these types" sets a different `type:` on each. */
+export function planEdits(
+    changes: readonly {readonly name: string; readonly op: BulkOp}[],
+    files: readonly AccountFile[],
+    targetFor: (name: string) => AccountFile | null
+): BulkPlan {
     const declared = declarations(files);
     const lines: BulkLine[] = [];
     const byFile = new Map<string, SaveAccountEdit[]>();
     let problem: string | null = null;
-    for (const name of names) {
+    for (const {name, op} of changes) {
         const entry = declared.get(name) ?? null;
         const before = toForm(name, entry);
         const after = setTag(before, op.key, op.value);

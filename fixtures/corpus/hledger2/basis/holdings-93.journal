@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 93: 93. When some holdings have no market price, the totals' value, gains and XIRR are those of the others,
+; hledger main hledger/test/holdings.test, input of case 93: 93. When some holdings have no market price, the totals' value, gains and XIRR are those of the others,
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAA ; lots:
 commodity BBB ; lots:

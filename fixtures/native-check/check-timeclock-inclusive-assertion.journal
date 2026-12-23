@@ -1,0 +1,11 @@
+; check (assertions): an inclusive assertion on a parent counts the time
+; entries its subaccounts get.
+commodity $1000.00
+commodity 1.00h
+account client
+account client:acme
+
+include include/hours.timeclock
+
+2026-01-06 count
+    (client)  0h =* 2.5h

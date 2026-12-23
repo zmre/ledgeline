@@ -1,0 +1,165 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-03-01",
+    "tdate2": null,
+    "tdescription": "sell",
+    "tindex": 3,
+    "tpostings": [
+      {
+        "paccount": "assets:stocks",
+        "pamount": [
+          {
+            "acommodity": "AAPL",
+            "acost": {
+              "contents": {
+                "acommodity": "$",
+                "acost": null,
+                "acostbasis": null,
+                "aquantity": {
+                  "decimalMantissa": 70,
+                  "decimalPlaces": 0,
+                  "floatingPoint": 70
+                },
+                "astyle": {
+                  "ascommodityside": "L",
+                  "ascommodityspaced": false,
+                  "asdecimalmark": ".",
+                  "asdigitgroups": null,
+                  "asprecision": 0,
+                  "asrounding": "NoRounding"
+                }
+              },
+              "tag": "UnitCost"
+            },
+            "acostbasis": {
+              "cbCost": null,
+              "cbDate": null,
+              "cbLabel": null
+            },
+            "aquantity": {
+              "decimalMantissa": -15,
+              "decimalPlaces": 0,
+              "floatingPoint": -15
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": null,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "_ptype",
+            "dispose"
+          ],
+          [
+            "lots",
+            ""
+          ]
+        ],
+        "ptransaction_": "3"
+      },
+      {
+        "paccount": "assets:cash",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 1050,
+              "decimalPlaces": 0,
+              "floatingPoint": 1050
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "3"
+      },
+      {
+        "paccount": "revenues:gain",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -250,
+              "decimalPlaces": 0,
+              "floatingPoint": -250
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "type",
+            "G"
+          ],
+          [
+            "_ptype",
+            "gain"
+          ]
+        ],
+        "ptransaction_": "3"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 12,
+        "sourceName": "fixtures/oracle/reports/upstream/journal/lots-dispose/82.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 16,
+        "sourceName": "fixtures/oracle/reports/upstream/journal/lots-dispose/82.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  }
+]

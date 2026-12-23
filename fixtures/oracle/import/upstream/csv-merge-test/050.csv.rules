@@ -1,0 +1,5 @@
+fields id, date, account, amount
+merge by %id
+each row
+ account %account
+ amount  %amount

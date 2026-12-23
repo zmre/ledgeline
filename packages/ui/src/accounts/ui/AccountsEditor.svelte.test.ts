@@ -1,7 +1,7 @@
 // The shared accounts editor, mounted with a fake host: the table, the
 // inline sheet, saves, suggestions, bulk, rename, and the keys. The book is
 // invented, shaped like the design mockups' `data.js`.
-import {fireEvent, render, screen, within} from "@testing-library/svelte";
+import {cleanup, fireEvent, render, screen, within} from "@testing-library/svelte";
 import {flushSync, tick} from "svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {IS_MAC} from "#ui/keys/chord.js";
@@ -35,6 +35,7 @@ function info(name: string, over: Partial<AccountInfo> = {}): AccountInfo {
         closed: null,
         recentTags: [],
         goal: null,
+        nameHint: null,
         ...over,
     };
 }
@@ -334,6 +335,56 @@ describe("COMPONENT AccountsEditor", () => {
         await tick();
         expect(api.calls.saveFiles).toHaveLength(1);
         expect(screen.queryByTestId("accounts-bulkbar")).toBeNull();
+    });
+
+    // A Spanish book nothing declares: the engine's hints name what each
+    // account is, and one button declares them all.
+    describe("names that are types in another language", () => {
+        const hinted: AccountListing = {
+            ...LISTING,
+            accounts: [
+                ...LISTING.accounts,
+                info("Ingresos:Cursos", {nameHint: {account: "Ingresos", type: "R", word: "Ingresos", languages: ["Spanish"]}}),
+                info("Activo:Caja", {nameHint: {account: "Activo:Caja", type: "C", word: "Caja", languages: ["Spanish", "Portuguese"]}}),
+            ],
+        };
+
+        it("lists each account with the type its name gives, and declares them all in one save", async () => {
+            const {api, cfg} = mount({listing: hinted});
+            const offer = screen.getByTestId("accounts-type-offer");
+            expect(
+                within(offer)
+                    .getAllByTestId("accounts-type-offer-line")
+                    .map((line) => line.textContent?.replace(/\s+/g, " ").trim())
+            ).toEqual(["Activo:Caja → Cash (Spanish or Portuguese)", "Ingresos → Revenue (Spanish)"]);
+            await fireEvent.click(within(offer).getByTestId("accounts-type-offer-declare"));
+            await tick();
+            expect(api.calls.saveFiles).toEqual([
+                {
+                    files: [
+                        {
+                            journalId: "accounts.journal",
+                            revision: "rev-1",
+                            edits: [
+                                {kind: "declare", name: "Activo:Caja", tags: [{name: "type", value: "C"}], note: ""},
+                                {kind: "declare", name: "Ingresos", tags: [{name: "type", value: "R"}], note: ""},
+                            ],
+                        },
+                    ],
+                },
+            ]);
+            expect(cfg.reload).toHaveBeenCalled();
+        });
+
+        it("puts every line aside with Not now, and shows nothing without hints", async () => {
+            const {cfg} = mount({listing: hinted});
+            await fireEvent.click(screen.getByTestId("accounts-type-offer-dismiss"));
+            expect(cfg.onDismiss).toHaveBeenCalledWith("S10 Activo:Caja");
+            expect(cfg.onDismiss).toHaveBeenCalledWith("S10 Ingresos");
+            cleanup();
+            mount();
+            expect(screen.queryByTestId("accounts-type-offer")).toBeNull();
+        });
     });
 
     it("selects with space and clears with Escape", () => {

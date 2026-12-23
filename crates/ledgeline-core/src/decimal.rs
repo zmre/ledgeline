@@ -303,6 +303,22 @@ impl Dec {
         Self::new(mantissa, places)
     }
 
+    /// Every place this value holds, with `.` for the mark and no digit
+    /// groups (`1234.5`, `-62.50`, `900`): hledger's `show` of a quantity,
+    /// which names a posting under `--pivot amt`.
+    #[must_use]
+    pub fn plain(&self) -> String {
+        let digits = self.mantissa.unsigned_abs().to_string();
+        let sign = if self.mantissa < 0 { "-" } else { "" };
+        let places = self.places as usize;
+        if places == 0 {
+            return format!("{sign}{digits}");
+        }
+        let padded = format!("{digits:0>width$}", width = places + 1);
+        let (whole, fraction) = padded.split_at(padded.len() - places);
+        format!("{sign}{whole}.{fraction}")
+    }
+
     /// Display-boundary conversion to `f64` (`mantissa / 10^places`), lossy
     /// above 2^53.
     ///

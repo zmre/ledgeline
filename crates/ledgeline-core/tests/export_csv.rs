@@ -67,8 +67,12 @@ fn journals(dir: &Path) -> Vec<PathBuf> {
         for entry in entries.flatten() {
             let path = entry.path();
             // `oracle/` is the oracle's test corpus (hledger's own test
-            // journals among it, some failing on purpose), not books.
-            if path.is_dir() && !path.ends_with("fixtures/oracle") {
+            // journals among it, some failing on purpose), not books, and
+            // `native-check/` probes `hledger check` failures on purpose.
+            if path.is_dir()
+                && !path.ends_with("fixtures/oracle")
+                && !path.ends_with("fixtures/native-check")
+            {
                 stack.push(path);
             } else if path.extension().is_some_and(|ext| ext == "journal") {
                 found.push(path);
@@ -82,7 +86,7 @@ fn journals(dir: &Path) -> Vec<PathBuf> {
 /// Fixtures (relative to `fixtures/`) whose export is KNOWN to differ from
 /// hledger's, each with the reason. Every entry is a gap to close, not a
 /// difference to keep; delete the entry when it closes.
-const KNOWN_DIVERGENCES: [(&str, &str); 11] = [
+const KNOWN_DIVERGENCES: [(&str, &str); 8] = [
     (
         "crypto/crypto.journal",
         "18-decimal ETH quantities: `Dec::parse` keeps at most MAX_PARSE_PLACES (10) \
@@ -118,25 +122,11 @@ const KNOWN_DIVERGENCES: [(&str, &str); 11] = [
         "pre-existing: balance assignments are not resolved",
     ),
     (
-        "corpus/hledger2/lots/lots-dispose-65.journal",
-        "pre-existing: equity conversion postings are not modelled",
-    ),
-    (
-        "corpus/hledger2/lots/lots-dispose-66.journal",
-        "pre-existing: equity conversion postings are not modelled",
-    ),
-    // Undeclared commodities: each amount keeps its own written style, while
-    // hledger settles one style per commodity.
-    (
-        "import/written-style/undeclared-left-then-grouped/target.journal",
-        "an undeclared commodity's decimal mark: hledger takes it from the first \
-         amount with digit groups (`1.000,00 EUR` makes `EUR10.00` print as `EUR10,00`)",
-    ),
-    (
         "import/written-style/undeclared-space-groups/target.journal",
-        "hledger shows an undeclared amount grouped with spaces with `.` as its \
-         decimal mark (`1 000,00 kr` prints `1 000.00 kr`, on 1.52 too); display \
-         only, and likely an hledger bug",
+        "hledger pairs `.` with an undeclared commodity's space digit groups once it \
+         has a second amount (`1 000,00 kr` prints `1 000.00 kr`, on 1.52 too), though \
+         it read a decimal comma; Ledgeline keeps the written mark. Display only, and \
+         likely an hledger bug",
     ),
 ];
 

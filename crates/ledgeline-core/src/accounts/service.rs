@@ -226,6 +226,23 @@ pub struct WireAccountInfo {
     closed: Option<String>,
     recent_tags: Vec<WireTagCount>,
     goal: Option<String>,
+    /// The type the name points to in another language, or `null`.
+    name_hint: Option<WireNameHint>,
+}
+
+/// [`crate::reports::NameHint`]: `ingresos` is Spanish for revenue.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireNameHint {
+    /// The account the word names: the root, or a bank or cash subaccount.
+    account: String,
+    /// `A L E R X C`.
+    #[serde(rename = "type")]
+    account_type: &'static str,
+    /// That account's last segment, as written.
+    word: String,
+    /// English names of the languages that use the word.
+    languages: Vec<&'static str>,
 }
 
 /// The summary figure: `Balance`, `This year` or `This month`.
@@ -273,6 +290,12 @@ impl From<AccountOverview> for WireAccountInfo {
                 .map(|(name, count)| WireTagCount { name, count })
                 .collect(),
             goal: account.goal,
+            name_hint: account.name_hint.map(|hint| WireNameHint {
+                account: hint.account,
+                account_type: super::overview::single_letter(hint.account_type),
+                word: hint.word,
+                languages: hint.languages,
+            }),
         }
     }
 }
@@ -1316,6 +1339,41 @@ mod tests {
         assert_eq!(
             source_path(&vault, &main, &journal, "../books/main.journal"),
             None
+        );
+    }
+
+    /// Each account names the type its name points to in another language,
+    /// as `nameHint`, whatever the journal declares; `null` otherwise.
+    #[test]
+    fn the_listing_names_the_type_a_name_points_to() {
+        let vault = MemVault::new().with_file(
+            "main.journal",
+            "2026-01-01\n    Activo:Caja  $1\n    Ingresos:Cursos\n",
+        );
+        let main = vp("main.journal");
+        let journal = parse(&vault, &main);
+        let books = Books {
+            vault: &vault,
+            main: &main,
+        };
+        let listed = serde_json::to_value(listing(books, &journal, true, "2026-06-01")).unwrap();
+        let hint = |name: &str| {
+            listed["accounts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["name"] == name)
+                .unwrap_or_else(|| panic!("{name}"))["nameHint"]
+                .clone()
+        };
+        assert_eq!(
+            hint("Ingresos:Cursos"),
+            serde_json::json!({"account": "Ingresos", "type": "R", "word": "Ingresos", "languages": ["Spanish"]})
+        );
+        assert_eq!(hint("Activo:Caja")["type"], "C");
+        assert_eq!(
+            hint("Activo")["languages"],
+            serde_json::json!(["Spanish", "Portuguese"])
         );
     }
 

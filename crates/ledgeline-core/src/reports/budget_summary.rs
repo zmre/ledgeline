@@ -44,7 +44,7 @@
 //! so a client never negates anything itself.
 
 use super::ReportError;
-use super::account_types::{AccountType, is_account_type};
+use super::account_types::{AccountType, is_group_type};
 use super::budget::{BudgetGaps, BudgetReport};
 use super::mixed_amount::MixedAmount;
 use super::periods::{bucket_start, days_between};
@@ -554,8 +554,10 @@ pub struct BudgetSummary {
 /// summed over its buckets: the report is already in the basis the reader
 /// chose ([`budget_report_converted`](super::budget::budget_report_converted)),
 /// so nothing is valued here. Leaves are split into Income and Expenses by the
-/// account's EFFECTIVE type ([`is_account_type`], subtypes folded — a declared
-/// `type: G` goal is income), never by name. Those two are the whole
+/// account's EFFECTIVE type ([`is_group_type`], subtypes folded — a declared
+/// `type: G` goal is income), never by name. A line may be a parent the
+/// report is cut to, standing for the accounts beneath it, so the group rule
+/// types it. Those two are the whole
 /// partition, as `budget_gaps` partitions: a goal on an account of neither
 /// type (an asset transfer) has no bar.
 ///
@@ -582,7 +584,7 @@ pub fn budget_summary(
     .filter_map(|(kind, ty)| {
         let lines: Vec<BudgetLine> = leaves
             .iter()
-            .filter(|line| is_account_type(&line.account, declared, ty))
+            .filter(|line| is_group_type(&line.account, declared, ty))
             .cloned()
             .collect();
         (!lines.is_empty()).then(|| section(kind, &lines, elapsed, unpriced))

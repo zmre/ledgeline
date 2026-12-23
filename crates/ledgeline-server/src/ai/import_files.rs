@@ -713,7 +713,7 @@ impl FileStager for ImportFilesStager {
                     }
                     checks.extend(check_rules(
                         hledger.as_ref(),
-                        host.import_engine(),
+                        host.engine_preference(),
                         &scratch,
                         path,
                         text,

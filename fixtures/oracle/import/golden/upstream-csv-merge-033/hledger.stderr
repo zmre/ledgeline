@@ -1,5 +1,0 @@
-hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/033.csv.rules:3:2:
-  |
-3 |  account1 assets:a
-  |  ^
-account1 can't be used in an each row block; use account

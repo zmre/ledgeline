@@ -118,9 +118,9 @@ A phone or iPad doesn't run a model server, so a profile that points at `localho
 
 The app has no hledger, so a few things differ from the desktop:
 
-- There is no `hledger` tool. `totals` is added up by Ledgeline itself.
+- The `hledger` tool offers only some of its reports (see [hledger reports without hledger](#hledger-reports-without-hledger)).
 - Help searches Ledgeline's pages and the accounting guide, but not the hledger manual.
-- In proposed changes, the `hledger check` rows read "not run". The other checks, and the assistant's promises, are checked by Ledgeline (see [The checks](#the-checks)).
+- In proposed changes, Ledgeline answers the `hledger check` rows itself, as it does the other checks and the assistant's promises (see [The checks](#the-checks)).
 
 ## What the assistant may do
 
@@ -216,10 +216,10 @@ At Help:
 At Read, also:
 
 - read Ledgeline's own reports (see [Reading Ledgeline reports](#reading-ledgeline-reports));
-- add up accounts or payees, in total or per month, quarter or year (`totals`). This runs `hledger balance`, so the numbers are hledger's own (in the iOS app, which has no hledger, Ledgeline adds them up itself);
+- add up accounts or payees, in total or per month, quarter or year (`totals`). This asks for `hledger balance`, so the numbers are hledger's own on every device (see [hledger reports without hledger](#hledger-reports-without-hledger));
 - find individual transactions by account, description or payee, dates, amount or tag, newest, oldest or largest first (`transactions`);
 - list the chart of accounts with each account's type;
-- run one of a fixed list of read-only hledger reports, for what the tools above don't cover: `balance`, `register`, `aregister`, `print`, `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi`;
+- run one of a fixed list of read-only hledger reports, for what the tools above don't cover: `balance`, `register`, `aregister`, `print`, `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi` (Ledgeline computes some of these itself; see [hledger reports without hledger](#hledger-reports-without-hledger));
 - build tables from those results and show them as tables or charts (see [Tables and charts](#tables-and-charts)).
 
 The assistant tries these roughly in that order: Ledgeline's reports first, then `totals` and `transactions`, and a raw hledger report only when nothing else fits.
@@ -244,6 +244,20 @@ These limits keep the tools contained:
 - When the assistant writes a shell script for you, it shows the script and doesn't run it. Scripts use only the `hledger` and `ledgeline` commands, and run outside Ledgeline's protections when you run them.
 
 The help tools search the hledger manual built into your own `hledger` program, and the pages of this manual, which are built into Ledgeline. Nothing is fetched from the internet. Without hledger, only this manual is searched. Help answers draw on the hledger manual, Ledgeline's own pages and the [Accounting basics](accounting/index.md) guide, so general bookkeeping questions get answered offline too; the assistant never fetches web pages.
+
+### hledger reports without hledger
+
+Ledgeline computes some of the `hledger` tool's reports itself, and every `totals` answer, with the answer hledger gives, so they work on iPhone and iPad and need no hledger on a computer. Ledgeline's own answer comes first on every device, so the assistant reads the same table on each. Ledgeline's answers are checked against hledger's for the same reports over hundreds of test journals.
+
+Today that is `balance`, `register`, `aregister`, `balancesheet`, `balancesheetequity`, `incomestatement` and `cashflow`, with or without an interval, and with any of the tool's other options: queries (including `type:`, `tag:`, `amt:`, `not:`, `find:`, `change:`, `balance:` and boolean `expr:` queries), periods, depth, tree, historical balances, averages, sorting by amount, cost and market valuation, and pivoting on any field or tag.
+
+These still need hledger:
+
+- `inacct:` and `inacctonly:` queries, and a `date:` inside an `expr:`, `any:` or `all:` query;
+- books that include a CSV file;
+- every other report: `print`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi`.
+
+On a computer, Ledgeline runs hledger for those. It also runs hledger when its own reading of the books stops with an error, such as a failed balance assertion, so the assistant reads hledger's own message. On iPhone and iPad the tool offers only the reports Ledgeline computes, and refuses a request it can't compute exactly, saying what needs hledger. Ledgeline's answers don't read an `hledger.conf`, and neither do hledger's here, since Ledgeline has always run hledger for this tool without one.
 
 ### Reading Ledgeline reports
 
@@ -360,7 +374,7 @@ Ledgeline applies the proposal to a copy of your books in memory and checks the 
 
 - The journal parses and every transaction balances.
 - Only the proposed transactions change. No transaction the proposal doesn't name may change.
-- `hledger check`, `hledger check accounts` and `hledger check commodities`, run on copies of the books before and after. A check that passed before and fails after fails the proposal. A check that was already failing before is shown as "not run" and doesn't block. So is the whole set when hledger isn't available, or when the books include a file by an absolute or `~/` path, or one outside the books' folder: the copies would still point at the real file, so the checks wouldn't see the change.
+- `hledger check`, `hledger check accounts` and `hledger check commodities`, run on copies of the books before and after. A check that passed before and fails after fails the proposal. A check that was already failing before is shown as "not run" and doesn't block. When hledger isn't available, or the books include a file by an absolute or `~/` path, or one outside the books' folder (the copies would still point at the real file, so hledger wouldn't see the change), Ledgeline answers the three checks itself, from the books it has read, with the results hledger gives and the same rule. A check it can't answer exactly, such as one on books that include CSV data, is shown as "not run" with the reason, and doesn't block.
 
 Separately, an amount in a commodity your books don't have is refused before the proposal is staged, unless the proposal declares that commodity. So is an amount or a price with no currency at all (a house priced at `410000` rather than `$410,000.00`), when your books use currencies.
 

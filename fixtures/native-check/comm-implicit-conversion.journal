@@ -1,0 +1,9 @@
+; check commodities: both sides of an implicit conversion are posting
+; amounts, and both are checked.
+commodity EUR
+account assets:bank
+account equity
+
+2026-01-01 exchange
+    assets:bank  10 EUR
+    equity  $-11

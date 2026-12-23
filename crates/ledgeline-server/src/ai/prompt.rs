@@ -118,7 +118,8 @@ fn guidance(tier: Tier) -> &'static str {
 }
 
 /// What changes on a device with no hledger (the iOS app).
-const NO_HLEDGER: &str = "\n\nThis device can't run hledger: there is no hledger tool and \
+const NO_HLEDGER: &str = "\n\nThis device can't run hledger: the hledger tool offers only the \
+     commands it lists, and says what needs hledger when it refuses one; \
      search_docs has only Ledgeline's docs and the accounting guide, not the hledger manual. \
      Answer hledger questions from those and your own knowledge, and say which. A promise \
      about balances can't use market valuation here; promise them at cost or unvalued.";

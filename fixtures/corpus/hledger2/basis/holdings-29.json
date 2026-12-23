@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 29,
   "title": "29. Realised gains of fully disposed lots have no row of their own",
   "journal": "holdings-29.journal",

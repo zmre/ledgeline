@@ -4,69 +4,11 @@
     "tcomment": "",
     "tdate": "2026-01-01",
     "tdate2": null,
-    "tdescription": "",
+    "tdescription": "sale",
     "tindex": 1,
     "tpostings": [
       {
-        "paccount": "assets:bank",
-        "pamount": [
-          {
-            "acommodity": "",
-            "acost": null,
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": 100,
-              "decimalPlaces": 0,
-              "floatingPoint": 100
-            },
-            "astyle": {
-              "ascommodityside": "L",
-              "ascommodityspaced": false,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 0,
-              "asrounding": "NoRounding"
-            }
-          }
-        ],
-        "pbalanceassertion": {
-          "baamount": {
-            "acommodity": "",
-            "acost": null,
-            "acostbasis": null,
-            "aquantity": {
-              "decimalMantissa": 100,
-              "decimalPlaces": 0,
-              "floatingPoint": 100
-            },
-            "astyle": {
-              "ascommodityside": "L",
-              "ascommodityspaced": false,
-              "asdecimalmark": ".",
-              "asdigitgroups": null,
-              "asprecision": 0,
-              "asrounding": "NoRounding"
-            }
-          },
-          "bainclusive": false,
-          "baposition": {
-            "sourceColumn": 1,
-            "sourceLine": 1,
-            "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/032.csv"
-          },
-          "batotal": false
-        },
-        "pcomment": "",
-        "pdate": null,
-        "pdate2": null,
-        "poriginal": null,
-        "preal": "RealPosting",
-        "pstatus": "Unmarked",
-        "ptags": [],
-        "ptransaction_": "1"
-      },
-      {
-        "paccount": "income:job",
+        "paccount": "income:sales",
         "pamount": [
           {
             "acommodity": "",
@@ -88,13 +30,55 @@
           }
         ],
         "pbalanceassertion": null,
-        "pcomment": "",
+        "pcomment": "order:1, amount -100, sales",
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
         "preal": "RealPosting",
         "pstatus": "Unmarked",
-        "ptags": [],
+        "ptags": [
+          [
+            "order",
+            "1"
+          ]
+        ],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "assets:receivable",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 100,
+              "decimalPlaces": 0,
+              "floatingPoint": 100
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "order:1, amount 100",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "order",
+            "1"
+          ]
+        ],
         "ptransaction_": "1"
       }
     ],
@@ -107,7 +91,7 @@
       },
       {
         "sourceColumn": 1,
-        "sourceLine": 3,
+        "sourceLine": 2,
         "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/032.csv"
       }
     ],

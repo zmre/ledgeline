@@ -92,9 +92,11 @@ mod expr;
 mod fast_trim;
 mod lots;
 mod semantics;
+pub(crate) use semantics::settle_after_lots;
 pub(crate) use semantics::unit_alias_rates;
 
 use account_aliases::AliasRule;
+pub use account_aliases::CliAliases;
 use fast_trim::FastTrim;
 
 use crate::decimal::{Dec, DecError, MAX_PARSE_PLACES};
@@ -109,7 +111,7 @@ use crate::time::{TimeFormat, timeclock, timedot};
 use crate::vault::{EntryKind, LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
 use std::cell::RefCell;
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -406,13 +408,13 @@ struct Ctx<'v> {
     /// [`Journal::leading_comment`] — see [`leading_comment`].
     leading_comment: Option<String>,
     tindex: u32,
-    /// The index the next time transaction gets, in its own sequence.
-    time_tindex: u32,
     /// Whether time sources become [`Self::time_transactions`]. Off for a
     /// time book's own read ([`parse_time_rollup`]), which parses every time
     /// file losslessly itself and wants each one recorded, not refused.
     build_time: bool,
     commodity_aliases: Vec<CommodityAlias>,
+    /// See [`Journal::declared_commodities`].
+    declared_commodities: Vec<Commodity>,
     assert_rules: Vec<AssertRule>,
     findings: Vec<ParseFinding>,
     /// Amount-level notes not yet placed as findings.
@@ -460,9 +462,9 @@ impl<'v> Ctx<'v> {
             includes_admitted: 0,
             leading_comment: None,
             tindex: 0,
-            time_tindex: 0,
             build_time: true,
             commodity_aliases: Vec::new(),
+            declared_commodities: Vec::new(),
             assert_rules: Vec::new(),
             findings: Vec::new(),
             notes: RefCell::new(Vec::new()),
@@ -474,6 +476,14 @@ impl<'v> Ctx<'v> {
     /// The journal read, with hledger 2's journal-wide commodity semantics
     /// applied ([`semantics`]).
     fn into_journal(self, source_name: &str) -> Result<Journal, ParseError> {
+        // Every commodity whose amounts were read with a declared style: the
+        // journal's own, or one lent by the journal it is read beside.
+        let declared: HashSet<Commodity> = self
+            .styles
+            .keys()
+            .chain(self.inherited.keys())
+            .cloned()
+            .collect();
         let mut journal = Journal {
             source_name: source_name.to_string(),
             source_files: self.source_files,
@@ -490,6 +500,13 @@ impl<'v> Ctx<'v> {
             commodity_styles: self.commodity_styles,
             commodity_tags: self.commodity_tags,
             commodity_aliases: self.commodity_aliases,
+            declared_commodities: {
+                let mut seen = std::collections::HashSet::new();
+                self.declared_commodities
+                    .into_iter()
+                    .filter(|commodity| seen.insert(commodity.clone()))
+                    .collect()
+            },
             assert_rules: self.assert_rules,
             findings: self.findings,
             prices: self.prices.finish(),
@@ -497,9 +514,13 @@ impl<'v> Ctx<'v> {
             decimal_mark: self.default_decimal_mark,
             leading_comment: self.leading_comment,
         };
-        semantics::finish(&mut journal)?;
+        semantics::finish(&mut journal, &declared)?;
         // After `finish`, so an assignment reads canonical commodities.
-        crate::assignments::resolve_journal(&mut journal)?;
+        if crate::assignments::resolve_journal(&mut journal)? {
+            // hledger settles its styles again once it has balanced, with
+            // the assigned amounts and the legs inferred beside them.
+            semantics::settle_again(&mut journal, &declared);
+        }
         Ok(journal)
     }
 
@@ -1184,6 +1205,17 @@ fn parse_journal_source(
                 // gave a style, or one for another commodity; Ledgeline reads
                 // on with the directive's own style and flags the line.
                 let styled_inline = style.is_some();
+                if styled_inline
+                    && let Some(spec) = directive_spec(trimmed, "commodity")
+                    && lacks_decimal_mark(spec, ctx.default_decimal_mark)
+                {
+                    ctx.find(
+                        FindingKind::Strict,
+                        &source_file,
+                        line_no,
+                        NO_DECIMAL_MARK.to_string(),
+                    );
+                }
                 for (offset, sub) in subdirectives.iter().enumerate() {
                     let Some(spec) = directives::format_subdirective(sub) else {
                         continue;
@@ -1196,7 +1228,8 @@ fn parse_journal_source(
                         )),
                         Ok((declared, format)) if declared == commodity => {
                             style = Some(format);
-                            None
+                            lacks_decimal_mark(spec, ctx.default_decimal_mark)
+                                .then(|| NO_DECIMAL_MARK.to_string())
                         }
                         Ok((declared, _)) => Some(format!(
                             "this format is for {}, not {}; hledger refuses it",
@@ -1210,6 +1243,7 @@ fn parse_journal_source(
                     }
                 }
                 let next = i + 1 + comment_lines + subdirectives.len();
+                ctx.declared_commodities.push(commodity.clone());
                 for alias in directives::commodity_aliases(&commodity, &tags) {
                     if let Some(problem) = semantics::alias_problem(&ctx.commodity_aliases, &alias)
                     {
@@ -1254,6 +1288,16 @@ fn parse_journal_source(
             "D" => {
                 let (commodity, style) = parse_default_commodity_directive(trimmed)
                     .map_err(|e| locate(source_name, line_no, line, e))?;
+                if directive_spec(trimmed, "D")
+                    .is_some_and(|spec| lacks_decimal_mark(spec, ctx.default_decimal_mark))
+                {
+                    ctx.find(
+                        FindingKind::Strict,
+                        &source_file,
+                        line_no,
+                        NO_DECIMAL_MARK.to_string(),
+                    );
+                }
                 ctx.styles.insert(commodity.clone(), style.clone());
                 ctx.commodity_styles
                     .push((commodity.clone(), style.clone()));
@@ -1776,8 +1820,8 @@ fn parse_commodity_directive(
         .strip_prefix("commodity")
         .ok_or_else(|| ParseError::MalformedDirective(line.to_string()))?
         .trim_start();
-    let (spec_part, comment) = split_comment(after);
-    let spec = spec_part.trim();
+    let (_, comment) = split_comment(after);
+    let spec = directive_spec(line, "commodity").unwrap_or_default();
     let (_comment_text, tags) = build_comment(comment);
     if spec.is_empty() {
         return Err(ParseError::MalformedDirective(line.to_string()));
@@ -1801,12 +1845,33 @@ fn parse_commodity_directive(
 
 /// Parse a `D AMOUNT` default-commodity directive into its commodity + style.
 fn parse_default_commodity_directive(line: &str) -> Result<(Commodity, AmountStyle), ParseError> {
-    let after = line
-        .strip_prefix('D')
-        .ok_or_else(|| ParseError::MalformedDirective(line.to_string()))?
-        .trim_start();
-    let (spec_part, _comment) = split_comment(after);
-    parse_commodity_style_spec(spec_part.trim())
+    let spec = directive_spec(line, "D")
+        .ok_or_else(|| ParseError::MalformedDirective(line.to_string()))?;
+    parse_commodity_style_spec(spec)
+}
+
+/// The amount a `commodity` or `D` directive line writes: what follows
+/// `keyword`, without its comment, trimmed. `None` when the line isn't one.
+fn directive_spec<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {
+    let after = line.strip_prefix(keyword)?.trim_start();
+    Some(split_comment(after).0.trim())
+}
+
+/// What hledger says of a `commodity` or `D` directive, or a `format`
+/// subdirective, whose number has no decimal mark ([`lacks_decimal_mark`]).
+const NO_DECIMAL_MARK: &str = "hledger refuses a commodity format with no decimal mark; include a                                decimal point or decimal comma";
+
+/// Whether hledger reads no decimal mark in the number of `spec`, a
+/// `commodity`/`D`/`format` amount, and so refuses it: with a
+/// `decimal-mark` in force (`mark`) only that character is one, else a `.`
+/// or `,` anywhere is. Verified on hledger 2.0.99 and 1.52: `commodity $1000`
+/// is refused, and so is `commodity $1000.00` under `decimal-mark ,`, while
+/// `commodity $1,000` reads a decimal comma and is accepted.
+fn lacks_decimal_mark(spec: &str, mark: Option<char>) -> bool {
+    split_commodity_spec(spec).is_ok_and(|(_, number, _, _)| match mark {
+        Some(mark) => !number.contains(mark),
+        None => !number.contains(['.', ',']),
+    })
 }
 
 /// Parse a commodity + amount-style specimen (e.g. `$1,000.00`, `1.000,00 EUR`)
@@ -3065,11 +3130,10 @@ fn parse_time_source(
                 if postings.is_empty() {
                     continue;
                 }
-                ctx.time_tindex += 1;
                 let last = end.saturating_sub(1).min(file.lines.len() - 1);
                 ctx.time_transactions.push(Transaction {
                     account_prefix: None,
-                    index: Tindex(ctx.time_tindex),
+                    index: Tindex(ctx.tindex),
                     date: day.date.clone(),
                     date2: None,
                     status: Status::Cleared,
@@ -3115,10 +3179,9 @@ fn parse_time_source(
                 let first = file.lines[session.in_line].number;
                 let last = session.out_line.map_or(first, |at| file.lines[at].number);
                 for (date, quantity) in session.segments(None) {
-                    ctx.time_tindex += 1;
                     ctx.time_transactions.push(Transaction {
                         account_prefix: None,
-                        index: Tindex(ctx.time_tindex),
+                        index: Tindex(ctx.tindex),
                         date,
                         date2: None,
                         status: Status::Cleared,
@@ -4118,7 +4181,7 @@ fn strip_ordinal_suffix(word: &str) -> Option<&str> {
 
 /// A weekday name or its three-letter abbreviation, as an ISO number
 /// (1 = Monday), matching `reports::periods`' convention.
-fn weekday_number(word: &str) -> Option<u32> {
+pub(crate) fn weekday_number(word: &str) -> Option<u32> {
     Some(match word {
         "mon" | "monday" => 1,
         "tue" | "tuesday" => 2,
@@ -4385,14 +4448,28 @@ fn parse_header(line: &str) -> Result<Header, ParseError> {
     };
     let (date, date2) = split_date(date_token);
 
-    let (status, after_status) = if let Some(r) = after_date.strip_prefix('*') {
+    let (status, code, description) = split_status_code(after_date);
+    Ok(Header {
+        date,
+        date2,
+        status,
+        code,
+        description: description.to_string(),
+        comment: comment_text,
+        tags,
+    })
+}
+
+/// A header's text after its date (or a `~` rule's after its period): the
+/// `*`/`!` mark, the `(CODE)`, and the description, trimmed.
+pub(crate) fn split_status_code(text: &str) -> (Status, String, &str) {
+    let (status, after_status) = if let Some(r) = text.strip_prefix('*') {
         (Status::Cleared, r.fast_trim_start())
-    } else if let Some(r) = after_date.strip_prefix('!') {
+    } else if let Some(r) = text.strip_prefix('!') {
         (Status::Pending, r.fast_trim_start())
     } else {
-        (Status::Unmarked, after_date)
+        (Status::Unmarked, text)
     };
-
     let (code, after_code) = if let Some(r) = after_status.strip_prefix('(') {
         match r.find(')') {
             Some(close) => (r[..close].to_string(), r[close + 1..].fast_trim_start()),
@@ -4401,16 +4478,7 @@ fn parse_header(line: &str) -> Result<Header, ParseError> {
     } else {
         (String::new(), after_status)
     };
-
-    Ok(Header {
-        date,
-        date2,
-        status,
-        code,
-        description: after_code.fast_trim().to_string(),
-        comment: comment_text,
-        tags,
-    })
+    (status, code, after_code.fast_trim())
 }
 
 fn split_date(token: &str) -> (String, Option<String>) {
@@ -5061,20 +5129,17 @@ fn parse_amount(token: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
             precision,
         },
         None => {
-            // Undeclared commodity: infer the format from the literal, honoring
-            // a declared `decimal-mark` default when present.
+            // Undeclared commodity: the literal's own format, with no decimal
+            // mark when it has none (`$1`). A `decimal-mark` directive only
+            // says how to read the number, so under `decimal-mark ,` the
+            // style of `2 AAA` still has no mark, as hledger records it. Once
+            // the whole journal is read, every amount of the commodity takes
+            // the one style hledger settles from all of them, a missing mark
+            // included (`semantics::settle_style`).
             AmountStyle {
                 side,
                 spaced,
-                // hledger emits "." even for a no-decimal amount of a commodity
-                // that is never written with one (e.g. `$1`), so default to
-                // Some here. The true per-commodity canonical null (a commodity
-                // seen ONLY without a decimal, e.g. `-1712 D`) needs a post-parse
-                // style pass — that's the still-open `precision` corpus gap.
-                decimal_mark: Some(
-                    inferred_mark
-                        .unwrap_or_else(|| default_display_mark(inferred_groups.as_deref())),
-                ),
+                decimal_mark: inferred_mark.filter(|mark| number.contains(*mark)),
                 digit_groups: inferred_groups,
                 precision,
             }
@@ -5355,11 +5420,18 @@ fn group_sums_of<'a>(
 }
 
 /// A posting's contribution to the transaction balance: its cost value (and the
-/// cost commodity's style) if priced, otherwise the amount itself (and its own
-/// style).
+/// cost commodity's style, at the precision hledger shows the product with,
+/// [`Amount::product_precision`]) if priced, otherwise the amount itself (and
+/// its own style).
 fn cost_contribution(amount: &Amount) -> Result<(Commodity, Dec, u32, AmountStyle), ParseError> {
     let (commodity, quantity, style) = cost_value(amount)?;
-    Ok((commodity.clone(), quantity, style.precision, style.clone()))
+    let price = match (&amount.cost, amount.lot_cost()) {
+        (Some(cost), _) => Some(&cost.amount),
+        (None, Some(lot)) => Some(&lot.basis),
+        (None, None) => None,
+    };
+    let precision = price.map_or(style.precision, |price| price.product_precision(quantity));
+    Ok((commodity.clone(), quantity, precision, style.clone()))
 }
 
 /// The borrowed form of [`cost_contribution`]: the `(commodity, quantity,
@@ -5769,11 +5841,23 @@ fn group_residual<'a>(
         .postings
         .iter()
         .filter(|posting| posting.ptype == group && keep(posting))
-        .flat_map(|posting| &posting.amounts)
-        .try_fold(BTreeMap::new(), |mut sums, amount| {
+        .flat_map(|posting| {
+            let cost_posting = posting.lot_marks.cost_posting;
+            posting
+                .amounts
+                .iter()
+                .map(move |amount| (cost_posting, amount))
+        })
+        .try_fold(BTreeMap::new(), |mut sums, (cost_posting, amount)| {
             // The value a priced amount contributes is its COST, exactly as the
-            // inference path values it.
-            let (commodity, quantity, style) = value(amount)?;
+            // inference path values it; unless equity conversion postings
+            // stand for that cost ([`crate::model::LotMarks::cost_posting`]),
+            // when it counts in its own commodity.
+            let (commodity, quantity, style) = if cost_posting {
+                (&amount.commodity, amount.quantity, &amount.style)
+            } else {
+                value(amount)?
+            };
             let entry = match sums.entry(commodity) {
                 // Seeded with the FIRST contribution rather than with a zero at
                 // scale 0. `Dec::add` rescales BOTH operands to the wider scale,
@@ -5794,7 +5878,7 @@ fn group_residual<'a>(
                     entry
                 }
             };
-            if amount.cost.is_none() && amount.lot_cost().is_none() {
+            if cost_posting || (amount.cost.is_none() && amount.lot_cost().is_none()) {
                 let written = entry.written_precision.unwrap_or(0).max(style.precision);
                 entry.written_precision = Some(written);
             } else {
@@ -5944,12 +6028,13 @@ pub(crate) fn is_commodity_char(c: char) -> bool {
         )
 }
 
-/// The decimal mark hledger displays for a literal that has none of its own
-/// (`1.234.567`, where every separator is a digit group).
+/// The decimal mark hledger pairs with a commodity's digit groups when it
+/// settles the commodity's style (`semantics::settle_style`), and the one a
+/// writer ends a grouped whole number with when its style names none.
 ///
-/// It is `.` by default, but a literal whose group separator already IS `.`
+/// It is `.` by default, but a commodity whose group separator already IS `.`
 /// displays with `,` — one character cannot serve as both.
-fn default_display_mark(groups: Option<&DigitGroups>) -> char {
+pub(crate) fn default_display_mark(groups: Option<&DigitGroups>) -> char {
     if groups.map(|group| group.mark) == Some('.') {
         ','
     } else {
@@ -6678,6 +6763,42 @@ mod tests {
         assert_eq!(
             header.tags,
             vec![("trip".to_string(), "denver".to_string())]
+        );
+    }
+
+    /// hledger refuses a commodity format with no decimal mark, read under
+    /// the `decimal-mark` in force; Ledgeline reads on and flags the line.
+    #[test]
+    fn a_commodity_format_without_a_decimal_mark_is_flagged() {
+        let flagged = |text: &str| -> Vec<u32> {
+            parse_journal(text, "marks.journal")
+                .expect("parses")
+                .findings
+                .iter()
+                .filter(|finding| finding.message == NO_DECIMAL_MARK)
+                .map(|finding| finding.line)
+                .collect()
+        };
+        assert_eq!(flagged("commodity $1000\nD 1000 EUR\n"), [1, 2]);
+        assert_eq!(flagged("commodity $\n  format $1000\n"), [2]);
+        assert_eq!(
+            flagged("decimal-mark ,\ncommodity $1000.00\ncommodity 1.000,00 EUR\n"),
+            [2]
+        );
+        let accepted = "commodity $1,000\ncommodity 1.000 EUR\ncommodity GBP\ncommodity \"\"\n\
+                        commodity 1000. CHF\n";
+        assert_eq!(flagged(accepted), Vec::<u32>::new());
+        let declared = parse_journal(
+            &format!("{accepted}D $1,000.00\ncommodity EUR\n"),
+            "marks.journal",
+        )
+        .expect("parses")
+        .declared_commodities;
+        let names: Vec<&str> = declared.iter().map(|c| c.0.as_str()).collect();
+        assert_eq!(
+            names,
+            ["$", "EUR", "GBP", "", "CHF"],
+            "each once, in order; D declares nothing of its own"
         );
     }
 

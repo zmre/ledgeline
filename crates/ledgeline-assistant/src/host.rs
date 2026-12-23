@@ -104,11 +104,25 @@ pub trait AssistantHost: Send + Sync + 'static {
     /// The hledger this app would run, or why there is none.
     fn resolve_hledger(&self) -> Result<Hledger, AppError>;
 
-    /// Which engine reads a rules file the assistant proposes: the native
-    /// one unless the user set the hidden `engine = "hledger"` preference.
-    fn import_engine(&self) -> ledgeline_core::import::engine::EnginePreference {
+    /// Which engine the assistant asks where both could answer: the native
+    /// one (core's rules reader for a rules file it proposes, core's report
+    /// engine for the `hledger` tool's reports) unless the user set the
+    /// hidden `engine = "hledger"` preference, for comparing the two by hand.
+    fn engine_preference(&self) -> ledgeline_core::import::engine::EnginePreference {
         ledgeline_core::import::engine::EnginePreference::Native
     }
+
+    /// Whether a report the native engine answers is asked of hledger too
+    /// (where hledger runs), each difference going to
+    /// [`Self::engine_difference`]. For working on the native engine: the
+    /// apps say yes in debug builds only.
+    fn compare_engines(&self) -> bool {
+        false
+    }
+
+    /// Note where the native engine and hledger answered one request
+    /// differently ([`Self::compare_engines`]).
+    fn engine_difference(&self, _report: &str) {}
 
     /// Lock the books' editor. `None` inside means editing is off.
     fn lock_editor(&self) -> Result<MutexGuard<'_, Option<JournalEditor>>, AppError>;

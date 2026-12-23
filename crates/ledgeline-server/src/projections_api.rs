@@ -854,8 +854,8 @@ struct WireForecastEntry {
     origin: WireOrigin,
     txn: Row<'static>,
     /// The lowercase text the Journal tab's search box matches against —
-    /// [`haystack`], the same text the main journal's free-text filter
-    /// searches, so a query finds the same things on both tabs.
+    /// [`haystack`], the same text the main journal's plain-text search
+    /// reads, so a search finds the same things on both tabs.
     haystack: String,
 }
 

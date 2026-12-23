@@ -132,21 +132,13 @@ pub fn entry(
         }
     }
     if let Some(each) = &program.each_row {
-        let currency = values.get("currency")?.filter(|c| !c.trim().is_empty());
         let group = values.group();
-        super::each_row::postings(
-            program,
-            formats,
-            each,
-            group,
-            currency,
-            &mut |fields, number, row| {
-                if let Some(line) = row_posting(program, mark, fields, number, row)? {
-                    text.push_str(&line);
-                }
-                Ok(())
-            },
-        )?;
+        super::each_row::postings(program, formats, each, group, &mut |fields, number, row| {
+            if let Some(line) = row_posting(program, mark, fields, number, row)? {
+                text.push_str(&line);
+            }
+            Ok(())
+        })?;
     }
     Ok(Entry {
         text,

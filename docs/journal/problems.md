@@ -97,6 +97,8 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Unknown account tag value](#unknown-account-tag-value) | `account-tag` |
 | [Unknown commodity tag value](#unknown-commodity-tag-value) | `commodity-tag` |
 | [Account declared more than once](#account-declared-more-than-once) | `duplicate-account-declaration` |
+| [Postings to an account with no type](#postings-to-an-account-with-no-type) | `untyped-parent` |
+| [An account named for its type, with no type](#an-account-named-for-its-type-with-no-type) | `untyped-type-name` |
 | [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | `kpi-type-mismatch` |
 | [Customer name variants](#customer-name-variants) | `customer-name-variants` |
 | [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) | `recurring-billing-clearing` |
@@ -132,6 +134,8 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Unknown account tag value](#unknown-account-tag-value) | warning | account |
 | [Unknown commodity tag value](#unknown-commodity-tag-value) | warning | file and line |
 | [Account declared more than once](#account-declared-more-than-once) | warning | account |
+| [Postings to an account with no type](#postings-to-an-account-with-no-type) | warning | account |
+| [An account named for its type, with no type](#an-account-named-for-its-type-with-no-type) | warning | account |
 | [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | warning | account |
 | [Customer name variants](#customer-name-variants) | warning | transaction |
 | [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) | info | transaction |
@@ -196,7 +200,8 @@ A line that hledger 1.x read without complaint, but that hledger 2.0 refuses. hl
 - an `end apply year` or `end apply account` with no matching `apply`;
 - a lot written as a subaccount (`assets:broker:{2026-01-15, $50}`) that isn't a valid lot;
 - a regular-expression `alias` that hledger can't use, such as one whose replacement names a group the pattern doesn't have. Ledgeline leaves that alias out;
-- a commodity alias claimed by two commodities, or an alias of an alias. Ledgeline keeps the first.
+- a commodity alias claimed by two commodities, or an alias of an alias. Ledgeline keeps the first;
+- a `commodity`, `format` or `D` amount with no decimal mark, such as `commodity $1000`, or `commodity $1000.00` after `decimal-mark ,`. hledger 1.x refused this too. Write `commodity $1000.00`.
 
 Fix the line as the message says. See [hledger 2](../hledger-2.md).
 
@@ -309,6 +314,37 @@ hledger accepts this and reads the directives as one account, and so does Ledgel
 - If the declarations give different types, hledger doesn't take the first. It ranks the types `A`, `L`, `E`, `R`, `X`, `C`, `V`, `G` and uses the one that comes latest in that list, whichever declaration has it. `type: C` and `type: A` give Cash; `type: L` and `type: E` give Equity. The message tells you which type is used.
 
 Settings → Accounts shows and edits the first declaration and lists where the others are. A tag on another declaration still applies, so an edit on the first may not be the whole story. Keep one declaration and delete the others. To keep them on purpose, add `problems: duplicate-account-declaration` to any of the account's declarations. The **Ignore problems through** date doesn't hide this warning, because a declaration has no date.
+
+### Postings to an account with no type
+
+An account has postings of its own but no type, while the accounts declared under it all have one. In this journal, `ingresos` has no `type:` and its name isn't one hledger recognises, but its subaccounts are declared as revenue:
+
+```journal
+account ingresos:consultoria  ; type: R
+account ingresos:cursos       ; type: R
+
+2026-03-01 Client payment
+    activo:banco             $500
+    ingresos                $-500
+```
+
+Reports classify each posting by its own account's type, so the $500 posted to `ingresos` itself is left out of the income statement, as hledger leaves it out. The `ingresos` row of a report still reads as revenue, because a row stands for all the accounts under it.
+
+Declare the parent's type, here `account ingresos  ; type: R`, or move the postings to one of the subaccounts.
+
+### An account named for its type, with no type
+
+An account has no type, but its name is the word for one in another language. hledger reads only English names as types, so in this journal nothing has a type, and every report leaves these postings out:
+
+```journal
+2026-03-01 Client payment
+    Activo:Caja                 $500
+    Ingresos:Consultoría       $-500
+```
+
+Problems names each account the words type: `Ingresos` is the Spanish word for revenue, and `Caja`, under an asset root, the word for a bank or cash account. The message gives the line to add, such as `account Ingresos  ; type: R`, and **Settings → Accounts** offers to declare all of them at once (see [Suggestions](../settings/accounts.md#suggestions)). A declared type puts the postings back in Ledgeline's reports, in Reporter's and in hledger's.
+
+The words cover Spanish, German, French, Italian, Portuguese, Dutch, Japanese and Chinese. They come from GnuCash's translated account charts: the top-level names for the five main types, such as `Aktiva`, `Passif` or `資産`, and the names of bank and cash accounts under an asset root, such as `Girokonto` or `Conta corrente`. Case and accents don't matter, and `Ertraege` reads as `Erträge`. Ledgeline never classifies an account by these words on its own; they only suggest what to declare. An account with a `track:` tag, or with only `(account)` postings, isn't checked.
 
 ### Startup metric role on the wrong type
 

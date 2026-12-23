@@ -1036,11 +1036,13 @@ fn collect_journals(dir: &Path, out: &mut Vec<PathBuf>) {
         if path.is_dir() {
             // `errors/` are refused journals; `corpus/hledger2/lots/` is checked,
             // as served, by `tests/lots_corpus.rs`. `oracle/` is the oracle's
-            // test corpus (hledger's own test journals among it), not books.
+            // test corpus (hledger's own test journals among it), not books, and
+            // `native-check/` probes `hledger check` failures on purpose.
             if path
                 .file_name()
                 .is_some_and(|name| name == "errors" || name == "lots")
                 || path.ends_with("fixtures/oracle")
+                || path.ends_with("fixtures/native-check")
             {
                 continue;
             }

@@ -1,0 +1,10 @@
+; check (assertions): a failing assert directive is named at its line.
+commodity $1000.00
+account assets:bank
+account equity
+
+assert none  assets:bank
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity  $-10

@@ -1,0 +1,8 @@
+; check commodities: costs (@) are not checked: $ appears only in costs here.
+commodity EUR
+account assets:bank
+account assets:cash
+
+2026-01-01 transfer
+    assets:bank  10 EUR @ $1.10
+    assets:cash  -10 EUR @ $1.10

@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 42: 42. An AVERAGE account's Avg cost and Total cost columns show the pool's
+; hledger main hledger/test/holdings.test, input of case 42: 42. An AVERAGE account's Avg cost and Total cost columns show the pool's
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAPL  ; lots:AVERAGE
 

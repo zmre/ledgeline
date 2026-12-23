@@ -1,7 +1,5 @@
-fields id, date, acct, amt
-merge by %id
+fields id, date, acct, in, out
 each row
- account %acct
- amount  %amt
- if bank
-  comment bank row
+ account    %acct
+ amount-in  %in
+ amount-out %out

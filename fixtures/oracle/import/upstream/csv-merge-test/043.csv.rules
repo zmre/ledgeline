@@ -1,21 +1,3 @@
-skip 1
-fields id, date, type, num, name, description, acctnum, account, debit, credit
-date-format %-m/%-d/%y
-currency $
-
-if %id ^Total
- skip
-
-if %id ^[0-9]+$
- merge while %id ^$
-
-date        %date_2
-code        %num_2
-description %type_2 %name_2
-comment     qbid:%id
-
-each row
- account    %acctnum %account
- amount-in  %debit
- amount-out %credit
- comment    %description
+fields date, x
+each row  ; postings
+ account assets:a

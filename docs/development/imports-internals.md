@@ -48,6 +48,13 @@ in production code where `Command::new` may run hledger. It is shared with Repor
 and runs anything only with `ledgeline-core`'s `process` feature, which the server's
 `external-tools` feature turns on. `crates/ledgeline-server/src/hledger.rs` keeps Ledgeline's
 resolution order. This rule is deliberate and can be enforced.
+Reporter spawns hledger only for a report block that core's `commands` module doesn't compute
+(`print`, `balance`, `register`, `aregister`, `balancesheet`, `balancesheetequity`,
+`incomestatement` and `cashflow` are computed natively); without the `process` feature, as on
+iOS, such a block says what it needs instead.
+The assistant's `hledger` tool works the same way for the reports it reads as JSON (the same
+commands, minus `print`), and also runs hledger when core refuses the journal or an option, so the
+model reads hledger's own message.
 The codebase already refuses to execute a rules file's `source ... | CMD` directive (see
 [Security](#security)), so it would make no sense to then spread process spawning across the
 server.
@@ -326,8 +333,9 @@ Two parts of a native import differ from the hledger path:
 - **Conversion costs.** An entry balanced by two commodities (`$-1000.00`, `925.50 EUR`) is
   written with the cost hledger infers made explicit (`$-1,000.00 @@ 925,50 EUR`, or `@` when the
   first commodity has several postings), by `implied_costs::make_costs_explicit`, after a blank
-  leg is blanked: an entry with a blank leg infers no cost. `hledger import` writes the same
-  `@@`. With `importExplicitCosts = false` the entry keeps the two amounts alone.
+  leg is blanked: an entry with a blank leg infers no cost. hledger main's `import` infers the
+  same cost but writes the two amounts alone, as `importExplicitCosts = false` does, so
+  `tests/import_written_style.rs` compares that form with hledger's text.
   `tests/import_written_costs.rs` reads both forms back, in core and (live) in hledger, against
   hledger's own read of the statement.
 
@@ -624,7 +632,7 @@ The editor has two separate obligations. Mixing them up is how a span editor cor
 
 An `each row` block is one opaque item: its header, then every indented line below it, reading
 through empty and comment lines as an `if` block's assignment run does. A column-1 line ends it,
-even inside an `ifs` table in the block (verified on hledger's csv-merge-rules branch). Its
+even inside an `ifs` table in the block (verified on hledger main). Its
 `account`, `amount` and other lines are never read as top-level assignments.
 
 An `if` block is editable only if every matcher is plain, a **plain line-prefix `&`
@@ -1027,9 +1035,8 @@ from hledger's manual, its own test suite (`hledger/test/csv.test`) and probes o
 the import oracle checks it against hledger itself (see [the oracle](oracle.md)). Imports run on it
 (see [Which engine runs an import](#which-engine-runs-an-import)).
 
-It also runs `merge by`, `merge while` and `each row`, which are on hledger's csv-merge-rules branch
-and not yet in a release. Those come from that branch's manual, its `hledger/test/csv-merge.test`
-and probes of a binary built from it (commit 2e460bb02).
+It also runs `merge by`, `merge while` and `each row`, which hledger added after 2.0. Those come
+from hledger's manual, its `hledger/test/csv-merge.test` and probes of the bundled hledger.
 
 `convert_file(csv, rules)` is the entry point. `convert` takes the data as bytes and reads rules
 files through a closure, so includes work from any vault. The steps follow the manual's own
@@ -1077,11 +1084,8 @@ only one row is there to test.
   file. A `dedup uid` whose value is empty falls back to the same hash.
 - **`timezone`, `%z`, `%Z`.** Refused: hledger converts such times to the computer's time zone,
   so the answer would depend on the machine.
-- **`%{...}` reading an hledger field in `merge by` or `each row`.** Refused as unsupported. In
-  `merge by` it needs that field's value for a record on its own, before merging. In `each row`
-  the branch reads `amount`, `balance`, `comment` and `currency` as the posting's own fields, but a
-  posting block's references don't see the block's defaults, `currency` doesn't see the top-level
-  rule, and the other fields are empty. Each of those is a special case with no test yet.
+- **`%{...}` reading an hledger field in `merge by`.** Refused as unsupported: it needs that
+  field's value for a record on its own, before merging.
 
 ### Where it and hledger differ
 
@@ -1092,6 +1096,11 @@ The oracle lists these in `KNOWN_DIFFERENCES` in `tests/oracle_import.rs`, each 
 
 ### Behaviours worth knowing
 
+- The entries are read as hledger 2 reads them with `--ignore-lots` (`lots::ignoring_lots`), as
+  every import runs it. A lot subaccount in an account rule (`assets:b:{%date, %cost EUR}`) stays
+  in the account name, spelled as hledger writes lot names (`{2026-01-15, 1500 EUR}`), with the lot
+  on the amount too. An amountless leg is balanced as lot tracking balances it: in units opposite
+  an equity account, else at the basis, which becomes an inferred `@` that is not written.
 - An assigned `date2` must be a date, even when its value is empty.
 - A `fields` list needs at least two names.
 - A whole-record matcher sees the record's values joined by commas, whatever the separator.
@@ -1107,12 +1116,23 @@ The oracle lists these in `KNOWN_DIFFERENCES` in `tests/oracle_import.rs`, each 
 - `merge by` compares each following record's values with the first record's, each record read on
   its own; a first record whose values are all empty joins nothing. `merge while` tests each
   following record on its own. Skipped records don't end a group, and `end` does.
-- With `merge by`, `merge while` or `each row` in a file, `%FIELD_1` is the first row's field, as
-  the csv-merge-rules branch reads it. Without them it is no field, as hledger 2.0 reads it.
-- In `each row`, a level's `if` rules beat its unconditional values, and a posting block's own
-  value for a field beats the block's default, `amount`, `amount-in` and `amount-out` counting as
-  one field. Posting blocks don't see the match groups of the `if` rules around them. With any
-  `posting` block in the block, a row matching none makes no posting.
+- `%FIELD_1` is the first row's field, in every rules file (hledger 2.0 reads it as no field). A
+  field declared with a name like `id_2` is just that field, on row 1.
+- When `merge by` or `merge while` joins more rows than the rules read (by `%FIELD_N`, in values,
+  `merge` rules and matchers) and there is no `each row` block, hledger warns once per file, at the
+  first such record, counting the others. `merge N` never warns.
+- In a file with an `each row` block, `amount`, `amount-in`, `amount-out` and `balance` are the
+  block's: a `fields` list naming a column after one just names it, and a rule setting one
+  anywhere else (top level, `if` rule or table) is an error at the first such line.
+- In `each row`, a posting's values come from layers of rules: the posting block's own, over the
+  block's defaults, over the top-level `currency` rule evaluated for the current row. A field takes
+  the first layer that assigns it (`amount`, `amount-in` and `amount-out` counting as one field),
+  and within a layer `if` rules beat unconditional values. In `%{...}`, the field's own name is its
+  value before this rule (an earlier one in the layer, else the layer below's), and another field's
+  name is that field's value for this posting; transaction fields such as `description` are empty
+  there, and a reference back to a field being worked out is empty. A posting block's
+  unconditional values read the match groups of the `if` rule around it first, then those of its
+  own `if` rules. With any `posting` block in the block, a row matching none makes no posting.
 - With two plain numbers, `*` and `/` keep the left one's places: `100.00 / 3` is 33.33, `1 / 3.00`
   is 0.
 

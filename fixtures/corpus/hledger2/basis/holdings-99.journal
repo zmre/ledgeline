@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 99: 99. With a report interval, the XIRR column is shown when some period has an XIRR:
+; hledger main hledger/test/holdings.test, input of case 99: 99. With a report interval, the XIRR column is shown when some period has an XIRR:
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity F  ; lots:
 

@@ -1,0 +1,8 @@
+; check (parseable): Income is not an hledger account type (Revenue is).
+commodity $1000.00
+account assets:bank
+account income:salary  ; type: Income
+
+2026-01-01 pay
+    assets:bank  $10
+    income:salary

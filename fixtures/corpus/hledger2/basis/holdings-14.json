@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 14,
   "title": "14. With --infer-market-prices, transaction costs also provide",
   "journal": "holdings-14.journal",

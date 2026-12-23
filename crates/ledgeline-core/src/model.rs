@@ -193,6 +193,10 @@ pub struct Lot {
     pub notation: LotNotation,
 }
 
+/// The display precision hledger gives a non-terminating decimal, such as a
+/// unit cost divided out of a total (`defaultMaxDisplayPrecision`).
+pub const REPEATING_PRECISION: u32 = 8;
+
 /// A single-commodity amount with an optional cost and lot annotation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Amount {
@@ -242,9 +246,10 @@ impl Amount {
     /// parser would call an imbalance. The two cannot drift into disagreeing
     /// about whether a journal balances.
     ///
-    /// A `@@` TOTAL cost is a magnitude and takes the sign of the amount it
-    /// annotates (as hledger reads it), so `-3 AAPL @@ $600.00` costs
-    /// `$-600.00`.
+    /// A `@@` TOTAL cost is the written total, negated on a negative amount
+    /// (hledger's `costp`): `-3 AAPL @@ $600.00` costs `$-600.00`, and
+    /// `-1 AAPL @@ $-90` costs `$90` (checked on hledger 2.0.99,
+    /// 2026-12-21).
     ///
     /// With no `@`/`@@`, a lot annotation's cost stands in for it, as hledger 2
     /// does: `10 AAPL {$50}` is worth `$500`. A written `@` always wins: this
@@ -257,7 +262,7 @@ impl Amount {
         if let Some(cost) = self.cost.as_deref() {
             let quantity = match cost.kind {
                 CostKind::Unit => self.quantity.mul(cost.amount.quantity)?,
-                CostKind::Total => self.signed_magnitude(cost.amount.quantity)?,
+                CostKind::Total => self.signed_total(cost.amount.quantity)?,
             };
             return Ok((&cost.amount.commodity, quantity));
         }
@@ -281,6 +286,25 @@ impl Amount {
         match self.lot_cost() {
             Some(lot) => Ok((&lot.basis.commodity, self.lot_basis_value(lot)?)),
             None => self.at_cost(),
+        }
+    }
+
+    /// The display precision of `product`, this price times a quantity, as
+    /// hledger shows a posting valued at its cost (`amountCost`, then
+    /// `amountSetFullPrecisionUpTo`): every digit the product has, and never
+    /// fewer than the price's own precision. A price that is a non-terminating
+    /// decimal (it holds more places than it shows, like `$500 / 3`) makes
+    /// the product non-terminating too, shown at [`REPEATING_PRECISION`].
+    ///
+    /// Checked on hledger 2.0.99, 2026-12-21: `0.5 X @ $1.255` gives
+    /// `$-0.6275`, `2 X @ $1.5` gives `$-3.0`, `3 X {{$500}}` gives
+    /// `$-500.00000000`.
+    #[must_use]
+    pub fn product_precision(&self, product: Dec) -> u32 {
+        if self.quantity.normalized().places > self.style.precision {
+            REPEATING_PRECISION
+        } else {
+            self.style.precision.max(product.normalized().places)
         }
     }
 
@@ -320,8 +344,18 @@ impl Amount {
         }
     }
 
-    /// `magnitude`'s absolute value with this amount's sign (a total cost is a
-    /// magnitude).
+    /// A written `@@` total as hledger holds it: negated when this amount is
+    /// negative.
+    pub(crate) fn signed_total(&self, written: Dec) -> Result<Dec, DecError> {
+        if self.quantity.mantissa < 0 {
+            written.neg()
+        } else {
+            Ok(written)
+        }
+    }
+
+    /// `magnitude`'s absolute value with this amount's sign (a lot's
+    /// `{{TOTAL}}` is a magnitude).
     fn signed_magnitude(&self, magnitude: Dec) -> Result<Dec, DecError> {
         let magnitude = magnitude.abs()?;
         if self.quantity.mantissa < 0 {
@@ -501,8 +535,9 @@ pub struct Posting {
     pub lot_marks: LotMarks,
 }
 
-/// hledger's hidden posting tags `_cost-posting`, `_conversion-posting` and
-/// `_atcost-disposal` ([`Posting::lot_marks`]).
+/// hledger's hidden posting tags `_cost-posting`, `_conversion-posting`,
+/// `_atcost-disposal`, and in a report's journal with `--lots`,
+/// `_lotsplit-posting` and `_lot-parent-assertion` ([`Posting::lot_marks`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LotMarks {
     /// `_cost-posting`: equity conversion postings represent this posting's
@@ -515,6 +550,13 @@ pub struct LotMarks {
     /// `_atcost-disposal`: units disposed of without a price, received by a
     /// non-lot account, and so priced at their cost basis.
     pub atcost_disposal: bool,
+    /// `_lotsplit-posting`: one lot's part of a posting lot tracking split
+    /// across several lots, shown on its own with `--lots`.
+    pub lot_split: bool,
+    /// `_lot-parent-assertion`: the zero posting to the parent account that
+    /// carries a balance assertion lot tracking moved off a lot posting,
+    /// shown with `--lots`.
+    pub parent_assertion: bool,
 }
 
 impl Posting {
@@ -557,6 +599,9 @@ pub enum Generated {
     /// both `generated-posting`, and re-infers them on every read, so they
     /// are never written into a file.
     Lots,
+    /// An equity conversion posting `--infer-equity` added for a cost; only
+    /// in the journal of a report given the flag.
+    Conversion,
 }
 
 impl Generated {
@@ -565,7 +610,7 @@ impl Generated {
     pub fn rule(&self) -> Option<&RuleRef> {
         match self {
             Self::Rule(rule) => Some(rule),
-            Self::Lots => None,
+            Self::Lots | Self::Conversion => None,
         }
     }
 }
@@ -841,7 +886,9 @@ pub enum FindingKind {
     /// Syntax hledger 1.x accepted and hledger 2 rejects: a decimal mark that
     /// contradicts the `decimal-mark` directive, `1.2.34` under `decimal-mark
     /// .`, an empty account name part, an unquoted `(` commodity, an `end
-    /// apply` with nothing open. Ledgeline reads it the hledger 1 way.
+    /// apply` with nothing open. Ledgeline reads it the hledger 1 way. Also
+    /// a `commodity` or `D` format with no decimal mark, which hledger 1.x
+    /// refused too, and which Ledgeline reads as written.
     Strict,
     /// An `include` of CSV data or a rules file. hledger 2 converts it;
     /// Ledgeline does not, so its transactions are missing.
@@ -1180,6 +1227,15 @@ impl PeriodicTransaction {
     pub fn has_balance_assignments(&self) -> bool {
         self.postings.iter().any(Posting::is_balance_assignment)
     }
+
+    /// The mark, code and description [`Self::description`] holds, as
+    /// hledger reads them: `~ monthly  ! (C1) rent` forecasts pending
+    /// transactions with code `C1` described `rent`, and `--budget=DESCPAT`
+    /// matches `rent` alone. Checked on hledger 2.0.99, 2026-12-19.
+    #[must_use]
+    pub fn header(&self) -> (Status, String, &str) {
+        crate::parse::split_status_code(&self.description)
+    }
 }
 
 /// A `P DATE COMMODITY PRICE` market-price directive.
@@ -1286,7 +1342,11 @@ pub struct Journal {
     /// Transactions read from `include`d timedot and timeclock files, as
     /// hledger makes them: one per timedot date line, one per day of
     /// a timeclock session, each cleared, with unbalanced virtual postings in
-    /// no commodity (`h` for timeclock). Indexed from 1 in their own sequence.
+    /// no commodity (`h` for timeclock). Each one's [`Transaction::index`] is
+    /// the number of [`Self::transactions`] read before it, so the two lists
+    /// interleave back into the order hledger read them in (a time entry
+    /// with index `n` comes after transaction `n` and before `n + 1`; time
+    /// entries with the same index keep their own order).
     ///
     /// **Never** merged into [`Self::transactions`]: hours are not money, so
     /// no money report, no wire view and no editor ever sees them, and a user
@@ -1324,6 +1384,13 @@ pub struct Journal {
     /// (`parse::semantics`). An alias hledger 2 refuses stays listed here, with
     /// a strict-syntax finding, and is not applied.
     pub commodity_aliases: Vec<CommodityAlias>,
+    /// Every commodity a `commodity` directive declares, each once, in
+    /// first-declaration order: what `hledger check commodities` accepts
+    /// ([`crate::hledger_check`]). Neither [`Self::commodity_styles`] nor
+    /// [`Self::default_commodity`] can say: a symbol-only `commodity EUR`
+    /// declares without a style, and a `D $1,000.00` styles bare numbers
+    /// without declaring `$` (verified on hledger 2.0.99).
+    pub declared_commodities: Vec<Commodity>,
     /// hledger 2 `assert` directives, in file order. Checked as diagnostics
     /// by [`crate::assert_rules`].
     pub assert_rules: Vec<AssertRule>,

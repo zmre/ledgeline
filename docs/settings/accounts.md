@@ -86,13 +86,20 @@ When an account is missing something a report needs, a card says what to add and
 | Suggests | When |
 | --- | --- |
 | A `type:` | The type is only guessed from the name, so renaming the top-level account (or a non-English chart) would drop it from the reports |
-| Picking a type | The account has postings but no type at all |
-| `type: C` | An asset named bank, checking, savings or cash, or linked to bank sync, is declared `A` |
+| The type its name gives | Its name is a type's word in another language, such as `Ingresos` (revenue) or `Girokonto` (a bank account), and nothing declares its type. It's written on the account the word names, usually the top-level one, which covers the accounts under it. See [Names in other languages](#names-in-other-languages) |
+| Picking a type | The account has postings but no type at all, and its name doesn't suggest one |
+| `type: C` | An asset named bank, checking, savings or cash (or a bank or cash account's name in another language, such as `Girokonto`), or linked to bank sync, is declared `A` |
 | `kpi: receivable` or `kpi: payable` | The account sits under a parent named receivable (or payable), or its postings carry `invoice:` (or `bill:`), and no role is set. It is written on that parent, which covers every customer account under it; aging and recognition read a parent's role |
 | `kpi: deferred-revenue` | A liability named deferred or unearned has no role |
 | `bsterm: noncurrent` | An asset or liability named mortgage, loan, property or vehicle has no term |
 | A sibling's tag | At least half of its declared siblings of the same type share an `issection:`, `bsgroup:`, `bsterm:`, `cfsection:` or `kpi:` it lacks |
 | `clearing:` | An account named transfers or clearing whose postings net to zero |
+
+### Names in other languages
+
+hledger reads only English names as types, so a chart of accounts in another language, such as `Activo`, `Pasivo`, `Ingresos` and `Gastos`, has no types until you declare them, and the reports leave it out. When the names are the words for account types, a box above the table lists each account with the type its name gives, such as `Ingresos → Revenue (Spanish)`. **Declare these types** writes a `type:` on each in one save, into the file that holds the accounts' declarations. **Not now** hides the box for those accounts, as a card's **Not now** does. The same accounts show in [Problems](../journal/problems.md#an-account-named-for-its-type-with-no-type).
+
+The words cover Spanish, German, French, Italian, Portuguese, Dutch, Japanese and Chinese, from GnuCash's translated account charts: the top-level names for the five main types, and the names of bank and cash accounts under an asset root. A word that is equity under a liability root, such as `Passiva:Eigenkapital` in a German chart, is offered as Equity. The words never type an account by themselves: what you declare is what Ledgeline, Reporter and hledger all read.
 
 ## Tagging several accounts at once
 
@@ -186,17 +193,20 @@ With an account open:
 
 ## Account types
 
-Reports use hledger's account types to decide whether an account is an asset, a liability, income and so on. Ledgeline works out an account's effective type in this order:
+Reports use hledger's account types to decide whether an account is an asset, a liability, income and so on. Ledgeline works out an account's effective type in this order, the same everywhere: reports, journal searches, `=` rules and `assert` directives:
 
 1. The account's own `type:` tag.
 2. The `type:` tag of its nearest declared parent. A `type: L` on `liabilities` covers `liabilities:visa`.
 3. A guess from the name, the same one hledger 2 makes. The top-level name must be one of these words exactly, in any case: `asset` or `assets`; `liability`, `liabilities`, `debt` or `debts`; `equity`; `income`, `incomes`, `revenue` or `revenues`; `expense` or `expenses`. So `debts:visa` is a liability, but `incometax:federal` gets no type. An asset account with a segment named `cash`, `bank`, `check`, `checking`, `cheque`, `chequing`, `savings`, `saving` or `current` is treated as Cash. Under `equity`, a second segment of `trading`, `trade(s)` or `conversion` is Conversion. Under an income root, a second segment such as `gains`, `losses` or `capital gains` is Gain.
-4. For a parent row that a depth limit creates, the type its declared children agree on.
 
-If none of these steps gives an account a type, the type-based reports leave it out. If a report shows zero where you expect money, check the account's type here first. This matters most for charts of accounts that don't use English root names, such as `activo` or `gastos`. Those get nothing from step 3 and need a `type:` tag.
+A name that stands for a group of accounts has one more step: when none of the three gives it a type, it takes the type all its declared subaccounts agree on. That's a report row cut to a depth, a parent in the accounts list with no postings of its own, a budget goal or projection line on a parent, and the signs of an automatic posting rule's amounts when it matches a parent. A posting is never classified this way. A posting to `ingresos` itself, with no type of its own, is left out of the reports even when its subaccounts are revenue, and [Problems](../journal/problems.md#postings-to-an-account-with-no-type) says so.
+
+hledger differs in one case. When some account declares a Cash, Conversion or Gain type, hledger stops guessing that type from other accounts' names unless the base type (Asset, Equity or Revenue) is declared too. With only `account assets:checking  ; type: C` declared, hledger reads `assets:savings` as a plain asset and Ledgeline reads it as Cash. Declaring `account assets  ; type: A`, or a type on each account, makes the two agree.
+
+If none of these steps gives an account a type, the type-based reports leave it out. If a report shows zero where you expect money, check the account's type here first. This matters most for charts of accounts that don't use English root names, such as `activo` or `gastos`. Those get nothing from step 3 and need a `type:` tag. When the names are type words in another language, Ledgeline offers to declare them for you; see [Names in other languages](#names-in-other-languages).
 
 Cash (`C`) counts as an Asset, Gain (`G`) as Revenue and Conversion (`V`) as Equity, matching hledger.
 
 A declared type always wins over the name, even when the two disagree. `expenses:prepaid ; type: A` is a fine way to keep prepaid expenses on the balance sheet. When a declared type disagrees with the name *and* with something else about the account, it is more likely a typo, and [Problems](../journal/problems.md#a-type-that-looks-like-a-typo) says so. Ledgeline still classifies the account by the type you declared.
 
-The dropdown writes the single-letter codes. If you edit the file by hand, hledger also accepts the singular words (`Asset`, `Liability`, `Expense` and so on). Ledgeline also reads the plurals and `income`, which hledger rejects, so it classifies those accounts instead of dropping them. Use the single letters if you also run hledger from a terminal.
+The dropdown writes the single-letter codes. If you edit the file by hand, hledger also accepts the singular words (`Asset`, `Liability`, `Expense` and so on), and Ledgeline reads every spelling hledger 2 does. Ledgeline also reads the plurals and `income`, which hledger rejects, so it classifies those accounts instead of dropping them. Use the single letters if you also run hledger from a terminal.

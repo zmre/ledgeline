@@ -103,6 +103,23 @@ export interface AccountInfo {
     readonly recentTags: readonly TagCount[];
     /** The first budget line (`~ weekly  (fitness:run)  20 mi`) posting to it, or null. */
     readonly goal: string | null;
+    /** The type the name points to in another language, whatever the journal declares, or null. */
+    readonly nameHint: NameHint | null;
+}
+
+/**
+ * A type's word in another language, from GnuCash's translated account
+ * charts: `Ingresos` is Spanish for revenue. The engine only names it; the
+ * suggestions offer to declare it.
+ */
+export interface NameHint {
+    /** The account the word names: the root (`Ingresos`), or a bank or cash subaccount (`Activo:Caja`). */
+    readonly account: string;
+    readonly type: TypeCode;
+    /** That account's last segment, as written. */
+    readonly word: string;
+    /** English names of the languages that use the word (`Spanish`, `Portuguese`). */
+    readonly languages: readonly string[];
 }
 
 /** `GET /api/accounts`: every account the open journal declares, and what it knows of every other. */

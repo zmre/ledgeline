@@ -1,0 +1,12 @@
+; Invented: a goal on two weekdays of each week.
+
+~ every mon,thu from 2026-01-05
+    (expenses:lunch)    $12
+
+2026-01-05 lunch
+    expenses:lunch   $11
+    assets:cash
+
+2026-01-15 lunch
+    expenses:lunch   $14
+    assets:cash
