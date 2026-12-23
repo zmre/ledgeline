@@ -11,6 +11,7 @@
     import type {Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
     import {DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
     import {lotNote} from "./legs";
+    import {csvNote} from "./rowModel";
     import StatusBadge from "./StatusBadge.svelte";
 
     let {
@@ -32,6 +33,7 @@
 
     const tagText = (tags: [string, string][]): string => tags.map(([name, value]) => (value === "" ? name : `${name}:${value}`)).join(", ");
     const amountText = (posting: Posting): string => (posting.amounts.length === 0 ? "—" : posting.amounts.map((amount) => formatAmount(amount)).join(", "));
+    const origin = $derived(csvNote(txn));
     const txnComment = $derived(commentFreeText(txn.comment));
     const negative = (posting: Posting): boolean => posting.amounts.length > 0 && posting.amounts.every((amount) => amount.qty.m < 0n);
     /** A commodity's style, from the transaction's own amounts (a lot's cost carries none). */
@@ -54,6 +56,7 @@
     <h2 class="mt-1 text-lg font-semibold [overflow-wrap:anywhere]" data-testid="detail-description">{txn.description || "(no description)"}</h2>
 {/if}
 {#if note !== null}<p class="mt-1 text-sm [overflow-wrap:anywhere] text-muted">{note}</p>{/if}
+{#if origin !== null}<p class="mt-1 text-sm [overflow-wrap:anywhere] text-muted" data-testid="detail-csv">{origin}</p>{/if}
 {#if txnComment !== ""}
     <p class="mt-2 text-sm [overflow-wrap:anywhere] whitespace-pre-wrap text-muted" data-testid="detail-comment">{txnComment}</p>
 {/if}

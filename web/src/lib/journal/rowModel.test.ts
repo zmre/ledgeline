@@ -9,6 +9,7 @@ import {
     cardDate,
     centerOffset,
     computeWindow,
+    csvNote,
     displayTotal,
     expandedWithin,
     formatTotals,
@@ -427,5 +428,20 @@ describe("UNIT rows modes", () => {
         expect(effectiveColumns(columns, "compact")).toBe(columns);
         expect(effectiveColumns(columns, "auto")).toEqual({...columns, accounts: true, amount: true});
         expect(effectiveColumns(columns, "detail").status).toBe(false);
+    });
+});
+
+describe("UNIT csvNote", () => {
+    const plain: Transaction = {index: 1, date: "2026-03-01", status: "unmarked", description: "x", code: "", comment: "", tags: [], postings: []};
+
+    it("is null for an entry a journal file holds", () => {
+        expect(csvNote(plain)).toBeNull();
+    });
+
+    it("names the row, the data and the rules of one made from CSV data", () => {
+        const note = csvNote({...plain, csv: {file: "data/bank.csv", line: 4, rules: "data/bank.csv.rules"}});
+        expect(note).toContain("line 4 of data/bank.csv");
+        expect(note).toContain("data/bank.csv.rules");
+        expect(note).toContain("read-only");
     });
 });

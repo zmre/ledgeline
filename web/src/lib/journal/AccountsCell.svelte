@@ -56,7 +56,7 @@
     const autoTitle = $derived(
         `${autoCount} ${autoCount === 1 ? "posting" : "postings"} added by ${autoRules.map((rule) => `= ${rule.query}`).join(", ")} — open the rule`
     );
-    const canEdit = $derived(editing.canEdit && transferEnds === undefined && !compact);
+    const canEdit = $derived(editing.canEdit && transferEnds === undefined && !compact && txn.csv === undefined);
 
     // Room in px for each chip's text, or null when nothing has measured the
     // column (card layout, server render, first frame) — the labels then fall

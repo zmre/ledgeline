@@ -272,6 +272,20 @@ describe("UNIT decodeRow running", () => {
     });
 });
 
+describe("UNIT decodeRow csv", () => {
+    const row = {index: 7, date: "2026-03-28", status: "unmarked", description: "x", code: "", comment: "", tags: [], postings: [], flags: []};
+    const csv = {file: "bank.csv", line: 3, rules: "bank.csv.rules"};
+
+    it("is absent on an entry a journal file holds", () => {
+        expect(decodeRow(row).txn.csv).toBeUndefined();
+    });
+
+    it("names the data, the row and the rules, and a bad one fails the row", () => {
+        expect(decodeRow({...row, csv}).txn.csv).toEqual(csv);
+        expect(() => decodeRow({...row, csv: {...csv, line: "3"}})).toThrow(ApiShapeError);
+    });
+});
+
 describe("UNIT decodeRunningInfo", () => {
     const body = {
         generation: "g7",

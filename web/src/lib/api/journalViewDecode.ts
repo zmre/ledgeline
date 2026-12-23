@@ -361,6 +361,15 @@ export function decodeRow(raw: unknown, context = "row"): JournalRow {
         postings: Object.freeze(arr(value.postings, `${context}.postings`).map((p, i) => decodePosting(p, `${context}.postings[${i}]`))) as Posting[],
     };
     if (value.date2 !== undefined) txn.date2 = str(value.date2, `${context}.date2`);
+    // Additive: only on an entry made from included CSV data.
+    if (value.csv !== undefined) {
+        const csv = obj(value.csv, `${context}.csv`);
+        txn.csv = Object.freeze({
+            file: str(csv.file, `${context}.csv.file`),
+            line: num(csv.line, `${context}.csv.line`),
+            rules: str(csv.rules, `${context}.csv.rules`),
+        });
+    }
     const flags = arr(value.flags, `${context}.flags`).flatMap((flag) => {
         const problem = decodeProblem({...obj(flag, `${context}.flags[]`), tindex: index});
         return problem === null ? [] : [problem];
