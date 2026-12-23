@@ -148,6 +148,7 @@ pub fn apply_journal(journal: &Journal) -> Journal {
     let Journal {
         source_name,
         source_files,
+        data_files,
         transactions,
         time_transactions,
         periodic_transactions,
@@ -203,6 +204,7 @@ pub fn apply_journal(journal: &Journal) -> Journal {
     Journal {
         source_name: source_name.clone(),
         source_files: source_files.clone(),
+        data_files: data_files.clone(),
         transactions,
         time_transactions: time_transactions.clone(),
         periodic_transactions: periodic_transactions.clone(),

@@ -63,8 +63,8 @@ use crate::model::{
     Transaction,
 };
 use crate::parse::{
-    ParseError, ParsedJournal, check_transaction_balances, parse_tags, resolve_source_file,
-    split_account_amount, split_comment, tag_in_segment,
+    CsvConversions, DataSource, ParseError, ParsedJournal, check_transaction_balances, parse_tags,
+    resolve_source_file, split_account_amount, split_comment, tag_in_segment,
 };
 use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 use ropey::Rope;
@@ -182,6 +182,17 @@ pub enum EditError {
     )]
     OutsideFolder {
         /// The file, by its spelling relative to the folder.
+        file: String,
+    },
+    /// The entry is made from a row of CSV data an `include` names, so there
+    /// is no journal text to change: it is made afresh on every read
+    /// ([`Journal::csv_data`]). Nothing ever writes to the data.
+    #[error(
+        "this entry is made from {file}, CSV data the journal includes, so it can't be changed \
+         here; change the data or its rules file instead"
+    )]
+    FromCsv {
+        /// The CSV file, by its place in the journal's folder.
         file: String,
     },
     /// [`JournalEditor::edit_lines`] refused one line: it isn't the text the
@@ -689,6 +700,12 @@ pub struct JournalEditor {
     /// the revision of the bytes last read or written. What
     /// [`Self::changed_sources`] compares against.
     sources: Vec<(VaultPath, Option<Revision>)>,
+    /// The CSV data and rules files the journal is built from, as read. Never
+    /// buffered, so never written.
+    data: Vec<DataSource>,
+    /// Their conversions, so checking an edit neither reads nor converts them
+    /// again.
+    conversions: CsvConversions,
     /// Behind an [`Arc`] so a consumer that wants to *hold* the parsed journal —
     /// the server's snapshot, above all — can share this one allocation instead
     /// of deep-cloning it (PERF-1b: the clone was 86 ms and 284 MB at 200k
@@ -844,7 +861,12 @@ impl JournalEditor {
         parsed: ParsedJournal,
         main_text: Option<(&str, Revision)>,
     ) -> Result<Self, EditError> {
-        let ParsedJournal { journal, sources } = parsed;
+        let ParsedJournal {
+            journal,
+            sources,
+            data,
+            conversions,
+        } = parsed;
         let key_of = |path: &VaultPath| {
             if *path == main {
                 main_key.clone()
@@ -855,6 +877,7 @@ impl JournalEditor {
         let needed: std::collections::HashSet<&Path> = journal
             .transactions
             .iter()
+            .filter(|txn| !journal.is_from_csv(txn))
             .map(|txn| txn.source_file.as_path())
             .chain(std::iter::once(main_key.as_path()))
             .collect();
@@ -893,6 +916,8 @@ impl JournalEditor {
             main_key,
             files,
             sources: revisions,
+            data,
+            conversions,
             journal: Arc::new(journal),
         })
     }
@@ -916,7 +941,8 @@ impl JournalEditor {
     /// Content only: a file rewritten with identical bytes, or merely touched,
     /// is not a change (DL-3), and a file that cannot be read (vanished
     /// mid-save, not downloaded) is. A source the editor never read (an
-    /// override) always counts as changed.
+    /// override) always counts as changed. The CSV data and rules files the
+    /// journal includes are sources too ([`DataSource::changed`]).
     #[must_use]
     pub fn changed_sources(&self) -> Vec<VaultPath> {
         self.sources
@@ -929,6 +955,24 @@ impl JournalEditor {
                 )
             })
             .map(|(path, _)| path.clone())
+            .chain(
+                self.data
+                    .iter()
+                    .filter(|data| data.changed(&*self.vault))
+                    .map(|data| data.path.clone()),
+            )
+            .collect()
+    }
+
+    /// The data each included rules file's `source` rule names now
+    /// ([`DataSource::chosen_now`]), as [`Vault::key`]s: a watcher that knows
+    /// only the files already read would miss a newer one.
+    #[must_use]
+    pub fn chosen_data(&self) -> Vec<PathBuf> {
+        self.data
+            .iter()
+            .filter_map(|data| data.chosen_now(&*self.vault))
+            .map(|path| self.vault.key(&path))
             .collect()
     }
 
@@ -939,6 +983,8 @@ impl JournalEditor {
     pub fn source_fingerprints(&self) -> impl Iterator<Item = (&VaultPath, Option<&Fingerprint>)> {
         self.sources
             .iter()
+            .map(|(path, known)| (path, known))
+            .chain(self.data.iter().map(|data| (&data.path, &data.revision)))
             .map(|(path, known)| (path, known.as_ref().map(|r| &r.fingerprint)))
     }
 
@@ -1181,12 +1227,26 @@ impl JournalEditor {
     /// The rope of the file keyed by `key`, or an internal error if no buffer is
     /// loaded for it (should not happen for a transaction's own `source_file`).
     fn rope_for(&self, key: &Path) -> Result<&Rope, EditError> {
-        self.files.get(key).map(|file| &file.rope).ok_or_else(|| {
-            EditError::Internal(format!(
+        self.files
+            .get(key)
+            .map(|file| &file.rope)
+            .ok_or_else(|| self.no_buffer(key))
+    }
+
+    /// Why there is no buffer for `key`: CSV data never has one.
+    fn no_buffer(&self, key: &Path) -> EditError {
+        match self.journal.csv_data(key) {
+            Some(data) => EditError::FromCsv {
+                file: self
+                    .vault
+                    .vault_path(&data.path)
+                    .map_or_else(|_| data.path.display().to_string(), |path| path.to_string()),
+            },
+            None => EditError::Internal(format!(
                 "no loaded buffer for source file {}",
                 key.display()
-            ))
-        })
+            )),
+        }
     }
 
     /// Reparse the whole journal against the current ropes with `edited_key`'s
@@ -1298,12 +1358,7 @@ impl JournalEditor {
         self.files
             .get(key)
             .map(|file| file.path.clone())
-            .ok_or_else(|| {
-                EditError::Internal(format!(
-                    "no loaded buffer for source file {}",
-                    key.display()
-                ))
-            })
+            .ok_or_else(|| self.no_buffer(key))
     }
 
     /// Reparse the whole journal through the vault with `texts` overriding
@@ -1311,12 +1366,13 @@ impl JournalEditor {
     fn reparse(&self, texts: &HashMap<VaultPath, String>) -> Result<Journal, EditError> {
         #[cfg(test)]
         REPARSES.with(|count| count.set(count.get() + 1));
-        crate::parse::parse_in(
+        crate::parse::parse_reusing(
             &*self.vault,
             &self.main,
             self.main_key.clone(),
             &self.source_name,
             texts,
+            self.conversions.clone(),
         )
         .map(|parsed| parsed.journal)
         .map_err(EditError::ParseInvalidAfterEdit)
@@ -1730,7 +1786,13 @@ impl JournalEditor {
             .iter()
             .find(|(source, _)| source == path)
             .ok_or_else(|| {
-                EditError::Internal(format!("{path} is not one of the journal's files"))
+                if self.data.iter().any(|data| data.path == *path) {
+                    EditError::FromCsv {
+                        file: path.to_string(),
+                    }
+                } else {
+                    EditError::Internal(format!("{path} is not one of the journal's files"))
+                }
             })?
             .1
             .clone()
@@ -2207,7 +2269,7 @@ impl JournalEditor {
         // posting 5,000 recognition entries into a 200k journal take minutes
         // (the `accrual/post_5k` bench).
         let mut placements: Vec<Placement> = Vec::with_capacity(transactions.len());
-        let order = DateOrder::of(&self.journal.transactions);
+        let order = DateOrder::of(&self.journal);
         let mut lines: HashMap<PathBuf, Lines<'_>> = HashMap::new();
         let mut judged: HashMap<PathBuf, bool> = HashMap::new();
         for txn in transactions {
@@ -2218,9 +2280,18 @@ impl JournalEditor {
                 } else {
                     let (predecessor, successor) =
                         order.neighbors(&self.journal.transactions, &txn.date);
-                    let placement =
-                        self.place_between(&txn.date, predecessor, successor, &body, &mut lines)?;
-                    self.keep_in_folder(placement, &body, &mut judged)?
+                    if predecessor.is_none() && successor.is_none() {
+                        self.append_to_main(&body)?
+                    } else {
+                        let placement = self.place_between(
+                            &txn.date,
+                            predecessor,
+                            successor,
+                            &body,
+                            &mut lines,
+                        )?;
+                        self.keep_in_folder(placement, &body, &mut judged)?
+                    }
                 },
             );
         }
@@ -2946,10 +3017,13 @@ impl JournalEditor {
     /// A client echoes it back to [`apply_batch`](Self::apply_batch) to prove it
     /// is editing the transaction it was shown: any byte of it changing —
     /// another tab's save, an external editor — changes the fingerprint.
+    ///
+    /// An entry made from included CSV data has no journal text; its
+    /// fingerprint is of the row it came from, so an edit gets as far as the
+    /// refusal that says so ([`EditError::FromCsv`]).
     #[must_use]
     pub fn transaction_fingerprint(&self, index: Tindex) -> Option<Fingerprint> {
-        self.transaction_source(index)
-            .map(|text| Fingerprint::of_bytes(text.as_bytes()))
+        self.transaction_fingerprints(&[index]).pop().flatten()
     }
 
     /// [`transaction_fingerprint`](Self::transaction_fingerprint) for many
@@ -2965,6 +3039,10 @@ impl JournalEditor {
             .iter()
             .map(|&index| {
                 let txn = self.journal.transactions.get(self.position_of(index)?)?;
+                if self.journal.is_from_csv(txn) {
+                    let row = format!("{}:{}", txn.source_file.display(), txn.source_span.0.line);
+                    return Some(Fingerprint::of_bytes(row.as_bytes()));
+                }
                 let rope = self.rope_for(&txn.source_file).ok()?;
                 let lines = lines_by_file
                     .entry(txn.source_file.as_path())
@@ -3212,6 +3290,13 @@ impl JournalEditor {
             let position = self
                 .position_of(*index)
                 .ok_or_else(|| attributed(at, EditError::TransactionNotFound(index.0)))?;
+            if self
+                .journal
+                .is_from_csv(&self.journal.transactions[position])
+            {
+                let file = &self.journal.transactions[position].source_file;
+                return Err(attributed(at, self.no_buffer(file)));
+            }
             if !seen.insert(position) {
                 return Err(attributed(
                     at,
@@ -3421,23 +3506,28 @@ impl JournalEditor {
         if position == InsertPosition::Append || self.journal.transactions.is_empty() {
             return self.append_to_main(body);
         }
+        // An entry made from CSV data is nobody's neighbour: nothing can be
+        // written beside it.
+        let written = || {
+            self.journal
+                .transactions
+                .iter()
+                .filter(|existing| !self.journal.is_from_csv(existing))
+        };
         // PREDECESSOR: the latest existing transaction dated `<=` the new one. On a
         // date tie `max_by` yields the LAST such in file order, so the new row joins
         // the end of its same-date/period group.
-        let predecessor = self
-            .journal
-            .transactions
-            .iter()
+        let predecessor = written()
             .filter(|existing| existing.date.as_str() <= txn.date.as_str())
             .max_by(|a, b| a.date.cmp(&b.date));
         // SUCCESSOR: the earliest existing transaction dated `>` the new one, the
         // FIRST such in file order on a date tie.
-        let successor = self
-            .journal
-            .transactions
-            .iter()
+        let successor = written()
             .filter(|existing| existing.date.as_str() > txn.date.as_str())
             .min_by(|a, b| a.date.cmp(&b.date));
+        if predecessor.is_none() && successor.is_none() {
+            return self.append_to_main(body);
+        }
         let placement =
             self.place_between(&txn.date, predecessor, successor, body, &mut HashMap::new())?;
         self.keep_in_folder(placement, body, &mut HashMap::new())
@@ -3866,12 +3956,16 @@ pub(crate) fn file_changed_externally(
 /// Transactions by `(date, file order)`, for finding a new transaction's date
 /// neighbours by binary search: the same answer as [`JournalEditor::placement_for`]'s
 /// two scans (the latest-dated `<=`, last in file order on a tie; the
-/// earliest-dated `>`, first in file order on a tie).
+/// earliest-dated `>`, first in file order on a tie). Entries made from CSV
+/// data are left out, as there.
 struct DateOrder(Vec<usize>);
 
 impl DateOrder {
-    fn of(transactions: &[Transaction]) -> Self {
-        let mut order: Vec<usize> = (0..transactions.len()).collect();
+    fn of(journal: &Journal) -> Self {
+        let transactions = &journal.transactions;
+        let mut order: Vec<usize> = (0..transactions.len())
+            .filter(|&at| !journal.is_from_csv(&transactions[at]))
+            .collect();
         order.sort_by(|&a, &b| {
             transactions[a]
                 .date
@@ -6831,6 +6925,9 @@ type TxnSource<'a> = (&'a Path, &'a str);
 /// rescanning its file from the top would be quadratic in a large journal, and
 /// this runs on every edit.
 ///
+/// An entry made from CSV data has no text here, only its file: no edit can
+/// change it, and a reparse makes it from the same conversion.
+///
 /// Borrowed, not copied: a transaction's lines are contiguous in its file, so
 /// its text is one slice. Copying every transaction's text (and path) of a
 /// 200k journal twice per edit was a quarter of a bulk insert.
@@ -6846,12 +6943,16 @@ fn transaction_sources<'a>(
             // Every file a transaction came from is loaded by `load`, so a miss
             // means the edit introduced a source we have no buffer for. Refusing
             // is the safe direction: the guard cannot vouch for what it cannot read.
-            let text = text_of(&txn.source_file).ok_or_else(|| {
-                EditError::Internal(format!(
-                    "no loaded text for source file {}",
-                    txn.source_file.display()
-                ))
-            })?;
+            let text = if journal.is_from_csv(txn) {
+                ""
+            } else {
+                text_of(&txn.source_file).ok_or_else(|| {
+                    EditError::Internal(format!(
+                        "no loaded text for source file {}",
+                        txn.source_file.display()
+                    ))
+                })?
+            };
             let starts: Vec<usize> = std::iter::once(0)
                 .chain(text.match_indices('\n').map(|(at, _)| at + 1))
                 .filter(|&at| at < text.len())

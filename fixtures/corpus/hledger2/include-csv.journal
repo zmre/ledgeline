@@ -1,7 +1,7 @@
-; `include` of a CSV file. hledger 2 converts it with the
-; FILE.rules beside it; Ledgeline reports a csv-include diagnostic instead.
-include include-csv.csv
-
+; `include` of a CSV file, which hledger 2 converts with the FILE.rules
+; beside it.
 2026-01-01 opening
     assets:bank      $100.00
     equity:opening
+
+include include-csv.csv

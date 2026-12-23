@@ -34,8 +34,10 @@
 //!   ([`crate::lots::expand_lot_detail`]): lot subaccounts, one posting
 //!   per lot, balance assertion carriers.
 //!
-//! A CSV `include` (which hledger converts with its rules, and the parser
-//! skips) is not supported yet.
+//! CSV data an `include` names is read by the parser, as hledger reads it
+//! ([`crate::parse`]). Data hledger can't convert either refuses the report
+//! as any syntax it refuses does ([`read_checks`]); data only this engine
+//! won't read refuses it as unsupported.
 
 use crate::hledger_check::{Outcome, read_checks};
 use crate::model::{FindingKind, Journal, Tindex};
@@ -61,7 +63,7 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
     let mut joined: Option<Journal> = None;
     let mut numbered: u32 = 0;
     for raw in files {
-        refuse_csv_include(raw)?;
+        refuse_unread_csv(raw)?;
         let mut file = crate::pipeline::with_time_entries(raw);
         if !aliases.is_empty() {
             rename_accounts(&mut file, &aliases)?;
@@ -98,21 +100,21 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
     Ok(journal)
 }
 
-/// A CSV file included as a journal: hledger converts it with its rules,
-/// and the parser skips it.
-fn refuse_csv_include(journal: &Journal) -> Result<(), CommandError> {
-    match journal
+/// CSV data included in the journal that hledger may read and the parser
+/// didn't: its transactions are missing, so no report over the rest is right.
+fn refuse_unread_csv(journal: &Journal) -> Result<(), CommandError> {
+    let finding = journal
         .findings
         .iter()
-        .find(|finding| finding.kind == FindingKind::CsvInclude)
-    {
-        Some(finding) => Err(CommandError::Unsupported(format!(
-            "a CSV file included as a journal ({}:{})",
+        .find(|finding| finding.kind == FindingKind::CsvUnread);
+    finding.map_or(Ok(()), |finding| {
+        Err(CommandError::Unsupported(format!(
+            "{}:{}: {}",
             finding.source_file.display(),
-            finding.line
-        ))),
-        None => Ok(()),
-    }
+            finding.line,
+            finding.message
+        )))
+    })
 }
 
 /// Every account name in `journal` through the `--alias` options.
@@ -210,6 +212,7 @@ fn add_forecast(
 fn join(mut so_far: Journal, later: Journal) -> Journal {
     so_far.transactions.extend(later.transactions);
     so_far.source_files.extend(later.source_files);
+    so_far.data_files.extend(later.data_files);
     so_far
         .periodic_transactions
         .extend(later.periodic_transactions);

@@ -1,0 +1,11 @@
+; check: a balance asserted by a row of included CSV data fails at that row,
+; counting the journal's own entries before it.
+commodity $1000.00
+account assets:bank
+account expenses:food
+
+2026-01-01 opening
+    assets:bank  $100
+    expenses:food  $-100
+
+include include/balances.csv

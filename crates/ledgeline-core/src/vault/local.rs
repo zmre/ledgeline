@@ -382,6 +382,23 @@ impl Vault for LocalVault {
             .collect())
     }
 
+    fn unlisted_names(&self, dir: &VaultPath) -> Vec<String> {
+        let native = if dir.is_outside() {
+            self.outside_listable(dir).ok()
+        } else {
+            Some(self.native(dir))
+        };
+        let Some(entries) = native.and_then(|native| fs::read_dir(native).ok()) else {
+            return Vec::new();
+        };
+        entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name())
+            .filter(|name| name.to_str().is_none_or(|name| dir.child(name).is_err()))
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect()
+    }
+
     fn canonicalize(&self, path: &VaultPath) -> Result<VaultPath, VaultError> {
         Self::inside_only(path)?;
         // Never resolve through a link to a network share: on Windows that

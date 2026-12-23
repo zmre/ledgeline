@@ -1,0 +1,7 @@
+; check commodities: a commodity only included CSV data uses is undeclared, and
+; named at its row.
+commodity $1000.00
+account assets:bank
+account expenses:food
+
+include include/euros.csv

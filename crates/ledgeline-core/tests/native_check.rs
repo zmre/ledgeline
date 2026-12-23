@@ -62,10 +62,7 @@ const LOCATION_DIFFERS: &[(&str, &str)] = &[
 ];
 
 /// Fixtures the native checks refuse for every command, and why.
-const REFUSED: &[(&str, &str)] = &[(
-    "check-csv-include.journal",
-    "hledger reads the included CSV data; Ledgeline doesn't",
-)];
+const REFUSED: &[(&str, &str)] = &[];
 
 fn dir() -> PathBuf {
     common::fixtures_dir().join("native-check")

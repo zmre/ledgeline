@@ -14,7 +14,8 @@
 //! the first problem:
 //!
 //! 1. **parseable**: what hledger refuses to read ([`FindingKind::Strict`]
-//!    findings, and `type:` tags it doesn't know).
+//!    findings, included CSV data it can't convert
+//!    ([`FindingKind::CsvInclude`]), and `type:` tags it doesn't know).
 //! 2. **autobalanced**: every entry balances
 //!    ([`crate::parse::check_transaction_balances`]).
 //! 3. **lots**: lot tracking's errors ([`FindingKind::Lots`]).
@@ -35,9 +36,9 @@
 //! # Refusing, not guessing
 //!
 //! Where Ledgeline can't give hledger's answer exactly, a command answers
-//! [`Outcome::Unchecked`] with the reason, never a pass: CSV data included
-//! into the journal (hledger converts and checks it, Ledgeline doesn't read
-//! it), and what [`crate::assert_rules::check_assert_rules`] can't evaluate. A command whose
+//! [`Outcome::Unchecked`] with the reason, never a pass: included CSV data
+//! that only Ledgeline doesn't read ([`FindingKind::CsvUnread`]: hledger
+//! converts and checks it), and what [`crate::assert_rules::check_assert_rules`] can't evaluate. A command whose
 //! undecided check is followed by a certain failure still fails: hledger fails
 //! it either way.
 //!
@@ -48,7 +49,8 @@
 //! and a posting's own line for an undeclared account or commodity, found in
 //! the file's text through [`Sources`]. Two are known to differ: a lot error
 //! is named at its entry's first line (hledger names the posting), and a
-//! timedot entry at its date line (hledger names the entry's own line).
+//! timedot entry at its date line (hledger names the entry's own line). An
+//! entry made from included CSV data is named at its record in the CSV file.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -246,19 +248,19 @@ impl Verdicts {
 /// gives the files' text, so a problem can be named at its own line.
 #[must_use]
 pub fn check_journal(raw: &Arc<Journal>, today: &str, sources: &dyn Sources) -> Verdicts {
-    // hledger converts an included CSV file through its rules and checks the
+    // hledger converts included CSV data through its rules and checks the
     // entries it makes like any other (an undeclared account in them fails
-    // `check accounts`). Ledgeline doesn't read them, so no answer is exact.
+    // `check accounts`). Where Ledgeline didn't read it, no answer is exact.
     if let Some(csv) = raw
         .findings
         .iter()
-        .find(|finding| finding.kind == FindingKind::CsvInclude)
+        .find(|finding| finding.kind == FindingKind::CsvUnread)
     {
         let why = Outcome::Unchecked(format!(
-            "{}:{}: hledger reads the CSV data included here and checks it too, and Ledgeline \
-             doesn't read it",
-            csv.source_file.display(),
-            csv.line
+            "{}:{}: {}",
+            dunce::simplified(&csv.source_file).display(),
+            csv.line,
+            csv.message
         ));
         return Verdicts {
             check: why.clone(),
@@ -274,7 +276,10 @@ pub fn check_journal(raw: &Arc<Journal>, today: &str, sources: &dyn Sources) -> 
             false,
         ))
     };
-    let lines = Lines { sources };
+    let lines = Lines {
+        sources,
+        journal: &journal,
+    };
     let defaults = read_checks(&journal, today);
     Verdicts {
         accounts: defaults.clone().then(|| accounts(&journal, &lines)),
@@ -333,12 +338,13 @@ const HLEDGER_TYPE_CODES: [&str; 21] = [
 ];
 
 fn parseable(journal: &Journal) -> Outcome {
-    // A strict-syntax finding is a line hledger 2 refuses to read; the findings
-    // are in the order the parser read them.
+    // A strict-syntax finding is a line hledger 2 refuses to read, as it
+    // refuses CSV data that doesn't convert; the findings are in the order the
+    // parser read them.
     let strict = journal
         .findings
         .iter()
-        .find(|finding| finding.kind == FindingKind::Strict)
+        .find(|finding| matches!(finding.kind, FindingKind::Strict | FindingKind::CsvInclude))
         .map(|finding| Problem::finding(Stage::Parseable, finding));
     Outcome::failing(strict.or_else(|| bad_type_code(journal)))
 }
@@ -523,7 +529,7 @@ fn commodities(journal: &Journal, lines: &Lines<'_>) -> Outcome {
             return Outcome::Fail(Problem::at(
                 Stage::Commodities,
                 file,
-                lines.price(journal, file, at),
+                lines.price(file, at),
                 undeclared_commodity(&commodity),
             ));
         }
@@ -579,6 +585,7 @@ fn undeclared_commodity(commodity: &Commodity) -> String {
 /// the journal has from there, no line is named rather than a wrong one.
 struct Lines<'a> {
     sources: &'a dyn Sources,
+    journal: &'a Journal,
 }
 
 impl Lines<'_> {
@@ -598,7 +605,11 @@ impl Lines<'_> {
 
     /// The line of the `nth` posting `txn`'s file writes: its `nth` indented
     /// line that isn't a comment, below the first.
+    /// None in CSV data, which writes no postings.
     fn written_posting(&self, txn: &Transaction, nth: usize) -> Option<u32> {
+        if self.journal.is_from_csv(txn) {
+            return None;
+        }
         let text = self.sources.text(&txn.source_file)?;
         let first = txn.source_span.0.line as usize;
         let end = txn.source_span.1.line as usize;
@@ -622,9 +633,10 @@ impl Lines<'_> {
 
     /// The line of the price at `at` (in declaration order), which is in
     /// `file`: that file's matching `P` line.
-    fn price(&self, journal: &Journal, file: &Path, at: usize) -> Option<u32> {
+    fn price(&self, file: &Path, at: usize) -> Option<u32> {
         let text = self.sources.text(file)?;
-        let from_file: Vec<usize> = journal
+        let from_file: Vec<usize> = self
+            .journal
             .prices
             .iter()
             .enumerate()
@@ -925,15 +937,28 @@ mod tests {
     }
 
     #[test]
-    fn included_csv_data_leaves_every_command_unchecked() {
+    fn included_csv_data_that_is_not_there_fails_every_command() {
         let j = journal(
             "commodity $1000.00\naccount assets:bank\ninclude bank.csv\n\n2026-01-01\n    \
              assets:bank  $10\n    expenses:x  $-10\n",
         );
         let v = check_journal(&j, TODAY, &NoSources);
         for command in Command::ALL {
+            let (stage, line, _) = failure(v.get(command));
+            assert_eq!((stage, line), (Stage::Parseable, Some(3)), "{command:?}");
+        }
+    }
+
+    #[test]
+    fn included_csv_data_only_ledgeline_refuses_leaves_every_command_unchecked() {
+        let j = journal(
+            "commodity $1000.00\naccount assets:bank\ninclude //server/share/bank.csv\n\n\
+             2026-01-01\n    assets:bank  $10\n    expenses:x  $-10\n",
+        );
+        let v = check_journal(&j, TODAY, &NoSources);
+        for command in Command::ALL {
             assert!(
-                matches!(v.get(command), Outcome::Unchecked(why) if why.contains("CSV")),
+                matches!(v.get(command), Outcome::Unchecked(why) if why.contains("network")),
                 "{command:?}: {:?}",
                 v.get(command)
             );
