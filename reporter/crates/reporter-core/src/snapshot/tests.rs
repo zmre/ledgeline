@@ -64,6 +64,7 @@ fn money() -> DataTable {
         totals: None,
         show: Show::default(),
         styles,
+        converted: None,
     }
 }
 

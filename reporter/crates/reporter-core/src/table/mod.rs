@@ -40,6 +40,9 @@
 //!   and average columns were asked for (`-T`, `-A`; hledger computes both
 //!   regardless, and with `-H` the "total" is the last balance) and whether
 //!   the grand total was turned off (`-N`).
+//! - **What was converted** is in [`DataTable::converted`], for a report at
+//!   cost or market value: which commodities its amounts were converted to,
+//!   and so which are left over (no cost, no price).
 //! - **Text fields.** [`DataTable::fields`] names text columns (an invoice's
 //!   number, a due date) shown after the row header; every row, totals and
 //!   section totals included, has either no [`Row::fields`] or exactly one
@@ -54,6 +57,7 @@
 //!   [`Row::detail`] (the opening balance).
 
 mod build;
+mod conversion;
 // The oracle's equivalence rule for whole tables (test support).
 #[cfg(feature = "oracle")]
 pub mod compare;
@@ -68,6 +72,7 @@ use ledgeline_core::Dec;
 use ledgeline_core::model::AmountStyle;
 
 pub use build::TableError;
+pub use conversion::{Conversion, Converted};
 
 /// The most cells (rows × columns, totals included) a report block may hold.
 /// Past it the block asks the author to narrow the query.
@@ -159,6 +164,10 @@ pub struct DataTable {
     pub show: Show,
     /// How each commodity is displayed.
     pub styles: Styles,
+    /// What a report at cost or market value converted its amounts to, for a
+    /// table of several commodities ([`DataTable::with_conversion`]). `None`
+    /// when it didn't convert, or nothing says what it converted to.
+    pub converted: Option<Converted>,
 }
 
 /// The optional parts of a table hledger was asked to show.
@@ -408,18 +417,21 @@ impl DataTable {
     }
 
     /// The commodity a single-commodity display shows by default: the first
-    /// in the totals row, else the first anywhere.
+    /// in the totals row, else the first anywhere. In a report at cost or
+    /// market value, the first that amounts were converted to
+    /// ([`DataTable::is_shown_commodity`]).
     #[must_use]
     pub fn default_commodity(&self) -> Option<&str> {
         self.totals
-            .as_ref()
-            .and_then(|totals| {
-                totals
-                    .cells
-                    .iter()
-                    .find_map(|c| c.value.commodities().next())
+            .iter()
+            .flat_map(|totals| &totals.cells)
+            .flat_map(|cell| cell.value.commodities())
+            .find(|c| self.is_shown_commodity(c))
+            .or_else(|| {
+                self.commodities()
+                    .into_iter()
+                    .find(|c| self.is_shown_commodity(c))
             })
-            .or_else(|| self.commodities().first().copied())
     }
 
     /// The index of the last column (the latest period), if any.

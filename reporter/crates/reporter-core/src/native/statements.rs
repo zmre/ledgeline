@@ -68,6 +68,7 @@ fn empty(ctx: &Ctx<'_>, kind: TableKind, header: &str, columns: Vec<Column>) -> 
         totals: None,
         show: Show::default(),
         styles: ctx.styles.clone(),
+        converted: None,
     }
 }
 

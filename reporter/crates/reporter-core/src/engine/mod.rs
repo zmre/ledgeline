@@ -288,6 +288,7 @@ mod tests {
             totals: None,
             show: Show::default(),
             styles: Styles::default(),
+            converted: None,
         }
     }
 

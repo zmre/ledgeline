@@ -126,8 +126,9 @@ describe("commodity", () => {
     });
 
     it("recognises the renderer's commodity warnings", () => {
-        expect(isCommodityWarning("the table also has EUR; showing $ (choose with commodity=)")).toBe(true);
-        expect(isCommodityWarning("`commodity=X`: the table has no X; showing $")).toBe(true);
+        // As reporter-core's renderer writes them (render/data.rs).
+        expect(isCommodityWarning("line 3: this shows only $, and the data also has EUR; to choose, add `commodity=$` or `commodity=EUR`")).toBe(true);
+        expect(isCommodityWarning("`commodity=X`: the data has no X, so this shows $")).toBe(true);
         expect(isCommodityWarning("unknown option `foo`")).toBe(false);
     });
 });

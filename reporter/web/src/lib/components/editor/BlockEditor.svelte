@@ -136,6 +136,9 @@
                         <div class="lr-contained overflow-x-auto text-sm">{@html result.html}</div>
                     {/if}
                 </div>
+                {#each result.notes ?? [] as note (note)}
+                    <p class="text-xs text-base-content/70" data-testid="preview-note">{note}</p>
+                {/each}
                 {#each result.warnings as warning (warning)}
                     <p class="text-xs text-warning">
                         {warning}

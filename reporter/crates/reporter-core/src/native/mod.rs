@@ -212,7 +212,8 @@ impl NativeEngine {
             Answer::Budget(report) => DataTable::from_budget(&report, Show::of_spec(spec)),
             Answer::Compound(report) => DataTable::from_compound(&report, Show::of_spec(spec)),
         };
-        check_cells(table.with_pivot_header(spec))
+        let table = check_cells(table.with_pivot_header(spec))?;
+        Ok(table.with_conversion(spec, inputs, &self.today()))
     }
 
     /// Whether [`Self::run_hledger`] computes `spec`'s command and options
