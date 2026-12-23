@@ -131,6 +131,7 @@ impl DataTable {
                 ..show
             },
             styles,
+            converted: None,
         }
     }
 
@@ -161,6 +162,7 @@ impl DataTable {
             totals: Some(totals),
             show,
             styles,
+            converted: None,
         }
     }
 
@@ -200,6 +202,7 @@ impl DataTable {
             totals: Some(totals),
             show,
             styles,
+            converted: None,
         }
     }
 
@@ -251,6 +254,7 @@ impl DataTable {
             totals: Some(totals),
             show,
             styles,
+            converted: None,
         }
     }
 
@@ -523,5 +527,6 @@ fn detail_table(
             tree: false,
         },
         styles,
+        converted: None,
     }
 }

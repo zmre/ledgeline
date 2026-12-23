@@ -130,8 +130,9 @@ fn words(v: Verdict, amount: &str) -> String {
 }
 
 /// One account's bar over `cells` (one column, or every one summed): actual
-/// and goal in the goal's commodity. `None` when no cell has a goal, or the
-/// goals are all in other commodities than `commodity=`.
+/// and goal in the goal's commodity (in a report at cost or market value,
+/// one amounts were converted to, when a goal has it). `None` when no cell
+/// has a goal, or the goals are all in other commodities than `commodity=`.
 fn bar(
     name: &str,
     label: String,
@@ -144,23 +145,30 @@ fn bar(
     if goals.is_empty() {
         return None;
     }
+    let goal_commodities: Vec<&str> = goals.iter().flat_map(|g| g.commodities()).collect();
+    let converted: BTreeSet<&str> = goal_commodities
+        .iter()
+        .copied()
+        .filter(|c| table.is_shown_commodity(c))
+        .collect();
     let commodity = match &common.commodity {
         Some(wanted) => wanted.clone(),
-        None => goals
+        None => goal_commodities
             .iter()
-            .find_map(|g| g.commodities().next())
+            .find(|c| converted.contains(*c))
+            .or(goal_commodities.first())
+            .copied()
             .or_else(|| cells.iter().find_map(|c| c.value.commodities().next()))
             .unwrap_or("")
             .to_string(),
     };
-    let goal_commodities: BTreeSet<&str> = goals.iter().flat_map(|g| g.commodities()).collect();
-    if goal_commodities.len() > 1 {
+    if converted.len() > 1 {
         warnings.push(Warning::new(
             None,
             format!("{name}: the goal has several commodities; showing {commodity}"),
         ));
     }
-    if !goal_commodities.is_empty() && !goal_commodities.contains(commodity.as_str()) {
+    if !goal_commodities.is_empty() && !goal_commodities.contains(&commodity.as_str()) {
         return None;
     }
     // Summed from the first cell, not from zero, so one column reads exactly

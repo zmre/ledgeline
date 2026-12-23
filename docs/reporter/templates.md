@@ -53,7 +53,7 @@ theme      { chart: [14 colours], ink, muted, surface, track, good, warn, bad, i
 block      { id }
 ```
 
-- `value` is the amount in the table's commodity (the block's `commodity=`, else the table's first) as a number, for display. `text` is the same amount formatted as the journal writes it. `amounts` holds every commodity as exact strings.
+- `value` is the amount in the table's commodity (the block's `commodity=`, else the one a chart would show) as a number, for display. `text` is the same amount formatted as the journal writes it. `amounts` holds every commodity as exact strings.
 - A row's `total` is hledger's row total, else the sum of its cells. `series` is its cells' values in order.
 - `goal` and `goal_text` are set in `--budget` tables.
 - The `theme` colours are the theme's CSS variables in the app, so a theme change recolours the block, and fixed colours in a snapshot.

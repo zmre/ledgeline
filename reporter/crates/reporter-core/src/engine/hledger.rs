@@ -106,7 +106,8 @@ impl HledgerEngine {
         if !output.success() {
             return Err(EngineError::failed(&output.stderr_lossy(), inputs));
         }
-        let table = super::check_cells(DataTable::from_hledger_json(spec, &output.stdout)?)?;
+        let table = super::check_cells(DataTable::from_hledger_json(spec, &output.stdout)?)?
+            .with_conversion(spec, inputs, &key.today);
         self.cache.insert(key, table.clone());
         Ok(table)
     }

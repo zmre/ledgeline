@@ -103,6 +103,7 @@ fn table(kind: TableKind, columns: Vec<Column>, rows: Vec<Row>) -> DataTable {
         totals: None,
         show: Show::default(),
         styles: styles(),
+        converted: None,
     }
 }
 
@@ -442,12 +443,20 @@ fn other_commodities_are_named_in_a_warning() {
         .iter()
         .map(ToString::to_string)
         .collect::<String>();
-    assert!(w.contains("also has $") && w.contains("showing mi"), "{w}");
+    assert_eq!(
+        w,
+        "line 3: this shows only mi, and the data also has $; to choose, add `commodity=mi` or \
+         `commodity=$`"
+    );
     let r = render_text("Bar commodity=$", &t);
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
     assert!(r.svg.unwrap().contains("$120.00"));
     let r = render_text("Bar commodity=kcal", &t);
-    assert!(r.warnings.iter().any(|w| w.message.contains("no kcal")));
+    let said: Vec<&str> = r.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        said,
+        ["`commodity=kcal`: the data has no kcal, so this shows mi; it also has $"]
+    );
 }
 
 #[test]

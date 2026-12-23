@@ -28,6 +28,41 @@ fn real_hledger() -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
+/// hledger's own table and the native one agree on what a report at cost
+/// converted, and on the commodity a chart of it shows.
+#[test]
+fn both_engines_know_what_a_report_converted() {
+    let Some(hledger) = real_hledger() else {
+        eprintln!("skipped; set LEDGELINE_HLEDGER to an hledger binary to run it");
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a scratch folder");
+    std::fs::write(
+        dir.path().join("usage.journal"),
+        "P 2026-01-01 HRS EUR 2.00\n\n2026-10-01 usage\n    (usage:alder)  900 HRS\n    \
+         (usage:basil)  4 HRS @@ $20.00\n    (usage:cedar)  7 TRIPS\n",
+    )
+    .expect("journal");
+    let engine = HledgerEngine::resolve([hledger]).expect("hledger resolves");
+    let root = ReportRoot::local(dir.path());
+    let inputs = root.preflight(&[vp("usage.journal")]).expect("pre-flight");
+    for (source, shown) in [
+        ("bal ^usage -M -B", "$"),
+        ("bal ^usage -M -V", "EUR"),
+        ("bal ^usage -M -X EUR", "EUR"),
+        ("bal ^usage -M", "HRS"),
+    ] {
+        let DataSpec::Hledger(spec) = spec(source) else {
+            panic!("{source} is an hledger command");
+        };
+        let theirs = engine.run_on_hledger(&spec, &inputs).expect(source);
+        let ours = engine.run(&DataSpec::Hledger(spec), &inputs).expect(source);
+        assert_eq!(theirs.converted, ours.converted, "{source}");
+        assert_eq!(theirs.default_commodity(), Some(shown), "{source}");
+        assert_eq!(ours.default_commodity(), Some(shown), "{source}");
+    }
+}
+
 #[test]
 fn real_hledger_runs_every_report_shape() {
     let Some(hledger) = real_hledger() else {

@@ -31,7 +31,9 @@ These work on every chart type. A [table](#table) takes only `id`.
 | `fill` | `yes`, `no` | In a dashboard, grow the chart into the height its cell has to spare. See [Views and layout](views.md#filling-a-cell). |
 | `id` | an id | Pins the [block id](blocks.md#block-ids). |
 
-When the data holds more than one commodity and you don't give `commodity=`, the chart shows the first commodity in the totals row and a warning names the others.
+When the data holds more than one commodity and you don't give `commodity=`, the chart shows the first commodity in the totals row, and a warning names the others and the `commodity=` to write.
+
+A source that converts its amounts, to cost (`-B`) or to market value (`-V`, `-X`, `--value`, `--gain`), shows what they were converted to. Amounts with no cost or price can't be converted, so the chart leaves them out without a warning. The [expanded block](writing.md#expanding-a-block) and the block editor's preview say what is missing, such as "Not included: amounts in HRS with no cost.", and the table there lists those amounts. To chart them instead, name their commodity: `commodity=HRS`. You still get the warning when the amounts were converted to more than one commodity, or when none were converted.
 
 ## Table
 

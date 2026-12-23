@@ -97,6 +97,8 @@ export interface BlockResult {
     table: Record<string, unknown> | null;
     grid: Grid | null;
     warnings: string[];
+    /** What its charts leave out with nothing to fix, such as amounts with no cost under `-B`: said in the expanded view and the editor only. */
+    notes?: string[];
     command: string | null;
     native: boolean;
     error: string | null;

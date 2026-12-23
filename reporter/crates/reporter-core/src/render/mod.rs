@@ -178,8 +178,11 @@ pub struct Rendered {
     pub html: Option<String>,
     /// What the chart shows, in words (also the SVG's `<desc>`).
     pub alt_text: String,
-    /// Things the author should know (another commodity not shown, …).
+    /// Things the author should know (another commodity to choose, …).
     pub warnings: Vec<Warning>,
+    /// What the chart leaves out with nothing to fix in the block: shown
+    /// quietly, in the block's expanded view and the editor.
+    pub note: Option<String>,
     /// The SVG's width in px (0 without one).
     pub width: u32,
     /// The SVG's height in px (0 without one).
@@ -196,6 +199,22 @@ pub struct BlockRender {
     pub svg: Option<String>,
     /// The parts' alt texts joined.
     pub alt_text: String,
+}
+
+impl BlockRender {
+    /// The parts' notes ([`Rendered::note`]), each once.
+    #[must_use]
+    pub fn notes(&self) -> Vec<&str> {
+        self.parts
+            .iter()
+            .filter_map(|p| p.note.as_deref())
+            .fold(Vec::new(), |mut seen, note| {
+                if !seen.contains(&note) {
+                    seen.push(note);
+                }
+                seen
+            })
+    }
 }
 
 /// What a kind draws.
@@ -231,6 +250,13 @@ fn render_part(
         .canvas
         .as_ref()
         .map(|c| svg::assemble(&[c], &drawn.title, &drawn.alt, ctx, kind.name));
+    let note = match kind.id {
+        // They show, or can reach, every commodity.
+        KindId::Table | KindId::Template => None,
+        // Each bar is read in its goal's commodity, converted or not.
+        KindId::ActualVsGoal if goals_in_unconverted(table) => None,
+        _ => data::left_out(table, &options.common),
+    };
     let (width, height) = drawn.canvas.as_ref().map_or((0, 0), |c| {
         // Canvas sizes are small positive pixel counts.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -242,11 +268,25 @@ fn render_part(
         html: drawn.html,
         alt_text: drawn.alt,
         warnings,
+        note,
         width,
         height,
     };
     let canvas = drawn.canvas.map(|c| (c, drawn.title));
     (rendered, canvas)
+}
+
+/// Whether a goal is written in a commodity a report at cost or market value
+/// couldn't convert.
+fn goals_in_unconverted(table: &DataTable) -> bool {
+    let unconverted = table.unconverted();
+    table
+        .rows
+        .iter()
+        .flat_map(|row| &row.cells)
+        .filter_map(|cell| cell.goal.as_ref())
+        .flat_map(|goal| goal.commodities())
+        .any(|c| unconverted.contains(&c))
 }
 
 /// Render every display of a block over its table.

@@ -454,6 +454,10 @@ pub(crate) struct BlockResult {
     /// The table as a spreadsheet grid (Excel export).
     pub grid: Option<Value>,
     pub warnings: Vec<String>,
+    /// What the block's charts leave out with nothing to fix (amounts a
+    /// report at cost couldn't convert): the expanded view and the editor
+    /// say it, the page doesn't.
+    pub notes: Vec<String>,
     pub command: Option<String>,
     pub native: bool,
     pub error: Option<String>,
@@ -713,6 +717,7 @@ impl Job<'_> {
             .chain(render.parts.iter().flat_map(|p| &p.warnings))
             .map(ToString::to_string)
             .collect();
+        let notes = render.notes().into_iter().map(str::to_string).collect();
         finish(BlockResult {
             id: block.id.clone(),
             ordinal: block.ordinal,
@@ -730,6 +735,7 @@ impl Job<'_> {
             table: Some(table.to_json()),
             grid: Some(table.to_grid_json()),
             warnings,
+            notes,
             command,
             native,
             error: None,
@@ -758,6 +764,7 @@ fn failed(block: &Block, command: Option<String>, native: bool, error: String) -
             .iter()
             .map(ToString::to_string)
             .collect(),
+        notes: Vec::new(),
         command,
         native,
         error: Some(error),
@@ -779,8 +786,8 @@ fn finish(mut result: BlockResult) -> BlockResult {
         hash.update(part.as_bytes());
         hash.update([0]);
     }
-    for warning in &result.warnings {
-        hash.update(warning.as_bytes());
+    for said in result.warnings.iter().chain(&result.notes) {
+        hash.update(said.as_bytes());
         hash.update([0]);
     }
     if let Some(table) = &result.table {
