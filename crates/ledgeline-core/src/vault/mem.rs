@@ -51,6 +51,8 @@ struct MemState {
     /// link's own directory).
     links: BTreeMap<VaultPath, String>,
     downloads: Vec<VaultPath>,
+    /// See [`MemVault::deferring_downloads`].
+    defer_downloads: bool,
 }
 
 impl MemState {
@@ -113,6 +115,15 @@ impl MemVault {
     #[must_use]
     pub fn new() -> Self {
         Self::with_root(Self::DEFAULT_ROOT)
+    }
+
+    /// This vault with download requests only recorded: a file asked for
+    /// arrives when the test says so ([`Self::set_availability`]), as from a
+    /// slow provider, instead of at once.
+    #[must_use]
+    pub fn deferring_downloads(self) -> Self {
+        self.write_state().defer_downloads = true;
+        self
     }
 
     /// An empty vault whose [`Vault::root`] is `root`.
@@ -630,7 +641,9 @@ impl Vault for MemVault {
     fn request_download(&self, paths: &[VaultPath]) {
         let mut state = self.write_state();
         for path in paths {
-            if let Some(file) = state.files.get_mut(path) {
+            if !state.defer_downloads
+                && let Some(file) = state.files.get_mut(path)
+            {
                 file.availability = Availability::Local;
             }
             state.downloads.push(path.clone());

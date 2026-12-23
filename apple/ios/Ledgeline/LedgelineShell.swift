@@ -38,16 +38,7 @@ final class LedgelineEngine: Engine {
             }
             return engine
         } catch let error as MobileError {
-            throw Self.openError(error)
-        }
-    }
-
-    static func openError(_ error: MobileError) -> EngineOpenError {
-        switch error {
-        case let .NotDownloaded(paths): .notDownloaded(paths)
-        case let .NeedsFolder(message): .needsFolder(message)
-        case let .NeedsLocate(items, message): .needsLocate(items, message)
-        case let .Open(message), let .Internal(message), let .InvalidRequest(message): .failed(message)
+            throw EngineOpenError(error)
         }
     }
 
@@ -57,14 +48,8 @@ final class LedgelineEngine: Engine {
 
     func refresh() async throws -> EngineRefresh {
         let summary = try await app.refresh()
-        let outcome: EngineRefresh.Outcome = switch summary.outcome {
-        case .unchanged: .unchanged
-        case .reloaded: .reloaded
-        case .pending: .pending
-        case .failed: .failed
-        }
         return EngineRefresh(
-            outcome: outcome, notDownloaded: summary.notDownloaded.count, message: summary.message,
+            outcome: .init(summary.outcome), notDownloaded: summary.notDownloaded.count, message: summary.message,
             editable: summary.editable, durationMs: summary.durationMs, needsLocate: summary.needsLocate
         )
     }

@@ -1838,283 +1838,6 @@ public func FfiConverterTypeInvoicerRefreshSummary_lift(_ buf: RustBuffer) throw
 
 
 /**
- * A paper size, in inches, portrait.
- */
-public struct PaperSize: Equatable, Hashable {
-    /**
-     * As MBR's `[pdf] paper` names it: `letter`, `a4`, `legal`, or the
-     * custom size as written (`210x297mm`).
-     */
-    public var name: String
-    public var widthIn: Double
-    public var heightIn: Double
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(
-        /**
-         * As MBR's `[pdf] paper` names it: `letter`, `a4`, `legal`, or the
-         * custom size as written (`210x297mm`).
-         */name: String, widthIn: Double, heightIn: Double) {
-        self.name = name
-        self.widthIn = widthIn
-        self.heightIn = heightIn
-    }
-
-    
-
-    
-}
-
-#if compiler(>=6)
-extension PaperSize: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypePaperSize: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PaperSize {
-        return
-            try PaperSize(
-                name: FfiConverterString.read(from: &buf), 
-                widthIn: FfiConverterDouble.read(from: &buf), 
-                heightIn: FfiConverterDouble.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: PaperSize, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.name, into: &buf)
-        FfiConverterDouble.write(value.widthIn, into: &buf)
-        FfiConverterDouble.write(value.heightIn, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypePaperSize_lift(_ buf: RustBuffer) throws -> PaperSize {
-    return try FfiConverterTypePaperSize.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypePaperSize_lower(_ value: PaperSize) -> RustBuffer {
-    return FfiConverterTypePaperSize.lower(value)
-}
-
-
-/**
- * One page to print to PDF.
- */
-public struct PrintRequest: Equatable, Hashable {
-    /**
-     * The one-time export link on the app's scheme
-     * (`ledgeline-invoicer://localhost/.ledgeline-invoicer/export/<ticket>`):
-     * good once, within a minute. Load it in a web view whose scheme
-     * handler adds the bearer token, as the app's own does: its answer is
-     * a page that replaces itself with the invoice's page (WebKit does not
-     * follow a scheme handler's redirect), which then runs MBR's scripts.
-     */
-    public var url: String
-    /**
-     * The file to write. Its folder exists.
-     */
-    public var outputPath: String
-    /**
-     * The books' MBR `[pdf] paper`; `None` is the device's default (Letter
-     * in the US and Canada, else A4). A template's own `@page` wins.
-     */
-    public var paper: PaperSize?
-    public var landscape: Bool
-    /**
-     * The page margin, a CSS `margin` shorthand (`0.6in 0.5in`).
-     */
-    public var margin: String
-    /**
-     * Print a header and footer (title, date, page numbers).
-     */
-    public var pageNumbers: Bool
-    /**
-     * How long to wait for the page to be ready before printing anyway,
-     * with a warning.
-     */
-    public var timeoutMs: UInt64
-    /**
-     * Print on `load` plus `document.fonts.ready`; otherwise wait for the
-     * page's own `mbr:export-ready:` signal (MBR's export partial).
-     */
-    public var readyOnLoad: Bool
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(
-        /**
-         * The one-time export link on the app's scheme
-         * (`ledgeline-invoicer://localhost/.ledgeline-invoicer/export/<ticket>`):
-         * good once, within a minute. Load it in a web view whose scheme
-         * handler adds the bearer token, as the app's own does: its answer is
-         * a page that replaces itself with the invoice's page (WebKit does not
-         * follow a scheme handler's redirect), which then runs MBR's scripts.
-         */url: String, 
-        /**
-         * The file to write. Its folder exists.
-         */outputPath: String, 
-        /**
-         * The books' MBR `[pdf] paper`; `None` is the device's default (Letter
-         * in the US and Canada, else A4). A template's own `@page` wins.
-         */paper: PaperSize?, landscape: Bool, 
-        /**
-         * The page margin, a CSS `margin` shorthand (`0.6in 0.5in`).
-         */margin: String, 
-        /**
-         * Print a header and footer (title, date, page numbers).
-         */pageNumbers: Bool, 
-        /**
-         * How long to wait for the page to be ready before printing anyway,
-         * with a warning.
-         */timeoutMs: UInt64, 
-        /**
-         * Print on `load` plus `document.fonts.ready`; otherwise wait for the
-         * page's own `mbr:export-ready:` signal (MBR's export partial).
-         */readyOnLoad: Bool) {
-        self.url = url
-        self.outputPath = outputPath
-        self.paper = paper
-        self.landscape = landscape
-        self.margin = margin
-        self.pageNumbers = pageNumbers
-        self.timeoutMs = timeoutMs
-        self.readyOnLoad = readyOnLoad
-    }
-
-    
-
-    
-}
-
-#if compiler(>=6)
-extension PrintRequest: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypePrintRequest: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PrintRequest {
-        return
-            try PrintRequest(
-                url: FfiConverterString.read(from: &buf), 
-                outputPath: FfiConverterString.read(from: &buf), 
-                paper: FfiConverterOptionTypePaperSize.read(from: &buf), 
-                landscape: FfiConverterBool.read(from: &buf), 
-                margin: FfiConverterString.read(from: &buf), 
-                pageNumbers: FfiConverterBool.read(from: &buf), 
-                timeoutMs: FfiConverterUInt64.read(from: &buf), 
-                readyOnLoad: FfiConverterBool.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: PrintRequest, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.url, into: &buf)
-        FfiConverterString.write(value.outputPath, into: &buf)
-        FfiConverterOptionTypePaperSize.write(value.paper, into: &buf)
-        FfiConverterBool.write(value.landscape, into: &buf)
-        FfiConverterString.write(value.margin, into: &buf)
-        FfiConverterBool.write(value.pageNumbers, into: &buf)
-        FfiConverterUInt64.write(value.timeoutMs, into: &buf)
-        FfiConverterBool.write(value.readyOnLoad, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypePrintRequest_lift(_ buf: RustBuffer) throws -> PrintRequest {
-    return try FfiConverterTypePrintRequest.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypePrintRequest_lower(_ value: PrintRequest) -> RustBuffer {
-    return FfiConverterTypePrintRequest.lower(value)
-}
-
-
-/**
- * What a print produced.
- */
-public struct PrintResult: Equatable, Hashable {
-    /**
-     * The size of the file written.
-     */
-    public var bytes: UInt64
-    /**
-     * Anything the user should hear about (the page was not ready in time).
-     */
-    public var warnings: [String]
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(
-        /**
-         * The size of the file written.
-         */bytes: UInt64, 
-        /**
-         * Anything the user should hear about (the page was not ready in time).
-         */warnings: [String]) {
-        self.bytes = bytes
-        self.warnings = warnings
-    }
-
-    
-
-    
-}
-
-#if compiler(>=6)
-extension PrintResult: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypePrintResult: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PrintResult {
-        return
-            try PrintResult(
-                bytes: FfiConverterUInt64.read(from: &buf), 
-                warnings: FfiConverterSequenceString.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: PrintResult, into buf: inout [UInt8]) {
-        FfiConverterUInt64.write(value.bytes, into: &buf)
-        FfiConverterSequenceString.write(value.warnings, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypePrintResult_lift(_ buf: RustBuffer) throws -> PrintResult {
-    return try FfiConverterTypePrintResult.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypePrintResult_lower(_ value: PrintResult) -> RustBuffer {
-    return FfiConverterTypePrintResult.lower(value)
-}
-
-
-/**
  * Where the share sheet points from on iPad: the button, in the page's CSS
  * pixels from the top left of the web view's content.
  */
@@ -2177,85 +1900,6 @@ public func FfiConverterTypeShareAnchor_lift(_ buf: RustBuffer) throws -> ShareA
 #endif
 @Sendable public func FfiConverterTypeShareAnchor_lower(_ value: ShareAnchor) -> RustBuffer {
     return FfiConverterTypeShareAnchor.lower(value)
-}
-
-
-/**
- * Why the host couldn't do it. The message reaches the user (the API's
- * error envelope).
- */
-public 
-enum HostError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
-
-    
-    
-    case Failed(message: String
-    )
-
-    
-
-    
-
-    
-    public var errorDescription: String? {
-        String(reflecting: self)
-    }
-    
-}
-
-#if compiler(>=6)
-extension HostError: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeHostError: FfiConverterRustBuffer {
-    typealias SwiftType = HostError
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HostError {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-
-        
-
-        
-        case 1: return .Failed(
-            message: try FfiConverterString.read(from: &buf)
-            )
-
-         default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: HostError, into buf: inout [UInt8]) {
-        switch value {
-
-        
-
-        
-        
-        case let .Failed(message):
-            writeInt(&buf, Int32(1))
-            FfiConverterString.write(message, into: &buf)
-            
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeHostError_lift(_ buf: RustBuffer) throws -> HostError {
-    return try FfiConverterTypeHostError.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypeHostError_lower(_ value: HostError) -> RustBuffer {
-    return FfiConverterTypeHostError.lower(value)
 }
 
 #if swift(>=5.8)
@@ -2325,30 +1969,6 @@ fileprivate struct FfiConverterOptionTypeFileCoordinator: FfiConverterRustBuffer
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeFileCoordinator.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterOptionTypePaperSize: FfiConverterRustBuffer {
-    typealias SwiftType = PaperSize?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypePaperSize.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypePaperSize.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -2663,28 +2283,28 @@ private let initializationResult: InitializationResult = {
     if (uniffi_invoicer_ffi_checksum_method_invoicerhost_capabilities() != 48197) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_print_pdf() != 9911) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_print_pdf() != 15051) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_share() != 64198) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_share() != 24853) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_copy_file() != 42102) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_copy_file() != 32774) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_url() != 18726) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_url() != 55849) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_file() != 4842) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_file() != 38593) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_pick_file() != 5416) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_pick_file() != 39153) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_in_ledgeline() != 44809) {
+    if (uniffi_invoicer_ffi_checksum_method_invoicerhost_open_in_ledgeline() != 42277) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_invoicer_ffi_checksum_constructor_invoicerapp_open() != 13888) {
+    if (uniffi_invoicer_ffi_checksum_constructor_invoicerapp_open() != 42220) {
         return InitializationResult.apiChecksumMismatch
     }
 

@@ -19,9 +19,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
-use mbr_core::vault::{Entry, LocalVault, Mount, Vault, VaultError, VaultPath};
+use mbr_core::vault::{Availability, Entry, LocalVault, Mount, Vault, VaultError, VaultPath};
 use reporter_core::report::frontmatter::{Frontmatter, locate};
 use serde::{Deserialize, Serialize};
+
+use super::storage::Storage;
 
 /// The most a report may be for the rewrite (MBR reads bigger files as they
 /// are).
@@ -148,14 +150,30 @@ impl Drop for PrintPin {
 pub(crate) struct StripVault {
     local: LocalVault,
     views: Arc<Views>,
+    /// Where requests for files not on the device go ([`Storage::downloads`]).
+    downloads: Option<Arc<dyn ledgeline_core::vault::Vault>>,
 }
 
 impl StripVault {
-    pub(crate) fn new(root: impl Into<PathBuf>, views: Arc<Views>) -> Self {
+    pub(crate) fn new(storage: &Storage, views: Arc<Views>) -> Self {
         Self {
-            local: LocalVault::new(root),
+            local: storage.mbr(),
             views,
+            downloads: storage.downloads(),
         }
+    }
+
+    /// Refuse to read a file that isn't on the device, and ask for it: MBR
+    /// scans on threads of its own, where the read would wait for the
+    /// download and hold up every page.
+    fn require_local(&self, path: &VaultPath) -> Result<(), VaultError> {
+        if self.downloads.is_some() && self.availability(path) == Availability::NotDownloaded {
+            self.request_download(std::slice::from_ref(path));
+            return Err(VaultError::NotDownloaded {
+                path: path.to_string(),
+            });
+        }
+        Ok(())
     }
 
     /// `bytes` of the file at `path` as MBR should see them.
@@ -286,12 +304,14 @@ impl Vault for StripVault {
     }
 
     fn read(&self, path: &VaultPath) -> Result<Vec<u8>, VaultError> {
+        self.require_local(path)?;
         let bytes = self.local.read(path)?;
         Ok(self.shown(path, bytes))
     }
 
     fn read_prefix(&self, path: &VaultPath, max_len: usize) -> Result<Vec<u8>, VaultError> {
         if !is_markdown(path.as_str()) {
+            self.require_local(path)?;
             return self.local.read_prefix(path, max_len);
         }
         let mut bytes = self.read(path)?;
@@ -301,6 +321,7 @@ impl Vault for StripVault {
 
     fn read_range(&self, path: &VaultPath, offset: u64, len: usize) -> Result<Vec<u8>, VaultError> {
         if !is_markdown(path.as_str()) {
+            self.require_local(path)?;
             return self.local.read_range(path, offset, len);
         }
         let bytes = self.read(path)?;
@@ -311,8 +332,18 @@ impl Vault for StripVault {
         Ok(bytes[start..end].to_vec())
     }
 
-    fn availability(&self, path: &VaultPath) -> mbr_core::vault::Availability {
+    fn availability(&self, path: &VaultPath) -> Availability {
         self.local.availability(path)
+    }
+
+    fn request_download(&self, paths: &[VaultPath]) {
+        if let Some(downloads) = &self.downloads {
+            let paths: Vec<_> = paths
+                .iter()
+                .filter_map(|path| ledgeline_core::vault::VaultPath::new(path.as_str()).ok())
+                .collect();
+            downloads.request_download(&paths);
+        }
     }
 
     fn write_atomic(&self, path: &VaultPath, bytes: &[u8]) -> Result<(), VaultError> {
@@ -429,7 +460,10 @@ mod tests {
     #[test]
     fn markdown_is_never_written_through_mbr() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let vault = StripVault::new(dir.path(), Arc::new(Views::default()));
+        let vault = StripVault::new(
+            &Storage::Disk(dir.path().to_path_buf()),
+            Arc::new(Views::default()),
+        );
         let md = VaultPath::new("reports/a.md").expect("path");
         assert!(matches!(
             vault.write_atomic(&md, b"x"),
@@ -448,7 +482,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("r.md"), REPORT).expect("write");
         let views = Arc::new(Views::default());
-        let vault = StripVault::new(dir.path(), Arc::clone(&views));
+        let vault = StripVault::new(&Storage::Disk(dir.path().to_path_buf()), Arc::clone(&views));
         let path = VaultPath::new("r.md").expect("path");
         let full = vault.read_to_string(&path).expect("read");
         assert!(!full.contains("begin lr-"));

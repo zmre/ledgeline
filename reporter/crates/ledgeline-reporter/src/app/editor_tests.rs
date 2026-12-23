@@ -869,7 +869,7 @@ async fn auto_snapshots_follow_the_data() {
 // really lives outside the books (a symlinked journal's target, and what it
 // includes), and a change reported at the target reaches the reports that
 // read it through the link.
-#[cfg(unix)]
+#[cfg(all(unix, feature = "server"))]
 #[tokio::test(flavor = "multi_thread")]
 async fn linked_and_outside_sources_are_watched_and_matched_by_real_path() {
     use super::super::auto_snapshots::affected;

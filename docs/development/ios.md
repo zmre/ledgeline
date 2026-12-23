@@ -14,7 +14,7 @@ in-process, linked as a static library. The app's web view loads
 core's router. There's no socket and no port. The contract between Swift and
 Rust is in `crates/ledgeline-ffi/README.md`.
 
-The Swift is split so the invoicer's app can share it:
+The Swift is split so all three apps can share it:
 
 - `apple/ios/Shared/` is the shell: the scheme handler, the native bridge,
   the saved-books list and its App Group storage, the session, the list and
@@ -27,9 +27,23 @@ The Swift is split so the invoicer's app can share it:
 - `apple/ios/Invoicer/` is the invoicer's: its `App` entry, `InvoicerShell.swift`
   (the `InvoicerApp` adapter, its sample and its `ShellConfig`) and the native
   host.
+- `apple/ios/Reporter/` is Reporter's: its `App` entry, `ReporterShell.swift`
+  (the `ReporterApp` adapter from `reporter/crates/reporter-ffi`), the log
+  sheet (`LogSheet`, `LogDesk`, `TrackClient`, `LogLine`) and the requests that
+  arrive from outside the page (`AppRequest`, `ReporterDesk`). The log sheet
+  calls the same `/api/track` routes as the web page, in-process, so Rust stays
+  the one parser and the one writer.
+
+Reporter's page also says when to hide the native bar. A dashboard or slides
+posts `{type: "chrome", immersive, hidden}`
+(`reporter/web/src/lib/native/controls.svelte.ts`), and `BooksScreen` hides
+the bar, the status bar and the home indicator, unless VoiceOver is on, the
+menu is open or a refresh failed. The page starts under the notch then, so
+Swift hands it the screen's edges as `--ll-native-top`, `-right`, `-bottom`
+and `-left`, and the page passes them to the report's frame.
 
 Each app lists a sample on its first launch and rewrites it on every open, so
-it is always fresh and dated to this month. Both write the same sample books
+it is always fresh and dated to this month. Ledgeline and the Invoicer write the same sample books
 (`write_sample_books()`, `ledgeline_core::sample_books`), each into its own
 `Documents/Sample` folder: Ledgeline's sample journal plus a small side
 business, with a company note, four customers (one with a purchase order, one
@@ -43,10 +57,13 @@ apps don't share one folder (each sample is in its app's own container), so
 Ledgeline's Invoices page still offers no **Open Ledgeline Invoicer** on its
 sample.
 
-Both apps are in the App Group `group.com.zmre.ledgeline`
+Reporter writes its own (`write_sample_reports`):
+the health sample, every date moved so it ends today.
+
+All three apps are in the App Group `group.com.zmre.ledgeline`
 (`Ledgeline/Ledgeline.entitlements`). The saved list is stored in the group's
 defaults and the config folder (`ui-prefs.toml`) in the group container, so
-both apps share them. Bookmarks are per app, so an entry this app has no grant
+the apps share them. Bookmarks are per app, so an entry this app has no grant
 for shows "Allow access". On its first launch after the update, Ledgeline
 copies its old list and config folder into the group once and leaves the old
 copies in place. Without the group (a build signed without it), the app falls
@@ -82,10 +99,12 @@ targets), and `bun`.
 | `just ios-device` | Builds a signed Release app for a device. |
 | `just ios-install` | Installs the last device build on `$LEDGELINE_IOS_DEVICE` and launches it. |
 
-Each recipe calls `apple/ios/build.sh [--app ledgeline|invoicer] <mode>`, and
+Each recipe calls `apple/ios/build.sh [--app ledgeline|invoicer|reporter] <mode>`, and
 the modes are `rust`, `build`, `run`, `device`, `install` and `test`.
 `--app` defaults to `ledgeline`; `--app invoicer` builds the invoicer's app
-(`invoicer-ffi`, `apple/ios/Generated/Invoicer/`). The script's header
+(`invoicer-ffi`, `apple/ios/Generated/Invoicer/`), and `--app reporter`
+builds Reporter's (`reporter-ffi`, `apple/ios/Generated/Reporter/`). Each app
+has its own build folder, `target/ios-derived-data/<app>`. The script's header
 lists its environment variables. These are the ones you'll use most:
 
 - `LEDGELINE_IOS_DEVICE=<udid>`: the phone to build for and install on. Get
@@ -154,6 +173,12 @@ aren't committed.
   the page follows it and the web view opens it outside the app. Test it
   the same way, with the Invoicer installed:
   `xcrun simctl openurl booted "ledgeline-invoicer-app://open?books=<id>"`.
+- Reporter's links work the same way:
+  `xcrun simctl openurl booted "ledgeline-reporter-app://log?account=body:weight"`.
+  In Debug builds, `LEDGELINE_OPEN_SAMPLE` and `LEDGELINE_OPEN_URL` together
+  open the sample and then the link.
+- SwiftUI's `Menu` never says that it opened, and hiding the bar closes it. So
+  the hamburger is a `UIButton` (`Shared/Views/LedgerMenu.swift`).
 - Opening a ledger asks for Face ID or the passcode (per-ledger, on by
   default). A simulator with a passcode shows the passcode sheet. To use
   Face ID instead, enroll it with `xcrun simctl spawn booted notifyutil -s

@@ -3,6 +3,7 @@
      Back works) under its options bar. -->
 <script lang="ts">
     import {untrack} from "svelte";
+    import {isNative} from "#ui/native/detect.js";
     import {page} from "$app/state";
     import {app} from "#lib/app.svelte.js";
     import ActionButton from "#lib/components/ActionButton.svelte";
@@ -65,7 +66,7 @@
 {:else if tab === "metrics"}
     <MetricsTab />
 {:else}
-    <ReportsBar />
+    {#if !isNative()}<ReportsBar />{/if}
     {#if app.path === null && app.reports.length === 0}
         <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6"><Starters /></div>
     {:else if app.path === null}

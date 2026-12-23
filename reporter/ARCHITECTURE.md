@@ -500,7 +500,7 @@ MBR page (gate: cookie) ─ StripVault (snapshots out, view in)              │
 
 - **Crate features** as the invoicer's: `server-core` (router, MBR),
   `server` (`--server`, watcher), `gui` (window, PDF). Default `gui`;
-  `--no-default-features` is the CLI.
+  `--no-default-features --features hledger` is the CLI.
 - **`OpenFolder`** (`app/folder.rs`): `ReportRoot`, MBR's `LiveServer` built
   with `init_with` and a customiser (MD7) that installs the `StripVault`,
   the head HTML (theme meta, widget CSS and script), claims the

@@ -5,6 +5,9 @@
      (quick log, New tracker, the commodity question). Kept out of +layout.svelte so
      the layout's edit is one line. -->
 <script lang="ts">
+    import {page} from "$app/state";
+    import {isNative} from "#ui/native/detect.js";
+    import {FULL_ENTRY_EVENT, fullEntrySlot, openLogSheet} from "#lib/native/app.js";
     import {shell} from "#lib/shell.svelte.js";
     import {app} from "#lib/app.svelte.js";
     import ActionButton from "#lib/components/ActionButton.svelte";
@@ -18,14 +21,28 @@
     const folderOpen = (): boolean => app.folder?.open === true;
     const noOverlay = (): boolean => !app.chooserOpen && !app.settingsOpen && !track.quickOpen && !track.newOpen && track.commodity === null;
 
+    /** The quick logger; in the iOS app, the app's own log sheet. */
+    const quick = (slot: number | null): void => {
+        if (!openLogSheet(slot)) track.openQuick(slot);
+    };
+    $effect(() => {
+        if (!isNative()) return;
+        const onFull = (event: Event): void => {
+            const slot = fullEntrySlot((event as CustomEvent<unknown>).detail);
+            track.openQuick(slot, slot === null);
+        };
+        window.addEventListener(FULL_ENTRY_EVENT, onFull);
+        return () => window.removeEventListener(FULL_ENTRY_EVENT, onFull);
+    });
+
     provideActions({
-        "quick-log": {run: () => track.openQuick(), enabled: () => folderOpen() && noOverlay()},
-        "quick-log-slot": {run: (keys) => track.openQuick(slotOfKeys(keys)), enabled: () => folderOpen() && noOverlay()},
+        "quick-log": {run: () => quick(null), enabled: () => folderOpen() && noOverlay()},
+        "quick-log-slot": {run: (keys) => quick(slotOfKeys(keys)), enabled: () => folderOpen() && noOverlay()},
         "full-entry": {run: () => track.openQuick(null, true), enabled: () => folderOpen() && noOverlay()},
     });
 </script>
 
-{#if folderOpen()}
+{#if folderOpen() && !(isNative() && page.route.id === "/settings")}
     <ActionButton
         action="quick-log"
         class="btn fixed right-6 bottom-6 z-20 btn-circle text-2xl shadow-lg btn-lg btn-primary print:hidden {shell.chromeHidden ? 'hidden' : ''}"

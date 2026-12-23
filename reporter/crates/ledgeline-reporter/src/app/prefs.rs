@@ -11,13 +11,11 @@
 //! global file under `[ledgers."<folder>"]`, keyed by the open folder's
 //! path ([`core::Context::ledger_id`]), never in the folder.
 
-use std::sync::Arc;
-
 use ledgeline_core::ui_prefs::{
     self as core, EXTERNAL_EDITOR, EXTERNAL_EDITOR_COMMAND, Kind, LedgerSlot, Patch,
     RECEIVABLE_MATCHING, Schema, Spec, THEME, UI_SCALE, UiPrefsError, UiPrefsSession, WireUiPrefs,
 };
-use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
+use ledgeline_core::vault::VaultPath;
 
 use super::AppState;
 
@@ -118,8 +116,7 @@ fn with_context<T>(
         .map(|folder| folder.root().display().to_string());
     let ledger = match folder.as_deref() {
         Some(folder) if read_ledger => {
-            let vault: Arc<dyn Vault> = Arc::new(LocalVault::new(folder.root()));
-            LedgerSlot::beside(vault, &VaultPath::root())
+            LedgerSlot::beside(folder.storage().settings(), &VaultPath::root())
         }
         _ => LedgerSlot::NoLedger,
     };
@@ -163,7 +160,7 @@ pub(crate) fn theme(state: &AppState) -> String {
 }
 
 /// The theme and scale for the window's first paint.
-#[cfg(any(feature = "gui", test))]
+#[cfg(feature = "gui")]
 pub(crate) fn boot_appearance(state: &AppState) -> core::BootAppearance {
     with_context(state, true, core::boot_appearance)
 }

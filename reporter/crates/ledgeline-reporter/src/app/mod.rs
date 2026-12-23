@@ -46,6 +46,9 @@ pub(crate) mod prefs;
 pub(crate) mod private_cache;
 // MERGE SEAM (samples): Open sample…
 pub(crate) mod samples;
+// Changes found without a watcher (iOS).
+#[cfg(feature = "mobile")]
+pub(crate) mod refresh;
 // Decisions 2026-12-09: texts served to the editors, for saves after a snapshot write.
 #[cfg(feature = "server")]
 mod serve;
@@ -54,12 +57,15 @@ pub(crate) mod served;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
 // MERGE SEAM (track): the Track area's and the accounts editor's routes.
+pub(crate) mod storage;
 pub(crate) mod track;
 pub(crate) mod vault;
 #[cfg(feature = "server")]
 pub(crate) mod watch;
 
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+#[cfg(feature = "server")]
+use std::sync::Mutex;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use arc_swap::ArcSwapOption;
 use axum::http::{StatusCode, Uri, header};
@@ -67,7 +73,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
 use ledgeline_core::ui_prefs::UiPrefsSession;
-use ledgeline_shell::security::{self, AccessToken, Security};
+#[cfg(feature = "server")]
+use ledgeline_shell::security::AccessToken;
+use ledgeline_shell::security::{self, Security};
 use ledgeline_shell::{AppDirs, AppIdentity, spa};
 use rust_embed::RustEmbed;
 
@@ -75,6 +83,7 @@ use blocks::Engines;
 use folder::{OpenFolder, Target, ThemeName};
 use mbr::MbrGate;
 use native::Native;
+use storage::Storage;
 
 /// Who Reporter is, to the shared shell. The two `window` globals are the
 /// shared API client's contract (`packages/ui/src/api/client.ts`); the token
@@ -233,14 +242,39 @@ impl AppState {
     /// # Errors
     /// Why MBR can't start over the folder.
     pub(crate) fn open(&self, target: &Target) -> Result<Arc<OpenFolder>, String> {
-        let folder = Arc::new(OpenFolder::open(
+        let folder = self.open_in(target, Storage::Disk(target.root.clone()))?;
+        if let Some(journal) = target.journal.as_deref()
+            && !self.ui_prefs().is_browser()
+        {
+            ledgeline_shell::recents::record(self.app_dirs(), journal);
+        }
+        Ok(folder)
+    }
+
+    /// [`Self::open`] with the folder's files in `storage`, whose root is
+    /// `target`'s. A host's books are not read ahead (its first page would
+    /// wait for every report's journals) and not watched (it says when to
+    /// look).
+    ///
+    /// # Errors
+    /// Why MBR can't start over the folder.
+    pub(crate) fn open_in(
+        &self,
+        target: &Target,
+        storage: Storage,
+    ) -> Result<Arc<OpenFolder>, String> {
+        let on_disk = matches!(storage, Storage::Disk(_));
+        let folder = Arc::new(OpenFolder::open_in(
             target,
+            storage,
             self.inner.gui,
             Arc::clone(&self.inner.theme),
             self.inner.page_templates.clone(),
         )?);
         folder.set_receivable_matching(prefs::receivable_matching(self));
-        folder.warm();
+        if on_disk {
+            folder.warm();
+        }
         #[cfg(feature = "server")]
         {
             let mut watcher = self
@@ -251,24 +285,19 @@ impl AppState {
             // The old watcher first: it holds the old folder.
             *watcher = None;
             self.inner.folder.store(Some(Arc::clone(&folder)));
-            *watcher = match watch::spawn(Arc::clone(&folder), self.auto_context()) {
-                Ok(w) => Some(w),
-                Err(error) => {
-                    eprintln!("{}: live updates are off: {error}", APP.log_prefix);
-                    None
-                }
-            };
+            if on_disk {
+                *watcher = watch::spawn(Arc::clone(&folder), self.auto_context())
+                    .inspect_err(|error| {
+                        eprintln!("{}: live updates are off: {error}", APP.log_prefix);
+                    })
+                    .ok();
+            }
         }
         #[cfg(not(feature = "server"))]
         self.inner.folder.store(Some(Arc::clone(&folder)));
         // The old folder's sync hosts hold it.
         #[cfg(feature = "sync")]
         self.inner.sync.forget();
-        if let Some(journal) = target.journal.as_deref()
-            && !self.ui_prefs().is_browser()
-        {
-            ledgeline_shell::recents::record(self.app_dirs(), journal);
-        }
         eprintln!("{}: opened {}", APP.log_prefix, folder.root().display());
         Ok(folder)
     }
@@ -346,6 +375,7 @@ impl AppState {
 }
 
 /// The whole router for a server bound to `port`.
+#[cfg(feature = "server")]
 pub(crate) fn router(
     state: AppState,
     security: Security,

@@ -6,6 +6,7 @@ describe("frame messages", () => {
         expect(frameMessage({lr: 1, type: "ready", path: "r.md", blocks: [{id: "lr-1", ordinal: 0}]})).not.toBeNull();
         expect(frameMessage({lr: 1, type: "expand", id: "lr-1", mark: {series: "a", x: "2026-01", value: "3"}})).not.toBeNull();
         expect(frameMessage({lr: 1, type: "focus", id: null})).not.toBeNull();
+        expect(frameMessage({lr: 1, type: "tap", extra: 1})).toEqual({lr: 1, type: "tap"});
         expect(frameMessage(keyMessage({key: "j", code: "KeyJ", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false}))).not.toBeNull();
     });
 
@@ -36,5 +37,8 @@ describe("host messages", () => {
         expect(hostMessage({lr: 1, type: "changed", paths: ["a.journal"]})).not.toBeNull();
         expect(hostMessage({lr: 1, type: "changed", paths: [1]})).toBeNull();
         expect(hostMessage({lr: 1, type: "claim", keys: ["j", "k"]})).not.toBeNull();
+        expect(hostMessage({lr: 1, type: "insets", top: 59, right: 0, bottom: 34, left: 0})).not.toBeNull();
+        expect(hostMessage({lr: 1, type: "insets", top: "59px", right: 0, bottom: 34, left: 0})).toBeNull();
+        expect(hostMessage({lr: 1, type: "insets", top: 5900, right: 0, bottom: 34, left: 0})).toBeNull();
     });
 });

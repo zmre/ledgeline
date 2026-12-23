@@ -41,7 +41,7 @@ use ledgeline_assistant::{
 use ledgeline_core::hledger::Hledger;
 use ledgeline_core::model::Journal;
 use ledgeline_core::ui_prefs::{self as prefs, LedgerSlot, UiPrefsError};
-use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
+use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_core::{EditError, JournalEditor};
 use ledgeline_shell::AppDirs;
 use reporter_core::redact::Redactor;
@@ -161,8 +161,7 @@ fn books_of(state: &AppState) -> Option<(Arc<dyn Vault>, VaultPath)> {
             }
         }
     };
-    let vault: Arc<dyn Vault> = Arc::new(LocalVault::new(&root).following_links_out());
-    Some((vault, main))
+    Some((folder.storage().books(), main))
 }
 
 fn edit_error(error: &EditError) -> AiError {
@@ -227,19 +226,16 @@ impl ReporterHost {
     fn settings<T>(&self, schema: &prefs::Schema, f: impl FnOnce(&prefs::Context<'_>) -> T) -> T {
         let folder = self.0.folder();
         let (ledger, ledger_id) = match (&folder, books_of(&self.0)) {
-            (Some(folder), books) => {
-                let vault: Arc<dyn Vault> = Arc::new(LocalVault::new(folder.root()));
-                (
-                    LedgerSlot::beside(vault, &VaultPath::root()),
-                    Some(
-                        books
-                            .map(|(vault, main)| vault.key(&main))
-                            .unwrap_or_else(|| folder.root().to_path_buf())
-                            .display()
-                            .to_string(),
-                    ),
-                )
-            }
+            (Some(folder), books) => (
+                LedgerSlot::beside(folder.storage().settings(), &VaultPath::root()),
+                Some(
+                    books
+                        .map(|(vault, main)| vault.key(&main))
+                        .unwrap_or_else(|| folder.root().to_path_buf())
+                        .display()
+                        .to_string(),
+                ),
+            ),
             (None, _) => (LedgerSlot::NoLedger, None),
         };
         f(&prefs::Context {

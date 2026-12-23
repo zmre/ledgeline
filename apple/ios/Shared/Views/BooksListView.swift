@@ -17,6 +17,7 @@ struct RootView: View {
                     BooksScreen(route: route).id(route)
                 }
         }
+        .overlay { self.model.config.overlay?(self.model) }
         // The app switcher's snapshot is taken while the scene is inactive:
         // cover the figures before it is. A locked ledger (Face ID)
         // keeps the cover, with a way to unlock, until the owner does.
@@ -40,20 +41,24 @@ struct RootView: View {
             default: break
             }
         }
+        .task { self.model.reopenLastBooks() }
         #if DEBUG
         // Screenshots without a tap: `SIMCTL_CHILD_LEDGELINE_OPEN_SAMPLE=1
         // xcrun simctl launch …` opens the sample ledger at launch;
         // `SIMCTL_CHILD_LEDGELINE_OPEN_URL="ledgeline-app://open?books=<id>"`
         // hands the app that URL (`simctl openurl` asks first, with a tap).
         .task {
-            if let link = ProcessInfo.processInfo.environment["LEDGELINE_OPEN_URL"], let url = URL(string: link) {
-                self.model.openURL(url)
-                return
+            let environment = ProcessInfo.processInfo.environment
+            if environment["LEDGELINE_OPEN_SAMPLE"] == "1" {
+                self.model.store.addSample()
+                if let sample = self.model.store.ledgers.first(where: { $0.scope == .sample }) {
+                    // Nobody is there to unlock it: the sample only, in a debug build.
+                    self.model.store.setRequiresUnlock(sample.id, false)
+                    self.model.path = [.ledger(sample.id)]
+                }
             }
-            guard ProcessInfo.processInfo.environment["LEDGELINE_OPEN_SAMPLE"] == "1" else { return }
-            self.model.store.addSample()
-            if let sample = self.model.store.ledgers.first(where: { $0.scope == .sample }) {
-                self.model.path = [.ledger(sample.id)]
+            if let link = environment["LEDGELINE_OPEN_URL"], let url = URL(string: link) {
+                await UIApplication.shared.open(url)
             }
         }
         #endif
@@ -153,6 +158,11 @@ struct BooksListView: View {
                             Button("Rename", systemImage: "pencil") { self.beginRename(ledger) }
                             Toggle(isOn: self.requireUnlockBinding(ledger)) {
                                 Label("Require \(AppLock.methodName)", systemImage: AppLock.methodSymbol)
+                            }
+                            if self.model.config.logs, ledger.requiresUnlock {
+                                Toggle(isOn: self.logWithoutUnlockBinding(ledger)) {
+                                    Label("Log Without Unlocking", systemImage: "square.and.pencil")
+                                }
                             }
                             if !ledger.located.isEmpty {
                                 // Picks made with Locate… for includes outside
@@ -294,6 +304,20 @@ struct BooksListView: View {
             get: { self.store.ledger(ledger.id)?.requiresUnlock ?? true },
             set: { self.setRequiresUnlock(ledger, $0) }
         )
+    }
+
+    /// Allowing it asks the owner first, as turning the lock off does.
+    private func logWithoutUnlockBinding(_ ledger: SavedBooks) -> Binding<Bool> {
+        Binding(get: { ledger.logWithoutUnlock == true }, set: { allowed in
+            guard allowed else {
+                self.store.setLogWithoutUnlock(ledger.id, false)
+                return
+            }
+            Task {
+                guard await self.model.lock.authenticate(reason: "Log into \(ledger.name) without unlocking") else { return }
+                self.store.setLogWithoutUnlock(ledger.id, true)
+            }
+        })
     }
 
     /// Turning the lock ON needs nothing; turning it OFF asks the owner first,

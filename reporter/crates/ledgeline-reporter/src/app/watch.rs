@@ -36,7 +36,7 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use super::APP;
 use super::auto_snapshots::{self, AutoContext};
-use super::folder::OpenFolder;
+use super::folder::{IGNORED_DIRS, MBR_DIR, OpenFolder};
 
 /// How long the filesystem must be quiet before a burst is acted on.
 pub(crate) const DEBOUNCE: Duration = Duration::from_millis(250);
@@ -44,13 +44,6 @@ pub(crate) const DEBOUNCE: Duration = Duration::from_millis(250);
 /// The longest a burst is held before it is acted on, however busy the
 /// folder is.
 pub(crate) const MAX_BURST: Duration = Duration::from_millis(1000);
-
-/// MBR's settings folder.
-const MBR_DIR: &str = ".mbr";
-
-/// Folders whose changes are never a report's or a journal's: build output
-/// and dependencies (MBR's `watcher_ignore_dirs`, plus the scan's skips).
-const IGNORED_DIRS: &[&str] = &["target", "node_modules", "build", "dist", "result"];
 
 /// Start watching `folder`. Dropping the watcher stops it (and its thread).
 /// Must run inside the tokio runtime (MBR's refresh runs on it).
@@ -108,19 +101,6 @@ pub(crate) fn spawn(
         })
         .map_err(notify::Error::io)?;
     Ok(watcher)
-}
-
-/// `path` with every symlink resolved: canonical when it exists, else its
-/// folder canonical and its name kept (a file just deleted), else as given.
-pub(crate) fn real_path(path: &Path) -> PathBuf {
-    if let Ok(real) = std::fs::canonicalize(path) {
-        return real;
-    }
-    match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) => std::fs::canonicalize(parent)
-            .map_or_else(|_| path.to_path_buf(), |parent| parent.join(name)),
-        _ => path.to_path_buf(),
-    }
 }
 
 /// One burst: `first` and whatever follows it until the channel is quiet

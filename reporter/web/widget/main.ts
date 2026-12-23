@@ -14,6 +14,7 @@ import {focusMark, markRef, marksOf, nextMarkIndex, tooltipText} from "./marks";
 import {setNavigation, trackNavigation} from "./navigation";
 import {findFences, pageInfo} from "./page";
 import {shouldReload, windowNameMemory, type ReloadMemory} from "./stale";
+import {watchTaps} from "./taps";
 import {applyTheme, themePref} from "./theme";
 
 export const VERSION = "1";
@@ -294,6 +295,8 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
         if (index >= 0 && !(root.classList.contains("lr-focused") && focused === index)) focusBlock(index, {scroll: false, mark: true});
     });
 
+    if (embedded) watchTaps(win, () => post({lr: 1, type: "tap"}));
+
     // ---- scrolling the SPA asks for (MBR's reading actions, MD9) ----
     function scroll(action: ScrollAction): void {
         const call = (name: string, n?: number): boolean => {
@@ -389,6 +392,10 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
                 break;
             case "claim":
                 claimed = new Set(message.keys);
+                break;
+            case "insets":
+                for (const side of ["top", "right", "bottom", "left"] as const)
+                    doc.documentElement.style.setProperty(`--lr-inset-${side}`, `${message[side]}px`);
                 break;
             case "slides":
                 if (message.action === "toggle") slideshow?.toggle();

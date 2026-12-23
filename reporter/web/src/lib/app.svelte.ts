@@ -23,6 +23,7 @@ import {addRecent} from "./chooser.js";
 import {localTimestamp} from "./dates.js";
 import {blockSheets, coverSheet, workbookName} from "./excel.js";
 import {claimedKeys, keyEventFrom, postToFrame} from "./frame.js";
+import type {Insets} from "./native/insets.js";
 import {frameMessage, type BlockMove, type MarkRef, type ScrollAction, type SlidesAction} from "./protocol.js";
 import {neighbour} from "./tree.js";
 import type {BlockResult, Folder, ReportDetail, ReportSummary, View} from "./types.js";
@@ -75,6 +76,8 @@ export class ReporterApp {
     editHook: ((id: string | null) => void) | null = null;
     /** The editor's block move (alt+↑/↓), for the block's hover arrows. */
     moveHook: ((direction: "up" | "down") => void) | null = null;
+    /** A tap on an empty part of the report (the iOS app shows its controls). */
+    tapHook: (() => void) | null = null;
     /** A block to focus when the frame next reports ready or settled, and
      *  the report it is in: dropped when another report is shown, or after
      *  {@link FOCUS_AFTER_RELOAD_MS} (a later reload must not steal focus). */
@@ -201,6 +204,18 @@ export class ReporterApp {
         this.frame = frame;
     }
 
+    /** What the report keeps clear of the screen's edges; null outside the iOS app. */
+    #insets: Insets | null = null;
+
+    setInsets(insets: Insets): void {
+        this.#insets = insets;
+        this.#postInsets();
+    }
+
+    #postInsets(): void {
+        if (this.#insets !== null) postToFrame(this.frame, {lr: 1, type: "insets", ...this.#insets});
+    }
+
     scroll(action: ScrollAction): void {
         postToFrame(this.frame, {lr: 1, type: "scroll", action});
     }
@@ -222,6 +237,7 @@ export class ReporterApp {
         switch (msg.type) {
             case "ready": {
                 postToFrame(this.frame, {lr: 1, type: "claim", keys: claimedKeys()});
+                this.#postInsets();
                 const pending = this.#pendingFocus();
                 if (pending !== null && msg.blocks.some((b) => b.id === pending)) {
                     postToFrame(this.frame, {lr: 1, type: "focus-block", id: pending, keys: this.navigatingByKeys});
@@ -250,6 +266,9 @@ export class ReporterApp {
             case "move":
                 this.focusedBlock = msg.id;
                 this.moveHook?.(msg.direction);
+                break;
+            case "tap":
+                this.tapHook?.();
                 break;
             case "settled": {
                 // A write the page re-rendered in place (no reload, so no
@@ -428,7 +447,7 @@ export class ReporterApp {
             const cover = coverSheet(rendered, this.detail?.journals ?? [], exported());
             // MERGE SEAM (authoring): the desktop saves it where PDF goes
             // (the last export folder, else the books folder), not Downloads.
-            if (this.capabilities.dialogs) {
+            if (this.capabilities.dialogs || this.capabilities.share) {
                 const workbook = await buildTablesWorkbook(cover, sheets);
                 const outcome = await saveWorkbook(workbookName(path), (await workbook.xlsx.writeBuffer()) as ArrayBuffer);
                 if ("saved" in outcome) this.say(`Saved ${outcome.saved}`);

@@ -14,7 +14,27 @@ import type {BlockView} from "./blocks";
 interface RevealApi {
     on?: (event: string, run: () => void) => void;
     layout?: () => void;
-    getConfig?: () => {height?: number | string};
+    getConfig?: () => {width?: number | string; height?: number | string};
+    configure?: (size: SlideSize) => void;
+}
+
+export interface SlideSize {
+    width: number;
+    height: number;
+}
+
+/** MBR's slide, and the smallest it is shown before a phone gets its own. */
+const SLIDE: SlideSize = {width: 960, height: 700};
+const MIN_SCALE = 0.7;
+
+/**
+ * The size to lay slides out at in a `width` × `height` screen: MBR's, unless
+ * that would be scaled down past reading (a phone, either way up). Then the
+ * screen's own.
+ */
+export function slideSize(width: number, height: number): SlideSize {
+    const scale = Math.min(width / SLIDE.width, height / SLIDE.height);
+    return scale >= MIN_SCALE || width <= 0 || height <= 0 ? SLIDE : {width, height};
 }
 
 const MIN_ZOOM = 0.3;
@@ -106,8 +126,22 @@ export function watchSlides(win: Window, shown: () => void = () => undefined): (
         if (fitSlide(doc)) revealOf(win)?.layout?.();
     };
     const fitAndGrow = (): void => {
+        size();
         fit();
         shown();
+    };
+    // Only on a touch screen: in a small desktop window a slide stays a
+    // small picture of itself.
+    const touch = win.matchMedia?.("(hover: none)").matches === true;
+    const size = (): void => {
+        const reveal = revealOf(win);
+        const at = reveal?.getConfig?.();
+        if (!touch || at === undefined) return;
+        const style = win.getComputedStyle(doc.documentElement);
+        const across = win.innerWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const down = win.innerHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+        const next = slideSize(Math.round(across), Math.round(down));
+        if (at.width !== next.width || at.height !== next.height) reveal?.configure?.(next);
     };
     let hooked = false;
     const hook = (): boolean => {

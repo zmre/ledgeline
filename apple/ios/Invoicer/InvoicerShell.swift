@@ -33,7 +33,7 @@ final class InvoicerEngine: Engine {
             host.attach(engine: engine, booksRoot: URL(filePath: request.root, directoryHint: .isDirectory))
             return engine
         } catch let error as MobileError {
-            throw LedgelineErrors.openError(error)
+            throw EngineOpenError(error)
         }
     }
 
@@ -50,14 +50,8 @@ final class InvoicerEngine: Engine {
 
     func refresh() async throws -> EngineRefresh {
         let summary = try await app.refresh()
-        let outcome: EngineRefresh.Outcome = switch summary.outcome {
-        case .unchanged: .unchanged
-        case .reloaded: .reloaded
-        case .pending: .pending
-        case .failed: .failed
-        }
         return EngineRefresh(
-            outcome: outcome, notDownloaded: summary.notDownloaded.count, message: summary.message,
+            outcome: .init(summary.outcome), notDownloaded: summary.notDownloaded.count, message: summary.message,
             editable: true, durationMs: summary.durationMs
         )
     }
@@ -75,19 +69,6 @@ final class InvoicerEngine: Engine {
     }
 }
 
-/// `MobileError` (ledgeline-ffi's, shared by both FFI crates) in the shell's
-/// terms.
-enum LedgelineErrors {
-    static func openError(_ error: MobileError) -> EngineOpenError {
-        switch error {
-        case let .NotDownloaded(paths): .notDownloaded(paths)
-        case let .NeedsFolder(message): .needsFolder(message)
-        case let .NeedsLocate(items, message): .needsLocate(items, message)
-        case let .Open(message), let .Internal(message), let .InvalidRequest(message): .failed(message)
-        }
-    }
-}
-
 enum InvoicerShell {
     /// Ledgeline's app-link scheme, declared in its project.yml URL
     /// types and listed in ours as `LSApplicationQueriesSchemes`.
@@ -99,13 +80,16 @@ enum InvoicerShell {
     /// scheme.
     static let appLinkScheme = "ledgeline-invoicer-app"
 
+    /// The web view's scheme: invoicer-ffi's default origin.
+    static let webScheme = "ledgeline-invoicer"
+
     @MainActor
     static let config = ShellConfig(
         displayName: "Invoicer",
         // invoicer-ffi's default origin: the token script hands the bearer
         // token to this origin only. The SPA lives under /app, MBR at
         // the root.
-        scheme: "ledgeline-invoicer",
+        scheme: webScheme,
         host: "localhost",
         startPath: "/app/",
         coverImage: "ledgeline-invoicer.png",

@@ -40,6 +40,9 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     /// Face ID / Touch ID / passcode before opening. Shared by both
     /// apps. `nil` (an entry saved before the setting existed) means on.
     var requireUnlock: Bool? = nil
+    /// Reporter's log sheet may write to a locked entry without asking for
+    /// Face ID; it shows none of what the books hold. `nil` means no.
+    var logWithoutUnlock: Bool? = nil
     /// The bundle id of the app whose sample this is; `nil` otherwise.
     var owner: String? = nil
     /// Files and folders the journal includes from OUTSIDE the granted folder
@@ -57,7 +60,7 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     var legacyBookmark: Data? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, scope, mainFile, bookmarks, location, requireUnlock, owner, located
+        case id, name, scope, mainFile, bookmarks, location, requireUnlock, owner, located, logWithoutUnlock
         case legacyBookmark = "bookmark"
     }
 
@@ -85,6 +88,7 @@ struct SavedBooks: Identifiable, Codable, Hashable {
         self.location = try container.decodeIfPresent(String.self, forKey: .location) ?? ""
         self.requireUnlock = try container.decodeIfPresent(Bool.self, forKey: .requireUnlock)
         self.owner = try container.decodeIfPresent(String.self, forKey: .owner)
+        self.logWithoutUnlock = try container.decodeIfPresent(Bool.self, forKey: .logWithoutUnlock)
         self.located = try container.decodeIfPresent([String: [String: Data]].self, forKey: .located) ?? [:]
         self.legacyBookmark = try container.decodeIfPresent(Data.self, forKey: .legacyBookmark)
     }
@@ -99,6 +103,7 @@ struct SavedBooks: Identifiable, Codable, Hashable {
         try container.encode(self.location, forKey: .location)
         try container.encodeIfPresent(self.requireUnlock, forKey: .requireUnlock)
         try container.encodeIfPresent(self.owner, forKey: .owner)
+        try container.encodeIfPresent(self.logWithoutUnlock, forKey: .logWithoutUnlock)
         // Only when there is something: an entry without picks keeps the
         // exact shape it had before they existed.
         if !self.located.isEmpty {

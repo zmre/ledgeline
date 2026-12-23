@@ -292,7 +292,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test review_rules_endpoints
     LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline --test sync_endpoints
     LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline --test sync_sources
-    LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline-reporter --bin ledgeline-reporter app::sync::
+    LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline-reporter --lib app::sync::
     LEDGELINE_HLEDGER_QBJOURNAL_CHECK=1 cargo test -p ledgeline --test qb_journal_hledger_check
     LEDGELINE_HLEDGER_CONF_CHECK=1 cargo test -p ledgeline --test conf_endpoints
     LEDGELINE_HLEDGER_PROJECTION_CHECK=1 cargo test -p ledgeline-core --test projection_files
@@ -461,7 +461,7 @@ version-set version:
 # real UIs — not build.rs's placeholders — are inside the .crates. Publishes
 # NOTHING.
 #
-# `--exclude ledgeline-ffi` / `--exclude invoicer-ffi`: the iOS staticlibs are
+# `--exclude ledgeline-ffi`, `invoicer-ffi` and `reporter-ffi`: the iOS staticlibs are
 # `publish = false`, but `cargo package --workspace` packages unpublished
 # members anyway and then rejects their version-less path dependencies.
 # Excluding them beats adding version literals for scripts/release.sh to keep
@@ -477,7 +477,7 @@ package-crates:
     cd web && bun run build
     cd invoicer/web && bun run build
     cd reporter/web && bun run build
-    cargo package --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --exclude ledgeline-repo-journal --allow-dirty
+    cargo package --workspace --exclude ledgeline-ffi --exclude invoicer-ffi --exclude reporter-ffi --exclude ledgeline-repo-journal --allow-dirty
     @echo "spa files in the packaged ledgeline crate: $(tar tzf target/package/ledgeline-[0-9]*.crate | grep -c '/spa/')"
     @echo "spa files in the packaged invoicer crate: $(tar tzf target/package/ledgeline-invoicer-[0-9]*.crate | grep -c '/spa/')"
     @echo "spa files in the packaged reporter crate: $(tar tzf target/package/ledgeline-reporter-[0-9]*.crate | grep -c '/spa/')"
@@ -518,8 +518,8 @@ engine-check:
 
 # macOS + Xcode only, and not part of pre-push: CI has no iOS SDK. See
 # scripts/ios-check.sh for why cargo needs shims to reach Xcode's SDK.
-# `app`: ledgeline, invoicer or all (both crates, the default).
-# cargo check the iOS staticlibs (ledgeline-ffi, invoicer-ffi; both iOS targets)
+# `app`: ledgeline, invoicer, reporter or all (the default).
+# cargo check the iOS staticlibs (ledgeline-ffi, invoicer-ffi, reporter-ffi; both iOS targets)
 ios-check app="all":
     ./scripts/ios-check.sh check {{app}}
 

@@ -19,6 +19,15 @@ final class AppModel {
     var path: [Route] = []
     /// The session on screen. One at a time: opening another closes it.
     private(set) var session: BooksSession?
+    /// Why the entry on screen is not open: locked, or an error. `nil` while
+    /// it opens and once it is.
+    var openProblem: String?
+    /// The app's log sheet is up (`ShellConfig.logs`): books that allow it
+    /// open behind their cover without Face ID.
+    var logSheetUp = false
+    /// The page the next open starts on.
+    private var nextPage: String?
+    private static let lastBooksKey = "ledgeline.lastBooks"
 
     init(config: ShellConfig) {
         self.config = config
@@ -39,7 +48,57 @@ final class AppModel {
             ledger, store: self.store, coordinator: self.coordinator, config: self.config
         )
         self.session = opened
+        UserDefaults.standard.set(ledger.id.uuidString, forKey: Self.lastBooksKey)
         return opened
+    }
+
+    /// The books opened last in this app, while it can still read them.
+    var lastBooks: SavedBooks? {
+        UserDefaults.standard.string(forKey: Self.lastBooksKey).flatMap(UUID.init).flatMap(self.store.ledger)
+            .flatMap { $0.hasBookmark(for: SharedStorage.bundleID) ? $0 : nil }
+    }
+
+    /// The books a request that names none is for: those on screen, else the
+    /// last ones, else the only ones.
+    var booksForRequest: SavedBooks? {
+        if case let .ledger(id)? = path.last, let shown = store.ledger(id) { return shown }
+        return self.lastBooks ?? (self.store.ledgers.count == 1 ? self.store.ledgers.first : nil)
+    }
+
+    /// Shows `books`, on `page` when one is named.
+    func show(_ books: SavedBooks, page: String?) {
+        if self.path == [.ledger(books.id)] {
+            guard let page else { return }
+            if let session { Task { await session.show(path: page) } } else { self.nextPage = page }
+            return
+        }
+        self.nextPage = page
+        self.lock.clear()
+        self.path = [.ledger(books.id)]
+    }
+
+    /// The page to start on, once.
+    func takeNextPage() -> String? {
+        defer { self.nextPage = nil }
+        return self.nextPage
+    }
+
+    /// At launch, before anything else was asked for.
+    func reopenLastBooks() {
+        guard self.config.reopensLastBooks, self.path.isEmpty, let last = lastBooks else { return }
+        self.path = [.ledger(last.id)]
+    }
+
+    /// Logging into these books needs no Face ID, and the sheet is up for it.
+    func logsWithoutUnlock(_ books: SavedBooks) -> Bool {
+        self.logSheetUp && books.requiresUnlock && books.logWithoutUnlock == true
+    }
+
+    /// The log sheet closed: books it opened behind their cover are asked
+    /// for now.
+    func logSheetClosed() {
+        self.logSheetUp = false
+        if self.lock.locked { self.unlock() }
     }
 
     func close(_ closing: BooksSession) {
@@ -62,7 +121,7 @@ final class AppModel {
 
     /// The on-screen ledger's name, for the unlock prompt.
     var sessionLedgerName: String {
-        self.session.flatMap { self.store.ledger($0.ledgerID)?.name } ?? self.config.displayName
+        (self.session.flatMap { self.store.ledger($0.ledgerID) } ?? self.booksForRequest)?.name ?? self.config.displayName
     }
 
     /// A URL handed to the app: this app's link (`ShellConfig.appLinkScheme`),
@@ -82,7 +141,7 @@ final class AppModel {
         guard let id = AppLink.booksID(in: url, scheme: scheme) else {
             Log.info("link: not an open link: \(url.host() ?? "-")")
             self.showHome()
-            self.store.notice = "That link did not name a \(self.config.wording.itemNameLower) to open."
+            self.store.notice = "That link did not name any \(self.config.wording.itemNameLower) to open."
             return
         }
         self.store.reload()
@@ -129,7 +188,8 @@ final class AppModel {
         // The other app may have changed the shared list meanwhile.
         self.store.reload()
         self.lock.didBecomeActive(requiresUnlock: self.sessionRequiresUnlock)
-        if self.lock.locked { self.unlock() }
+        let logging = self.session.flatMap { self.store.ledger($0.ledgerID) }.map(self.logsWithoutUnlock) ?? false
+        if self.lock.locked, !logging { self.unlock() }
         guard let session else { return }
         Task { await session.refresh(reason: "foreground") }
     }

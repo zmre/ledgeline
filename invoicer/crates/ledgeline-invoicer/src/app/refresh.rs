@@ -29,14 +29,12 @@
 //! templates in place, other settings rebuild the server (as MBR's desktop
 //! `LiveServer` does on its own).
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
 
 use arc_swap::ArcSwap;
 use axum::Router;
-use ledgeline_core::vault::{Availability, Entry, EntryKind, FileIdentity, Vault, VaultPath};
+use ledgeline_core::vault::{FolderStamp, MAX_STAMPED_FILES, Vault, VaultPath};
 use mbr_core::Config as MbrConfig;
 use mbr_core::vault::AvailabilityProbe;
 use mbr_server::{EmbeddedStorage, Server, ServerConfig};
@@ -44,139 +42,20 @@ use mbr_server::{EmbeddedStorage, Server, ServerConfig};
 use super::APP;
 use super::books::{MbrServer, OpenBooks, SETTINGS_FILE, is_html, is_markdown, mbr_config};
 
-/// The most files a stamp lists. A books folder holds hundreds; past this
-/// the rest are not followed (and a warning says so), rather than a refresh
-/// walking someone's whole drive.
-const MAX_FILES: usize = 50_000;
-
 /// MBR's folder at the books' root: its configuration and templates.
 const MBR_DIR: &str = ".mbr";
 
-/// One file as a listing describes it. See the [module docs](self).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Stamp {
-    size: u64,
-    modified: SystemTime,
-    identity: Option<FileIdentity>,
-    not_downloaded: bool,
-}
-
-impl Stamp {
-    fn of(entry: &Entry) -> Self {
-        Self {
-            size: entry.size,
-            modified: entry.modified,
-            identity: entry.identity,
-            not_downloaded: entry.availability == Availability::NotDownloaded,
-        }
+/// The books folder as it is now: its files, and apart MBR's `.mbr/`.
+pub(crate) fn stamp(vault: &dyn Vault) -> FolderStamp {
+    let stamp = FolderStamp::take(vault, MBR_DIR, &[]);
+    if stamp.truncated() {
+        eprintln!(
+            "{}: refresh: more than {MAX_STAMPED_FILES} files in the books folder; the rest are \
+             not followed",
+            APP.log_prefix
+        );
     }
-}
-
-/// The books folder as last looked at: its files (hidden folders skipped)
-/// and, apart, MBR's `.mbr/`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct FolderStamp {
-    files: BTreeMap<VaultPath, Stamp>,
-    mbr: BTreeMap<VaultPath, Stamp>,
-}
-
-/// What moved between two [`FolderStamp`]s.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct FolderDiff {
-    /// Files added, changed or removed (hidden folders aside), and
-    /// downloaded now: what can be applied.
-    pub(crate) changed: Vec<VaultPath>,
-    /// Every file listed but not downloaded now, changed or not (`.mbr/`'s
-    /// too: MBR's configuration and templates).
-    pub(crate) not_downloaded: Vec<VaultPath>,
-    /// Whether anything under `.mbr/` moved.
-    pub(crate) mbr_changed: bool,
-}
-
-impl FolderStamp {
-    /// List `vault` now. Folders that can't be listed are skipped: their
-    /// files keep whatever the last stamp said of them, as removed.
-    pub(crate) fn take(vault: &dyn Vault) -> Self {
-        let mut budget = MAX_FILES;
-        let files = walk(vault, VaultPath::root(), false, &mut budget);
-        let mbr = VaultPath::new(MBR_DIR)
-            .map(|dir| walk(vault, dir, true, &mut budget))
-            .unwrap_or_default();
-        if budget == 0 {
-            eprintln!(
-                "{}: refresh: more than {MAX_FILES} files in the books folder; the rest are not \
-                 followed",
-                APP.log_prefix
-            );
-        }
-        Self { files, mbr }
-    }
-
-    /// Every file listed but not downloaded, `.mbr/`'s included.
-    pub(crate) fn not_downloaded(&self) -> impl Iterator<Item = &VaultPath> {
-        self.files
-            .iter()
-            .chain(&self.mbr)
-            .filter(|(_, stamp)| stamp.not_downloaded)
-            .map(|(path, _)| path)
-    }
-
-    /// What moved from `self` to `now`.
-    pub(crate) fn diff(&self, now: &Self) -> FolderDiff {
-        let changed = now
-            .files
-            .iter()
-            .filter(|(path, stamp)| !stamp.not_downloaded && self.files.get(*path) != Some(stamp))
-            .map(|(path, _)| path.clone())
-            .chain(
-                self.files
-                    .keys()
-                    .filter(|path| !now.files.contains_key(*path))
-                    .cloned(),
-            )
-            .collect();
-        let not_downloaded = now.not_downloaded().cloned().collect();
-        FolderDiff {
-            changed,
-            not_downloaded,
-            mbr_changed: self.mbr != now.mbr,
-        }
-    }
-}
-
-/// Every file under `dir`, stamped, at most `budget` of them. Hidden
-/// entries are skipped unless `hidden` (`.mbr/` itself is listed whole);
-/// symbolic links are not followed, as the watcher does not follow them.
-fn walk(
-    vault: &dyn Vault,
-    dir: VaultPath,
-    hidden: bool,
-    budget: &mut usize,
-) -> BTreeMap<VaultPath, Stamp> {
-    let mut files = BTreeMap::new();
-    let mut pending = vec![dir];
-    while let Some(dir) = pending.pop() {
-        if *budget == 0 {
-            break;
-        }
-        let Ok(entries) = vault.list_dir(&dir, Some(*budget)) else {
-            continue;
-        };
-        for entry in entries {
-            if !hidden && entry.path.file_name().is_some_and(|n| n.starts_with('.')) {
-                continue;
-            }
-            match entry.kind {
-                EntryKind::Dir => pending.push(entry.path),
-                EntryKind::File if *budget > 0 => {
-                    *budget -= 1;
-                    files.insert(entry.path.clone(), Stamp::of(&entry));
-                }
-                EntryKind::File | EntryKind::Symlink | EntryKind::Other => {}
-            }
-        }
-    }
-    files
+    stamp
 }
 
 /// [`OpenBooks`]' refresh state: the last stamp, and the lock that keeps
@@ -289,7 +168,7 @@ impl OpenBooks {
 
     /// The folder's half of [`Self::refresh`], on a blocking thread.
     fn refresh_files(&self) -> FilesRefreshed {
-        let now = FolderStamp::take(&*self.vault);
+        let now = stamp(&*self.vault);
         let mut slot = self
             .refresh
             .stamp
@@ -334,7 +213,7 @@ impl OpenBooks {
             changed: changed.iter().map(|p| self.relative(p)).collect(),
             not_downloaded: needed.iter().map(ToString::to_string).collect(),
             problem,
-            mbr_changed: diff.mbr_changed,
+            mbr_changed: !diff.settings.is_empty(),
         }
     }
 
@@ -669,7 +548,7 @@ impl mbr_core::vault::Vault for MbrVault {
 pub(crate) fn opening_not_downloaded(vault: &dyn Vault) -> Vec<VaultPath> {
     let settings = VaultPath::new(SETTINGS_FILE).ok();
     let mbr = VaultPath::new(MBR_DIR).ok();
-    FolderStamp::take(vault)
+    stamp(vault)
         .not_downloaded()
         .filter(|path| {
             settings.as_ref() == Some(*path)
@@ -677,72 +556,4 @@ pub(crate) fn opening_not_downloaded(vault: &dyn Vault) -> Vec<VaultPath> {
         })
         .cloned()
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use ledgeline_core::vault::MemVault;
-
-    fn vp(s: &str) -> VaultPath {
-        VaultPath::new(s).unwrap()
-    }
-
-    #[test]
-    fn a_stamp_lists_what_the_watcher_would_see() {
-        let vault = MemVault::new()
-            .with_file("books.journal", "x")
-            .with_file("invoices/105.md", "y")
-            .with_file(".git/index", "z")
-            .with_file("invoices/.105.md.swp", "w")
-            .with_file(".mbr/config.toml", "v");
-        let stamp = FolderStamp::take(&vault);
-        let files: Vec<&str> = stamp.files.keys().map(VaultPath::as_str).collect();
-        assert_eq!(files, vec!["books.journal", "invoices/105.md"]);
-        let mbr: Vec<&str> = stamp.mbr.keys().map(VaultPath::as_str).collect();
-        assert_eq!(mbr, vec![".mbr/config.toml"]);
-    }
-
-    #[test]
-    fn the_diff_is_what_moved_and_skips_what_is_not_downloaded() {
-        let vault = MemVault::new()
-            .with_file("books.journal", "x")
-            .with_file("invoices/105.md", "y")
-            .with_file("invoices/106.md", "y");
-        let before = FolderStamp::take(&vault);
-        assert_eq!(before.diff(&before), FolderDiff::default(), "nothing moved");
-
-        vault
-            .write_atomic(&vp("invoices/105.md"), b"longer")
-            .unwrap();
-        vault.remove_file(&vp("invoices/106.md")).unwrap();
-        vault.write_atomic(&vp("invoices/107.md"), b"new").unwrap();
-        vault.set_availability("books.journal", Availability::NotDownloaded);
-        let now = FolderStamp::take(&vault);
-        let diff = before.diff(&now);
-        assert_eq!(
-            diff.changed,
-            vec![
-                vp("invoices/105.md"),
-                vp("invoices/107.md"),
-                vp("invoices/106.md")
-            ]
-        );
-        assert_eq!(diff.not_downloaded, vec![vp("books.journal")]);
-        assert!(!diff.mbr_changed);
-
-        // Downloaded since: a change, applied by the next refresh.
-        vault.set_availability("books.journal", Availability::Local);
-        let later = FolderStamp::take(&vault);
-        assert_eq!(now.diff(&later).changed, vec![vp("books.journal")]);
-
-        vault.create_dir_all(&vp(".mbr")).unwrap();
-        vault
-            .write_atomic(&vp(".mbr/config.toml"), b"theme = 'x'")
-            .unwrap();
-        let configured = FolderStamp::take(&vault);
-        let diff = later.diff(&configured);
-        assert!(diff.mbr_changed);
-        assert!(diff.changed.is_empty(), "hidden: not the books' change");
-    }
 }

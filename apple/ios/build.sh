@@ -2,7 +2,7 @@
 # Build the Ledgeline iOS/iPadOS apps.
 # Modelled on mbr's apple/ios/build.sh.
 #
-# Usage: apple/ios/build.sh [--app ledgeline|invoicer] [MODE]
+# Usage: apple/ios/build.sh [--app ledgeline|invoicer|reporter] [MODE]
 #   rust     SPA + Rust staticlibs + Swift bindings + xcframework
 #   build    ...then the simulator app (Debug Swift); the default mode
 #   run      ...then boot a simulator, install and launch it
@@ -11,7 +11,7 @@
 #            launch it (no build)
 #   test     ...run the Swift unit tests (LedgelineTests) on the simulator
 #
-# --app picks the app (default: ledgeline; LEDGELINE_IOS_APP works too). Both
+# --app picks the app (default: ledgeline; LEDGELINE_IOS_APP works too). All
 # are targets of the one XcodeGen project and share apple/ios/Shared; each
 # has its own bundle id, scheme, FFI crate, xcframework, bindings folder and
 # SPA.
@@ -40,10 +40,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 XCODE_DEV="${LEDGELINE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-DERIVED="$PROJECT_ROOT/target/ios-derived-data"
 
 usage() {
-    echo "usage: $0 [--app ledgeline|invoicer] [rust|build|run|device|install|test]" >&2
+    echo "usage: $0 [--app ledgeline|invoicer|reporter] [rust|build|run|device|install|test]" >&2
     exit 2
 }
 
@@ -109,11 +108,29 @@ case "$APP_NAME" in
         )
         SPA_DIR=invoicer/web
         ;;
+    reporter)
+        # As the invoicer's: reporter-ffi links ledgeline-ffi's `transport`.
+        BUNDLE_ID=com.zmre.ledgeline.reporter.ios
+        SCHEME=Reporter
+        FFI_CRATE=reporter-ffi
+        FFI_FEATURES=
+        LIB=libreporter_ffi.a
+        XCFRAMEWORK=ReporterFFI
+        GENERATED="$SCRIPT_DIR/Generated/Reporter"
+        BINDINGS=(
+            reporter_ffi.swift reporter_ffiFFI.h reporter_ffiFFI.modulemap
+            ledgeline_ffi.swift ledgeline_ffiFFI.h ledgeline_ffiFFI.modulemap
+        )
+        SPA_DIR=reporter/web
+        ;;
     *)
-        echo "error: unknown app '$APP_NAME' (ledgeline or invoicer)" >&2
+        echo "error: unknown app '$APP_NAME' (ledgeline, invoicer or reporter)" >&2
         usage
         ;;
 esac
+# One per app: their xcframeworks hold a header of the same name, and Xcode
+# refuses a module built from another app's copy.
+DERIVED="$PROJECT_ROOT/target/ios-derived-data/$APP_NAME"
 DEVICE_APP="$DERIVED/Build/Products/Release-iphoneos/$SCHEME.app"
 
 xcrun_xcode() { DEVELOPER_DIR="$XCODE_DEV" /usr/bin/xcrun "$@"; }

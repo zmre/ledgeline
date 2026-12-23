@@ -27,6 +27,8 @@ members = [
     # and `ledgeline-reporter`.
     "reporter/crates/reporter-core",
     "reporter/crates/ledgeline-reporter",
+    # The Reporter iOS app's staticlib. Never published.
+    "reporter/crates/reporter-ffi",
 ]
 resolver = "3"
 

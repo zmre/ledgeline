@@ -137,7 +137,7 @@ pub(crate) fn affected(
     // its target, which is the path the watcher reports.
     let changed_real: std::collections::BTreeSet<PathBuf> = changed
         .iter()
-        .flat_map(|p| [p.clone(), super::watch::real_path(p)])
+        .flat_map(|p| [p.clone(), super::folder::real_path(p)])
         .collect();
     let (paths, _) = root.report_paths();
     let mut out = Vec::new();
@@ -165,7 +165,7 @@ pub(crate) fn affected(
             .filter_map(|source| vault.local_path(&source.path))
             .any(|file| {
                 changed_real.contains(&file)
-                    || changed_real.contains(&super::watch::real_path(&file))
+                    || changed_real.contains(&super::folder::real_path(&file))
             });
         if reads_changed {
             out.push(path);

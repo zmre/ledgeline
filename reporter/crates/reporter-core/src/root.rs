@@ -201,7 +201,7 @@ pub enum InputsError {
     #[error("ledgeline.toml {0}")]
     Settings(String),
     /// The pre-flight parse refused a journal; hledger did not run.
-    #[error("{journal} was refused before hledger ran (hledger did not run): {message}")]
+    #[error("{}", refused_message(journal, message))]
     Refused {
         /// The journal, root-relative (`../x` for one outside the root).
         journal: String,
@@ -221,6 +221,21 @@ pub enum InputsError {
     /// The vault has no local files to hand hledger (a phone's folder).
     #[error("these books have no local files for hledger to read")]
     NoLocalFiles,
+}
+
+/// Where hledger can't run at all, not running it is no news.
+fn refused_message(journal: &str, message: &str) -> String {
+    if cfg!(feature = "hledger") {
+        format!("{journal} was refused before hledger ran (hledger did not run): {message}")
+    } else {
+        let message = message.strip_prefix("include error: ").unwrap_or(message);
+        // "could not read x: why" already names the journal.
+        if message.contains(journal) {
+            message.to_string()
+        } else {
+            format!("{journal}: {message}")
+        }
+    }
 }
 
 fn no_journal_message(candidates: &[String]) -> String {
@@ -361,7 +376,7 @@ pub const AGING_MATCH_VALUES: [(&str, Matching); 3] = Matching::NAMES;
 /// The folder a user opened: its vault, and what's worth computing once.
 #[derive(Debug)]
 pub struct ReportRoot {
-    vault: Box<dyn Vault>,
+    vault: Arc<dyn Vault>,
     /// [`standalone_journals`](Self::standalone_journals), once worked out;
     /// emptied by [`forget_journals`](Self::forget_journals) when journals
     /// change on disk.
@@ -376,6 +391,12 @@ impl ReportRoot {
     /// A root over any vault.
     #[must_use]
     pub fn new(vault: Box<dyn Vault>) -> Self {
+        Self::shared(Arc::from(vault))
+    }
+
+    /// A root over a vault the caller goes on using.
+    #[must_use]
+    pub fn shared(vault: Arc<dyn Vault>) -> Self {
         Self {
             vault,
             standalone: Mutex::new(None),

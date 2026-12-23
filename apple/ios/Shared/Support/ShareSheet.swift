@@ -11,10 +11,6 @@ enum ShareSheet {
             Log.info("share: \(filename) is not valid base64; ignored")
             return
         }
-        guard let host = Presenter.topViewController() else {
-            Log.info("share: no view controller to present from")
-            return
-        }
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "share-\(UUID().uuidString)", directoryHint: .isDirectory)
         let file = folder.appending(path: self.safeName(filename))
@@ -27,10 +23,19 @@ enum ShareSheet {
         }
         Log.info("share: \(file.lastPathComponent) (\(mime), \(data.count)B)")
 
-        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-        sheet.completionWithItemsHandler = { _, _, _, _ in
-            try? FileManager.default.removeItem(at: folder)
+        let cleanUp = { _ = try? FileManager.default.removeItem(at: folder) }
+        if !self.show(file, done: cleanUp) { cleanUp() }
+    }
+
+    /// Shares `file`; `done` runs when the sheet goes away. False when there
+    /// is nothing on screen to present from.
+    static func show(_ file: URL, done: (() -> Void)? = nil) -> Bool {
+        guard let host = Presenter.topViewController() else {
+            Log.info("share: no view controller to present from")
+            return false
         }
+        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, _, _, _ in done?() }
         // iPad: a popover needs an anchor. The hamburger sits at the top
         // trailing corner of the bar, so the arrow points there.
         if let popover = sheet.popoverPresentationController, let view = host.view {
@@ -40,6 +45,7 @@ enum ShareSheet {
             popover.permittedArrowDirections = [.up]
         }
         host.present(sheet, animated: true)
+        return true
     }
 
     /// The last path component only, never empty, never hidden: the name
