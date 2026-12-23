@@ -1,0 +1,4 @@
+fields date, description, amount
+currency $
+account1 card
+account2 expenses:Books

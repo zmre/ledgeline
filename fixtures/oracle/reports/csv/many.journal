@@ -1,0 +1,4 @@
+; A wildcard over CSV data, and a rules file included directly, whose
+; `source` names its data. Invented.
+include data/*.csv
+include latest.rules

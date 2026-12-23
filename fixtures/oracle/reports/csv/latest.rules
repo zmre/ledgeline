@@ -1,0 +1,4 @@
+source ./exports/fun-02.csv
+archive
+include shared/bills.rules
+account1 expenses:fun

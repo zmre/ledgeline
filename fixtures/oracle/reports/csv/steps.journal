@@ -1,0 +1,20 @@
+; CSV data included as a journal, in the shape an app that rewrites a file of
+; daily readings leaves: one row a day, several postings a row, units as
+; commodities, and rules split over two files. Everything is invented.
+commodity 1,000. steps
+commodity 1.0 km
+commodity 1.00 hours
+
+account habits:walk
+account habits:sleep
+account tally
+
+2026-03-01 by hand, before the data
+    habits:walk        500 steps
+    tally
+
+include readings.csv
+
+2026-03-03 by hand, a day the data has too
+    habits:walk      1,250 steps
+    tally
