@@ -1,0 +1,239 @@
+{
+  "version": 1,
+  "report": "reports/kinds.md",
+  "reportTitle": "One of each",
+  "id": "lr-bar-stacked",
+  "title": "Spending by month",
+  "days": [
+    {
+      "day": "2026-12-23",
+      "figures": [
+        {
+          "kind": "bar",
+          "points": [
+            {
+              "key": "2026-09-01",
+              "tick": "Sep",
+              "label": "Sep 2026",
+              "day": "2026-09-01"
+            },
+            {
+              "key": "2026-10-01",
+              "tick": "Oct",
+              "label": "Oct 2026",
+              "day": "2026-10-01"
+            },
+            {
+              "key": "2026-11-01",
+              "tick": "Nov",
+              "label": "Nov 2026",
+              "day": "2026-11-01"
+            },
+            {
+              "key": "2026-12-01",
+              "tick": "Dec",
+              "label": "Dec 2026",
+              "day": "2026-12-01"
+            }
+          ],
+          "series": [
+            {
+              "name": "expenses:coffee",
+              "label": "coffee",
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              },
+              "values": [
+                38.5,
+                44.25,
+                36.75,
+                43.8
+              ],
+              "texts": [
+                "$38.50",
+                "$44.25",
+                "$36.75",
+                "$43.80"
+              ]
+            },
+            {
+              "name": "expenses:books",
+              "label": "books",
+              "color": {
+                "light": "#16a773",
+                "dark": "#00c184"
+              },
+              "values": [
+                18.0,
+                0.0,
+                24.5,
+                32.0
+              ],
+              "texts": [
+                "$18.00",
+                "$0.00",
+                "$24.50",
+                "$32.00"
+              ]
+            },
+            {
+              "name": "expenses:groceries",
+              "label": "groceries",
+              "color": {
+                "light": "#0088ff",
+                "dark": "#f02bc9"
+              },
+              "values": [
+                281.25,
+                305.1,
+                268.4,
+                214.75
+              ],
+              "texts": [
+                "$281.25",
+                "$305.10",
+                "$268.40",
+                "$214.75"
+              ]
+            }
+          ],
+          "ticks": [
+            {
+              "value": 0.0,
+              "text": "$0"
+            },
+            {
+              "value": 200.0,
+              "text": "$200"
+            },
+            {
+              "value": 400.0,
+              "text": "$400"
+            }
+          ],
+          "stacked": true,
+          "horizontal": false,
+          "title": "Spending by month",
+          "alt": "Stacked bar chart of coffee, books and groceries, Sep 2026 to Dec 2026; highest groceries, Oct 2026, $305.10."
+        }
+      ],
+      "problem": null
+    },
+    {
+      "day": "2026-12-24",
+      "figures": [
+        {
+          "kind": "bar",
+          "points": [
+            {
+              "key": "2026-09-01",
+              "tick": "Sep",
+              "label": "Sep 2026",
+              "day": "2026-09-01"
+            },
+            {
+              "key": "2026-10-01",
+              "tick": "Oct",
+              "label": "Oct 2026",
+              "day": "2026-10-01"
+            },
+            {
+              "key": "2026-11-01",
+              "tick": "Nov",
+              "label": "Nov 2026",
+              "day": "2026-11-01"
+            },
+            {
+              "key": "2026-12-01",
+              "tick": "Dec",
+              "label": "Dec 2026",
+              "day": "2026-12-01"
+            }
+          ],
+          "series": [
+            {
+              "name": "expenses:coffee",
+              "label": "coffee",
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              },
+              "values": [
+                38.5,
+                44.25,
+                36.75,
+                43.8
+              ],
+              "texts": [
+                "$38.50",
+                "$44.25",
+                "$36.75",
+                "$43.80"
+              ]
+            },
+            {
+              "name": "expenses:books",
+              "label": "books",
+              "color": {
+                "light": "#16a773",
+                "dark": "#00c184"
+              },
+              "values": [
+                18.0,
+                0.0,
+                24.5,
+                32.0
+              ],
+              "texts": [
+                "$18.00",
+                "$0.00",
+                "$24.50",
+                "$32.00"
+              ]
+            },
+            {
+              "name": "expenses:groceries",
+              "label": "groceries",
+              "color": {
+                "light": "#0088ff",
+                "dark": "#f02bc9"
+              },
+              "values": [
+                281.25,
+                305.1,
+                268.4,
+                214.75
+              ],
+              "texts": [
+                "$281.25",
+                "$305.10",
+                "$268.40",
+                "$214.75"
+              ]
+            }
+          ],
+          "ticks": [
+            {
+              "value": 0.0,
+              "text": "$0"
+            },
+            {
+              "value": 200.0,
+              "text": "$200"
+            },
+            {
+              "value": 400.0,
+              "text": "$400"
+            }
+          ],
+          "stacked": true,
+          "horizontal": false,
+          "title": "Spending by month",
+          "alt": "Stacked bar chart of coffee, books and groceries, Sep 2026 to Dec 2026; highest groceries, Oct 2026, $305.10."
+        }
+      ],
+      "problem": null
+    }
+  ]
+}

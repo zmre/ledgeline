@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "report": "reports/edges.md",
+  "reportTitle": "Edges",
+  "id": "lr-empty",
+  "title": "Nothing logged",
+  "days": [
+    {
+      "day": "2026-12-23",
+      "figures": [],
+      "problem": "No data"
+    },
+    {
+      "day": "2026-12-24",
+      "figures": [],
+      "problem": "No data"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "report": "reports/lost.md",
+  "reportTitle": "Lost books",
+  "id": "lr-lost",
+  "title": "Cash",
+  "days": [
+    {
+      "day": "2026-12-23",
+      "figures": [],
+      "problem": "This report's journal can't be used: gone.journal was not found."
+    },
+    {
+      "day": "2026-12-24",
+      "figures": [],
+      "problem": "This report's journal can't be used: gone.journal was not found."
+    }
+  ]
+}

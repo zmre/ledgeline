@@ -7,7 +7,7 @@ use super::super::metrics;
 use super::super::options::{ColorChoice, Common, TopOptions};
 use super::super::scale::Linear;
 use super::super::svg::{Anchor, Canvas, Font, Mark, bar_path};
-use super::super::{Drawn, RenderContext, theme};
+use super::super::{Drawn, RenderContext, figure, theme};
 use super::{BODY, PAD, chart_title, empty, heading, name_list};
 use crate::Warning;
 use crate::table::DataTable;
@@ -118,6 +118,17 @@ pub(super) fn draw(
         c.close();
     }
     c.height = top + rows.len() as f64 * ROW + PAD;
+    let largest = hi.max(-lo);
+    let shown = rows
+        .iter()
+        .zip(values.iter().zip(&texts))
+        .map(|(row, (value, text))| figure::TopRow {
+            label: row.label.clone(),
+            value: text.clone(),
+            share: figure::share(px(*value).abs(), largest).unwrap_or(0.0),
+            color: figure::color(&row.color),
+        })
+        .collect();
     let lead = rows
         .first()
         .map(|r| format!("; largest {} at {}", r.label, texts[0]))
@@ -125,6 +136,7 @@ pub(super) fn draw(
     let by = if o.by_last { "latest period" } else { "total" };
     Drawn {
         canvas: Some(c),
+        figure: Ok(figure::Shape::Top { rows: shown }),
         html: None,
         title: chart_title(common.title.as_deref(), || {
             format!("Top {} by {by}", rows.len())

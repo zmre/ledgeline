@@ -77,6 +77,19 @@ impl Span {
         }
     }
 
+    /// `count` of them: `day` for one, else `days`.
+    #[must_use]
+    pub fn counted(self, count: usize) -> &'static str {
+        match (self, count) {
+            (one, 1) => one.word(),
+            (Self::Day, _) => "days",
+            (Self::Week, _) => "weeks",
+            (Self::Month, _) => "months",
+            (Self::Quarter, _) => "quarters",
+            (Self::Year, _) => "years",
+        }
+    }
+
     /// `today`, `this week`, …
     #[must_use]
     pub fn current_label(self) -> &'static str {
@@ -401,8 +414,24 @@ fn plan(tracker: &Tracker, goals: &Goals) -> (Option<Span>, Option<Dec>, Option<
 /// isn't a date.
 #[must_use]
 pub fn card(journal: &Journal, tracker: &Tracker, goals: &Goals, today: &str) -> Option<Card> {
-    let today = Day::parse(today)?;
-    let days = Days::read(journal, tracker);
+    cards(journal, tracker, goals, &[today]).pop().flatten()
+}
+
+/// [`card`] as of each of `days`, reading the postings once.
+#[must_use]
+pub fn cards(
+    journal: &Journal,
+    tracker: &Tracker,
+    goals: &Goals,
+    days: &[&str],
+) -> Vec<Option<Card>> {
+    let entries = Days::read(journal, tracker);
+    days.iter()
+        .map(|day| card_on(&entries, tracker, goals, Day::parse(day)?))
+        .collect()
+}
+
+fn card_on(days: &Days, tracker: &Tracker, goals: &Goals, today: Day) -> Option<Card> {
     let (span, goal, goal_period, weekdays) = plan(tracker, goals);
     let rule = Rule {
         goal,
@@ -457,7 +486,7 @@ pub fn card(journal: &Journal, tracker: &Tracker, goals: &Goals, today: &str) ->
         done: rule.done(value),
         today: today_value,
         last: days.last().map(Day::iso),
-        streak: Some(streak(&days, &rule, span, start)),
+        streak: Some(streak(days, &rule, span, start)),
         days: dots,
     })
 }

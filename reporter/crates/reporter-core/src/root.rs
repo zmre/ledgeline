@@ -223,18 +223,36 @@ pub enum InputsError {
     NoLocalFiles,
 }
 
+impl InputsError {
+    /// The error in words that never mention hledger, for a place where it
+    /// has no part (a phone, a native widget).
+    #[must_use]
+    pub fn without_hledger(&self) -> String {
+        match self {
+            Self::Refused {
+                journal, message, ..
+            } => refused_plainly(journal, message),
+            other => other.to_string(),
+        }
+    }
+}
+
 /// Where hledger can't run at all, not running it is no news.
 fn refused_message(journal: &str, message: &str) -> String {
     if cfg!(feature = "hledger") {
         format!("{journal} was refused before hledger ran (hledger did not run): {message}")
     } else {
-        let message = message.strip_prefix("include error: ").unwrap_or(message);
-        // "could not read x: why" already names the journal.
-        if message.contains(journal) {
-            message.to_string()
-        } else {
-            format!("{journal}: {message}")
-        }
+        refused_plainly(journal, message)
+    }
+}
+
+fn refused_plainly(journal: &str, message: &str) -> String {
+    let message = message.strip_prefix("include error: ").unwrap_or(message);
+    // "could not read x: why" already names the journal.
+    if message.contains(journal) {
+        message.to_string()
+    } else {
+        format!("{journal}: {message}")
     }
 }
 

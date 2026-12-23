@@ -26,6 +26,7 @@
 //! | [`quick`] | [`quick::parse`]: `3.1 run type:trail yesterday` |
 //! | [`money`] | [`money::parse`]: `cash $5 coffee`, a balanced two-posting entry ([`log_money`]) |
 //! | [`summary`] | [`summary::card`]: a Today card (period value, goal, streak, seven days); [`summary::recent`] entries |
+//! | [`glance`] | [`glance::glance`]: that card as words and positions, for a native widget |
 //! | [`report`] | [`report::report_text`]: the tracker detail's blocks as a `type: report` file |
 //! | [`full`] | [`log_full`]: a full entry, several rows in one transaction |
 //! | [`template`] | [`Templates::read`]: transactions tagged `template:NAME`; [`mark_template`] |
@@ -34,6 +35,7 @@ pub mod commodity;
 pub mod declare;
 pub mod entry;
 pub mod full;
+pub mod glance;
 pub mod goals;
 pub mod model;
 pub mod money;

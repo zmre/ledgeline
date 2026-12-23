@@ -13,7 +13,7 @@ use super::super::dates::{Day, WEEKDAYS, month_name};
 use super::super::metrics;
 use super::super::options::{CalendarOptions, Common};
 use super::super::svg::{Anchor, Canvas, Font, Mark};
-use super::super::{Drawn, RenderContext};
+use super::super::{Drawn, RenderContext, figure};
 use super::{PAD, SMALL, chart_title, empty, heading};
 use crate::Warning;
 use crate::table::DataTable;
@@ -95,12 +95,15 @@ pub(super) fn draw(
             None,
             "Calendar shows days: add -D to the source",
         ));
-        return empty(
-            ctx,
-            common.title.as_deref(),
-            "Calendar",
-            "Needs daily data (-D)",
-        );
+        return Drawn {
+            figure: Err("A calendar needs one number a day.".to_string()),
+            ..empty(
+                ctx,
+                common.title.as_deref(),
+                "Calendar",
+                "Needs daily data (-D)",
+            )
+        };
     }
     let days: BTreeMap<Day, (Dec, Option<Dec>)> = frame
         .points
@@ -161,6 +164,7 @@ pub(super) fn draw(
     }
     c.close();
 
+    let mut shown = Vec::new();
     let mut met = 0;
     let mut active = 0;
     let mut counted = 0;
@@ -204,6 +208,11 @@ pub(super) fn draw(
                 c.rect_faded((x, y, cell, cell), 2.0, "c1", LEVELS[lvl]);
             }
             c.close_mark();
+            shown.push(figure::CalendarDay {
+                day: iso,
+                level: lvl,
+                text,
+            });
         }
     }
 
@@ -263,6 +272,11 @@ pub(super) fn draw(
     };
     Drawn {
         canvas: Some(c),
+        figure: Ok(figure::Shape::Calendar(figure::Calendar {
+            week_start: if o.sunday_first { "sunday" } else { "monday" },
+            days: shown,
+            color: figure::color("c1"),
+        })),
         html: None,
         title: chart_title(common.title.as_deref(), || "Calendar".to_string()),
         alt: format!(

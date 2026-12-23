@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "report": "reports/kinds.md",
+  "reportTitle": "One of each",
+  "id": "lr-top",
+  "title": "Where it goes",
+  "days": [
+    {
+      "day": "2026-12-23",
+      "figures": [
+        {
+          "kind": "top",
+          "rows": [
+            {
+              "label": "groceries",
+              "value": "$1,069.50",
+              "share": 1.0,
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              }
+            },
+            {
+              "label": "coffee",
+              "value": "$163.30",
+              "share": 0.1527,
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              }
+            },
+            {
+              "label": "books",
+              "value": "$74.50",
+              "share": 0.0697,
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              }
+            }
+          ],
+          "title": "Where it goes",
+          "alt": "Top 3 by total: groceries, coffee and books; largest groceries at $1,069.50."
+        }
+      ],
+      "problem": null
+    },
+    {
+      "day": "2026-12-24",
+      "figures": [
+        {
+          "kind": "top",
+          "rows": [
+            {
+              "label": "groceries",
+              "value": "$1,069.50",
+              "share": 1.0,
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              }
+            },
+            {
+              "label": "coffee",
+              "value": "$163.30",
+              "share": 0.1527,
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              }
+            },
+            {
+              "label": "books",
+              "value": "$74.50",
+              "share": 0.0697,
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              }
+            }
+          ],
+          "title": "Where it goes",
+          "alt": "Top 3 by total: groceries, coffee and books; largest groceries at $1,069.50."
+        }
+      ],
+      "problem": null
+    }
+  ]
+}

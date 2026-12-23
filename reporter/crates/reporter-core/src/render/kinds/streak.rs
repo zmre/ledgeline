@@ -13,7 +13,7 @@ use super::super::dates::Day;
 use super::super::metrics;
 use super::super::options::{Common, StreakOf, StreakOptions, StreakShow};
 use super::super::svg::{Anchor, Canvas, Font, Mark, n};
-use super::super::{Drawn, RenderContext, theme};
+use super::super::{Drawn, RenderContext, figure, theme};
 use super::{BODY, PAD, SMALL, chart_title, empty, heading};
 use crate::Warning;
 use crate::table::{DataTable, TableKind};
@@ -29,6 +29,17 @@ pub(super) enum State {
     Rest,
     /// Today's period, not done yet: skipped.
     NotYet,
+}
+
+impl State {
+    fn dot(self) -> figure::Dot {
+        match self {
+            Self::Done => figure::Dot::Done,
+            Self::Missed => figure::Dot::Missed,
+            Self::Rest => figure::Dot::Rest,
+            Self::NotYet => figure::Dot::NotYet,
+        }
+    }
 }
 
 /// Loop Habit Tracker's per-period multiplier for a once-per-period habit:
@@ -193,6 +204,7 @@ pub(super) fn draw(
     let mut c = Canvas::new(w, 0.0);
     let mut y = heading(&mut c, common.title.as_deref());
     let mut alt_rows = Vec::new();
+    let mut shown_rows = Vec::new();
     for (slot, s) in rows.iter().enumerate() {
         let mut values = s.values.clone();
         let mut goals = s.goals.clone();
@@ -242,6 +254,18 @@ pub(super) fn draw(
                 .unwrap_or_default()
         );
         alt_rows.push(summary.clone());
+        shown_rows.push(figure::StreakRow {
+            label: s.label.clone(),
+            count: big,
+            unit: big_unit,
+            best: side.is_some().then_some(best),
+            score: score.map(figure::place),
+            color: figure::color(&color),
+            dots: st[st.len().saturating_sub(figure::MAX_DOTS)..]
+                .iter()
+                .map(|(state, _)| state.dot())
+                .collect(),
+        });
         let plain = big.to_string();
         let label_text = format!("{big} {big_unit}");
         let key = now
@@ -396,6 +420,7 @@ pub(super) fn draw(
     c.height = legend_y + PAD;
     Drawn {
         canvas: Some(c),
+        figure: Ok(figure::Shape::Streak { rows: shown_rows }),
         html: None,
         title: chart_title(common.title.as_deref(), || "Streaks".to_string()),
         alt: format!("{}.", alt_rows.join("; ")),

@@ -11,7 +11,7 @@ use super::super::metrics;
 use super::super::options::{Common, Labels, Legend, LineOptions};
 use super::super::scale::{Linear, ticks};
 use super::super::svg::{Anchor, Canvas, Font, Mark, n};
-use super::super::{Drawn, RenderContext, theme};
+use super::super::{Drawn, RenderContext, figure, theme};
 use super::bars::{chart_series, highest};
 use super::{
     LegendItem, PAD, SMALL, chart_title, draw_legend, empty, heading, height, legend_place,
@@ -51,7 +51,10 @@ pub(super) fn draw(
             )
         };
         warnings.push(Warning::new(None, fix));
-        return empty(ctx, common.title.as_deref(), "Line", message);
+        return Drawn {
+            figure: Err("A line needs two or more points, and there is only one.".to_string()),
+            ..empty(ctx, common.title.as_deref(), "Line", message)
+        };
     }
     let mut series = chart_series(&frame, common);
     if o.cumulative {
@@ -310,9 +313,17 @@ pub(super) fn draw(
     } else {
         "Line chart"
     };
+    let shown = figure::Line {
+        points: figure::points(&frame),
+        series: figure::series(&series, &frame.fmt),
+        ticks: figure::axis(&t, &frame.fmt),
+        area: o.area,
+        goal_line: figure::goal_line(goal, goal_label.as_ref()),
+    };
     let goal_alt = goal_label.map(|g| format!("; {g}")).unwrap_or_default();
     Drawn {
         canvas: Some(c),
+        figure: Ok(figure::Shape::Line(shown)),
         html: None,
         title: chart_title(common.title.as_deref(), || name_list(&series)),
         alt: format!(

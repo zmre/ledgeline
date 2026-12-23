@@ -1,0 +1,245 @@
+{
+  "version": 1,
+  "report": "reports/kinds.md",
+  "reportTitle": "One of each",
+  "id": "lr-line",
+  "title": "Weight",
+  "days": [
+    {
+      "day": "2026-12-23",
+      "figures": [
+        {
+          "kind": "line",
+          "points": [
+            {
+              "key": "2026-10-26",
+              "tick": "Oct 26",
+              "label": "week of Oct 26, 2026",
+              "day": "2026-10-26"
+            },
+            {
+              "key": "2026-11-02",
+              "tick": "Nov 2",
+              "label": "week of Nov 2, 2026",
+              "day": "2026-11-02"
+            },
+            {
+              "key": "2026-11-09",
+              "tick": "Nov 9",
+              "label": "week of Nov 9, 2026",
+              "day": "2026-11-09"
+            },
+            {
+              "key": "2026-11-16",
+              "tick": "Nov 16",
+              "label": "week of Nov 16, 2026",
+              "day": "2026-11-16"
+            },
+            {
+              "key": "2026-11-23",
+              "tick": "Nov 23",
+              "label": "week of Nov 23, 2026",
+              "day": "2026-11-23"
+            },
+            {
+              "key": "2026-11-30",
+              "tick": "Nov 30",
+              "label": "week of Nov 30, 2026",
+              "day": "2026-11-30"
+            },
+            {
+              "key": "2026-12-07",
+              "tick": "Dec 7",
+              "label": "week of Dec 7, 2026",
+              "day": "2026-12-07"
+            },
+            {
+              "key": "2026-12-14",
+              "tick": "Dec 14",
+              "label": "week of Dec 14, 2026",
+              "day": "2026-12-14"
+            },
+            {
+              "key": "2026-12-21",
+              "tick": "Dec 21",
+              "label": "week of Dec 21, 2026",
+              "day": "2026-12-21"
+            }
+          ],
+          "series": [
+            {
+              "name": "body:weight",
+              "label": "body:weight",
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              },
+              "values": [
+                180.4,
+                180.0,
+                179.6,
+                179.2,
+                178.8,
+                178.4,
+                178.0,
+                177.6,
+                177.2
+              ],
+              "texts": [
+                "180.4 lb",
+                "180.0 lb",
+                "179.6 lb",
+                "179.2 lb",
+                "178.8 lb",
+                "178.4 lb",
+                "178.0 lb",
+                "177.6 lb",
+                "177.2 lb"
+              ]
+            }
+          ],
+          "ticks": [
+            {
+              "value": 176.0,
+              "text": "176 lb"
+            },
+            {
+              "value": 178.0,
+              "text": "178 lb"
+            },
+            {
+              "value": 180.0,
+              "text": "180 lb"
+            },
+            {
+              "value": 182.0,
+              "text": "182 lb"
+            }
+          ],
+          "area": false,
+          "title": "Weight",
+          "alt": "Line chart of body:weight, week of Oct 26, 2026 to week of Dec 21, 2026; latest body:weight 177.2 lb; highest week of Oct 26, 2026, 180.4 lb."
+        }
+      ],
+      "problem": null
+    },
+    {
+      "day": "2026-12-24",
+      "figures": [
+        {
+          "kind": "line",
+          "points": [
+            {
+              "key": "2026-10-26",
+              "tick": "Oct 26",
+              "label": "week of Oct 26, 2026",
+              "day": "2026-10-26"
+            },
+            {
+              "key": "2026-11-02",
+              "tick": "Nov 2",
+              "label": "week of Nov 2, 2026",
+              "day": "2026-11-02"
+            },
+            {
+              "key": "2026-11-09",
+              "tick": "Nov 9",
+              "label": "week of Nov 9, 2026",
+              "day": "2026-11-09"
+            },
+            {
+              "key": "2026-11-16",
+              "tick": "Nov 16",
+              "label": "week of Nov 16, 2026",
+              "day": "2026-11-16"
+            },
+            {
+              "key": "2026-11-23",
+              "tick": "Nov 23",
+              "label": "week of Nov 23, 2026",
+              "day": "2026-11-23"
+            },
+            {
+              "key": "2026-11-30",
+              "tick": "Nov 30",
+              "label": "week of Nov 30, 2026",
+              "day": "2026-11-30"
+            },
+            {
+              "key": "2026-12-07",
+              "tick": "Dec 7",
+              "label": "week of Dec 7, 2026",
+              "day": "2026-12-07"
+            },
+            {
+              "key": "2026-12-14",
+              "tick": "Dec 14",
+              "label": "week of Dec 14, 2026",
+              "day": "2026-12-14"
+            },
+            {
+              "key": "2026-12-21",
+              "tick": "Dec 21",
+              "label": "week of Dec 21, 2026",
+              "day": "2026-12-21"
+            }
+          ],
+          "series": [
+            {
+              "name": "body:weight",
+              "label": "body:weight",
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              },
+              "values": [
+                180.4,
+                180.0,
+                179.6,
+                179.2,
+                178.8,
+                178.4,
+                178.0,
+                177.6,
+                177.2
+              ],
+              "texts": [
+                "180.4 lb",
+                "180.0 lb",
+                "179.6 lb",
+                "179.2 lb",
+                "178.8 lb",
+                "178.4 lb",
+                "178.0 lb",
+                "177.6 lb",
+                "177.2 lb"
+              ]
+            }
+          ],
+          "ticks": [
+            {
+              "value": 176.0,
+              "text": "176 lb"
+            },
+            {
+              "value": 178.0,
+              "text": "178 lb"
+            },
+            {
+              "value": 180.0,
+              "text": "180 lb"
+            },
+            {
+              "value": 182.0,
+              "text": "182 lb"
+            }
+          ],
+          "area": false,
+          "title": "Weight",
+          "alt": "Line chart of body:weight, week of Oct 26, 2026 to week of Dec 21, 2026; latest body:weight 177.2 lb; highest week of Oct 26, 2026, 180.4 lb."
+        }
+      ],
+      "problem": null
+    }
+  ]
+}

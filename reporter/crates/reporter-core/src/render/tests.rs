@@ -25,7 +25,7 @@ fn style(side: CommoditySide, spaced: bool, precision: u32) -> AmountStyle {
     }
 }
 
-fn styles() -> Styles {
+pub(super) fn styles() -> Styles {
     let mut s = Styles::default();
     s.learn("$", &style(CommoditySide::Left, false, 2));
     s.learn("mi", &style(CommoditySide::Right, true, 1));
@@ -33,18 +33,18 @@ fn styles() -> Styles {
     s
 }
 
-fn mixed(parts: &[(&str, i128, u32)]) -> Mixed {
+pub(super) fn mixed(parts: &[(&str, i128, u32)]) -> Mixed {
     Mixed::new(parts.iter().map(|&(c, v, p)| Quantity {
         commodity: c.to_string(),
         value: Dec::new(v, p),
     }))
 }
 
-fn cell(parts: &[(&str, i128, u32)]) -> Cell {
+pub(super) fn cell(parts: &[(&str, i128, u32)]) -> Cell {
     Cell::amount(mixed(parts))
 }
 
-fn row(name: &str, cells: Vec<Cell>) -> Row {
+pub(super) fn row(name: &str, cells: Vec<Cell>) -> Row {
     Row {
         name: name.to_string(),
         label: name.to_string(),
@@ -59,7 +59,7 @@ fn row(name: &str, cells: Vec<Cell>) -> Row {
 }
 
 /// Monthly columns from 2026-01.
-fn months(n: usize) -> Vec<Column> {
+pub(super) fn months(n: usize) -> Vec<Column> {
     (0..n)
         .map(|i| {
             let start = dates::Day::from_ymd(2026, u32::try_from(i % 12).unwrap() + 1, 1);
@@ -75,7 +75,7 @@ fn months(n: usize) -> Vec<Column> {
 }
 
 /// Daily columns from `first`.
-fn days(first: &str, n: usize) -> Vec<Column> {
+pub(super) fn days(first: &str, n: usize) -> Vec<Column> {
     let d0 = dates::Day::parse(first).unwrap();
     (0..n)
         .map(|i| {
@@ -91,7 +91,7 @@ fn days(first: &str, n: usize) -> Vec<Column> {
         .collect()
 }
 
-fn table(kind: TableKind, columns: Vec<Column>, rows: Vec<Row>) -> DataTable {
+pub(super) fn table(kind: TableKind, columns: Vec<Column>, rows: Vec<Row>) -> DataTable {
     DataTable {
         kind,
         title: None,
@@ -107,7 +107,7 @@ fn table(kind: TableKind, columns: Vec<Column>, rows: Vec<Row>) -> DataTable {
 }
 
 /// Dollars per month for each named row.
-fn money(rows: &[(&str, &[i128])]) -> DataTable {
+pub(super) fn money(rows: &[(&str, &[i128])]) -> DataTable {
     let n = rows.first().map_or(0, |r| r.1.len());
     table(
         TableKind::Periodic,
@@ -118,11 +118,11 @@ fn money(rows: &[(&str, &[i128])]) -> DataTable {
     )
 }
 
-fn display(text: &str) -> crate::grammar::BlockBody {
+pub(super) fn display(text: &str) -> crate::grammar::BlockBody {
     crate::grammar::BlockBody::parse(&format!("bal x\n\n{text}\n"))
 }
 
-fn ctx() -> RenderContext {
+pub(super) fn ctx() -> RenderContext {
     RenderContext {
         today: Some("2026-12-07".to_string()),
         ..RenderContext::new("lr-test")

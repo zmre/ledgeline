@@ -904,8 +904,25 @@ fn unit_word(word: &str, value: Dec) -> String {
     pluralizer::pluralize(word, if one { 1 } else { 2 }, false)
 }
 
+/// A quantity outside any table, as words. A symbol goes where money's does
+/// (`$12.50`, in the books' `style` when they declare one); any other unit
+/// after the number as the books write it, agreeing with it when it is a word
+/// (`3.5 mi`, `1 page`).
+pub(crate) fn quantity_text(value: Dec, unit: &str, style: Option<&AmountStyle>) -> String {
+    let symbol = plain_style(unit, value.places);
+    if symbol.side == CommoditySide::Left {
+        return format_amount(unit, value, style.unwrap_or(&symbol), MAX_QUANTITY_DECIMALS);
+    }
+    let number = plain_decimal(value);
+    match unit {
+        "" => number,
+        word if is_word(word) => format!("{number} {}", unit_word(word, value)),
+        unit => format!("{number} {unit}"),
+    }
+}
+
 /// Hours as `1h 30m` (`45m`, `2h`), rounded to the minute.
-fn duration(hours: Dec) -> String {
+pub(crate) fn duration(hours: Dec) -> String {
     let minutes = hours
         .mul(Dec::new(60, 0))
         .ok()
@@ -987,6 +1004,17 @@ mod tests {
         assert_eq!(duration(Dec::new(75, 2)), "45m");
         assert_eq!(duration(Dec::new(2, 0)), "2h");
         assert_eq!(duration(Dec::new(-5, 1)), "-30m");
+    }
+
+    #[test]
+    fn quantities_read_as_words() {
+        let q = |m, p, unit| quantity_text(Dec::new(m, p), unit, None);
+        assert_eq!(q(35, 1, "mi"), "3.5 mi");
+        assert_eq!(q(1, 0, "page"), "1 page");
+        assert_eq!(q(2, 0, "page"), "2 pages");
+        assert_eq!(q(2, 0, "USD"), "2 USD");
+        assert_eq!(q(3, 0, ""), "3");
+        assert_eq!(q(-1250, 2, "$"), "$-12.50");
     }
 
     #[test]

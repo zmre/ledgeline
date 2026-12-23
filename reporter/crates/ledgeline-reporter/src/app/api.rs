@@ -75,6 +75,11 @@ impl ApiError {
         Self::status(StatusCode::SERVICE_UNAVAILABLE, message)
     }
 
+    /// Why, in words.
+    pub(crate) fn into_message(self) -> String {
+        self.message
+    }
+
     fn code(&self) -> &'static str {
         match self.status {
             StatusCode::BAD_REQUEST => "bad-request",

@@ -8,6 +8,9 @@
 //! RenderContext (width, theme, today, account hints) ─────────┘
 //! ```
 //!
+//! Each kind also hands back its picture as data ([`figure`]), from the same
+//! values, for a native widget to draw ([`figures`]).
+//!
 //! # What every SVG carries
 //!
 //! - A root `<svg role="group" tabindex="0">` with a `<title>` and a `<desc>`
@@ -55,6 +58,9 @@
 
 pub mod data;
 pub mod dates;
+pub mod figure;
+#[cfg(test)]
+mod figure_tests;
 pub mod hints;
 mod kinds;
 pub mod metrics;
@@ -73,7 +79,9 @@ use crate::Warning;
 use crate::blocks::{KindId, TABLE};
 use crate::grammar::{BlockBody, Display};
 use crate::table::DataTable;
+pub use figure::Figure;
 pub use hints::account_hints;
+pub(crate) use kinds::meter_state;
 pub use options::{Better, Options};
 
 /// Where the SVG will be shown, which decides how it is coloured.
@@ -201,6 +209,8 @@ pub struct BlockRender {
 /// What a kind draws.
 pub(crate) struct Drawn {
     pub canvas: Option<svg::Canvas>,
+    /// The same as data, or in words why there is none (a table, no data).
+    pub figure: Result<figure::Shape, String>,
     pub html: Option<String>,
     pub title: String,
     pub alt: String,
@@ -212,6 +222,54 @@ pub fn render(display: Option<&Display>, table: &DataTable, ctx: &RenderContext)
     render_part(display, table, ctx).0
 }
 
+fn draw(
+    display: Option<&Display>,
+    table: &DataTable,
+    ctx: &RenderContext,
+    warnings: &mut Vec<Warning>,
+) -> Drawn {
+    let kind = display.and_then(|d| d.kind).unwrap_or(TABLE);
+    let options = Options::parse(kind, display, warnings);
+    kinds::draw(kind.id, &options, display, table, ctx, warnings)
+}
+
+/// `body`'s displays (`None`: a block with none is one table).
+fn displays(body: &BlockBody) -> Vec<Option<&Display>> {
+    if body.displays.is_empty() {
+        vec![None]
+    } else {
+        body.displays.iter().map(Some).collect()
+    }
+}
+
+/// What `display` draws as.
+fn kind_of(display: Option<&Display>) -> KindId {
+    display.and_then(|d| d.kind).unwrap_or(TABLE).id
+}
+
+/// Every display of `body` that a native widget can draw, in order, as data:
+/// each a [`Figure`], or in words why there is nothing to draw ("No data").
+/// The kinds with no figure ([`figure::why_not`]) are left out.
+#[must_use]
+pub fn figures(
+    body: &BlockBody,
+    table: &DataTable,
+    ctx: &RenderContext,
+) -> Vec<Result<Figure, String>> {
+    displays(body)
+        .into_iter()
+        .filter(|display| figure::why_not(kind_of(*display)).is_none())
+        .map(|display| {
+            let drawn = draw(display, table, ctx, &mut Vec::new());
+            drawn.figure.map(|shape| Figure {
+                shape,
+                title: drawn.title,
+                alt: drawn.alt,
+            })
+        })
+        .collect()
+}
+
 fn render_part(
     display: Option<&Display>,
     table: &DataTable,
@@ -219,8 +277,7 @@ fn render_part(
 ) -> (Rendered, Option<(svg::Canvas, String)>) {
     let kind = display.and_then(|d| d.kind).unwrap_or(TABLE);
     let mut warnings = Vec::new();
-    let options = Options::parse(kind, display, &mut warnings);
-    let drawn = kinds::draw(kind.id, &options, display, table, ctx, &mut warnings);
+    let drawn = draw(display, table, ctx, &mut warnings);
     let line = display.map(|d| d.line);
     for w in &mut warnings {
         if w.line.is_none() {
@@ -252,14 +309,9 @@ fn render_part(
 /// Render every display of a block over its table.
 #[must_use]
 pub fn render_block(body: &BlockBody, table: &DataTable, ctx: &RenderContext) -> BlockRender {
-    let displays: Vec<Option<&Display>> = if body.displays.is_empty() {
-        vec![None]
-    } else {
-        body.displays.iter().map(Some).collect()
-    };
     let mut parts = Vec::new();
     let mut canvases = Vec::new();
-    for display in displays {
+    for display in displays(body) {
         let (rendered, canvas) = render_part(display, table, ctx);
         parts.push(rendered);
         if let Some(c) = canvas {

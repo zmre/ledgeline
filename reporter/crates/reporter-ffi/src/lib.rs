@@ -26,6 +26,9 @@
 //! - **Freshness**: no watcher. [`ReporterApp::refresh`] on foreground and
 //!   pull-to-refresh applies what changed in the folder as the desktop's
 //!   watcher would. The app's own writes are followed the same way.
+//! - **Widgets**: another process, which can't open the folder. It draws the
+//!   files [`ReporterApp::write_widget_files`] leaves in the apps' shared
+//!   container.
 //! - **Missing files don't keep the folder from opening.** A report whose
 //!   journal is still downloading, or was never in the folder, says so in its
 //!   own blocks. Only MBR's settings (`.mbr/`) have to be there.
@@ -77,6 +80,20 @@ pub struct ReporterRefreshSummary {
     pub not_downloaded: Vec<String>,
     /// Why the refresh failed, for [`RefreshOutcome::Failed`].
     pub message: Option<String>,
+    pub duration_ms: u64,
+}
+
+/// The result of a [`ReporterApp::write_widget_files`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(target_vendor = "apple", derive(uniffi::Record))]
+pub struct WidgetFiles {
+    /// Whether any file was written or deleted: only then have the widgets
+    /// anything to reload.
+    pub changed: bool,
+    /// How many report blocks have a file.
+    pub blocks: u32,
+    /// How many trackers there are.
+    pub trackers: u32,
     pub duration_ms: u64,
 }
 
@@ -224,6 +241,35 @@ impl ReporterApp {
         let served = Arc::clone(&self.served);
         self.on_runtime(refresh_now(served)).await
     }
+
+    /// Write what the home-screen widgets draw into `folder`, one per set of
+    /// books (made if missing): every report block and tracker as of today
+    /// and tomorrow. See `ledgeline_reporter`'s `write_widget_files`.
+    ///
+    /// Reads the books as last refreshed, so call it after an open, a write
+    /// or a [`Self::refresh`], and once a day. Calls wait for each other. A
+    /// report that can't be worked out is no error: its blocks say why.
+    ///
+    /// # Errors
+    /// [`MobileError::Internal`] when the files can't be written.
+    pub async fn write_widget_files(&self, folder: String) -> Result<WidgetFiles, MobileError> {
+        let served = Arc::clone(&self.served);
+        self.on_runtime(async move {
+            let started = Instant::now();
+            let written =
+                tokio::task::spawn_blocking(move || served.write_widget_files(Path::new(&folder)))
+                    .await
+                    .map_err(|e| internal(format!("background task: {e}")))?
+                    .map_err(internal)?;
+            Ok(WidgetFiles {
+                changed: !written.changed.is_empty(),
+                blocks: count(written.blocks),
+                trackers: count(written.trackers),
+                duration_ms: millis_since(started),
+            })
+        })
+        .await?
+    }
 }
 
 impl ReporterApp {
@@ -333,6 +379,14 @@ fn follow_own_write(served: Arc<Served>, pending: Arc<AtomicBool>) {
     });
 }
 
+fn millis_since(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
 /// The body of [`ReporterApp::refresh`], on the runtime.
 async fn refresh_now(served: Arc<Served>) -> ReporterRefreshSummary {
     let started = Instant::now();
@@ -347,7 +401,7 @@ async fn refresh_now(served: Arc<Served>) -> ReporterRefreshSummary {
         changed: refreshed.changed,
         not_downloaded: refreshed.not_downloaded,
         message: refreshed.problem,
-        duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        duration_ms: millis_since(started),
     }
 }
 

@@ -241,7 +241,10 @@ fn announce(folder: &OpenFolder, file: &VaultPath) {
     folder.announce_written(std::slice::from_ref(file));
 }
 
-fn parse_books(vault: &dyn Vault, main: &VaultPath) -> Result<ParsedJournal, TrackError> {
+pub(crate) fn parse_books(
+    vault: &dyn Vault,
+    main: &VaultPath,
+) -> Result<ParsedJournal, TrackError> {
     parse_journal_in(vault, main, &Default::default())
         .map_err(|e| TrackError::Journal(e.to_string()))
 }
@@ -840,7 +843,7 @@ fn tags_json(tags: &[(String, String)]) -> Vec<serde_json::Value> {
 const RECENT_SLOTS: usize = 5;
 
 /// The pinned favourites, as saved for this folder.
-fn pinned(state: &AppState) -> Vec<Favourite> {
+pub(crate) fn pinned(state: &AppState) -> Vec<Favourite> {
     prefs::current(state)
         .prefs()
         .get("reporter")

@@ -15,7 +15,7 @@ use super::super::dates::Day;
 use super::super::metrics;
 use super::super::options::{Better, Common, GoalOptions};
 use super::super::svg::{Anchor, Canvas, Font, Mark};
-use super::super::{Drawn, RenderContext};
+use super::super::{Drawn, RenderContext, figure};
 use super::{BODY, PAD, SMALL, chart_title, empty, heading};
 use crate::Warning;
 use crate::table::{Cell, DataTable, Mixed, TableKind};
@@ -271,6 +271,7 @@ pub(super) fn draw(
     y += 20.0;
     let track_w = w - 2.0 * PAD;
     let mut alt_rows = Vec::new();
+    let mut shown = Vec::new();
     for s in &rows {
         let (actual, goal) = (s.actual, s.goal);
         let better = o
@@ -331,13 +332,15 @@ pub(super) fn draw(
         if fill > 0.0 {
             c.rect(PAD, ty, fill.max(TRACK), TRACK, TRACK / 2.0, v.class());
         }
-        if let Some((e, len)) = pace {
+        // Left out where it would sit on the goal marker.
+        let pace_value = pace
+            .map(|(e, len)| px(goal) * e as f64 / len as f64)
+            .filter(|p| (at(*p) - at(px(goal))).abs() >= 2.0);
+        if let Some(p) = pace_value {
             // Ink at half strength, so it reads over the track and the
             // fill alike, quieter than the goal marker.
-            let tick = at(px(goal) * e as f64 / len as f64);
-            if (tick - at(px(goal))).abs() >= 2.0 {
-                c.rect_faded((tick - 1.0, ty + 1.0, 2.0, TRACK - 2.0), 0.0, "tx", 0.55);
-            }
+            let tick = at(p);
+            c.rect_faded((tick - 1.0, ty + 1.0, 2.0, TRACK - 2.0), 0.0, "tx", 0.55);
         }
         // The goal marker: taller than the track, ringed in the surface.
         let gx = at(px(goal));
@@ -362,10 +365,25 @@ pub(super) fn draw(
         }
         c.close_mark();
         y += ROW;
+        let position = |v: f64| figure::share(v, max).unwrap_or(0.0);
+        shown.push(figure::GoalRow {
+            label: s.label.clone(),
+            actual: s.fmt.exact(actual),
+            goal: s.fmt.exact(goal),
+            words: remainder,
+            share: position(px(actual)),
+            marker: position(px(goal)),
+            pace: pace_value.map(position),
+            tone: figure::Tone::of(v.class()),
+        });
     }
     c.height = y + PAD - 10.0;
     Drawn {
         canvas: Some(c),
+        figure: Ok(figure::Shape::Goal {
+            period: period_note.clone(),
+            rows: shown,
+        }),
         html: None,
         title: chart_title(common.title.as_deref(), || format!("Goals, {span_label}")),
         alt: format!(

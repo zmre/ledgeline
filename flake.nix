@@ -122,6 +122,8 @@
           (craneLib.filterCargoSources path type)
           || (builtins.match ".*/fixtures(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-sync/recipes(/.*)?" path != null)
+          # The widget files Reporter's Rust and Swift tests both read.
+          || (builtins.match ".*/apple/ios/LedgelineTests/Fixtures/widgets(/.*)?" path != null)
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample.journal" path)
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample-projection.journal" path)
           || (builtins.match ".*/crates/ledgeline-core/src/sample_books(/.*)?" path != null)

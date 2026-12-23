@@ -424,6 +424,18 @@ impl OpenFolder {
         Ok(inputs)
     }
 
+    /// The cached pre-flight that parsed `journal`, and where it is in it.
+    pub(crate) fn preflighted(&self, journal: &VaultPath) -> Option<(Arc<Inputs>, usize)> {
+        self.inputs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .find_map(|inputs| {
+                let at = inputs.journals().iter().position(|j| j == journal)?;
+                Some((Arc::clone(inputs), at))
+            })
+    }
+
     /// Pre-flight the journals of every report in the folder, once, at open:
     /// the first renders are faster, and the watcher learns which folders
     /// outside this one the journals read from (a file outside that a later
