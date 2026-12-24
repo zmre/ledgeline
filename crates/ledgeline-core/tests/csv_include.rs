@@ -473,8 +473,15 @@ fn a_file_the_host_can_fetch_stops_the_read() {
             "{error}"
         );
     }
+    // Windows calls nothing absolute without a drive, the default root included.
+    let root = if cfg!(windows) {
+        r"C:\ledgeline-mem-vault"
+    } else {
+        MemVault::DEFAULT_ROOT
+    };
     for include in ["../x.csv", "~/x.csv"] {
-        let vault = mem(&[("main.journal", &format!("include {include}\n"))]);
+        let vault =
+            MemVault::with_root(root).with_file("main.journal", format!("include {include}\n"));
         let error =
             parse_journal_in(&vault, &vp("main.journal"), &HashMap::new()).expect_err("outside");
         assert!(error.include_refusal().is_some(), "{error}");
@@ -746,7 +753,7 @@ fn a_change_to_any_of_the_files_is_seen() {
     let editor = JournalEditor::open_in(Arc::clone(&vault) as Arc<dyn Vault>, vp("main.journal"))
         .expect("opens");
     assert!(editor.changed_sources().is_empty());
-    assert!(editor.chosen_data()[0].ends_with("in/*.csv"));
+    assert!(editor.chosen_data()[0].ends_with("in/_.csv"));
     vault.insert_file("in/1.csv", CSV);
     assert_eq!(editor.changed_sources(), [vp("b.rules")]);
 }

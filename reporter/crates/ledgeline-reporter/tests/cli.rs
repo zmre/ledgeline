@@ -473,10 +473,14 @@ fn a_csv_rules_include_is_refused_before_hledger_runs() {
                 format!("{stdout}{stderr}").contains("refused before hledger ran"),
                 "{include} {args:?}: {stdout}{stderr}"
             );
-            // A glob reads the rules file as a journal, which fails to
-            // parse first; the named includes meet the CSV refusal.
+            // hledger takes `rules:` and `CSV:` as part of a file's name.
+            let why = if include.contains(':') {
+                "reads no such prefix"
+            } else {
+                "these rules hold a command"
+            };
             assert!(
-                include.contains('*') || format!("{stdout}{stderr}").contains("CSV rules file"),
+                format!("{stdout}{stderr}").contains(why),
                 "{include} {args:?}: {stdout}{stderr}"
             );
             assert!(!pwned.exists(), "{include} {args:?}: the command ran");

@@ -112,8 +112,8 @@ impl DataSource {
     }
 
     /// The data this rules file's `source` rule names now, for a watcher:
-    /// the file, or while there is none, the rule's own pattern in the folder
-    /// one would appear in. `None` for any other file.
+    /// the file, or while there is none, a stand-in name in the folder one
+    /// would appear in. `None` for any other file.
     #[must_use]
     pub fn chosen_now(&self, vault: &dyn Vault) -> Option<VaultPath> {
         let choice = self.choice.as_ref()?;
@@ -720,9 +720,11 @@ fn source_spelling(source: &str) -> String {
     }
 }
 
-/// Where `source` points, its pattern unexpanded.
+/// Where `source` points, `_` standing in for each wildcard: Windows has no
+/// path with a `*` in it.
 fn source_place(vault: &dyn Vault, rules: &VaultPath, source: &str) -> Option<VaultPath> {
     let written = admissible_spelling(&source_spelling(source), vault).ok()?;
+    let written = written.replace(['*', '?'], "_");
     place_written(vault, &rules.parent().unwrap_or_default(), &written)
 }
 
