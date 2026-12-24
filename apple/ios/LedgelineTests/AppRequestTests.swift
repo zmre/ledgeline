@@ -30,8 +30,9 @@ final class AppRequestTests: XCTestCase {
 
     func testLinksSurviveTheRoundTrip() {
         let requests: [AppRequest] = [
-            .log(nil), .log(.slot(0)), .log(.account("body:weight", from: nil)),
-            .log(.account("expenses:R&D", from: "assets:cash")), .metrics, .report(path: nil), .report(path: "reports/a b+c&d.md")
+            .log(nil), .log(.slot(0)), .log(.account("body:weight", from: nil, journal: nil)),
+            .log(.account("time:admin", from: nil, journal: "2026/my & work+.journal")),
+            .log(.account("expenses:R&D", from: "assets:cash", journal: nil)), .metrics, .report(path: nil), .report(path: "reports/a b+c&d.md")
         ]
         for request in requests {
             XCTAssertEqual(AppRequest(link: request.link(scheme: self.scheme), scheme: self.scheme), request)
@@ -40,7 +41,7 @@ final class AppRequestTests: XCTestCase {
 
     func testAWidgetsLinkNamesItsBooks() throws {
         let books = UUID()
-        for request in [AppRequest.log(nil), .log(.account("body:weight", from: nil)), .report(path: "a.md"), .metrics] {
+        for request in [AppRequest.log(nil), .log(.account("body:weight", from: nil, journal: "a.journal")), .report(path: "a.md"), .metrics] {
             let link = request.link(scheme: self.scheme, books: books)
             XCTAssertEqual(AppRequest(link: link, scheme: self.scheme), request)
             XCTAssertEqual(AppRequest.books(in: link), books)

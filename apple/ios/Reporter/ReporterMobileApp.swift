@@ -18,6 +18,7 @@ struct ReporterMobileApp: App {
         let outside = ReporterOutside.shared(for: model)
         ReporterActionHost.current = outside
         ReporterRouter.desk.onWrite = outside.booksChanged
+        outside.started()
         // iOS forgets the names in the phrases when the app is updated.
         ReporterPhrases.updateAppShortcutParameters()
     }

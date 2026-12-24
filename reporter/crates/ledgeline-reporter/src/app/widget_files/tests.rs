@@ -219,6 +219,54 @@ fn the_files_are_the_examples_the_ios_tests_read() {
     );
 }
 
+/// The same account in a second journal: both are named, and the favourite is
+/// the one it was pinned as.
+#[test]
+fn trackers_of_one_account_in_two_journals_are_told_apart() {
+    let books = Books::new();
+    books.put(
+        "home.journal",
+        "account fitness:run  ; track:sum, unit:mi\n\n2026-12-22 loop\n    (fitness:run)  2 mi\n",
+    );
+    books.folder.report_root().forget_journals();
+    let seen = |pin: Favourite| -> Vec<(String, Value, Value)> {
+        books.write_with(&[TODAY], WRITTEN, &[pin], &[]);
+        books.read(TRACKERS)["days"][0]["trackers"]
+            .as_array()
+            .expect("trackers")
+            .iter()
+            .filter(|t| t["account"] == "fitness:run" || !t["place"].is_null())
+            .map(|t| {
+                (
+                    t["journal"].as_str().expect("a journal").to_string(),
+                    t["place"].clone(),
+                    t["pinned"].clone(),
+                )
+            })
+            .collect()
+    };
+    let run = |journal| {
+        Favourite::new("fitness:run", None, None)
+            .and_then(|f| f.in_journal(journal))
+            .expect("a favourite")
+    };
+    let (home, main) = ("home.journal".to_string(), "widgets.journal".to_string());
+    for (pin, slots) in [
+        (run(Some("widgets.journal")), [Value::Null, json!(1)]),
+        (run(Some("home.journal")), [json!(1), Value::Null]),
+        (run(None), [json!(1), Value::Null]),
+    ] {
+        let [first, second] = slots;
+        assert_eq!(
+            seen(pin),
+            [
+                (home.clone(), json!("home"), first),
+                (main.clone(), json!("widgets"), second)
+            ]
+        );
+    }
+}
+
 #[test]
 fn a_block_has_a_file_or_says_why_not() {
     let books = Books::new();

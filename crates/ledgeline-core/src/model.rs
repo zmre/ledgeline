@@ -1514,6 +1514,19 @@ impl Journal {
         })
     }
 
+    /// Whether hledger may be handed the books at `main` as they are on disk
+    /// now: they parse, and nothing in them is [`Self::unsafe_for_hledger`].
+    /// To be asked right before a run: books held open may have changed since
+    /// they were read.
+    #[must_use]
+    pub fn on_disk_is_safe_for_hledger(
+        vault: &dyn crate::vault::Vault,
+        main: &crate::vault::VaultPath,
+    ) -> bool {
+        crate::parse::parse_journal_in(vault, main, &std::collections::HashMap::new())
+            .is_ok_and(|parsed| parsed.journal.unsafe_for_hledger().is_none())
+    }
+
     /// Every file whose contents this journal depends on: its journals, then
     /// its [`Self::data_files`]. What a watcher watches.
     pub fn dependencies(&self) -> impl Iterator<Item = &PathBuf> {

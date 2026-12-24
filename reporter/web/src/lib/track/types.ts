@@ -56,6 +56,8 @@ export interface Card {
 
 export interface Tracker {
     journal: string;
+    /** What to call that journal, when another tracks the same account. */
+    place?: string | null;
     account: string;
     leaf: string;
     kind: TrackerKind;
@@ -97,6 +99,8 @@ export interface Logged {
 export interface TrackerPreview {
     type: "tracker";
     journal: string;
+    /** What to call that journal, when the folder has several. */
+    place?: string | null;
     tracker: string;
     kind: TrackerKind;
     unit: string | null;
@@ -110,6 +114,8 @@ export interface TrackerPreview {
 export interface MoneyPreview {
     type: "money";
     journal: string;
+    /** What to call that journal, when the folder has several. */
+    place?: string | null;
     to: string;
     from: string;
     /** As the books style it: `$5`. */
@@ -131,9 +137,17 @@ export interface QuickAsk {
     candidates: string[];
 }
 
+/** One of the journals a line could go to. */
+export interface QuickPlace {
+    journal: string;
+    name: string;
+}
+
 export interface QuickAnswer {
     preview?: QuickPreview;
     ask?: QuickAsk;
+    /** Several journals can take the line: pick one. */
+    which?: QuickPlace[];
     logged?: Logged;
 }
 
@@ -146,6 +160,8 @@ export interface Favourite {
     from: string | null;
     commodity: string | null;
     template?: string | null;
+    /** The journal it is in: the same account may be in several. */
+    journal?: string | null;
 }
 
 /** One of the logger's ten slots: 1–5 pinned, 6–0 the trackers logged most recently. */
@@ -154,6 +170,8 @@ export interface Slot extends Favourite {
     key: number;
     kind: "pinned" | "recent";
     journal: string | null;
+    /** What to call that journal, when another has the same account. */
+    place?: string | null;
     trackerKind: TrackerKind | null;
     /** The template it names, or null. */
     template: string | null;
@@ -194,6 +212,8 @@ export interface EntryAccount {
 export interface EntryData {
     templates: Template[];
     accounts: EntryAccount[];
+    /** Each journal's commodities, the most used first. */
+    commodities: {journal: string; names: string[]}[];
     warnings: string[];
 }
 
@@ -262,7 +282,7 @@ export function isLogged(v: unknown): v is Logged {
 }
 
 export function isQuickAnswer(v: unknown): v is QuickAnswer {
-    return isObject(v) && (isObject(v.preview) || isObject(v.ask));
+    return isObject(v) && (isObject(v.preview) || isObject(v.ask) || Array.isArray(v.which));
 }
 
 export function isEntryData(v: unknown): v is EntryData {
@@ -270,6 +290,7 @@ export function isEntryData(v: unknown): v is EntryData {
         isObject(v) &&
         Array.isArray(v.templates) &&
         Array.isArray(v.accounts) &&
+        Array.isArray(v.commodities) &&
         v.templates.every((t) => isObject(t) && isString(t.name) && Array.isArray(t.rows))
     );
 }

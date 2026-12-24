@@ -659,6 +659,18 @@ fn hledger_stdout(
         full.push("-O".to_string());
         full.push("json".to_string());
     }
+    // Last thing before hledger reads them: the books held open may be older.
+    let location = books(state)?;
+    if !ledgeline_core::Journal::on_disk_is_safe_for_hledger(
+        location.vault().as_ref(),
+        location.main(),
+    ) {
+        return Err(ToolError(
+            "hledger isn't run on these books: a file changed, and Ledgeline can't read all of \
+             them any more"
+                .to_string(),
+        ));
+    }
     let output = hledger
         .invoke(&full)
         .run()

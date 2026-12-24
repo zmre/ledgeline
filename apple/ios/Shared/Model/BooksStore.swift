@@ -426,6 +426,16 @@ final class BooksStore {
         self.all = list
         self.save()
         self.publish()
+        self.clearWidgets()
+    }
+
+    /// Books that were removed, or may no longer show in widgets, leave
+    /// nothing there: whichever app it was done in, and at once.
+    private func clearWidgets() {
+        let allowed = Set(self.all.filter(\.allowsWidgets).map(\.id))
+        for id in WidgetFolders(group: AppGroup.identifier)?.empty(except: allowed) ?? [] {
+            Log.info("ledger \(id): its widget files could not all be deleted")
+        }
     }
 
     private func update(_ id: UUID, _ change: (inout SavedBooks) -> Void) {

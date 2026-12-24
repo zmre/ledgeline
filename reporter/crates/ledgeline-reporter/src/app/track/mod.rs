@@ -6,10 +6,10 @@
 //! | `GET /api/track?today=` | every tracker with its Today card, goals, chips and units |
 //! | `POST /api/track/log` | `{journal?, tracker, value?, date, tags, note}`: one entry, and its undo token |
 //! | `POST /api/track/undo` | `{undo}`: take that entry out again (only while the file is as the entry left it) |
-//! | `POST /api/track/quick` | `{line, today, log, date?, pick?}`: read a quick-log line (a tracker's, else a money line); with `log`, write it |
+//! | `POST /api/track/quick` | `{line, today, log, date?, pick?, journal?}`: read a quick-log line (a tracker's, else a money line); with `log`, write it |
 //! | `GET /api/track/favourites?today=` | the quick logger's slots: 1–5 pinned, 6–0 recent trackers and templates |
 //! | `PUT /api/track/favourites` | `{pinned}`: the pinned favourites (trackers, money pairs, templates), saved per folder in `ui-prefs.toml` |
-//! | `GET /api/track/templates` | full entry's data: the templates, and every account with its starting commodity |
+//! | `GET /api/track/templates` | full entry's data: the templates, every account with its starting commodity, and the commodities |
 //! | `POST /api/track/entry` | `{journal?, date?, description, tags, note, rows, saveAs?, template?, today, log}`: read a full entry back; with `log`, write it (and its undo token) |
 //! | `POST /api/track/template` | `{journal?, file, line, date, name}`: make an existing entry a template (`template:NAME`) |
 //! | `PUT /api/track/goal` | `{journal?, tracker, period, amount?}`: set or remove a `~` goal |
@@ -54,7 +54,9 @@
 //! ([`money::parse`]: `cash $5 coffee`). A picked favourite fixes the
 //! tracker, or the money pair and its commodity; the logger's date chip is
 //! the default date. A money word naming several accounts answers `ask`
-//! (the candidates) rather than an error, so the logger can offer them.
+//! (the candidates) rather than an error, so the logger can offer them. A line
+//! several journals can take answers `which` (the journals) until `journal`
+//! says: the wrong books are worse than a question. A pick names its journal.
 //!
 //! **Full entry** writes one transaction of several rows through
 //! [`reporter_core::track::log_full`], with undo as a quick entry has. A
@@ -88,8 +90,8 @@ use reporter_core::track::money::{self, MoneyError, MoneyLog};
 use reporter_core::track::report::{Interval, report_text};
 use reporter_core::track::{
     EntryAt, FullEntry, GoalPeriod, Kind, LogOptions, LogRequest, Logged, Outside, Row, TagIndex,
-    Template, Templates, TrackError, Trackers, Value, declared_commodities, entry_accounts, quick,
-    summary,
+    Template, Templates, TrackError, Trackers, Value, declared_commodities, entry_accounts,
+    entry_commodities, quick, summary,
 };
 use serde::Deserialize;
 
@@ -98,7 +100,7 @@ use super::blocks::{self, Selector};
 use super::folder::OpenFolder;
 use super::{AppState, prefs};
 use ledgeline_core::ui_prefs::{Favourite, Patch};
-use wire::{WireTracker, wire_entry, wire_tracker, wire_value};
+use wire::{WireTracker, name_places, wire_entry, wire_tracker, wire_value};
 
 /// How many entries can be undone.
 pub(crate) const UNDO_DEPTH: usize = 20;
@@ -227,6 +229,60 @@ pub(crate) fn pick_journal(folder: &OpenFolder, name: Option<&str>) -> Result<Va
     }
 }
 
+/// What to call each of a folder's journals beside the others: as few of its
+/// last path parts as tell it apart, without the extension (`business`, or
+/// `2026/business` beside `2025/business`).
+pub(crate) struct Places(Vec<(VaultPath, String)>);
+
+impl Places {
+    pub(crate) fn new(journals: &[VaultPath]) -> Self {
+        let parts = |journal: &VaultPath| -> Vec<String> {
+            let path = journal.as_str();
+            let folder = path.rfind('/').map_or(0, |at| at + 1);
+            let stem = path[folder..]
+                .rfind('.')
+                .filter(|dot| *dot > 0)
+                .map_or(path, |dot| &path[..folder + dot]);
+            stem.split('/').map(str::to_string).collect()
+        };
+        let all: Vec<Vec<String>> = journals.iter().map(parts).collect();
+        let named = journals.iter().zip(&all).map(|(journal, own)| {
+            let name = (1..=own.len())
+                .map(|count| &own[own.len() - count..])
+                .find(|end| all.iter().filter(|other| other.ends_with(end)).count() == 1)
+                .map_or_else(|| journal.to_string(), |end| end.join("/"));
+            (journal.clone(), name)
+        });
+        Self(named.collect())
+    }
+
+    /// The journal at `path`'s name; `None` when it isn't one of them.
+    pub(crate) fn of(&self, path: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(journal, _)| journal.as_str() == path)
+            .map(|(_, name)| name.as_str())
+    }
+}
+
+/// The one of `found` (what has a favourite's account) it is: the one in its
+/// own journal. When the folder has that journal no more (it was renamed), the
+/// only one there is. A favourite that names none is the first.
+pub(crate) fn favourites_own<'a, T>(
+    favourite: &Favourite,
+    places: &Places,
+    found: &'a [T],
+    journal_of: impl Fn(&T) -> &str,
+) -> Option<&'a T> {
+    let Some(own) = favourite.journal.as_deref() else {
+        return found.first();
+    };
+    match found.iter().find(|t| journal_of(t) == own) {
+        None if places.of(own).is_none() && found.len() == 1 => found.first(),
+        exact => exact,
+    }
+}
+
 /// The folder's vault as entries are written through: following links out,
 /// under Ledgeline's guards ([`super::storage::Storage::books`]).
 pub(crate) fn books_vault(folder: &OpenFolder) -> Arc<dyn Vault> {
@@ -338,6 +394,7 @@ async fn list(State(state): State<AppState>, Query(query): Query<ListQuery>) -> 
                 Err(error) => warnings.push(format!("{journal}: {error}")),
             }
         }
+        name_places(&mut trackers, &Places::new(&journals));
         Ok(serde_json::json!({
             "journals": journals.iter().map(VaultPath::as_str).collect::<Vec<_>>(),
             "today": today,
@@ -642,6 +699,8 @@ struct QuickBody {
     date: Option<String>,
     /// A picked favourite: the tracker, or the money pair and commodity.
     pick: Option<PickBody>,
+    /// The journal chosen when several could take the line (`which`).
+    journal: Option<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -650,6 +709,8 @@ struct PickBody {
     account: String,
     from: Option<String>,
     commodity: Option<String>,
+    /// The journal it is in: no other is asked.
+    journal: Option<String>,
 }
 
 /// One journal's reading of a quick-log line.
@@ -746,20 +807,61 @@ async fn quick_log(
             })?),
         };
         let vault = books_vault(&folder);
+        let journals = track_journals(&folder)?;
+        let places = Places::new(&journals);
+        let own = request.pick.as_ref().and_then(|p| p.journal.as_deref());
+        let asked = match own.filter(|j| !j.is_empty()) {
+            Some(own) => vec![pick_journal(&folder, Some(own))?],
+            None => journals.clone(),
+        };
         let mut first_error: Option<ApiError> = None;
-        for main in track_journals(&folder)? {
-            let parsed = parse(&*vault, &main)?;
-            let trackers = Trackers::read(&parsed.journal);
-            let reading = match read_line(&parsed, &trackers, &request, &today, date.as_deref()) {
-                Ok(reading) => reading,
-                Err(error) => {
-                    // An unknown tracker or account may be another journal's.
-                    if first_error.is_none() {
-                        first_error = Some(error);
-                    }
-                    continue;
-                }
+        let mut read = Vec::new();
+        for main in asked {
+            let parsed = match parse(&*vault, &main) {
+                Ok(parsed) => parsed,
+                // One that can't be read is no reason to refuse another's.
+                Err(_) if !read.is_empty() => continue,
+                Err(error) => return Err(error),
             };
+            let trackers = Trackers::read(&parsed.journal);
+            match read_line(&parsed, &trackers, &request, &today, date.as_deref()) {
+                Ok(reading) => read.push((main, parsed, trackers, reading)),
+                // An unknown tracker or account may be another journal's.
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+        let chosen = read
+            .iter()
+            .position(|(main, ..)| request.journal.as_deref() == Some(main.as_str()));
+        if read.len() > 1 && chosen.is_none() {
+            let which: Vec<(&str, &str)> = read
+                .iter()
+                .map(|(main, ..)| (main.as_str(), places.of(main.as_str()).unwrap_or_default()))
+                .collect();
+            if request.log {
+                let names: Vec<&str> = which.iter().map(|(_, name)| *name).collect();
+                return Err(ApiError::bad_request(format!(
+                    "this could go to {}; pick one",
+                    names.join(" or ")
+                )));
+            }
+            let which: Vec<_> = which
+                .iter()
+                .map(|(journal, name)| serde_json::json!({"journal": journal, "name": name}))
+                .collect();
+            return Ok(serde_json::json!({ "which": which }));
+        }
+        // Where it goes is worth saying once there is a choice of books.
+        let place = |main: &VaultPath| {
+            (journals.len() > 1)
+                .then(|| places.of(main.as_str()))
+                .flatten()
+        };
+        if let Some((main, parsed, trackers, reading)) =
+            read.into_iter().nth(chosen.unwrap_or_default())
+        {
             return match reading {
                 Reading::Ask { word, candidates } => {
                     if request.log {
@@ -779,6 +881,7 @@ async fn quick_log(
                     let preview = serde_json::json!({
                         "type": "tracker",
                         "journal": main.as_str(),
+                        "place": place(&main),
                         "tracker": tracker.account,
                         "kind": tracker.kind.name(),
                         "unit": tracker.unit,
@@ -806,6 +909,7 @@ async fn quick_log(
                     let preview = serde_json::json!({
                         "type": "money",
                         "journal": main.as_str(),
+                        "place": place(&main),
                         "to": read.to,
                         "from": read.from,
                         "amount": amount,
@@ -855,9 +959,9 @@ pub(crate) fn pinned(state: &AppState) -> Vec<Favourite> {
                     let text = |key: &str| f.get(key).and_then(serde_json::Value::as_str);
                     match text("template") {
                         Some(name) => Favourite::template(name).ok(),
-                        None => {
-                            Favourite::new(text("account")?, text("commodity"), text("from")).ok()
-                        }
+                        None => Favourite::new(text("account")?, text("commodity"), text("from"))
+                            .and_then(|f| f.in_journal(text("journal")))
+                            .ok(),
                     }
                 })
                 .collect()
@@ -874,7 +978,9 @@ fn slots(folder: &OpenFolder, pinned: &[Favourite]) -> Result<Vec<serde_json::Va
     let mut trackers: Vec<(VaultPath, reporter_core::track::Tracker)> = Vec::new();
     let mut accounts: Vec<(VaultPath, Vec<String>)> = Vec::new();
     let mut templates: Vec<(VaultPath, Template)> = Vec::new();
-    for journal in track_journals(folder)? {
+    let journals = track_journals(folder)?;
+    let places = Places::new(&journals);
+    for journal in journals {
         let Ok(parsed) = parse_books(&*vault, &journal) else {
             continue;
         };
@@ -891,6 +997,13 @@ fn slots(folder: &OpenFolder, pinned: &[Favourite]) -> Result<Vec<serde_json::Va
                 .map(|t| (journal.clone(), t)),
         );
     }
+    let tracker_of = |favourite: &Favourite| {
+        let same: Vec<&(VaultPath, reporter_core::track::Tracker)> = trackers
+            .iter()
+            .filter(|(_, t)| t.account == favourite.account)
+            .collect();
+        favourites_own(favourite, &places, &same, |(journal, _)| journal.as_str()).copied()
+    };
     let slot = |key: usize, kind: &str, favourite: &Favourite| {
         if let Some(name) = &favourite.template {
             let journal = templates
@@ -905,23 +1018,27 @@ fn slots(folder: &OpenFolder, pinned: &[Favourite]) -> Result<Vec<serde_json::Va
                 "commodity": null,
                 "template": name,
                 "journal": journal,
+                "place": null,
                 "trackerKind": null,
                 "missing": journal.is_none(),
             });
         }
-        let tracker = trackers
-            .iter()
-            .find(|(_, t)| t.account == favourite.account);
-        let money_journal = accounts.iter().find(|(_, list)| {
-            list.contains(&favourite.account)
-                && favourite.from.as_ref().is_some_and(|f| list.contains(f))
-        });
-        let journal = match (&favourite.from, tracker, money_journal) {
-            (Some(_), _, Some((journal, _))) | (None, Some((journal, _)), _) => {
-                Some(journal.as_str())
-            }
-            _ => None,
+        let tracker = tracker_of(favourite);
+        // Every journal it could be in.
+        let within: Vec<&VaultPath> = match &favourite.from {
+            Some(from) => accounts
+                .iter()
+                .filter(|(_, list)| list.contains(&favourite.account) && list.contains(from))
+                .map(|(journal, _)| journal)
+                .collect(),
+            None => trackers
+                .iter()
+                .filter(|(_, t)| t.account == favourite.account)
+                .map(|(journal, _)| journal)
+                .collect(),
         };
+        let journal =
+            favourites_own(favourite, &places, &within, |j| j.as_str()).map(|j| j.as_str());
         serde_json::json!({
             "key": key % 10,
             "kind": kind,
@@ -929,7 +1046,8 @@ fn slots(folder: &OpenFolder, pinned: &[Favourite]) -> Result<Vec<serde_json::Va
             "from": favourite.from,
             "commodity": favourite.commodity,
             "template": null,
-            "journal": journal,
+            "journal": journal.or(favourite.journal.as_deref()),
+            "place": journal.filter(|_| within.len() > 1).and_then(|j| places.of(j)),
             "trackerKind": tracker.filter(|_| favourite.from.is_none()).map(|(_, t)| t.kind.name()),
             "missing": journal.is_none(),
         })
@@ -941,19 +1059,22 @@ fn slots(folder: &OpenFolder, pinned: &[Favourite]) -> Result<Vec<serde_json::Va
         .map(|(at, f)| slot(at + 1, "pinned", f))
         .collect();
     // The recents: (last used, name, favourite), trackers and templates alike.
+    let pinned_trackers: Vec<(&VaultPath, &str)> = pinned
+        .iter()
+        .filter(|p| p.template.is_none() && p.from.is_none())
+        .filter_map(tracker_of)
+        .map(|(journal, t)| (journal, t.account.as_str()))
+        .collect();
     let mut recent: Vec<(&str, &str, Favourite)> = trackers
         .iter()
-        .filter(|(_, t)| {
-            !pinned
-                .iter()
-                .any(|p| p.template.is_none() && p.from.is_none() && p.account == t.account)
-        })
-        .filter_map(|(_, t)| {
+        .filter(|(journal, t)| !pinned_trackers.contains(&(journal, t.account.as_str())))
+        .filter_map(|(journal, t)| {
             let favourite = Favourite {
                 account: t.account.clone(),
                 commodity: t.unit.clone(),
                 from: None,
                 template: None,
+                journal: Some(journal.to_string()),
             };
             Some((t.usage.last.as_deref()?, t.account.as_str(), favourite))
         })
@@ -1052,18 +1173,24 @@ fn wire_template(vault: &dyn Vault, journal: &VaultPath, template: &Template) ->
     })
 }
 
-/// Full entry's data: every journal's templates, and its accounts with the
-/// commodity a new row in each starts with (F2).
+/// Full entry's data: every journal's templates, its accounts with the
+/// commodity a new row in each starts with (F2), and its commodities.
 async fn templates(State(state): State<AppState>) -> ApiResult {
     let folder = open_folder(&state)?;
     let answer = blocking(move || {
         let vault = books_vault(&folder);
         let mut templates = Vec::new();
         let mut accounts = Vec::new();
+        let mut commodities = Vec::new();
         let mut warnings = Vec::new();
         for journal in track_journals(&folder)? {
             match parse_books(&*vault, &journal) {
                 Ok(parsed) => {
+                    let declared = declared_commodities(&parsed);
+                    commodities.push(serde_json::json!({
+                        "journal": journal.as_str(),
+                        "names": entry_commodities(&parsed.journal, &declared),
+                    }));
                     let read = Templates::read(&parsed.journal);
                     templates.extend(
                         read.list
@@ -1085,6 +1212,7 @@ async fn templates(State(state): State<AppState>) -> ApiResult {
         Ok(serde_json::json!({
             "templates": templates,
             "accounts": accounts,
+            "commodities": commodities,
             "warnings": warnings,
         }))
     })

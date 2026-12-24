@@ -61,19 +61,20 @@ final class ReporterOutside: ReporterActions {
         ReporterAppDelegate.perform(request, books)
     }
 
-    func log(_ line: String, to account: String, in id: UUID, unlessDone: Bool) async throws -> String {
+    func log(_ line: String, to tracker: TrackerAddress, unlessDone: Bool) async throws -> String {
+        let (account, id) = (tracker.account, tracker.books)
         self.model.store.reload()
         guard let books = model.store.ledger(id) else { throw ReporterActionError.gone(LogLine.leaf(account)) }
         guard self.model.logAccess(to: books) != .locked else { throw ReporterActionError.locked(books.name) }
         return try await self.inTurn {
             // The job before this one may have logged it, and has renewed the
             // files by now.
-            if unlessDone, self.files?.trackers(id)?.isDone(account, on: LogLine.iso(.now)) == true {
+            if unlessDone, self.files?.trackers(id)?.isDone(tracker, on: LogLine.iso(.now)) == true {
                 return LogLine.leaf(account)
             }
             let what = try await self.withEngine(books) { engine in
                 let client = TrackClient(engine: engine, origin: self.model.config.origin)
-                let pick = TrackClient.Pick(account: account, from: nil, commodity: nil)
+                let pick = TrackClient.Pick(account: account, from: nil, commodity: nil, journal: tracker.journal)
                 let answer = try await client.quick(line: line, date: LogLine.iso(.now), pick: pick, log: true)
                 guard answer.logged != nil else {
                     throw ReporterActionError.refused("Nothing was logged: \(LogLine.leaf(account)) needs a clearer value.")
@@ -111,6 +112,13 @@ final class ReporterOutside: ReporterActions {
                 await self.update(books, engine: session.engine)
             }
         }
+    }
+
+    /// Just opened: what another app took away while this one wasn't running
+    /// goes from the screen now, not when the user leaves.
+    func started() {
+        guard let files else { return }
+        Task { try? await self.inTurn { self.clear(files) } }
     }
 
     /// A switch was turned, or the list changed.
@@ -155,17 +163,7 @@ final class ReporterOutside: ReporterActions {
     /// also renews the ones that are there.
     private func sync(rereading: Bool) async {
         guard let files else { return }
-        let allowed = self.model.store.ledgers.filter { $0.allowsWidgets && !self.model.store.needsAccess($0) }
-        for id in files.folders where !allowed.contains(where: { $0.id == id }) {
-            do {
-                try files.remove(id)
-                Log.info("outside: removed the widget files of \(id)")
-                self.redraw()
-            } catch {
-                Log.info("outside: could not remove widget files: \(error.localizedDescription)")
-            }
-        }
-        for books in allowed where !Task.isCancelled {
+        for books in self.clear(files) where !Task.isCancelled {
             if !rereading, files.index(books.id) != nil {
                 self.save(books, in: files)
                 continue
@@ -181,11 +179,42 @@ final class ReporterOutside: ReporterActions {
         }
     }
 
+    /// Takes away the files of books that aren't allowed, or that another app
+    /// has emptied, and has iOS redraw. Returns the books that are allowed.
+    @discardableResult
+    private func clear(_ files: WidgetStore) -> [SavedBooks] {
+        // Another app may have changed the list since.
+        self.model.store.reload()
+        let allowed = self.model.store.ledgers.filter { $0.allowsWidgets && !self.model.store.needsAccess($0) }
+        for id in files.folders where !allowed.contains(where: { $0.id == id }) {
+            do {
+                try files.remove(id)
+                Log.info("outside: removed the widget files of \(id)")
+                self.redraw()
+            } catch {
+                Log.info("outside: could not remove widget files: \(error.localizedDescription)")
+            }
+        }
+        return allowed
+    }
+
+    /// As the list says now: here or in another app, the switch may have been
+    /// turned off, or the books removed.
+    private func stillAllowed(_ id: UUID) -> Bool {
+        self.model.store.reload()
+        return self.model.store.ledger(id)?.allowsWidgets == true
+    }
+
     private func update(_ books: SavedBooks, engine: any Engine) async {
-        // The switch may have been turned off while this waited.
-        guard let files, let engine = engine as? ReporterEngine,
-              self.model.store.ledger(books.id)?.allowsWidgets == true else { return }
+        guard let files, let engine = engine as? ReporterEngine, self.stillAllowed(books.id) else { return }
         self.save(books, in: files)
+        // Not allowed any more by the time they were written: they go again.
+        defer {
+            if !self.stillAllowed(books.id) {
+                try? files.remove(books.id)
+                self.redraw()
+            }
+        }
         do {
             let written = try await engine.app.writeWidgetFiles(folder: files.folder(books.id).path(percentEncoded: false))
             Log.info("outside: \(written.blocks) block(s) for widgets in \(written.durationMs)ms, changed=\(written.changed)")

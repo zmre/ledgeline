@@ -219,6 +219,64 @@ mod fake {
         assert_eq!((stats.hits, stats.misses), (2, 3));
     }
 
+    /// The inputs are checked again right before each run: what was safe
+    /// when they were made may not be any more.
+    #[test]
+    fn files_that_changed_since_the_preflight_are_checked_before_hledger_reads_them() {
+        let tools = tempfile::tempdir().expect("tempdir");
+        let books = tempfile::tempdir().expect("tempdir");
+        let (script, count) = fake_hledger(tools.path(), BALANCE);
+        let file = |name: &str, text: &str| {
+            std::fs::write(books.path().join(name), text).expect("write");
+        };
+        file("all.journal", "include data/a.csv\ninclude more/*\n");
+        for folder in ["data", "more"] {
+            std::fs::create_dir(books.path().join(folder)).expect("mkdir");
+        }
+        file("more/a.journal", "2026-01-01 x\n    (a)  1\n");
+        file("data/a.csv", "2026-01-01,x,1\n");
+        let rules = "fields date, description, amount\naccount1 a\n";
+        file("data/a.csv.rules", rules);
+        let engine = HledgerEngine::resolve([script]).expect("the stand-in resolves");
+        let inputs = ReportRoot::local(books.path())
+            .preflight(&[vp("all.journal")])
+            .expect("pre-flight");
+        let run = |source: &str| engine.run(&spec(source), &inputs);
+
+        // Changed, and still safe: hledger answers, but for other files than
+        // the ones the result would be kept under.
+        file("data/a.csv", "2026-01-01,x,2\n");
+        for expected in 1..=2 {
+            run("bal inacct:a").expect("runs");
+            assert_eq!(runs(&count), expected, "not cached");
+        }
+
+        // A command in the rules, a new file the wildcard matches, rules gone.
+        let refused = |why: &str| {
+            let error = run("bal inacct:a").expect_err("refused").to_string();
+            assert!(error.contains(why), "{error}");
+            assert_eq!(runs(&count), 2, "hledger must not run");
+        };
+        file(
+            "data/a.csv.rules",
+            &format!("source | touch canary\n{rules}"),
+        );
+        refused("never runs a command");
+        file("data/a.csv.rules", rules);
+        file("more/b.rules", &format!("source | touch canary\n{rules}"));
+        refused("never runs a command");
+        std::fs::remove_file(books.path().join("more/b.rules")).expect("remove");
+        std::fs::remove_file(books.path().join("data/a.csv.rules")).expect("remove");
+        refused("which was not found");
+
+        // Back as they were: nothing was cached under a wrong key.
+        file("data/a.csv", "2026-01-01,x,1\n");
+        file("data/a.csv.rules", rules);
+        run("bal inacct:a").expect("runs");
+        run("bal inacct:a").expect("cached");
+        assert_eq!(runs(&count), 3);
+    }
+
     #[test]
     fn a_failure_is_redacted_and_not_cached() {
         let tools = tempfile::tempdir().expect("tempdir");

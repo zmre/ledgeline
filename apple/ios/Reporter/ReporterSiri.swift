@@ -22,7 +22,6 @@ struct LogValueIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        guard let address = self.tracker.address else { throw ReporterActionError.gone(self.tracker.name) }
         var word = ""
         if !self.tracker.isCheck {
             let unit = self.tracker.unit.map { " \($0)" } ?? ""
@@ -34,7 +33,7 @@ struct LogValueIntent: AppIntent {
         }
         do {
             let entry = try await ReporterActionHost.actions()
-                .log(LogLine.line(word, note: self.note ?? ""), to: address.name, in: address.books, unlessDone: false)
+                .log(LogLine.line(word, note: self.note ?? ""), to: self.tracker.address, unlessDone: false)
             // An entry for a check reads "done pushups".
             let what = self.tracker.isCheck ? self.tracker.name : entry
             return .result(value: what, dialog: "Logged \(what).")

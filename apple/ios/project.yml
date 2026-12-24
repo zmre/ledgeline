@@ -304,6 +304,7 @@ targets:
       - path: ReporterWidgetKit
       - path: ReporterIntents
       - path: Reporter/AppRequest.swift
+      - path: Shared/Support/WidgetFolders.swift
     dependencies:
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
@@ -351,6 +352,7 @@ targets:
       - path: Reporter/LogLine.swift
       - path: ReporterWidgetKit/AccountNames.swift
       - path: ReporterWidgetKit/WidgetFiles.swift
+      - path: Shared/Support/WidgetFolders.swift
       - path: Shared/Model/SavedBooks.swift
     settings:
       base:

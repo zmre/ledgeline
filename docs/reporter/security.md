@@ -41,6 +41,8 @@ A journal may [include CSV data](../hledger-2.md#included-csv-data), and a rules
 - the CSV data or its rules can't be read or converted;
 - a wildcard include also matches something these rules refuse (a link into a hidden or system location, a hidden folder), or a name Reporter can't write on every system.
 
+Reporter checks that none of these files has changed right before each hledger run, and reads them all again if one has.
+
 The error names the file and line, never the text of the command.
 
 The same check guards every way Reporter runs hledger: blocks in the app, Track's goals, automatic and manual snapshots, the `query`, `render`, `embed` and `check --run` commands, and the assistant. The assistant reaches hledger's reports only through `run_source`; Ledgeline's raw `hledger` and `totals` tools, which run hledger past the allowlist and this check, aren't offered in Reporter. Its proposal checks (`hledger check` on a copy of the books, before and after) don't run hledger for books the check refuses; Ledgeline answers them itself from the books it has read.

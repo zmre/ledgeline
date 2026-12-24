@@ -15,6 +15,7 @@ struct LogSheet: View {
     @Environment(\.scenePhase) private var scenePhase
 
     private enum Field: Hashable { case line, number, minutes, note }
+    private static let lineID = "line"
     @FocusState private var focus: Field?
     /// Room for a tracker's name, at any text size.
     @ScaledMetric private var favouriteWidth: CGFloat = 150
@@ -51,20 +52,29 @@ struct LogSheet: View {
     }
 
     private var form: some View {
-        Form {
-            if let openProblem {
-                Label(openProblem, systemImage: "lock.trianglebadge.exclamationmark")
+        ScrollViewReader { scroll in
+            Form {
+                if let openProblem {
+                    Label(openProblem, systemImage: "lock.trianglebadge.exclamationmark")
+                }
+                if let pick = desk.pick {
+                    self.input(pick)
+                    self.questions
+                    self.when
+                    if pick.tracker != .check || !self.desk.note.isEmpty { self.noteField }
+                    self.writes
+                } else {
+                    self.favourites
+                    self.typedLine
+                    self.questions
+                    self.writes
+                    self.when
+                }
             }
-            if let pick = desk.pick {
-                self.input(pick)
-                self.when
-                if pick.tracker != .check || !self.desk.note.isEmpty { self.noteField }
-            } else {
-                self.favourites
-                self.typedLine
-                self.when
+            // Under the favourites the answer would be behind the keyboard.
+            .onChange(of: self.answersLine) { _, answers in
+                if answers { withAnimation { scroll.scrollTo(Self.lineID, anchor: .top) } }
             }
-            self.readBack
         }
         .navigationTitle(self.desk.pick.map(self.desk.label) ?? "Log")
         .navigationSubtitle(self.books)
@@ -147,6 +157,7 @@ struct LogSheet: View {
     private var typedLine: some View {
         Section {
             TextField("3.1 run, or $5 coffee", text: self.$desk.typed)
+                .id(Self.lineID)
                 .focused(self.$focus, equals: .line)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -265,8 +276,14 @@ struct LogSheet: View {
 
     // MARK: What it writes
 
+    /// There is something to read below the typed line.
+    private var answersLine: Bool {
+        self.desk.pick == nil
+            && (self.desk.ask != nil || !self.desk.which.isEmpty || self.desk.problem != nil || self.desk.isPreviewed)
+    }
+
     @ViewBuilder
-    private var readBack: some View {
+    private var questions: some View {
         if let ask = desk.ask {
             Section("Which \u{201C}\(ask.word)\u{201D}?") {
                 ForEach(ask.candidates, id: \.self) { account in
@@ -274,10 +291,21 @@ struct LogSheet: View {
                 }
             }
         }
+        if !self.desk.which.isEmpty {
+            Section("Which journal?") {
+                ForEach(self.desk.which, id: \.journal) { place in
+                    Button(place.name) { self.desk.choose(place) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var writes: some View {
         if let problem = desk.problem {
             Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
         } else if self.desk.isPreviewed, let preview = desk.preview {
-            Section("Writes") {
+            Section(preview.place.map { "Writes in \($0)" } ?? "Writes") {
                 if let text = preview.text {
                     Text(text.trimmingCharacters(in: .newlines)).font(.footnote.monospaced())
                 } else {

@@ -7,6 +7,7 @@
       "trackers": [
         {
           "journal": "widgets.journal",
+          "place": null,
           "account": "body:weight",
           "label": "weight",
           "kind": "level",
@@ -67,6 +68,7 @@
         },
         {
           "journal": "widgets.journal",
+          "place": null,
           "account": "fitness:run",
           "label": "run",
           "kind": "sum",
@@ -131,6 +133,7 @@
         },
         {
           "journal": "widgets.journal",
+          "place": null,
           "account": "habits:floss",
           "label": "floss",
           "kind": "check",
@@ -195,6 +198,7 @@
         },
         {
           "journal": "widgets.journal",
+          "place": null,
           "account": "habits:reading",
           "label": "reading",
           "kind": "duration",
@@ -253,6 +257,7 @@
         },
         {
           "journal": "widgets.journal",
+          "place": null,
           "account": "mood",
           "label": "mood",
           "kind": "score",
@@ -316,6 +321,7 @@
       "trackers": [
         {
           "journal": "widgets.journal",
+          "place": null,
           "account": "body:weight",
           "label": "weight",
           "kind": "level",
@@ -376,6 +382,7 @@
         },
         {
           "journal": "widgets.journal",
+          "place": null,
           "account": "fitness:run",
           "label": "run",
           "kind": "sum",
@@ -440,6 +447,7 @@
         },
         {
           "journal": "widgets.journal",
+          "place": null,
           "account": "habits:floss",
           "label": "floss",
           "kind": "check",
@@ -504,6 +512,7 @@
         },
         {
           "journal": "widgets.journal",
+          "place": null,
           "account": "habits:reading",
           "label": "reading",
           "kind": "duration",
@@ -562,6 +571,7 @@
         },
         {
           "journal": "widgets.journal",
+          "place": null,
           "account": "mood",
           "label": "mood",
           "kind": "score",

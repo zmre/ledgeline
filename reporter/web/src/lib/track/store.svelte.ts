@@ -57,7 +57,8 @@ export class TrackStore {
     /** The quick logger opens as a full entry (`Q`). */
     quickFull = $state(false);
     /** Full entry's templates and accounts, once loaded; reloaded after a write. */
-    entryData = $state<EntryData | null>(null);
+    /** Replaced whole, never changed: thousands of accounts aren't worth watching one by one. */
+    entryData = $state.raw<EntryData | null>(null);
     /** Tag chips chosen per card ({@link cardKey}) → name → value. */
     chosen = $state<Record<string, Record<string, string>>>({});
     /** The value typed per card ({@link cardKey}). */

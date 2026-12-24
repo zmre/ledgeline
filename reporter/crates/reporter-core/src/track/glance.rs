@@ -29,6 +29,8 @@ use crate::render::meter_state;
 pub struct Glance {
     /// The journal it is in, relative to the folder.
     pub journal: String,
+    /// What to call that journal, when another tracks the same account.
+    pub place: Option<String>,
     /// The account.
     pub account: String,
     /// Its last segment.
@@ -127,15 +129,10 @@ impl Words<'_> {
 }
 
 /// `tracker` (of `journal`, whose path is `path`) with its `card`, as a
-/// widget shows it.
+/// widget shows it. Its place and its slot take the folder's other journals to
+/// know: they are the caller's to fill in.
 #[must_use]
-pub fn glance(
-    path: &str,
-    journal: &Journal,
-    tracker: &Tracker,
-    card: &Card,
-    pinned: Option<usize>,
-) -> Glance {
+pub fn glance(path: &str, journal: &Journal, tracker: &Tracker, card: &Card) -> Glance {
     let unit = tracker.unit.as_deref().unwrap_or("");
     let words = Words {
         kind: tracker.kind,
@@ -156,11 +153,12 @@ pub fn glance(
     };
     Glance {
         journal: path.to_string(),
+        place: None,
         account: tracker.account.clone(),
         label: tracker.leaf().to_string(),
         kind: tracker.kind.name(),
         unit: tracker.unit.clone(),
-        pinned,
+        pinned: None,
         from: tracker.from.clone(),
         value: card.value.map(in_period),
         plain: card.value.map(|v| render_dec(v, '.')),
@@ -336,15 +334,7 @@ mod tests {
         let tracker = trackers.get(account).expect("a tracker");
         cards(&journal, tracker, &goals(&journal, tracker), days)
             .into_iter()
-            .map(|card| {
-                glance(
-                    "main.journal",
-                    &journal,
-                    tracker,
-                    &card.expect("a card"),
-                    None,
-                )
-            })
+            .map(|card| glance("main.journal", &journal, tracker, &card.expect("a card")))
             .collect()
     }
 

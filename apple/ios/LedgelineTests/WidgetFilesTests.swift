@@ -17,11 +17,62 @@ final class WidgetFilesTests: XCTestCase {
     func testAnAddressSurvivesAnyNames() {
         let block = BlockAddress(books: books, report: "a|b/50% é.md", block: "lr-1", title: "Runs | total?")
         XCTAssertEqual(BlockAddress(id: block.id), block)
-        let tracker = NameAddress(books: books, name: "body:weight|x")
-        XCTAssertEqual(NameAddress(id: tracker.id), tracker)
+        let report = NameAddress(books: books, name: "body:weight|x")
+        XCTAssertEqual(NameAddress(id: report.id), report)
         XCTAssertNil(NameAddress(id: block.id))
+        for journal in [nil, "my|books/2026.journal"] {
+            let tracker = TrackerAddress(books: books, account: "body:weight|x", journal: journal)
+            XCTAssertEqual(TrackerAddress(id: tracker.id), tracker)
+        }
+        XCTAssertNil(TrackerAddress(id: block.id))
         XCTAssertNil(BlockAddress(id: "not-an-id|a|b|c"))
         XCTAssertNil(NameAddress(id: ""))
+    }
+
+    // MARK: One account in several journals or books
+
+    /// Writes a books' `trackers.json`: each (account, journal, place).
+    private func save(_ id: UUID, _ name: String, _ trackers: [(String, String?, String?)], in store: WidgetStore) throws {
+        _ = try store.save(WidgetBooks(id: id, name: name, logsDirectly: true))
+        let list = trackers.map { account, journal, place in
+            ["account": account, "journal": journal, "place": place, "label": "l", "kind": "check",
+             "done": place == "business", "dots": [String]()] as [String: Any?]
+        }.map { $0.compactMapValues { $0 } }
+        let file: [String: Any] = ["days": [["day": "2026-12-24", "trackers": list]]]
+        try JSONSerialization.data(withJSONObject: file).write(to: store.folder(id).appending(path: "trackers.json"))
+    }
+
+    func testTheSameAccountInTwoJournalsIsTwoTrackers() throws {
+        let store = WidgetStore(root: root)
+        try self.save(self.books, "Mine", [
+            ("time:admin", "business.journal", "business"), ("time:admin", "personal.journal", "personal"),
+            ("habits:floss", "personal.journal", nil)
+        ], in: store)
+        let listed = store.listed { _, trackers in trackers.days[0].trackers }
+        XCTAssertEqual(listed.map(\.name), ["business admin", "personal admin", "floss"])
+        XCTAssertEqual(Set(listed.map(\.address.id)).count, 3)
+
+        let find = { TrackerAddress(books: self.books, account: $0, journal: $1).find(in: listed)?.name }
+        XCTAssertEqual(find("time:admin", "personal.journal"), "personal admin")
+        // Placed before journals were in it: only where there is no doubt.
+        XCTAssertEqual(find("habits:floss", nil), "floss")
+        XCTAssertNil(find("time:admin", nil))
+        // Never another journal's.
+        XCTAssertNil(find("habits:floss", "business.journal"))
+
+        // A check done in one is still to do in the other.
+        let trackers = try XCTUnwrap(store.trackers(self.books))
+        let isDone = { trackers.isDone(TrackerAddress(books: self.books, account: "time:admin", journal: $0), on: "2026-12-24") }
+        XCTAssertTrue(isDone("business.journal"))
+        XCTAssertFalse(isDone("personal.journal"))
+    }
+
+    func testTheSameNameInTwoBooksSaysWhose() throws {
+        let store = WidgetStore(root: root)
+        try self.save(self.books, "Business", [("time:admin", "main.journal", nil), ("time:sales", "main.journal", nil)], in: store)
+        try self.save(UUID(), "Personal", [("time:admin", "main.journal", nil)], in: store)
+        let listed = store.listed { _, trackers in trackers.days[0].trackers }
+        XCTAssertEqual(listed.map(\.name), ["Business admin", "sales", "Personal admin"])
     }
 
     // MARK: Finding a block again
@@ -84,6 +135,29 @@ final class WidgetFilesTests: XCTestCase {
         XCTAssertEqual(store.folders, [])
     }
 
+    /// What Ledgeline does when books are removed, or Face ID is turned on.
+    func testBooksNoLongerAllowedLoseTheirFilesAndLeaveWordForReporter() throws {
+        let store = WidgetStore(root: root)
+        let folders = WidgetFolders(root: root)
+        XCTAssertEqual(folders.empty(except: []), [], "nothing there yet")
+        let entry = { (id: UUID, requireUnlock: Bool) in
+            SavedBooks(id: id, name: "B", scope: .folder, mainFile: "m.journal", location: "", requireUnlock: requireUnlock)
+        }
+        let removed = UUID(), locked = UUID()
+        for id in [self.books, removed, locked] {
+            _ = try store.save(WidgetBooks(id: id, name: "B", logsDirectly: true))
+            try Data("{}".utf8).write(to: folders.folder(id).appending(path: "trackers.json"))
+        }
+        let list = [entry(self.books, false), entry(locked, true)]
+        XCTAssertEqual(folders.empty(except: Set(list.filter(\.allowsWidgets).map(\.id))), [])
+
+        XCTAssertEqual(store.books.map(\.id), [self.books])
+        for id in [removed, locked] {
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folders.folder(id).path(percentEncoded: false)), [])
+        }
+        XCTAssertEqual(Set(store.folders), [self.books, removed, locked], "Reporter still has to redraw for them")
+    }
+
     func testAFileNameInTheIndexCantLeaveTheFolder() throws {
         let store = WidgetStore(root: root)
         _ = try store.save(WidgetBooks(id: self.books, name: "Health", logsDirectly: false))
@@ -110,6 +184,10 @@ final class WidgetFilesTests: XCTestCase {
         XCTAssertEqual(AccountNames.short(["a::b", "a:b"]).keys.sorted(), ["a::b", "a:b"])
     }
 
+    private func address(_ account: String, _ journal: String?) -> TrackerAddress {
+        TrackerAddress(books: self.books, account: account, journal: journal)
+    }
+
     private func fixtures() throws -> URL {
         try XCTUnwrap(Bundle(for: Self.self).resourceURL).appending(path: "widgets")
     }
@@ -126,11 +204,12 @@ final class WidgetFilesTests: XCTestCase {
         // What stops a second tap on a check from being a second entry.
         for day in trackers.days {
             for tracker in day.trackers {
-                XCTAssertEqual(trackers.isDone(tracker.account, on: day.day), tracker.done)
+                XCTAssertNotNil(tracker.journal)
+                XCTAssertEqual(trackers.isDone(self.address(tracker.account, tracker.journal), on: day.day), tracker.done)
             }
-            XCTAssertFalse(trackers.isDone("no:such", on: day.day))
+            XCTAssertFalse(trackers.isDone(self.address("no:such", nil), on: day.day))
         }
-        XCTAssertFalse(trackers.isDone(trackers.days[0].trackers[0].account, on: "1999-01-01"))
+        XCTAssertFalse(trackers.isDone(self.address(trackers.days[0].trackers[0].account, nil), on: "1999-01-01"))
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent.hasPrefix("block-") }
         XCTAssertGreaterThanOrEqual(files.count, 9, "one for each kind of figure")

@@ -1972,13 +1972,20 @@ pub struct NativePlan {
 }
 
 /// The host's hledger, unless the books include a file Ledgeline didn't read
-/// ([`Journal::unsafe_for_hledger`]): an import on hledger reads the books,
-/// and would run a command in those rules.
+/// ([`Journal::unsafe_for_hledger`]), when they were opened or on disk now: an
+/// import on hledger reads the books, and would run a command in those rules.
 fn usable_hledger(state: &dyn ImportHost) -> Option<Hledger> {
-    if state.books().raw.unsafe_for_hledger().is_some() {
+    let books = state.books();
+    if books.raw.unsafe_for_hledger().is_some() {
         return None;
     }
-    state.hledger().ok()
+    let hledger = state.hledger().ok()?;
+    books
+        .storage()
+        .is_none_or(|at| {
+            crate::Journal::on_disk_is_safe_for_hledger(at.vault().as_ref(), at.main())
+        })
+        .then_some(hledger)
 }
 
 impl PlanEngine {

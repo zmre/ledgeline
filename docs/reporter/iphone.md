@@ -28,7 +28,7 @@ Reporter opens the books and the report you had open last. A report updates when
 Tap **+**, or **Log…** in the menu. The sheet opens with the keyboard up:
 
 - Your [favourites](trackers.md#quick-log) are buttons. A check is logged by the tap. Any other tracker gets an input that suits it: a number, hours and minutes, a start and an end, or a row of scores. A level starts from its last reading.
-- Or type a quick log line, such as `3.1 run ; easy` or `$5 coffee`. The sheet shows what it will write before you tap **Log**.
+- Or type a quick log line, such as `3.1 run ; easy` or `$5 coffee`. The sheet shows what it will write before you tap **Log**. If your folder has several journals and the line fits more than one, it asks [which journal](trackers.md#several-journals).
 - **Day** logs to an earlier day.
 - **Full Entry…** under **⋯** opens the [full entry](trackers.md#full-entry) form, for several postings or a template.
 
@@ -40,13 +40,14 @@ Touch and hold Reporter's icon to log, to log one of your first two favourites, 
 
 These links do the same from a shortcut or another app. A link only opens the sheet or a page. It never writes an entry.
 
-| Link                                                    | What it opens                                 |
-| ------------------------------------------------------- | --------------------------------------------- |
-| `ledgeline-reporter-app://log`                          | The log sheet                                 |
-| `ledgeline-reporter-app://log?account=body:weight`      | The log sheet, on that tracker                |
-| `ledgeline-reporter-app://log?slot=1`                   | The log sheet, on the favourite in that slot  |
-| `ledgeline-reporter-app://open?report=reports/daily.md` | That report                                   |
-| `ledgeline-reporter-app://metrics`                      | The Metrics tab                               |
+| Link                                                                  | What it opens                                |
+| --------------------------------------------------------------------- | -------------------------------------------- |
+| `ledgeline-reporter-app://log`                                        | The log sheet                                |
+| `ledgeline-reporter-app://log?account=body:weight`                    | The log sheet, on that tracker               |
+| `ledgeline-reporter-app://log?account=admin&journal=business.journal` | The log sheet, on that journal's tracker     |
+| `ledgeline-reporter-app://log?slot=1`                                 | The log sheet, on the favourite in that slot |
+| `ledgeline-reporter-app://open?report=reports/daily.md`               | That report                                  |
+| `ledgeline-reporter-app://metrics`                                    | The Metrics tab                              |
 
 They use the books on screen, or else the books you opened last.
 
@@ -67,12 +68,12 @@ A check has a button to log it. On iOS 27 the tap logs it and the app stays clos
 
 **How current they are.** The app renews its widgets when you log, when it finds a change in your files, and when you leave it. Daily values start over at midnight without the app. iOS also lets it look for changes in the background now and then, but decides when. An entry you make on your Mac can take hours to show if you don't open the app. A widget whose numbers are from an earlier day says so.
 
-**What they reveal.** Anyone who can see your phone can read a widget. Books that ask for Face ID stay out of widgets until you touch and hold them in the list and turn on **Allow in Widgets**. The same switch covers the names on the icon's menu, in Siri and in Shortcuts. Turning it off deletes what the widgets had. Books that don't ask for Face ID are allowed from the start, and have the same switch.
+**What they reveal.** Anyone who can see your phone can read a widget. Books that ask for Face ID stay out of widgets until you touch and hold them in the list and turn on **Allow in Widgets**. The same switch covers the names on the icon's menu, in Siri and in Shortcuts. Turning it off, or removing the books, deletes what the widgets had. This works from Ledgeline and Invoicer too, which share the list. There, a widget already on screen can take about an hour to go blank, and the names on the icon's menu stay until you next use Reporter. Books that don't ask for Face ID are allowed from the start, and have the same switch.
 
 ## Siri, Shortcuts and controls
 
 - "Log in Reporter" opens the log sheet.
-- "Log Run in Reporter" asks for the value and writes the entry. The app doesn't open. Use the tracker's own name.
+- "Log Run in Reporter" asks for the value and writes the entry. The app doesn't open. Use the tracker's own name. If two journals have a tracker of that name, say the journal's first: "Log Business Admin in Reporter".
 - "Open Fitness in Reporter" opens that dashboard.
 
 The same three are actions in the Shortcuts app: **Log in Reporter**, **Log a Value** and **Open Dashboard**. **Log a Value** can be part of an automation, for example when a workout ends. It needs an unlocked phone, and says so when it can't write. Books that ask for Face ID also need **Log Without Unlocking**.

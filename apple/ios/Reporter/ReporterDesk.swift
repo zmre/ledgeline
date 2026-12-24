@@ -35,7 +35,11 @@ struct ReporterDeskView: View {
                 }
             }
             // A refresh, a new day, a switch turned, books added or removed.
-            .onChange(of: self.model.session?.revision) { self.outside.booksChanged() }
+            .onChange(of: self.model.session?.revision) {
+                self.outside.booksChanged()
+                // A tracker or a whole journal may be new: so are the names.
+                Task { await self.desk.load() }
+            }
             .onChange(of: self.model.store.ledgers) { self.outside.settingsChanged() }
     }
 
@@ -125,7 +129,7 @@ enum ReporterShortcuts {
         let title = last?["books"] == books.id.uuidString && named ? last?["title"] : nil
         UIApplication.shared.shortcutItems =
             [self.item(.log(nil), "Log…", "square.and.pencil")]
-            + favourites.map { self.item(.log(.account($0.account, from: $0.from)), "Log \($0.label(among: slots))", "plus.circle") }
+            + favourites.map { self.item(.log(.account($0.account, from: $0.from, journal: $0.journal)), "Log \($0.label(among: slots))", "plus.circle") }
             + [self.item(.report(path: nil), title ?? "Last Dashboard", "square.grid.2x2")]
     }
 

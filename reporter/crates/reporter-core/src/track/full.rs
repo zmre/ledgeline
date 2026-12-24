@@ -29,7 +29,7 @@
 //! `autoSortJournal` honoured, verified by re-parse and written only over the
 //! bytes that were read.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ledgeline_core::Dec;
@@ -555,4 +555,23 @@ pub fn entry_accounts(journal: &Journal) -> Vec<EntryAccount> {
             }
         })
         .collect()
+}
+
+/// The commodities `journal` posts in or declares, the most used first;
+/// generated postings are left out, as from [`entry_accounts`].
+#[must_use]
+pub fn entry_commodities(journal: &Journal, declared: &BTreeSet<String>) -> Vec<String> {
+    let mut used: BTreeMap<&str, usize> = declared.iter().map(|c| (c.as_str(), 0)).collect();
+    let postings = journal.transactions.iter().flat_map(|t| &t.postings);
+    for posting in postings.filter(|p| p.generated.is_none()) {
+        // An assignment has its amount worked out already: count it once.
+        let assertion = posting.balance_assertion.as_ref().map(|b| &b.amount);
+        let assertion = assertion.filter(|_| posting.amounts.is_empty());
+        for amount in posting.amounts.iter().chain(assertion) {
+            *used.entry(amount.commodity.0.as_str()).or_default() += 1;
+        }
+    }
+    let mut names: Vec<(&str, usize)> = used.into_iter().filter(|(c, _)| !c.is_empty()).collect();
+    names.sort_by_key(|&(_, count)| std::cmp::Reverse(count));
+    names.into_iter().map(|(c, _)| c.to_string()).collect()
 }

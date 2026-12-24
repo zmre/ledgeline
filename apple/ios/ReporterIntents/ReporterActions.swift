@@ -14,7 +14,7 @@ protocol ReporterActions: AnyObject {
     /// Writes one entry today, with nothing on screen. Returns what was
     /// logged, in words. `unlessDone` writes nothing for a tracker that is
     /// done already.
-    func log(_ line: String, to account: String, in books: UUID, unlessDone: Bool) async throws -> String
+    func log(_ line: String, to tracker: TrackerAddress, unlessDone: Bool) async throws -> String
 }
 
 @MainActor
@@ -58,22 +58,36 @@ struct TrackerEntity: AppEntity {
     let isCheck: Bool
     /// Named when there are several books.
     let books: String?
+    /// The tracker there is: `id` may be from before journals were in it.
+    let address: TrackerAddress
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: "\(self.name)", subtitle: self.books.map { "\($0)" })
     }
 
-    var address: NameAddress? { NameAddress(id: self.id) }
+    init(_ listed: ListedTracker, id: String? = nil, isAlone: Bool) {
+        self.id = id ?? listed.address.id
+        self.name = listed.name
+        self.unit = listed.tracker.unit
+        self.isCheck = listed.tracker.isCheck
+        self.books = isAlone ? nil : listed.books.name
+        self.address = listed.address
+    }
 }
 
 struct TrackerQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [TrackerEntity] {
-        let all = Self.all()
-        return identifiers.compactMap { id in all.first { $0.id == id } }
+        let all = Self.listed()
+        return identifiers.compactMap { id in
+            // Asked for by an id, it answers to that one.
+            TrackerAddress(id: id)?.find(in: all).map { TrackerEntity($0, id: id, isAlone: Self.isAlone(all)) }
+        }
     }
 
     func entities(matching string: String) async throws -> [TrackerEntity] {
-        Self.all().filter { $0.name.localizedCaseInsensitiveContains(string) || $0.id.localizedCaseInsensitiveContains(string) }
+        Self.all().filter { 
+            $0.name.localizedCaseInsensitiveContains(string) || $0.address.account.localizedCaseInsensitiveContains(string)
+        }
     }
 
     func suggestedEntities() async throws -> [TrackerEntity] {
@@ -82,29 +96,24 @@ struct TrackerQuery: EntityStringQuery {
 
     /// What a new widget starts with.
     func defaultResult() async -> TrackerEntity? {
-        let first = WidgetStore().flatMap { store in
-            store.books.lazy.compactMap { entry -> String? in
-                let trackers = store.trackers(entry.id)?.days.first?.trackers ?? []
-                let account = trackers.filter { $0.pinned != nil }.min { $0.slot < $1.slot }?.account ?? trackers.first?.account
-                return account.map { NameAddress(books: entry.id, name: $0).id }
-            }.first
-        }
-        return Self.all().first { $0.id == first }
+        let all = Self.listed()
+        let first = all.filter { $0.books.id == all.first?.books.id }
+        return (first.filter { $0.tracker.pinned != nil }.min { $0.tracker.slot < $1.tracker.slot } ?? first.first)
+            .map { TrackerEntity($0, isAlone: Self.isAlone(all)) }
     }
 
     static func all() -> [TrackerEntity] {
-        guard let store = WidgetStore() else { return [] }
-        let books = store.books
-        return books.flatMap { entry in
-            let trackers = store.trackers(entry.id)?.days.first?.trackers ?? []
-            let names = AccountNames.short(trackers.map(\.account))
-            return trackers.map {
-                TrackerEntity(
-                    id: NameAddress(books: entry.id, name: $0.account).id, name: names[$0.account] ?? $0.label,
-                    unit: $0.unit, isCheck: $0.isCheck, books: books.count > 1 ? entry.name : nil
-                )
-            }
-        }
+        let all = self.listed()
+        return all.map { TrackerEntity($0, isAlone: self.isAlone(all)) }
+    }
+
+    private static func listed() -> [ListedTracker] {
+        WidgetStore()?.listed { _, trackers in trackers.days.first?.trackers ?? [] } ?? []
+    }
+
+    /// Only one books has trackers: no need to name it.
+    private static func isAlone(_ all: [ListedTracker]) -> Bool {
+        Set(all.map(\.books.id)).count < 2
     }
 }
 
@@ -179,7 +188,7 @@ struct LogInReporter: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         let address = self.tracker?.address
-        try ReporterActionHost.actions().show(.log(address.map { .account($0.name, from: nil) }), in: address?.books)
+        try ReporterActionHost.actions().show(.log(address.map { .account($0.account, from: nil, journal: $0.journal) }), in: address?.books)
         return .result()
     }
 }
@@ -195,24 +204,24 @@ struct CheckOff: AppIntent {
     @available(iOS 27.0, macOS 27.0, *)
     static var allowedExecutionTargets: IntentExecutionTargets { .main }
 
-    /// `NameAddress.id`.
+    /// `TrackerAddress.id`.
     @Parameter(title: "Tracker") var tracker: String
 
     init() {}
 
-    init(tracker: NameAddress) {
+    init(tracker: TrackerAddress) {
         self.tracker = tracker.id
     }
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard let address = NameAddress(id: tracker) else { throw ReporterActionError.openTheApp }
+        guard let address = TrackerAddress(id: tracker) else { throw ReporterActionError.openTheApp }
         let actions = try ReporterActionHost.actions()
         let store = WidgetStore()
         do {
             // The button is there until iOS redraws the widget: a second tap
             // must not be a second entry.
-            _ = try await actions.log("", to: address.name, in: address.books, unlessDone: true)
+            _ = try await actions.log("", to: address, unlessDone: true)
             store?.save(nil, for: address.books)
         } catch {
             let why = (error as? ReporterActionError).map { String(localized: $0.localizedStringResource) }

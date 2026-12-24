@@ -99,6 +99,10 @@ struct WidgetTrackers: Decodable {
             let state: DotState
         }
 
+        /// The journal it is in, and what to call that one when another tracks
+        /// the same account.
+        let journal: String?
+        let place: String?
         let account: String
         let label: String
         let kind: String
@@ -123,10 +127,12 @@ struct WidgetTrackers: Decodable {
     /// Why some may be missing.
     let problem: String?
 
-    /// Whether `account` is done for its period on `day`. A widget has no
+    /// Whether the tracker is done for its period on `day`. A widget has no
     /// button for one that is.
-    func isDone(_ account: String, on day: String) -> Bool {
-        self.days.first { $0.day == day }?.trackers.contains { $0.account == account && $0.done } ?? false
+    func isDone(_ tracker: TrackerAddress, on day: String) -> Bool {
+        self.days.first { $0.day == day }?.trackers.contains {
+            $0.account == tracker.account && (tracker.journal == nil || $0.journal == tracker.journal) && $0.done
+        } ?? false
     }
 }
 
@@ -353,29 +359,22 @@ struct WidgetFailure: Codable, Equatable {
 
 /// The widget files of every books that allow widgets, one folder each.
 struct WidgetStore {
-    let root: URL
+    private let place: WidgetFolders
 
     init(root: URL) {
-        self.root = root
+        self.place = WidgetFolders(root: root)
     }
 
     /// The App Group's; `nil` in a build without the group.
     init?() {
-        guard let container = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: ReporterLinks.appGroup
-        ) else { return nil }
-        self.root = container.appending(path: "Library/Application Support/Reporter/Widgets", directoryHint: .isDirectory)
+        guard let place = WidgetFolders(group: ReporterLinks.appGroup) else { return nil }
+        self.place = place
     }
 
-    func folder(_ books: UUID) -> URL {
-        self.root.appending(path: books.uuidString, directoryHint: .isDirectory)
-    }
+    func folder(_ books: UUID) -> URL { self.place.folder(books) }
 
     /// The ids that have a folder, whatever is in it.
-    var folders: [UUID] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: self.root.path(percentEncoded: false))) ?? []
-        return names.compactMap(UUID.init(uuidString:))
-    }
+    var folders: [UUID] { self.place.ids }
 
     /// By name.
     var books: [WidgetBooks] {
@@ -393,6 +392,26 @@ struct WidgetStore {
 
     func trackers(_ books: UUID) -> WidgetTrackers? {
         self.read("trackers.json", of: books, as: WidgetTrackers.self)
+    }
+
+    /// Every books' trackers, those `pick` takes, each under a name no other
+    /// has: `admin`, or `business admin` beside another journal's or books'.
+    func listed(_ pick: (WidgetBooks, WidgetTrackers) -> [WidgetTrackers.Tracker]) -> [ListedTracker] {
+        let all = self.books.flatMap { entry -> [ListedTracker] in
+            let trackers = self.trackers(entry.id).map { pick(entry, $0) } ?? []
+            let names = AccountNames.short(trackers.map(\.account))
+            return trackers.map {
+                let name = names[$0.account] ?? $0.label
+                return ListedTracker(
+                    address: TrackerAddress(books: entry.id, account: $0.account, journal: $0.journal),
+                    name: $0.place.map { "\($0) \(name)" } ?? name, books: entry, tracker: $0
+                )
+            }
+        }
+        return all.map { one in
+            let isShared = all.contains { $0.books.id != one.books.id && $0.name == one.name }
+            return isShared ? one.named("\(one.books.name) \(one.name)") : one
+        }
     }
 
     func block(_ block: WidgetIndex.Block, of books: UUID) -> WidgetBlock? {
@@ -513,7 +532,49 @@ struct BlockAddress: BooksAddress {
     }
 }
 
-/// A report by its path, or a tracker by its account.
+/// A tracker. The same account may be tracked in several journals, so it takes
+/// both to say which. An address from before journals were in it has none.
+struct TrackerAddress: BooksAddress {
+    let books: UUID
+    let account: String
+    let journal: String?
+
+    init(books: UUID, account: String, journal: String?) {
+        self.books = books
+        self.account = account
+        self.journal = journal
+    }
+
+    var parts: [String] { [self.account] + (self.journal.map { [$0] } ?? []) }
+
+    init?(books: UUID, parts: [String]) {
+        guard (1 ... 2).contains(parts.count) else { return nil }
+        self.init(books: books, account: parts[0], journal: parts.count == 2 ? parts[1] : nil)
+    }
+
+    /// The one of `all` this is. With no journal to go by, the only one with
+    /// the account: never one of two by guess.
+    func find(in all: [ListedTracker]) -> ListedTracker? {
+        if let exact = all.first(where: { $0.address == self }) { return exact }
+        guard self.journal == nil else { return nil }
+        let same = all.filter { $0.address.books == self.books && $0.address.account == self.account }
+        return same.count == 1 ? same[0] : nil
+    }
+}
+
+/// A tracker where names are chosen from: widgets, Siri, Shortcuts.
+struct ListedTracker {
+    let address: TrackerAddress
+    let name: String
+    let books: WidgetBooks
+    let tracker: WidgetTrackers.Tracker
+
+    fileprivate func named(_ name: String) -> ListedTracker {
+        ListedTracker(address: self.address, name: name, books: self.books, tracker: self.tracker)
+    }
+}
+
+/// A report by its path.
 struct NameAddress: BooksAddress {
     let books: UUID
     let name: String

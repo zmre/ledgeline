@@ -58,6 +58,8 @@
 //! each journal is parsed natively ([`parse_journal_in`]) through this root's
 //! vault, which applies the guards above: anything they or the parser refuse
 //! stops the report with [`InputsError::Refused`], and hledger never runs.
+//! The engine does it again right before each run ([`Inputs::check_again`]):
+//! a pre-flight is kept for as long as nothing is seen to change.
 //! hledger is then handed each journal by its absolute path. Every file the
 //! parse read comes back with its content fingerprint ([`Inputs::sources`]),
 //! which is what the engine's cache keys on.
@@ -301,6 +303,7 @@ pub struct SourceStamp {
 /// pre-flight. Only [`ReportRoot::preflight`] makes one.
 #[derive(Debug, Clone)]
 pub struct Inputs {
+    vault: Arc<dyn Vault>,
     root: PathBuf,
     journals: Vec<VaultPath>,
     local_files: Option<Vec<PathBuf>>,
@@ -364,6 +367,20 @@ impl Inputs {
     #[must_use]
     pub fn parsed(&self) -> &[ParsedJournal] {
         &self.parsed
+    }
+
+    /// Pre-flight the files again as they are now: what a caller does right
+    /// before hledger reads them, since they may have changed since these
+    /// inputs were made. Whether they are still what was read then.
+    ///
+    /// # Errors
+    /// As [`ReportRoot::preflight`]: hledger must not run.
+    pub fn check_again(&self) -> Result<bool, InputsError> {
+        let parsed = parse_all(self.vault.as_ref(), &self.journals, &self.redactor)?;
+        match unread_data(&self.journals, &parsed, &self.redactor) {
+            Some(error) => Err(error),
+            None => Ok(stamps(&parsed) == self.sources),
+        }
     }
 
     /// The journals' account hints (`better:`, `target:` tags) for
@@ -639,39 +656,13 @@ impl ReportRoot {
                 Redactor::default().hide_home(&home)
             })
             .hide_prefix(&root);
-        let parsed = journals
-            .iter()
-            .map(|journal| {
-                parse_journal_in(self.vault(), journal, &HashMap::new()).map_err(|error| {
-                    InputsError::Refused {
-                        journal: journal.to_string(),
-                        message: base.apply(&error.to_string()),
-                        refusal: error.include_refusal(),
-                    }
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let parsed = parse_all(self.vault(), journals, &base)?;
         let outside = files_outside(
             self.vault(),
             &VaultPath::root(),
             parsed.iter().flat_map(|p| p.journal.dependencies()),
         );
-        let sources: Vec<SourceStamp> = parsed
-            .iter()
-            .flat_map(|parsed| {
-                let journals = parsed.sources.iter().map(|source| {
-                    let revision = source.read.as_ref().map(|(_, revision)| revision);
-                    (&source.path, revision)
-                });
-                journals.chain(parsed.data.iter().map(|d| (&d.path, d.revision.as_ref())))
-            })
-            .map(|(path, revision)| SourceStamp {
-                revision: revision
-                    .map(|revision| revision.token())
-                    .unwrap_or_default(),
-                path: path.clone(),
-            })
-            .collect();
+        let sources = stamps(&parsed);
         let redactor = self.outside_names(&sources, &outside, base);
         if let Some(error) = unread_data(journals, &parsed, &redactor) {
             return Err(error);
@@ -681,6 +672,7 @@ impl ReportRoot {
             .map(|journal| self.vault().local_path(journal))
             .collect();
         Ok(Inputs {
+            vault: Arc::clone(&self.vault),
             root,
             journals: journals.to_vec(),
             local_files,
@@ -1034,6 +1026,46 @@ impl ReportRoot {
             .map_err(|error| read_failure(&error, cap))?;
         String::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_string())
     }
+}
+
+/// Each journal parsed as it is on disk now.
+fn parse_all(
+    vault: &dyn Vault,
+    journals: &[VaultPath],
+    redactor: &Redactor,
+) -> Result<Vec<ParsedJournal>, InputsError> {
+    journals
+        .iter()
+        .map(|journal| {
+            parse_journal_in(vault, journal, &HashMap::new()).map_err(|error| {
+                InputsError::Refused {
+                    journal: journal.to_string(),
+                    message: redactor.apply(&error.to_string()),
+                    refusal: error.include_refusal(),
+                }
+            })
+        })
+        .collect()
+}
+
+/// Every file `parsed` read, with its fingerprint: [`Inputs::sources`].
+fn stamps(parsed: &[ParsedJournal]) -> Vec<SourceStamp> {
+    parsed
+        .iter()
+        .flat_map(|parsed| {
+            let journals = parsed.sources.iter().map(|source| {
+                let revision = source.read.as_ref().map(|(_, revision)| revision);
+                (&source.path, revision)
+            });
+            journals.chain(parsed.data.iter().map(|d| (&d.path, d.revision.as_ref())))
+        })
+        .map(|(path, revision)| SourceStamp {
+            revision: revision
+                .map(|revision| revision.token())
+                .unwrap_or_default(),
+            path: path.clone(),
+        })
+        .collect()
 }
 
 /// The pre-flight's refusal of a journal including something the native

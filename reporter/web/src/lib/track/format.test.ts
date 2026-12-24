@@ -1,5 +1,18 @@
 import {describe, expect, it} from "vitest";
-import {cardSummary, chosenTags, complete, completions, csvNote, noTemplate, ringFraction, shiftDate, streakText, toggleChip, withUnit} from "./format";
+import {
+    cardSummary,
+    chosenTags,
+    complete,
+    completions,
+    csvNote,
+    newTrackerAccounts,
+    noTemplate,
+    ringFraction,
+    shiftDate,
+    streakText,
+    toggleChip,
+    withUnit,
+} from "./format";
 import type {Card, Entry, Tracker} from "./types";
 
 const card = (over: Partial<Card> = {}): Card => ({
@@ -108,6 +121,25 @@ describe("quick log completion", () => {
         expect(completions("3.1", names)).toEqual([]);
         expect(completions("", names)).toEqual([]);
         expect(complete("3.1 ru", "run")).toBe("3.1 run ");
+        const twins = [...names, ...names];
+        expect(completions("fit", twins)).toEqual(["fitness:run"]);
+    });
+});
+
+describe("the accounts a new tracker is offered", () => {
+    it("are its journal's, without the ones that are trackers already", () => {
+        const accounts = [
+            {journal: "a.journal", account: "fitness:run", unit: "mi"},
+            {journal: "a.journal", account: "reading:books", unit: null},
+            {journal: "b.journal", account: "fitness:run", unit: "mi"},
+            {journal: "b.journal", account: "assets:cash", unit: "$"},
+        ];
+        const run = tracker({journal: "a.journal", account: "fitness:run", source: "declared"});
+        expect(newTrackerAccounts(accounts, [run], "a.journal")).toEqual(["reading:books"]);
+        expect(newTrackerAccounts(accounts, [run], "b.journal")).toEqual(["fitness:run", "assets:cash"]);
+        // One only guessed from its postings can still be made one.
+        expect(newTrackerAccounts(accounts, [{...run, source: "inferred"}], "a.journal")).toContain("fitness:run");
+        expect(newTrackerAccounts([], [run], "a.journal")).toEqual([]);
     });
 });
 

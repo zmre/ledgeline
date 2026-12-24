@@ -15,9 +15,11 @@
 <script lang="ts">
     import {imeComposing} from "#lib/keys/ime.js";
     import {tick, untrack} from "svelte";
+    import Combobox from "#ui/components/Combobox.svelte";
     import {fullEntry} from "../api.js";
     import {defaultCommodity, entryInput, insertRow, journalOf, moveRow, nextHinted, removeRow, toggleTag, type EntryDraft} from "../fullentry.js";
     import {track} from "../store.svelte.js";
+    import {asOptions, commoditiesOf, matchAccountOptions, matchCommodityOptions} from "../suggest.js";
     import type {EntryAnswer, EntryPreview} from "../types.js";
 
     let {
@@ -46,7 +48,8 @@
 
     const today = track.today();
     const accounts = $derived(track.entryData?.accounts ?? []);
-    const names = $derived([...new Set(accounts.map((a) => a.account))]);
+    const names = $derived(asOptions([...new Set(accounts.map((a) => a.account))]));
+    const commodities = $derived(asOptions(commoditiesOf(track.entryData, journalOf(draft, accounts) ?? "")));
     const made = $derived(entryInput(draft, {date: dateWord, today, log: false, accounts}));
     const sig = $derived(JSON.stringify(made));
     const current = $derived(preview !== null && preview.sig === sig ? preview.value : null);
@@ -149,7 +152,8 @@
     }
 
     function onkeydown(event: KeyboardEvent): void {
-        if (imeComposing(event)) return;
+        // A field that took Enter chose from its list.
+        if (imeComposing(event) || event.defaultPrevented) return;
         if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
             if (event.target instanceof HTMLButtonElement) return;
             event.preventDefault();
@@ -206,9 +210,6 @@
         </div>
     {/if}
 
-    <datalist id="full-entry-accounts">
-        {#each names as name (name)}<option value={name}></option>{/each}
-    </datalist>
     <ol class="flex flex-col gap-1" aria-label="Rows" data-testid="full-entry-rows">
         {#each draft.rows as row, i (row.id)}
             <li
@@ -217,18 +218,21 @@
                 data-testid="full-entry-row"
                 onfocusin={() => (focused = i)}
             >
-                <input
-                    class="input min-w-40 flex-1 input-sm"
-                    list="full-entry-accounts"
-                    aria-label="Row {i + 1} account"
-                    placeholder="account"
-                    autocomplete="off"
-                    spellcheck="false"
-                    bind:value={row.account}
-                    onchange={() => accountChanged(i)}
-                    data-field="account"
-                    data-testid="full-entry-account"
-                />
+                <div class="min-w-40 flex-1">
+                    <Combobox
+                        bind:value={row.account}
+                        options={names}
+                        match={matchAccountOptions}
+                        label="Row {i + 1} account"
+                        placeholder="account"
+                        suggestOnly
+                        chevron={false}
+                        passAltArrows
+                        onCommit={() => accountChanged(i)}
+                        dataField="account"
+                        testid="full-entry-account"
+                    />
+                </div>
                 <input
                     class="input w-24 text-right tabular-nums input-sm"
                     inputmode="decimal"
@@ -240,16 +244,20 @@
                     data-field="amount"
                     data-testid="full-entry-amount"
                 />
-                <input
-                    class="input w-20 input-sm"
-                    aria-label="Row {i + 1} commodity"
-                    placeholder="unit"
-                    autocomplete="off"
-                    spellcheck="false"
-                    bind:value={row.commodity}
-                    data-field="commodity"
-                    data-testid="full-entry-commodity"
-                />
+                <div class="w-20">
+                    <Combobox
+                        bind:value={row.commodity}
+                        options={commodities}
+                        match={matchCommodityOptions}
+                        label="Row {i + 1} commodity"
+                        placeholder="unit"
+                        suggestOnly
+                        chevron={false}
+                        passAltArrows
+                        dataField="commodity"
+                        testid="full-entry-commodity"
+                    />
+                </div>
                 <label class="flex items-center gap-1 text-xs" title="A level: a balance assignment (= 225 lb)">
                     <input type="checkbox" class="checkbox checkbox-xs" bind:checked={row.level} data-field="level" data-testid="full-entry-level" />
                     Level

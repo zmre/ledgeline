@@ -464,16 +464,6 @@ fn trackers(folder: &OpenFolder, request: &Request<'_>, old: Option<&Value>) -> 
     let days: Vec<&str> = request.days.iter().map(String::as_str).collect();
     let mut found: Vec<Vec<Shown>> = days.iter().map(|_| Vec::new()).collect();
     let mut problems = Vec::new();
-    // The same account may be tracked in two journals: a favourite is the
-    // first's, as in the quick logger.
-    let mut slots: Vec<(usize, &str)> = request
-        .pinned
-        .iter()
-        .take(prefs::PINNED_SLOTS)
-        .enumerate()
-        .filter(|(_, f)| f.template.is_none() && f.from.is_none())
-        .map(|(at, f)| (at + 1, f.account.as_str()))
-        .collect();
     let journals = match track::track_journals(folder) {
         Ok(journals) => journals,
         Err(_) if folder.report_root().standalone_journals().is_empty() => {
@@ -486,11 +476,7 @@ fn trackers(folder: &OpenFolder, request: &Request<'_>, old: Option<&Value>) -> 
         }
     };
     for path in &journals {
-        let read = guarded(|| {
-            with_parsed(folder, path, |parsed| {
-                glances(path, parsed, &days, &mut slots)
-            })
-        });
+        let read = guarded(|| with_parsed(folder, path, |parsed| glances(path, parsed, &days)));
         match read {
             Ok(read) => {
                 for (day, list) in found.iter_mut().zip(read) {
@@ -506,6 +492,10 @@ fn trackers(folder: &OpenFolder, request: &Request<'_>, old: Option<&Value>) -> 
                 }
             }
         }
+    }
+    let places = track::Places::new(&journals);
+    for day in &mut found {
+        tell_apart(day, &places, request.pinned);
     }
     TrackersFile {
         version: VERSION,
@@ -532,23 +522,48 @@ fn kept<'a>(old: &'a Value, journal: &VaultPath, day: &str) -> impl Iterator<Ite
         .filter(move |tracker| tracker["journal"] == journal.as_str())
 }
 
+/// Which journal a tracker is in, where another has the same account, and the
+/// favourite slot of each that is pinned. Those kept from before have both.
+fn tell_apart(day: &mut [Shown], places: &track::Places, pinned: &[Favourite]) {
+    let mut now: Vec<&mut Glance> = day
+        .iter_mut()
+        .filter_map(|shown| match shown {
+            Shown::Now(glance) => Some(&mut **glance),
+            Shown::Kept(_) => None,
+        })
+        .collect();
+    let accounts: Vec<String> = now.iter().map(|g| g.account.clone()).collect();
+    for glance in &mut now {
+        if accounts.iter().filter(|a| **a == glance.account).count() > 1 {
+            glance.place = places.of(&glance.journal).map(str::to_string);
+        }
+    }
+    for (at, favourite) in pinned.iter().take(prefs::PINNED_SLOTS).enumerate() {
+        if favourite.template.is_some() || favourite.from.is_some() {
+            continue;
+        }
+        let same: Vec<(usize, String)> = now
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| g.account == favourite.account)
+            .map(|(i, g)| (i, g.journal.clone()))
+            .collect();
+        if let Some((i, _)) =
+            track::favourites_own(favourite, places, &same, |(_, journal)| journal)
+        {
+            now[*i].pinned.get_or_insert(at + 1);
+        }
+    }
+}
+
 /// One journal's trackers on each day, in the Today cards' order.
-fn glances(
-    path: &VaultPath,
-    parsed: &ParsedJournal,
-    days: &[&str],
-    slots: &mut Vec<(usize, &str)>,
-) -> Vec<Vec<Glance>> {
+fn glances(path: &VaultPath, parsed: &ParsedJournal, days: &[&str]) -> Vec<Vec<Glance>> {
     let journal = &parsed.journal;
     let mut found: Vec<Vec<Glance>> = days.iter().map(|_| Vec::new()).collect();
     for tracker in &Trackers::read(journal).list {
-        let slot = slots
-            .iter()
-            .position(|(_, account)| *account == tracker.account)
-            .map(|at| slots.remove(at).0);
         let cards = summary::cards(journal, tracker, &goals(journal, tracker), days);
         for (day, card) in found.iter_mut().zip(cards) {
-            day.extend(card.map(|card| glance(path.as_str(), journal, tracker, &card, slot)));
+            day.extend(card.map(|card| glance(path.as_str(), journal, tracker, &card)));
         }
     }
     found

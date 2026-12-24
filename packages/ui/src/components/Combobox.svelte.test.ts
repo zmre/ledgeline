@@ -209,4 +209,26 @@ describe("COMPONENT Combobox passAltArrows", () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(onCommit).toHaveBeenCalledTimes(commits);
     });
+
+    it("suggestOnly: Enter keeps what was typed until an arrow key picks", async () => {
+        const {field} = mount({suggestOnly: true});
+        await type(field, "con");
+        expect(shown()).toEqual(["Contoso organization"]);
+        expect(field.hasAttribute("aria-activedescendant")).toBe(false);
+        expect(key(field, "Enter")).toBe(false);
+        expect(field.value).toBe("con");
+
+        await type(field, "cont");
+        key(field, "ArrowDown");
+        await tick();
+        expect(key(field, "Enter")).toBe(true);
+        await tick();
+        expect(field.value).toBe("[[Contoso]]");
+    });
+
+    it("takes its own matcher", async () => {
+        const {field} = mount({match: () => [CUSTOMERS[2]]});
+        await type(field, "zzz");
+        expect(shown()).toEqual(["Fred Smith person"]);
+    });
 });

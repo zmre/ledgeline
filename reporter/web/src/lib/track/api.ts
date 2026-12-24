@@ -85,17 +85,21 @@ export interface QuickInput {
     /** The date chip's word (`yesterday`, `mon`, `12-03`); the line's own date wins. */
     date?: string;
     /** A picked favourite. */
-    pick?: {account: string; from?: string; commodity?: string};
+    pick?: {account: string; from?: string; commodity?: string; journal?: string};
+    /** The journal chosen when several could take the line. */
+    journal?: string;
 }
 
 export const quickLog = (input: QuickInput): Promise<QuickAnswer> => request("POST", "/api/track/quick", input, isQuickAnswer);
 
 export const fetchSlots = async (): Promise<Slot[]> => (await request<{slots: Slot[]}>("GET", "/api/track/favourites", undefined, isSlots)).slots;
 
-/** Save the pinned favourites: a template as `{template}` alone, the rest as `{account, from, commodity}`. */
+/** Save the pinned favourites: a template as `{template}` alone, the rest as `{account, from, commodity, journal}`. */
 export const savePinned = async (pinned: Favourite[]): Promise<Slot[]> => {
     const wire = pinned.map((f) =>
-        f.template !== null && f.template !== undefined ? {template: f.template} : {account: f.account, from: f.from, commodity: f.commodity}
+        f.template !== null && f.template !== undefined
+            ? {template: f.template}
+            : {account: f.account, from: f.from, commodity: f.commodity, journal: f.journal ?? null}
     );
     return (await request<{slots: Slot[]}>("PUT", "/api/track/favourites", {pinned: wire}, isSlots)).slots;
 };

@@ -9,7 +9,8 @@ enum LogTarget: Equatable {
     case slot(Int)
     /// A tracker, or money `from` one account: the same one always, for a
     /// button that carries its name.
-    case account(String, from: String?)
+    /// `journal`: the one it is in, where several have the account.
+    case account(String, from: String?, journal: String?)
 }
 
 /// One request, however it came.
@@ -31,7 +32,7 @@ enum AppRequest: Equatable {
         switch link.host()?.lowercased() {
         case "log":
             if let account = value("account"), !account.isEmpty {
-                self = .log(.account(account, from: value("from")))
+                self = .log(.account(account, from: value("from"), journal: value("journal")))
             } else {
                 self = .log(value("slot").flatMap(Int.init).flatMap { (0 ... 9).contains($0) ? .slot($0) : nil })
             }
@@ -63,8 +64,10 @@ enum AppRequest: Equatable {
             parts.queryItems = switch target {
             case nil: nil
             case let .slot(key)?: [URLQueryItem(name: "slot", value: String(key))]
-            case let .account(account, from)?:
-                [URLQueryItem(name: "account", value: account)] + (from.map { [URLQueryItem(name: "from", value: $0)] } ?? [])
+            case let .account(account, from, journal)?:
+                [("account", account), ("from", from), ("journal", journal)].compactMap { name, value in
+                    value.map { URLQueryItem(name: name, value: $0) }
+                }
             }
         case let .report(path):
             parts.host = "open"

@@ -20,6 +20,10 @@ struct TrackClient: Sendable {
         /// `TrackerKind`; `nil` for a pair, a template, or an account gone.
         let trackerKind: String?
         let missing: Bool
+        /// The journal it is in, and what to call that one when another has
+        /// the same account.
+        var journal: String?
+        var place: String?
 
         var id: Int { self.key }
         var isPinned: Bool { self.kind == "pinned" }
@@ -28,7 +32,9 @@ struct TrackClient: Sendable {
         func matches(_ target: LogTarget) -> Bool {
             switch target {
             case let .slot(key): self.key == key
-            case let .account(account, from): self.account == account && self.from == from && self.template == nil
+            case let .account(account, from, journal):
+                self.account == account && self.from == from && self.template == nil
+                    && (journal == nil || self.journal == nil || self.journal == journal)
             }
         }
 
@@ -37,7 +43,8 @@ struct TrackClient: Sendable {
             if let template { return template }
             let names = AccountNames.short(slots.flatMap { [$0.account, $0.from].compactMap(\.self) } + [self.account])
             let to = names[self.account] ?? self.account
-            return self.from.map { "\(names[$0] ?? $0) → \(to)" } ?? to
+            let what = self.from.map { "\(names[$0] ?? $0) → \(to)" } ?? to
+            return self.place.map { "\($0) \(what)" } ?? what
         }
     }
 
@@ -48,6 +55,7 @@ struct TrackClient: Sendable {
             let value: String?
         }
 
+        let journal: String
         let account: String
         let kind: String
         let unit: String?
@@ -59,12 +67,22 @@ struct TrackClient: Sendable {
         let account: String
         let from: String?
         let commodity: String?
+        /// Only this journal is asked.
+        let journal: String?
+    }
+
+    /// One of the journals a line could go to.
+    struct Place: Decodable, Equatable {
+        let journal: String
+        let name: String
     }
 
     struct Preview: Decodable, Equatable {
         /// `tracker` or `money`.
         let type: String
         let tracker: String?
+        /// What to call the journal it goes to, when there are several.
+        let place: String?
         let value: String?
         let date: String
         let amount: String?
@@ -93,6 +111,8 @@ struct TrackClient: Sendable {
     struct Answer: Decodable {
         let preview: Preview?
         let ask: Ask?
+        /// Several journals can take the line.
+        let which: [Place]?
         let logged: Logged?
     }
 
@@ -113,15 +133,17 @@ struct TrackClient: Sendable {
     }
 
     /// Reads `line` back; with `log`, writes it.
-    func quick(line: String, date: String, pick: Pick?, log: Bool) async throws -> Answer {
+    /// `journal`: the one chosen, when several could take the line.
+    func quick(line: String, date: String, pick: Pick?, journal: String? = nil, log: Bool) async throws -> Answer {
         struct Body: Encodable {
             let line: String
             let today: String
             let date: String
             let pick: Pick?
+            let journal: String?
             let log: Bool
         }
-        let body = Body(line: line, today: SampleBooks.localToday(), date: date, pick: pick, log: log)
+        let body = Body(line: line, today: SampleBooks.localToday(), date: date, pick: pick, journal: journal, log: log)
         return try await self.ask("POST", "/api/track/quick", body: JSONEncoder().encode(body), as: Answer.self)
     }
 

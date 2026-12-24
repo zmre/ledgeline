@@ -14,6 +14,8 @@ use reporter_core::track::summary::{Card, Entry};
 use reporter_core::track::{Goals, Source, TagName, Tracker, Value};
 use serde::Serialize;
 
+use super::Places;
+
 /// How many values a tag chip offers.
 const CHIP_VALUES: usize = 8;
 
@@ -26,6 +28,8 @@ pub(super) fn plain(value: Dec) -> String {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireTracker {
     journal: String,
+    /// What to call that journal, when another tracks the same account.
+    place: Option<String>,
     account: String,
     leaf: String,
     kind: &'static str,
@@ -47,6 +51,16 @@ pub(crate) struct WireTracker {
     target: Option<WireTarget>,
     card: Option<WireCard>,
     entries: usize,
+}
+
+/// Say which journal each tracker is in where another has the same account.
+pub(super) fn name_places(trackers: &mut [WireTracker], places: &Places) {
+    let accounts: Vec<String> = trackers.iter().map(|t| t.account.clone()).collect();
+    for tracker in trackers {
+        if accounts.iter().filter(|a| **a == tracker.account).count() > 1 {
+            tracker.place = places.of(&tracker.journal).map(str::to_string);
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -154,6 +168,7 @@ pub(crate) fn wire_tracker(
         ),
     };
     WireTracker {
+        place: None,
         journal: journal.to_string(),
         account: tracker.account.clone(),
         leaf: tracker.leaf().to_string(),

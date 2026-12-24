@@ -88,7 +88,7 @@ Metrics (<kbd>g</kbd> <kbd>m</kbd>) has a card per tracker: its value for the pe
 
 **Undo** puts the file back as it was before the entry, for the last 20 entries since the app started. It refuses once the file has changed since, and you undo by hand.
 
-**New tracker** (<kbd>N</kbd>) asks for an account, a kind (sum, level, check, duration or score), a unit and an optional goal, then writes the `account` directive and the goal. A money tracker needs `from:`, which you set in Settings → Accounts.
+**New tracker** (<kbd>N</kbd>) asks for an account, a kind (sum, level, check, duration or score), a unit and an optional goal, then writes the `account` directive and the goal. The account and the unit complete from those the journal already uses; type any other name to make a new one. A money tracker needs `from:`, which you set in Settings → Accounts.
 
 ### A tracker's detail
 
@@ -135,11 +135,15 @@ Each word that isn't the amount, a date, a tag or the note matches an account: t
 
 A word that matches several accounts lists them. <kbd>↑</kbd>, <kbd>↓</kbd> and <kbd>Enter</kbd> pick one. A bare number takes the commodity last used on either account. A `money` tracker with `from:` needs only its own name: `coffee 4.50`.
 
+### Several journals
+
+A folder can hold several journals, and two of them can track the same account, such as `admin` in both `business.journal` and `personal.journal`. The logger then names each tracker's journal. When a line fits both, it asks which one: pick with <kbd>↑</kbd>, <kbd>↓</kbd> and <kbd>Enter</kbd>. Nothing is written until you do.
+
 ### Favourites
 
 The logger lists ten slots. Slots 1 to 5 are favourites you pin; 6 to 0 are what you logged most recently. <kbd>⌘⌥1</kbd> to <kbd>⌘⌥0</kbd> pick a slot from the logger or from anywhere in the app. Then type a number and press <kbd>Enter</kbd>, or press <kbd>Space</kbd> to check off a check.
 
-<kbd>⌘⌥P</kbd> pins or unpins the entry you've picked or typed. A favourite can be a tracker with its commodity, a money pair, or an [entry template](#entry-templates). Favourites are kept per folder in `ui-prefs.toml`, never in the folder itself.
+<kbd>⌘⌥P</kbd> pins or unpins the entry you've picked or typed. A favourite can be a tracker with its commodity, a money pair, or an [entry template](#entry-templates). A favourite logs to the journal it was pinned from. Favourites are kept per folder in `ui-prefs.toml`, never in the folder itself.
 
 ## Full entry
 
@@ -147,8 +151,8 @@ Some entries need several postings: a finished book is `1 book` and `540 min`; a
 
 The form has the date chip, a description, tags (`name:value, …`), a note, and rows. Each row has:
 
-- an account, completed from the accounts the books declare or use;
-- an amount and a commodity, which starts as the account's `unit:`, else its last commodity;
+- an account, completed from the accounts the books declare or use (<kbd>↓</kbd> and <kbd>Enter</kbd> pick one);
+- an amount and a commodity, completed the same way, which starts as the account's `unit:`, else its last commodity;
 - **Level**, which writes a balance assignment (`= 225 lb`), as a level tracker does;
 - **Real**, which writes a real posting instead of a virtual one;
 - a posting comment, such as `3x5`.

@@ -20,7 +20,7 @@ struct ChooseTrackers: WidgetConfigurationIntent {
 
 /// One tracker on one day.
 struct TrackerShown: Identifiable {
-    let address: NameAddress
+    let address: TrackerAddress
     let name: String
     let tracker: WidgetTrackers.Tracker
     let logsDirectly: Bool
@@ -28,7 +28,7 @@ struct TrackerShown: Identifiable {
     var id: String { self.address.id }
 
     var sheet: URL {
-        AppRequest.log(.account(self.address.name, from: nil)).widgetLink(self.address.books)
+        AppRequest.log(.account(self.address.account, from: nil, journal: self.address.journal)).widgetLink(self.address.books)
     }
 
     var value: String { self.tracker.isCheck ? (self.tracker.done ? "Done" : "Not yet") : (self.tracker.value ?? "–") }
@@ -47,30 +47,26 @@ struct TrackersEntry: TimelineEntry {
         guard let store = WidgetStore(), !store.books.isEmpty else { return TrackersEntry(date: date, notice: WidgetWords.noBooks) }
         var entry = TrackersEntry(date: date)
         let today = WidgetDay.iso(date)
-        var found: [TrackerShown] = []
         var asOf: [UUID: String] = [:]
-        for books in store.books {
-            guard let day = store.trackers(books.id).flatMap({ WidgetDay.pick($0.days, on: today, day: \.day) }) else { continue }
-            let names = AccountNames.short(day.shown.trackers.map(\.account))
-            found += day.shown.trackers.map {
-                TrackerShown(
-                    address: NameAddress(books: books.id, name: $0.account), name: names[$0.account] ?? $0.label, tracker: $0,
-                    logsDirectly: books.logsDirectly
-                )
-            }
+        let listed = store.listed { books, trackers in
+            guard let day = WidgetDay.pick(trackers.days, on: today, day: \.day) else { return [] }
             asOf[books.id] = day.asOf
+            return day.shown.trackers
+        }
+        let shown = { (one: ListedTracker) in
+            TrackerShown(address: one.address, name: one.name, tracker: one.tracker, logsDirectly: one.books.logsDirectly)
         }
         if !ids.isEmpty {
-            entry.trackers = ids.compactMap { id in found.first { $0.id == id } }
+            entry.trackers = ids.compactMap { TrackerAddress(id: $0)?.find(in: listed).map(shown) }
         } else if orFavourites {
-            entry.trackers = found.enumerated()
-                .sorted { ($0.element.tracker.slot, $0.offset) < ($1.element.tracker.slot, $1.offset) }.map(\.element)
+            entry.trackers = listed.enumerated()
+                .sorted { ($0.element.tracker.slot, $0.offset) < ($1.element.tracker.slot, $1.offset) }.map { shown($0.element) }
         }
         entry.trackers = Array(entry.trackers.prefix(most))
         // Only what the books it shows have to say.
-        let shown = entry.trackers.map(\.address.books)
-        entry.asOf = shown.lazy.compactMap { asOf[$0] }.first
-        entry.failure = shown.lazy.compactMap { store.failure($0, on: today) }.first
+        let books = entry.trackers.map(\.address.books)
+        entry.asOf = books.lazy.compactMap { asOf[$0] }.first
+        entry.failure = books.lazy.compactMap { store.failure($0, on: today) }.first
         if entry.trackers.isEmpty {
             entry.notice = ids.isEmpty && !orFavourites
                 ? "Touch and hold to choose a tracker." : "Nothing to show. Touch and hold to choose a tracker."
@@ -81,9 +77,9 @@ struct TrackersEntry: TimelineEntry {
     static func example(_ date: Date) -> TrackersEntry {
         let tracker = { (label: String, kind: String, value: String?, share: Double?, done: Bool) in
             TrackerShown(
-                address: NameAddress(books: UUID(), name: label), name: label,
+                address: TrackerAddress(books: UUID(), account: label, journal: nil), name: label,
                 tracker: WidgetTrackers.Tracker(
-                    account: label, label: label, kind: kind, unit: nil, pinned: nil, value: value, period: "today",
+                    journal: nil, place: nil, account: label, label: label, kind: kind, unit: nil, pinned: nil, value: value, period: "today",
                     goal: share.map { .init(text: "10,000", share: $0, met: false, words: nil, tone: .none) }, done: done,
                     last: nil, streak: .init(current: 4, best: 9, unit: "days"), dots: []
                 ),
