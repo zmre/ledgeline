@@ -52,11 +52,11 @@ final class LogLineTests: XCTestCase {
     }
 
     func testNamesAreAsShortAsTellsThemApart() {
-        let names = LogLine.names(["body:weight", "lift:bench:weight", "fitness:run", "body:weight", "run"])
+        let names = AccountNames.short(["body:weight", "lift:bench:weight", "fitness:run", "body:weight", "run"])
         XCTAssertEqual(names["body:weight"], "body weight")
         XCTAssertEqual(names["lift:bench:weight"], "bench weight")
         XCTAssertEqual(names["fitness:run"], "fitness run")
         XCTAssertEqual(names["run"], "run")
-        XCTAssertEqual(LogLine.names(["fitness:run"]), ["fitness:run": "run"])
+        XCTAssertEqual(AccountNames.short(["fitness:run"]), ["fitness:run": "run"])
     }
 }

@@ -78,7 +78,7 @@ enum ReporterShell {
     /// The scheme other apps open Reporter with:
     /// `ledgeline-reporter-app://open?books=<id>`. Declared as a URL type in
     /// project.yml. Not `ledgeline-reporter`: that is our web view's own.
-    static let appLinkScheme = "ledgeline-reporter-app"
+    static let appLinkScheme = ReporterLinks.scheme
 
     /// The web view's scheme: reporter-ffi's `ORIGIN`.
     static let webScheme = "ledgeline-reporter"
@@ -118,7 +118,7 @@ enum ReporterShell {
         pageAppliesRefresh: true,
         reopensLastBooks: true,
         onMessage: { message, session in receive(message, from: session) },
-        overlay: { AnyView(ReporterDeskView(model: $0, desk: ReporterRouter.desk)) },
+        overlay: { AnyView(ReporterDeskView(model: $0, desk: ReporterRouter.desk, outside: .shared(for: $0))) },
         logs: true
     )
 
@@ -129,7 +129,7 @@ enum ReporterShell {
     private static func receive(_ message: [String: Any], from session: BooksSession) {
         switch message["name"] as? String {
         case "log":
-            ReporterAppDelegate.perform(.log((message["slot"] as? Int).map(LogTarget.slot)))
+            ReporterAppDelegate.perform(.log((message["slot"] as? Int).map(LogTarget.slot)), session.ledgerID)
         case "report":
             guard let path = message["path"] as? String, let title = message["title"] as? String else { return }
             ReporterShortcuts.remember(report: path, title: title, books: session.ledgerID)

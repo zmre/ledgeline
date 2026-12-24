@@ -1,6 +1,6 @@
 ---
 title: Reporter on iPhone and iPad
-description: "Ledgeline Reporter on iPhone and iPad: dashboards that fill the screen, the log sheet, quick actions on the app's icon, links that open the log, locking your books, and what the app leaves to a computer."
+description: "Ledgeline Reporter on iPhone and iPad: dashboards that fill the screen, the log sheet, quick actions on the app's icon, widgets, Siri and Shortcuts, links that open the log, locking your books, and what the app leaves to a computer."
 order: 155
 tags: [reporter]
 ---
@@ -43,18 +43,47 @@ These links do the same from a shortcut or another app. A link only opens the sh
 | Link                                                    | What it opens                                 |
 | ------------------------------------------------------- | --------------------------------------------- |
 | `ledgeline-reporter-app://log`                          | The log sheet                                 |
-| `ledgeline-reporter-app://log?account=body:weight`      | The log sheet, on that favourite              |
+| `ledgeline-reporter-app://log?account=body:weight`      | The log sheet, on that tracker                |
 | `ledgeline-reporter-app://log?slot=1`                   | The log sheet, on the favourite in that slot  |
 | `ledgeline-reporter-app://open?report=reports/daily.md` | That report                                   |
 | `ledgeline-reporter-app://metrics`                      | The Metrics tab                               |
 
 They use the books on screen, or else the books you opened last.
 
+## Widgets
+
+Add them as any other widget: touch and hold the Home Screen, tap **Edit**, then **Add Widget**, and find Reporter. Touch and hold a widget to choose what it shows.
+
+| Widget        | Sizes                                                   | What it shows                                                      |
+| ------------- | ------------------------------------------------------- | ------------------------------------------------------------------ |
+| **Graph**     | Small, medium, large                                    | One block of a dashboard: a number, bars, lines, goals, a streak or a calendar |
+| **Dashboard** | Large, and extra large on iPad                          | The first graphs of a dashboard                                    |
+| **Tracker**   | Small, and the Lock Screen's circle, rectangle and line | Today's value, your goal and your streak                           |
+| **Trackers**  | Medium, large                                           | A row for each tracker you choose, or for your favourites          |
+
+The small ones also work in StandBy. Tables, pies and template blocks can't be shown in a widget, so they aren't offered. A tap on a graph opens its dashboard.
+
+A check has a button to log it. On iOS 27 the tap logs it and the app stays closed. On iOS 26, and for every other tracker, the button opens the log sheet on that tracker.
+
+**How current they are.** The app renews its widgets when you log, when it finds a change in your files, and when you leave it. Daily values start over at midnight without the app. iOS also lets it look for changes in the background now and then, but decides when. An entry you make on your Mac can take hours to show if you don't open the app. A widget whose numbers are from an earlier day says so.
+
+**What they reveal.** Anyone who can see your phone can read a widget. Books that ask for Face ID stay out of widgets until you touch and hold them in the list and turn on **Allow in Widgets**. The same switch covers the names on the icon's menu, in Siri and in Shortcuts. Turning it off deletes what the widgets had. Books that don't ask for Face ID are allowed from the start, and have the same switch.
+
+## Siri, Shortcuts and controls
+
+- "Log in Reporter" opens the log sheet.
+- "Log Run in Reporter" asks for the value and writes the entry. The app doesn't open. Use the tracker's own name.
+- "Open Fitness in Reporter" opens that dashboard.
+
+The same three are actions in the Shortcuts app: **Log in Reporter**, **Log a Value** and **Open Dashboard**. **Log a Value** can be part of an automation, for example when a workout ends. It needs an unlocked phone, and says so when it can't write. Books that ask for Face ID also need **Log Without Unlocking**.
+
+The **Log** control opens the log sheet from Control Center, the Lock Screen or the Action button. Choose a tracker in its settings to open the sheet on that one.
+
 ## Locking your books
 
 Books ask for Face ID, Touch ID or your passcode when you open them, unless you turn that off: touch and hold them in the list. Logging asks too. To log without it, turn on **Log Without Unlocking** in the same menu. The log sheet then opens at once, shows no past values, and the books behind it stay covered.
 
-The icon's menu shows no tracker or report names for books that lock.
+The icon's menu, widgets and Siri show nothing from books that lock, unless you turn on **Allow in Widgets**.
 
 ## What a computer still does
 

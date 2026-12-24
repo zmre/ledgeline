@@ -164,6 +164,11 @@ struct BooksListView: View {
                                     Label("Log Without Unlocking", systemImage: "square.and.pencil")
                                 }
                             }
+                            if self.model.config.logs {
+                                Toggle(isOn: self.allowInWidgetsBinding(ledger)) {
+                                    Label("Allow in Widgets", systemImage: "widget.small")
+                                }
+                            }
                             if !ledger.located.isEmpty {
                                 // Picks made with Locate… for includes outside
                                 // the folder. Forgetting one makes the next
@@ -316,6 +321,21 @@ struct BooksListView: View {
             Task {
                 guard await self.model.lock.authenticate(reason: "Log into \(ledger.name) without unlocking") else { return }
                 self.store.setLogWithoutUnlock(ledger.id, true)
+            }
+        })
+    }
+
+    /// Anyone who can see the phone can read a widget: books that ask for Face
+    /// ID ask their owner first.
+    private func allowInWidgetsBinding(_ ledger: SavedBooks) -> Binding<Bool> {
+        Binding(get: { ledger.allowsWidgets }, set: { allowed in
+            guard allowed, ledger.requiresUnlock else {
+                self.store.setAllowInWidgets(ledger.id, allowed)
+                return
+            }
+            Task {
+                guard await self.model.lock.authenticate(reason: "Show \(ledger.name) in widgets and Siri") else { return }
+                self.store.setAllowInWidgets(ledger.id, true)
             }
         })
     }

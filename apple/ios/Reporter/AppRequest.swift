@@ -22,8 +22,8 @@ enum AppRequest: Equatable {
 
     /// `<scheme>://log?slot=2`, `<scheme>://log?account=body:weight`, `<scheme>://metrics`,
     /// `<scheme>://open?report=reports/fitness.md`. `nil` for any other link
-    /// (`open?books=…` is the shell's). A link never writes: it opens the
-    /// sheet, or shows a page.
+    /// (`open?books=…` with no report is the shell's). A link never writes: it
+    /// opens the sheet, or shows a page.
     init?(link: URL, scheme: String) {
         guard link.scheme?.lowercased() == scheme.lowercased() else { return nil }
         let items = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -38,15 +38,23 @@ enum AppRequest: Equatable {
         case "metrics":
             self = .metrics
         case "open":
-            guard value("books") == nil else { return nil }
-            self = .report(path: value("report").flatMap { $0.isEmpty ? nil : $0 })
+            let report = value("report").flatMap { $0.isEmpty ? nil : $0 }
+            guard value("books") == nil || report != nil else { return nil }
+            self = .report(path: report)
         default:
             return nil
         }
     }
 
-    /// The link that asks for this: how a quick action carries it.
-    func link(scheme: String) -> URL {
+    /// The books a link names (a widget's always does); `nil` for the ones a
+    /// request that names none is for.
+    static func books(in link: URL) -> UUID? {
+        URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name == "books" }?.value.flatMap(UUID.init(uuidString:))
+    }
+
+    /// The link that asks for this: how a quick action and a widget carry it.
+    func link(scheme: String, books: UUID? = nil) -> URL {
         var parts = URLComponents()
         parts.scheme = scheme
         switch self {
@@ -64,6 +72,7 @@ enum AppRequest: Equatable {
         case .metrics:
             parts.host = "metrics"
         }
+        if let books { parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "books", value: books.uuidString)] }
         return parts.url!
     }
 

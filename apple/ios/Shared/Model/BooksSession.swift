@@ -37,6 +37,9 @@ final class BooksSession {
     /// A refresh asked for while one ran: run once more when it ends, so a
     /// download retry landing during the user's own refresh is not lost.
     private var refreshAgain = false
+    /// Counts the times what the books say may have changed: a refresh that
+    /// applied something, or a new day.
+    private(set) var revision = 0
     /// Consecutive `.pending` refreshes: the retry backs off with it.
     private var pendingStreak = 0
     /// Closed: no more refreshes are scheduled.
@@ -46,15 +49,22 @@ final class BooksSession {
 
     // MARK: Opening
 
-    /// Opens `ledger` with the app's engine (`ShellConfig.open`). Everything
-    /// slow (resolving the bookmark, parsing the journal) runs off the main
-    /// thread.
-    static func open(
+    /// An engine and the access it reads through: the engine goes first.
+    struct Opened {
+        let engine: any Engine
+        let access: ScopedAccess
+        let located: [ScopedAccess]
+    }
+
+    /// Opens `ledger` with the app's engine (`ShellConfig.open`), with no page.
+    /// Everything slow (resolving the bookmark, parsing the journal) runs off
+    /// the main thread.
+    static func openEngine(
         _ ledger: SavedBooks,
         store: BooksStore,
         coordinator: FileCoordinatorBridge,
         config: ShellConfig
-    ) async throws -> BooksSession {
+    ) async throws -> Opened {
         let access = try await store.access(ledger)
         let located = await store.locatedAccess(ledger)
         let start = ContinuousClock.now
@@ -77,8 +87,18 @@ final class BooksSession {
         }.value
         Log.info("open: \(ledger.scope.rawValue) \(config.wording.itemNameLower) in \(millis(since: start))ms "
             + engine.openLogDetail)
+        return Opened(engine: engine, access: access, located: Array(located.values))
+    }
+
+    static func open(
+        _ ledger: SavedBooks,
+        store: BooksStore,
+        coordinator: FileCoordinatorBridge,
+        config: ShellConfig
+    ) async throws -> BooksSession {
+        let opened = try await self.openEngine(ledger, store: store, coordinator: coordinator, config: config)
         return BooksSession(
-            ledgerID: ledger.id, engine: engine, access: access, located: Array(located.values), config: config
+            ledgerID: ledger.id, engine: opened.engine, access: opened.access, located: opened.located, config: config
         )
     }
 
@@ -245,6 +265,7 @@ final class BooksSession {
             let summary = try await engine.refresh()
             Log.info("refresh (\(reason)): \(summary.outcome) in \(summary.durationMs)ms "
                 + "notDownloaded=\(summary.notDownloaded) editable=\(summary.editable)")
+            if summary.outcome == .reloaded || summary.outcome == .pending { self.revision += 1 }
             if summary.outcome != .pending { self.pendingStreak = 0 }
             switch summary.outcome {
             case .unchanged:
@@ -302,6 +323,7 @@ final class BooksSession {
     func dayChanged() {
         guard self.pageAppliesRefresh, !self.closed else { return }
         Log.info("the day changed; drawing the page again")
+        self.revision += 1
         Task { _ = await NativeBridge.refreshPage(in: self.page) }
     }
 

@@ -249,6 +249,11 @@ final class BooksStore {
         Log.info("ledger \(id): log without unlock \(allowed)")
     }
 
+    func setAllowInWidgets(_ id: UUID, _ allowed: Bool) {
+        self.update(id) { $0.allowInWidgets = allowed }
+        Log.info("ledger \(id): allow in widgets \(allowed)")
+    }
+
     /// Forgets an entry (in both apps: the list is shared) and deletes this
     /// app's scratch folder for it. The journal itself is never touched (nor
     /// is the sample's copy in Documents).

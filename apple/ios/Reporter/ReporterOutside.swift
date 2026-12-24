@@ -1,0 +1,215 @@
+import AppIntents
+import BackgroundTasks
+import UIKit
+import WidgetKit
+
+/// What Reporter does off its own screen: it keeps the widgets' files current,
+/// and carries out what Siri, Shortcuts, controls and widget buttons ask.
+///
+/// Books on screen are used through their session; others are opened with no
+/// page, used and closed. One job at a time: two engines never write the same
+/// books at once.
+@MainActor
+final class ReporterOutside: ReporterActions {
+    /// In project.yml's BGTaskSchedulerPermittedIdentifiers.
+    nonisolated static let refreshTask = "com.zmre.ledgeline.reporter.refresh"
+    /// iOS decides when it really runs.
+    private static let refreshAfter: TimeInterval = 30 * 60
+
+    private static var only: ReporterOutside?
+
+    static func shared(for model: AppModel) -> ReporterOutside {
+        if let only { return only }
+        let made = ReporterOutside(model: model)
+        self.only = made
+        return made
+    }
+
+    private let model: AppModel
+    private let files = WidgetStore()
+    /// The last job started; the next waits for it.
+    private var last: Task<Void, Never>?
+    /// An update for the open books is waiting its turn: one is enough.
+    private var updateWaiting = false
+
+    private init(model: AppModel) {
+        self.model = model
+    }
+
+    private func inTurn<T: Sendable>(_ job: @escaping @MainActor () async throws -> T) async throws -> T {
+        let before = self.last
+        let task = Task { @MainActor in
+            await before?.value
+            return try await job()
+        }
+        self.last = Task { _ = try? await task.value }
+        return try await task.value
+    }
+
+    // MARK: Asked from outside
+
+    func show(_ request: AppRequest, in books: UUID?) {
+        self.model.store.reload()
+        ReporterAppDelegate.perform(request, books)
+    }
+
+    func log(_ line: String, to account: String, in id: UUID) async throws -> String {
+        self.model.store.reload()
+        guard let books = model.store.ledger(id) else { throw ReporterActionError.gone(LogLine.leaf(account)) }
+        guard self.model.logAccess(to: books) != .locked else { throw ReporterActionError.locked(books.name) }
+        return try await self.inTurn {
+            let what = try await self.withEngine(books) { engine in
+                let client = TrackClient(engine: engine, origin: self.model.config.origin)
+                let pick = TrackClient.Pick(account: account, from: nil, commodity: nil)
+                let answer = try await client.quick(line: line, date: LogLine.iso(.now), pick: pick, log: true)
+                guard answer.logged != nil else {
+                    throw ReporterActionError.refused("Nothing was logged: \(LogLine.leaf(account)) needs a clearer value.")
+                }
+                Log.info("outside: wrote an entry")
+                // Written already: a widget that lags is no reason to say it failed.
+                await self.update(books, engine: engine)
+                return answer.preview?.what ?? LogLine.leaf(account)
+            }
+            if self.model.session?.ledgerID == id { await ReporterRouter.desk.load() }
+            return what
+        }
+    }
+
+    private func withEngine<T>(_ books: SavedBooks, _ use: (any Engine) async throws -> T) async throws -> T {
+        if let session = model.session, session.ledgerID == books.id { return try await use(session.engine) }
+        let opened = try await BooksSession.openEngine(
+            books, store: self.model.store, coordinator: self.model.coordinator, config: self.model.config
+        )
+        // The access has to outlive the engine's last read and write.
+        defer { withExtendedLifetime(opened) {} }
+        return try await use(opened.engine)
+    }
+
+    // MARK: The widgets' files
+
+    /// The open books may say something new.
+    func booksChanged() {
+        guard !self.updateWaiting, self.model.session != nil else { return }
+        self.updateWaiting = true
+        Task {
+            try? await self.inTurn {
+                self.updateWaiting = false
+                guard let session = self.model.session, let books = self.model.store.ledger(session.ledgerID) else { return }
+                await self.update(books, engine: session.engine)
+            }
+        }
+    }
+
+    /// A switch was turned, or the list changed.
+    func settingsChanged() {
+        Task { try? await self.inTurn { await self.sync(rereading: false) } }
+    }
+
+    /// iOS gives a few seconds to finish.
+    func leftTheScreen() {
+        self.scheduleRefresh()
+        let time = BackgroundTime()
+        Task {
+            try? await self.inTurn {
+                if let session = self.model.session, let books = self.model.store.ledger(session.ledgerID) {
+                    await self.update(books, engine: session.engine)
+                }
+                await self.sync(rereading: false)
+            }
+            time.end()
+        }
+    }
+
+    func refreshInBackground() async {
+        self.scheduleRefresh()
+        self.model.store.reload()
+        try? await self.inTurn { await self.sync(rereading: true) }
+    }
+
+    private func scheduleRefresh() {
+        guard self.model.store.ledgers.contains(where: \.allowsWidgets) else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.refreshTask)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: Self.refreshAfter)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            Log.info("outside: no background refresh: \(error.localizedDescription)")
+        }
+    }
+
+    /// Files for the books that allow them, and for no others. `rereading`
+    /// also renews the ones that are there.
+    private func sync(rereading: Bool) async {
+        guard let files else { return }
+        let allowed = self.model.store.ledgers.filter { $0.allowsWidgets && !self.model.store.needsAccess($0) }
+        for id in files.folders where !allowed.contains(where: { $0.id == id }) {
+            do {
+                try files.remove(id)
+                Log.info("outside: removed the widget files of \(id)")
+                self.redraw()
+            } catch {
+                Log.info("outside: could not remove widget files: \(error.localizedDescription)")
+            }
+        }
+        for books in allowed where !Task.isCancelled {
+            if !rereading, files.index(books.id) != nil {
+                self.save(books, in: files)
+                continue
+            }
+            do {
+                try await self.withEngine(books) { engine in
+                    if rereading { _ = try await engine.refresh() }
+                    await self.update(books, engine: engine)
+                }
+            } catch {
+                Log.info("outside: \(books.id) not opened for widgets: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func update(_ books: SavedBooks, engine: any Engine) async {
+        // The switch may have been turned off while this waited.
+        guard let files, let engine = engine as? ReporterEngine,
+              self.model.store.ledger(books.id)?.allowsWidgets == true else { return }
+        self.save(books, in: files)
+        do {
+            let written = try await engine.app.writeWidgetFiles(folder: files.folder(books.id).path(percentEncoded: false))
+            Log.info("outside: \(written.blocks) block(s) for widgets in \(written.durationMs)ms, changed=\(written.changed)")
+            guard written.changed else { return }
+            // Something was logged since: "Not logged" is out of date.
+            files.save(nil, for: books.id)
+            self.redraw()
+        } catch {
+            Log.info("outside: widget files not written: \(error.localizedDescription)")
+        }
+    }
+
+    private func save(_ books: SavedBooks, in files: WidgetStore) {
+        let entry = WidgetBooks(id: books.id, name: books.name, logsDirectly: books.logsDirectly)
+        if (try? files.save(entry)) == true { self.redraw() }
+    }
+
+    private func redraw() {
+        WidgetCenter.shared.reloadAllTimelines()
+        ControlCenter.shared.reloadAllControls()
+        ReporterPhrases.updateAppShortcutParameters()
+    }
+}
+
+/// Time to finish after the app leaves the screen, until `end` or iOS's limit.
+@MainActor
+private final class BackgroundTime {
+    private var token = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        self.token = UIApplication.shared.beginBackgroundTask(withName: "widgets") { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard self.token != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(self.token)
+        self.token = .invalid
+    }
+}

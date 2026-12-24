@@ -35,7 +35,7 @@ struct TrackClient: Sendable {
         /// What a button calls it, beside the others in `slots`.
         func label(among slots: [Slot]) -> String {
             if let template { return template }
-            let names = LogLine.names(slots.flatMap { [$0.account, $0.from].compactMap(\.self) } + [self.account])
+            let names = AccountNames.short(slots.flatMap { [$0.account, $0.from].compactMap(\.self) } + [self.account])
             let to = names[self.account] ?? self.account
             return self.from.map { "\(names[$0] ?? $0) → \(to)" } ?? to
         }
@@ -49,6 +49,7 @@ struct TrackClient: Sendable {
         }
 
         let account: String
+        let kind: String
         let unit: String?
         let scale: String?
         let card: Card?

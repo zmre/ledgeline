@@ -36,6 +36,9 @@ final class LogDesk {
         var failed: String?
     }
 
+    /// An entry was written, or taken back.
+    var onWrite: @MainActor () -> Void = {}
+
     /// How long Undo is offered.
     private static let undoFor = Duration.seconds(6)
 
@@ -87,10 +90,19 @@ final class LogDesk {
     }
 
     private func pickWanted() {
-        guard let wanted, let slot = slots.first(where: { $0.matches(wanted) }) else { return }
+        guard let wanted, let slot = slots.first(where: { $0.matches(wanted) }) ?? self.tracker(wanted) else { return }
         self.wanted = nil
         self.pick = slot.missing ? nil : slot
         if slot.missing { self.problem = "\(self.label(slot)) isn't in these books any more." }
+    }
+
+    /// A widget and Siri can name any tracker, not just a favourite.
+    private func tracker(_ target: LogTarget) -> TrackClient.Slot? {
+        guard case let .account(account, nil) = target, let tracker = trackers[account] else { return nil }
+        return TrackClient.Slot(
+            key: -1, kind: "tracker", account: account, from: nil, commodity: nil, template: nil,
+            trackerKind: tracker.kind, missing: false
+        )
     }
 
     /// The books to log into, before they are open: their favourites as last
@@ -129,6 +141,11 @@ final class LogDesk {
             self.pickWanted()
             let trackers = try await client.trackers()
             self.trackers = Dictionary(trackers.map { ($0.account, $0) }, uniquingKeysWith: { first, _ in first })
+            self.pickWanted()
+            if self.wanted != nil {
+                self.wanted = nil
+                self.problem = "That isn't in these books any more."
+            }
             // The last value arrived after the input did.
             if let pick, self.number.isEmpty { self.fillIn(pick) }
         } catch {
@@ -252,6 +269,7 @@ final class LogDesk {
             }
             Log.info("log sheet: wrote an entry")
             Haptics.play(NativeHapticStyle.success.rawValue)
+            self.onWrite()
             self.offerUndo(Done(what: answer.preview?.what ?? "the entry", undo: logged.undo))
             self.clear()
             if !another { self.isShown = false }
@@ -279,6 +297,7 @@ final class LogDesk {
             try await client.undo(token)
             Haptics.play(NativeHapticStyle.light.rawValue)
             self.done = nil
+            self.onWrite()
             await self.load()
         } catch {
             Haptics.play(NativeHapticStyle.warning.rawValue)

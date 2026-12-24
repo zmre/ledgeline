@@ -38,6 +38,17 @@ final class AppRequestTests: XCTestCase {
         }
     }
 
+    func testAWidgetsLinkNamesItsBooks() throws {
+        let books = UUID()
+        for request in [AppRequest.log(nil), .log(.account("body:weight", from: nil)), .report(path: "a.md"), .metrics] {
+            let link = request.link(scheme: self.scheme, books: books)
+            XCTAssertEqual(AppRequest(link: link, scheme: self.scheme), request)
+            XCTAssertEqual(AppRequest.books(in: link), books)
+        }
+        XCTAssertNil(try AppRequest.books(in: XCTUnwrap(URL(string: "ledgeline-reporter-app://log"))))
+        XCTAssertNil(try AppRequest.books(in: XCTUnwrap(URL(string: "ledgeline-reporter-app://log?books=x"))))
+    }
+
     func testAReportsPageEscapesItsPath() {
         XCTAssertEqual(
             AppRequest.report(path: "reports/a b+c&d.md").page, "/app/?tab=reports&report=reports/a%20b%2Bc%26d.md"

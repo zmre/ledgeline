@@ -246,10 +246,11 @@ fn draw(
     table: &DataTable,
     ctx: &RenderContext,
     warnings: &mut Vec<Warning>,
-) -> Drawn {
+) -> (Drawn, Options) {
     let kind = display.and_then(|d| d.kind).unwrap_or(TABLE);
     let options = Options::parse(kind, display, warnings);
-    kinds::draw(kind.id, &options, display, table, ctx, warnings)
+    let drawn = kinds::draw(kind.id, &options, display, table, ctx, warnings);
+    (drawn, options)
 }
 
 /// `body`'s displays (`None`: a block with none is one table).
@@ -279,7 +280,7 @@ pub fn figures(
         .into_iter()
         .filter(|display| figure::why_not(kind_of(*display)).is_none())
         .map(|display| {
-            let drawn = draw(display, table, ctx, &mut Vec::new());
+            let (drawn, _) = draw(display, table, ctx, &mut Vec::new());
             drawn.figure.map(|shape| Figure {
                 shape,
                 title: drawn.title,
@@ -296,7 +297,7 @@ fn render_part(
 ) -> (Rendered, Option<(svg::Canvas, String)>) {
     let kind = display.and_then(|d| d.kind).unwrap_or(TABLE);
     let mut warnings = Vec::new();
-    let drawn = draw(display, table, ctx, &mut warnings);
+    let (drawn, options) = draw(display, table, ctx, &mut warnings);
     let line = display.map(|d| d.line);
     for w in &mut warnings {
         if w.line.is_none() {

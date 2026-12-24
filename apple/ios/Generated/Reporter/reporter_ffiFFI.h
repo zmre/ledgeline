@@ -330,6 +330,11 @@ RustBuffer uniffi_reporter_ffi_fn_method_reporterapp_root_path(uint64_t ptr, Rus
 RustBuffer uniffi_reporter_ffi_fn_method_reporterapp_token_init_script(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_REPORTERAPP_WRITE_WIDGET_FILES
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_REPORTERAPP_WRITE_WIDGET_FILES
+uint64_t uniffi_reporter_ffi_fn_method_reporterapp_write_widget_files(uint64_t ptr, RustBuffer folder
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_CLONE_REPORTERHOST
 #define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_CLONE_REPORTERHOST
 uint64_t uniffi_reporter_ffi_fn_clone_reporterhost(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -675,6 +680,12 @@ uint16_t uniffi_reporter_ffi_checksum_method_reporterapp_root_path(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_REPORTERAPP_TOKEN_INIT_SCRIPT
 #define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_REPORTERAPP_TOKEN_INIT_SCRIPT
 uint16_t uniffi_reporter_ffi_checksum_method_reporterapp_token_init_script(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_REPORTERAPP_WRITE_WIDGET_FILES
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_REPORTERAPP_WRITE_WIDGET_FILES
+uint16_t uniffi_reporter_ffi_checksum_method_reporterapp_write_widget_files(void
     
 );
 #endif
