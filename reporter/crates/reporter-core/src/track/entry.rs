@@ -597,12 +597,14 @@ pub(crate) fn target_fitting(
 }
 
 /// The source file of `account`'s latest posting (ties: the later in
-/// file order), journal or time file.
+/// file order), journal or time file. Not a CSV file the journal includes:
+/// nothing can be written there.
 pub(crate) fn latest_posting_file<'a>(journal: &'a Journal, account: &str) -> Option<&'a Path> {
     journal
         .transactions
         .iter()
         .chain(&journal.time_transactions)
+        .filter(|txn| !journal.is_from_csv(txn))
         .flat_map(|txn| {
             txn.postings
                 .iter()

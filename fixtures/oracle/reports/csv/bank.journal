@@ -1,0 +1,24 @@
+; Included CSV data among a journal's own entries: a newest-first export, its
+; running balance asserted, account aliases from the journal, a balance
+; assignment and an assertion after it, and prefixes. Invented.
+commodity $1,000.00
+alias card = liabilities:card
+
+2026-01-01 opening
+    assets:bank            $1,000.00
+    equity:opening
+
+include statement.csv
+
+2026-01-06 after the data, on its last day
+    expenses:lunch            $12.00
+    assets:bank                       = $1,187.50
+
+apply account household
+include exports/card.ssv
+end apply account
+
+include tsv:exports/refunds.txt
+2026-01-31 checked
+    assets:bank                    0 = $1,187.50
+    liabilities:card               0 = $-73.35

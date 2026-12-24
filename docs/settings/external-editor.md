@@ -25,6 +25,8 @@ Your books are plain text, and sometimes the quickest fix is in your own editor.
 | Invoicer, Track                   | The time file the tracker writes today                                 |
 | Invoicer, Time accounts           | The accounts file                                                      |
 
+For a transaction made from [included CSV data](../hledger-2.md#included-csv-data), the file is the CSV and the line is its row.
+
 In Reporter, **Edit markdown** in the report's menu opens your editor too, in place of the built-in source view. If your editor can't be started, Reporter says why and opens the built-in view instead.
 
 ## Turning it on

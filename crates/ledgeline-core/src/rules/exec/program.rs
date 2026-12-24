@@ -238,6 +238,50 @@ pub struct Program {
 /// Reads a file's text. Called for the rules file and each `include`.
 pub type ReadFile<'r> = dyn FnMut(&Path) -> std::io::Result<String> + 'r;
 
+/// Where the files a rules file `include`s come from.
+pub trait RulesFiles {
+    /// The file `target` names, as an `include` in the rules file `from`
+    /// writes it: the name it is known by from here on, and its text.
+    /// `depth` is how many rules files are open above it.
+    ///
+    /// # Errors
+    /// Why it can't be read.
+    fn include(
+        &mut self,
+        from: &Path,
+        target: &str,
+        depth: usize,
+    ) -> Result<(PathBuf, String), String>;
+
+    /// Whether two names [`Self::include`] gave are one file.
+    fn same_file(&self, a: &Path, b: &Path) -> bool;
+}
+
+/// Rules files on disk, or wherever a [`ReadFile`] finds them: a path is
+/// relative to the including file's folder.
+struct Reading<'r, 'f>(&'r mut ReadFile<'f>);
+
+impl RulesFiles for Reading<'_, '_> {
+    fn include(
+        &mut self,
+        from: &Path,
+        target: &str,
+        _depth: usize,
+    ) -> Result<(PathBuf, String), String> {
+        let path = if Path::new(target).is_absolute() {
+            PathBuf::from(target)
+        } else {
+            from.parent().unwrap_or(Path::new(".")).join(target)
+        };
+        let text = (self.0)(&path).map_err(|e| e.to_string())?;
+        Ok((path, text))
+    }
+
+    fn same_file(&self, a: &Path, b: &Path) -> bool {
+        a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+    }
+}
+
 /// Load a rules file and everything it includes.
 ///
 /// # Errors
@@ -246,6 +290,20 @@ pub type ReadFile<'r> = dyn FnMut(&Path) -> std::io::Result<String> + 'r;
 /// refuse, or one this engine does not run.
 pub fn load(path: &Path, read: &mut ReadFile<'_>) -> Result<Program, ExecError> {
     let text = read(path).map_err(|e| ExecError::at_file(path, format!("can't read it: {e}")))?;
+    load_text(path, &text, &mut Reading(read))
+}
+
+/// [`load`] with the rules file's `text` in hand (named `path`) and its
+/// includes read through `files`.
+///
+/// # Errors
+///
+/// As [`load`].
+pub fn load_text(
+    path: &Path,
+    text: &str,
+    files: &mut dyn RulesFiles,
+) -> Result<Program, ExecError> {
     let mut program = Program {
         path: path.to_path_buf(),
         settings: Settings::default(),
@@ -260,11 +318,11 @@ pub fn load(path: &Path, read: &mut ReadFile<'_>) -> Result<Program, ExecError> 
     let mut loader = Loader {
         program: &mut program,
         stack: Vec::new(),
-        read,
+        files,
         while_refs: Vec::new(),
         written_amounts: Vec::new(),
     };
-    loader.file(path, &text)?;
+    loader.file(path, text)?;
     let Loader {
         while_refs,
         written_amounts,
@@ -281,10 +339,10 @@ pub fn load(path: &Path, read: &mut ReadFile<'_>) -> Result<Program, ExecError> 
     Ok(program)
 }
 
-struct Loader<'p, 'r, 'f> {
+struct Loader<'p, 'r> {
     program: &'p mut Program,
     stack: Vec<PathBuf>,
-    read: &'r mut ReadFile<'f>,
+    files: &'r mut dyn RulesFiles,
     /// The fields `merge while` matchers test, in the order written: a later
     /// row's (`%id_2`) can never match, and hledger warns.
     while_refs: Vec<FieldRef>,
@@ -305,7 +363,7 @@ pub(super) fn err(at: &Loc, message: impl Into<String>) -> ExecError {
     ExecError::at_rule(at, message)
 }
 
-impl Loader<'_, '_, '_> {
+impl Loader<'_, '_> {
     fn file(&mut self, path: &Path, text: &str) -> Result<(), ExecError> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let file: Arc<Path> = Arc::from(path);
@@ -404,19 +462,17 @@ impl Loader<'_, '_, '_> {
 
     fn include(&mut self, target: &str, from: &Path, at: &Loc) -> Result<(), ExecError> {
         let target = target.trim();
-        let path = if Path::new(target).is_absolute() {
-            PathBuf::from(target)
-        } else {
-            from.parent().unwrap_or(Path::new(".")).join(target)
-        };
-        let same = |a: &Path, b: &Path| {
-            a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
-        };
-        if self.stack.iter().any(|open| same(open, &path)) {
+        let (path, text) = self
+            .files
+            .include(from, target, self.stack.len())
+            .map_err(|e| err(at, format!("can't read the included file {target}: {e}")))?;
+        if self
+            .stack
+            .iter()
+            .any(|open| self.files.same_file(open, &path))
+        {
             return Err(err(at, format!("including {target} forms a cycle")));
         }
-        let text = (self.read)(&path)
-            .map_err(|e| err(at, format!("can't read the included file {target}: {e}")))?;
         self.file(&path, &text)
     }
 

@@ -46,6 +46,11 @@ use program::{DedupMode, Loc, Program, ReadFile};
 pub struct ExecError {
     /// Where in the rules the problem is, as `FILE:LINE` or `FILE`.
     pub rule: Option<String>,
+    /// The same place, when it is a line of a rules file.
+    pub at: Option<Loc>,
+    /// The 1-based line of the data that is not valid CSV, for data that
+    /// could not be split into records.
+    pub data_line: Option<usize>,
     /// The data record it happened on: its 1-based number and line.
     pub record: Option<(usize, usize)>,
     /// What went wrong.
@@ -62,6 +67,8 @@ impl ExecError {
     pub fn at_rule(at: &Loc, message: impl Into<String>) -> Self {
         Self {
             rule: Some(at.to_string()),
+            at: Some(at.clone()),
+            data_line: None,
             record: None,
             message: message.into(),
             unsupported: false,
@@ -72,6 +79,8 @@ impl ExecError {
     pub fn at_file(path: &Path, message: impl Into<String>) -> Self {
         Self {
             rule: Some(path.display().to_string()),
+            at: None,
+            data_line: None,
             record: None,
             message: message.into(),
             unsupported: false,
@@ -82,6 +91,8 @@ impl ExecError {
     pub fn plain(message: impl Into<String>) -> Self {
         Self {
             rule: None,
+            at: None,
+            data_line: None,
             record: None,
             message: message.into(),
             unsupported: false,
@@ -137,6 +148,9 @@ pub struct Origin {
     pub record: usize,
     /// The data line that record starts on.
     pub line: usize,
+    /// The data line after its last record's last line (a `merge` rule joins
+    /// several).
+    pub end: usize,
     /// Its date, `YYYY-MM-DD`.
     pub date: String,
     /// Its `.seen` key, when the rules use `dedup uid` or `dedup record`.
@@ -228,15 +242,121 @@ pub fn source_pattern(program: &Program) -> Result<Option<String>, ExecError> {
 ///
 /// As [`convert_file`].
 pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conversion, ExecError> {
+    let generated = generate(program, csv, bytes, ',')?;
+    let source_name = generated_name(csv);
+    let journal = match crate::parse::parse_journal(&generated.text(), &source_name) {
+        Ok(journal) => journal,
+        Err(error) => return Err(generated.locate(&source_name, &error.to_string())),
+    };
+    let Generated {
+        entries,
+        dedup,
+        warnings,
+        ..
+    } = generated;
+    // The journal parser reports an unbalanced entry rather than refusing
+    // the file; hledger refuses CSV data that makes one.
+    let unbalanced = crate::parse::check_transaction_balances(&journal)
+        .map_err(|e| ExecError::plain(e.to_string()))?;
+    if let Some(problem) = unbalanced.first()
+        && let Some((entry, origin)) = entries.get(problem.transaction_index)
+    {
+        return Err(ExecError::plain(format!(
+            "the transaction generated from this record is unbalanced: {}\n{}",
+            problem.message(),
+            entry.text.trim_end()
+        ))
+        .on_record(origin.record, origin.line));
+    }
+    // The entries as an import reads them: hledger 2 with `--ignore-lots`.
+    let journal = crate::lots::ignoring_lots(&journal);
+    Ok(Conversion {
+        journal,
+        origins: entries.into_iter().map(|(_, origin)| origin).collect(),
+        dedup,
+        warnings,
+    })
+}
+
+/// The journal text a data file's records become, before it is read back.
+pub struct Generated {
+    /// Each entry and where it came from, in hledger's order.
+    pub entries: Vec<(build::Entry, Origin)>,
+    /// What precedes them: the rules' `decimal-mark` as a directive, so the
+    /// amounts read as the rules say.
+    pub header: String,
+    /// See [`Conversion::dedup`].
+    pub dedup: Dedup,
+    /// See [`Conversion::warnings`].
+    pub warnings: Vec<String>,
+}
+
+impl Generated {
+    /// The entries as one journal's text, in order.
+    #[must_use]
+    pub fn text(&self) -> String {
+        let mut text = self.header.clone();
+        for (entry, _) in &self.entries {
+            text.push_str(&entry.text);
+            text.push('\n');
+        }
+        text
+    }
+
+    /// The error a failed parse of [`Self::text`] comes to: each entry is
+    /// tried on its own to find the record behind it. An entry that only
+    /// fails alongside the others (a balance assignment, say) is reported
+    /// without one.
+    #[must_use]
+    pub fn locate(&self, name: &str, message: &str) -> ExecError {
+        for (entry, origin) in &self.entries {
+            let text = format!("{}{}", self.header, entry.text);
+            if let Err(error) = crate::parse::parse_journal(&text, name) {
+                return ExecError::plain(format!(
+                    "the transaction generated from this record is not valid: {error}\n{}",
+                    entry.text.trim_end()
+                ))
+                .on_record(origin.record, origin.line);
+            }
+        }
+        ExecError::plain(format!(
+            "the generated transactions are not valid: {message}"
+        ))
+    }
+}
+
+/// Run the rules over the data, up to the journal text it becomes.
+/// `separator` applies when neither the rules nor the file's extension
+/// (`.ssv`, `.tsv`) names one: a comma, or what an `include`'s `ssv:` or
+/// `tsv:` prefix says.
+///
+/// # Errors
+///
+/// As [`convert_file`].
+pub fn generate(
+    program: &Program,
+    csv: &Path,
+    bytes: &[u8],
+    separator: char,
+) -> Result<Generated, ExecError> {
     let data_name = csv.display().to_string();
     let text = reader::decode(bytes, program.settings.encoding.as_deref())
         .map_err(|e| ExecError::at_file(csv, e.message).unsupported_if(e.unsupported))?;
-    let separator = program
-        .settings
-        .separator
-        .unwrap_or_else(|| reader::separator_for(&data_name));
-    let records = reader::records(&text, separator, program.settings.skip.unwrap_or(0))
-        .map_err(|e| ExecError::at_file(csv, format!("line {}: {}", e.line, e.message)))?;
+    let separator =
+        program
+            .settings
+            .separator
+            .unwrap_or_else(|| match reader::separator_for(&data_name) {
+                ',' => separator,
+                named => named,
+            });
+    let records =
+        reader::records(&text, separator, program.settings.skip.unwrap_or(0)).map_err(|e| {
+            ExecError {
+                data_line: Some(e.line),
+                ..ExecError::at_file(csv, format!("line {}: {}", e.line, e.message))
+            }
+        })?;
     let date = match &program.settings.date_format {
         Some((format, at)) => {
             // hledger's strptime knows more directives than this reader; it
@@ -262,6 +382,14 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
     for group in &groups {
         let line = group.rows[0].line;
         let wrap = |e: ExecError| e.on_record(group.number, line);
+        // hledger refuses a record it converts (not one an `if` rule skips)
+        // with a single field, whatever the rules read from it.
+        if group.rows.iter().any(|row| row.fields.len() < 2) {
+            return Err(wrap(ExecError::plain(
+                "this CSV record has less than two fields; perhaps the separator is wrong (it \
+                 can be set with a `separator` rule)",
+            )));
+        }
         let mut values = eval::Values::new(program, &formats, group).map_err(wrap)?;
         let entry = build::entry(program, &formats, &mut values).map_err(wrap)?;
         let key = if keyed {
@@ -286,6 +414,7 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
             Origin {
                 record: group.number,
                 line,
+                end: group.rows.last().map_or(line, |row| row.end),
                 date: String::new(),
                 key,
             },
@@ -317,40 +446,14 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
         .decimal_mark
         .map(|mark| format!("decimal-mark {mark}\n\n"))
         .unwrap_or_default();
-    let mut journal_text = header.clone();
-    for (entry, _) in &entries {
-        journal_text.push_str(&entry.text);
-        journal_text.push('\n');
-    }
-    let source_name = generated_name(csv);
-    let journal = match crate::parse::parse_journal(&journal_text, &source_name) {
-        Ok(journal) => journal,
-        Err(error) => return Err(locate(&entries, &header, &source_name, &error.to_string())),
-    };
-    // The journal parser reports an unbalanced entry rather than refusing
-    // the file; hledger refuses CSV data that makes one.
-    let unbalanced = crate::parse::check_transaction_balances(&journal)
-        .map_err(|e| ExecError::plain(e.to_string()))?;
-    if let Some(problem) = unbalanced.first()
-        && let Some((entry, origin)) = entries.get(problem.transaction_index)
-    {
-        return Err(ExecError::plain(format!(
-            "the transaction generated from this record is unbalanced: {}\n{}",
-            problem.message(),
-            entry.text.trim_end()
-        ))
-        .on_record(origin.record, origin.line));
-    }
-    // The entries as an import reads them: hledger 2 with `--ignore-lots`.
-    let journal = crate::lots::ignoring_lots(&journal);
     let dedup = match &program.settings.dedup {
         None | Some((DedupMode::Date, _)) => Dedup::Date,
         Some((DedupMode::Uid(_) | DedupMode::Record, _)) => Dedup::Uid,
         Some((DedupMode::None, _)) => Dedup::None,
     };
-    Ok(Conversion {
-        journal,
-        origins: entries.into_iter().map(|(_, origin)| origin).collect(),
+    Ok(Generated {
+        entries,
+        header,
         dedup,
         warnings,
     })
@@ -394,30 +497,6 @@ fn generated_name(csv: &Path) -> String {
         .file_name()
         .map_or_else(|| PathBuf::from("data.csv"), PathBuf::from);
     name.display().to_string()
-}
-
-/// The error a failed journal parse comes to: each entry is tried on its
-/// own to find the record behind it. An entry that only fails alongside the
-/// others (a balance assignment, say) is reported without one.
-fn locate(
-    entries: &[(build::Entry, Origin)],
-    header: &str,
-    name: &str,
-    message: &str,
-) -> ExecError {
-    for (entry, origin) in entries {
-        let text = format!("{header}{}", entry.text);
-        if let Err(error) = crate::parse::parse_journal(&text, name) {
-            return ExecError::plain(format!(
-                "the transaction generated from this record is not valid: {error}\n{}",
-                entry.text.trim_end()
-            ))
-            .on_record(origin.record, origin.line);
-        }
-    }
-    ExecError::plain(format!(
-        "the generated transactions are not valid: {message}"
-    ))
 }
 
 /// Put the transactions in hledger's order: records read newest first

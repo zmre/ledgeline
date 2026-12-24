@@ -52,6 +52,7 @@ import {
     decodeSimilarSet,
 } from "#lib/api/reviewDecode.js";
 import type {StagedSink, StagedTxn} from "#lib/imports/reviewTypes.js";
+import {csvNote} from "#lib/journal/rowModel.js";
 import type {QueueItem, QueueKind, ReviewForm, ReviewTxn, SimilarSet} from "#lib/review/types.js";
 import {editing} from "./editing.svelte";
 import {localToday} from "./filters.svelte";
@@ -638,6 +639,11 @@ export const review = {
         try {
             const {generation, item} = decodeReviewItem(await api(serverUrl).reviewItem(index, today));
             if (started !== epoch) return;
+            const origin = csvNote(item.txn);
+            if (origin !== null) {
+                error = origin;
+                return;
+            }
             run = singleRun(serverUrl, "edit", today, generation);
             cards = [cardOf(item)];
             cursor = 0;

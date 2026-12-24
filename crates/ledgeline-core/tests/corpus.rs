@@ -48,10 +48,7 @@ use std::path::{Path, PathBuf};
 const GAPS: &[(&str, &str)] = &[];
 
 /// Known divergences from hledger 2's golden: fixture stem -> reason. Each must still diverge.
-const DIVERGENCES_2: &[(&str, &str)] = &[(
-    "include-csv",
-    "decision: Ledgeline does not convert an included CSV (csv-include diagnostic instead)",
-)];
+const DIVERGENCES_2: &[(&str, &str)] = &[];
 
 /// Plain fixtures that hledger 2.0 reads differently from 1.52, and that
 /// Ledgeline therefore reads differently from their 1.52 golden ON PURPOSE.

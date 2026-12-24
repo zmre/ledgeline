@@ -1,0 +1,6 @@
+; check: an entry made from included CSV data must balance.
+commodity $1000.00
+account assets:bank
+account expenses:food
+
+include include/unbalanced.csv

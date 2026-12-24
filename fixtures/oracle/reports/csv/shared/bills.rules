@@ -1,0 +1,4 @@
+fields date, description, amount
+account1 expenses:bills
+account2 assets:cash
+currency EUR 

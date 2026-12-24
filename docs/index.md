@@ -62,6 +62,8 @@ On Linux the window has no title bar or menu bar until you press <kbd>F10</kbd>.
 
 Ledgeline watches the journal for changes. If you edit it in another editor, the app reloads.
 
+The journal can `include` a CSV file too, converted by the rules file beside it. Those transactions are read-only. See [Included CSV data](hledger-2.md#included-csv-data).
+
 ### Files outside the journal's folder
 
 An `include` can read a file outside the main journal's folder, as it can in hledger. Keep a folder per year and share one rules file between them:

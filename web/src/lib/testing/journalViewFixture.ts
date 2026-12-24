@@ -39,6 +39,7 @@ export function wireRow(txn: Transaction, flags: Pick<Problem, "rule" | "severit
         description: txn.description,
         comment: txn.comment,
         tags: txn.tags,
+        ...(txn.csv === undefined ? {} : {csv: txn.csv}),
         postings: txn.postings.map((posting) => ({
             account: posting.account,
             amounts: posting.amounts.map(wireAmount),

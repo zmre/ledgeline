@@ -269,7 +269,7 @@ fn account_and_commodity_aliases_are_recorded() {
 }
 
 #[test]
-fn a_csv_include_is_a_finding_not_a_failure() {
+fn a_csv_include_that_is_not_there_is_a_finding_not_a_failure() {
     let journal =
         parse("include data.csv\ninclude rules:bank.rules\n2026-01-01\n    a  1\n    b\n");
     assert_eq!(journal.transactions.len(), 1);
@@ -281,7 +281,7 @@ fn a_csv_include_is_a_finding_not_a_failure() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|d| d["rule"] == "csv-include" && d["severity"] == "warning")
+            .any(|d| d["rule"] == "csv-include" && d["severity"] == "error")
     );
 }
 

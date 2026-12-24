@@ -839,8 +839,9 @@ pub fn journal_to_assert_diagnostics(journal: &Journal, today: &str) -> Vec<Wire
 /// The parser's own findings ([`Journal::findings`]) as diagnostics: syntax
 /// hledger 1 read and hledger 2 refuses (`strict-syntax`, an error, since
 /// hledger 2 will not open the book), CSV data included into the journal
-/// that Ledgeline does not convert (`csv-include`, a warning: hledger accepts
-/// it, and Ledgeline's numbers are missing its transactions), and a
+/// that can't be converted (`csv-include`: an error when hledger 2 refuses the
+/// book over it too, a warning when only Ledgeline doesn't read it; its
+/// transactions are missing either way), and a
 /// `commodity` directive's Ledgeline-only tag with a value Ledgeline can't use
 /// (`commodity-tag`, a warning: the tag is ignored). None ever refuses the
 /// journal.
@@ -853,7 +854,8 @@ pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
         .map(|finding| {
             let (rule, severity) = match finding.kind {
                 FindingKind::Strict => ("strict-syntax", DIAGNOSTIC_ERROR),
-                FindingKind::CsvInclude => ("csv-include", DIAGNOSTIC_WARNING),
+                FindingKind::CsvInclude => ("csv-include", DIAGNOSTIC_ERROR),
+                FindingKind::CsvUnread => ("csv-include", DIAGNOSTIC_WARNING),
                 FindingKind::Lots => ("lots", DIAGNOSTIC_ERROR),
                 FindingKind::CommodityTag => ("commodity-tag", DIAGNOSTIC_WARNING),
             };
@@ -1299,7 +1301,7 @@ fn duplicate_declaration_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
 /// `file`, for a message: its path relative to the main journal's folder
 /// when it is inside it (`2025/accounts.journal`), else its bare file name.
 /// Never an absolute path (see [`WireJournalInfo`]'s `file`).
-fn journal_relative_name(journal: &Journal, file: &Path) -> String {
+pub(crate) fn journal_relative_name(journal: &Journal, file: &Path) -> String {
     let main = journal.source_files.first();
     let file = if file.as_os_str().is_empty() {
         main.map_or(Path::new(&journal.source_name), PathBuf::as_path)

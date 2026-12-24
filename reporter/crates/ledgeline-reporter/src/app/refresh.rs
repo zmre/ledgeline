@@ -14,7 +14,7 @@
 //! refresh says [`RefreshKind::Pending`], and its arrival is a change the
 //! next refresh applies. Until then only the blocks that read it say so.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ledgeline_core::vault::{FolderDiff, FolderStamp, MAX_STAMPED_FILES, Vault, VaultPath};
@@ -180,25 +180,42 @@ fn moved(folder: &OpenFolder, diff: &FolderDiff) -> Vec<PathBuf> {
 }
 
 /// Of the files `not_downloaded`, those the reports read: notes, journals,
-/// the files they include, `ledgeline.toml` and MBR's `.mbr/`. The rest (a
-/// picture, a PDF) the system downloads when it is opened.
+/// the files they include, CSV data with a rules file and the rules files
+/// (either of which a journal not read yet may include), `ledgeline.toml` and
+/// MBR's `.mbr/`. The rest (a picture, a PDF) the system downloads when it is
+/// opened.
 fn needed<'a>(
     folder: &OpenFolder,
     not_downloaded: impl Iterator<Item = &'a VaultPath>,
 ) -> Vec<VaultPath> {
     let sources = folder.sources();
+    let vault = folder.report_root().vault();
     not_downloaded
         .filter(|path| {
             is_markdown(path.as_str())
                 || path
                     .file_name()
                     .is_some_and(reporter_core::root::is_journal_name)
+                || is_convertible(vault, path)
                 || path.as_str() == SETTINGS_FILE
                 || in_mbr(path)
                 || sources.contains(path)
         })
         .cloned()
         .collect()
+}
+
+/// Whether hledger could make transactions of `path`: a rules file, or a file
+/// with one beside it (`x.csv.rules`).
+fn is_convertible(vault: &dyn Vault, path: &VaultPath) -> bool {
+    let is_rules = |path: &VaultPath| {
+        Path::new(path.as_str())
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("rules"))
+    };
+    is_rules(path)
+        || VaultPath::from_spelling(&format!("{path}.rules"))
+            .is_ok_and(|rules| matches!(vault.stat(&rules), Ok(Some(_))))
 }
 
 fn in_mbr(path: &VaultPath) -> bool {

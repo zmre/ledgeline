@@ -1913,6 +1913,13 @@ struct Trees {
 
 impl Trees {
     fn new(state: &Host, base: &JournalEditor, staged: &JournalEditor) -> Result<Self, String> {
+        // Rules Ledgeline refused may hold a command, which hledger would run.
+        if [base, staged]
+            .iter()
+            .any(|editor| editor.journal().unread_data().is_some())
+        {
+            return Err("the books include CSV data that Ledgeline doesn't read".to_string());
+        }
         let hledger = state
             .resolve_hledger()
             .map_err(|_| "hledger isn't available".to_string())?;
@@ -3887,8 +3894,7 @@ mod tests {
         );
         assert!(already.approvable());
 
-        // Included CSV data the native checks can't read: not run, never
-        // passed, and not blocking.
+        // Included CSV data is part of the books.
         std::fs::write(
             folder.path().join("bank.csv"),
             "date,description,amount\n2026-01-03,cafe,-4.50\n",
@@ -3896,22 +3902,38 @@ mod tests {
         .expect("writes");
         std::fs::write(
             folder.path().join("bank.csv.rules"),
-            "skip 1\nfields date, description, amount\ncurrency $\naccount1 assets:bank\n",
+            "skip 1\nfields date, description, amount\ncurrency $\naccount1 assets:bank\n\
+             account2 expenses:food\n",
         )
         .expect("writes");
-        let csv = stage_on(
-            &format!("include bank.csv\n{declared}"),
-            vec![
-                posting("expenses:food", Some("$5")),
-                posting("assets:bank", None),
-            ],
-        );
+        let on_csv = || {
+            stage_on(
+                &format!("include bank.csv\n{declared}"),
+                vec![
+                    posting("expenses:food", Some("$5")),
+                    posting("assets:bank", None),
+                ],
+            )
+        };
+        let csv = on_csv();
+        assert!(verdicts(&csv).iter().all(|(_, ok, _)| *ok == Some(true)));
+        assert!(csv.approvable());
+        assert_eq!(csv.files.len(), 1, "only the journal changes");
+
+        // Rules that run a command: not read here, nor handed to hledger. Not
+        // run, never passed, and not blocking.
+        std::fs::write(
+            folder.path().join("bank.csv.rules"),
+            "source | fetch\nfields date, description, amount\n",
+        )
+        .expect("writes");
+        let csv = on_csv();
         let checks = verdicts(&csv);
         assert_eq!(checks.len(), 3, "{checks:?}");
         for (name, ok, detail) in &checks {
             assert_eq!(*ok, None, "{name}");
             assert!(
-                detail.starts_with("not run: ") && detail.contains("CSV"),
+                detail.starts_with("not run: ") && detail.contains("a command"),
                 "{name}: {detail}"
             );
         }

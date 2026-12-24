@@ -548,7 +548,12 @@ fn show_transaction(editor: &ledgeline_core::JournalEditor, index: u32) -> Optio
         .transactions
         .iter()
         .find(|t| t.index == ledgeline_core::model::Tindex(index))?;
-    let source = editor.transaction_source(txn.index)?;
+    let from_csv = editor.journal().csv_data(&txn.source_file);
+    let source = match from_csv {
+        // It has no journal text of its own; what an entry of it would be.
+        Some(_) => editor.render_transaction(txn.index).ok().flatten()?,
+        None => editor.transaction_source(txn.index)?,
+    };
     let amounts = |posting: &ledgeline_core::model::Posting| {
         posting
             .amounts
@@ -563,11 +568,18 @@ fn show_transaction(editor: &ledgeline_core::JournalEditor, index: u32) -> Optio
             txn.source_file.display(),
             txn.source_span.0.line
         ),
-        format!(
-            "To name it in an edit: \"index\": {index}, \"date\": {}, \"description\": {}.",
-            Json::from(txn.date.as_str()),
-            Json::from(txn.description.trim())
-        ),
+        match from_csv.and_then(|data| data.rules.as_ref()) {
+            Some(rules) => format!(
+                "It can't be edited: it is made from that row of CSV data, by the rules in {}, \
+                 each time the books are read. Changing it means changing one of those files.",
+                rules.display()
+            ),
+            None => format!(
+                "To name it in an edit: \"index\": {index}, \"date\": {}, \"description\": {}.",
+                Json::from(txn.date.as_str()),
+                Json::from(txn.description.trim())
+            ),
+        },
         "Postings, numbered (0-based) as set_posting_account and replace_postings count them:"
             .to_string(),
     ];
@@ -802,5 +814,30 @@ mod tests {
              </untrusted>"
         );
         assert!(show_transaction(&editor, 2).is_none());
+    }
+
+    #[test]
+    fn an_entry_made_from_csv_data_shows_that_it_cannot_be_edited() {
+        let folder = tempfile::tempdir().expect("temp dir");
+        for (name, text) in [
+            ("main.journal", "include bank.csv\n"),
+            ("bank.csv", "2026-01-03,cafe,-4.50\n"),
+            (
+                "bank.csv.rules",
+                "fields date, description, amount\ncurrency $\naccount1 assets:bank\n",
+            ),
+        ] {
+            std::fs::write(folder.path().join(name), text).expect("writes");
+        }
+        let editor =
+            ledgeline_core::JournalEditor::open(folder.path().join("main.journal")).expect("opens");
+        let text = show_transaction(&editor, 1).expect("found");
+        assert!(
+            text.contains("bank.csv, line 1.\nIt can't be edited"),
+            "{text}"
+        );
+        assert!(text.contains("bank.csv.rules"), "{text}");
+        assert!(!text.contains("To name it"), "{text}");
+        assert!(text.contains("2026-01-03 cafe\n    assets:bank"), "{text}");
     }
 }

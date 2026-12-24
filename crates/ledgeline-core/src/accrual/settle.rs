@@ -186,7 +186,10 @@ pub fn candidates<'j>(
         .transactions
         .iter()
         .enumerate()
-        .filter(|(_, txn)| !is_generated(txn) && !super::is_recognition_entry(txn))
+        .filter(|(_, txn)| {
+            // A link is a tag on the entry, which one made from CSV data can't hold.
+            !is_generated(txn) && !super::is_recognition_entry(txn) && !journal.is_from_csv(txn)
+        })
         .flat_map(|(position, txn)| {
             let cash = txn.postings.iter().any(|p| types.is_cash(&p.account.0));
             txn.postings

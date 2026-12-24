@@ -143,6 +143,21 @@ export interface Transaction {
     comment: string;
     tags: [string, string][];
     postings: Posting[];
+    /**
+     * The CSV row this entry was made from, when the journal includes the
+     * data (`include bank.csv`). Such an entry is read-only: it is made again
+     * on every read, so only the data or its rules file can change it.
+     */
+    csv?: CsvOrigin;
+}
+
+/** Where an entry made from included CSV data comes from. Files are named from the journal's folder. */
+export interface CsvOrigin {
+    file: string;
+    /** The 1-based line the row starts on. */
+    line: number;
+    /** The rules file that converts it. */
+    rules: string;
 }
 
 export interface PriceDirective {

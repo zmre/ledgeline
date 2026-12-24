@@ -402,17 +402,29 @@
         reveal(cursor.index, "nearest");
     }
 
+    /**
+     * Whether the cursored row is an entry made from included CSV data, which
+     * nothing here can change. Its details then open, which say so and name
+     * the file: a key that did nothing would not.
+     */
+    function showsReadOnly(): boolean {
+        if (cursor.item?.csv === undefined) return false;
+        const shows = slotFor(cursor.index).shows;
+        if (shows !== null) openDetail(shows);
+        return true;
+    }
+
     /** Open an inline editor on the cursored row. Reveal FIRST, so the row is mounted to hear it. */
     function requestRowAction(action: "description" | "category"): void {
         const txn = cursor.item;
-        if (txn === null || !editing.canEdit) return;
+        if (txn === null || !editing.canEdit || showsReadOnly()) return;
         reveal(cursor.index, "nearest");
         rowActions.open(txn.index, action);
     }
 
     async function cycleStatus(): Promise<void> {
         const txn = cursor.item;
-        if (txn === null || !editing.canEdit) return;
+        if (txn === null || !editing.canEdit || showsReadOnly()) return;
         const result = await editing.patch(txn.index, statusPatch(nextStatus(txn.status)));
         // The engine reassigns tindex on write, so re-anchor by position.
         cursor.reanchor();
@@ -422,7 +434,7 @@
     /** `x` arms, a second `x` confirms. Two-step, matching the popup's delete and IfBlockCard's remove. */
     function armOrConfirmDelete(): void {
         const txn = cursor.item;
-        if (txn === null || !editing.canEdit) return;
+        if (txn === null || !editing.canEdit || showsReadOnly()) return;
         armedMatch = null;
         if (armedDelete !== null && armedDelete.index === txn.index) void confirmDelete();
         else armedDelete = txn;
@@ -486,8 +498,8 @@
      * (status, matching, delete) lives in the editor, the swipes and the keys.
      */
     function detailActions(shows: JournalRow): DetailAction[] {
-        if (!editing.canEdit) return [];
         const txn = shows.txn;
+        if (!editing.canEdit || txn.csv !== undefined) return [];
         const item = (label: string, action: () => void, extra: Partial<DetailAction> = {}): DetailAction => ({label, run: () => fromMenu(action), ...extra});
         const edit = item("Edit", () => txnModal.openEdit(txn.index), {tone: "primary", testid: "detail-edit"});
         return !shows.reviewed && !shows.unknown ? [edit, item("Mark reviewed", () => void reviewRow(txn), {testid: "detail-reviewed"})] : [edit];
@@ -693,7 +705,7 @@
     /** Find match for one transaction: the cursored row, when it has an unlinked clearing posting. */
     const cursorFindable = (): boolean => {
         const txn = cursor.index === -1 ? null : slotFor(cursor.index).shows;
-        return txn !== null && txn.transfer === undefined && findableClearing(txn.txn).length > 0;
+        return txn !== null && txn.transfer === undefined && txn.txn.csv === undefined && findableClearing(txn.txn).length > 0;
     };
     function findMatchAtCursor(): void {
         const txn = cursor.item;
@@ -777,7 +789,7 @@
                         // A recognition group row stands for a month, not one transaction: Enter opens it.
                         const slot = slotFor(cursor.index);
                         if (slot.half === null && slot.row?.recognitionGroup !== undefined) toggleGroupAt(slot.position, slot.row);
-                        else txnModal.openEdit(cursor.item.index);
+                        else if (!showsReadOnly()) txnModal.openEdit(cursor.item.index);
                     },
                 },
                 // A transaction showing its postings has no one description
@@ -788,7 +800,10 @@
                     label: "Edit description (the whole transaction when its postings show)",
                     group: "Journal",
                     enabled: canEdit,
-                    run: () => (cursor.item !== null && slotExpanded(cursor.index) ? txnModal.openEdit(cursor.item.index) : requestRowAction("description")),
+                    run: () => {
+                        if (cursor.item === null || !slotExpanded(cursor.index)) requestRowAction("description");
+                        else if (!showsReadOnly()) txnModal.openEdit(cursor.item.index);
+                    },
                 },
                 {
                     keys: "c",
@@ -1080,8 +1095,8 @@
         onUnlink={() => ((armedDelete = null), (armedMatch = {kind: "unlink", row: shows}))}
         onForget={(value) => ((armedDelete = null), (armedMatch = {kind: "forget", txn: shows.txn, value}))}
         onFindMatch={() => matches.openFor(shows.txn.index)}
-        swipe={mode === "card" && editing.canEdit ? swipeFor(shows) : null}
-        onDetail={mode === "card" ? () => openDetail(shows) : undefined}
+        swipe={mode === "card" && editing.canEdit && shows.txn.csv === undefined ? swipeFor(shows) : null}
+        onDetail={mode === "card" || shows.txn.csv !== undefined ? () => openDetail(shows) : undefined}
         lines={mode === "row" ? layout.linesOf(slot.at) : 0}
         {amountsStyle}
         grouped={slot.half === null && toggleAt(slot.position, slot.row)?.grouped === true}
@@ -1555,7 +1570,7 @@
         </div>
     {/if}
     {#if rowMenu !== null}
-        <!-- A card's detail sheet: the whole transaction, read-only,
+        <!-- The detail sheet of a card, or of an entry made from CSV data: the whole transaction, read-only,
              then everything the row offers a mouse and a keyboard. -->
         <TxnDetailSheet txn={rowMenu.txn} note={transferNote(rowMenu)} actions={detailActions(rowMenu)} onClose={closeRowMenu} />
     {/if}

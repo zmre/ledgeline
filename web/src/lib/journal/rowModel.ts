@@ -36,6 +36,13 @@ function postingNetSign(posting: Posting): Sign | null {
     return sign;
 }
 
+/** Where an entry made from included CSV data comes from, and why it can't be edited; null for one a journal file holds. */
+export function csvNote(txn: Transaction): string | null {
+    const csv = txn.csv;
+    if (csv === undefined) return null;
+    return `From line ${csv.line} of ${csv.file}, by the rules in ${csv.rules}. It is read-only here: change either file to change it.`;
+}
+
 export type AccountFlow = {kind: "flow"; source: string; dest: string} | {kind: "list"; accounts: string[]};
 
 /**

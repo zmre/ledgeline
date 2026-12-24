@@ -35,9 +35,10 @@ pub struct Redactor {
 }
 
 impl Redactor {
-    /// The redaction for the open `journal`: every source file
-    /// (main plus every `include`) mapped to its bare file name, and the main
-    /// file's directory mapped away entirely.
+    /// The redaction for the open `journal`: every file it is read from
+    /// (main, every `include`, and the CSV data and rules files among them)
+    /// mapped to its bare file name, and the main file's directory mapped
+    /// away entirely.
     ///
     /// The directory matters on its own: a *newly* added `include` naming a file
     /// that does not exist is not in `source_files` (that parse never
@@ -51,18 +52,22 @@ impl Redactor {
     #[must_use]
     pub fn for_journal(journal: &Journal) -> Self {
         let opened = PathBuf::from(&journal.source_name);
-        let sources = &journal.source_files;
-        let mains = sources.first().into_iter().chain(Some(&opened));
-        let files = sources
-            .iter()
-            .chain(Some(&opened))
-            .fold(Self::default(), |redactor, path| {
-                let handle = path.file_name().map_or_else(
-                    || "the journal".to_string(),
-                    |name| name.to_string_lossy().into_owned(),
-                );
-                redactor.hide(path, &handle)
-            });
+        let mains = journal
+            .source_files
+            .first()
+            .into_iter()
+            .chain(Some(&opened));
+        let files =
+            journal
+                .dependencies()
+                .chain(Some(&opened))
+                .fold(Self::default(), |redactor, path| {
+                    let handle = path.file_name().map_or_else(
+                        || "the journal".to_string(),
+                        |name| name.to_string_lossy().into_owned(),
+                    );
+                    redactor.hide(path, &handle)
+                });
         mains
             .filter_map(|main| main.parent())
             .fold(files, Self::hide_prefix)

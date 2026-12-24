@@ -293,6 +293,33 @@ fn sum_goes_after_its_latest_posting_with_tags_and_note() {
     assert_eq!(read(&vault, "main.journal"), MAIN, "nothing else written");
 }
 
+/// Steps another app writes to a CSV file the journal includes, and one the
+/// user adds: it can't go beside the latest, which is a row of that file.
+#[test]
+fn an_entry_never_goes_into_included_csv_data() {
+    let main = "account health:steps  ; track: sum, unit: steps\n\ninclude steps.csv\n\n\
+                2026-12-01\n    (health:steps)  10 steps\n";
+    let csv = "2026-12-01,4000\n2026-12-03,5000\n";
+    let vault = Arc::new(
+        MemVault::with_root("/books")
+            .with_file("main.journal", main)
+            .with_file("steps.csv", csv)
+            .with_file(
+                "steps.csv.rules",
+                "fields date, amount\naccount1 (health:steps)\ncurrency steps\n",
+            ),
+    );
+    let logged = log_it(
+        &vault,
+        &request("steps", Value::Number(dec("300")), "2026-12-04"),
+    )
+    .expect("logged");
+    assert_eq!(logged.target.file, main_path());
+    assert_eq!(read(&vault, "steps.csv"), csv);
+    assert!(read(&vault, "main.journal").contains("2026-12-04"));
+    assert_eq!(parsed(&vault).transactions.len(), 4);
+}
+
 #[test]
 fn a_log_answers_the_bytes_it_read_and_wrote() {
     let vault = vault();

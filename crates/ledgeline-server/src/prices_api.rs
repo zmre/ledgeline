@@ -2816,6 +2816,7 @@ mod tests {
         let journal = Journal {
             source_name: "/j/main.journal".to_string(),
             source_files: vec![],
+            data_files: vec![],
             transactions: vec![],
             time_transactions: Vec::new(),
             periodic_transactions: vec![],

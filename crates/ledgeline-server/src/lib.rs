@@ -965,12 +965,14 @@ impl AppState {
     }
 
     /// Every file a live-reload watcher should watch: the journal's sources
-    /// ([`Self::source_files`]) plus the `hledger.conf` in force and the one a
+    /// and the CSV data and rules files they include ([`Self::files_read`]),
+    /// the file a `source` rule names now (which may be newer than the one
+    /// read), plus the `hledger.conf` in force and the one a
     /// first settings write would create beside the journal — a change to
     /// either changes what the reports read.
     #[must_use]
     pub fn watched_files(&self) -> Vec<PathBuf> {
-        let mut files = self.source_files();
+        let mut files = self.files_read();
         let snapshot = self.snapshot();
         let location = snapshot.storage();
         // The recognition file is not included, so it is not a
@@ -981,12 +983,27 @@ impl AppState {
             .watch_paths(location.as_deref())
             .into_iter()
             .chain(recognition)
+            .chain(self.chosen_data())
         {
             if !files.contains(&path) {
                 files.push(path);
             }
         }
         files
+    }
+
+    /// [`JournalEditor::chosen_data`], or nothing for books that include no CSV
+    /// data (the editor's lock is then never waited for) or have no editor.
+    fn chosen_data(&self) -> Vec<PathBuf> {
+        if self.snapshot().journal.data_files.is_empty() {
+            return Vec::new();
+        }
+        self.editor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(JournalEditor::chosen_data)
+            .unwrap_or_default()
     }
 
     /// Re-read the journal from its vault and republish it: re-open the bound
@@ -1072,6 +1089,13 @@ impl AppState {
     #[must_use]
     pub fn source_files(&self) -> Vec<PathBuf> {
         self.snapshot().journal.source_files.clone()
+    }
+
+    /// [`Self::source_files`] and the CSV data and rules files they include
+    /// ([`Journal::dependencies`]): everything a re-read will read.
+    #[must_use]
+    pub fn files_read(&self) -> Vec<PathBuf> {
+        self.snapshot().journal.dependencies().cloned().collect()
     }
 
     /// The write-path editor mutex, shared by all clones. Used by [`edit_api`] to

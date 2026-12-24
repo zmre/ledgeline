@@ -127,7 +127,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Balance assertion](#balance-assertion) | error | transaction |
 | [Assert directive](#assert-directive) | error or warning | file and line |
 | [Syntax hledger 2 refuses](#syntax-hledger-2-refuses) | error | transaction, or file and line |
-| [Included CSV not read](#included-csv-not-read) | warning | file and line |
+| [Included CSV not read](#included-csv-not-read) | error or warning | file and line |
 | [Lot tracking](#lot-tracking) | error | transaction, or file and line |
 | [Automatic posting rule](#automatic-posting-rule) | error | transaction |
 | [Unknown account in a rule](#unknown-account-in-a-rule) | warning | account |
@@ -207,9 +207,12 @@ Fix the line as the message says. See [hledger 2](../hledger-2.md).
 
 ### Included CSV not read
 
-The journal `include`s a CSV file (or a rules file). hledger 2 converts the CSV with its rules file every time it reads the journal. Ledgeline doesn't, so the CSV's transactions are missing from every tab, and this warning says which file was left out.
+The journal `include`s [CSV data](../hledger-2.md#included-csv-data) (or a rules file) that Ledgeline couldn't turn into transactions, so they're missing from every tab. The message names the file and the row or rule to look at. It is:
 
-To have them in Ledgeline, import the CSV on the [Imports](../imports/index.md) tab, which writes its transactions into a journal file, and remove the `include` line.
+- **an error** when hledger 2 refuses the journal too: there is no rules file beside the CSV, the CSV isn't there, a row has a date or amount the rules can't read, or a rule isn't valid;
+- **a warning** when only Ledgeline doesn't read it: the rules hold a command (`source … |`), which Ledgeline never runs, or the file is in a place Ledgeline won't read. While it stands, Ledgeline doesn't run hledger on these books, because hledger would run the command.
+
+Fix the row or the rule. For rules with a command, run the command yourself, save its output as a CSV file, and name that file in `source` instead.
 
 ### Lot tracking
 

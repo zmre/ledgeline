@@ -50,6 +50,13 @@ describe("COMPONENT TxnDetailBody", () => {
         expect(screen.getByTestId("detail-description").tagName).toBe("H2");
     });
 
+    it("says which CSV row an entry was made from, and nothing for any other", async () => {
+        const {rerender} = render(TxnDetailBody, {txn: TXN});
+        expect(screen.queryByTestId("detail-csv")).toBeNull();
+        await rerender({txn: {...TXN, csv: {file: "bank.csv", line: 3, rules: "bank.csv.rules"}}});
+        expect(screen.getByTestId("detail-csv").textContent).toContain("line 3 of bank.csv");
+    });
+
     it("marks the highlighted posting, and only it", () => {
         render(TxnDetailBody, {txn: TXN, highlight: 2, compact: true});
         const rows = within(screen.getByTestId("detail-postings")).getAllByRole("listitem");

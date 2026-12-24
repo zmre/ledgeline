@@ -99,9 +99,18 @@ check-balanced-virtual-unbalanced.journal	commodities	fail	check-balanced-virtua
 check-clean.journal	check	pass
 check-clean.journal	accounts	pass
 check-clean.journal	commodities	pass
+check-csv-assertion.journal	check	fail	include/balances.csv:3
+check-csv-assertion.journal	accounts	fail	include/balances.csv:3
+check-csv-assertion.journal	commodities	fail	include/balances.csv:3
+check-csv-bad-row.journal	check	fail	include/badrow.csv:3
+check-csv-bad-row.journal	accounts	fail	include/badrow.csv:3
+check-csv-bad-row.journal	commodities	fail	include/badrow.csv:3
 check-csv-include.journal	check	pass
 check-csv-include.journal	accounts	fail	include/bank.csv:2
 check-csv-include.journal	commodities	pass
+check-csv-unbalanced.journal	check	fail	include/unbalanced.csv:2
+check-csv-unbalanced.journal	accounts	fail	include/unbalanced.csv:2
+check-csv-unbalanced.journal	commodities	fail	include/unbalanced.csv:2
 check-decimal-mark-directive.journal	check	fail	check-decimal-mark-directive.journal:4
 check-decimal-mark-directive.journal	accounts	fail	check-decimal-mark-directive.journal:4
 check-decimal-mark-directive.journal	commodities	fail	check-decimal-mark-directive.journal:4
@@ -198,6 +207,9 @@ comm-cost-only.journal	commodities	pass
 comm-cost-posting-line.journal	check	pass
 comm-cost-posting-line.journal	accounts	pass
 comm-cost-posting-line.journal	commodities	fail	comm-cost-posting-line.journal:9
+comm-csv.journal	check	pass
+comm-csv.journal	accounts	pass
+comm-csv.journal	commodities	fail	include/euros.csv:2
 comm-d-bare-zero.journal	check	pass
 comm-d-bare-zero.journal	accounts	pass
 comm-d-bare-zero.journal	commodities	fail	comm-d-bare-zero.journal:8

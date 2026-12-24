@@ -85,8 +85,7 @@ pub struct TrackJournals {
 
 use ledgeline_core::model::FindingKind;
 use ledgeline_core::parse::{
-    IncludeRefusal, ParseError, ParsedJournal, admit_named_journal, is_data_include,
-    parse_journal_in,
+    IncludeRefusal, ParseError, ParsedJournal, admit_named_journal, parse_journal_in,
 };
 use ledgeline_core::vault::{
     LinkedOut, LocalVault, Vault, VaultError, VaultPath, canonicalize_existing_prefix,
@@ -333,8 +332,10 @@ impl Inputs {
         self.local_files.as_deref()
     }
 
-    /// Every file the pre-flight read (journals and their includes) with its
-    /// fingerprint: if any changes, a cached result is stale.
+    /// Every file the pre-flight read (journals and their includes, CSV data
+    /// and its rules files among them) with its fingerprint: if any changes, a
+    /// cached result is stale. Rules looked for and not found are here too,
+    /// with an empty one.
     #[must_use]
     pub fn sources(&self) -> &[SourceStamp] {
         &self.sources
@@ -654,22 +655,26 @@ impl ReportRoot {
         let outside = files_outside(
             self.vault(),
             &VaultPath::root(),
-            parsed.iter().flat_map(|p| &p.journal.source_files),
+            parsed.iter().flat_map(|p| p.journal.dependencies()),
         );
         let sources: Vec<SourceStamp> = parsed
             .iter()
-            .flat_map(|parsed| &parsed.sources)
-            .map(|source| SourceStamp {
-                revision: source
-                    .read
-                    .as_ref()
-                    .map(|(_, revision)| revision.token())
+            .flat_map(|parsed| {
+                let journals = parsed.sources.iter().map(|source| {
+                    let revision = source.read.as_ref().map(|(_, revision)| revision);
+                    (&source.path, revision)
+                });
+                journals.chain(parsed.data.iter().map(|d| (&d.path, d.revision.as_ref())))
+            })
+            .map(|(path, revision)| SourceStamp {
+                revision: revision
+                    .map(|revision| revision.token())
                     .unwrap_or_default(),
-                path: source.path.clone(),
+                path: path.clone(),
             })
             .collect();
         let redactor = self.outside_names(&sources, &outside, base);
-        if let Some(error) = data_includes(journals, &parsed, &redactor) {
+        if let Some(error) = unread_data(journals, &parsed, &redactor) {
             return Err(error);
         }
         let local_files = journals
@@ -1032,52 +1037,39 @@ impl ReportRoot {
     }
 }
 
-/// A guard's refusal of a journal entry.
-/// The pre-flight's refusal of a journal that reaches CSV data or a CSV
-/// rules file — an `include` the native parser skipped
-/// ([`FindingKind::CsvInclude`]: `.csv`/`.ssv`/`.tsv`/`.rules` or a `FORMAT:`
-/// prefix, in any case), or a file a glob include matched that hledger would
-/// read as one. The native parse is the gate, so hledger must never read a
-/// file the parse did not read as a journal: hledger converts such a file
-/// through its rules, and a rules file's `source | COMMAND` runs a shell
-/// command. Only the file and line are named, never the include's text
-/// (which, in a file outside the folder, is that file's text).
-fn data_includes(
+/// The pre-flight's refusal of a journal including CSV data the native
+/// parse did not read: [`FindingKind::CsvInclude`] when hledger would refuse
+/// the journal over it too, [`FindingKind::CsvUnread`] when only we do. The
+/// native parse is the gate, so hledger must never convert data or read a
+/// rules file the parse did not: a rules file's `source | COMMAND` runs a
+/// shell command, and the parse refuses every one it finds. A finding keeps
+/// the text of a file outside the folder out of its message.
+fn unread_data(
     journals: &[VaultPath],
     parsed: &[ParsedJournal],
     redactor: &Redactor,
 ) -> Option<InputsError> {
-    const WHY: &str = "Reporter does not read CSV data or CSV rules files, because hledger would \
-                       convert them and a rules file can run commands. Import the CSV into a \
-                       journal instead, and include that";
     journals.iter().zip(parsed).find_map(|(journal, parsed)| {
-        let at = parsed
-            .journal
-            .findings
-            .iter()
-            .find(|finding| finding.kind == FindingKind::CsvInclude)
-            .map(|finding| {
-                format!(
-                    "{}:{} includes CSV data or a CSV rules file",
-                    redactor.apply(&finding.source_file.to_string_lossy()),
-                    finding.line
-                )
-            })
-            .or_else(|| {
-                parsed
-                    .sources
-                    .iter()
-                    .find(|source| is_data_include(source.path.as_str()))
-                    .map(|source| format!("{} is CSV data or a CSV rules file", source.path))
-            })?;
+        let unread = parsed.journal.findings.iter().find(|finding| {
+            matches!(
+                finding.kind,
+                FindingKind::CsvInclude | FindingKind::CsvUnread
+            )
+        })?;
         Some(InputsError::Refused {
             journal: journal.to_string(),
-            message: format!("{at}. {WHY}."),
+            message: redactor.apply(&format!(
+                "{}:{}: {}.",
+                unread.source_file.display(),
+                unread.line,
+                unread.message
+            )),
             refusal: None,
         })
     })
 }
 
+/// A guard's refusal of a journal entry.
 fn refused(refusal: IncludeRefusal) -> (String, Option<IncludeRefusal>) {
     (refusal_reason(refusal).to_string(), Some(refusal))
 }

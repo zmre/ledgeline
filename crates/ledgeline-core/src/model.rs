@@ -890,9 +890,17 @@ pub enum FindingKind {
     /// a `commodity` or `D` format with no decimal mark, which hledger 1.x
     /// refused too, and which Ledgeline reads as written.
     Strict,
-    /// An `include` of CSV data or a rules file. hledger 2 converts it;
-    /// Ledgeline does not, so its transactions are missing.
+    /// An `include` of CSV data or a rules file that can't be converted, for
+    /// a reason hledger 2 refuses the journal over too: no rules file, a rule
+    /// or a row that can't be read, no such file. Ledgeline reads the rest of
+    /// the journal without its transactions.
     CsvInclude,
+    /// An `include` of CSV data that hledger 2 may read and Ledgeline won't
+    /// or can't: rules that run a command (`source … |`), a file the vault
+    /// refuses to open, a construct the rules engine doesn't run. Its
+    /// transactions are missing here, so nothing worked out from this journal
+    /// is hledger's answer.
+    CsvUnread,
     /// A lot-tracking error hledger 2 refuses the journal for (no lots to
     /// sell, an ambiguous selector, a wrong gain amount, …). Ledgeline reads
     /// the entry without its lot processing and says why ([`crate::lots`]).
@@ -1325,6 +1333,18 @@ pub struct AutoPostingRule {
     pub source_file: PathBuf,
 }
 
+/// A file the journal is read from that is not a journal: CSV data an
+/// `include` names, or a rules file it is converted with
+/// ([`Journal::data_files`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataFile {
+    /// The file, as [`Transaction::source_file`] names one.
+    pub path: PathBuf,
+    /// For CSV data that was read, the rules file that converted it. `None`
+    /// for a rules file, and for a file that is not there.
+    pub rules: Option<PathBuf>,
+}
+
 /// A fully-parsed, balanced journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Journal {
@@ -1336,7 +1356,19 @@ pub struct Journal {
     /// [`Transaction::source_file`], this also covers `include`d files that
     /// contribute only directives (no transactions), so a live-reload watcher
     /// can monitor the complete set of files the journal depends on.
+    ///
+    /// Journals only: every one of them can be written to. The CSV data and
+    /// rules files an `include` reads are in [`Self::data_files`].
     pub source_files: Vec<PathBuf>,
+    /// The CSV data and rules files the journal's `include`s read, each once,
+    /// in first-read order — and those they look for and don't find (a
+    /// missing `x.csv.rules`), so a watcher sees them appear.
+    ///
+    /// The transactions made from CSV data are in [`Self::transactions`] like
+    /// any other, with the CSV file as their [`Transaction::source_file`] and
+    /// their record's lines as their span, as hledger 2 reports them. They
+    /// are generated, so nothing may edit them ([`Self::csv_data`]).
+    pub data_files: Vec<DataFile>,
     /// Transactions in file order.
     pub transactions: Vec<Transaction>,
     /// Transactions read from `include`d timedot and timeclock files, as
@@ -1432,6 +1464,42 @@ pub struct Journal {
 }
 
 impl Journal {
+    /// The CSV data file `file` is, when transactions were read from it: the
+    /// one question to ask before writing to a transaction's file. An entry
+    /// from CSV data is made afresh on every read, so it is read-only.
+    #[must_use]
+    pub fn csv_data(&self, file: &std::path::Path) -> Option<&DataFile> {
+        self.data_files
+            .iter()
+            .find(|data| data.rules.is_some() && data.path == file)
+    }
+
+    /// Whether `transaction` was made from a row of an included CSV file.
+    #[must_use]
+    pub fn is_from_csv(&self, transaction: &Transaction) -> bool {
+        self.csv_data(&transaction.source_file).is_some()
+    }
+
+    /// The first CSV data an `include` names that hledger may read and the
+    /// parse would not ([`FindingKind::CsvUnread`]). Its transactions are
+    /// missing, so no total over the rest is the books'. Nor are such books to
+    /// be handed to hledger: rules may hold a command (`source … |`), which it
+    /// would run.
+    #[must_use]
+    pub fn unread_data(&self) -> Option<&ParseFinding> {
+        self.findings
+            .iter()
+            .find(|finding| finding.kind == FindingKind::CsvUnread)
+    }
+
+    /// Every file whose contents this journal depends on: its journals, then
+    /// its [`Self::data_files`]. What a watcher watches.
+    pub fn dependencies(&self) -> impl Iterator<Item = &PathBuf> {
+        self.source_files
+            .iter()
+            .chain(self.data_files.iter().map(|data| &data.path))
+    }
+
     /// Look up the declared tags for an exact account name.
     #[must_use]
     pub fn account_tags(&self, account: &str) -> Option<&[(String, String)]> {

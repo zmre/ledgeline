@@ -1,5 +1,5 @@
-; check: hledger reads included CSV data through its rules file; Ledgeline
-; doesn't, so it can't check what that data adds.
+; check accounts: an entry made from included CSV data is checked like any
+; other, and named at its row of the CSV file.
 commodity $1000.00
 account assets:bank
 account expenses:food

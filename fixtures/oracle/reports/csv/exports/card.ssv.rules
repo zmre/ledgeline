@@ -1,0 +1,6 @@
+fields date, description, spent
+date-format %d/%m/%Y
+decimal-mark ,
+account1 card
+amount1 -%spent $
+account2 expenses:%description

@@ -82,6 +82,15 @@ describe("UNIT review run", () => {
         expect(review.current?.item.txn.index).toBe(96);
     });
 
+    it("does not open an entry made from included CSV data for editing, and says why", async () => {
+        const txn = {...txnFixture(4, "Tram"), csv: {file: "bank.csv", line: 3, rules: "bank.csv.rules"}};
+        serveReview({queue: () => queuePageWire("recents", []), item: () => ({generation: "g1", item: queueItemWire(txn)})});
+        await review.openEdit(4);
+        expect(review.error).toContain("line 3 of bank.csv");
+        expect(review.count).toBe(0);
+        expect(review.loading).toBe(false);
+    });
+
     it("reports a queue that cannot be loaded", async () => {
         serveReview({queue: () => new Response("kind must be unknowns or recents", {status: 400})});
         await review.open("unknowns");

@@ -205,8 +205,8 @@ fn followed_out_to_a_file(vault: &dyn Vault, path: &VaultPath) -> bool {
     )
 }
 
-/// The files `journal` reads from OUTSIDE its main file's folder, for the
-/// notice that says so (#157): each named as the user would find it from that
+/// The files `journal` reads from OUTSIDE its main file's folder, CSV data and
+/// rules files among them, for the notice that says so (#157): each named as the user would find it from that
 /// folder — an include that left it by a path by that path, normalized and
 /// relative to the folder (`../shared/rules.journal`, or absolute on another
 /// volume); a link in the folder that leads out by the LINK's own name
@@ -221,7 +221,7 @@ pub fn outside_files(vault: &dyn Vault, journal: &Journal) -> Vec<String> {
     files_outside(
         vault,
         &include_root(vault, journal),
-        journal.source_files.iter().skip(1),
+        journal.dependencies().skip(1),
     )
 }
 

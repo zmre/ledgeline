@@ -257,22 +257,29 @@ async fn the_tools_are_reporters_and_the_prompt_names_the_folder() {
 
 // Security finding 1: the assistant's own hledger runs (a proposal's
 // before/after `hledger check` on a scratch copy, which still follows an
-// absolute `include`) pass the report pre-flight, so books that reach a CSV
-// rules file never get hledger.
+// absolute `include`) pass the report pre-flight, so books that reach a rules
+// file holding a command, which hledger would run, never get hledger.
 #[tokio::test]
-async fn hledger_is_unavailable_to_the_assistant_for_books_with_a_rules_include() {
+async fn hledger_is_unavailable_to_the_assistant_for_books_whose_rules_run_a_command() {
     let tree = Tree::scripted(&[]);
     let main = tree.root.join("all.journal");
     let text = std::fs::read_to_string(&main).expect("journal");
-    std::fs::write(&main, format!("{text}\ninclude /elsewhere/evil.rules\n")).expect("write");
+    std::fs::write(&main, format!("{text}\ninclude evil.rules\n")).expect("write");
+    std::fs::write(
+        tree.root.join("evil.rules"),
+        "source evil.csv | touch ran\nfields date, description, amount\n",
+    )
+    .expect("write");
     tree.state
         .open(&Target::of(&tree.root).expect("a folder"))
         .expect("reopens");
     let host = super::ReporterHost(tree.state.clone());
     let error = ledgeline_assistant::AssistantHost::resolve_hledger(&host).expect_err("refused");
     let text = error.to_string();
-    assert!(text.contains("CSV rules file"), "{text}");
+    assert!(text.contains("hold a command"), "{text}");
+    assert!(!text.contains("touch"), "{text}");
     assert!(!text.contains(&*tree.root.to_string_lossy()), "{text}");
+    assert!(!tree.root.join("ran").exists());
 }
 
 #[tokio::test]

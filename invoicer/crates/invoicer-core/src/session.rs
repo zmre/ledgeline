@@ -294,11 +294,12 @@ impl Session {
         Arc::clone(&self.vault)
     }
 
-    /// Every file the journal was read from (the main journal and its
-    /// `include`s), as local paths: what a watcher watches.
+    /// Every file the journal was read from (the main journal, its
+    /// `include`s, and the CSV data and rules files among them), as local
+    /// paths: what a watcher watches.
     #[must_use]
     pub fn journal_files(&self) -> Vec<PathBuf> {
-        self.editor.journal().source_files.clone()
+        self.editor.journal().dependencies().cloned().collect()
     }
 
     /// The journal's files whose bytes differ from what the session read.
