@@ -11,8 +11,8 @@ export function ringFraction(card: Card | null, better: Tracker["better"] = null
     const goal = flip * Number(card.goal);
     const value = flip * Number(card.value ?? "0");
     if (!Number.isFinite(goal) || !Number.isFinite(value) || goal <= 0) return null;
-    // A level (or a down-goal): how close the reading is to the target, from below or above.
-    if (card.span === null || better === "down") {
+    // A down-goal, or a level not told to go up: how close the reading is to the target from above.
+    if (better === "down" || (card.span === null && better !== "up")) {
         if (card.value === null) return 0;
         return value <= goal ? 1 : Math.max(0, Math.min(1, goal / value));
     }

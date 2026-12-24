@@ -1004,3 +1004,22 @@ fn declare_commodity_above_the_account_else_at_the_end() {
         "2026-01-01\n    (x)  1 km\n\ncommodity 1.0 km\n"
     );
 }
+
+#[test]
+fn a_goal_that_takes_over_from_another_does_not_stack() {
+    let warning = |first: &str| {
+        let main = format!(
+            "account fitness:run  ; track: sum\n\n~ weekly {first}\n    (fitness:run)  5\n\n\
+             ~ weekly from 2026-11-30\n    (fitness:run)  10\n"
+        );
+        let journal = parsed(&MemVault::with_root("/books").with_file("main.journal", main));
+        let trackers = Trackers::read(&journal);
+        let tracker = trackers.get("fitness:run").expect("a tracker");
+        goals(&journal, tracker).warning
+    };
+    assert_eq!(warning("from 2026-06-01 to 2026-11-30"), None);
+    assert!(
+        warning("from 2026-06-01").is_some(),
+        "both apply from 30 Nov"
+    );
+}

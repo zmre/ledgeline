@@ -27,6 +27,8 @@ In a tracker's detail, **Set a goal** (<kbd>G</kbd>) takes an amount and a perio
 
 The card on Metrics measures the goal's period: a weekly goal gives a weekly card with a ring toward it.
 
+A rule's `from` and `to` say when its goal applies. To raise a goal and keep the old one on record, end the old rule and start another: `~ weekly from 2026-06-01 to 2026-09-01`, then `~ weekly from 2026-09-01`. The card uses the one that applies today. Edit a goal with dates in your journal: **Set a goal** changes only goals without them, and would add a second goal beside it.
+
 ## Income and liabilities
 
 Income and liability entries are negative in hledger, so their goals are too: `~ monthly` with `(income:freelance)  $-4000`. A negative goal is reached by going further below zero, so $-4500 reaches it and $-3000 doesn't. The ring and the streak count it that way.
