@@ -1480,6 +1480,18 @@ impl Journal {
         self.csv_data(&transaction.source_file).is_some()
     }
 
+    /// The first CSV data an `include` names that hledger may read and the
+    /// parse would not ([`FindingKind::CsvUnread`]). Its transactions are
+    /// missing, so no total over the rest is the books'. Nor are such books to
+    /// be handed to hledger: rules may hold a command (`source … |`), which it
+    /// would run.
+    #[must_use]
+    pub fn unread_data(&self) -> Option<&ParseFinding> {
+        self.findings
+            .iter()
+            .find(|finding| finding.kind == FindingKind::CsvUnread)
+    }
+
     /// Every file whose contents this journal depends on: its journals, then
     /// its [`Self::data_files`]. What a watcher watches.
     pub fn dependencies(&self) -> impl Iterator<Item = &PathBuf> {

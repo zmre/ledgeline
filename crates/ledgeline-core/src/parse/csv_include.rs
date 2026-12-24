@@ -547,6 +547,9 @@ fn source_line(program: &program::Program) -> Option<usize> {
         .map(|(_, at)| at.line as usize)
 }
 
+const COMMAND_REFUSED: &str = "these rules hold a command (`source … |`), and Ledgeline never runs \
+     a command named in a rules file. Run it yourself, and name the file it writes instead";
+
 /// The rules' `source`, or the refusal of one that runs a command.
 fn refuse_command(
     program: &program::Program,
@@ -557,11 +560,7 @@ fn refuse_command(
         let file = at
             .and_then(|at| VaultPath::from_spelling(&at.file.to_string_lossy()).ok())
             .unwrap_or_else(|| rules.clone());
-        Problem::unread(
-            "these rules hold a command (`source … |`), and Ledgeline never runs a command named \
-             in a rules file. Run it yourself, and name the file it writes instead",
-        )
-        .at(&file, at.map_or(1, |at| at.line as usize))
+        Problem::unread(COMMAND_REFUSED).at(&file, at.map_or(1, |at| at.line as usize))
     })
 }
 
@@ -609,16 +608,41 @@ fn load_rules(
         read: 0,
         stopped: None,
         guarded: false,
+        command: None,
     };
     let loaded = program::load_text(Path::new(named.as_str()), &text, &mut files);
     let IncludedRules {
-        stopped, guarded, ..
+        stopped,
+        guarded,
+        command,
+        ..
     } = files;
     if let Some(stop) = stopped {
         return Err(stop);
     }
-    let program = loaded.map_err(|error| explained(&error.unsupported_if(guarded), &path))?;
+    let program = loaded.map_err(|error| {
+        // hledger may read rules this parser finds fault with, so a command
+        // in them is refused as one: what is refused so is never handed to
+        // hledger ([`Journal::unread_data`]).
+        command
+            .or_else(|| command_line(&text).map(|line| (path.clone(), line)))
+            .map_or_else(
+                || explained(&error.unsupported_if(guarded), &path),
+                |(file, line)| Problem::unread(COMMAND_REFUSED).at(&file, line),
+            )
+    })?;
     Ok(Some((path, program)))
+}
+
+/// The 1-based line of the first `source` rule in `text` with a command.
+fn command_line(text: &str) -> Option<usize> {
+    text.lines()
+        .position(|line| {
+            line.trim_start()
+                .strip_prefix("source")
+                .is_some_and(|rest| rest.starts_with([' ', '\t', '|']) && rest.contains('|'))
+        })
+        .map(|at| at + 1)
 }
 
 fn utf8(bytes: Vec<u8>) -> Result<String, String> {
@@ -636,6 +660,8 @@ struct IncludedRules<'r, 'c, 'v> {
     stopped: Option<Stop>,
     /// A guard refused a file hledger would have read.
     guarded: bool,
+    /// The first `source … |` in a file read.
+    command: Option<(VaultPath, usize)>,
 }
 
 impl program::RulesFiles for IncludedRules<'_, '_, '_> {
@@ -686,8 +712,13 @@ impl program::RulesFiles for IncludedRules<'_, '_, '_> {
             }
         };
         let name = PathBuf::from(named.as_str());
+        let text = utf8(bytes)?;
+        self.command = self
+            .command
+            .take()
+            .or_else(|| command_line(&text).map(|line| (file.clone(), line)));
         self.resolved.insert(name.clone(), file);
-        Ok((name, utf8(bytes)?))
+        Ok((name, text))
     }
 
     fn same_file(&self, a: &Path, b: &Path) -> bool {

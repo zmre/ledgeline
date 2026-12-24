@@ -40,7 +40,7 @@
 //! won't read refuses it as unsupported.
 
 use crate::hledger_check::{Outcome, read_checks};
-use crate::model::{FindingKind, Journal, Tindex};
+use crate::model::{Journal, Tindex};
 use crate::parse::CliAliases;
 use crate::report_options::{Forecast, ReportOptions};
 use crate::reports::periods::add_days;
@@ -103,11 +103,7 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
 /// CSV data included in the journal that hledger may read and the parser
 /// didn't: its transactions are missing, so no report over the rest is right.
 fn refuse_unread_csv(journal: &Journal) -> Result<(), CommandError> {
-    let finding = journal
-        .findings
-        .iter()
-        .find(|finding| finding.kind == FindingKind::CsvUnread);
-    finding.map_or(Ok(()), |finding| {
+    journal.unread_data().map_or(Ok(()), |finding| {
         Err(CommandError::Unsupported(format!(
             "{}:{}: {}",
             finding.source_file.display(),
