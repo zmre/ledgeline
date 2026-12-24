@@ -79,6 +79,12 @@ final class AppLock {
         self.locked = true
     }
 
+    /// Cover the books being opened: they were opened without asking, to log
+    /// into them.
+    func cover() {
+        self.locked = true
+    }
+
     /// Asks the owner to lift the cover. Ignored while a prompt is already up.
     func unlock(reason: String) async {
         guard self.locked, !self.authenticating else { return }

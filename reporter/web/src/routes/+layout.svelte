@@ -1,7 +1,7 @@
 <script lang="ts">
     import "../app.css";
     import {onMount, untrack} from "svelte";
-    import {goto} from "$app/navigation";
+    import {afterNavigate, goto} from "$app/navigation";
     import {asset, resolve} from "$app/paths";
     import {page} from "$app/state";
     import ErrorBoundary from "#ui/errors/ErrorBoundary.svelte";
@@ -15,7 +15,7 @@
     import {APP_NAME, app} from "#lib/app.svelte.js";
     import {ensureSession} from "#lib/api.js";
     import {postToFrame} from "#lib/frame.js";
-    import {MENU_EVENT, REPORTER_KEY_GROUPS, menuAction, scopeLayer} from "#lib/keys/actions.js";
+    import {MENU_EVENT, REPORTER_KEY_GROUPS, isEnabled, menuAction, scopeLayer} from "#lib/keys/actions.js";
     import {handlerFor, provideActions, runAction} from "#lib/keys/registry.svelte.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
     import {externalEditor} from "#lib/externalEditor.svelte.js";
@@ -46,6 +46,13 @@
     import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
     // MERGE SEAM (sync): the status follows the books' changes.
     import {syncStore} from "#lib/sync/store.svelte.js";
+
+    import {installNativeBridge, noteNavigation, openOverlays, publishPage, registerNativeActions, registerNativeOverlay} from "#ui/native/bridge.svelte.js";
+    import {isNative, nativeInfo} from "#ui/native/detect.js";
+    import {controls, controlsHintDue, isImmersive, publishChrome} from "#lib/native/controls.svelte.js";
+    import {publishReport} from "#lib/native/app.js";
+    import {frameInsets} from "#lib/native/insets.js";
+    import {REPORTER_SECTION_IDS, menuEntries, nativeSections, nativeTitle, type Place} from "#lib/native/menu.js";
 
     let {children} = $props();
 
@@ -137,6 +144,109 @@
         return () => window.removeEventListener(MENU_EVENT, onMenu);
     });
 
+    // ---- The iOS app's native bar and its bare dashboards; inert elsewhere. ----
+    //
+    // In the app (`html.ll-native`, set before any script runs, so a
+    // constant) the top bar and the Reports bar are not drawn: the native
+    // bar has the title and its menu has their buttons (lib/native/menu.ts).
+    const native = isNative();
+    const place = $derived<Place>(
+        page.url.pathname.startsWith(resolve("/settings")) ? "settings" : tabOf(page.url.searchParams, folderOpen() ? app.reports.length : null)
+    );
+    const reportShown = $derived(place === "reports" && app.path !== null);
+    /** The report the Reports tab returns to. */
+    const lastReport = (): string | undefined => untrack(() => app.path ?? app.recents[0]);
+    $effect(() =>
+        installNativeBridge({
+            sections: REPORTER_SECTION_IDS,
+            navigate: (id) => {
+                const last = lastReport();
+                if (id === "settings") goSettings();
+                else if (id === "metrics") goTab("metrics");
+                else goTab("reports", last === undefined ? {} : {report: last});
+            },
+            refresh: () => {
+                app.onChange([]);
+                track.onChange([]);
+            },
+        })
+    );
+    afterNavigate((navigation) => {
+        if (native) noteNavigation(navigation.type, "delta" in navigation ? navigation.delta : undefined);
+    });
+    registerNativeActions(() =>
+        menuEntries({
+            place,
+            view: reportShown ? app.view : null,
+            problems: problems.count,
+            assistant: assistantStatus.enabled,
+            wide: nativeInfo()?.idiom === "pad",
+        })
+            .filter(({id}) => isEnabled(handlerFor, id))
+            .map((entry) => ({...entry, run: () => runAction(entry.id)}))
+    );
+    // Overlays the app's back button closes first (those on `use:dismissible` register themselves).
+    registerNativeOverlay(
+        () => shell.browse !== null,
+        () => (shell.browse = null)
+    );
+    registerNativeOverlay(
+        () => shell.problemsOpen,
+        () => (shell.problemsOpen = false)
+    );
+    registerNativeOverlay(
+        () => app.expand !== null,
+        () => app.closeExpand()
+    );
+    registerNativeOverlay(
+        () => app.chooserOpen,
+        () => (app.chooserOpen = false)
+    );
+    registerNativeOverlay(
+        () => track.quickOpen,
+        () => (track.quickOpen = false)
+    );
+    $effect(() => {
+        if (!native) return;
+        publishPage({
+            title: nativeTitle(place, reportShown ? (app.detail?.title ?? app.current?.title ?? null) : null, page.url.searchParams.get("tracker")),
+            sections: nativeSections(place),
+        });
+    });
+
+    // A dashboard or slides fill the screen, their controls hidden until a
+    // tap. A problem with the page, or anything opened over it, shows them.
+    const immersive = $derived(native && reportShown && app.detail !== null && app.detailError === null && isImmersive(app.view));
+    const bare = $derived(immersive && !controls.shown && openOverlays() === 0 && noOverlay() && track.commodity === null && !track.newOpen);
+    $effect(() => {
+        if (!native) return;
+        shell.chromeHidden = bare;
+        document.documentElement.classList.toggle("ll-immersive", immersive);
+        publishChrome(bare, immersive);
+    });
+    $effect(() => {
+        if (!native) return;
+        app.tapHook = () => controls.tap();
+        return () => (app.tapHook = null);
+    });
+    $effect(() => {
+        if (immersive && controlsHintDue(localStorage)) untrack(() => app.say("Tap an empty part of the page for the controls."));
+    });
+
+    // The report on screen, for the app icon's quick action.
+    $effect(() => {
+        if (native && app.detail !== null) publishReport(app.detail.path, app.detail.title);
+    });
+
+    // The screen's edges, measured by two unseen boxes, for the report's frame.
+    let edgeTop = $state(0);
+    let edgeLeft = $state(0);
+    let edgeBottom = $state(0);
+    let edgeRight = $state(0);
+    $effect(() => {
+        if (native) app.setInsets(frameInsets({top: edgeTop, right: edgeRight, bottom: edgeBottom, left: edgeLeft}, immersive));
+    });
+
     let topBarHeight = $state(0);
     const assistantDocked = $derived(assistantStatus.enabled && assistantChat.panelOpen);
 
@@ -165,8 +275,8 @@
 <svelte:window onkeydown={keymap.handle} onblur={keymap.disarm} onmessage={(event) => app.onFrameMessage(event, keymap.handle)} />
 
 <!-- MERGE SEAM (shell): the top bar over the page; no sidebar. -->
-<div class="flex h-screen flex-col bg-base-100 text-base-content">
-    <div bind:clientHeight={topBarHeight} class:hidden={shell.chromeHidden}><TopBar /></div>
+<div class="app-shell flex h-screen flex-col bg-base-100 text-base-content">
+    {#if !native}<div bind:clientHeight={topBarHeight} class:hidden={shell.chromeHidden}><TopBar /></div>{/if}
     <!-- The assistant docks beside the page (md and up) instead of covering its options bar. -->
     <main class="flex min-h-0 min-w-0 flex-1 flex-col {assistantDocked ? 'md:pr-[28rem]' : ''}">
         <!-- A page that throws while rendering shows its message here, under a working top bar. -->
@@ -176,8 +286,13 @@
     </main>
 </div>
 
-<!-- The bars hidden: one quiet way back, top right. -->
-{#if shell.chromeHidden}
+{#if native}
+    <div class="ll-edge-start" aria-hidden="true" bind:clientHeight={edgeTop} bind:clientWidth={edgeLeft}></div>
+    <div class="ll-edge-end" aria-hidden="true" bind:clientHeight={edgeBottom} bind:clientWidth={edgeRight}></div>
+{/if}
+
+<!-- The bars hidden: one quiet way back, top right (in the iOS app, a tap on the page). -->
+{#if shell.chromeHidden && !native}
     <ActionButton
         action="toggle-chrome"
         class="btn fixed top-2 right-2 z-30 btn-square btn-ghost opacity-40 btn-xs hover:opacity-100 focus-visible:opacity-100 print:hidden"

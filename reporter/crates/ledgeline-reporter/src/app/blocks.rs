@@ -12,13 +12,19 @@
 //! read it re-run hledger, and only those whose output moved are redrawn.
 
 use std::collections::BTreeMap;
+#[cfg(any(feature = "hledger", feature = "ai"))]
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+#[cfg(feature = "hledger")]
+use std::sync::OnceLock;
 
+#[cfg(any(feature = "hledger", feature = "ai"))]
 use ledgeline_core::hledger::sibling_hledger;
 use ledgeline_core::vault::VaultPath;
 use reporter_core::blocks::KindId;
-use reporter_core::engine::{Engine, EngineError, HledgerEngine, run_found};
+use reporter_core::engine::{Engine, EngineError};
+#[cfg(feature = "hledger")]
+use reporter_core::engine::{HledgerEngine, run_found};
 use reporter_core::{
     Block, DataSpec, DataTable, Inputs, InputsError, NativeEngine, RenderContext, Report,
     ThemeMode, render_block,
@@ -31,15 +37,30 @@ use super::folder::OpenFolder;
 use super::vault::{View, is_markdown};
 
 /// The environment variable naming the hledger to run, as in Ledgeline.
+#[cfg(any(feature = "hledger", feature = "ai"))]
 const HLEDGER_ENV: &str = "LEDGELINE_HLEDGER";
 
 /// The narrowest and widest a block is laid out at.
 const WIDTH_RANGE: (u32, u32) = (240, 2400);
 
-/// The engines every folder shares: hledger found once, Reporter's own
-/// commands as of the local date.
+/// Why a report the native engine refuses has no table, where hledger can't
+/// run at all.
+#[cfg(not(feature = "hledger"))]
+fn on_this_device(error: EngineError) -> String {
+    match error {
+        EngineError::NeedsHledger { command, reason } => format!(
+            "`{command}` can't be shown on this device yet: {reason}. Ledgeline Reporter on a \
+             computer can show it."
+        ),
+        other => other.to_string(),
+    }
+}
+
+/// The engines every folder shares: hledger found once (the `hledger`
+/// feature), and the native one as of the local date.
 #[derive(Debug)]
 pub(crate) struct Engines {
+    #[cfg(feature = "hledger")]
     hledger: OnceLock<Result<HledgerEngine, EngineError>>,
     native: NativeEngine,
 }
@@ -47,6 +68,7 @@ pub(crate) struct Engines {
 impl Default for Engines {
     fn default() -> Self {
         Self {
+            #[cfg(feature = "hledger")]
             hledger: OnceLock::new(),
             native: NativeEngine::new(local_today),
         }
@@ -59,6 +81,9 @@ impl Engines {
     pub(crate) fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
         match spec {
             DataSpec::Native(_) => self.native.run(spec, inputs).map_err(|e| e.to_string()),
+            #[cfg(not(feature = "hledger"))]
+            DataSpec::Hledger(_) => self.native.run(spec, inputs).map_err(on_this_device),
+            #[cfg(feature = "hledger")]
             DataSpec::Hledger(_) => {
                 let engine = self
                     .hledger
@@ -75,6 +100,7 @@ impl Engines {
 /// `$LEDGELINE_HLEDGER`, then the hledger beside this binary (`$PATH` is
 /// added by the resolver). MERGE SEAM (assistant): `pub(crate)` for the
 /// assistant's host.
+#[cfg(any(feature = "hledger", feature = "ai"))]
 pub(crate) fn candidates() -> Vec<PathBuf> {
     std::env::var_os(HLEDGER_ENV)
         .filter(|value| !value.is_empty())

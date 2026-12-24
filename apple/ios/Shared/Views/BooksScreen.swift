@@ -21,6 +21,11 @@ struct BooksScreen: View {
     @State private var pickedFolder: PickedFolder?
     /// The owner cancelled (or failed) the unlock prompt for this ledger.
     @State private var lockedOut = false
+    @State private var awake = ScreenAwake()
+    /// The hamburger is open: the bar it hangs from stays.
+    @State private var menuOpen = false
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     var body: some View {
         self.content
@@ -31,13 +36,30 @@ struct BooksScreen: View {
             // Back is the page's (overlay, then in-app history), then home.
             .navigationBarBackButtonHidden(true)
             .toolbar { self.toolbar }
+            .toolbarVisibility(self.barHidden ? .hidden : .visible, for: .navigationBar)
+            .statusBarHidden(self.barHidden)
+            .persistentSystemOverlays(self.barHidden ? .hidden : .automatic)
+            .animation(.easeInOut(duration: 0.2), value: self.barHidden)
+            .onChange(of: self.fillsScreen, initial: true) { _, fills in self.awake.wanted = fills }
+            .onAppear { self.awake.start() }
+            .task(id: ShownSession(id: self.session.map(ObjectIdentifier.init), active: self.scenePhase == .active)) {
+                guard self.scenePhase == .active else { return }
+                await self.session?.refreshWhileShown()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                self.session?.dayChanged()
+            }
             .sheet(item: self.$pickedFolder) { folder in
                 JournalChooser(folder: folder) { mainFile in
                     Task { await self.becomeFolder(folder, mainFile: mainFile) }
                 }
             }
             .task(id: self.route) { await self.open() }
+            .onChange(of: self.error ?? self.needsFolder ?? self.needsLocate?.message) { _, problem in
+                self.model.openProblem = problem
+            }
             .onDisappear {
+                self.awake.stop()
                 if let session { self.model.close(session) }
             }
     }
@@ -74,8 +96,13 @@ struct BooksScreen: View {
                 // changes (rotation, split view).
                 .background {
                     GeometryReader { proxy in
-                        Color.clear.onChange(of: proxy.size, initial: true) {
-                            session.setBottomInset(Self.windowBottomInset)
+                        // The bar stays over a page that fills the screen
+                        // (VoiceOver, a problem): then the page starts below it.
+                        let pinned = self.barPinned ? proxy.frame(in: .global).minY : nil
+                        Color.clear.onChange(of: Edges(size: proxy.size, pinnedTop: pinned), initial: true) { _, edges in
+                            var insets = Self.windowInsets
+                            if let top = edges.pinnedTop { insets.top = max(insets.top, top) }
+                            session.setInsets(insets)
                         }
                     }
                 }
@@ -148,6 +175,8 @@ struct BooksScreen: View {
                         session: session,
                         switchLabel: "Switch \(self.wording.itemName)",
                         items: self.model.config.menuItems(session),
+                        awake: session.info.immersive ? self.awake : nil,
+                        open: self.$menuOpen,
                         switchLedger: { self.model.showHome() }
                     )
                 }
@@ -175,6 +204,21 @@ struct BooksScreen: View {
         return reported.isEmpty ? self.ledgerName : reported
     }
 
+    /// The bar stays though the page asked for it to go.
+    private var barPinned: Bool {
+        self.voiceOver || self.session?.refreshProblem != nil
+    }
+
+    private var barHidden: Bool {
+        guard let session else { return false }
+        return session.info.chromeHidden && !self.barPinned && !self.menuOpen
+    }
+
+    /// A page filling the screen, in front: the screen may be kept on.
+    private var fillsScreen: Bool {
+        self.session?.info.immersive == true && self.scenePhase == .active
+    }
+
     // MARK: Actions
 
     private func back() {
@@ -194,14 +238,20 @@ struct BooksScreen: View {
             return
         }
         self.error = nil
+        self.model.openProblem = nil
         self.errorWantsAccess = false
         self.needsFolder = nil
         self.needsLocate = nil
         self.downloading = false
         // Face ID / passcode first: nothing is read until it passes.
-        if ledger.requiresUnlock {
+        // Unless the log sheet is all that shows of it: then the cover
+        // stays on until the sheet closes.
+        if self.model.logsWithoutUnlock(ledger) {
+            self.model.lock.cover()
+        } else if ledger.requiresUnlock {
             guard await self.model.lock.authenticate(reason: "Unlock \(ledger.name)") else {
                 self.lockedOut = true
+                self.model.openProblem = "\(ledger.name) is locked."
                 return
             }
         }
@@ -213,7 +263,7 @@ struct BooksScreen: View {
                 let opened = try await model.open(ledger)
                 self.session = opened
                 self.downloading = false
-                await opened.start()
+                await opened.start(path: self.model.takeNextPage())
                 return
             } catch let EngineOpenError.notDownloaded(paths) {
                 self.downloading = true
@@ -309,11 +359,11 @@ struct BooksScreen: View {
         await self.open()
     }
 
-    /// The key window's bottom safe-area inset (the home indicator), pt.
-    private static var windowBottomInset: CGFloat {
+    /// The key window's safe-area insets (the notch, the home indicator), pt.
+    private static var windowInsets: UIEdgeInsets {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first?.windows.first
-        return window?.safeAreaInsets.bottom ?? 0
+        return window?.safeAreaInsets ?? .zero
     }
 
     static func describe(_ error: Error) -> String {
@@ -321,63 +371,16 @@ struct BooksScreen: View {
     }
 }
 
-/// The hamburger: the page's sections (the active one checked), its actions,
-/// then the app's own.
-private struct LedgerMenu: View {
-    let session: BooksSession
-    /// "Switch Ledger".
-    let switchLabel: String
-    /// The app's own items (`ShellConfig.menuItems`).
-    let items: [NativeMenuItem]
-    let switchLedger: () -> Void
+/// What `refreshWhileShown` runs for.
+private struct ShownSession: Equatable {
+    let id: ObjectIdentifier?
+    let active: Bool
+}
 
-    var body: some View {
-        Menu("Menu", systemImage: "line.3.horizontal") {
-            Section {
-                ForEach(self.session.info.sections) { section in
-                    Button {
-                        Task {
-                            let ok = await NativeBridge.navigate(section.id, in: self.session.page)
-                            if !ok { Log.info("bridge: navigate \(section.id) declined") }
-                        }
-                    } label: {
-                        if section.active {
-                            Label(section.label, systemImage: "checkmark")
-                        } else if let symbol = section.symbol {
-                            Label(section.label, systemImage: symbol)
-                        } else {
-                            Text(section.label)
-                        }
-                    }
-                }
-            }
-            Section {
-                ForEach(self.session.info.actions) { action in
-                    Button(role: action.destructive ? .destructive : nil) {
-                        Task {
-                            let ok = await NativeBridge.action(action.id, in: self.session.page)
-                            if !ok { Log.info("bridge: action \(action.id) declined") }
-                        }
-                    } label: {
-                        if let icon = action.icon {
-                            Label(action.label, systemImage: icon)
-                        } else {
-                            Text(action.label)
-                        }
-                    }
-                }
-            }
-            Section {
-                Button("Refresh", systemImage: "arrow.clockwise") {
-                    Task { await self.session.refresh(reason: "menu", refetchPage: true) }
-                }
-                ForEach(self.items) { item in
-                    Button(item.label, systemImage: item.systemImage, action: item.action)
-                }
-                Button(self.switchLabel, systemImage: "books.vertical", action: self.switchLedger)
-            }
-        }
-    }
+/// What the page's insets are measured again for.
+private struct Edges: Equatable {
+    let size: CGSize
+    let pinnedTop: CGFloat?
 }
 
 /// What an open asked the user to locate, and what has been picked so far

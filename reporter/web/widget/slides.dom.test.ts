@@ -2,7 +2,7 @@
 // over a stand-in Reveal deck. jsdom does no layout, so sizes are stubbed.
 import {afterEach, describe, expect, it} from "vitest";
 import type {BlockView} from "./blocks";
-import {slideHeights} from "./slides";
+import {slideHeights, slideSize} from "./slides";
 
 /** A 700px-tall slide holding one block per kind, each drawn 240 tall and shown 240 tall. */
 function deck(kinds: string[], used: number): BlockView[] {
@@ -24,6 +24,17 @@ function deck(kinds: string[], used: number): BlockView[] {
 }
 
 afterEach(() => (document.body.innerHTML = ""));
+
+describe("slideSize", () => {
+    it("is MBR's on a tablet or a desktop", () => {
+        expect(slideSize(1194, 834)).toEqual({width: 960, height: 700});
+    });
+
+    it("is the screen's own on a phone, either way up", () => {
+        expect(slideSize(402, 778)).toEqual({width: 402, height: 778});
+        expect(slideSize(750, 381)).toEqual({width: 750, height: 381});
+    });
+});
 
 describe("slideHeights", () => {
     it("grows a pie into the slide's spare height", () => {

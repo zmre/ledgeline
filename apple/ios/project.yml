@@ -3,9 +3,9 @@
 # .xcodeproj and the Info.plist XcodeGen writes are not checked in.
 #
 # The Swift shell is shared: Shared/ is
-# compiled into every app target; each app's own folder (Ledgeline/, later
-# Invoicer/) holds its `App` entry, its `Engine` adapter, its `ShellConfig`
-# and its section ids. Both apps are in the App Group group.com.zmre.ledgeline:
+# compiled into every app target; each app's own folder (Ledgeline/, Invoicer/,
+# Reporter/) holds its `App` entry, its `Engine` adapter, its `ShellConfig`
+# and its section ids. All are in the App Group group.com.zmre.ledgeline:
 # the saved-books list and the config folder live there.
 #
 # Links Ledgeline's Rust core (crates/ledgeline-ffi, `mobile` feature) as a
@@ -216,6 +216,71 @@ targets:
         DEAD_CODE_STRIPPING: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: LedgelineInvoicer
 
+  # Reporter: the same shell (Shared/), its own Rust core
+  # (reporter/crates/reporter-ffi → ReporterFFI.xcframework) and bindings
+  # (Generated/Reporter/: reporter-ffi's plus the ledgeline-ffi types it
+  # re-uses). Same App Group as Ledgeline.
+  Reporter:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Reporter
+        createIntermediateGroups: true
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+      - path: Shared
+        createIntermediateGroups: true
+      - path: Generated/Reporter/reporter_ffi.swift
+      - path: Generated/Reporter/ledgeline_ffi.swift
+      - path: ../../assets/LedgelineReporter.icon
+        type: file
+        buildPhase: resources
+      - path: ../../assets/reporter/ledgeline-reporter.png
+        buildPhase: resources
+    dependencies:
+      - framework: ReporterFFI.xcframework
+        embed: false
+      - sdk: SystemConfiguration.framework
+      - sdk: Security.framework
+    entitlements:
+      path: Reporter/Reporter.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.zmre.ledgeline
+    info:
+      path: Reporter/Info.plist
+      properties:
+        LSSupportsOpeningDocumentsInPlace: true
+        # Open in Ledgeline: asks whether Ledgeline's app is installed.
+        LSApplicationQueriesSchemes:
+          - ledgeline-app
+        # `ledgeline-reporter-app://open?books=<id>`. The id is the shared list's.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.zmre.ledgeline.reporter.ios.open
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes:
+              - ledgeline-reporter-app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zmre.ledgeline.reporter.ios
+        PRODUCT_NAME: Reporter
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Reporter
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Reporter uses Face ID to unlock your books."
+        # The assistant talks to a model server on the user's own network, as
+        # Ledgeline's does.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Reporter connects to the AI model server you set up on your own network, such as a Mac running Ollama or llama-server."
+        DEAD_CODE_STRIPPING: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: LedgelineReporter
+
   # Unit tests for what can be checked without the Rust core: the FNV-1a 64
   # vectors the conditional replace relies on, the pinch steps, the shared
   # list's coding and the App Group migration. Not hosted: the files under
@@ -228,6 +293,10 @@ targets:
       - path: LedgelineTests
       - path: Shared/Support/FNV1a.swift
       - path: Shared/Support/PinchSteps.swift
+      - path: Shared/Support/ScreenAwake.swift
+      - path: Reporter/AppRequest.swift
+      - path: Reporter/LogAccess.swift
+      - path: Reporter/LogLine.swift
       - path: Shared/Model/SavedBooks.swift
     settings:
       base:
@@ -249,5 +318,11 @@ schemes:
     build:
       targets:
         Invoicer: all
+    run:
+      config: Debug
+  Reporter:
+    build:
+      targets:
+        Reporter: all
     run:
       config: Debug

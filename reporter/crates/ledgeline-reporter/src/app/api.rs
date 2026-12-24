@@ -43,7 +43,7 @@ use serde_json::{Value, json};
 
 use super::blocks::{self, Missing, Selector};
 use super::folder::{OpenFolder, Target};
-use super::mbr::{MbrGate, request_origin};
+use super::mbr::MbrGate;
 use super::native::{PrintJob, answer};
 use super::vault::View;
 use super::{APP, AppState, prefs};
@@ -537,12 +537,14 @@ async fn export_pdf(
         .ok_or_else(|| {
             ApiError::unavailable("PDF export needs the desktop app (a webview to print with)")
         })?;
-    let origin = request_origin(&headers)
+    let origin = gate
+        .origin(&headers)
         .ok_or_else(|| ApiError::bad_request("the request names no host"))?;
     let output = match to {
         Some(to) => checked_output(Path::new(&to))?,
         None => {
-            if !native.capabilities().dialogs {
+            let caps = native.capabilities();
+            if !caps.dialogs && !caps.share {
                 return Err(ApiError::bad_request("say where to save it: `to`"));
             }
             let name = format!(
@@ -578,12 +580,37 @@ async fn export_pdf(
     )
     .await
     .map_err(ApiError::internal)?;
-    folder.exported_to(&output);
+    if hand_over(&folder, native.as_ref(), &output).await? {
+        return Ok(no_store_json(
+            json!({"shared": true, "warnings": printed.warnings}),
+        ));
+    }
     Ok(no_store_json(json!({
         "saved": output.display().to_string(),
         "bytes": printed.bytes,
         "warnings": printed.warnings,
     })))
+}
+
+/// An export was written to `output`: remember where, or where exports are
+/// shared ([`super::native::Capabilities::share`]), show the share sheet for
+/// it. Whether it was shared.
+async fn hand_over(
+    folder: &OpenFolder,
+    native: &dyn super::native::Native,
+    output: &Path,
+) -> Result<bool, ApiError> {
+    if !native.capabilities().share {
+        folder.exported_to(output);
+        return Ok(false);
+    }
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    native.submit(super::native::NativeRequest::Share(
+        output.to_path_buf(),
+        sender,
+    ));
+    answer(receiver).await.map_err(ApiError::internal)?;
+    Ok(true)
 }
 
 /// The largest workbook the SPA may hand over.
@@ -620,7 +647,7 @@ fn xlsx_name(name: Option<&str>) -> String {
 
 /// Excel goes through the desktop's save dialog, starting where
 /// PDF does (the last export folder, else the books folder), not the
-/// browser's Downloads. Without the desktop (`--server`) this is `503` and
+/// browser's Downloads; on iOS, to the share sheet. Without the desktop (`--server`) this is `503` and
 /// the SPA downloads the workbook instead.
 async fn export_xlsx(
     State(state): State<AppState>,
@@ -630,12 +657,13 @@ async fn export_xlsx(
     let folder = open_folder(&state)?;
     let native = state
         .native()
-        .filter(|n| n.capabilities().dialogs)
+        .filter(|n| n.capabilities().dialogs || n.capabilities().share)
         .ok_or_else(|| ApiError::unavailable("saving needs the desktop app"))?;
     let name = xlsx_name(query.name.as_deref());
     let start = folder.export_dir();
+    let dialog = Arc::clone(&native);
     let chosen = blocking(move || {
-        native
+        dialog
             .save_as(&start, &name, ("Excel workbook", "xlsx"))
             .map_err(ApiError::unavailable)
     })
@@ -649,7 +677,9 @@ async fn export_xlsx(
             .map_err(|e| ApiError::internal(format!("{}: {e}", written.display())))
     })
     .await?;
-    folder.exported_to(&output);
+    if hand_over(&folder, native.as_ref(), &output).await? {
+        return Ok(no_store_json(json!({"shared": true})));
+    }
     Ok(no_store_json(
         json!({"saved": output.display().to_string()}),
     ))

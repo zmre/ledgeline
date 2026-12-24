@@ -15,6 +15,8 @@ enum NativeMessageType: String {
     case page = "page"
     case share = "share"
     case haptic = "haptic"
+    case chrome = "chrome"
+    case app = "app"
 }
 
 /// `haptic` message styles.
@@ -54,11 +56,18 @@ final class PageInfo {
     private(set) var sections: [PageSection] = []
     private(set) var actions: [PageAction] = []
     private(set) var canGoBack = false
+    /// The page fills the screen (a dashboard): `chrome`'s `immersive`.
+    private(set) var immersive = false
+    /// …and wants the bar out of the way for now: `chrome`'s `hidden`.
+    private(set) var chromeHidden = false
+    /// An `{type: "app", …}` message: one app's own (`ShellConfig.onMessage`).
+    fileprivate let onAppMessage: ([String: Any]) -> Void
     /// Whether the page has reported at all (the SPA's bridge is live).
     private(set) var reported = false
 
-    init(sectionSymbol: @escaping (String) -> String?) {
+    init(sectionSymbol: @escaping (String) -> String?, onAppMessage: @escaping ([String: Any]) -> Void = { _ in }) {
         self.sectionSymbol = sectionSymbol
+        self.onAppMessage = onAppMessage
     }
 
     /// Applies a `{type: "page", title, sections, actions, canGoBack}`
@@ -80,10 +89,18 @@ final class PageInfo {
         self.canGoBack = (message["canGoBack"] as? Bool) ?? false
     }
 
+    /// Applies a `{type: "chrome", hidden, immersive}` message.
+    func apply(chrome message: [String: Any]) {
+        self.immersive = (message["immersive"] as? Bool) ?? false
+        self.chromeHidden = self.immersive && ((message["hidden"] as? Bool) ?? false)
+    }
+
     /// A new document is loading: what the old one reported no longer holds.
     func reset() {
         self.reported = false
         self.canGoBack = false
+        self.immersive = false
+        self.chromeHidden = false
     }
 }
 
@@ -105,9 +122,13 @@ enum NativeBridge {
     /// The page's UI-scale event (`ZOOM_EVENT` in packages/ui/src/theme/zoom.svelte.ts).
     static let zoomEvent = "ledgeline:zoom"
 
-    /// The custom property the page reads the home indicator's height from
-    /// (`--ll-bottom-inset` in web/src/app.css).
+    /// The custom properties the page reads the screen's edges from: the
+    /// home indicator (`--ll-bottom-inset` in web/src/app.css), and for a page
+    /// that fills the screen the notch and the sides.
+    static let topInsetProperty = "--ll-native-top"
+    static let rightInsetProperty = "--ll-native-right"
     static let bottomInsetProperty = "--ll-native-bottom"
+    static let leftInsetProperty = "--ll-native-left"
 
     /// Runs at document start in the main frame, after `tokenInitScript()`.
     /// Also turns WebKit's page zoom off once the viewport tag is parsed: a
@@ -179,26 +200,48 @@ enum NativeBridge {
     /// dispatches, so the scale is stepped, applied and saved as there.
     @MainActor
     static func zoom(_ direction: PinchSteps.Direction, in page: WebPage) async {
+        await self.dispatch(self.zoomEvent, detail: direction.rawValue, in: page)
+    }
+
+    /// Dispatches `CustomEvent(event, {detail})` on the page's window.
+    @MainActor
+    static func send(_ event: String, detail: [String: Any], in page: WebPage) async {
+        await self.dispatch(event, detail: detail, in: page)
+    }
+
+    @MainActor
+    private static func dispatch(_ event: String, detail: Any, in page: WebPage) async {
         do {
             _ = try await page.callJavaScript(
                 "window.dispatchEvent(new CustomEvent(name, {detail: detail})); return true",
-                arguments: ["name": self.zoomEvent, "detail": direction.rawValue]
+                arguments: ["name": event, "detail": detail]
             )
         } catch {
-            Log.info("bridge: zoom failed: \(error)")
+            Log.info("bridge: \(event) failed: \(error)")
         }
     }
 
-    /// Hands the page the home indicator's height (`--ll-native-bottom`).
+    /// Hands the page the screen's edges (`--ll-native-top` and the rest).
     @MainActor
-    static func setBottomInset(_ points: Double, in page: WebPage) async {
+    static func setInsets(_ insets: UIEdgeInsets, in page: WebPage) async {
+        let values: [String: Double] = [
+            self.topInsetProperty: insets.top,
+            self.rightInsetProperty: insets.right,
+            self.bottomInsetProperty: insets.bottom,
+            self.leftInsetProperty: insets.left,
+        ]
         do {
             _ = try await page.callJavaScript(
-                "document.documentElement.style.setProperty(name, value + 'px'); return true",
-                arguments: ["name": self.bottomInsetProperty, "value": points]
+                """
+                for (const [name, value] of Object.entries(insets)) {
+                    document.documentElement.style.setProperty(name, value + 'px');
+                }
+                return true
+                """,
+                arguments: ["insets": values]
             )
         } catch {
-            Log.info("bridge: bottom inset failed: \(error)")
+            Log.info("bridge: insets failed: \(error)")
         }
     }
 
@@ -274,6 +317,10 @@ final class NativeMessageReceiver: NSObject, WKScriptMessageHandler {
                 mime: (message["mime"] as? String) ?? "application/octet-stream",
                 base64: base64
             )
+        case .app:
+            self.info?.onAppMessage(message)
+        case .chrome:
+            self.info?.apply(chrome: message)
         case .haptic:
             Haptics.play((message["style"] as? String) ?? NativeHapticStyle.light.rawValue)
         }

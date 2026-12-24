@@ -4,6 +4,7 @@
      Accounts (the accounts editor and its journal; `g a`) and Assistant. Done
      or Escape goes back to the tab you came from. -->
 <script lang="ts">
+    import {isNative} from "#ui/native/detect.js";
     import KeepUpdated from "#lib/components/KeepUpdated.svelte";
     import EditorSettings from "#lib/components/EditorSettings.svelte";
     import {onMount, untrack} from "svelte";
@@ -80,8 +81,9 @@
                     onTheme={(id) => (uiPrefs.theme = id)}
                     onScale={(s) => (uiPrefs.uiScale = s)}
                 />
-                <!-- MERGE SEAM (sync): Ledgeline's automatic sync, the one sync setting here. -->
-                <KeepUpdated />
+                <!-- MERGE SEAM (sync): Ledgeline's automatic sync, the one sync setting here.
+                     The iOS app doesn't sync. -->
+                {#if !isNative()}<KeepUpdated />{/if}
                 <EditorSettings />
             {:else if section === "accounts"}
                 {#if accountsShown}

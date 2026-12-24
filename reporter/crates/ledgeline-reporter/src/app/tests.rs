@@ -327,6 +327,7 @@ async fn blocks_render_with_a_stable_generation() {
     assert_eq!(status, StatusCode::OK);
 }
 
+#[cfg(feature = "server")]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_to_a_journal_changes_only_the_blocks_that_read_it() {
     let Some(_hledger) = hledger() else {

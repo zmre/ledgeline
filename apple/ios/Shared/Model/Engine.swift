@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 // What each app supplies to the shared shell:
 // an `Engine` (its in-process Rust server, opened on one saved books entry)
@@ -227,6 +227,18 @@ struct ShellConfig {
     let menuItems: @MainActor (BooksSession) -> [NativeMenuItem]
     /// Opens an engine. Runs off the main thread; may block on file reads.
     let open: @Sendable (EngineOpenRequest) throws -> any Engine
+    /// The page hears of a refresh's changes itself (Reporter's live
+    /// updates) and redraws what changed; otherwise it is reloaded.
+    var pageAppliesRefresh = false
+    /// Opens the last books again at launch, instead of the list.
+    var reopensLastBooks = false
+    /// The page's own messages for this app (`{type: "app", …}`).
+    var onMessage: @MainActor ([String: Any], BooksSession) -> Void = { _, _ in }
+    /// The app's own layer over every screen, under the privacy cover.
+    var overlay: (@MainActor (AppModel) -> AnyView)?
+    /// The app can log into books without showing them: its list offers "Log
+    /// Without Unlocking" (`SavedBooks.logWithoutUnlock`).
+    var logs = false
 
     /// `scheme://host/`.
     var origin: URL {

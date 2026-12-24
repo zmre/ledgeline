@@ -4,13 +4,22 @@
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "hledger")]
 use ledgeline_core::hledger::sibling_hledger;
 use ledgeline_core::vault::VaultPath;
-use reporter_core::engine::{Engine, EngineError, HledgerEngine, run_found};
+use reporter_core::engine::{Engine, EngineError};
+#[cfg(feature = "hledger")]
+use reporter_core::engine::{HledgerEngine, run_found};
 use reporter_core::{Block, DataSpec, DataTable, Inputs, NativeEngine, ReportRoot, SourceError};
 
 /// The environment variable naming the hledger to run, as in Ledgeline.
+#[cfg(feature = "hledger")]
 const HLEDGER_ENV: &str = "LEDGELINE_HLEDGER";
+
+/// The engine for what the native one doesn't compute. A build without
+/// hledger never has one: [`Session::engine`] is always its error.
+#[cfg(not(feature = "hledger"))]
+type HledgerEngine = std::convert::Infallible;
 
 /// A root and, when first needed, its engine.
 pub struct Session {
@@ -45,9 +54,7 @@ impl Session {
     /// The engine, found the first time it is asked for: `$LEDGELINE_HLEDGER`,
     /// the hledger beside this binary, then `hledger` on `$PATH`.
     pub fn engine(&self) -> Result<&HledgerEngine, &EngineError> {
-        self.engine
-            .get_or_init(|| HledgerEngine::resolve(candidates()))
-            .as_ref()
+        self.engine.get_or_init(find_engine).as_ref()
     }
 
     /// Whether running `spec` needs hledger: an hledger command the native
@@ -70,6 +77,9 @@ impl Session {
     pub fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
         match spec {
             DataSpec::Native(_) => self.native.run(spec, inputs).map_err(|e| e.to_string()),
+            #[cfg(not(feature = "hledger"))]
+            DataSpec::Hledger(_) => self.native.run(spec, inputs).map_err(|e| e.to_string()),
+            #[cfg(feature = "hledger")]
             DataSpec::Hledger(_) => {
                 let table = run_found(self.engine(), &self.native, spec, inputs);
                 crate::shadow::compare(self.engine(), spec, inputs);
@@ -84,6 +94,19 @@ fn local_today() -> String {
     chrono::Local::now().date_naive().to_string()
 }
 
+#[cfg(feature = "hledger")]
+fn find_engine() -> Result<HledgerEngine, EngineError> {
+    HledgerEngine::resolve(candidates())
+}
+
+#[cfg(not(feature = "hledger"))]
+fn find_engine() -> Result<HledgerEngine, EngineError> {
+    Err(EngineError::Hledger(
+        ledgeline_core::hledger::HledgerError::Disabled,
+    ))
+}
+
+#[cfg(feature = "hledger")]
 fn candidates() -> Vec<PathBuf> {
     std::env::var_os(HLEDGER_ENV)
         .filter(|value| !value.is_empty())

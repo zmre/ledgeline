@@ -1,0 +1,47 @@
+[package]
+name = "reporter-ffi"
+description = "UniFFI surface of Ledgeline Reporter's iOS app. Internal crate, versioned in lockstep with the workspace; no API stability guarantees."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+# Never published, like ledgeline-ffi: it exists to be linked into the Xcode
+# project as a staticlib, and its API follows whatever the Swift shell needs.
+publish = false
+
+[lib]
+# `staticlib` is `libreporter_ffi.a`, what the Reporter iOS target links (it
+# carries ledgeline-ffi's shared transport too); `lib` keeps it an ordinary
+# Rust dependency for the tests.
+crate-type = ["lib", "staticlib"]
+name = "reporter_ffi"
+bench = false
+
+[dependencies]
+ledgeline-core = { workspace = true }
+# `AppDirs`: the open takes it, built by ledgeline-ffi's `mobile_dirs`.
+ledgeline-shell = { workspace = true }
+# The app-agnostic half of ledgeline-ffi: the runtime, the transport, the
+# coordinated vault, the dataless-file policy, the print types. Not `mobile`:
+# Ledgeline's own server stays out of this staticlib.
+ledgeline-ffi = { path = "../../../crates/ledgeline-ffi", features = ["transport"] }
+# Reporter's server without a socket, a watcher or hledger, with the assistant
+# (reaching model servers on the LAN or hosted).
+ledgeline-reporter = { path = "../ledgeline-reporter", default-features = false, features = ["mobile", "ai"] }
+# `ReporterHost`'s async methods are foreign futures: UniFFI's async callback
+# interfaces are written with `#[async_trait]`, and the code it generates names
+# `::async_trait`. Already in Cargo.lock.
+async-trait = "0.1"
+# Waiting for a foreign future on a blocking thread.
+futures = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
+
+# As ledgeline-ffi: UniFFI only on Apple targets (macOS included, where the
+# tests exercise the exported surface), so Linux builds never compile it.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+uniffi = "0.33"
+
+[dev-dependencies]
+tempfile = "3"
+serde_json = { workspace = true }

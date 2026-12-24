@@ -93,9 +93,9 @@ use ledgeline_invoicer::mobile::{MbrAvailability, MbrProbe, Native, RefreshKind,
 use ledgeline_shell::AppDirs;
 
 #[cfg(feature = "app")]
-pub use host::{
-    HostCapabilities, HostError, InvoicerHost, PaperSize, PrintRequest, PrintResult, ShareAnchor,
-};
+pub use host::{HostCapabilities, InvoicerHost, ShareAnchor};
+#[cfg(feature = "app")]
+pub use ledgeline_ffi::{HostError, PaperSize, PrintRequest, PrintResult};
 #[cfg(feature = "app")]
 pub use ledgeline_invoicer::mobile::ORIGIN;
 

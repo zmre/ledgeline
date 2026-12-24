@@ -29,6 +29,8 @@ final class BooksSession {
     private let decider: LinkPolicy
     /// The SPA's first page (`ShellConfig.startURL`).
     private let startURL: URL
+    /// `ShellConfig.pageAppliesRefresh`.
+    private let pageAppliesRefresh: Bool
     private var watcher: Task<Void, Never>?
     private var pendingRefresh: Task<Void, Never>?
     private var refreshing = false
@@ -39,8 +41,8 @@ final class BooksSession {
     private var pendingStreak = 0
     /// Closed: no more refreshes are scheduled.
     private var closed = false
-    /// The home indicator's height, pt (`LedgerScreen` measures it).
-    private var bottomInset: Double = 0
+    /// The screen's edges, pt (`BooksScreen` measures them).
+    private var insets = UIEdgeInsets.zero
 
     // MARK: Opening
 
@@ -88,7 +90,9 @@ final class BooksSession {
         self.access = access
         self.located = located
         self.startURL = config.startURL
-        let info = PageInfo(sectionSymbol: config.sectionSymbol)
+        self.pageAppliesRefresh = config.pageAppliesRefresh
+        let relay = AppMessageRelay()
+        let info = PageInfo(sectionSymbol: config.sectionSymbol, onAppMessage: relay.receive)
         let decider = LinkPolicy(scheme: config.scheme, host: config.host)
         var configuration = WebPage.Configuration()
         configuration.urlSchemeHandlers[URLScheme(config.scheme)!] = EngineSchemeHandler(engine: engine)
@@ -105,19 +109,23 @@ final class BooksSession {
         self.page = page
         self.info = info
         self.decider = decider
+        relay.send = { [weak self] message in
+            if let self { config.onMessage(message, self) }
+        }
     }
 
     /// Loads the SPA and starts watching for a crashed WebContent process.
-    func start() async {
+    /// `path`: a page of the SPA's to open on, else its first.
+    func start(path: String? = nil) async {
         self.watcher = Task { [weak self] in await self?.watchNavigations() }
         // Opened without files still in the cloud (the invoicer's notes):
         // follow their downloads as after a `.pending` refresh.
         if self.engine.pendingDownloads > 0 { self.retryRefresh() }
         #if DEBUG
-            await self.load(self.debugStartURL(), label: "first page")
+            await self.load(path.map(self.pageURL) ?? self.debugStartURL(), label: "first page")
             await self.runDebugScript()
         #else
-            await self.load(self.startURL, label: "first page")
+            await self.load(path.map(self.pageURL) ?? self.startURL, label: "first page")
         #endif
     }
 
@@ -145,17 +153,17 @@ final class BooksSession {
         }
     #endif
 
-    /// The web view runs under the home indicator, so the page cannot see
-    /// it; tell it (and tell every new document, `applyInsets`).
-    func setBottomInset(_ points: CGFloat) {
-        let value = Double(points)
-        guard value != self.bottomInset else { return }
-        self.bottomInset = value
+    /// The web view runs under the home indicator (and a page that fills the
+    /// screen under the notch), so the page cannot see them; tell it (and
+    /// tell every new document, `applyInsets`).
+    func setInsets(_ insets: UIEdgeInsets) {
+        guard insets != self.insets else { return }
+        self.insets = insets
         Task { await self.applyInsets() }
     }
 
     private func applyInsets() async {
-        await NativeBridge.setBottomInset(self.bottomInset, in: self.page)
+        await NativeBridge.setInsets(self.insets, in: self.page)
     }
 
     func close() {
@@ -179,6 +187,16 @@ final class BooksSession {
             Log.info("\(label): \(url.path()) failed: \(error)")
         }
         return false
+    }
+
+    /// Shows a page of the SPA's (`/app/?tab=metrics`).
+    func show(path: String) async {
+        self.info.reset()
+        await self.load(self.pageURL(path), label: "asked for")
+    }
+
+    private func pageURL(_ path: String) -> URL {
+        URL(string: path, relativeTo: self.startURL)?.absoluteURL ?? self.startURL
     }
 
     /// Reloads the page on screen (or the SPA's root, when there is none).
@@ -236,7 +254,7 @@ final class BooksSession {
             case .reloaded:
                 self.refreshProblem = nil
                 self.refreshNeedsLocate = []
-                await self.reload(why: "journal changed")
+                if !self.pageAppliesRefresh { await self.reload(why: "journal changed") }
             case .pending:
                 // What did arrive is applied already (the page heard of it);
                 // the rest is followed until it lands.
@@ -267,6 +285,26 @@ final class BooksSession {
         }
     }
 
+    /// A page that applies refreshes itself may stay on screen for days
+    /// (`pageAppliesRefresh`): look for outside changes once a minute. Runs
+    /// until its task is cancelled.
+    func refreshWhileShown() async {
+        guard self.pageAppliesRefresh else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(60))
+            guard !Task.isCancelled, !self.closed else { return }
+            await self.refresh(reason: "on screen")
+        }
+    }
+
+    /// Midnight, or the clock changed: "today" moved, so the page is drawn
+    /// again though no file changed.
+    func dayChanged() {
+        guard self.pageAppliesRefresh, !self.closed else { return }
+        Log.info("the day changed; drawing the page again")
+        Task { _ = await NativeBridge.refreshPage(in: self.page) }
+    }
+
     // MARK: Recovery
 
     /// Follows every navigation. WebKit kills a WebContent process under
@@ -286,6 +324,16 @@ final class BooksSession {
                 Log.info("page: navigation failed: \(error)")
             }
         }
+    }
+}
+
+/// Hands the page's messages to the session made just after the page's info.
+@MainActor
+private final class AppMessageRelay {
+    var send: ([String: Any]) -> Void = { _ in }
+
+    func receive(_ message: [String: Any]) {
+        self.send(message)
     }
 }
 

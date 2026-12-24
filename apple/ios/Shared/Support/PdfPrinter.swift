@@ -28,10 +28,11 @@ enum PdfPrinter {
     static let readyPrefix = "mbr:export-ready:"
     static let failedPrefix = "mbr:export-failed:"
 
-    static func print(_ request: PrintRequest, engine: InvoicerEngine) async throws -> PrintResult {
+    /// `scheme`: the app's web scheme, which `engine` answers.
+    static func print(_ request: PrintRequest, engine: any Engine, scheme: String) async throws -> PrintResult {
         let start = ContinuousClock.now
         let paper = self.paperInches(request)
-        let job = ExportJob(request: request, engine: engine, paper: paper)
+        let job = ExportJob(request: request, engine: engine, scheme: scheme, paper: paper)
         defer { job.tearDown() }
         let ready = try await job.loadAndWait()
         let sheet = ready.pageSize ?? paper
@@ -141,10 +142,10 @@ private final class ExportJob: NSObject, WKScriptMessageHandler {
     private var waiter: CheckedContinuation<ExportReady, any Error>?
     private var outcome: Result<ExportReady, any Error>?
 
-    init(request: PrintRequest, engine: InvoicerEngine, paper: CGSize) {
+    init(request: PrintRequest, engine: any Engine, scheme: String, paper: CGSize) {
         self.request = request
         let configuration = WKWebViewConfiguration()
-        configuration.setURLSchemeHandler(EngineTaskHandler(engine: engine), forURLScheme: InvoicerShell.config.scheme)
+        configuration.setURLSchemeHandler(EngineTaskHandler(engine: engine), forURLScheme: scheme)
         configuration.websiteDataStore = .nonPersistent()
         let controller = WKUserContentController()
         controller.addUserScript(WKUserScript(

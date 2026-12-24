@@ -39,3 +39,88 @@
         display: revert-layer;
     }
 }
+
+/*
+ * Native mode: inside the iOS/iPadOS app, whose document-start script puts
+ * `ll-native` on <html>; nothing else ever does. The web view runs edge to
+ * edge under the native bar: `env(safe-area-inset-top)` is the status bar
+ * plus the bar, so <body> is padded by it and the shell shortened to match.
+ * The app measures the screen's own edges and sets `--ll-native-*`: the
+ * bottom one because the web view ignores that safe area, the others for a
+ * report that fills the screen.
+ *
+ * `ll-immersive` (+layout.svelte) is a dashboard or slides filling the
+ * screen: the frame covers all of it and keeps its own content clear
+ * (`insets`), so nothing moves when the bar comes and goes over it.
+ */
+:root {
+    --ll-top-inset: 0px;
+    --ll-bottom-inset: env(safe-area-inset-bottom, 0px);
+}
+
+html.ll-native {
+    --ll-top-inset: env(safe-area-inset-top, 0px);
+    --ll-bottom-inset: max(env(safe-area-inset-bottom, 0px), var(--ll-native-bottom, 0px));
+}
+
+html.ll-native:not(.ll-immersive) body {
+    padding-top: var(--ll-top-inset);
+    padding-right: env(safe-area-inset-right, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+}
+
+html.ll-native body {
+    /* `clip`, never `hidden`, which makes body a scroll container. */
+    overflow-x: clip;
+}
+
+html.ll-native .app-shell {
+    height: calc(100dvh - var(--ll-top-inset));
+}
+
+html.ll-native.ll-immersive .app-shell {
+    height: 100dvh;
+}
+
+html.ll-native .toast,
+html.ll-native [data-action="quick-log"].fixed {
+    margin-bottom: var(--ll-bottom-inset);
+}
+
+html.ll-native .modal {
+    top: var(--ll-top-inset);
+    height: auto;
+}
+
+html.ll-native .modal > .modal-box {
+    max-height: calc(100dvh - var(--ll-top-inset) - 1rem);
+}
+
+html.ll-native .browse-drawer {
+    top: var(--ll-top-inset);
+}
+
+html.ll-native .browse-drawer > aside {
+    padding-bottom: calc(0.75rem + var(--ll-bottom-inset));
+}
+
+.ll-edge-start,
+.ll-edge-end {
+    position: fixed;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.ll-edge-start {
+    top: 0;
+    left: 0;
+    width: var(--ll-native-left, 0px);
+    height: var(--ll-native-top, 0px);
+}
+
+.ll-edge-end {
+    right: 0;
+    bottom: 0;
+    width: var(--ll-native-right, 0px);
+    height: var(--ll-native-bottom, 0px);
+}

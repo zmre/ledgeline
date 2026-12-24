@@ -8,6 +8,7 @@
     import {imeComposing} from "#lib/keys/ime.js";
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
+    import {isNative} from "#ui/native/detect.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {app} from "#lib/app.svelte.js";
@@ -30,8 +31,9 @@
     onMount(() => {
         const at = rows.findIndex((r) => r.path === app.path);
         if (at >= 0) selected = at;
-        // `autofocus` is ignored on a dynamically mounted element.
-        field?.focus();
+        // `autofocus` is ignored on a dynamically mounted element. In the app
+        // the keyboard would cover the list.
+        if (!isNative()) field?.focus();
     });
 
     // Keep the selected row in view.
@@ -74,7 +76,7 @@
 </script>
 
 <div
-    class="fixed inset-0 z-40 flex"
+    class="browse-drawer fixed inset-0 z-40 flex"
     role="dialog"
     aria-modal="true"
     aria-label="Browse reports"
@@ -102,7 +104,7 @@
                 data-testid="browse-filter"
             />
         </div>
-        <p class="text-xs text-base-content/60">
+        <p class="text-xs text-base-content/60" class:hidden={isNative()}>
             <kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd> move · <kbd class="kbd kbd-xs">Enter</kbd> open ·
             <kbd class="kbd kbd-xs">Esc</kbd> close{folder !== "" ? " · ⌫ all folders" : ""}
         </p>

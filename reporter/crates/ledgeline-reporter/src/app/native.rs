@@ -3,7 +3,11 @@
 //! to save, open Ledgeline. A [`Native`] carries each request to the loop
 //! and its answer back; a server-only build, or `--server` where the
 //! platform can't print, has none and the routes answer `503`.
-#![cfg_attr(not(feature = "gui"), allow(dead_code))]
+//!
+//! The iOS app has one of its own ([`crate::mobile::Served::open`]): there is
+//! no save dialog, so an export is written to the app's cache and handed to
+//! the share sheet ([`Capabilities::share`]).
+#![cfg_attr(not(any(feature = "gui", feature = "mobile")), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
 
@@ -13,11 +17,11 @@ use tokio::sync::oneshot;
 
 /// The answer to a request, sent back from the event loop. A dropped sender
 /// means the app closed first.
-pub(crate) type Reply<T> = oneshot::Sender<Result<T, String>>;
+pub type Reply<T> = oneshot::Sender<Result<T, String>>;
 
 /// One page to print.
 #[derive(Debug, Clone)]
-pub(crate) struct PrintJob {
+pub struct PrintJob {
     /// The page, on this process's server (a one-time export link).
     pub url: String,
     /// The file to print to. Its folder must exist.
@@ -28,30 +32,35 @@ pub(crate) struct PrintJob {
 
 /// What a print produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Printed {
+pub struct Printed {
     pub bytes: u64,
     pub warnings: Vec<String>,
 }
 
 /// A request for the main thread.
-pub(crate) enum NativeRequest {
+pub enum NativeRequest {
     Print(PrintJob, Reply<Printed>),
+    /// Offer the file to other apps (the share sheet).
+    #[cfg_attr(not(feature = "mobile"), allow(dead_code))]
+    Share(PathBuf, Reply<()>),
 }
 
 /// What this process can do natively. The SPA hides what it can't.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Capabilities {
+pub struct Capabilities {
     /// Print a page to PDF.
     pub pdf: bool,
     /// The open-folder and save dialogs (the window).
     pub dialogs: bool,
-    /// Open the books in Ledgeline (the window).
+    /// Exports go to the share sheet, not a save dialog (iOS).
+    pub share: bool,
+    /// Open the books in Ledgeline.
     pub open_ledgeline: bool,
 }
 
 /// The desktop, as the API sees it.
-pub(crate) trait Native: Send + Sync {
+pub trait Native: Send + Sync {
     fn capabilities(&self) -> Capabilities;
     /// Hand `request` to the loop; its reply comes through its sender.
     fn submit(&self, request: NativeRequest);
@@ -60,7 +69,9 @@ pub(crate) trait Native: Send + Sync {
     /// # Errors
     /// When this process has no window.
     fn pick_folder(&self) -> Result<Option<PathBuf>, String>;
-    /// The save dialog for a file named `name` in `start` (blocks).
+    /// Where to save a file named `name`: the save dialog's answer, starting
+    /// in `start` (blocks), or with [`Capabilities::share`] a file in the
+    /// app's own cache.
     ///
     /// # Errors
     /// When this process has no window.
@@ -78,7 +89,7 @@ pub(crate) trait Native: Send + Sync {
 }
 
 /// Wait for a reply; a dropped sender is the app closing.
-pub(crate) async fn answer<T>(reply: oneshot::Receiver<Result<T, String>>) -> Result<T, String> {
+pub async fn answer<T>(reply: oneshot::Receiver<Result<T, String>>) -> Result<T, String> {
     reply
         .await
         .unwrap_or_else(|_| Err("the app closed before it finished".to_string()))

@@ -45,5 +45,7 @@ pub use coordinated_vault::{CoordinatedVault, is_dataless};
 pub use coordinator::{CoordinatorError, FileCoordinator};
 pub use located::{LocateItem, LocateKind};
 #[cfg(feature = "transport")]
+pub use mobile::printing::{HostError, PaperSize, PrintRequest, PrintResult};
+#[cfg(feature = "transport")]
 pub use mobile::{Header, LedgelineResponse, MobileError, RefreshOutcome};
 pub use single_file::SingleFileVault;

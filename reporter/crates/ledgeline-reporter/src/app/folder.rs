@@ -19,13 +19,19 @@ use reporter_core::{Inputs, InputsError, ReportRoot};
 use tokio::sync::broadcast;
 
 use super::APP;
+use super::storage::Storage;
 use super::vault::{StripVault, Views};
 
 /// The fence language Reporter renders itself (MD2).
 pub(crate) const FENCE_LANGUAGE: &str = reporter_core::report::FENCE_LANGUAGE;
 
 /// MBR's settings folder.
-const MBR_DIR: &str = ".mbr";
+pub(crate) const MBR_DIR: &str = ".mbr";
+
+/// Folders whose changes are never a report's or a journal's: build output
+/// and dependencies (MBR's `watcher_ignore_dirs`, plus the scan's skips).
+#[cfg(any(feature = "server", feature = "mobile"))]
+pub(crate) const IGNORED_DIRS: &[&str] = &["target", "node_modules", "build", "dist", "result"];
 
 /// The note type report pages have.
 const REPORT_TYPE: &str = "report";
@@ -44,6 +50,7 @@ pub(crate) struct OpenFolder {
     root: PathBuf,
     /// The journal the folder was opened by, if it was (Open in Ledgeline).
     journal: Option<PathBuf>,
+    storage: Storage,
     report_root: ReportRoot,
     live: Arc<LiveServer>,
     mbr: Router,
@@ -117,13 +124,30 @@ impl Target {
 }
 
 impl OpenFolder {
-    /// Open `target`, and MBR over its folder. Must run inside the tokio
-    /// runtime (MBR's server spawns its tasks on it).
+    /// [`Self::open_in`] on this computer's disk.
+    ///
+    /// # Errors
+    /// As [`Self::open_in`].
+    #[cfg(test)]
+    pub(crate) fn open(
+        target: &Target,
+        gui: bool,
+        theme: ThemeName,
+        templates: Option<PathBuf>,
+    ) -> Result<Self, String> {
+        let storage = Storage::Disk(target.root.clone());
+        Self::open_in(target, storage, gui, theme, templates)
+    }
+
+    /// Open `target` with its files in `storage`, and MBR over its folder.
+    /// Must run inside the tokio runtime (MBR's server spawns its tasks on
+    /// it).
     ///
     /// # Errors
     /// Why MBR can't start over the folder (its `.mbr/config.toml`).
-    pub(crate) fn open(
+    pub(crate) fn open_in(
         target: &Target,
+        storage: Storage,
         gui: bool,
         theme: ThemeName,
         templates: Option<PathBuf>,
@@ -133,7 +157,7 @@ impl OpenFolder {
         let config = mbr_config(&root).map_err(|e| format!("MBR configuration: {e}"))?;
         let read_root = root.clone();
         let customize_views = Arc::clone(&views);
-        let customize_root = root.clone();
+        let customize_storage = storage.clone();
         let live = LiveServer::init_with(
             config,
             gui,
@@ -141,7 +165,7 @@ impl OpenFolder {
             Arc::new(move |config: ServerConfig| {
                 customize(
                     config,
-                    &customize_root,
+                    &customize_storage,
                     &customize_views,
                     &theme.read().unwrap_or_else(PoisonError::into_inner),
                     templates.as_deref(),
@@ -150,7 +174,8 @@ impl OpenFolder {
         )
         .map_err(|e| format!("starting MBR: {e}"))?;
         Ok(Self {
-            report_root: ReportRoot::local(&root),
+            report_root: ReportRoot::shared(storage.books()),
+            storage,
             mbr: live.router(),
             live,
             journal: target.journal.clone(),
@@ -181,6 +206,11 @@ impl OpenFolder {
     /// The journal the folder was opened by, if it was.
     pub(crate) fn journal(&self) -> Option<&Path> {
         self.journal.as_deref()
+    }
+
+    /// Where the folder's files are read and written.
+    pub(crate) fn storage(&self) -> &Storage {
+        &self.storage
     }
 
     /// Reporter's view of the folder.
@@ -305,15 +335,25 @@ impl OpenFolder {
         let mut paths: Vec<String> = changed
             .iter()
             .filter(|p| !in_mbr(p))
-            .filter_map(|p| match p.strip_prefix(root) {
-                Ok(rel) => Some(rel.to_string_lossy().replace('\\', "/")),
-                Err(_) => p.file_name().map(|n| n.to_string_lossy().into_owned()),
-            })
+            .map(|p| self.shown(p))
+            .filter(|name| !name.is_empty())
             .collect();
         paths.sort();
         paths.dedup();
         if !paths.is_empty() {
             self.announce(paths);
+        }
+    }
+
+    /// `path` as listeners hear of it: relative to the folder, or a file
+    /// outside it by its name alone.
+    pub(crate) fn shown(&self, path: &Path) -> String {
+        match path.strip_prefix(self.root()) {
+            Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
+            Err(_) => path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
         }
     }
 
@@ -415,25 +455,79 @@ impl OpenFolder {
             .clear();
     }
 
+    /// Every file the cached pre-flights read (journals and their includes).
+    #[cfg(feature = "mobile")]
+    pub(crate) fn sources(&self) -> std::collections::BTreeSet<VaultPath> {
+        self.inputs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .flat_map(|inputs| inputs.sources())
+            .map(|source| source.path.clone())
+            .collect()
+    }
+
+    /// Of [`Self::sources`], those whose contents are no longer what the
+    /// pre-flights read. A file that can't be read now is left for the next
+    /// render to report.
+    #[cfg(feature = "mobile")]
+    pub(crate) fn rewritten_sources(&self) -> Vec<VaultPath> {
+        let read: Vec<reporter_core::root::SourceStamp> = {
+            let inputs = self.inputs.lock().unwrap_or_else(PoisonError::into_inner);
+            inputs
+                .values()
+                .flat_map(|inputs| inputs.sources().iter().cloned())
+                .collect()
+        };
+        let vault = self.report_root.vault();
+        let mut rewritten: Vec<VaultPath> = read
+            .into_iter()
+            .filter(|source| {
+                vault
+                    .read_pinned(&source.path, None)
+                    .is_ok_and(|(_, revision)| revision.token() != source.revision)
+            })
+            .map(|source| source.path)
+            .collect();
+        rewritten.sort();
+        rewritten.dedup();
+        rewritten
+    }
+
     /// Every file the cached pre-flights read (journals and their includes)
     /// that really lives outside the folder, as its real path: an include
     /// by `../` or an absolute path, and a symlink's target wherever the
     /// link itself sits. The watcher follows their folders too (a link's
     /// own folder only sees the link change, never its target).
+    #[cfg(feature = "server")]
     pub(crate) fn outside_sources(&self) -> Vec<PathBuf> {
-        let root = super::watch::real_path(&self.root);
+        let root = real_path(&self.root);
         let vault = self.report_root.vault();
         let inputs = self.inputs.lock().unwrap_or_else(PoisonError::into_inner);
         let mut out: Vec<PathBuf> = inputs
             .values()
             .flat_map(|i| i.sources().iter())
             .filter_map(|source| vault.local_path(&source.path))
-            .map(|local| super::watch::real_path(&local))
+            .map(|local| real_path(&local))
             .filter(|real| !real.starts_with(&root))
             .collect();
         out.sort();
         out.dedup();
         out
+    }
+}
+
+/// `path` with every symlink resolved: canonical when it exists, else its
+/// folder canonical and its name kept (a file just deleted), else as given.
+#[cfg(feature = "server")]
+pub(crate) fn real_path(path: &Path) -> PathBuf {
+    if let Ok(real) = std::fs::canonicalize(path) {
+        return real;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => std::fs::canonicalize(parent)
+            .map_or_else(|_| path.to_path_buf(), |parent| parent.join(name)),
+        _ => path.to_path_buf(),
     }
 }
 
@@ -467,7 +561,7 @@ pub(crate) fn mbr_config(root: &Path) -> Result<MbrConfig, mbr_core::errors::Mbr
 /// [`super::mbr::fallback`] (it names the origin a request came to).
 pub(crate) fn customize(
     mut config: ServerConfig,
-    root: &Path,
+    storage: &Storage,
     views: &Arc<Views>,
     theme: &str,
     templates: Option<&Path>,
@@ -483,7 +577,7 @@ pub(crate) fn customize(
     // report page never reaches out to the network on its author's say.
     config.oembed_timeout_ms = 0;
     config.embedded = Some(EmbeddedStorage {
-        vault: Arc::new(StripVault::new(root, Arc::clone(views))),
+        vault: Arc::new(StripVault::new(storage, Arc::clone(views))),
         snapshot: None,
     });
     config.extra_head_html = Some(head_html(theme));
@@ -561,7 +655,7 @@ mod tests {
         let views = Arc::new(Views::default());
         let server = customize(
             ServerConfig::from(&config),
-            dir.path(),
+            &Storage::Disk(dir.path().to_path_buf()),
             &views,
             "default",
             None,
@@ -588,7 +682,13 @@ mod tests {
         assert_eq!(server.static_folder, "");
         assert_eq!(server.oembed_timeout_ms, 0);
         // A second pass changes nothing more.
-        let again = customize(server, dir.path(), &views, "default", None);
+        let again = customize(
+            server,
+            &Storage::Disk(dir.path().to_path_buf()),
+            &views,
+            "default",
+            None,
+        );
         assert_eq!(
             again
                 .claimed_languages
@@ -628,7 +728,7 @@ mod config_tests {
         for templates in [Some(ours.as_path()), None] {
             let server = customize(
                 ServerConfig::from(&config),
-                dir.path(),
+                &Storage::Disk(dir.path().to_path_buf()),
                 &views,
                 "default",
                 templates,

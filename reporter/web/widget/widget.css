@@ -37,6 +37,12 @@ html[data-lr-theme]:root {
     --pico-h6-color: var(--color-base-content);
 }
 
+/* In the iOS app the page runs under the notch and the home indicator: the
+   app says how far (`insets`), and the background still reaches the edges. */
+html[data-lr-theme] {
+    padding: var(--lr-inset-top, 0) var(--lr-inset-right, 0) var(--lr-inset-bottom, 0) var(--lr-inset-left, 0);
+}
+
 .lr-block {
     position: relative;
     margin: 1rem 0;
@@ -172,6 +178,13 @@ html[data-lr-nav="keys"] .lr-block.lr-focused .lr-content svg:focus-visible {
 .lr-block:focus-within .lr-order,
 .lr-block.lr-focused .lr-order {
     opacity: 1;
+}
+
+/* On a touch screen a tap must not land on a button that isn't showing. */
+@media (hover: none) {
+    .lr-block:not(:hover, :focus-within, .lr-focused) > :is(.lr-toolbar, .lr-order) {
+        pointer-events: none;
+    }
 }
 
 .lr-tool {

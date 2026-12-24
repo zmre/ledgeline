@@ -72,15 +72,17 @@ export function resetSession(): void {
 export interface Capabilities {
     pdf: boolean;
     dialogs: boolean;
+    /** Exports go to the system share sheet (the iOS app). */
+    share: boolean;
     openLedgeline: boolean;
 }
 
-export const NO_CAPABILITIES: Capabilities = {pdf: false, dialogs: false, openLedgeline: false};
+export const NO_CAPABILITIES: Capabilities = {pdf: false, dialogs: false, share: false, openLedgeline: false};
 
 export async function fetchCapabilities(): Promise<Capabilities> {
     const body = await json<Record<string, unknown>>("GET", "/api/version", (b) => isObject(b));
     const caps = isObject(body.capabilities) ? body.capabilities : {};
-    return {pdf: caps.pdf === true, dialogs: caps.dialogs === true, openLedgeline: caps.openLedgeline === true};
+    return {pdf: caps.pdf === true, dialogs: caps.dialogs === true, share: caps.share === true, openLedgeline: caps.openLedgeline === true};
 }
 
 export const fetchFolder = (): Promise<Folder> => json<Folder>("GET", "/api/folder", isFolder);
@@ -145,10 +147,13 @@ export async function openSample(id: string): Promise<Folder> {
     return body;
 }
 
-export type PdfOutcome = {saved: string} | {cancelled: true};
+/** Where an export went: a file, nowhere, or the share sheet (now showing). */
+export type ExportOutcome = {saved: string} | {cancelled: true} | {shared: true};
 
-export async function exportPdf(path: string, to?: string): Promise<PdfOutcome> {
-    return json<PdfOutcome>("POST", "/api/export/pdf", (b) => isObject(b) && (typeof b.saved === "string" || b.cancelled === true), {path, to});
+const isExportOutcome = (b: unknown): b is ExportOutcome => isObject(b) && (typeof b.saved === "string" || b.cancelled === true || b.shared === true);
+
+export async function exportPdf(path: string, to?: string): Promise<ExportOutcome> {
+    return json<ExportOutcome>("POST", "/api/export/pdf", isExportOutcome, {path, to});
 }
 
 /**
@@ -156,7 +161,7 @@ export async function exportPdf(path: string, to?: string): Promise<PdfOutcome> 
  * desktop's dialog, which starts where PDF's does. `UnavailableError`
  * without the desktop (the caller downloads it instead).
  */
-export async function saveWorkbook(name: string, bytes: ArrayBuffer): Promise<PdfOutcome> {
+export async function saveWorkbook(name: string, bytes: ArrayBuffer): Promise<ExportOutcome> {
     const path = `/api/export/xlsx?name=${encodeURIComponent(name)}`;
     const headers = authHeaders({Accept: "application/json", "Content-Type": "application/octet-stream"}, path);
     let response: Response;
@@ -168,9 +173,8 @@ export async function saveWorkbook(name: string, bytes: ArrayBuffer): Promise<Pd
     if (response.status === 503) throw new UnavailableError(await failureMessage("POST", path, response));
     if (!response.ok) throw new ApiUnreachableError(await failureMessage("POST", path, response));
     const body: unknown = await response.json();
-    if (!(isObject(body) && (typeof body.saved === "string" || body.cancelled === true)))
-        throw new ApiShapeError(`POST ${path}: not the shape this app expects`);
-    return body as PdfOutcome;
+    if (!isExportOutcome(body)) throw new ApiShapeError(`POST ${path}: not the shape this app expects`);
+    return body;
 }
 
 export async function openInLedgeline(path?: string): Promise<void> {

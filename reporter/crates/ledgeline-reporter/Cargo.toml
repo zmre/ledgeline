@@ -25,10 +25,25 @@ include = [
     "Cargo.toml",
 ]
 
+[lib]
+name = "ledgeline_reporter"
+path = "src/lib.rs"
+bench = false
+doctest = false
+
 [[bin]]
 name = "ledgeline-reporter"
 path = "src/main.rs"
 bench = false
+
+# These two run the hledger engine themselves.
+[[test]]
+name = "gallery"
+required-features = ["hledger"]
+
+[[test]]
+name = "native_commands"
+required-features = ["hledger"]
 
 [features]
 # The desktop app is the default, as the invoicer's is:
@@ -42,11 +57,14 @@ bench = false
 #   and PDF export through MBR's webview export.
 # - `sync` — Ledgeline's sync (auto sync and Sync now) over the open
 #   folder's books, through `ledgeline-sync`: the same device files, claims,
-#   schedule and keychain as Ledgeline. Desktop only; Reporter has no iOS
-#   build.
+#   schedule and keychain as Ledgeline. Desktop only.
+# - `hledger` — running the hledger program, for the reports the native
+#   engine doesn't compute. Without it those blocks say so.
+# - `mobile` — `server-core` for the iOS app: no socket, no `notify`, no
+#   hledger. The host calls `mobile::Served` instead.
 #
-# `--no-default-features` is the CLI alone (`query`, `check`, `render`,
-# `embed`): no MBR, no server, no window.
+# `--no-default-features --features hledger` is the CLI alone (`query`,
+# `check`, `render`, `embed`): no MBR, no server, no window.
 default = ["gui", "ai", "sync"]
 server-core = [
     "ledgeline-shell/events",
@@ -61,7 +79,15 @@ server-core = [
     "dep:serde",
     "dep:sha2",
 ]
-server = ["server-core", "dep:notify"]
+server = ["server-core", "hledger", "dep:notify"]
+mobile = ["server-core"]
+# `oracle`: the engines compared in shadow mode (`src/shadow.rs`); it adds no
+# dependencies.
+hledger = [
+    "ledgeline-reporter-core/hledger",
+    "ledgeline-reporter-core/oracle",
+    "ledgeline-assistant?/external-tools",
+]
 # MERGE SEAM (assistant): the assistant in the app (`src/ai/`):
 # the shared `ledgeline-assistant` crate, hosted over Reporter's books, with
 # hledger (desktop). `keychain` keeps hosted profiles' API keys in the OS
@@ -71,7 +97,6 @@ ai = [
     "server-core",
     "dep:ledgeline-assistant",
     "dep:async-trait",
-    "ledgeline-assistant/external-tools",
     "keychain",
 ]
 # The keychain is bank sync's own store (`ledgeline_sync::runner::secrets`),
@@ -95,11 +120,9 @@ gui = [
 # Every dependency is already in Cargo.lock (the invoicer's versions), so this
 # adds none.
 [dependencies]
-# Reports, specs, tables, journal resolution and the hledger engine.
+# Reports, specs, tables, journal resolution and the engines.
 # Versioned through [workspace.dependencies] so the crate is publishable.
-# `oracle`: the engines compared in shadow mode (`src/shadow.rs`); it adds
-# no dependencies.
-ledgeline-reporter-core = { workspace = true, features = ["hledger", "oracle"] }
+ledgeline-reporter-core = { workspace = true }
 # Vault paths, hledger discovery (`sibling_hledger`) and UI preferences.
 ledgeline-core = { workspace = true }
 clap = { version = "4", features = ["derive"] }

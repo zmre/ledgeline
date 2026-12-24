@@ -173,7 +173,7 @@ impl OpenBooks {
     ) -> Result<Self, OpenFailure> {
         // Before the books are read, so a change made while they open is
         // seen by the first refresh (at worst twice, which is harmless).
-        let stamp = super::refresh::FolderStamp::take(&*vault);
+        let stamp = super::refresh::stamp(&*vault);
         let journal = vault.local_path(&main).unwrap_or_else(|| vault.key(&main));
         let session = Session::open(vault, main).map_err(|e| OpenFailure::of(&e))?;
         let config = mbr_config(session.vault().root())

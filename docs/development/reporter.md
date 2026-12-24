@@ -108,7 +108,7 @@ To add a rule: probe hledger (`-O json` shows `prDates`, or `cbrDates` for `bs` 
 
 ## The app
 
-`ledgeline-reporter`'s features follow the invoicer's: `server-core` (router, mbr), `server` (`--server`, the watcher), `gui` (the window, PDF export), `ai` (the assistant). The default is `gui` and `ai`; `--no-default-features` is the CLI alone.
+`ledgeline-reporter`'s features follow the invoicer's: `server-core` (router, mbr), `server` (`--server`, the watcher), `gui` (the window, PDF export), `ai` (the assistant), `hledger` (running the hledger program; `server` turns it on) and `mobile` (the app served in-process for iOS, with no hledger). `--no-default-features --features hledger` is the CLI alone.
 
 - `app/folder.rs` builds an `OpenFolder`: the report root and mbr's `LiveServer`, customised with a `StripVault` (snapshots out, the picked view in, markdown writes refused), the widget, the claimed `ledgeline-report` fence, mbr's shortcuts and per-note templates off, and Reporter's own page template (`app/page_templates.rs`) with no mbr chrome.
 - `app/mbr.rs` sets each page's content security policy from the request's checked origin.

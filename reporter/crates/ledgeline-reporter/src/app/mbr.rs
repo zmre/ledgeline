@@ -119,6 +119,9 @@ pub(crate) struct MbrGate {
     cookie_name: String,
     /// Unredeemed export links: ticket → (page, minted).
     tickets: Mutex<HashMap<String, (String, Instant)>>,
+    /// The origin every page is on, when the host chose it (a custom scheme:
+    /// its requests' `Host` says nothing about the scheme).
+    origin: Option<String>,
     /// `--allow-origin`s, for the page CSP.
     pub(crate) extra_origins: Vec<String>,
 }
@@ -137,18 +140,35 @@ impl MbrGate {
             keys: Some((token, AccessToken::generate()?)),
             cookie_name: cookie_name(port),
             tickets: Mutex::new(HashMap::new()),
+            origin: None,
             extra_origins,
         })
     }
 
     /// A gate that lets nothing through.
+    #[cfg(any(feature = "server", test))]
     pub(crate) fn closed() -> Self {
         Self {
             keys: None,
             cookie_name: cookie_name(0),
             tickets: Mutex::new(HashMap::new()),
+            origin: None,
             extra_origins: Vec::new(),
         }
+    }
+
+    /// This gate for pages on `origin` (`ledgeline-reporter://localhost`),
+    /// whatever their requests' `Host`.
+    #[cfg_attr(not(feature = "mobile"), allow(dead_code))]
+    #[must_use]
+    pub(crate) fn at_origin(mut self, origin: &str) -> Self {
+        self.origin = Some(origin.to_string());
+        self
+    }
+
+    /// The origin a request with `headers` came to.
+    pub(crate) fn origin(&self, headers: &HeaderMap) -> Option<String> {
+        self.origin.clone().or_else(|| request_origin(headers))
     }
 
     /// Whether `headers` carry the token or the session cookie.
@@ -392,7 +412,7 @@ pub(crate) async fn fallback(
     let Some(folder) = state.folder() else {
         return no_folder();
     };
-    let origin = request_origin(request.headers());
+    let origin = gate.origin(request.headers());
     // MBR has no use for the credential.
     request.headers_mut().remove(header::AUTHORIZATION);
     let path_class = ContentClass::for_path(request.uri().path());

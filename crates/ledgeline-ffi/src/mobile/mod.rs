@@ -56,6 +56,7 @@
 //! UniFFI exports and the dataless-file handling are Apple-only.
 
 pub mod locate;
+pub mod printing;
 pub mod runtime;
 pub mod tracking;
 pub mod transport;

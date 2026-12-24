@@ -45,6 +45,7 @@ pub(crate) fn capabilities(window: bool) -> Capabilities {
     Capabilities {
         pdf: true,
         dialogs: window && DESKTOP,
+        share: false,
         open_ledgeline: window && DESKTOP,
     }
 }
@@ -161,6 +162,9 @@ impl DesktopHost {
         match event {
             NativeEvent::Request(NativeRequest::Print(job, reply)) => {
                 self.print(target, job, reply);
+            }
+            NativeEvent::Request(NativeRequest::Share(_, reply)) => {
+                let _ = reply.send(Err("this computer has no share sheet".to_string()));
             }
             NativeEvent::Export(event) => {
                 let job = event.job;

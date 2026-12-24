@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Type-check (or build) the iOS staticlibs for aarch64-apple-ios and
-# aarch64-apple-ios-sim: Ledgeline's (`ledgeline-ffi --features mobile`) and
-# the invoicer's (`invoicer-ffi`).
+# aarch64-apple-ios-sim: Ledgeline's (`ledgeline-ffi --features mobile`), the
+# invoicer's (`invoicer-ffi`), and Reporter's (`reporter-ffi`).
 #
 # Usage:
-#   scripts/ios-check.sh [check|build] [ledgeline|invoicer|all]
+#   scripts/ios-check.sh [check|build] [ledgeline|invoicer|reporter|all]
 #     check (default)   cargo check, both targets
 #     build             cargo build --release, both targets
 #                       (target/<triple>/release/libledgeline_ffi.a,
-#                        target/<triple>/release/libinvoicer_ffi.a)
-#     the second argument picks the crate; default: all (both)
+#                        target/<triple>/release/libinvoicer_ffi.a,
+#                        target/<triple>/release/libreporter_ffi.a)
+#     the second argument picks the crate; default: all
 #
 # Environment:
 #   LEDGELINE_XCODE_DEVELOPER_DIR   Xcode's Developer dir
@@ -38,7 +39,7 @@ XCODE_DEV="${LEDGELINE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Dev
 TARGETS=(aarch64-apple-ios aarch64-apple-ios-sim)
 
 usage() {
-    echo "usage: $0 [check|build] [ledgeline|invoicer|all]" >&2
+    echo "usage: $0 [check|build] [ledgeline|invoicer|reporter|all]" >&2
     exit 2
 }
 
@@ -54,7 +55,8 @@ esac
 case "$APP" in
     ledgeline) CRATES=("ledgeline-ffi --features mobile") ;;
     invoicer) CRATES=("invoicer-ffi") ;;
-    all) CRATES=("ledgeline-ffi --features mobile" "invoicer-ffi") ;;
+    reporter) CRATES=("reporter-ffi") ;;
+    all) CRATES=("ledgeline-ffi --features mobile" "invoicer-ffi" "reporter-ffi") ;;
     *) usage ;;
 esac
 

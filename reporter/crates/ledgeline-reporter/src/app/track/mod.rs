@@ -78,7 +78,7 @@ use axum::{Extension, Json, Router};
 use ledgeline_core::Dec;
 use ledgeline_core::edit::JournalEditor;
 use ledgeline_core::parse::{ParsedJournal, parse_journal_in};
-use ledgeline_core::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
+use ledgeline_core::vault::{Revision, Vault, VaultError, VaultPath};
 use ledgeline_shell::security::no_store_json;
 use reporter_core::InputsError;
 use reporter_core::render::dates::Day;
@@ -228,10 +228,9 @@ pub(crate) fn pick_journal(folder: &OpenFolder, name: Option<&str>) -> Result<Va
 }
 
 /// The folder's vault as entries are written through: following links out,
-/// under Ledgeline's guards. A fresh one per request (asking a vault to
-/// follow a link is remembered by it).
+/// under Ledgeline's guards ([`super::storage::Storage::books`]).
 pub(crate) fn books_vault(folder: &OpenFolder) -> Arc<dyn Vault> {
-    Arc::new(LocalVault::new(folder.root()).following_links_out())
+    folder.storage().books()
 }
 
 /// Tell the open report a file changed now, as the watcher would after its

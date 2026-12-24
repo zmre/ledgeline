@@ -43,7 +43,7 @@
 # and Reporter's (`.#reporterSpaBuild`, the SPA plus its report-page widget,
 # in `reporter/crates/ledgeline-reporter/spa/`).
 #
-# The FFI crates (`ledgeline-ffi`, `invoicer-ffi`) are `publish = false` and
+# The FFI crates (`ledgeline-ffi`, `invoicer-ffi`, `reporter-ffi`) are `publish = false` and
 # are not selected here: they exist to be linked into the iOS apps.
 set -euo pipefail
 

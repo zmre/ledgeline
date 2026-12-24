@@ -104,6 +104,7 @@
 mod local;
 mod mem;
 mod path;
+mod stamp;
 
 use std::fmt;
 use std::io;
@@ -115,6 +116,7 @@ pub use crate::pinned::FileIdentity;
 pub use local::{AvailabilityProbe, LocalVault};
 pub use mem::MemVault;
 pub use path::{VaultPath, VaultPathError, portability_error, portability_problem};
+pub use stamp::{FolderDiff, FolderStamp, MAX_STAMPED_FILES};
 
 /// What an [`Entry`] is. Never the kind of a symlink's target: a link is a
 /// [`EntryKind::Symlink`], which every scan in this crate refuses.
