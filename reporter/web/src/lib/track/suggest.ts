@@ -1,22 +1,7 @@
-// What Track's account and commodity fields suggest (`Combobox`): a short
-// list, however many the books hold. Never a `<datalist>`: iOS builds a menu
-// entry for every option on the app's main thread, which froze the app for a
-// minute on a few thousand accounts.
+// What Track's commodity fields suggest (`Combobox`).
 
-import {matchAccounts} from "#ui/ui/accountMatch.js";
 import {matchOptions, type ComboOption} from "#ui/ui/comboMatch.js";
 import type {EntryData} from "./types.js";
-
-const option = (name: string): ComboOption => ({value: name, label: name});
-
-export const asOptions = (names: readonly string[]): ComboOption[] => names.map(option);
-
-/** Account names by their parts, as Ledgeline's account fields match them (`exp:groc`). */
-export const matchAccountOptions = (text: string, options: readonly ComboOption[]): ComboOption[] =>
-    matchAccounts(
-        text,
-        options.map((o) => o.value)
-    ).map((m) => option(m.name));
 
 /** Commodities: those that start with the text before those that hold it, each in the books' order. */
 export function matchCommodityOptions(text: string, options: readonly ComboOption[]): ComboOption[] {

@@ -8,6 +8,7 @@
 <script lang="ts">
     import {onMount} from "svelte";
     import Combobox from "#ui/components/Combobox.svelte";
+    import {asOptions, matchAccountOptions} from "#ui/ui/comboMatch.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
@@ -15,7 +16,7 @@
     import {newTracker} from "../api.js";
     import {newTrackerAccounts} from "../format.js";
     import {cardKey, track} from "../store.svelte.js";
-    import {asOptions, commoditiesOf, matchAccountOptions, matchCommodityOptions} from "../suggest.js";
+    import {commoditiesOf, matchCommodityOptions} from "../suggest.js";
     import {GOAL_PERIODS, KIND_HINTS, KINDS, type GoalPeriodWord, type TrackerKind} from "../types.js";
 
     registerKeys({id: "new-tracker", priority: PRIORITY.overlay, modal: true, bindings: []});

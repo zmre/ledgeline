@@ -1,5 +1,6 @@
 import {describe, expect, it} from "vitest";
-import {asOptions, commoditiesOf, matchAccountOptions, matchCommodityOptions} from "./suggest.js";
+import {asOptions, matchAccountOptions} from "#ui/ui/comboMatch.js";
+import {commoditiesOf, matchCommodityOptions} from "./suggest.js";
 
 const values = (options: {value: string}[]): string[] => options.map((o) => o.value);
 

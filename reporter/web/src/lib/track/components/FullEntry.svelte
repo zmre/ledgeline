@@ -16,10 +16,11 @@
     import {imeComposing} from "#lib/keys/ime.js";
     import {tick, untrack} from "svelte";
     import Combobox from "#ui/components/Combobox.svelte";
+    import {asOptions, matchAccountOptions} from "#ui/ui/comboMatch.js";
     import {fullEntry} from "../api.js";
     import {defaultCommodity, entryInput, insertRow, journalOf, moveRow, nextHinted, removeRow, toggleTag, type EntryDraft} from "../fullentry.js";
     import {track} from "../store.svelte.js";
-    import {asOptions, commoditiesOf, matchAccountOptions, matchCommodityOptions} from "../suggest.js";
+    import {commoditiesOf, matchCommodityOptions} from "../suggest.js";
     import type {EntryAnswer, EntryPreview} from "../types.js";
 
     let {
