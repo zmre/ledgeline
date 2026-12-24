@@ -83,7 +83,6 @@ pub struct TrackJournals {
     pub warnings: Vec<String>,
 }
 
-use ledgeline_core::model::FindingKind;
 use ledgeline_core::parse::{
     IncludeRefusal, ParseError, ParsedJournal, admit_named_journal, parse_journal_in,
 };
@@ -1038,9 +1037,7 @@ impl ReportRoot {
 }
 
 /// The pre-flight's refusal of a journal including something the native
-/// parse did not read: [`FindingKind::CsvInclude`] when hledger would refuse
-/// the journal over it too, [`FindingKind::CsvUnread`] and
-/// [`FindingKind::IncludeSkipped`] when only we do. The
+/// parse did not read ([`ledgeline_core::Journal::unsafe_for_hledger`]). The
 /// native parse is the gate, so hledger must never convert data or read a
 /// rules file the parse did not: a rules file's `source | COMMAND` runs a
 /// shell command, and the parse refuses every one it finds. A finding keeps
@@ -1051,12 +1048,7 @@ fn unread_data(
     redactor: &Redactor,
 ) -> Option<InputsError> {
     journals.iter().zip(parsed).find_map(|(journal, parsed)| {
-        let unread = parsed.journal.findings.iter().find(|finding| {
-            matches!(
-                finding.kind,
-                FindingKind::CsvInclude | FindingKind::CsvUnread | FindingKind::IncludeSkipped
-            )
-        })?;
+        let unread = parsed.journal.unsafe_for_hledger()?;
         Some(InputsError::Refused {
             journal: journal.to_string(),
             message: redactor.apply(&format!(

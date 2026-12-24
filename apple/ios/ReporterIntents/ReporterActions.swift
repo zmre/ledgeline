@@ -12,8 +12,9 @@ protocol ReporterActions: AnyObject {
     /// Shows something in the app.
     func show(_ request: AppRequest, in books: UUID?)
     /// Writes one entry today, with nothing on screen. Returns what was
-    /// logged, in words.
-    func log(_ line: String, to account: String, in books: UUID) async throws -> String
+    /// logged, in words. `unlessDone` writes nothing for a tracker that is
+    /// done already.
+    func log(_ line: String, to account: String, in books: UUID, unlessDone: Bool) async throws -> String
 }
 
 @MainActor
@@ -209,7 +210,9 @@ struct CheckOff: AppIntent {
         let actions = try ReporterActionHost.actions()
         let store = WidgetStore()
         do {
-            _ = try await actions.log("", to: address.name, in: address.books)
+            // The button is there until iOS redraws the widget: a second tap
+            // must not be a second entry.
+            _ = try await actions.log("", to: address.name, in: address.books, unlessDone: true)
             store?.save(nil, for: address.books)
         } catch {
             let why = (error as? ReporterActionError).map { String(localized: $0.localizedStringResource) }

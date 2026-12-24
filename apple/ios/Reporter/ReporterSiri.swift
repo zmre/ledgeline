@@ -34,7 +34,7 @@ struct LogValueIntent: AppIntent {
         }
         do {
             let entry = try await ReporterActionHost.actions()
-                .log(LogLine.line(word, note: self.note ?? ""), to: address.name, in: address.books)
+                .log(LogLine.line(word, note: self.note ?? ""), to: address.name, in: address.books, unlessDone: false)
             // An entry for a check reads "done pushups".
             let what = self.tracker.isCheck ? self.tracker.name : entry
             return .result(value: what, dialog: "Logged \(what).")

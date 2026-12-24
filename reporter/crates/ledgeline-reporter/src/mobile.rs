@@ -510,6 +510,79 @@ mod tests {
         assert_eq!(kept.blocks, 1, "{kept:?}");
     }
 
+    // A background refresh opens the books anew: what it can't read yet must
+    // not replace what the widgets have.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn widgets_keep_what_a_journal_still_downloading_showed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let with_value = |journal: &str| {
+            let report = REPORT.replace("health.journal", journal);
+            format!(
+                "{}\nValue\n```\n",
+                report.trim_end().trim_end_matches("```")
+            )
+        };
+        let vault = Arc::new(
+            MemVault::new()
+                .deferring_downloads()
+                .with_file("health.md", with_value("health.journal"))
+                .with_file("health.journal", JOURNAL)
+                .with_file("other.md", with_value("other.journal"))
+                .with_file("other.journal", JOURNAL.replace("run", "swim")),
+        );
+        let open = || {
+            let _one = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+            Served::open(
+                Arc::clone(&vault) as Arc<dyn Vault>,
+                None,
+                dirs(dir.path()),
+                None,
+                None,
+            )
+            .expect("opens")
+        };
+        let out = dir.path().join("widgets");
+        let days = ["2026-06-10".to_string(), "2026-06-11".to_string()];
+        let write = |served: &Served, days: &[String]| {
+            served
+                .write_widget_files_as_of(&out, days, "2026-06-10T08:00:00Z")
+                .expect("writes")
+        };
+        let read = || {
+            std::fs::read_dir(&out)
+                .expect("out")
+                .map(|entry| std::fs::read_to_string(entry.expect("entry").path()).expect("reads"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let first = write(&open(), &days);
+        assert_eq!((first.blocks, first.trackers), (2, 2), "{first:?}");
+        assert!(!read().contains("not downloaded"));
+
+        vault.set_availability("health.journal", Availability::NotDownloaded);
+        vault.modify_externally(
+            "other.journal",
+            JOURNAL.replace("run", "swim").replace("3 mi", "7 mi"),
+        );
+        let served = open();
+        served.refresh().await;
+        let next = write(&served, &days);
+        assert_eq!((next.blocks, next.trackers), (2, 2), "{next:?}");
+        let files = read();
+        assert!(files.contains("\"account\":\"fitness:run\""), "{files}");
+        // The other journal's are up to date.
+        assert!(files.contains("7 mi"), "{files}");
+        // Only why, for whoever asks: no block says so.
+        assert_eq!(files.matches("not downloaded").count(), 1, "{files}");
+
+        // A broken journal is news.
+        vault.set_availability("health.journal", Availability::Local);
+        vault.modify_externally("health.journal", "2026-06-10 x\n    a  1\n");
+        let served = open();
+        served.refresh().await;
+        assert_eq!(write(&served, &days).trackers, 1);
+    }
+
     // A build that can run hledger asks it instead.
     #[cfg(not(feature = "hledger"))]
     #[tokio::test(flavor = "multi_thread")]

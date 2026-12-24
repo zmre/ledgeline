@@ -1971,11 +1971,11 @@ pub struct NativePlan {
     pub costs: ImpliedCosts,
 }
 
-/// The host's hledger, unless the books include CSV data it may read and
-/// Ledgeline won't ([`Journal::unread_data`]): an import on hledger reads the
-/// books, and would run a command in those rules.
+/// The host's hledger, unless the books include a file Ledgeline didn't read
+/// ([`Journal::unsafe_for_hledger`]): an import on hledger reads the books,
+/// and would run a command in those rules.
 fn usable_hledger(state: &dyn ImportHost) -> Option<Hledger> {
-    if state.books().raw.unread_data().is_some() {
+    if state.books().raw.unsafe_for_hledger().is_some() {
         return None;
     }
     state.hledger().ok()

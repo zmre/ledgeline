@@ -122,6 +122,12 @@ struct WidgetTrackers: Decodable {
     let days: [Day]
     /// Why some may be missing.
     let problem: String?
+
+    /// Whether `account` is done for its period on `day`. A widget has no
+    /// button for one that is.
+    func isDone(_ account: String, on day: String) -> Bool {
+        self.days.first { $0.day == day }?.trackers.contains { $0.account == account && $0.done } ?? false
+    }
 }
 
 enum DotState: String, Decodable {
@@ -164,7 +170,13 @@ enum Figure: Decodable, Equatable {
     }
 
     struct Change: Decodable, Equatable {
-        enum Direction: String, Decodable { case up, down, flat, none }
+        enum Direction: String, Decodable {
+            case up, down, flat, none
+
+            init(from decoder: Decoder) throws {
+                self = try Direction(rawValue: decoder.singleValueContainer().decode(String.self)) ?? .none
+            }
+        }
 
         let title: String
         let alt: String

@@ -622,13 +622,13 @@ pub(crate) async fn run_hledger(
 }
 
 /// The hledger to run and the main journal's path to hand it, or why
-/// hledger can't run on these books here: books with CSV data Ledgeline
-/// won't read are not hledger's to read either
-/// ([`Journal::unread_data`](ledgeline_core::Journal::unread_data)). Blocking
+/// hledger can't run on these books here: books that include a file Ledgeline
+/// didn't read are not hledger's to read either
+/// ([`Journal::unsafe_for_hledger`](ledgeline_core::Journal::unsafe_for_hledger)). Blocking
 /// (probes the binary).
 fn local_hledger(state: &Host) -> Result<(Hledger, PathBuf), ToolError> {
     let location = books(state)?;
-    if let Some(unread) = state.snapshot().raw.unread_data() {
+    if let Some(unread) = state.snapshot().raw.unsafe_for_hledger() {
         return Err(ToolError(state.redact(&format!(
             "hledger isn't run on these books: {}:{}: {}",
             unread.source_file.display(),

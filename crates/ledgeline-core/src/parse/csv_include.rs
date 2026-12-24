@@ -54,7 +54,7 @@ use super::{
     Ctx, IncludeRefusal, MAX_INCLUDE_DEPTH, MAX_INCLUDE_FILES, ParseError, admissible_spelling,
     admit_placed, glob_segments_of, hidden_component, hidden_refused, is_glob, linked_out,
     network_refused, parse_journal_source, place_include, place_written, read_failure,
-    resolve_placed, to_u32, unplaceable, without_prefix,
+    refuse_unread_glob, resolve_placed, to_u32, unplaceable, without_prefix,
 };
 use crate::model::{DataFile, FindingKind, ParseFinding, SourcePos};
 use crate::rules::exec::{self, ExecError, Generated, program};
@@ -620,7 +620,10 @@ fn command_line(text: &str) -> Option<usize> {
         .position(|line| {
             line.trim_start()
                 .strip_prefix("source")
-                .is_some_and(|rest| rest.starts_with([' ', '\t', '|']) && rest.contains('|'))
+                .is_some_and(|rest| {
+                    let goes_on = |c: char| c.is_whitespace() || matches!(c, ':' | '|');
+                    rest.starts_with(goes_on) && rest.contains('|')
+                })
         })
         .map(|at| at + 1)
 }
@@ -734,6 +737,7 @@ fn find_source(
     rules: &VaultPath,
     source: &str,
 ) -> Result<Option<(VaultPath, Option<std::time::SystemTime>)>, ParseError> {
+    refuse_unread_glob(source)?;
     let written = admissible_spelling(&source_spelling(source), vault)?;
     let folder = rules.parent().unwrap_or_default();
     let place =

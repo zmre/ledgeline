@@ -100,6 +100,16 @@ final class WidgetFilesTests: XCTestCase {
 
     // MARK: The files Rust writes
 
+    func testAnUnknownChangeIsNone() throws {
+        let words = Data(#"["up","sideways"]"#.utf8)
+        let read = try JSONDecoder().decode([Figure.Change.Direction].self, from: words)
+        XCTAssertEqual(read, [.up, .none])
+    }
+
+    func testAccountsThatDifferByAnEmptyPartStayApart() {
+        XCTAssertEqual(AccountNames.short(["a::b", "a:b"]).keys.sorted(), ["a::b", "a:b"])
+    }
+
     private func fixtures() throws -> URL {
         try XCTUnwrap(Bundle(for: Self.self).resourceURL).appending(path: "widgets")
     }
@@ -113,6 +123,14 @@ final class WidgetFilesTests: XCTestCase {
         let trackers = try decoder.decode(WidgetTrackers.self, from: Data(contentsOf: folder.appending(path: "trackers.json")))
         XCTAssertEqual(trackers.days.count, 2)
         XCTAssertFalse(trackers.days[0].trackers.isEmpty)
+        // What stops a second tap on a check from being a second entry.
+        for day in trackers.days {
+            for tracker in day.trackers {
+                XCTAssertEqual(trackers.isDone(tracker.account, on: day.day), tracker.done)
+            }
+            XCTAssertFalse(trackers.isDone("no:such", on: day.day))
+        }
+        XCTAssertFalse(trackers.isDone(trackers.days[0].trackers[0].account, on: "1999-01-01"))
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent.hasPrefix("block-") }
         XCTAssertGreaterThanOrEqual(files.count, 9, "one for each kind of figure")

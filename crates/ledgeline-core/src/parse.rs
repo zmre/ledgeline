@@ -722,6 +722,7 @@ pub(crate) fn parse_reusing(
     overrides: &HashMap<VaultPath, String>,
     conversions: CsvConversions,
 ) -> Result<ParsedJournal, ParseError> {
+    refuse_data_file(vault, main)?;
     let (text, revision) = match overrides.get(main) {
         Some(text) => (std::borrow::Cow::Borrowed(text.as_str()), None),
         None => {
@@ -1020,6 +1021,28 @@ pub fn parse_journal_with_overrides(
         .collect();
     parse_in(&*vault, &main, main_key, main_source_name, &by_vault_path)
         .map(|parsed| parsed.journal)
+}
+
+/// Refuse a main file that is CSV data or a rules file, by its own name or by
+/// that of the file it links to. hledger picks how to read a file by its
+/// extension, so handed one it would read what this parser never looked at,
+/// and run the command of a rules file's `source | …`.
+///
+/// Asked where books are opened, not of [`parse_journal`]'s text: the entries
+/// an import makes from `bank.csv` are parsed under that name.
+fn refuse_data_file(vault: &dyn Vault, main: &VaultPath) -> Result<(), ParseError> {
+    let is_data = |name: &str| directives::data_extension(name).is_some();
+    let leads_to_data = || {
+        real_location(vault, main)
+            .and_then(|real| Some(is_data(real.file_name()?.to_str()?)))
+            .unwrap_or_default()
+    };
+    if is_data(main.as_str()) || leads_to_data() {
+        return Err(ParseError::Include(format!(
+            "{main} is CSV data or a rules file, not a journal; include it from a journal instead"
+        )));
+    }
+    Ok(())
 }
 
 /// Parse one source (the top file or an included one, at `source` in the
@@ -2038,12 +2061,7 @@ fn include_target(line: &str) -> Result<IncludeTarget, ParseError> {
     if path.is_empty() {
         return Err(ParseError::MalformedDirective(line.to_string()));
     }
-    if directives::has_number_range(path) {
-        return Err(ParseError::Include(format!(
-            "'{path}': hledger reads <…> here as a range of numbers, which Ledgeline doesn't; \
-             name the files, or use [0-9]"
-        )));
-    }
+    refuse_unread_glob(path)?;
     Ok(IncludeTarget {
         path: path.to_string(),
         format,
@@ -2122,6 +2140,39 @@ fn include_file(
         ctx.sources[slot].read = Some((text, revision));
     }
     nested
+}
+
+/// Refuse glob syntax hledger reads and [`glob_match`] doesn't, which would
+/// match other files here than there: a range of numbers (`<1-9>`) and a `[`
+/// inside brackets (`[[:alpha:]]`). hledger refuses unclosed brackets too.
+fn refuse_unread_glob(path: &str) -> Result<(), ParseError> {
+    if directives::has_number_range(path) {
+        return Err(ParseError::Include(format!(
+            "'{path}': hledger reads <…> here as a range of numbers, which Ledgeline doesn't; \
+             name the files, or use [0-9]"
+        )));
+    }
+    for segment in path.split('/') {
+        let chars: Vec<char> = segment.chars().collect();
+        let mut from = 0;
+        while let Some(open) = chars[from..].iter().position(|&c| c == '[') {
+            let open = from + open;
+            let Some(close) = class_end(&chars, open) else {
+                return Err(ParseError::Include(format!(
+                    "'{path}': the [ is never closed, and hledger reads it as the start of a set \
+                     of characters"
+                )));
+            };
+            if chars[open + 1..close].contains(&'[') {
+                return Err(ParseError::Include(format!(
+                    "'{path}': Ledgeline doesn't read a [ inside brackets, such as [[:alpha:]]; \
+                     name the characters, as in [a-zA-Z]"
+                )));
+            }
+            from = close + 1;
+        }
+    }
+    Ok(())
 }
 
 /// Whether an `include` target is a glob: `*`, `?` or `[`, as hledger's.
@@ -2300,49 +2351,74 @@ fn glob_segments(pattern: &[&str], path: &[&str]) -> bool {
 
 /// Whether `name` matches one glob segment: `*` any run, `?` any one
 /// character, `[abc]`/`[a-z]`/`[!x]` a class.
+///
+/// With one place to go back to, the last `*`, so the time is bounded by the
+/// two lengths multiplied: a pattern comes out of a file.
 fn glob_match(pattern: &str, name: &str) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
     let name: Vec<char> = name.chars().collect();
-    glob_from(&pattern, &name)
+    let (mut at, mut read) = (0, 0);
+    // Where the last `*` was, and how much of `name` it has taken.
+    let mut star: Option<(usize, usize)> = None;
+    while read < name.len() {
+        if pattern.get(at) == Some(&'*') {
+            star = Some((at, read));
+            at += 1;
+        } else if let Some(next) = matches_one(&pattern, at, name[read]) {
+            at = next;
+            read += 1;
+        } else if let Some((star_at, taken)) = star {
+            star = Some((star_at, taken + 1));
+            at = star_at + 1;
+            read = taken + 1;
+        } else {
+            return false;
+        }
+    }
+    pattern[at..].iter().all(|&c| c == '*')
 }
 
-fn glob_from(pattern: &[char], name: &[char]) -> bool {
-    match pattern.first() {
-        None => name.is_empty(),
-        Some('*') => (0..=name.len()).any(|skip| glob_from(&pattern[1..], &name[skip..])),
-        Some('?') => !name.is_empty() && glob_from(&pattern[1..], &name[1..]),
-        Some('[') => {
-            let Some(close) = pattern
-                .iter()
-                .skip(2)
-                .position(|&c| c == ']')
-                .map(|at| at + 2)
-            else {
-                return name.first() == Some(&'[') && glob_from(&pattern[1..], &name[1..]);
-            };
-            let Some(&first) = name.first() else {
-                return false;
-            };
-            let class = &pattern[1..close];
-            let (negated, class) = match class.first() {
-                Some('!' | '^') => (true, &class[1..]),
-                _ => (false, class),
-            };
-            let mut hit = false;
-            let mut at = 0;
-            while at < class.len() {
-                if at + 2 < class.len() && class[at + 1] == '-' {
-                    hit |= (class[at]..=class[at + 2]).contains(&first);
-                    at += 3;
-                } else {
-                    hit |= class[at] == first;
-                    at += 1;
-                }
+/// Where `pattern` goes on after matching `c` with what is at `at`, which is
+/// no `*`. `None` when that doesn't match.
+fn matches_one(pattern: &[char], at: usize, c: char) -> Option<usize> {
+    let close = match pattern.get(at)? {
+        '?' => return Some(at + 1),
+        '[' => class_end(pattern, at),
+        _ => None,
+    };
+    let Some(close) = close else {
+        return (pattern[at] == c).then_some(at + 1);
+    };
+    let (negated, class) = match &pattern[at + 1..close] {
+        ['!' | '^', class @ ..] => (true, class),
+        class => (false, class),
+    };
+    let mut hit = false;
+    let mut rest = class;
+    while let Some((&first, tail)) = rest.split_first() {
+        rest = match tail {
+            ['-', last, tail @ ..] => {
+                hit |= (first..=*last).contains(&c);
+                tail
             }
-            hit != negated && glob_from(&pattern[close + 1..], &name[1..])
-        }
-        Some(&c) => name.first() == Some(&c) && glob_from(&pattern[1..], &name[1..]),
+            _ => {
+                hit |= first == c;
+                tail
+            }
+        };
     }
+    (hit != negated).then_some(close + 1)
+}
+
+/// Where the brackets opened at `open` close. A `]` right after the `[`, or
+/// after its `!`, is one of the characters.
+fn class_end(pattern: &[char], open: usize) -> Option<usize> {
+    let start = open + 1 + usize::from(matches!(pattern.get(open + 1), Some('!' | '^')));
+    pattern
+        .iter()
+        .skip(start + 1)
+        .position(|&c| c == ']')
+        .map(|at| start + 1 + at)
 }
 
 /// Place a path a file *wrote* (an `include` target, a rules file's `source`)

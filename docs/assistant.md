@@ -256,7 +256,7 @@ These still need hledger:
 - `inacct:` and `inacctonly:` queries, and a `date:` inside an `expr:`, `any:` or `all:` query;
 - every other report: `print`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi`.
 
-On a computer, Ledgeline runs hledger for those. It also runs hledger when its own reading of the books stops with an error, such as a failed balance assertion, so the assistant reads hledger's own message. On iPhone and iPad the tool offers only the reports Ledgeline computes, and refuses a request it can't compute exactly, saying what needs hledger. When the books include [CSV data Ledgeline doesn't read](journal/problems.md#included-csv-not-read), neither runs, because the rules may hold a command that hledger would run. Ledgeline's answers don't read an `hledger.conf`, and neither do hledger's here, since Ledgeline has always run hledger for this tool without one.
+On a computer, Ledgeline runs hledger for those. It also runs hledger when its own reading of the books stops with an error, such as a failed balance assertion, so the assistant reads hledger's own message. On iPhone and iPad the tool offers only the reports Ledgeline computes, and refuses a request it can't compute exactly, saying what needs hledger. When the books include a file Ledgeline doesn't read, [CSV data](journal/problems.md#included-csv-not-read) or something [a wildcard matches](journal/problems.md#wildcard-include-not-read-in-full), neither runs, because it may hold a command that hledger would run. Ledgeline's answers don't read an `hledger.conf`, and neither do hledger's here, since Ledgeline has always run hledger for this tool without one.
 
 ### Reading Ledgeline reports
 

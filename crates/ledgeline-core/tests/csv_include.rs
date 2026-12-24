@@ -305,6 +305,46 @@ fn a_rules_file_with_a_command_is_refused_and_never_run() {
     }
 }
 
+// What the parse didn't read, for any reason, is never handed to hledger, which
+// may read it differently.
+#[test]
+fn books_with_an_include_that_was_not_read_are_unsafe_for_hledger() {
+    for (include, rules) in [
+        // White space hledger may take where this parser expects a space.
+        ("evil.rules", "source\u{a0}| touch canary\n"),
+        ("evil.rules", "source\u{b}| touch canary\n"),
+        ("evil.rules", "source: | touch canary\nseparator ab\n"),
+        ("gone.rules", ""),
+        ("*.csv", ""),
+    ] {
+        let parsed = including(include, &[("evil.rules", rules)]);
+        assert!(
+            parsed.journal.unsafe_for_hledger().is_some(),
+            "{include} {rules:?}: {:?}",
+            parsed.journal.findings
+        );
+    }
+    let fine = including("x.csv", &[("x.csv", CSV), ("x.csv.rules", RULES)]);
+    assert_eq!(fine.journal.unsafe_for_hledger(), None);
+}
+
+// hledger picks how to read a file by its extension.
+#[test]
+fn a_rules_file_or_csv_data_is_never_the_journal_itself() {
+    let evil = "comment\nsource | touch canary\n";
+    for name in ["evil.rules", "EVIL.RULES", "x.csv", "x.Tsv"] {
+        let vault = mem(&[(name, evil)]);
+        let error = parse_journal_in(&vault, &vp(name), &HashMap::new())
+            .expect_err(name)
+            .to_string();
+        assert!(error.contains("not a journal"), "{error}");
+    }
+    // Text already in hand is not a file hledger could be given: an import
+    // checks the entries it makes under the data file's name.
+    let made = "2026-01-01 x\n    a  $1\n    b\n";
+    assert!(parse_journal(made, "bank.csv").is_ok());
+}
+
 #[test]
 fn hidden_system_and_network_files_are_refused_by_every_route() {
     let files = [

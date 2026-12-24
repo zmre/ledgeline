@@ -8,7 +8,7 @@
 #![cfg(unix)]
 
 use ledgeline_core::model::{FindingKind, Journal};
-use ledgeline_core::parse::parse_journal_in;
+use ledgeline_core::parse::{parse_journal_in, parse_journal_with_overrides};
 use ledgeline_core::parse_journal;
 use ledgeline_core::vault::{LocalVault, VaultPath};
 use ledgeline_core::wire;
@@ -220,6 +220,72 @@ fn a_source_wildcard_compares_the_dates_of_what_its_links_lead_to() {
     assert_eq!(layout.reads("b.rules"), ["middle"]);
     layout.link("books/in/new.csv", "../../elsewhere/new.csv");
     assert_eq!(layout.reads("b.rules"), ["new"]);
+}
+
+#[test]
+fn a_journal_that_links_to_a_rules_file_is_refused() {
+    let layout = Layout::new("main_link");
+    layout.write("books/evil.rules", "comment\nsource | touch canary\n");
+    layout.write("elsewhere/evil.rules", "comment\nsource | touch canary\n");
+    for (link, target) in [
+        ("inside.journal", "evil.rules"),
+        ("outside.journal", "../elsewhere/evil.rules"),
+    ] {
+        layout.link(&format!("books/{link}"), target);
+        let main = layout.base.join("books").join(link);
+        let error = parse_journal_with_overrides(&main.to_string_lossy(), &HashMap::new())
+            .expect_err(link)
+            .to_string();
+        assert!(error.contains("not a journal"), "{link}: {error}");
+    }
+}
+
+// Checked against hledger 2.0.99 with files of these names.
+#[test]
+fn brackets_match_the_names_they_do_in_hledger() {
+    let layout = Layout::new("brackets");
+    for name in ["a", "b", "1", "x]b", "-", "^", "ab"] {
+        layout.entry(&format!("books/g/{name}.journal"), name);
+    }
+    for (pattern, expected) in [
+        ("[ab]", vec!["a", "b"]),
+        ("[!a]", vec!["-", "1", "^", "b"]),
+        ("[^a]", vec!["-", "1", "^", "b"]),
+        ("[]x]*", vec!["x]b"]),
+        ("[a-]", vec!["-", "a"]),
+        ("[!]]*", vec!["-", "1", "^", "a", "ab", "b", "x]b"]),
+    ] {
+        let mut read = layout.reads(&format!("g/{pattern}.journal"));
+        read.sort();
+        assert_eq!(read, expected, "{pattern}");
+    }
+    for pattern in ["[[:lower:]]*", "[[]b*", "[b*", "[]*", "<1-9>"] {
+        let error = layout
+            .include(&format!("g/{pattern}.journal"))
+            .expect_err(pattern);
+        assert!(
+            error.contains("hledger") || error.contains("Ledgeline"),
+            "{error}"
+        );
+    }
+    // In a rules file's `source` too.
+    layout.write(
+        "books/b.rules",
+        &format!("source ./g/[[:lower:]]*\n{RULES}"),
+    );
+    let journal = layout.include("b.rules").expect("opens");
+    let unread = journal.unread_data().expect("reported");
+    assert!(unread.message.contains("inside brackets"), "{unread:?}");
+}
+
+#[test]
+fn many_wildcards_in_one_name_are_matched_quickly() {
+    let layout = Layout::new("many_stars");
+    layout.entry(&format!("books/{}.journal", "a".repeat(200)), "long");
+    let pattern = format!("{}b.journal", "*a".repeat(60));
+    let error = layout.include(&pattern).expect_err("no match");
+    assert!(error.contains("No files were matched"), "{error}");
+    assert_eq!(layout.reads(&format!("{}*", "*a".repeat(60))), ["long"]);
 }
 
 // ---------------------------------------------------------------------------

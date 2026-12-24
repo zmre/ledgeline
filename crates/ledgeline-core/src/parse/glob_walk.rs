@@ -185,6 +185,9 @@ impl GlobWalk<'_> {
             frontier = self.matching(&frontier, "**", EntryKind::Dir)?;
             all.extend(frontier.iter().cloned());
         }
+        // A second `**` reaches some of them twice.
+        all.sort();
+        all.dedup();
         Ok(all)
     }
 

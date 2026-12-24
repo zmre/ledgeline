@@ -339,6 +339,27 @@ fn preflight_refuses_what_a_wildcard_would_show_only_hledger() {
     assert!(text.contains("a\\b.csv"), "{text}");
 }
 
+// hledger is given the file the link leads to, and picks how to read it by
+// its extension.
+#[cfg(unix)]
+#[test]
+fn a_journal_that_links_to_a_rules_file_is_refused() {
+    let o = Outside::new();
+    let evil = "comment\nsource | touch canary\n";
+    o.write("books/evil.rules", evil);
+    o.write("shared/evil.rules", evil);
+    o.link("books/in.journal", "evil.rules");
+    o.link("books/out.journal", "../shared/evil.rules");
+    let root = o.root();
+    for name in ["in.journal", "out.journal"] {
+        let journals = root
+            .resolve_journals(&vp("r.md"), &frontmatter(&[name]))
+            .expect("a link to a file");
+        let (_, text) = refusal(root.preflight(&journals.paths));
+        assert!(text.contains("not a journal"), "{name}: {text}");
+    }
+}
+
 /// A temp folder with `books/` (the root) beside `shared/`, `home/` (the
 /// `~` the vault expands, never the real one) and `.hidden/`.
 struct Outside {

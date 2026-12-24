@@ -1913,10 +1913,10 @@ struct Trees {
 
 impl Trees {
     fn new(state: &Host, base: &JournalEditor, staged: &JournalEditor) -> Result<Self, String> {
-        // Rules Ledgeline refused may hold a command, which hledger would run.
+        // Rules Ledgeline didn't read may hold a command, which hledger would run.
         if [base, staged]
             .iter()
-            .any(|editor| editor.journal().unread_data().is_some())
+            .any(|editor| editor.journal().unsafe_for_hledger().is_some())
         {
             return Err("the books include CSV data that Ledgeline doesn't read".to_string());
         }

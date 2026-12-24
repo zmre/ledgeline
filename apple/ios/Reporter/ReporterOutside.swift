@@ -36,14 +36,22 @@ final class ReporterOutside: ReporterActions {
         self.model = model
     }
 
-    private func inTurn<T: Sendable>(_ job: @escaping @MainActor () async throws -> T) async throws -> T {
+    /// `untilCancelled` ends the job when the caller is cancelled; any other
+    /// is finished once asked for, so that no entry is left half logged.
+    private func inTurn<T: Sendable>(
+        untilCancelled: Bool = false, _ job: @escaping @MainActor () async throws -> T
+    ) async throws -> T {
         let before = self.last
         let task = Task { @MainActor in
             await before?.value
             return try await job()
         }
         self.last = Task { _ = try? await task.value }
-        return try await task.value
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            if untilCancelled { task.cancel() }
+        }
     }
 
     // MARK: Asked from outside
@@ -53,11 +61,16 @@ final class ReporterOutside: ReporterActions {
         ReporterAppDelegate.perform(request, books)
     }
 
-    func log(_ line: String, to account: String, in id: UUID) async throws -> String {
+    func log(_ line: String, to account: String, in id: UUID, unlessDone: Bool) async throws -> String {
         self.model.store.reload()
         guard let books = model.store.ledger(id) else { throw ReporterActionError.gone(LogLine.leaf(account)) }
         guard self.model.logAccess(to: books) != .locked else { throw ReporterActionError.locked(books.name) }
         return try await self.inTurn {
+            // The job before this one may have logged it, and has renewed the
+            // files by now.
+            if unlessDone, self.files?.trackers(id)?.isDone(account, on: LogLine.iso(.now)) == true {
+                return LogLine.leaf(account)
+            }
             let what = try await self.withEngine(books) { engine in
                 let client = TrackClient(engine: engine, origin: self.model.config.origin)
                 let pick = TrackClient.Pick(account: account, from: nil, commodity: nil)
@@ -123,7 +136,8 @@ final class ReporterOutside: ReporterActions {
     func refreshInBackground() async {
         self.scheduleRefresh()
         self.model.store.reload()
-        try? await self.inTurn { await self.sync(rereading: true) }
+        // iOS cancels this when its time is up.
+        try? await self.inTurn(untilCancelled: true) { await self.sync(rereading: true) }
     }
 
     private func scheduleRefresh() {

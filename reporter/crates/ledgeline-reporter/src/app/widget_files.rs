@@ -17,7 +17,9 @@
 //! hledger is installed, since hledger's own clock can't be moved.
 //!
 //! **Failures** stay where they are: a block that can't be worked out has a
-//! file that says why, in words for a phone.
+//! file that says why, in words for a phone. While a journal is still to be
+//! downloaded, the files of the blocks that read it stay as they were, and so
+//! do its trackers on the days they have.
 //!
 //! **Writes.** Each file is replaced whole (a temporary file, then a rename),
 //! the index last, so what it names exists. A file whose contents are the
@@ -52,7 +54,7 @@ use sha2::{Digest, Sha256};
 
 use super::blocks::{self, NEEDS_JOURNAL};
 use super::folder::OpenFolder;
-use super::vault::View;
+use super::vault::{View, is_markdown};
 use super::{prefs, track};
 
 const VERSION: u32 = 1;
@@ -72,8 +74,9 @@ const WORKERS: usize = 4;
 pub(crate) struct Request<'a> {
     /// The favourites, for the trackers' slots.
     pub pinned: &'a [Favourite],
-    /// Files listed in the folder but not on the device: a report among them
-    /// keeps what was last written for it.
+    /// Files the reports read that are listed in the folder but not on the
+    /// device: what was last written for a report among them, or worked out
+    /// from a journal among them, is kept.
     pub away: &'a [String],
     /// The days, `YYYY-MM-DD`, today first.
     pub days: &'a [String],
@@ -149,7 +152,23 @@ struct TrackersFile {
 #[derive(Serialize)]
 struct TrackersDay {
     day: String,
-    trackers: Vec<Glance>,
+    trackers: Vec<Shown>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Shown {
+    Now(Box<Glance>),
+    /// As last written.
+    Kept(Value),
+}
+
+impl Request<'_> {
+    /// Whether a journal, or what one reads, is still to be downloaded: an
+    /// error reading the books is no news then.
+    fn is_waiting(&self) -> bool {
+        self.away.iter().any(|path| !is_markdown(path))
+    }
 }
 
 /// Work everything out for `request`'s days and write it into `out`.
@@ -163,9 +182,11 @@ pub(crate) fn write(
     out: &Path,
 ) -> Result<WidgetFiles, String> {
     std::fs::create_dir_all(out).map_err(|e| failed(out, &e))?;
-    let old: Option<Value> = std::fs::read(out.join(INDEX))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let read_old = |name: &str| -> Option<Value> {
+        let bytes = std::fs::read(out.join(name)).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    };
+    let old = read_old(INDEX);
 
     let mut index = Vec::new();
     let mut changed = Vec::new();
@@ -185,6 +206,13 @@ pub(crate) fn write(
         .iter()
         .flat_map(|report| report.blocks.iter().map(move |block| (report, block)))
         .filter(|(_, block)| block.shown.is_ok())
+        .filter(|(report, block)| {
+            let keeps = request.is_waiting() && report.inputs.is_err();
+            !(keeps
+                && out
+                    .join(block_file(&report.path, &block.block.id))
+                    .is_file())
+        })
         .collect();
     let engines: Vec<(String, NativeEngine)> = request
         .days
@@ -209,7 +237,8 @@ pub(crate) fn write(
         put(&block_file(&report.path, &block.block.id), &file?)?;
     }
 
-    let trackers = trackers(folder, request);
+    let old_trackers = read_old(TRACKERS).filter(|old| old["version"] == VERSION);
+    let trackers = trackers(folder, request, old_trackers.as_ref());
     let count = trackers.days.first().map_or(0, |day| day.trackers.len());
     put(TRACKERS, &json(&trackers)?)?;
 
@@ -335,7 +364,9 @@ fn block_day(report: &ReadReport, read: &ReadBlock, day: &str, engine: &NativeEn
     let drawn = guarded(|| {
         let inputs = report.inputs.as_ref().map_err(Clone::clone)?;
         let spec = read.spec.as_ref().map_err(Clone::clone)?;
-        let table = engine.run(spec, inputs).map_err(|e| no_table(&e))?;
+        let table = engine
+            .run(spec, inputs)
+            .map_err(|e| inputs.redactor().apply(&no_table(&e)))?;
         let ctx = RenderContext {
             width: WIDTH,
             theme: ThemeMode::Snapshot,
@@ -427,10 +458,11 @@ fn in_parallel<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T
 // Trackers
 // ===========================================================================
 
-/// Every tracker of the folder's Track journals on each day.
-fn trackers(folder: &OpenFolder, request: &Request<'_>) -> TrackersFile {
+/// Every tracker of the folder's Track journals on each day; those of a
+/// journal still to be downloaded as `old` has them.
+fn trackers(folder: &OpenFolder, request: &Request<'_>, old: Option<&Value>) -> TrackersFile {
     let days: Vec<&str> = request.days.iter().map(String::as_str).collect();
-    let mut found: Vec<Vec<Glance>> = days.iter().map(|_| Vec::new()).collect();
+    let mut found: Vec<Vec<Shown>> = days.iter().map(|_| Vec::new()).collect();
     let mut problems = Vec::new();
     // The same account may be tracked in two journals: a favourite is the
     // first's, as in the quick logger.
@@ -462,10 +494,17 @@ fn trackers(folder: &OpenFolder, request: &Request<'_>) -> TrackersFile {
         match read {
             Ok(read) => {
                 for (day, list) in found.iter_mut().zip(read) {
-                    day.extend(list);
+                    day.extend(list.into_iter().map(|glance| Shown::Now(Box::new(glance))));
                 }
             }
-            Err(why) => problems.push(why),
+            Err(why) => {
+                problems.push(why);
+                if let Some(old) = old.filter(|_| request.is_waiting()) {
+                    for (on, day) in found.iter_mut().zip(&days) {
+                        on.extend(kept(old, path, day).cloned().map(Shown::Kept));
+                    }
+                }
+            }
         }
     }
     TrackersFile {
@@ -480,6 +519,17 @@ fn trackers(folder: &OpenFolder, request: &Request<'_>) -> TrackersFile {
             })
             .collect(),
     }
+}
+
+/// `journal`'s trackers on `day` in the trackers file `old`.
+fn kept<'a>(old: &'a Value, journal: &VaultPath, day: &str) -> impl Iterator<Item = &'a Value> {
+    let on = old["days"]
+        .as_array()
+        .and_then(|days| days.iter().find(|on| on["day"] == day))
+        .and_then(|on| on["trackers"].as_array());
+    on.into_iter()
+        .flatten()
+        .filter(move |tracker| tracker["journal"] == journal.as_str())
 }
 
 /// One journal's trackers on each day, in the Today cards' order.
@@ -525,7 +575,8 @@ fn with_parsed<T>(
             .get(at)
             .map(read)
             .ok_or_else(|| format!("{journal} couldn't be read")),
-        // Some books are fine for Track and not for a report (a CSV include).
+        // Some books are fine for Track and not for a report (an include that
+        // can't be read).
         Err(refused) => track::parse_books(&*track::books_vault(folder), journal)
             .map(|parsed| read(&parsed))
             .map_err(|_| refused.without_hledger()),

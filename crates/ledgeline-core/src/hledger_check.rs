@@ -38,7 +38,8 @@
 //! Where Ledgeline can't give hledger's answer exactly, a command answers
 //! [`Outcome::Unchecked`] with the reason, never a pass: included CSV data
 //! or another file that only Ledgeline doesn't read
-//! ([`Journal::unread_data`]: hledger reads and checks it), and what [`crate::assert_rules::check_assert_rules`] can't evaluate. A command whose
+//! ([`Journal::unread_data`]: hledger reads and checks it), and what
+//! [`crate::assert_rules::check_assert_rules`] can't evaluate. A command whose
 //! undecided check is followed by a certain failure still fails: hledger fails
 //! it either way.
 //!

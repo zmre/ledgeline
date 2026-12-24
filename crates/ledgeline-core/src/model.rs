@@ -1487,15 +1487,29 @@ impl Journal {
 
     /// The first file an `include` names that hledger may read and the parse
     /// would not ([`FindingKind::CsvUnread`], [`FindingKind::IncludeSkipped`]).
-    /// Its transactions are missing, so no total over the rest is the books'. Nor are such books to
-    /// be handed to hledger: rules may hold a command (`source … |`), which it
-    /// would run.
+    /// Its transactions are missing, so no total over the rest is the books'.
     #[must_use]
     pub fn unread_data(&self) -> Option<&ParseFinding> {
         self.findings.iter().find(|finding| {
             matches!(
                 finding.kind,
                 FindingKind::CsvUnread | FindingKind::IncludeSkipped
+            )
+        })
+    }
+
+    /// Why these books are never to be handed to hledger: an `include` whose
+    /// file the parse didn't read, for any reason. A rules file may hold a
+    /// command (`source … |`), which hledger would run, and only a file that
+    /// was read is known to hold none. That goes for
+    /// [`FindingKind::CsvInclude`] as well: hledger is expected to refuse
+    /// those, but nothing here may depend on it.
+    #[must_use]
+    pub fn unsafe_for_hledger(&self) -> Option<&ParseFinding> {
+        self.findings.iter().find(|finding| {
+            matches!(
+                finding.kind,
+                FindingKind::CsvInclude | FindingKind::CsvUnread | FindingKind::IncludeSkipped
             )
         })
     }
