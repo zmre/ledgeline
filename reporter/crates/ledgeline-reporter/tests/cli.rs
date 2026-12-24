@@ -422,7 +422,8 @@ fn rules_trap(include: &str) -> (tempfile::TempDir, PathBuf) {
         format!("{include}\n\n2026-01-01 x\n    assets:a  $1\n    equity\n"),
     )
     .expect("journal");
-    for name in ["evil.rules", "data/evil.RULES"] {
+    // Linux tells the first two apart; elsewhere they are one file.
+    for name in ["evil.rules", "EVIL.Rules", "data/evil.RULES"] {
         std::fs::write(
             root.join(name),
             format!(
