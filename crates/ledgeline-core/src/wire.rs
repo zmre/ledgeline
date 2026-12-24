@@ -1301,7 +1301,7 @@ fn duplicate_declaration_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
 /// `file`, for a message: its path relative to the main journal's folder
 /// when it is inside it (`2025/accounts.journal`), else its bare file name.
 /// Never an absolute path (see [`WireJournalInfo`]'s `file`).
-fn journal_relative_name(journal: &Journal, file: &Path) -> String {
+pub(crate) fn journal_relative_name(journal: &Journal, file: &Path) -> String {
     let main = journal.source_files.first();
     let file = if file.as_os_str().is_empty() {
         main.map_or(Path::new(&journal.source_name), PathBuf::as_path)

@@ -286,6 +286,23 @@ fn a_rules_file_with_a_command_is_refused_and_never_run() {
         }
     }
     assert!(!canary.exists());
+
+    // Also in rules with another fault, which hledger may not see as one: a
+    // caller asks `unread_data` before it hands the books to hledger.
+    write(
+        "evil.rules",
+        &format!("source data.csv | x\nnonsense\n{RULES}"),
+    );
+    for include in ["evil.rules", "x.csv"] {
+        let text = format!("include {include}\n");
+        let main = books.join("main.journal");
+        let journal = parse_journal(&text, &main.to_string_lossy()).expect("reads");
+        let unread = journal.unread_data().expect("refused");
+        assert!(
+            unread.message.contains("never runs a command"),
+            "{unread:?}"
+        );
+    }
 }
 
 #[test]
@@ -722,4 +739,52 @@ fn the_desktop_s_vault_reads_them_too() {
     let (vault, main) = LocalVault::for_journal(&dir.path().join("main.journal")).expect("a vault");
     let parsed = parse_journal_in(&vault, &main, &HashMap::new()).expect("reads");
     assert_eq!(parsed.journal.transactions.len(), 4);
+}
+
+/// Applying a deposit to an invoice, or linking the two, writes a tag. An
+/// entry made from CSV data can't hold one, so it is never offered.
+#[test]
+fn settlement_never_offers_an_entry_it_could_not_tag() {
+    use ledgeline_core::accrual::{AccrualRoles, apply, settle};
+
+    let text = "account assets:bank  ; type: C\n\
+                account assets:receivable  ; type: A, kpi: receivable\n\
+                account revenue:work  ; type: R\n\n\
+                2026-03-05 deposit written here\n    assets:bank   $100.00\n    revenue:work\n\n\
+                2026-03-06 payment written here\n    assets:bank   $80.00\n    assets:receivable\n\n\
+                include cash.csv\ninclude paid.csv\n";
+    let rules = |account2: &str| {
+        format!(
+            "fields date, description, amount\naccount1 assets:bank\naccount2 {account2}\n\
+             currency $\n"
+        )
+    };
+    let parsed = read(&mem(&[
+        ("main.journal", text),
+        ("cash.csv", "2026-03-05,deposit from the csv,100.00\n"),
+        ("cash.csv.rules", &rules("revenue:work")),
+        ("paid.csv", "2026-03-06,payment from the csv,80.00\n"),
+        ("paid.csv.rules", &rules("assets:receivable")),
+    ]));
+    let journal = &parsed.journal;
+    assert_eq!(journal.transactions.len(), 4, "{:?}", journal.findings);
+    let name = |position: usize| journal.transactions[position].description.as_str();
+    let settings = settle::SettleSettings::default();
+
+    let mut due = journal.transactions[0].postings[0].amounts[0].clone();
+    due.quantity = ledgeline_core::Dec::new(10_000, 2);
+    let invoice = apply::CashInvoice {
+        number: "7".to_string(),
+        party: None,
+        date: "2026-03-01".to_string(),
+        due,
+    };
+    let deposits = apply::candidates(journal, &invoice, &settings, "2026-03-31");
+    let deposits: Vec<&str> = deposits.iter().map(|c| name(c.position)).collect();
+    assert_eq!(deposits, ["deposit written here"]);
+
+    let roles = AccrualRoles::of(journal);
+    let payments = settle::candidates(journal, &roles, &settings, "2026-03-31");
+    let payments: Vec<&str> = payments.iter().map(|c| name(c.at.position)).collect();
+    assert_eq!(payments, ["payment written here"]);
 }

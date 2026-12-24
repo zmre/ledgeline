@@ -297,6 +297,23 @@ async fn open_starts_the_editor_on_the_file_and_line() {
         assert!(std::path::Path::new(&argv[0]).is_absolute());
         assert_eq!(argv[1], format!("+{line}"), "{request}");
     }
+
+    // An entry made from included CSV data opens the data, at its row.
+    tree.write("bank.csv", "date,what,amount\n2026-03-01,tea,-2\n");
+    tree.write(
+        "bank.csv.rules",
+        "skip 1\nfields date, description, amount\n",
+    );
+    tree.write("main.journal", &format!("{MAIN}include bank.csv\n"));
+    let (code, reply) = open(&tree.state(), r#"{"transaction": 3}"#).await;
+    assert_eq!(code, StatusCode::OK, "{reply}");
+    assert_eq!(reply, json!({"file": "bank.csv", "line": 2}));
+    let argv = argv_written(&out);
+    assert_eq!(
+        std::fs::canonicalize(&argv[0]).unwrap(),
+        root.join("bank.csv")
+    );
+    assert_eq!(argv[1], "+2");
 }
 
 #[cfg(unix)]
