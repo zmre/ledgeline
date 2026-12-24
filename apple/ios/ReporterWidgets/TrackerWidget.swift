@@ -228,18 +228,30 @@ private struct TrackerWidgetView: View {
                         Text(shown.name).font(.system(size: 9)).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6)
                     }
                 }
+            } else if let goal = shown.tracker.goal {
+                Gauge(value: min(max(goal.share, 0), 1)) {} currentValueLabel: { self.number(shown) }
+                    .gaugeStyle(.accessoryCircularCapacity)
             } else {
-                Gauge(value: min(max(shown.tracker.goal?.share ?? 0, 0), 1)) {
-                    Text(shown.name).lineLimit(1)
-                } currentValueLabel: {
-                    Text(shown.value).minimumScaleFactor(0.5)
+                ZStack {
+                    AccessoryWidgetBackground()
+                    self.number(shown).padding(.horizontal, 6)
                 }
-                .gaugeStyle(.accessoryCircular)
             }
         }
         .widgetAccentable()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(self.words(shown))
+    }
+
+    /// The number over its name. There is no room for the unit.
+    private func number(_ shown: TrackerShown) -> some View {
+        let unit = shown.tracker.unit.map { " \($0)" } ?? ""
+        let bare = !unit.isEmpty && shown.value.hasSuffix(unit) ? String(shown.value.dropLast(unit.count)) : shown.value
+        return VStack(spacing: 0) {
+            Text(bare).font(.system(size: 17, weight: .semibold, design: .rounded)).minimumScaleFactor(0.5)
+            Text(shown.name).font(.system(size: 9)).minimumScaleFactor(0.6)
+        }
+        .lineLimit(1).frame(maxWidth: 40)
     }
 
     private func rectangle(_ shown: TrackerShown) -> some View {

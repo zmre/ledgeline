@@ -33,8 +33,10 @@ struct LogValueIntent: AppIntent {
             word = number
         }
         do {
-            let what = try await ReporterActionHost.actions()
+            let entry = try await ReporterActionHost.actions()
                 .log(LogLine.line(word, note: self.note ?? ""), to: address.name, in: address.books)
+            // An entry for a check reads "done pushups".
+            let what = self.tracker.isCheck ? self.tracker.name : entry
             return .result(value: what, dialog: "Logged \(what).")
         } catch let error as ReporterActionError {
             throw error

@@ -459,7 +459,9 @@ private struct PlotFigure: View {
                 ? BarMark(x: .value("Value", value), y: .value("Period", key), stacking: stacking)
                 : BarMark(x: .value("Period", key), y: .value("Value", value), stacking: stacking)
             bar.foregroundStyle(color).cornerRadius(self.figure.stacked == true ? 0 : 2)
-                .position(by: .value("Series", self.figure.stacked == true ? "" : series.name))
+                .position(
+                    by: .value("Series", self.figure.stacked == true ? "" : series.name), axis: sideways ? .vertical : .horizontal
+                )
         } else {
             if self.figure.area == true {
                 AreaMark(
@@ -504,10 +506,19 @@ private struct PlotAxes: ViewModifier {
 
     func body(content: Content) -> some View {
         if self.sideways {
-            content.chartXAxis { self.values }.chartYAxis { self.periods }
+            content.chartXAxis { self.values }.chartYAxis { self.periods }.chartXScale(domain: self.reach)
+                .chartYScale(domain: self.shownKeys)
         } else {
-            content.chartYAxis { self.values }.modifier(PeriodAxis(axes: self))
+            content.chartYAxis { self.values }.chartYScale(domain: self.reach).modifier(PeriodAxis(axes: self))
         }
+    }
+
+    /// First tick to last, as the report draws it: left alone, Swift Charts
+    /// starts at zero and squeezes a weight into the top of the chart.
+    private var reach: ClosedRange<Double> {
+        let values = self.ticks.map(\.value)
+        guard let low = values.min(), let high = values.max(), low < high else { return 0 ... max(values.max() ?? 1, 1) }
+        return low ... high
     }
 
     /// A line's periods are places along the axis: a label only as wide as its
@@ -517,7 +528,7 @@ private struct PlotAxes: ViewModifier {
 
         func body(content: Content) -> some View {
             if self.axes.bars {
-                content.chartXAxis { self.axes.periods }
+                content.chartXAxis { self.axes.periods }.chartXScale(domain: self.axes.shownKeys)
             } else {
                 content.chartXAxis { self.axes.places }
                     .chartXScale(domain: 0 ... max(self.axes.points.count - 1, 1))
@@ -564,11 +575,23 @@ private struct PlotAxes: ViewModifier {
             .filter { (self.points.count - 1 - $0.offset).isMultiple(of: every) }.map { ($0.offset, $0.element) }
     }
 
+    /// The bars drawn, in order. Spelled out, or Swift Charts puts the labels
+    /// under the first bars instead of their own.
+    private var shownKeys: [String] {
+        self.points.dropFirst(self.first).map(\.key)
+    }
+
     private var periods: some AxisContent {
         let named = self.named
-        return AxisMarks(values: named.map(\.point.key)) { mark in
-            if mark.index < named.count {
-                AxisValueLabel { Text(named[mark.index].point.tick).font(.system(size: 9)).lineLimit(1) }
+        // Beside a sideways bar, Swift Charts hangs a label from the top of the
+        // bar's band: thick bands (few bars) need it lower than thin ones.
+        let beside = UnitPoint(x: 1, y: self.shownKeys.count > 5 ? 0.25 : 0)
+        return AxisMarks(
+            preset: self.sideways ? .aligned : .automatic, position: self.sideways ? .leading : .bottom,
+            values: named.map(\.point.key)
+        ) { mark in
+            if let key = mark.as(String.self), let place = named.first(where: { $0.point.key == key }) {
+                AxisValueLabel(anchor: self.sideways ? beside : nil) { Text(place.point.tick).font(.system(size: 9)).lineLimit(1) }
             }
         }
     }

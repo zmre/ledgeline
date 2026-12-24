@@ -262,7 +262,8 @@ private struct DashboardWidgetView: View {
     }
 
     private var grid: some View {
-        let columns = self.family == .systemExtraLarge ? 3 : 2
+        // Four make a square, not a row of three and one over.
+        let columns = self.family == .systemExtraLarge && self.entry.figures.count != 4 ? 3 : 2
         let shown = Array(self.entry.figures.prefix(columns * 2))
         return Grid(horizontalSpacing: 14, verticalSpacing: 12) {
             ForEach(Array(stride(from: 0, to: shown.count, by: columns)), id: \.self) { start in

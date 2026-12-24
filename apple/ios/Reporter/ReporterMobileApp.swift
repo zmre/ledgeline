@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 
 /// Ledgeline Reporter for iOS and iPadOS. Named so as not to clash with the
@@ -17,6 +18,8 @@ struct ReporterMobileApp: App {
         let outside = ReporterOutside.shared(for: model)
         ReporterActionHost.current = outside
         ReporterRouter.desk.onWrite = outside.booksChanged
+        // iOS forgets the names in the phrases when the app is updated.
+        ReporterPhrases.updateAppShortcutParameters()
     }
 
     var body: some Scene {
