@@ -291,6 +291,75 @@ fn refresh_reloads_only_what_changed_and_waits_out_an_eviction() {
     assert_eq!(back.outcome, RefreshOutcome::Unchanged);
 }
 
+/// Data another app rewrites (`include x.csv`): a new version, or new rules,
+/// is read again, an evicted file is waited for, and one that can't be read
+/// costs its own entries only.
+#[test]
+fn included_csv_data_is_refreshed_and_waited_for() {
+    const RULES: &str = "fields date, description, amount\naccount1 health:steps\n";
+    let row = |day: u8| format!("2026-03-0{day},steps,1000\n");
+    let f = fixture_with(
+        MemVault::new()
+            .with_file("main.journal", format!("{JOURNAL}\ninclude steps.csv\n"))
+            .with_file("steps.csv", row(1))
+            .with_file("steps.csv.rules", RULES),
+    );
+    let before = transaction_count(&f.app);
+    let refresh = || block_on(f.app.refresh()).unwrap();
+    assert_eq!(refresh().outcome, RefreshOutcome::Unchanged);
+
+    f.mem.modify_externally("steps.csv", row(1) + &row(2));
+    assert_eq!(refresh().outcome, RefreshOutcome::Reloaded);
+    assert_eq!(transaction_count(&f.app), before + 1);
+
+    f.mem
+        .modify_externally("steps.csv.rules", format!("{RULES}skip 1\n"));
+    assert_eq!(refresh().outcome, RefreshOutcome::Reloaded);
+    assert_eq!(transaction_count(&f.app), before);
+
+    for file in ["steps.csv", "steps.csv.rules"] {
+        f.mem.set_availability(file, Availability::NotDownloaded);
+        let pending = refresh();
+        assert_eq!(pending.outcome, RefreshOutcome::Pending, "{file}");
+        assert_eq!(pending.not_downloaded, [file]);
+        assert!(f.mem.download_requests().contains(&vp(file)));
+        assert_eq!(transaction_count(&f.app), before);
+        f.mem.set_availability(file, Availability::Local);
+        assert_eq!(refresh().outcome, RefreshOutcome::Unchanged);
+    }
+
+    f.mem
+        .modify_externally("steps.csv", "heading\nnot a date,x,1\n");
+    let broken = refresh();
+    assert_eq!(broken.outcome, RefreshOutcome::Reloaded);
+    assert!(broken.editable);
+    assert_eq!(transaction_count(&f.app), before - 1);
+}
+
+#[test]
+fn opening_over_csv_data_not_downloaded_names_it() {
+    let mem = Arc::new(
+        MemVault::new()
+            .with_file("main.journal", "include steps.csv\n")
+            .with_file("steps.csv", "2026-03-01,1\n")
+            .with_file("steps.csv.rules", "fields date, amount\n"),
+    );
+    mem.set_availability("steps.csv.rules", Availability::NotDownloaded);
+    let dirs = tempfile::tempdir().unwrap();
+    let error = LedgelineApp::with_vault(
+        Arc::clone(&mem) as Arc<dyn Vault>,
+        vp("main.journal"),
+        AppDirs::under(dirs.path()),
+        false,
+    )
+    .err()
+    .expect("the open fails");
+    let MobileError::NotDownloaded { paths } = error else {
+        panic!("expected NotDownloaded, got {error:?}");
+    };
+    assert_eq!(paths, ["steps.csv.rules"]);
+}
+
 /// A synced-in edit that does not parse keeps the last good snapshot, and once
 /// it is fixed, editing comes back.
 #[test]

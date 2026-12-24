@@ -965,26 +965,24 @@ impl AppState {
     }
 
     /// Every file a live-reload watcher should watch: the journal's sources
-    /// ([`Self::source_files`]), the CSV data and rules files it includes (with
-    /// the file a `source` rule names now, which may be newer than the one
+    /// and the CSV data and rules files they include ([`Self::files_read`]),
+    /// the file a `source` rule names now (which may be newer than the one
     /// read), plus the `hledger.conf` in force and the one a
     /// first settings write would create beside the journal — a change to
     /// either changes what the reports read.
     #[must_use]
     pub fn watched_files(&self) -> Vec<PathBuf> {
-        let mut files = self.source_files();
+        let mut files = self.files_read();
         let snapshot = self.snapshot();
         let location = snapshot.storage();
         // The recognition file is not included, so it is not a
         // source; an outside edit to it still has to refresh.
         let recognition = accrual_api::recognition_key(self, &snapshot);
-        let data = snapshot.journal.data_files.iter().map(|file| &file.path);
         for path in self
             .conf()
             .watch_paths(location.as_deref())
             .into_iter()
             .chain(recognition)
-            .chain(data.cloned())
             .chain(self.chosen_data())
         {
             if !files.contains(&path) {
@@ -1091,6 +1089,13 @@ impl AppState {
     #[must_use]
     pub fn source_files(&self) -> Vec<PathBuf> {
         self.snapshot().journal.source_files.clone()
+    }
+
+    /// [`Self::source_files`] and the CSV data and rules files they include
+    /// ([`Journal::dependencies`]): everything a re-read will read.
+    #[must_use]
+    pub fn files_read(&self) -> Vec<PathBuf> {
+        self.snapshot().journal.dependencies().cloned().collect()
     }
 
     /// The write-path editor mutex, shared by all clones. Used by [`edit_api`] to
