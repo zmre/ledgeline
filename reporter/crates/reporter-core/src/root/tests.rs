@@ -301,8 +301,9 @@ fn preflight_reads_csv_data_and_stamps_every_file_it_came_from() {
     assert!(inputs.sources().iter().all(|s| !s.revision.is_empty()));
 }
 
-// hledger follows a link a wildcard matches, and reads a name no vault path
-// can hold; Ledgeline does neither, so it says so instead of letting hledger.
+// hledger follows a link a wildcard matches, and so does the parse, so a
+// command behind one is found first. What only hledger would read (a link the
+// guards refuse, a name no vault path can hold) is refused.
 #[cfg(unix)]
 #[test]
 fn preflight_refuses_what_a_wildcard_would_show_only_hledger() {
@@ -312,11 +313,26 @@ fn preflight_refuses_what_a_wildcard_would_show_only_hledger() {
     o.write("books/main.journal", "include *.csv\n");
     o.root().preflight(&[vp("main.journal")]).expect("reads");
 
-    o.write("shared/evil.csv", "2026-01-01,x,1\n");
-    o.link("books/evil.csv", "../shared/evil.csv");
+    o.write("shared/linked.csv", "2026-01-01,x,1\n");
+    o.link("books/linked.csv", "../shared/linked.csv");
+    o.write("books/linked.csv.rules", RULES);
+    let inputs = o.root().preflight(&[vp("main.journal")]).expect("reads");
+    assert_eq!(inputs.parsed()[0].journal.transactions.len(), 2);
+
+    let evil = format!("source | touch canary\n{RULES}");
+    o.write("shared/evil.rules", &evil);
+    std::fs::remove_file(o.path("books/linked.csv.rules")).expect("remove");
+    o.link("books/linked.csv.rules", "../shared/evil.rules");
     let (_, text) = refusal(o.root().preflight(&[vp("main.journal")]));
-    assert!(text.contains("also matches evil.csv"), "{text}");
-    std::fs::remove_file(o.path("books/evil.csv")).expect("unlink");
+    assert!(!text.contains("canary"), "{text}");
+    std::fs::remove_file(o.path("books/linked.csv")).expect("unlink");
+
+    o.write(".hidden/x.csv", "2026-01-01,x,1\n");
+    o.link("books/hidden.csv", "../.hidden/x.csv");
+    let (_, text) = refusal(o.root().preflight(&[vp("main.journal")]));
+    assert!(text.contains("main.journal:1"), "{text}");
+    assert!(text.contains("hidden location"), "{text}");
+    std::fs::remove_file(o.path("books/hidden.csv")).expect("unlink");
 
     o.write("books/a\\b.csv", "2026-01-01,x,1\n");
     let (_, text) = refusal(o.root().preflight(&[vp("main.journal")]));

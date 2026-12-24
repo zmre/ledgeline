@@ -133,6 +133,7 @@ hledger 2 checks things hledger 1.x didn't. Ledgeline reports them in the [Probl
 | [Assert directive](journal/problems.md#assert-directive) | An `assert` rule failed, or uses something Ledgeline can't check |
 | [Syntax hledger 2 refuses](journal/problems.md#syntax-hledger-2-refuses) | A line hledger 1.x read but hledger 2.0 won't open |
 | [Included CSV not read](journal/problems.md#included-csv-not-read) | The journal `include`s CSV data that can't be converted, or that Ledgeline won't read |
+| [Wildcard include not read in full](journal/problems.md#wildcard-include-not-read-in-full) | A wildcard `include` matches something hledger reads and Ledgeline won't |
 | [Lot tracking](journal/problems.md#lot-tracking) | An entry or `lots:` tag hledger 2's lot tracking refuses |
 | [hledger 1.x and lots](journal/problems.md#hledger-1x-and-lots) | The book uses lots, and the hledger Ledgeline runs is 1.x |
 
@@ -171,7 +172,6 @@ Ledgeline is stricter than hledger in a few cases, and reports each one under [I
 
 - It never runs a command. Rules with `source … |` are refused, even where hledger would ignore the line. While your books include such rules, Ledgeline doesn't run hledger on them either.
 - CSV data and rules follow the same limits as [other files outside the folder](index.md#files-outside-the-journals-folder).
-- A wildcard doesn't follow links. Include a linked CSV file by name.
 - On iPhone and iPad, a `source` with no folder in it names a file in `~/Downloads`, as in hledger, and the apps can't read that. Write `source ./health.csv` to read it from beside the rules file.
 
 Reading a CSV never writes anything: no `.latest` file is made or used, so every row is read each time.

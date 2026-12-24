@@ -901,6 +901,11 @@ pub enum FindingKind {
     /// transactions are missing here, so nothing worked out from this journal
     /// is hledger's answer.
     CsvUnread,
+    /// Something a wildcard `include` matches in hledger 2 that Ledgeline
+    /// won't or can't read: a link into a hidden or system location, a hidden
+    /// folder, a name it can't hold. As for [`Self::CsvUnread`], what it holds
+    /// is missing here, and may be rules that run a command.
+    IncludeSkipped,
     /// A lot-tracking error hledger 2 refuses the journal for (no lots to
     /// sell, an ambiguous selector, a wrong gain amount, …). Ledgeline reads
     /// the entry without its lot processing and says why ([`crate::lots`]).
@@ -1480,16 +1485,19 @@ impl Journal {
         self.csv_data(&transaction.source_file).is_some()
     }
 
-    /// The first CSV data an `include` names that hledger may read and the
-    /// parse would not ([`FindingKind::CsvUnread`]). Its transactions are
-    /// missing, so no total over the rest is the books'. Nor are such books to
+    /// The first file an `include` names that hledger may read and the parse
+    /// would not ([`FindingKind::CsvUnread`], [`FindingKind::IncludeSkipped`]).
+    /// Its transactions are missing, so no total over the rest is the books'. Nor are such books to
     /// be handed to hledger: rules may hold a command (`source … |`), which it
     /// would run.
     #[must_use]
     pub fn unread_data(&self) -> Option<&ParseFinding> {
-        self.findings
-            .iter()
-            .find(|finding| finding.kind == FindingKind::CsvUnread)
+        self.findings.iter().find(|finding| {
+            matches!(
+                finding.kind,
+                FindingKind::CsvUnread | FindingKind::IncludeSkipped
+            )
+        })
     }
 
     /// Every file whose contents this journal depends on: its journals, then

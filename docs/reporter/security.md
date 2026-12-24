@@ -39,7 +39,7 @@ A journal may [include CSV data](../hledger-2.md#included-csv-data), and a rules
 
 - a rules file holds a command, even when hledger would ignore it because the CSV is included by name;
 - the CSV data or its rules can't be read or converted;
-- a wildcard include also matches a link, or a name Reporter can't write on every system, where hledger may find CSV data or rules.
+- a wildcard include also matches something these rules refuse (a link into a hidden or system location, a hidden folder), or a name Reporter can't write on every system.
 
 The error names the file and line, never the text of the command.
 

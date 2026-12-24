@@ -49,6 +49,9 @@
         "assert-rule": "Assert directive",
         "strict-syntax": "Syntax hledger 2 refuses",
         "csv-include": "Included CSV not read",
+        // What a wildcard include matches that hledger reads and Ledgeline
+        // won't: a link the guards refuse, a hidden folder.
+        "include-skipped": "Wildcard include not read in full",
         lots: "Lot tracking",
         pending: "Pending",
         uncategorized: "Uncategorized",

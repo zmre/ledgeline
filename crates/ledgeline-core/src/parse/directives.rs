@@ -270,16 +270,6 @@ pub(super) fn has_number_range(target: &str) -> bool {
     })
 }
 
-/// Whether a name ending in `tail` (what follows a glob's last wildcard) may
-/// have a data extension.
-pub(super) fn may_end_as_data(tail: &str) -> bool {
-    let tail = tail.to_ascii_lowercase();
-    DATA_FORMATS.iter().any(|(name, _)| {
-        let extension = format!(".{name}");
-        tail.ends_with(&extension) || extension.ends_with(&tail)
-    })
-}
-
 /// `target` (an `include`'s, as written) split at a data prefix hledger 2
 /// reads there: `csv:`, `ssv:` or `tsv:`, in lower case.
 pub(super) fn data_prefix(target: &str) -> Option<(DataFormat, &str)> {

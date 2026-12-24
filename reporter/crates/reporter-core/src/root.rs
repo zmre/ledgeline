@@ -1037,9 +1037,10 @@ impl ReportRoot {
     }
 }
 
-/// The pre-flight's refusal of a journal including CSV data the native
+/// The pre-flight's refusal of a journal including something the native
 /// parse did not read: [`FindingKind::CsvInclude`] when hledger would refuse
-/// the journal over it too, [`FindingKind::CsvUnread`] when only we do. The
+/// the journal over it too, [`FindingKind::CsvUnread`] and
+/// [`FindingKind::IncludeSkipped`] when only we do. The
 /// native parse is the gate, so hledger must never convert data or read a
 /// rules file the parse did not: a rules file's `source | COMMAND` runs a
 /// shell command, and the parse refuses every one it finds. A finding keeps
@@ -1053,7 +1054,7 @@ fn unread_data(
         let unread = parsed.journal.findings.iter().find(|finding| {
             matches!(
                 finding.kind,
-                FindingKind::CsvInclude | FindingKind::CsvUnread
+                FindingKind::CsvInclude | FindingKind::CsvUnread | FindingKind::IncludeSkipped
             )
         })?;
         Some(InputsError::Refused {

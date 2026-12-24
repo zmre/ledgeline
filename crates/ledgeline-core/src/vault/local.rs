@@ -189,16 +189,7 @@ impl LocalVault {
     }
 
     fn entry(&self, path: VaultPath, metadata: &fs::Metadata) -> Entry {
-        let file_type = metadata.file_type();
-        let kind = if file_type.is_symlink() {
-            EntryKind::Symlink
-        } else if file_type.is_dir() {
-            EntryKind::Dir
-        } else if file_type.is_file() {
-            EntryKind::File
-        } else {
-            EntryKind::Other
-        };
+        let kind = kind_of(metadata.file_type());
         Entry {
             path,
             kind,
@@ -342,6 +333,18 @@ impl LocalVault {
     }
 }
 
+fn kind_of(file_type: fs::FileType) -> EntryKind {
+    if file_type.is_symlink() {
+        EntryKind::Symlink
+    } else if file_type.is_dir() {
+        EntryKind::Dir
+    } else if file_type.is_file() {
+        EntryKind::File
+    } else {
+        EntryKind::Other
+    }
+}
+
 impl Vault for LocalVault {
     fn root(&self) -> &Path {
         &self.root
@@ -382,7 +385,7 @@ impl Vault for LocalVault {
             .collect())
     }
 
-    fn unlisted_names(&self, dir: &VaultPath) -> Vec<String> {
+    fn unlisted_names(&self, dir: &VaultPath) -> Vec<(String, EntryKind)> {
         let native = if dir.is_outside() {
             self.outside_listable(dir).ok()
         } else {
@@ -393,9 +396,14 @@ impl Vault for LocalVault {
         };
         entries
             .filter_map(Result::ok)
-            .map(|entry| entry.file_name())
-            .filter(|name| name.to_str().is_none_or(|name| dir.child(name).is_err()))
-            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|entry| {
+                let name = entry.file_name();
+                name.to_str().is_none_or(|name| dir.child(name).is_err())
+            })
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                Some((name, kind_of(entry.file_type().ok()?)))
+            })
             .collect()
     }
 

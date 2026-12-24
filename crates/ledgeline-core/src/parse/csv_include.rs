@@ -34,8 +34,7 @@
 //!   are refused, even beside data named directly, where hledger would not
 //!   run it either.
 //! - Every file is reached and read as an `include`d journal is — through
-//!   the vault, never a hidden or system location, never a device — and a
-//!   wildcard matches no link.
+//!   the vault, never a hidden or system location, never a device.
 //! - Data that can't be converted is a [`ParseFinding`] and the rest of the
 //!   journal reads, where hledger refuses the whole journal. What would be
 //!   refused there too ([`FindingKind::CsvInclude`]) is kept apart from what
@@ -50,11 +49,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::directives::DataFormat;
+use super::glob_walk::{GlobMatches, describe, walk_glob};
 use super::{
     Ctx, IncludeRefusal, MAX_INCLUDE_DEPTH, MAX_INCLUDE_FILES, ParseError, admissible_spelling,
     admit_placed, glob_segments_of, hidden_component, hidden_refused, is_glob, linked_out,
     network_refused, parse_journal_source, place_include, place_written, read_failure,
-    resolve_placed, to_u32, unplaceable, walk_glob,
+    resolve_placed, to_u32, unplaceable, without_prefix,
 };
 use crate::model::{DataFile, FindingKind, ParseFinding, SourcePos};
 use crate::rules::exec::{self, ExecError, Generated, program};
@@ -222,13 +222,6 @@ impl Stop {
     }
 }
 
-/// An include error's message without the `include error: ` in front.
-fn without_prefix(error: &ParseError) -> String {
-    let text = error.to_string();
-    text.strip_prefix("include error: ")
-        .map_or(text.clone(), str::to_string)
-}
-
 /// Where an `include` line is.
 pub(super) struct At<'a> {
     pub source: &'a VaultPath,
@@ -267,13 +260,14 @@ pub(super) fn include_named(
 /// # Errors
 /// As [`include_named`].
 pub(super) fn include_matched(
+    named: VaultPath,
     file: VaultPath,
     format: DataFormat,
     at: &At<'_>,
     ctx: &mut Ctx,
 ) -> Result<(), ParseError> {
     let request = Request {
-        named: file.clone(),
+        named,
         file,
         format,
     };
@@ -292,20 +286,6 @@ pub(super) fn refused(error: ParseError, at: &At<'_>, ctx: &mut Ctx) -> Result<(
             Ok(())
         }
     }
-}
-
-/// Record that a glob `include` passed over `name`, which hledger would (or,
-/// for a folder, may) read as CSV data or rules.
-pub(super) fn passed_over(name: &str, at: &At<'_>, ctx: &mut Ctx) {
-    report(
-        Problem::unread(format!(
-            "this wildcard also matches {name}, where hledger may find CSV data or rules. \
-             Ledgeline doesn't follow links for a wildcard, or read a name it can't write on \
-             every system. Include the files by name instead"
-        )),
-        at,
-        ctx,
-    );
 }
 
 /// Record an `include` prefix hledger reads as part of the file's name.
@@ -774,13 +754,18 @@ fn find_source(
         if base.is_outside() {
             resolve_placed(vault, base.clone(), source)?;
         }
-        walk_glob(vault, base, &segments[literal..], false)?.0
+        let GlobMatches { files, skipped } = walk_glob(vault, &folder, base, &segments[literal..])?;
+        // The newest may be one of them.
+        if let Some(why) = skipped.into_iter().next() {
+            return Err(why);
+        }
+        files
     } else {
         vec![place(&written)?]
     };
+    // Of the file a link leads to, as hledger compares them.
     let changed = |path: &VaultPath| {
-        vault
-            .stat(path)
+        describe(vault, &folder, path, source)
             .ok()
             .flatten()
             .and_then(|entry| entry.modified_time())

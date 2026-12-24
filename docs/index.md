@@ -77,6 +77,8 @@ Ledgeline reads `../shared/rules.journal` from the folder above, the same file h
 
 A symbolic link in the folder brings in a file from somewhere else too. If `shared.journal` in your folder links to `~/Dropbox/shared.journal`, or `archive` links to a folder on another drive, then `include shared.journal` and `include archive/2026.journal` work as they do in hledger. The link stays a link, and the app shows the file as `shared.journal`, never where the link points. Rules and projection files in a linked folder are listed the same way.
 
+A wildcard follows links as hledger does. `include bank/*.journal` reads the linked files in `bank`, and `include */*.journal` looks in linked folders. `**` enters the linked folders at the first level it searches and no deeper, so links that lead in a circle are no problem. A link that leads nowhere is ignored. When a wildcard matches something the limits below don't allow, Ledgeline reads the rest and reports it in [Problems](journal/problems.md#wildcard-include-not-read-in-full).
+
 **Settings → Journal** says when your journal reads files outside its folder, naming each one as your journal wrote it (`../shared/rules.journal`) or by the link's name in your folder.
 
 There are limits:

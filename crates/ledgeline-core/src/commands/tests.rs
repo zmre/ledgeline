@@ -136,6 +136,7 @@ fn csv_data_that_was_not_read_refuses_the_report() {
     for (kind, unsupported) in [
         (FindingKind::CsvInclude, false),
         (FindingKind::CsvUnread, true),
+        (FindingKind::IncludeSkipped, true),
     ] {
         let mut a = journal("a.journal", A);
         a.findings.push(ParseFinding {

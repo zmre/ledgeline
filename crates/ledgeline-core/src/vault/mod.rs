@@ -406,8 +406,9 @@ pub trait Vault: Send + Sync + fmt::Debug {
 
     /// The names in `dir` that [`Vault::list_dir`] skips because no
     /// [`VaultPath`] can hold them, for showing only. Another program (hledger)
-    /// reading the folder does see them. None on a vault that can't tell.
-    fn unlisted_names(&self, _dir: &VaultPath) -> Vec<String> {
+    /// reading the folder does see them. Each with what it is, a symlink as
+    /// itself. None on a vault that can't tell.
+    fn unlisted_names(&self, _dir: &VaultPath) -> Vec<(String, EntryKind)> {
         Vec::new()
     }
 

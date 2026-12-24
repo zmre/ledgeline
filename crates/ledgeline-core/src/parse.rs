@@ -91,6 +91,7 @@ mod directives;
 pub(crate) use directives::{account_block_line, account_comment_line};
 mod expr;
 mod fast_trim;
+mod glob_walk;
 mod lots;
 mod semantics;
 pub(crate) use semantics::settle_after_lots;
@@ -101,6 +102,7 @@ pub use account_aliases::CliAliases;
 pub(crate) use csv_include::CsvConversions;
 pub use csv_include::DataSource;
 use fast_trim::FastTrim;
+use glob_walk::{GlobMatches, walk_glob};
 
 use crate::decimal::{Dec, DecError, MAX_PARSE_PLACES};
 use crate::model::{
@@ -111,7 +113,7 @@ use crate::model::{
     SourcePos, Status, Tindex, Transaction,
 };
 use crate::time::{TimeFormat, timeclock, timedot};
-use crate::vault::{EntryKind, LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
+use crate::vault::{LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
 use directives::DataFormat;
 use std::cell::RefCell;
 use std::collections::btree_map::Entry;
@@ -1346,17 +1348,17 @@ fn parse_journal_source(
                 if target.foreign_prefix {
                     csv_include::foreign_prefix(&at, ctx);
                 } else if is_glob(&target.path) {
-                    let paths = expand_glob(&target, &at, ctx)
+                    let matched = expand_glob(&target, &at, ctx)
                         .map_err(|e| locate(source_name, line_no, line, e))?;
-                    for path in paths {
-                        match target.format.of(path.as_str()) {
+                    for Matched { named, file } in matched {
+                        match target.format.of(named.as_str()) {
                             FileFormat::Data(format) => {
-                                csv_include::include_matched(path, format, &at, ctx)
+                                csv_include::include_matched(named, file, format, &at, ctx)
                                     .map_err(|e| locate(source_name, line_no, line, e))?;
                             }
                             FileFormat::Journal(format) => {
                                 include_file(
-                                    &path,
+                                    &file,
                                     format,
                                     source,
                                     source_name,
@@ -2005,18 +2007,6 @@ impl IncludeFormat {
         }
     }
 
-    /// Whether the glob `pattern` can match a file read as data: its last
-    /// segment is a wildcard to the end, or ends as a data extension does.
-    fn may_match_data(self, pattern: &str) -> bool {
-        let last = pattern.rsplit('/').next().unwrap_or(pattern);
-        let tail = last.rsplit(['*', '?', ']']).next().unwrap_or(last);
-        match self {
-            Self::Data(_) => true,
-            Self::Unnamed => directives::may_end_as_data(tail),
-            Self::Journal | Self::Time(_) => false,
-        }
-    }
-
     /// Whether everything the glob `pattern` matches is read as data.
     fn matches_only_data(self, pattern: &str) -> bool {
         matches!(self.of(pattern), FileFormat::Data(_))
@@ -2154,19 +2144,18 @@ const MAX_GLOB_DIRS: usize = 10_000;
 ///
 /// `*` and `?` match within one path segment, `[...]` is a character class,
 /// and a `**` segment matches any number of directories, zero included:
-/// `include time/**/*.timedot` (verified against hledger 1.52). Two
-/// deliberate differences from hledger: hidden entries are never matched
-/// (hledger descends into `.hidden/`; an `include` may never read one here),
-/// and symbolic links are not followed while walking. A link that may lead to
-/// CSV data or rules is reported ([`csv_include::passed_over`]). The including
-/// file itself never matches (hledger skips it too); no match at all is an
-/// error, as in hledger ("No files were matched by: …"), or a finding when
-/// only CSV data could have matched.
+/// `include time/**/*.timedot` (verified against hledger 1.52). Links are
+/// followed as hledger follows them, under the guards of an include by name;
+/// [`glob_walk`] has the details. Whatever hledger would read and those guards
+/// refuse is a finding ([`FindingKind::IncludeSkipped`]), and the rest is read.
+/// The including file itself never matches, nor does a link to it (hledger
+/// skips them too); no match at all is an error, as in hledger ("No files were
+/// matched by: …"), or a finding when only CSV data could have matched.
 fn expand_glob(
     target: &IncludeTarget,
     at: &csv_include::At<'_>,
     ctx: &mut Ctx,
-) -> Result<Vec<VaultPath>, ParseError> {
+) -> Result<Vec<Matched>, ParseError> {
     let as_written = target.path.as_str();
     let includer = at.source;
     let pattern = admissible_spelling(as_written, ctx.vault)?;
@@ -2196,21 +2185,17 @@ fn expand_glob(
     } else {
         false
     };
-    let may_match_data = target.format.may_match_data(&pattern);
-    let (mut files, passed_over) = walk_glob(
+    let GlobMatches { files, skipped } = walk_glob(
         ctx.vault,
+        &ctx.include_root,
         base.clone(),
         &segments[literal..],
-        may_match_data,
     )?;
-    for (name, is_last) in &passed_over {
-        // A folder may hold anything; a file's name says what it is.
-        if !is_last || matches!(target.format.of(name), FileFormat::Data(_)) {
-            csv_include::passed_over(name, at, ctx);
-        }
+    let is_read = !files.is_empty() || !skipped.is_empty();
+    for why in &skipped {
+        report_skipped(why, at, ctx);
     }
-    files.retain(|file| file != includer);
-    if files.is_empty() {
+    if !is_read {
         if unreadable {
             return Err(outside_refusal(
                 &VaultError::OutsideRoot {
@@ -2227,132 +2212,53 @@ fn expand_glob(
             Err(none)
         };
     }
-    let written = |file: &VaultPath| file.as_str().to_string();
-    files
+    // By where it really is too, which only a vault with local paths can say.
+    let here = real_location(ctx.vault, includer);
+    let is_includer = |file: &VaultPath| {
+        file == includer || (here.is_some() && real_location(ctx.vault, file) == here)
+    };
+    let others: Vec<VaultPath> = files.into_iter().filter(|f| !is_includer(f)).collect();
+    others
         .into_iter()
-        .map(|file| admit_placed(file.clone(), &written(&file), includer, ctx))
+        .map(|named| {
+            let file = admit_placed(named.clone(), named.as_str(), includer, ctx)?;
+            Ok(Matched { named, file })
+        })
         .collect()
 }
 
-/// What a glob passed over and hledger would read: symbolic links, and names
-/// no [`VaultPath`] can hold. Each is shown by its path, with whether it
-/// matched the pattern's last segment, so might have been a file.
-type PassedOver = Vec<(String, bool)>;
+/// A file a glob matched, admitted.
+struct Matched {
+    /// The name it was reached by, which says how it is read.
+    named: VaultPath,
+    /// The file, links resolved.
+    file: VaultPath,
+}
 
-/// The files below `base` that match the glob `segments`, sorted, and, when
-/// `exact`, what it passed over on the way. See [`expand_glob`] for what
-/// matches.
-fn walk_glob(
-    vault: &dyn Vault,
-    base: VaultPath,
-    segments: &[&str],
-    exact: bool,
-) -> Result<(Vec<VaultPath>, PassedOver), ParseError> {
-    let mut walk = GlobWalk {
-        vault,
-        walked: 0,
-        passed_over: exact.then(Vec::new),
+/// Record why something a glob `include` matches isn't read.
+fn report_skipped(why: &ParseError, at: &csv_include::At<'_>, ctx: &mut Ctx) {
+    let outside = !at.source.starts_with(&ctx.include_root) || linked_out(at.source, ctx).is_some();
+    let why = if outside {
+        "which is not shown, because this file is outside the journal folder".to_string()
+    } else {
+        without_prefix(why)
     };
-    let mut dirs = vec![base];
-    let mut files = Vec::new();
-    let last = segments.len().saturating_sub(1);
-    for (at, segment) in segments.iter().enumerate() {
-        let is_last = at == last;
-        if *segment == "**" {
-            dirs = walk.descendants(dirs)?;
-            if is_last {
-                files.extend(walk.matching(&dirs, "*", EntryKind::File)?);
-            }
-            continue;
-        }
-        if is_last {
-            files = walk.matching(&dirs, segment, EntryKind::File)?;
-        } else {
-            dirs = walk.matching(&dirs, segment, EntryKind::Dir)?;
-        }
-    }
-    files.sort();
-    files.dedup();
-    let mut passed_over = walk.passed_over.unwrap_or_default();
-    passed_over.sort();
-    passed_over.dedup();
-    Ok((files, passed_over))
+    ctx.find(
+        FindingKind::IncludeSkipped,
+        at.source_file,
+        at.line,
+        format!(
+            "hledger may read more here than Ledgeline does: {why}. Any transactions in it are \
+             missing here"
+        ),
+    );
 }
 
-/// One glob's walk, with its budget ([`MAX_GLOB_DIRS`]).
-struct GlobWalk<'v> {
-    vault: &'v dyn Vault,
-    walked: usize,
-    /// `None` when nobody asked.
-    passed_over: Option<PassedOver>,
-}
-
-impl GlobWalk<'_> {
-    /// `dirs` and every directory below them (hidden ones and symbolic links
-    /// excepted), breadth first.
-    fn descendants(&mut self, dirs: Vec<VaultPath>) -> Result<Vec<VaultPath>, ParseError> {
-        let mut all = dirs.clone();
-        let mut frontier = dirs;
-        while !frontier.is_empty() {
-            let next = self.matching(&frontier, "*", EntryKind::Dir)?;
-            all.extend(next.iter().cloned());
-            frontier = next;
-        }
-        Ok(all)
-    }
-
-    /// The entries of kind `kind` in `dirs` whose names match the glob segment
-    /// `segment`, hidden names excepted.
-    fn matching(
-        &mut self,
-        dirs: &[VaultPath],
-        segment: &str,
-        kind: EntryKind,
-    ) -> Result<Vec<VaultPath>, ParseError> {
-        let mut found = Vec::new();
-        for dir in dirs {
-            self.walked += 1;
-            if self.walked > MAX_GLOB_DIRS {
-                return Err(ParseError::Include(format!(
-                    "a glob include walked more than {MAX_GLOB_DIRS} directories"
-                )));
-            }
-            let Ok(entries) = self.vault.list_dir(dir, Some(MAX_GLOB_DIRS)) else {
-                continue;
-            };
-            if let Some(passed_over) = &mut self.passed_over {
-                let unlisted = self.vault.unlisted_names(dir);
-                if entries.len() + unlisted.len() >= MAX_GLOB_DIRS {
-                    return Err(ParseError::Include(format!(
-                        "a glob include reads a folder of more than {MAX_GLOB_DIRS} files"
-                    )));
-                }
-                passed_over.extend(
-                    unlisted
-                        .iter()
-                        .filter(|name| !name.starts_with('.') && glob_match(segment, name))
-                        .map(|name| (format!("{dir}/{name}"), kind == EntryKind::File)),
-                );
-            }
-            for entry in &entries {
-                let name = entry.name();
-                if (entry.kind != kind && entry.kind != EntryKind::Symlink)
-                    || name.starts_with('.')
-                    || !glob_match(segment, name)
-                {
-                    continue;
-                }
-                let Ok(path) = dir.child(name) else { continue };
-                if entry.kind == kind {
-                    found.push(path);
-                } else if let Some(passed_over) = &mut self.passed_over {
-                    passed_over.push((path.to_string(), kind == EntryKind::File));
-                }
-            }
-        }
-        found.sort();
-        Ok(found)
-    }
+/// An include error's message without the `include error: ` in front.
+fn without_prefix(error: &ParseError) -> String {
+    let text = error.to_string();
+    text.strip_prefix("include error: ")
+        .map_or(text.clone(), str::to_string)
 }
 
 /// Whether the relative `path` matches the relative glob `pattern`, segment

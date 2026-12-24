@@ -37,8 +37,8 @@
 //!
 //! Where Ledgeline can't give hledger's answer exactly, a command answers
 //! [`Outcome::Unchecked`] with the reason, never a pass: included CSV data
-//! that only Ledgeline doesn't read ([`FindingKind::CsvUnread`]: hledger
-//! converts and checks it), and what [`crate::assert_rules::check_assert_rules`] can't evaluate. A command whose
+//! or another file that only Ledgeline doesn't read
+//! ([`Journal::unread_data`]: hledger reads and checks it), and what [`crate::assert_rules::check_assert_rules`] can't evaluate. A command whose
 //! undecided check is followed by a certain failure still fails: hledger fails
 //! it either way.
 //!
@@ -250,17 +250,14 @@ impl Verdicts {
 pub fn check_journal(raw: &Arc<Journal>, today: &str, sources: &dyn Sources) -> Verdicts {
     // hledger converts included CSV data through its rules and checks the
     // entries it makes like any other (an undeclared account in them fails
-    // `check accounts`). Where Ledgeline didn't read it, no answer is exact.
-    if let Some(csv) = raw
-        .findings
-        .iter()
-        .find(|finding| finding.kind == FindingKind::CsvUnread)
-    {
+    // `check accounts`). Where Ledgeline didn't read it, or another file, no
+    // answer is exact.
+    if let Some(unread) = raw.unread_data() {
         let why = Outcome::Unchecked(format!(
             "{}:{}: {}",
-            dunce::simplified(&csv.source_file).display(),
-            csv.line,
-            csv.message
+            dunce::simplified(&unread.source_file).display(),
+            unread.line,
+            unread.message
         ));
         return Verdicts {
             check: why.clone(),
