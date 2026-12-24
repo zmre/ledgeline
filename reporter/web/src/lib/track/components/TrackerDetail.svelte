@@ -11,7 +11,7 @@
     import {provideActions} from "#lib/keys/registry.svelte.js";
     import {fetchDetail, setGoal} from "../api.js";
     import {track} from "../store.svelte.js";
-    import {withUnit} from "../format.js";
+    import {csvNote, noTemplate, withUnit} from "../format.js";
     import {GOAL_PERIODS, type Detail, type Interval} from "../types.js";
     import LogControls from "./LogControls.svelte";
     import SaveReportDialog from "./SaveReportDialog.svelte";
@@ -76,7 +76,6 @@
     };
 
     const dialogOpen = (): boolean => saveOpen || templateAt !== null;
-    const journalEntry = (file: string): boolean => !/\.(timedot|timeclock)$/i.test(file);
 
     provideActions({
         "track-back": {run: () => onBack(), enabled: () => !dialogOpen()},
@@ -89,8 +88,8 @@
         "track-goal": {run: () => goalInput?.focus(), enabled: () => detail !== null && !isLevel},
         "track-save-report": {run: () => (saveOpen = true), enabled: () => detail !== null && !dialogOpen()},
         "track-use-template": {
-            run: () => (templateAt = Math.max(0, detail?.entries.findIndex((e) => journalEntry(e.file)) ?? 0)),
-            enabled: () => detail !== null && detail.entries.some((e) => journalEntry(e.file)) && !dialogOpen(),
+            run: () => (templateAt = Math.max(0, detail?.entries.findIndex((e) => noTemplate(e) === null) ?? 0)),
+            enabled: () => detail !== null && detail.entries.some((e) => noTemplate(e) === null) && !dialogOpen(),
         },
         "track-undo": {run: () => void track.undoLast(), enabled: () => track.undos.length > 0},
         "track-new": {run: () => (track.newOpen = true)},
@@ -228,9 +227,16 @@
                                     <td class="text-right tabular-nums">{withUnit(entry.value, entry.unit)}</td>
                                     <td>{entry.note}</td>
                                     <td>{entry.tags.map((t) => `${t.name}:${t.value}`).join(" ")}</td>
-                                    <td class="text-base-content/60">{entry.file}:{entry.line}</td>
+                                    <td class="text-base-content/60">
+                                        {entry.file}:{entry.line}
+                                        {#if csvNote(entry) !== null}
+                                            <span class="badge border-dashed badge-ghost badge-sm italic" title={csvNote(entry)} data-testid="csv-badge">
+                                                csv<span class="sr-only">. {csvNote(entry)}</span>
+                                            </span>
+                                        {/if}
+                                    </td>
                                     <td>
-                                        {#if journalEntry(entry.file)}
+                                        {#if noTemplate(entry) === null}
                                             <button
                                                 type="button"
                                                 class="btn btn-ghost btn-xs"

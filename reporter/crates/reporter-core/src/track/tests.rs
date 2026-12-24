@@ -11,6 +11,7 @@ use ledgeline_core::parse::parse_journal_in;
 use ledgeline_core::vault::{MemVault, Vault, VaultPath};
 
 use super::goals::goals;
+use super::summary::recent;
 use super::*;
 
 /// Invented books (`tests/fixtures/track/`, shared with the hledger and CLI
@@ -317,7 +318,30 @@ fn an_entry_never_goes_into_included_csv_data() {
     assert_eq!(logged.target.file, main_path());
     assert_eq!(read(&vault, "steps.csv"), csv);
     assert!(read(&vault, "main.journal").contains("2026-12-04"));
-    assert_eq!(parsed(&vault).transactions.len(), 4);
+    let journal = parsed(&vault);
+    assert_eq!(journal.transactions.len(), 4);
+
+    // The list says which entries came from the data, and by which rules.
+    let trackers = Trackers::read(&journal);
+    let from: Vec<_> = recent(&journal, trackers.get("health:steps").unwrap(), 10)
+        .into_iter()
+        .map(|entry| {
+            let rules = entry
+                .rules
+                .and_then(|r| r.file_name().map(|n| n.to_owned()));
+            (entry.date, rules)
+        })
+        .collect();
+    let rules = Some("steps.csv.rules".into());
+    assert_eq!(
+        from,
+        [
+            ("2026-12-04".to_string(), None),
+            ("2026-12-03".to_string(), rules.clone()),
+            ("2026-12-01".to_string(), None),
+            ("2026-12-01".to_string(), rules),
+        ]
+    );
 }
 
 #[test]

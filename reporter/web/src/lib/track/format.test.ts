@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
-import {cardSummary, chosenTags, complete, completions, ringFraction, shiftDate, streakText, toggleChip, withUnit} from "./format";
-import type {Card, Tracker} from "./types";
+import {cardSummary, chosenTags, complete, completions, csvNote, noTemplate, ringFraction, shiftDate, streakText, toggleChip, withUnit} from "./format";
+import type {Card, Entry, Tracker} from "./types";
 
 const card = (over: Partial<Card> = {}): Card => ({
     span: "week",
@@ -108,5 +108,21 @@ describe("quick log completion", () => {
         expect(completions("3.1", names)).toEqual([]);
         expect(completions("", names)).toEqual([]);
         expect(complete("3.1 ru", "run")).toBe("3.1 run ");
+    });
+});
+
+describe("entries from CSV data", () => {
+    const entry: Entry = {date: "2026-12-01", value: "4000", unit: "steps", note: "", tags: [], file: "main.journal", line: 3, rules: null};
+    const fromCsv: Entry = {...entry, file: "steps.csv", rules: "steps.csv.rules"};
+
+    it("say which row and rules made them", () => {
+        expect(csvNote(entry)).toBeNull();
+        expect(csvNote(fromCsv)).toContain("line 3 of steps.csv, by the rules in steps.csv.rules");
+    });
+
+    it("can't be templates, nor can those in time files", () => {
+        expect(noTemplate(entry)).toBeNull();
+        expect(noTemplate(fromCsv)).toContain("CSV");
+        expect(noTemplate({...entry, file: "day.timedot"})).toContain("time file");
     });
 });

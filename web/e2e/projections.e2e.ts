@@ -408,9 +408,10 @@ test("projections: a reload with a scenario file open shows its table, not a spi
     // The remembered file is reopened on mount INSTEAD of
     // seeding, and the table used to be gated on the seed alone — so with a
     // file open every reload span over the table forever, with no request
-    // pending and nothing wrong in the engine. A read, never a write: this
-    // fixture belongs to the parity suite.
-    const id = "projections-parity/flows.journal";
+    // pending and nothing wrong in the engine. A read, never a write. The file
+    // is at the top of fixtures/: the list stops at 200 files, so one in a
+    // folder can drop off it when fixtures are added.
+    const id = "sample-projection.journal";
     await page.addInitScript(
         ([url, token, remembered]) => {
             localStorage.setItem("ledgeline.settings.v1", JSON.stringify({serverUrl: url, serverToken: token, lastProjectionId: remembered}));

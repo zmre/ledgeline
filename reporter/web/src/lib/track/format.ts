@@ -1,7 +1,7 @@
 // Pure helpers for Track's cards: how full a ring is, what a value reads as,
 // the streak in words. No DOM, no state.
 
-import type {Card, Chip, DayDot, Tracker} from "./types.js";
+import type {Card, Chip, DayDot, Entry, Tracker} from "./types.js";
 
 /** How far toward the goal, 0–1 (a ring never draws past full); null without a goal. */
 export function ringFraction(card: Card | null, better: Tracker["better"] = null): number | null {
@@ -113,3 +113,16 @@ export function complete(line: string, word: string): string {
     const at = line.search(/\S+$/);
     return `${at < 0 ? line : line.slice(0, at)}${word} `;
 }
+
+/** Where an entry made from included CSV data came from; `null` for one written in the books. */
+export const csvNote = (entry: Entry): string | null =>
+    entry.rules === null
+        ? null
+        : `From line ${entry.line} of ${entry.file}, by the rules in ${entry.rules}. It is read-only here: change either file to change it.`;
+
+/** Why an entry can't be marked as a template; `null` when it can: it needs a header of its own, in a journal. */
+export const noTemplate = (entry: Entry): string | null => {
+    if (/\.(timedot|timeclock)$/i.test(entry.file)) return "An entry in a time file can't be a template; pick a journal entry.";
+    if (entry.rules !== null) return "An entry from CSV data can't be a template; pick a journal entry.";
+    return null;
+};

@@ -221,6 +221,9 @@ pub struct Entry {
     pub file: PathBuf,
     /// Its first line in that file, 1-based.
     pub line: u32,
+    /// For an entry made from included CSV data, the rules file that made it.
+    /// It is read-only.
+    pub rules: Option<PathBuf>,
 }
 
 /// What one day's entries add up to.
@@ -587,6 +590,9 @@ pub fn recent(journal: &Journal, tracker: &Tracker, limit: usize) -> Vec<Entry> 
                 tags,
                 file: txn.source_file.clone(),
                 line: txn.source_span.0.line,
+                rules: journal
+                    .csv_data(&txn.source_file)
+                    .and_then(|data| data.rules.clone()),
             }
         })
         .collect();
@@ -837,6 +843,7 @@ account fitness:run  ; track: sum, unit: mi
         );
         assert_eq!(entries[1].unit, "mi");
         assert_eq!(entries[1].line, 2);
+        assert_eq!(entries[1].rules, None);
         assert_eq!(
             recent(&journal, trackers.get("fitness:run").unwrap(), 1).len(),
             1

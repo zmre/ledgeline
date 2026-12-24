@@ -4,6 +4,7 @@
 //! shows.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use ledgeline_core::Dec;
 use ledgeline_core::edit::render_dec;
@@ -205,27 +206,28 @@ pub(crate) fn wire_tracker(
     }
 }
 
-/// One entry: date, value, note, tags and where it is (root-relative file
-/// and line).
+/// One entry: date, value, note, tags, where it is (root-relative file and
+/// line) and, when it came from included CSV data, the rules that made it.
 pub(crate) fn wire_entry(vault: &dyn Vault, entry: &Entry) -> serde_json::Value {
-    let file = vault
-        .vault_path(&entry.file)
-        .map(|p| p.to_string())
-        .unwrap_or_else(|_| {
-            entry
-                .file
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        });
+    let shown = |file: &Path| {
+        vault
+            .vault_path(file)
+            .map(|p| p.to_string())
+            .unwrap_or_else(|_| {
+                file.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            })
+    };
     serde_json::json!({
         "date": entry.date,
         "value": entry.value.map(plain),
         "unit": entry.unit,
         "note": entry.note,
         "tags": entry.tags.iter().map(|(n, v)| serde_json::json!({"name": n, "value": v})).collect::<Vec<_>>(),
-        "file": file,
+        "file": shown(&entry.file),
         "line": entry.line,
+        "rules": entry.rules.as_deref().map(shown),
     })
 }
 

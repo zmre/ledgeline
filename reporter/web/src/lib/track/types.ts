@@ -219,6 +219,8 @@ export interface Entry {
     tags: {name: string; value: string}[];
     file: string;
     line: number;
+    /** The rules file that made it, for an entry from included CSV data (read-only). */
+    rules: string | null;
 }
 
 export type Interval = "D" | "W" | "M" | "Y";
