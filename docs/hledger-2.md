@@ -132,7 +132,7 @@ hledger 2 checks things hledger 1.x didn't. Ledgeline reports them in the [Probl
 | --- | --- |
 | [Assert directive](journal/problems.md#assert-directive) | An `assert` rule failed, or uses something Ledgeline can't check |
 | [Syntax hledger 2 refuses](journal/problems.md#syntax-hledger-2-refuses) | A line hledger 1.x read but hledger 2.0 won't open |
-| [Included CSV not read](journal/problems.md#included-csv-not-read) | The journal `include`s a CSV file, which Ledgeline doesn't convert |
+| [Included CSV not read](journal/problems.md#included-csv-not-read) | The journal `include`s CSV data that can't be converted, or that Ledgeline won't read |
 | [Lot tracking](journal/problems.md#lot-tracking) | An entry or `lots:` tag hledger 2's lot tracking refuses |
 | [hledger 1.x and lots](journal/problems.md#hledger-1x-and-lots) | The book uses lots, and the hledger Ledgeline runs is 1.x |
 
@@ -147,7 +147,34 @@ These are hledger 2.0 changes that reach books without lots. Ledgeline 0.5.0 fol
 - **An inferred amount drops a zero commodity.** When the amount hledger fills in for a blank posting holds two commodities and one of them is zero, the zero one is left out.
 - **CSV export puts `debit` before `credit`.** See [Posting-row CSV](exports/csv.md).
 - **Time tracking.** Timedot's `mo` and `y` units are 30 and 365 days (1.52 read them seven times too large), and timedot and timeclock durations are exact instead of rounded to 0.01 hour. See [Formats](time/formats.md).
-- **`include` of a CSV file.** hledger 2 converts an included CSV with its rules file. Ledgeline doesn't. It opens the book without those transactions and reports [Included CSV not read](journal/problems.md#included-csv-not-read).
+- **`include` of a CSV file.** hledger 2 converts an included CSV with its rules file, and so does Ledgeline. See [Included CSV data](#included-csv-data).
+
+## Included CSV data
+
+A journal can `include` a CSV file directly, without importing it:
+
+```journal
+include health.csv
+```
+
+hledger 2 converts the rows with the rules file beside it (`health.csv.rules`) every time it reads the journal. Ledgeline and Ledgeline Reporter do the same, on every device and without hledger. When another program rewrites the CSV or its rules, the entries refresh like any other change to the books. hledger 1.x refuses a journal that includes CSV data, so other programs that read the books need hledger 2 as well.
+
+These all work as they do in hledger:
+
+- `.csv`, `.ssv` and `.tsv` files, in any mix of upper and lower case, a `csv:`, `ssv:` or `tsv:` prefix, and wildcards (`include bank/*.csv`).
+- A rules file by itself, when it has a `source` line: `include health.rules` reads the newest file its `source` matches.
+- The journal's account aliases apply to the entries. `apply account`, `Y`, `D` and `decimal-mark` don't reach into a CSV file.
+
+**The entries are read-only.** They are made again on every read, so there is nothing in a journal file to change. In the journal, such a transaction has a `csv` badge. Click it, or press <kbd>Enter</kbd> on the row, to see which row of which file it came from and the rules that made it. Editing, deleting, changing the status, reviewing and matching are refused with the same explanation, and so are the assistant's changes. To change an entry, change the data or its rules file. <kbd>Shift</kbd>+<kbd>E</kbd> opens the CSV file at the entry's row in [your own editor](settings/external-editor.md), when one is set. To edit transactions in Ledgeline, [import](imports/index.md) the CSV into a journal instead.
+
+Ledgeline is stricter than hledger in a few cases, and reports each one under [Included CSV not read](journal/problems.md#included-csv-not-read):
+
+- It never runs a command. Rules with `source … |` are refused, even where hledger would ignore the line. While your books include such rules, Ledgeline doesn't run hledger on them either.
+- CSV data and rules follow the same limits as [other files outside the folder](index.md#files-outside-the-journals-folder).
+- A wildcard doesn't follow links. Include a linked CSV file by name.
+- On iPhone and iPad, a `source` with no folder in it names a file in `~/Downloads`, as in hledger, and the apps can't read that. Write `source ./health.csv` to read it from beside the rules file.
+
+Reading a CSV never writes anything: no `.latest` file is made or used, so every row is read each time.
 
 ## Related pages
 
