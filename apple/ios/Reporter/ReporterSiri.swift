@@ -45,6 +45,19 @@ struct LogValueIntent: AppIntent {
     }
 }
 
+/// For an automation, such as when a workout ends.
+struct UpdateHealthIntent: AppIntent {
+    static let title: LocalizedStringResource = "Update Health Data"
+    static let description = IntentDescription("Reads Apple Health into your books now, without opening Reporter. The device has to be unlocked.")
+    static let supportedModes: IntentModes = .background
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let books = try await ReporterActionHost.actions().updateHealth()
+        return .result(dialog: "Health data in \(books) is up to date.")
+    }
+}
+
 struct OpenDashboardIntent: OpenIntent {
     static let title: LocalizedStringResource = "Open Dashboard"
     static let description = IntentDescription("Opens a dashboard in Reporter.")

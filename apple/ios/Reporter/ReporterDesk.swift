@@ -23,6 +23,7 @@ struct ReporterDeskView: View {
                     unlock: self.unlock
                 )
             }
+            .background { HealthSheetHost(desk: self.outside.health, isLocked: self.model.lock.locked) }
             .onChange(of: self.access, initial: true) { _, access in
                 self.desk.access = access
             }
@@ -32,6 +33,8 @@ struct ReporterDeskView: View {
                 if phase == .background {
                     ReporterShortcuts.update(self.model, slots: desk.slots)
                     self.outside.leftTheScreen()
+                } else if phase == .active {
+                    self.outside.health.cameBack()
                 }
             }
             // A refresh, a new day, a switch turned, books added or removed.

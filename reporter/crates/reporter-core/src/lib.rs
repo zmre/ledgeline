@@ -14,6 +14,7 @@
 //! | [`blocks`] | the registry of display types and their options |
 //! | [`table`] | [`DataTable`], the one shape every display reads, built from hledger's JSON |
 //! | [`root`] | a report folder: finding reports, resolving `journal:`, the pre-flight gate, args files |
+//! | [`health`] | Apple Health data in the books: the files the iPhone app keeps, their rules, trackers and dashboard |
 //! | [`engine`] | the [`Engine`] trait, the result cache and concurrency limit, `HledgerEngine` |
 //! | [`native`] | [`native::NativeEngine`]: Reporter's own report commands (aging, balances, statement, ledger, trial balance, …) computed by core |
 //! | [`redact`] | absolute paths out of hledger's stderr and parse errors |
@@ -33,6 +34,7 @@ pub mod blocks;
 pub mod edit;
 pub mod engine;
 pub mod grammar;
+pub mod health;
 // MERGE SEAM (layout): the dashboard layout editor's model.
 pub mod layout;
 pub mod native;

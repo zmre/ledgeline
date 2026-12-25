@@ -123,8 +123,8 @@ enum ReporterShell {
     )
 
     /// The page's own messages (`{type: "app", name, …}`,
-    /// reporter/web/src/lib/native/app.ts): the + button, and which report
-    /// is on screen.
+    /// reporter/web/src/lib/native/app.ts): the + button, which report is on
+    /// screen, and Settings' Apple Health.
     @MainActor
     private static func receive(_ message: [String: Any], from session: BooksSession) {
         switch message["name"] as? String {
@@ -133,6 +133,8 @@ enum ReporterShell {
         case "report":
             guard let path = message["path"] as? String, let title = message["title"] as? String else { return }
             ReporterShortcuts.remember(report: path, title: title, books: session.ledgerID)
+        case "health":
+            ReporterOutside.healthDesk?.show()
         default:
             Log.info("bridge: ignored an app message")
         }

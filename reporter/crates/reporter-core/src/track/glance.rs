@@ -69,6 +69,8 @@ pub struct Glance {
 pub struct Toward {
     /// The goal (`12 mi`).
     pub text: String,
+    /// The same as a bare number.
+    pub plain: String,
     /// The filled part of a ring, 0–1.
     pub share: f64,
     /// Whether it is met.
@@ -228,6 +230,7 @@ fn toward_goal(tracker: &Tracker, card: &Card, goal: Dec, span: Span, words: &Wo
     };
     Toward {
         text: words.amount(goal),
+        plain: render_dec(goal, '.'),
         share: filled,
         met,
         words: if resting {
@@ -246,10 +249,11 @@ fn toward_target(
     target: Dec,
     words: &Words<'_>,
 ) -> Toward {
-    let text = words.amount(target);
+    let (text, plain) = (words.amount(target), render_dec(target, '.'));
     let Some(reading) = reading else {
         return Toward {
             text,
+            plain,
             share: 0.0,
             met: false,
             words: "no reading yet".to_string(),
@@ -275,6 +279,7 @@ fn toward_target(
     };
     Toward {
         text,
+        plain,
         share: if met {
             1.0
         } else {
@@ -366,7 +371,7 @@ account fitness:run  ; track: sum, unit: mi
         );
         assert_eq!(
             json["goal"],
-            json!({"text": "12 mi", "share": 0.2917, "met": false,
+            json!({"text": "12 mi", "plain": "12", "share": 0.2917, "met": false,
                    "words": "8.5 mi to go", "tone": "none"})
         );
         assert_eq!(

@@ -970,13 +970,28 @@ fn unit_word(word: &str, value: Dec) -> String {
 /// A quantity outside any table, as words. A symbol goes where money's does
 /// (`$12.50`, in the books' `style` when they declare one); any other unit
 /// after the number as the books write it, agreeing with it when it is a word
-/// (`3.5 mi`, `1 page`).
+/// (`3.5 mi`, `1 page`), its thousands grouped when the books' are
+/// (`8,421 steps`).
 pub(crate) fn quantity_text(value: Dec, unit: &str, style: Option<&AmountStyle>) -> String {
     let symbol = plain_style(unit, value.places);
     if symbol.side == CommoditySide::Left {
         return format_amount(unit, value, style.unwrap_or(&symbol), MAX_QUANTITY_DECIMALS);
     }
-    let number = plain_decimal(value);
+    let plain = plain_decimal(value);
+    let grouped = style.and_then(|style| {
+        let groups = style.digit_groups.as_ref()?;
+        let mark = style.decimal_mark.unwrap_or('.');
+        if groups.sizes[..] != [3] || groups.mark == mark {
+            return None;
+        }
+        let number = plain.replace('.', &mark.to_string());
+        let (sign, digits) = match number.strip_prefix('-') {
+            Some(digits) => ("-", digits),
+            None => ("", number.as_str()),
+        };
+        Some(format!("{sign}{}", group_digits(digits, mark, groups.mark)))
+    });
+    let number = grouped.unwrap_or(plain);
     match unit {
         "" => number,
         word if is_word(word) => format!("{number} {}", unit_word(word, value)),
@@ -1067,6 +1082,24 @@ mod tests {
         assert_eq!(duration(Dec::new(75, 2)), "45m");
         assert_eq!(duration(Dec::new(2, 0)), "2h");
         assert_eq!(duration(Dec::new(-5, 1)), "-30m");
+    }
+
+    #[test]
+    fn thousands_are_grouped_as_the_books_group_them() {
+        use ledgeline_core::model::DigitGroups;
+        let with = |mark, decimal| AmountStyle {
+            digit_groups: Some(std::sync::Arc::new(DigitGroups {
+                mark,
+                sizes: vec![3],
+            })),
+            decimal_mark: Some(decimal),
+            ..plain_style("steps", 0)
+        };
+        let q = |m, p, style: &AmountStyle| quantity_text(Dec::new(m, p), "steps", Some(style));
+        assert_eq!(q(8421, 0, &with(',', '.')), "8,421 steps");
+        assert_eq!(q(-123, 0, &with(',', '.')), "-123 steps");
+        assert_eq!(q(-12_345_675, 2, &with('.', ',')), "-123.456,75 steps");
+        assert_eq!(q(8421, 0, &plain_style("steps", 0)), "8421 steps");
     }
 
     #[test]

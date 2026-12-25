@@ -82,6 +82,8 @@ struct WidgetTrackers: Decodable {
     struct Tracker: Decodable, Equatable {
         struct Goal: Decodable, Equatable {
             let text: String
+            /// The same as a bare number, as `Tracker.plain` is `value`.
+            var plain: String?
             let share: Double
             let met: Bool
             let words: String?
@@ -110,6 +112,7 @@ struct WidgetTrackers: Decodable {
         /// Its favourite slot, from 1.
         let pinned: Int?
         let value: String?
+        var plain: String?
         let period: String?
         let goal: Goal?
         let done: Bool
@@ -439,6 +442,30 @@ struct WidgetStore {
         } else {
             try? FileManager.default.removeItem(at: file)
         }
+    }
+
+    func health(_ books: UUID) -> HealthRecorded? {
+        self.read("health.json", of: books, as: HealthRecorded.self)
+    }
+
+    /// `nil` takes it away. Returns whether it changed.
+    func save(health: HealthRecorded?, for books: UUID) -> Bool {
+        guard self.health(books) != health else { return false }
+        return self.write(health, "health.json", of: books)
+    }
+
+    func healthSeen(_ books: UUID) -> HealthSeen? {
+        self.read("health-now.json", of: books, as: HealthSeen.self)
+    }
+
+    func save(_ seen: HealthSeen, for books: UUID) {
+        _ = self.write(seen, "health-now.json", of: books)
+    }
+
+    private func write(_ value: (some Encodable)?, _ name: String, of books: UUID) -> Bool {
+        let file = self.folder(books).appending(path: name)
+        guard let value else { return (try? FileManager.default.removeItem(at: file)) != nil }
+        return (try? JSONEncoder().encode(value).write(to: file, options: .atomic)) != nil
     }
 
     /// Everything a widget knew of these books.

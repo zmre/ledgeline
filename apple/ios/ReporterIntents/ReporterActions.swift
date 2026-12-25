@@ -15,6 +15,8 @@ protocol ReporterActions: AnyObject {
     /// logged, in words. `unlessDone` writes nothing for a tracker that is
     /// done already.
     func log(_ line: String, to tracker: TrackerAddress, unlessDone: Bool) async throws -> String
+    /// Reads Apple Health into the books it is on for. Returns their name.
+    func updateHealth() async throws -> String
 }
 
 @MainActor

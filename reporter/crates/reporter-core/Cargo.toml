@@ -82,6 +82,10 @@ ammonia = "4"
 # Inline snapshot images are `data:image/svg+xml;base64,…` (the version axum
 # already brings).
 base64 = "0.22"
+# `[health]` in `ledgeline.toml`, edited with everything else kept. The
+# version ledgeline-core already builds; the oracle suites read their case
+# files' TOML tables with it too.
+toml_edit = "0.25"
 
 [dev-dependencies]
 # This crate's own `oracle` feature, for its oracle suite.
@@ -89,9 +93,6 @@ ledgeline-reporter-core = { path = ".", features = ["oracle"] }
 proptest = { workspace = true }
 # Scratch report roots for the journal-resolution and cache tests.
 tempfile = "3"
-# The oracle suites read their case files' TOML tables. The version
-# ledgeline-core already builds.
-toml_edit = "0.25"
 
 [lib]
 name = "reporter_core"

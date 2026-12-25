@@ -362,6 +362,8 @@ pub enum AverageRange {
 pub struct AverageOptions {
     /// `range=`.
     pub range: AverageRange,
+    /// `skip-empty=yes`: periods with nothing recorded don't count.
+    pub skip_empty: bool,
 }
 
 /// `Top`'s options.
@@ -554,6 +556,7 @@ impl Options {
                     Some("p10p90") => AverageRange::P10P90,
                     _ => AverageRange::MinMax,
                 },
+                skip_empty: o.flag("skip-empty", false),
             }),
             KindId::Top => KindOptions::Top(TopOptions {
                 count: positive(&o, "count", 5, warnings),

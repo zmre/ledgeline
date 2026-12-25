@@ -292,7 +292,10 @@ pub const KINDS: &[BlockKind] = &[
     kind(
         KindId::Average,
         "Average",
-        &[opt("range", ValueKind::Choice(&["minmax", "p10p90"]))],
+        &[
+            opt("range", ValueKind::Choice(&["minmax", "p10p90"])),
+            opt("skip-empty", ValueKind::Bool),
+        ],
     ),
     kind(
         KindId::Top,

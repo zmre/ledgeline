@@ -19,6 +19,7 @@
           "period": null,
           "goal": {
             "text": "175 lb",
+            "plain": "175",
             "share": 0.9876,
             "met": false,
             "words": "2.2 lb to go",
@@ -80,6 +81,7 @@
           "period": "this week",
           "goal": {
             "text": "15 mi",
+            "plain": "15",
             "share": 0.2667,
             "met": false,
             "words": "11.0 mi to go",
@@ -145,6 +147,7 @@
           "period": "today",
           "goal": {
             "text": "1",
+            "plain": "1",
             "share": 1.0,
             "met": true,
             "words": "done",
@@ -333,6 +336,7 @@
           "period": null,
           "goal": {
             "text": "175 lb",
+            "plain": "175",
             "share": 0.9876,
             "met": false,
             "words": "2.2 lb to go",
@@ -394,6 +398,7 @@
           "period": "this week",
           "goal": {
             "text": "15 mi",
+            "plain": "15",
             "share": 0.2667,
             "met": false,
             "words": "11.0 mi to go",
@@ -459,6 +464,7 @@
           "period": "today",
           "goal": {
             "text": "1",
+            "plain": "1",
             "share": 0.0,
             "met": false,
             "words": "not yet",

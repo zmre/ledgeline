@@ -158,7 +158,7 @@ A journal can `include` a CSV file directly, without importing it:
 include health.csv
 ```
 
-hledger 2 converts the rows with the rules file beside it (`health.csv.rules`) every time it reads the journal. Ledgeline and Ledgeline Reporter do the same, on every device and without hledger. When another program rewrites the CSV or its rules, the entries refresh like any other change to the books. hledger 1.x refuses a journal that includes CSV data, so other programs that read the books need hledger 2 as well.
+hledger 2 converts the rows with the rules file beside it (`health.csv.rules`) every time it reads the journal. Ledgeline and Ledgeline Reporter do the same, on every device and without hledger. When another program rewrites the CSV or its rules, the entries refresh like any other change to the books. hledger 1.x refuses a journal that includes CSV data, so other programs that read the books need hledger 2 as well. Reporter's [Apple Health](reporter/apple-health.md) data uses this.
 
 These all work as they do in hledger:
 

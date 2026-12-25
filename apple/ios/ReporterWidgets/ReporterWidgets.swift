@@ -22,13 +22,19 @@ struct ReporterWidgetBundle: WidgetBundle {
 /// can have it drawn anew: books removed or locked in Ledgeline would stay on
 /// screen until Reporter runs. Hourly is well within what iOS grants a day.
 enum WidgetDays {
-    private static let again: TimeInterval = 60 * 60
+    static let again: TimeInterval = 60 * 60
 
     static func timeline<Entry: TimelineEntry>(_ entry: (Date) -> Entry) -> Timeline<Entry> {
+        self.timeline(now: entry(.now), again: self.again, entry)
+    }
+
+    static func timeline<Entry: TimelineEntry>(
+        now: Entry, again: TimeInterval, _ entry: (Date) -> Entry
+    ) -> Timeline<Entry> {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         let later = [1, 2].compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
-        return Timeline(entries: ([.now] + later).map(entry), policy: .after(.now.addingTimeInterval(self.again)))
+        return Timeline(entries: [now] + later.map(entry), policy: .after(.now.addingTimeInterval(again)))
     }
 }
 

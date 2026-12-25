@@ -525,6 +525,22 @@ fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
+    typealias FfiType = Double
+    typealias SwiftType = Double
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Double {
+        return try lift(readDouble(&buf))
+    }
+
+    public static func write(_ value: Double, into buf: inout [UInt8]) {
+        writeDouble(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -609,6 +625,328 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
         writeBytes(&buf, value)
     }
 }
+
+
+
+
+/**
+ * The Health side of one set of books.
+ */
+public protocol HealthBooksProtocol: AnyObject, Sendable {
+    
+    /**
+     * Write `data` from now on.
+     *
+     * # Errors
+     * As [`Self::take_over`].
+     */
+    func choose(data: [String]) throws  -> HealthSettings
+    
+    /**
+     * The journals setup can use, the main one first.
+     *
+     * # Errors
+     * The books can't be read.
+     */
+    func journals() throws  -> [String]
+    
+    /**
+     * What `setup` would write. Writes nothing.
+     *
+     * # Errors
+     * Why it can't be done, for the user.
+     */
+    func plan(setup: HealthSetup) throws  -> HealthPlan
+    
+    /**
+     * Take Health and its files out of the books.
+     *
+     * # Errors
+     * As [`Self::take_over`], or why a file can't be removed.
+     */
+    func remove() throws 
+    
+    /**
+     * Set Health up with what it returned from the start date on. All or
+     * nothing.
+     *
+     * # Errors
+     * [`HealthError::Nothing`] without a single row, or why it can't be done.
+     */
+    func setUp(setup: HealthSetup, parts: [HealthPart]) throws  -> HealthSettings
+    
+    /**
+     * `None` when Health isn't set up in them.
+     *
+     * # Errors
+     * `ledgeline.toml` can't be read.
+     */
+    func settings() throws  -> HealthSettings?
+    
+    /**
+     * Make `writer` the device that writes.
+     *
+     * # Errors
+     * [`HealthError::NotSetUp`], or `ledgeline.toml` can't be written.
+     */
+    func takeOver(writer: String) throws  -> HealthSettings
+    
+    /**
+     * Replace `parts`' days. Returns whether a file changed.
+     *
+     * # Errors
+     * [`HealthError::OtherDevice`], [`HealthError::NotDownloaded`], or why.
+     */
+    func write(writer: String, parts: [HealthPart]) throws  -> Bool
+    
+}
+/**
+ * The Health side of one set of books.
+ */
+open class HealthBooks: HealthBooksProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_reporter_ffi_fn_clone_healthbooks(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_reporter_ffi_fn_free_healthbooks(handle, $0) }
+    }
+
+    
+    /**
+     * The books at `root_path`; the arguments are [`crate::ReporterApp::open`]'s.
+     *
+     * # Errors
+     * [`MobileError::Open`] when the folder can't be used.
+     */
+public static func `open`(rootPath: String, mainFile: String, coordinator: FileCoordinator?, located: [String: String])throws  -> HealthBooks  {
+    return try  FfiConverterTypeHealthBooks_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_reporter_ffi_fn_constructor_healthbooks_open(
+        FfiConverterString.lower(rootPath),
+        FfiConverterString.lower(mainFile),
+        FfiConverterOptionTypeFileCoordinator.lower(coordinator),
+        FfiConverterDictionaryStringString.lower(located),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+    /**
+     * Write `data` from now on.
+     *
+     * # Errors
+     * As [`Self::take_over`].
+     */
+open func choose(data: [String])throws  -> HealthSettings  {
+    return try  FfiConverterTypeHealthSettings_lift(try rustCallWithError(FfiConverterTypeHealthError_lift) {
+        uniffiCallStatus in
+    uniffi_reporter_ffi_fn_method_healthbooks_choose(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(data),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The journals setup can use, the main one first.
+     *
+     * # Errors
+     * The books can't be read.
+     */
+open func journals()throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeHealthError_lift) {
+        uniffiCallStatus in
+    uniffi_reporter_ffi_fn_method_healthbooks_journals(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What `setup` would write. Writes nothing.
+     *
+     * # Errors
+     * Why it can't be done, for the user.
+     */
+open func plan(setup: HealthSetup)throws  -> HealthPlan  {
+    return try  FfiConverterTypeHealthPlan_lift(try rustCallWithError(FfiConverterTypeHealthError_lift) {
+        uniffiCallStatus in
+    uniffi_reporter_ffi_fn_method_healthbooks_plan(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeHealthSetup_lower(setup),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Take Health and its files out of the books.
+     *
+     * # Errors
+     * As [`Self::take_over`], or why a file can't be removed.
+     */
+open func remove()throws   {try rustCallWithError(FfiConverterTypeHealthError_lift) {
+        uniffiCallStatus in
+    uniffi_reporter_ffi_fn_method_healthbooks_remove(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Set Health up with what it returned from the start date on. All or
+     * nothing.
+     *
+     * # Errors
+     * [`HealthError::Nothing`] without a single row, or why it can't be done.
+     */
+open func setUp(setup: HealthSetup, parts: [HealthPart])throws  -> HealthSettings  {
+    return try  FfiConverterTypeHealthSettings_lift(try rustCallWithError(FfiConverterTypeHealthError_lift) {
+        uniffiCallStatus in
+    uniffi_reporter_ffi_fn_method_healthbooks_set_up(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeHealthSetup_lower(setup),
+        FfiConverterSequenceTypeHealthPart.lower(parts),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * `None` when Health isn't set up in them.
+     *
+     * # Errors
+     * `ledgeline.toml` can't be read.
+     */
+open func settings()throws  -> HealthSettings?  {
+    return try  FfiConverterOptionTypeHealthSettings.lift(try rustCallWithError(FfiConverterTypeHealthError_lift) {
+        uniffiCallStatus in
+    uniffi_reporter_ffi_fn_method_healthbooks_settings(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Make `writer` the device that writes.
+     *
+     * # Errors
+     * [`HealthError::NotSetUp`], or `ledgeline.toml` can't be written.
+     */
+open func takeOver(writer: String)throws  -> HealthSettings  {
+    return try  FfiConverterTypeHealthSettings_lift(try rustCallWithError(FfiConverterTypeHealthError_lift) {
+        uniffiCallStatus in
+    uniffi_reporter_ffi_fn_method_healthbooks_take_over(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(writer),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Replace `parts`' days. Returns whether a file changed.
+     *
+     * # Errors
+     * [`HealthError::OtherDevice`], [`HealthError::NotDownloaded`], or why.
+     */
+open func write(writer: String, parts: [HealthPart])throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHealthError_lift) {
+        uniffiCallStatus in
+    uniffi_reporter_ffi_fn_method_healthbooks_write(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(writer),
+        FfiConverterSequenceTypeHealthPart.lower(parts),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHealthBooks: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = HealthBooks
+
+    public static func lift(_ handle: UInt64) throws -> HealthBooks {
+        return HealthBooks(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: HealthBooks) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HealthBooks {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: HealthBooks, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHealthBooks_lift(_ handle: UInt64) throws -> HealthBooks {
+    return try FfiConverterTypeHealthBooks.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHealthBooks_lower(_ value: HealthBooks) -> UInt64 {
+    return FfiConverterTypeHealthBooks.lower(value)
+}
+
+
 
 
 
@@ -1391,6 +1729,470 @@ public func FfiConverterTypeReporterHost_lift(_ handle: UInt64) throws -> Report
 
 
 /**
+ * One choice in setup.
+ */
+public struct HealthDataType: Equatable, Hashable {
+    public var id: String
+    public var title: String
+    /**
+     * The heading it is listed under.
+     */
+    public var group: String
+    /**
+     * Ticked when setup opens.
+     */
+    public var suggested: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, title: String, 
+        /**
+         * The heading it is listed under.
+         */group: String, 
+        /**
+         * Ticked when setup opens.
+         */suggested: Bool) {
+        self.id = id
+        self.title = title
+        self.group = group
+        self.suggested = suggested
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HealthDataType: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHealthDataType: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HealthDataType {
+        return
+            try HealthDataType(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                group: FfiConverterString.read(from: &buf), 
+                suggested: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HealthDataType, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.group, into: &buf)
+        FfiConverterBool.write(value.suggested, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHealthDataType_lift(_ buf: RustBuffer) throws -> HealthDataType {
+    return try FfiConverterTypeHealthDataType.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHealthDataType_lower(_ value: HealthDataType) -> RustBuffer {
+    return FfiConverterTypeHealthDataType.lower(value)
+}
+
+
+/**
+ * All there is of one choice over some days.
+ */
+public struct HealthPart: Equatable, Hashable {
+    public var data: String
+    public var from: String
+    public var through: String
+    public var rows: [HealthRow]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(data: String, from: String, through: String, rows: [HealthRow]) {
+        self.data = data
+        self.from = from
+        self.through = through
+        self.rows = rows
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HealthPart: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHealthPart: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HealthPart {
+        return
+            try HealthPart(
+                data: FfiConverterString.read(from: &buf), 
+                from: FfiConverterString.read(from: &buf), 
+                through: FfiConverterString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeHealthRow.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HealthPart, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.data, into: &buf)
+        FfiConverterString.write(value.from, into: &buf)
+        FfiConverterString.write(value.through, into: &buf)
+        FfiConverterSequenceTypeHealthRow.write(value.rows, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHealthPart_lift(_ buf: RustBuffer) throws -> HealthPart {
+    return try FfiConverterTypeHealthPart.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHealthPart_lower(_ value: HealthPart) -> RustBuffer {
+    return FfiConverterTypeHealthPart.lower(value)
+}
+
+
+/**
+ * What setup would write.
+ */
+public struct HealthPlan: Equatable, Hashable {
+    /**
+     * The files it creates, `YEAR` standing for each year.
+     */
+    public var creates: [String]
+    /**
+     * The line it adds to the journal.
+     */
+    public var include: String
+    /**
+     * What Ledgeline's sync will watch, when it imports.
+     */
+    public var source: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The files it creates, `YEAR` standing for each year.
+         */creates: [String], 
+        /**
+         * The line it adds to the journal.
+         */include: String, 
+        /**
+         * What Ledgeline's sync will watch, when it imports.
+         */source: String?) {
+        self.creates = creates
+        self.include = include
+        self.source = source
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HealthPlan: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHealthPlan: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HealthPlan {
+        return
+            try HealthPlan(
+                creates: FfiConverterSequenceString.read(from: &buf), 
+                include: FfiConverterString.read(from: &buf), 
+                source: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HealthPlan, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.creates, into: &buf)
+        FfiConverterString.write(value.include, into: &buf)
+        FfiConverterOptionString.write(value.source, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHealthPlan_lift(_ buf: RustBuffer) throws -> HealthPlan {
+    return try FfiConverterTypeHealthPlan.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHealthPlan_lower(_ value: HealthPlan) -> RustBuffer {
+    return FfiConverterTypeHealthPlan.lower(value)
+}
+
+
+/**
+ * One figure of one day.
+ */
+public struct HealthRow: Equatable, Hashable {
+    public var metric: String
+    public var day: String
+    /**
+     * A workout's start, `YYYY-MM-DDTHH:MM:SS`.
+     */
+    public var start: String?
+    public var value: Double
+    public var note: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(metric: String, day: String, 
+        /**
+         * A workout's start, `YYYY-MM-DDTHH:MM:SS`.
+         */start: String?, value: Double, note: String) {
+        self.metric = metric
+        self.day = day
+        self.start = start
+        self.value = value
+        self.note = note
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HealthRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHealthRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HealthRow {
+        return
+            try HealthRow(
+                metric: FfiConverterString.read(from: &buf), 
+                day: FfiConverterString.read(from: &buf), 
+                start: FfiConverterOptionString.read(from: &buf), 
+                value: FfiConverterDouble.read(from: &buf), 
+                note: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HealthRow, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.metric, into: &buf)
+        FfiConverterString.write(value.day, into: &buf)
+        FfiConverterOptionString.write(value.start, into: &buf)
+        FfiConverterDouble.write(value.value, into: &buf)
+        FfiConverterString.write(value.note, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHealthRow_lift(_ buf: RustBuffer) throws -> HealthRow {
+    return try FfiConverterTypeHealthRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHealthRow_lower(_ value: HealthRow) -> RustBuffer {
+    return FfiConverterTypeHealthRow.lower(value)
+}
+
+
+/**
+ * What the books say about Health.
+ */
+public struct HealthSettings: Equatable, Hashable {
+    public var folder: String
+    public var journal: String
+    public var data: [String]
+    public var units: HealthUnits
+    public var start: String
+    /**
+     * The one device that writes.
+     */
+    public var writer: String
+    public var feed: HealthFeed
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(folder: String, journal: String, data: [String], units: HealthUnits, start: String, 
+        /**
+         * The one device that writes.
+         */writer: String, feed: HealthFeed) {
+        self.folder = folder
+        self.journal = journal
+        self.data = data
+        self.units = units
+        self.start = start
+        self.writer = writer
+        self.feed = feed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HealthSettings: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHealthSettings: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HealthSettings {
+        return
+            try HealthSettings(
+                folder: FfiConverterString.read(from: &buf), 
+                journal: FfiConverterString.read(from: &buf), 
+                data: FfiConverterSequenceString.read(from: &buf), 
+                units: FfiConverterTypeHealthUnits.read(from: &buf), 
+                start: FfiConverterString.read(from: &buf), 
+                writer: FfiConverterString.read(from: &buf), 
+                feed: FfiConverterTypeHealthFeed.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HealthSettings, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.folder, into: &buf)
+        FfiConverterString.write(value.journal, into: &buf)
+        FfiConverterSequenceString.write(value.data, into: &buf)
+        FfiConverterTypeHealthUnits.write(value.units, into: &buf)
+        FfiConverterString.write(value.start, into: &buf)
+        FfiConverterString.write(value.writer, into: &buf)
+        FfiConverterTypeHealthFeed.write(value.feed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHealthSettings_lift(_ buf: RustBuffer) throws -> HealthSettings {
+    return try FfiConverterTypeHealthSettings.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHealthSettings_lower(_ value: HealthSettings) -> RustBuffer {
+    return FfiConverterTypeHealthSettings.lower(value)
+}
+
+
+/**
+ * What the user chose. See `reporter_core::health::Setup`.
+ */
+public struct HealthSetup: Equatable, Hashable {
+    public var folder: String
+    public var journal: String
+    public var data: [String]
+    public var units: HealthUnits
+    public var start: String
+    public var stepsGoal: UInt32?
+    public var exerciseGoal: UInt32?
+    public var writer: String
+    public var feed: HealthFeed
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(folder: String, journal: String, data: [String], units: HealthUnits, start: String, stepsGoal: UInt32?, exerciseGoal: UInt32?, writer: String, feed: HealthFeed) {
+        self.folder = folder
+        self.journal = journal
+        self.data = data
+        self.units = units
+        self.start = start
+        self.stepsGoal = stepsGoal
+        self.exerciseGoal = exerciseGoal
+        self.writer = writer
+        self.feed = feed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HealthSetup: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHealthSetup: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HealthSetup {
+        return
+            try HealthSetup(
+                folder: FfiConverterString.read(from: &buf), 
+                journal: FfiConverterString.read(from: &buf), 
+                data: FfiConverterSequenceString.read(from: &buf), 
+                units: FfiConverterTypeHealthUnits.read(from: &buf), 
+                start: FfiConverterString.read(from: &buf), 
+                stepsGoal: FfiConverterOptionUInt32.read(from: &buf), 
+                exerciseGoal: FfiConverterOptionUInt32.read(from: &buf), 
+                writer: FfiConverterString.read(from: &buf), 
+                feed: FfiConverterTypeHealthFeed.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HealthSetup, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.folder, into: &buf)
+        FfiConverterString.write(value.journal, into: &buf)
+        FfiConverterSequenceString.write(value.data, into: &buf)
+        FfiConverterTypeHealthUnits.write(value.units, into: &buf)
+        FfiConverterString.write(value.start, into: &buf)
+        FfiConverterOptionUInt32.write(value.stepsGoal, into: &buf)
+        FfiConverterOptionUInt32.write(value.exerciseGoal, into: &buf)
+        FfiConverterString.write(value.writer, into: &buf)
+        FfiConverterTypeHealthFeed.write(value.feed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHealthSetup_lift(_ buf: RustBuffer) throws -> HealthSetup {
+    return try FfiConverterTypeHealthSetup.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHealthSetup_lower(_ value: HealthSetup) -> RustBuffer {
+    return FfiConverterTypeHealthSetup.lower(value)
+}
+
+
+/**
  * What the host can do. The SPA hides what it can't; the routes answer
  * `503` for it.
  */
@@ -1653,6 +2455,302 @@ public func FfiConverterTypeWidgetFiles_lift(_ buf: RustBuffer) throws -> Widget
     return FfiConverterTypeWidgetFiles.lower(value)
 }
 
+
+/**
+ * Why nothing was done, in words, and the two cases the app acts on.
+ */
+public 
+enum HealthError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * Another device writes to these books.
+     */
+    case OtherDevice(writer: String
+    )
+    /**
+     * Files still in the cloud; their download was asked for. Try again.
+     */
+    case NotDownloaded(paths: [String]
+    )
+    /**
+     * The books have no `[health]` (any more).
+     */
+    case NotSetUp
+    /**
+     * Health returned no data at all: perhaps access was refused.
+     */
+    case Nothing
+    case Failed(message: String
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension HealthError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHealthError: FfiConverterRustBuffer {
+    typealias SwiftType = HealthError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HealthError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .OtherDevice(
+            writer: try FfiConverterString.read(from: &buf)
+            )
+        case 2: return .NotDownloaded(
+            paths: try FfiConverterSequenceString.read(from: &buf)
+            )
+        case 3: return .NotSetUp
+        case 4: return .Nothing
+        case 5: return .Failed(
+            message: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: HealthError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .OtherDevice(writer):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(writer, into: &buf)
+            
+        
+        case let .NotDownloaded(paths):
+            writeInt(&buf, Int32(2))
+            FfiConverterSequenceString.write(paths, into: &buf)
+            
+        
+        case .NotSetUp:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .Nothing:
+            writeInt(&buf, Int32(4))
+        
+        
+        case let .Failed(message):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(message, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHealthError_lift(_ buf: RustBuffer) throws -> HealthError {
+    return try FfiConverterTypeHealthError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHealthError_lower(_ value: HealthError) -> RustBuffer {
+    return FfiConverterTypeHealthError.lower(value)
+}
+
+
+/**
+ * How the rows get into the books.
+ */
+
+public enum HealthFeed: Equatable, Hashable {
+    
+    /**
+     * The books include the CSV: today counts.
+     */
+    case include
+    /**
+     * Ledgeline's sync imports it. Hand over only days that have settled.
+     */
+    case `import`
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension HealthFeed: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHealthFeed: FfiConverterRustBuffer {
+    typealias SwiftType = HealthFeed
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HealthFeed {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .include
+        
+        case 2: return .`import`
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: HealthFeed, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .include:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .`import`:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHealthFeed_lift(_ buf: RustBuffer) throws -> HealthFeed {
+    return try FfiConverterTypeHealthFeed.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHealthFeed_lower(_ value: HealthFeed) -> RustBuffer {
+    return FfiConverterTypeHealthFeed.lower(value)
+}
+
+
+
+/**
+ * Units for distance and temperature. Fixed at setup.
+ */
+
+public enum HealthUnits: Equatable, Hashable {
+    
+    /**
+     * Kilometres, Celsius.
+     */
+    case metric
+    /**
+     * Miles, Fahrenheit.
+     */
+    case us
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension HealthUnits: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHealthUnits: FfiConverterRustBuffer {
+    typealias SwiftType = HealthUnits
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HealthUnits {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .metric
+        
+        case 2: return .us
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: HealthUnits, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .metric:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .us:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHealthUnits_lift(_ buf: RustBuffer) throws -> HealthUnits {
+    return try FfiConverterTypeHealthUnits.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHealthUnits_lower(_ value: HealthUnits) -> RustBuffer {
+    return FfiConverterTypeHealthUnits.lower(value)
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = UInt32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -1728,6 +2826,30 @@ fileprivate struct FfiConverterOptionTypeReporterHost: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeHealthSettings: FfiConverterRustBuffer {
+    typealias SwiftType = HealthSettings?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeHealthSettings.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeHealthSettings.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [String]
 
@@ -1770,6 +2892,81 @@ fileprivate struct FfiConverterSequenceTypeHeader: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeHeader.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeHealthDataType: FfiConverterRustBuffer {
+    typealias SwiftType = [HealthDataType]
+
+    public static func write(_ value: [HealthDataType], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHealthDataType.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HealthDataType] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HealthDataType]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHealthDataType.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeHealthPart: FfiConverterRustBuffer {
+    typealias SwiftType = [HealthPart]
+
+    public static func write(_ value: [HealthPart], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHealthPart.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HealthPart] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HealthPart]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHealthPart.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeHealthRow: FfiConverterRustBuffer {
+    typealias SwiftType = [HealthRow]
+
+    public static func write(_ value: [HealthRow], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHealthRow.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HealthRow] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HealthRow]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHealthRow.read(from: &buf))
         }
         return seq
     }
@@ -1957,6 +3154,16 @@ public func writeSampleReports(folder: String, id: String, todayIso: String)thro
     )
 })
 }
+/**
+ * Every choice, in setup's order.
+ */
+public func healthDataTypes() -> [HealthDataType]  {
+    return try!  FfiConverterSequenceTypeHealthDataType.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_reporter_ffi_fn_func_health_data_types(uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -1974,6 +3181,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.contractVersionMismatch
     }
     if (uniffi_reporter_ffi_checksum_func_write_sample_reports() != 19886) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_reporter_ffi_checksum_func_health_data_types() != 962) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_reporter_ffi_checksum_method_reporterapp_access_token() != 64885) {
@@ -2000,6 +3210,30 @@ private let initializationResult: InitializationResult = {
     if (uniffi_reporter_ffi_checksum_method_reporterapp_write_widget_files() != 60912) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_reporter_ffi_checksum_method_healthbooks_choose() != 54786) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_reporter_ffi_checksum_method_healthbooks_journals() != 64597) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_reporter_ffi_checksum_method_healthbooks_plan() != 19283) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_reporter_ffi_checksum_method_healthbooks_remove() != 30809) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_reporter_ffi_checksum_method_healthbooks_set_up() != 31531) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_reporter_ffi_checksum_method_healthbooks_settings() != 49022) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_reporter_ffi_checksum_method_healthbooks_take_over() != 3402) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_reporter_ffi_checksum_method_healthbooks_write() != 51621) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_reporter_ffi_checksum_method_reporterhost_capabilities() != 35883) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2013,6 +3247,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_reporter_ffi_checksum_constructor_reporterapp_open() != 8421) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_reporter_ffi_checksum_constructor_healthbooks_open() != 40799) {
         return InitializationResult.apiChecksumMismatch
     }
 

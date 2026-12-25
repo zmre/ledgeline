@@ -72,7 +72,7 @@ describe.skipIf(files.length === 0)("the Swift side of Reporter's bridge", () =>
     });
 
     it("answers Reporter's own messages and sends its event", () => {
-        for (const literal of ["app", "log", "slot", "report", FULL_ENTRY_EVENT]) expect(swift, literal).toContain(`"${literal}"`);
+        for (const literal of ["app", "log", "slot", "report", "health", FULL_ENTRY_EVENT]) expect(swift, literal).toContain(`"${literal}"`);
     });
 
     it("dispatches the page's zoom event for a pinch", () => {

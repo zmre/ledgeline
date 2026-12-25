@@ -27,7 +27,7 @@ account expenses:coffee    ; track: money, from: assets:cash
 
 | Tag | Means |
 | --- | --- |
-| `track:` | The kind: `sum`, `level`, `check`, `duration`, `score` or `money`. |
+| `track:` | The kind: `sum`, `level`, `check`, `duration`, `score` or `money`. `none` keeps an account out of Metrics, and its subaccounts too unless they have a kind of their own. |
 | `unit:` | The commodity entries are written in and totals count. Without it, the commodity most of the account's amounts use (a tie goes to the default commodity from a `D` directive, then to the latest). Amounts in any other commodity are left out of the totals, and a warning names them. |
 | `better:` | `up` or `down`: which way is good. Charts colour changes and goals by it. |
 | `target:` | A level to reach, such as `175`. hledger can't express it as a budget, so it's shown, not checked. |
@@ -53,7 +53,7 @@ You can set all of these in Settings → Accounts (<kbd>g</kbd> <kbd>a</kbd>), w
 
 Parentheses make a posting *virtual*: hledger records it without needing a balancing posting. That's how a run or a weigh-in can be a one-line entry.
 
-An account without a `track:` tag still shows in Metrics when every posting to it is virtual. Reporter infers the kind: balance assertions or assignments make a level; timedot or timeclock postings make a duration, or a check when every posting is 1; postings that are always `1` make a check; anything else is a sum. An account with any real posting is money, and shows only when you tag it.
+An account without a `track:` tag still shows in Metrics when every posting to it is virtual. Reporter infers the kind: balance assertions or assignments make a level; timedot or timeclock postings make a duration, or a check when every posting is 1; postings that are always `1` make a check; anything else is a sum. An account with any real posting is money, and shows only when you tag it. `track: none` stops the guess.
 
 ## Where entries go
 

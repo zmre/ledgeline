@@ -22,7 +22,7 @@ struct ChooseTrackers: WidgetConfigurationIntent {
 struct TrackerShown: Identifiable {
     let address: TrackerAddress
     let name: String
-    let tracker: WidgetTrackers.Tracker
+    var tracker: WidgetTrackers.Tracker
     let logsDirectly: Bool
 
     var id: String { self.address.id }
@@ -74,6 +74,24 @@ struct TrackersEntry: TimelineEntry {
         return entry
     }
 
+    /// With what Health has counted since the app last wrote the books, which
+    /// iOS lets it do hourly at best.
+    func withHealth() async -> TrackersEntry {
+        // Numbers from another day are not to be added to.
+        guard self.asOf == nil, let store = WidgetStore() else { return self }
+        var entry = self
+        entry.trackers = await HealthToday(store: store, now: self.date).brought(to: self.trackers)
+        return entry
+    }
+
+    /// How soon to look again: Health's totals move all day.
+    static func timeline(_ read: (Date) -> TrackersEntry) async -> Timeline<TrackersEntry> {
+        let now = await read(.now).withHealth()
+        let store = WidgetStore()
+        let isHealth = now.trackers.contains { store?.health($0.address.books)?.totals[$0.address.account] != nil }
+        return WidgetDays.timeline(now: now, again: isHealth ? 20 * 60 : WidgetDays.again, read)
+    }
+
     static func example(_ date: Date) -> TrackersEntry {
         let tracker = { (label: String, kind: String, value: String?, share: Double?, done: Bool) in
             TrackerShown(
@@ -97,12 +115,12 @@ struct TrackerProvider: AppIntentTimelineProvider {
     func placeholder(in _: Context) -> TrackersEntry { .example(.now) }
 
     func snapshot(for choice: ChooseTracker, in context: Context) async -> TrackersEntry {
-        let entry = TrackersEntry.read(self.ids(choice), at: .now, orFavourites: context.isPreview, most: 1)
+        let entry = await TrackersEntry.read(self.ids(choice), at: .now, orFavourites: context.isPreview, most: 1).withHealth()
         return context.isPreview && entry.notice != nil ? .example(.now) : entry
     }
 
     func timeline(for choice: ChooseTracker, in _: Context) async -> Timeline<TrackersEntry> {
-        WidgetDays.timeline { TrackersEntry.read(self.ids(choice), at: $0, orFavourites: false, most: 1) }
+        await TrackersEntry.timeline { TrackersEntry.read(self.ids(choice), at: $0, orFavourites: false, most: 1) }
     }
 
     private func ids(_ choice: ChooseTracker) -> [String] {
@@ -117,13 +135,14 @@ struct TrackersProvider: AppIntentTimelineProvider {
     private func most(_ context: Context) -> Int { context.family == .systemLarge ? 7 : 3 }
 
     func snapshot(for choice: ChooseTrackers, in context: Context) async -> TrackersEntry {
-        let entry = TrackersEntry.read(choice.trackers?.map(\.id) ?? [], at: .now, orFavourites: true, most: self.most(context))
+        let entry = await TrackersEntry.read(choice.trackers?.map(\.id) ?? [], at: .now, orFavourites: true, most: self.most(context))
+            .withHealth()
         return context.isPreview && entry.notice != nil ? .example(.now) : entry
     }
 
     func timeline(for choice: ChooseTrackers, in context: Context) async -> Timeline<TrackersEntry> {
         let most = self.most(context)
-        return WidgetDays.timeline { TrackersEntry.read(choice.trackers?.map(\.id) ?? [], at: $0, orFavourites: true, most: most) }
+        return await TrackersEntry.timeline { TrackersEntry.read(choice.trackers?.map(\.id) ?? [], at: $0, orFavourites: true, most: most) }
     }
 }
 
