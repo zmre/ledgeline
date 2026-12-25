@@ -350,7 +350,8 @@ impl HealthBooks {
             kind: SourceKind::Csv,
             label: "Apple Health".into(),
             recipe: None,
-            watch: Some(self.relative(&Self::within(folder, &files::csv("*"))?)),
+            // A pattern, not a path: `*` can't be in a name on Windows.
+            watch: Some(format!("{}/{}", self.relative(folder), files::csv("*"))),
             rules: self.relative(&Self::within(folder, RULES)?),
             target: self.relative(journal),
             enabled: true,
