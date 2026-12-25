@@ -57,7 +57,7 @@
     import {rowActions} from "./rowAction.svelte";
     import {formatAmount} from "#lib/domain/money.js";
     import {localToday} from "#lib/stores/filters.svelte.js";
-    import {accountFlow, cardDate, generatedPostings, txnFlowAmounts} from "./rowModel";
+    import {accountFlow, cardDate, csvNote, generatedPostings, txnFlowAmounts} from "./rowModel";
 
     let {
         txn,
@@ -116,7 +116,7 @@
         onFindMatch?: () => void;
         /** A card's touch gestures: swipe right, the actions a swipe left reveals, and a long press (Edit). */
         swipe?: {leading: SwipeAction | null; trailing: SwipeAction[]; onLongPress: () => void} | null;
-        /** A card's tap: open the read-only detail sheet. Without it a tap edits. */
+        /** Open the read-only detail sheet: a card's tap (without it a tap edits), and the `csv` badge. */
         onDetail?: () => void;
         /** Posting-line rows the table's geometry gives this slot; 0 draws the one-line row. Row mode only. */
         lines?: number;
@@ -219,7 +219,9 @@
     const rowClass = $derived(pulse ? pulseClass : cursor ? cursorClass : `${bandClass} hover:bg-base-200/60`);
     const lineClass = $derived(pulse ? pulseClass : cursor ? cursorClass : bandClass);
     const cardClass = $derived(pulse ? pulseClass : cursor ? cursorCardClass : "");
-    const canEdit = $derived(editing.canEdit);
+    /** An entry made from included CSV data is read-only wherever it shows. */
+    const canEdit = $derived(editing.canEdit && txn.csv === undefined);
+    const origin = $derived(csvNote(txn));
 
     let editingDesc = $state(false);
     let draft = $state("");
@@ -378,6 +380,18 @@
             {/if}
         {:else}
             <span class="truncate" title={txn.description}>{txn.description}</span>
+            {#if origin !== null}
+                <button
+                    type="button"
+                    class="badge shrink-0 cursor-pointer border-dashed badge-ghost badge-sm font-normal text-muted italic hover:badge-outline"
+                    title={origin}
+                    aria-label={origin}
+                    onclick={() => onDetail?.()}
+                    data-testid="csv-badge"
+                >
+                    csv
+                </button>
+            {/if}
             {@render linkIcon()}
             {@render partnerDate()}
             <CommentIndicator {txn} />

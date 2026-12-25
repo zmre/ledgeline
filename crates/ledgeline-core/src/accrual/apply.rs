@@ -401,6 +401,8 @@ pub fn candidates(
             day >= earliest
                 && cutoff.is_none_or(|cutoff| day >= cutoff)
                 && tag_value(&txn.tags, INVOICE_TAG).is_none()
+                // Applying it writes a tag, which an entry made from CSV data can't hold.
+                && !journal.is_from_csv(txn)
         })
         .filter_map(|(position, txn)| {
             let (income, amount, received) = income_side(txn, &types, &roles).ok()?;

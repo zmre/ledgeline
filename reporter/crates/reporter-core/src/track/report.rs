@@ -196,7 +196,7 @@ pub fn blocks(tracker: &Tracker, goals: &Goals, interval: Interval) -> Vec<Track
     let goal_line = goals
         .budgets
         .iter()
-        .find(|g| g.period.map(Interval::of_goal) == Some(shown))
+        .find(|g| g.recurring.map(Interval::of_goal) == Some(shown))
         .map(|g| format!(" goal-line={}", super::entry::plain(g.amount)))
         .unwrap_or_default();
     let trend = if level || score {
@@ -214,7 +214,7 @@ pub fn blocks(tracker: &Tracker, goals: &Goals, interval: Interval) -> Vec<Track
         body: format!("{source}\n\n{trend}"),
     });
 
-    if !level && let Some(period) = goals.budgets.iter().find_map(|g| g.period) {
+    if !level && let Some(period) = goals.budgets.iter().find_map(|g| g.recurring) {
         let by = Interval::of_goal(period);
         out.push(TrackerBlock {
             title: "Goal".to_string(),

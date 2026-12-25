@@ -628,9 +628,9 @@ fn refresh_now(
     };
 
     // Evicted files first: a reload that tripped over one would unbind the
-    // editor for nothing.
+    // editor for nothing. CSV data the journal includes is waited for too.
     let evicted: Vec<VaultPath> = state
-        .source_files()
+        .files_read()
         .iter()
         .filter_map(|key| vault.vault_path(key).ok())
         .filter(|path| vault.availability(path) == Availability::NotDownloaded)

@@ -115,6 +115,11 @@
                     {@html result.svg}
                 </div>
             {/if}
+            {#if !showEntries}
+                {#each result.notes ?? [] as note (note)}
+                    <p class="text-center text-sm text-base-content/70" data-testid="expand-note">{note}</p>
+                {/each}
+            {/if}
             {#if showEntries}
                 <div class="flex min-h-0 flex-1 flex-col items-center overflow-auto" data-testid="expand-entries">
                     {#if entriesError !== null}

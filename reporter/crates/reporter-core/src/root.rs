@@ -58,6 +58,8 @@
 //! each journal is parsed natively ([`parse_journal_in`]) through this root's
 //! vault, which applies the guards above: anything they or the parser refuse
 //! stops the report with [`InputsError::Refused`], and hledger never runs.
+//! The engine does it again right before each run ([`Inputs::check_again`]):
+//! a pre-flight is kept for as long as nothing is seen to change.
 //! hledger is then handed each journal by its absolute path. Every file the
 //! parse read comes back with its content fingerprint ([`Inputs::sources`]),
 //! which is what the engine's cache keys on.
@@ -83,10 +85,8 @@ pub struct TrackJournals {
     pub warnings: Vec<String>,
 }
 
-use ledgeline_core::model::FindingKind;
 use ledgeline_core::parse::{
-    IncludeRefusal, ParseError, ParsedJournal, admit_named_journal, is_data_include,
-    parse_journal_in,
+    IncludeRefusal, ParseError, ParsedJournal, admit_named_journal, parse_journal_in,
 };
 use ledgeline_core::vault::{
     LinkedOut, LocalVault, Vault, VaultError, VaultPath, canonicalize_existing_prefix,
@@ -223,18 +223,36 @@ pub enum InputsError {
     NoLocalFiles,
 }
 
+impl InputsError {
+    /// The error in words that never mention hledger, for a place where it
+    /// has no part (a phone, a native widget).
+    #[must_use]
+    pub fn without_hledger(&self) -> String {
+        match self {
+            Self::Refused {
+                journal, message, ..
+            } => refused_plainly(journal, message),
+            other => other.to_string(),
+        }
+    }
+}
+
 /// Where hledger can't run at all, not running it is no news.
 fn refused_message(journal: &str, message: &str) -> String {
     if cfg!(feature = "hledger") {
         format!("{journal} was refused before hledger ran (hledger did not run): {message}")
     } else {
-        let message = message.strip_prefix("include error: ").unwrap_or(message);
-        // "could not read x: why" already names the journal.
-        if message.contains(journal) {
-            message.to_string()
-        } else {
-            format!("{journal}: {message}")
-        }
+        refused_plainly(journal, message)
+    }
+}
+
+fn refused_plainly(journal: &str, message: &str) -> String {
+    let message = message.strip_prefix("include error: ").unwrap_or(message);
+    // "could not read x: why" already names the journal.
+    if message.contains(journal) {
+        message.to_string()
+    } else {
+        format!("{journal}: {message}")
     }
 }
 
@@ -285,6 +303,7 @@ pub struct SourceStamp {
 /// pre-flight. Only [`ReportRoot::preflight`] makes one.
 #[derive(Debug, Clone)]
 pub struct Inputs {
+    vault: Arc<dyn Vault>,
     root: PathBuf,
     journals: Vec<VaultPath>,
     local_files: Option<Vec<PathBuf>>,
@@ -315,8 +334,10 @@ impl Inputs {
         self.local_files.as_deref()
     }
 
-    /// Every file the pre-flight read (journals and their includes) with its
-    /// fingerprint: if any changes, a cached result is stale.
+    /// Every file the pre-flight read (journals and their includes, CSV data
+    /// and its rules files among them) with its fingerprint: if any changes, a
+    /// cached result is stale. Rules looked for and not found are here too,
+    /// with an empty one.
     #[must_use]
     pub fn sources(&self) -> &[SourceStamp] {
         &self.sources
@@ -346,6 +367,20 @@ impl Inputs {
     #[must_use]
     pub fn parsed(&self) -> &[ParsedJournal] {
         &self.parsed
+    }
+
+    /// Pre-flight the files again as they are now: what a caller does right
+    /// before hledger reads them, since they may have changed since these
+    /// inputs were made. Whether they are still what was read then.
+    ///
+    /// # Errors
+    /// As [`ReportRoot::preflight`]: hledger must not run.
+    pub fn check_again(&self) -> Result<bool, InputsError> {
+        let parsed = parse_all(self.vault.as_ref(), &self.journals, &self.redactor)?;
+        match unread_data(&self.journals, &parsed, &self.redactor) {
+            Some(error) => Err(error),
+            None => Ok(stamps(&parsed) == self.sources),
+        }
     }
 
     /// The journals' account hints (`better:`, `target:` tags) for
@@ -621,37 +656,15 @@ impl ReportRoot {
                 Redactor::default().hide_home(&home)
             })
             .hide_prefix(&root);
-        let parsed = journals
-            .iter()
-            .map(|journal| {
-                parse_journal_in(self.vault(), journal, &HashMap::new()).map_err(|error| {
-                    InputsError::Refused {
-                        journal: journal.to_string(),
-                        message: base.apply(&error.to_string()),
-                        refusal: error.include_refusal(),
-                    }
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let parsed = parse_all(self.vault(), journals, &base)?;
         let outside = files_outside(
             self.vault(),
             &VaultPath::root(),
-            parsed.iter().flat_map(|p| &p.journal.source_files),
+            parsed.iter().flat_map(|p| p.journal.dependencies()),
         );
-        let sources: Vec<SourceStamp> = parsed
-            .iter()
-            .flat_map(|parsed| &parsed.sources)
-            .map(|source| SourceStamp {
-                revision: source
-                    .read
-                    .as_ref()
-                    .map(|(_, revision)| revision.token())
-                    .unwrap_or_default(),
-                path: source.path.clone(),
-            })
-            .collect();
+        let sources = stamps(&parsed);
         let redactor = self.outside_names(&sources, &outside, base);
-        if let Some(error) = data_includes(journals, &parsed, &redactor) {
+        if let Some(error) = unread_data(journals, &parsed, &redactor) {
             return Err(error);
         }
         let local_files = journals
@@ -659,6 +672,7 @@ impl ReportRoot {
             .map(|journal| self.vault().local_path(journal))
             .collect();
         Ok(Inputs {
+            vault: Arc::clone(&self.vault),
             root,
             journals: journals.to_vec(),
             local_files,
@@ -1014,52 +1028,73 @@ impl ReportRoot {
     }
 }
 
-/// A guard's refusal of a journal entry.
-/// The pre-flight's refusal of a journal that reaches CSV data or a CSV
-/// rules file — an `include` the native parser skipped
-/// ([`FindingKind::CsvInclude`]: `.csv`/`.ssv`/`.tsv`/`.rules` or a `FORMAT:`
-/// prefix, in any case), or a file a glob include matched that hledger would
-/// read as one. The native parse is the gate, so hledger must never read a
-/// file the parse did not read as a journal: hledger converts such a file
-/// through its rules, and a rules file's `source | COMMAND` runs a shell
-/// command. Only the file and line are named, never the include's text
-/// (which, in a file outside the folder, is that file's text).
-fn data_includes(
+/// Each journal parsed as it is on disk now.
+fn parse_all(
+    vault: &dyn Vault,
+    journals: &[VaultPath],
+    redactor: &Redactor,
+) -> Result<Vec<ParsedJournal>, InputsError> {
+    journals
+        .iter()
+        .map(|journal| {
+            parse_journal_in(vault, journal, &HashMap::new()).map_err(|error| {
+                InputsError::Refused {
+                    journal: journal.to_string(),
+                    message: redactor.apply(&error.to_string()),
+                    refusal: error.include_refusal(),
+                }
+            })
+        })
+        .collect()
+}
+
+/// Every file `parsed` read, with its fingerprint: [`Inputs::sources`].
+fn stamps(parsed: &[ParsedJournal]) -> Vec<SourceStamp> {
+    parsed
+        .iter()
+        .flat_map(|parsed| {
+            let journals = parsed.sources.iter().map(|source| {
+                let revision = source.read.as_ref().map(|(_, revision)| revision);
+                (&source.path, revision)
+            });
+            journals.chain(parsed.data.iter().map(|d| (&d.path, d.revision.as_ref())))
+        })
+        .map(|(path, revision)| SourceStamp {
+            revision: revision
+                .map(|revision| revision.token())
+                .unwrap_or_default(),
+            path: path.clone(),
+        })
+        .collect()
+}
+
+/// The pre-flight's refusal of a journal including something the native
+/// parse did not read ([`ledgeline_core::Journal::unsafe_for_hledger`]). The
+/// native parse is the gate, so hledger must never convert data or read a
+/// rules file the parse did not: a rules file's `source | COMMAND` runs a
+/// shell command, and the parse refuses every one it finds. A finding keeps
+/// the text of a file outside the folder out of its message.
+fn unread_data(
     journals: &[VaultPath],
     parsed: &[ParsedJournal],
     redactor: &Redactor,
 ) -> Option<InputsError> {
-    const WHY: &str = "Reporter does not read CSV data or CSV rules files, because hledger would \
-                       convert them and a rules file can run commands. Import the CSV into a \
-                       journal instead, and include that";
     journals.iter().zip(parsed).find_map(|(journal, parsed)| {
-        let at = parsed
-            .journal
-            .findings
-            .iter()
-            .find(|finding| finding.kind == FindingKind::CsvInclude)
-            .map(|finding| {
-                format!(
-                    "{}:{} includes CSV data or a CSV rules file",
-                    redactor.apply(&finding.source_file.to_string_lossy()),
-                    finding.line
-                )
-            })
-            .or_else(|| {
-                parsed
-                    .sources
-                    .iter()
-                    .find(|source| is_data_include(source.path.as_str()))
-                    .map(|source| format!("{} is CSV data or a CSV rules file", source.path))
-            })?;
+        let unread = parsed.journal.unsafe_for_hledger()?;
         Some(InputsError::Refused {
             journal: journal.to_string(),
-            message: format!("{at}. {WHY}."),
+            message: redactor.apply(&format!(
+                "{}:{}: {}.",
+                unread.source_file.display(),
+                unread.line,
+                unread.message
+            )),
             refusal: None,
         })
     })
 }
 
+/// A guard's refusal of a journal entry.
 fn refused(refusal: IncludeRefusal) -> (String, Option<IncludeRefusal>) {
     (refusal_reason(refusal).to_string(), Some(refusal))
 }

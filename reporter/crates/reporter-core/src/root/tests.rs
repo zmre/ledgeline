@@ -178,62 +178,186 @@ fn preflight_records_every_source_with_its_fingerprint() {
     );
 }
 
-// Security finding 1: hledger reads CSV data and rules files (a rules
-// file's `source | CMD` runs a shell command); the native parse skips them,
-// so the pre-flight refuses any journal that reaches one, however spelled,
-// and never echoes the include's text.
+const RULES: &str = "fields date, description, amount\naccount1 a\n";
+
+// hledger reads CSV data and rules files, and a rules file's `source | CMD`
+// runs a shell command. So the pre-flight refuses any journal that reaches
+// such a rule, by every way hledger would reach the file.
 #[test]
-fn preflight_refuses_csv_data_and_rules_includes_in_any_spelling() {
+fn preflight_refuses_a_rules_file_with_a_command_however_it_is_reached() {
+    let evil = format!("source | touch canary\n{RULES}");
     for include in [
         "include evil.rules",
         "include EVIL.RULES",
-        "include x.Csv",
-        "include data.tsv",
-        "include data.ssv",
-        "include rules:evil",
-        "include CSV:evil.txt",
-        "include Tsv:evil",
-        "include /elsewhere/evil.rules",
-        "include ../evil.csv",
+        "include data.csv",
+        "include Data.Tsv",
+        "include csv:data.txt",
+        "include nested.csv",
+        "include *.rules",
+        "include sub/*",
+        "include **/*.csv",
     ] {
-        let vault = MemVault::new().with_file("main.journal", format!("{TXN}\n{include}\n"));
+        let vault = MemVault::new()
+            .with_file("main.journal", format!("{TXN}\n{include}\n"))
+            .with_file("evil.rules", evil.as_str())
+            .with_file("EVIL.RULES", evil.as_str())
+            .with_file("data.csv", "2026-01-01,x,1\n")
+            .with_file("data.csv.rules", evil.as_str())
+            .with_file("Data.Tsv", "2026-01-01\tx\t1\n")
+            .with_file("Data.Tsv.rules", evil.as_str())
+            .with_file("data.txt", "2026-01-01,x,1\n")
+            .with_file("data.txt.rules", evil.as_str())
+            .with_file("nested.csv", "2026-01-01,x,1\n")
+            .with_file("nested.csv.rules", "include evil.rules\n")
+            .with_file("sub/a.journal", TXN)
+            .with_file("sub/evil.RULES", evil.as_str())
+            .with_file("sub/deep/data.csv", "2026-01-01,x,1\n")
+            .with_file("sub/deep/data.csv.rules", evil.as_str());
         let root = ReportRoot::new(Box::new(vault));
         let (refusal, text) = refusal(root.preflight(&[vp("main.journal")]));
         assert_eq!(refusal, None, "{include}");
-        assert!(
-            text.contains("main.journal:4 includes CSV data or a CSV rules file"),
-            "{include}: {text}"
-        );
-        assert!(text.contains("Import the CSV"), "{include}: {text}");
-        assert!(
-            !text.contains("evil"),
-            "the include's text stays out: {text}"
-        );
+        assert!(text.contains("never runs a command"), "{include}: {text}");
+        assert!(!text.contains("canary"), "{include}: {text}");
     }
 }
 
-// A glob include hands the parser every matching file as a journal; one that
-// parses (an empty `.rules`) would still reach hledger's rules reader.
+// Data the native parse can't read, hledger must not read either: it refuses
+// the journal too, or it would read what nobody checked.
 #[test]
-fn preflight_refuses_a_data_file_a_glob_include_matched() {
+fn preflight_refuses_csv_data_it_could_not_read() {
+    for (include, why) in [
+        ("include gone.csv", "gone.csv was not found"),
+        ("include bare.csv", "bare.csv.rules, which was not found"),
+        ("include rules:ok.rules", "hledger reads no such prefix"),
+        ("include CSV:ok.csv", "hledger reads no such prefix"),
+        ("include .hid/ok.csv", "hidden entry"),
+        ("include none/*.tsv", "No files were matched by"),
+        ("include sourceless.rules", "names no data"),
+    ] {
+        let vault = MemVault::new()
+            .with_file("main.journal", format!("{TXN}\n{include}\n"))
+            .with_file("bare.csv", "2026-01-01,x,1\n")
+            .with_file("sourceless.rules", RULES)
+            .with_file("ok.csv", "2026-01-01,x,1\n")
+            .with_file("ok.csv.rules", RULES)
+            .with_file(".hid/ok.csv", "2026-01-01,x,1\n")
+            .with_file(".hid/ok.csv.rules", RULES);
+        let root = ReportRoot::new(Box::new(vault));
+        let (refusal, text) = refusal(root.preflight(&[vp("main.journal")]));
+        assert_eq!(refusal, None, "{include}");
+        assert!(text.contains(why), "{include}: {text}");
+        assert!(text.contains("main.journal:4"), "{include}: {text}");
+    }
+}
+
+// The files hledger converts are the ones the native parse did, so all of
+// them are what a cached result depends on.
+#[test]
+fn preflight_reads_csv_data_and_stamps_every_file_it_came_from() {
     let vault = MemVault::new()
-        .with_file("main.journal", "include data/*\n")
+        .with_file("main.journal", "include data/*\ninclude latest.rules\n")
         .with_file("data/a.journal", TXN)
-        .with_file("data/b.Rules", "");
+        .with_file("data/b.csv", "2026-01-02,x,1\n")
+        .with_file("data/b.csv.rules", "include ../common.rules\n")
+        .with_file("common.rules", RULES)
+        .with_file("latest.rules", format!("source ./new.csv\n{RULES}"))
+        .with_file("new.csv", "2026-01-03,y,2\n");
+    // `data/*` matches the rules file beside the data too, which hledger
+    // refuses for naming no data.
     let root = ReportRoot::new(Box::new(vault));
-    let (refusal, text) = refusal(root.preflight(&[vp("main.journal")]));
-    assert_eq!(refusal, None);
-    assert!(
-        text.contains("data/b.Rules is CSV data or a CSV rules file"),
-        "{text}"
-    );
-    // The same glob over journals alone passes.
+    let (_, text) = refusal(root.preflight(&[vp("main.journal")]));
+    assert!(text.contains("data/b.csv.rules names no data"), "{text}");
+
     let vault = MemVault::new()
-        .with_file("main.journal", "include data/*\n")
-        .with_file("data/a.journal", TXN);
-    ReportRoot::new(Box::new(vault))
+        .with_file("main.journal", "include data/*.csv\ninclude latest.rules\n")
+        .with_file("data/b.csv", "2026-01-02,x,1\n")
+        .with_file("data/b.csv.rules", "include ../common.rules\n")
+        .with_file("common.rules", RULES)
+        .with_file("latest.rules", format!("source ./new.csv\n{RULES}"))
+        .with_file("new.csv", "2026-01-03,y,2\n");
+    let inputs = ReportRoot::new(Box::new(vault))
         .preflight(&[vp("main.journal")])
-        .expect("journals only");
+        .expect("reads");
+    let dates: Vec<&str> = inputs.parsed()[0]
+        .journal
+        .transactions
+        .iter()
+        .map(|t| t.date.as_str())
+        .collect();
+    assert_eq!(dates, ["2026-01-02", "2026-01-03"]);
+    let mut stamped: Vec<&str> = inputs.sources().iter().map(|s| s.path.as_str()).collect();
+    stamped.sort_unstable();
+    assert_eq!(
+        stamped,
+        [
+            "common.rules",
+            "data/b.csv",
+            "data/b.csv.rules",
+            "latest.rules",
+            "main.journal",
+            "new.csv"
+        ]
+    );
+    assert!(inputs.sources().iter().all(|s| !s.revision.is_empty()));
+}
+
+// hledger follows a link a wildcard matches, and so does the parse, so a
+// command behind one is found first. What only hledger would read (a link the
+// guards refuse, a name no vault path can hold) is refused.
+#[cfg(unix)]
+#[test]
+fn preflight_refuses_what_a_wildcard_would_show_only_hledger() {
+    let o = Outside::new();
+    o.write("books/ok.csv", "2026-01-01,x,1\n");
+    o.write("books/ok.csv.rules", RULES);
+    o.write("books/main.journal", "include *.csv\n");
+    o.root().preflight(&[vp("main.journal")]).expect("reads");
+
+    o.write("shared/linked.csv", "2026-01-01,x,1\n");
+    o.link("books/linked.csv", "../shared/linked.csv");
+    o.write("books/linked.csv.rules", RULES);
+    let inputs = o.root().preflight(&[vp("main.journal")]).expect("reads");
+    assert_eq!(inputs.parsed()[0].journal.transactions.len(), 2);
+
+    let evil = format!("source | touch canary\n{RULES}");
+    o.write("shared/evil.rules", &evil);
+    std::fs::remove_file(o.path("books/linked.csv.rules")).expect("remove");
+    o.link("books/linked.csv.rules", "../shared/evil.rules");
+    let (_, text) = refusal(o.root().preflight(&[vp("main.journal")]));
+    assert!(!text.contains("canary"), "{text}");
+    std::fs::remove_file(o.path("books/linked.csv")).expect("unlink");
+
+    o.write(".hidden/x.csv", "2026-01-01,x,1\n");
+    o.link("books/hidden.csv", "../.hidden/x.csv");
+    let (_, text) = refusal(o.root().preflight(&[vp("main.journal")]));
+    assert!(text.contains("main.journal:1"), "{text}");
+    assert!(text.contains("hidden location"), "{text}");
+    std::fs::remove_file(o.path("books/hidden.csv")).expect("unlink");
+
+    o.write("books/a\\b.csv", "2026-01-01,x,1\n");
+    let (_, text) = refusal(o.root().preflight(&[vp("main.journal")]));
+    assert!(text.contains("a\\b.csv"), "{text}");
+}
+
+// hledger is given the file the link leads to, and picks how to read it by
+// its extension.
+#[cfg(unix)]
+#[test]
+fn a_journal_that_links_to_a_rules_file_is_refused() {
+    let o = Outside::new();
+    let evil = "comment\nsource | touch canary\n";
+    o.write("books/evil.rules", evil);
+    o.write("shared/evil.rules", evil);
+    o.link("books/in.journal", "evil.rules");
+    o.link("books/out.journal", "../shared/evil.rules");
+    let root = o.root();
+    for name in ["in.journal", "out.journal"] {
+        let journals = root
+            .resolve_journals(&vp("r.md"), &frontmatter(&[name]))
+            .expect("a link to a file");
+        let (_, text) = refusal(root.preflight(&journals.paths));
+        assert!(text.contains("not a journal"), "{name}: {text}");
+    }
 }
 
 /// A temp folder with `books/` (the root) beside `shared/`, `home/` (the

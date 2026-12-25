@@ -432,6 +432,7 @@ fn markdown_and_csv_escape_what_they_must() {
         totals: None,
         show: Show::default(),
         styles: Styles::default(),
+        converted: None,
     };
     let md = t.to_markdown();
     assert!(

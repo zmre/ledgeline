@@ -182,7 +182,7 @@ impl Tool for ListFiles {
     }
     fn description(&self) -> &'static str {
         "List the files in the books folder (journals, rules, CSVs, ledgeline.toml) with sizes, \
-         and which journal files the books include."
+         and which of them the books include."
     }
     fn schema(&self) -> Json {
         json!({"type": "object", "properties": {}})
@@ -195,8 +195,7 @@ impl Tool for ListFiles {
             let snapshot = state.snapshot();
             let included: Vec<String> = snapshot
                 .raw
-                .source_files
-                .iter()
+                .dependencies()
                 .filter_map(|file| location.path_of(file))
                 .filter_map(|path| {
                     let root = location.root_dir();
@@ -623,9 +622,20 @@ pub(crate) async fn run_hledger(
 }
 
 /// The hledger to run and the main journal's path to hand it, or why
-/// hledger can't run on these books here. Blocking (probes the binary).
+/// hledger can't run on these books here: books that include a file Ledgeline
+/// didn't read are not hledger's to read either
+/// ([`Journal::unsafe_for_hledger`](ledgeline_core::Journal::unsafe_for_hledger)). Blocking
+/// (probes the binary).
 fn local_hledger(state: &Host) -> Result<(Hledger, PathBuf), ToolError> {
     let location = books(state)?;
+    if let Some(unread) = state.snapshot().raw.unsafe_for_hledger() {
+        return Err(ToolError(state.redact(&format!(
+            "hledger isn't run on these books: {}:{}: {}",
+            unread.source_file.display(),
+            unread.line,
+            unread.message
+        ))));
+    }
     let main = location.local_path(location.main()).ok_or_else(|| {
         ToolError("hledger can't run on this device; use the other tools".to_string())
     })?;
@@ -648,6 +658,18 @@ fn hledger_stdout(
     if json {
         full.push("-O".to_string());
         full.push("json".to_string());
+    }
+    // Last thing before hledger reads them: the books held open may be older.
+    let location = books(state)?;
+    if !ledgeline_core::Journal::on_disk_is_safe_for_hledger(
+        location.vault().as_ref(),
+        location.main(),
+    ) {
+        return Err(ToolError(
+            "hledger isn't run on these books: a file changed, and Ledgeline can't read all of \
+             them any more"
+                .to_string(),
+        ));
     }
     let output = hledger
         .invoke(&full)

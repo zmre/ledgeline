@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "written": "2026-12-23T14:02:11-07:00",
+  "today": "2026-12-23",
+  "reports": [
+    {
+      "path": "reports/edges.md",
+      "title": "Edges",
+      "view": "document",
+      "blocks": [
+        {
+          "id": "lr-two",
+          "ordinal": 0,
+          "title": "Miles",
+          "kind": "value",
+          "file": "block-two.json",
+          "unavailable": null
+        },
+        {
+          "id": "lr-empty",
+          "ordinal": 1,
+          "title": "Nothing logged",
+          "kind": "bar",
+          "file": "block-empty.json",
+          "unavailable": null
+        }
+      ]
+    },
+    {
+      "path": "reports/kinds.md",
+      "title": "One of each",
+      "view": "document",
+      "blocks": [
+        {
+          "id": "lr-value",
+          "ordinal": 0,
+          "title": "Miles this week",
+          "kind": "value",
+          "file": "block-value.json",
+          "unavailable": null
+        },
+        {
+          "id": "lr-change",
+          "ordinal": 1,
+          "title": "Spending",
+          "kind": "change",
+          "file": "block-change.json",
+          "unavailable": null
+        },
+        {
+          "id": "lr-average",
+          "ordinal": 2,
+          "title": "Miles in a usual week",
+          "kind": "average",
+          "file": "block-average.json",
+          "unavailable": null
+        },
+        {
+          "id": "lr-top",
+          "ordinal": 3,
+          "title": "Where it goes",
+          "kind": "top",
+          "file": "block-top.json",
+          "unavailable": null
+        },
+        {
+          "id": "lr-bar",
+          "ordinal": 4,
+          "title": "Miles a week",
+          "kind": "bar",
+          "file": "block-bar.json",
+          "unavailable": null
+        },
+        {
+          "id": "lr-bar-stacked",
+          "ordinal": 5,
+          "title": "Spending by month",
+          "kind": "bar",
+          "file": "block-bar-stacked.json",
+          "unavailable": null
+        },
+        {
+          "id": "lr-line",
+          "ordinal": 6,
+          "title": "Weight",
+          "kind": "line",
+          "file": "block-line.json",
+          "unavailable": null
+        },
+        {
+          "id": "lr-goal",
+          "ordinal": 7,
+          "title": "Budget",
+          "kind": "goal",
+          "file": "block-goal.json",
+          "unavailable": null
+        },
+        {
+          "id": "lr-streak",
+          "ordinal": 8,
+          "title": "Floss",
+          "kind": "streak",
+          "file": "block-streak.json",
+          "unavailable": null
+        },
+        {
+          "id": "lr-calendar",
+          "ordinal": 9,
+          "title": "Floss, eight weeks",
+          "kind": "calendar",
+          "file": "block-calendar.json",
+          "unavailable": null
+        },
+        {
+          "id": "lr-pie",
+          "ordinal": 10,
+          "title": "By category",
+          "kind": "pie",
+          "file": null,
+          "unavailable": "Pie charts can't be shown in a widget yet."
+        },
+        {
+          "id": "lr-table",
+          "ordinal": 11,
+          "title": "Every month",
+          "kind": "table",
+          "file": null,
+          "unavailable": "Tables can't be shown in a widget yet."
+        }
+      ]
+    },
+    {
+      "path": "reports/lost.md",
+      "title": "Lost books",
+      "view": "document",
+      "blocks": [
+        {
+          "id": "lr-lost",
+          "ordinal": 0,
+          "title": "Cash",
+          "kind": "value",
+          "file": "block-lost.json",
+          "unavailable": null
+        }
+      ]
+    }
+  ]
+}

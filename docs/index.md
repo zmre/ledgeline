@@ -62,6 +62,8 @@ On Linux the window has no title bar or menu bar until you press <kbd>F10</kbd>.
 
 Ledgeline watches the journal for changes. If you edit it in another editor, the app reloads.
 
+The journal can `include` a CSV file too, converted by the rules file beside it. Those transactions are read-only. See [Included CSV data](hledger-2.md#included-csv-data).
+
 ### Files outside the journal's folder
 
 An `include` can read a file outside the main journal's folder, as it can in hledger. Keep a folder per year and share one rules file between them:
@@ -74,6 +76,8 @@ include ../shared/rules.journal
 Ledgeline reads `../shared/rules.journal` from the folder above, the same file hledger reads. An absolute path (`include /Users/me/books/shared.journal`) and your home folder (`include ~/books/shared.journal`) work too, and so does a glob (`include ../shared/*.journal`). A relative `include` inside a file outside the folder is read from that file's own folder, as hledger reads it. `~someone/` is refused, as it is in hledger.
 
 A symbolic link in the folder brings in a file from somewhere else too. If `shared.journal` in your folder links to `~/Dropbox/shared.journal`, or `archive` links to a folder on another drive, then `include shared.journal` and `include archive/2026.journal` work as they do in hledger. The link stays a link, and the app shows the file as `shared.journal`, never where the link points. Rules and projection files in a linked folder are listed the same way.
+
+A wildcard follows links as hledger does. `include bank/*.journal` reads the linked files in `bank`, and `include */*.journal` looks in linked folders. `**` enters the linked folders at the first level it searches and no deeper, so links that lead in a circle are no problem. A link that leads nowhere is ignored. When a wildcard matches something the limits below don't allow, Ledgeline reads the rest and reports it in [Problems](journal/problems.md#wildcard-include-not-read-in-full).
 
 **Settings → Journal** says when your journal reads files outside its folder, naming each one as your journal wrote it (`../shared/rules.journal`) or by the link's name in your folder.
 

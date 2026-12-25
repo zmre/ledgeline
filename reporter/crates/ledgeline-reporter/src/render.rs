@@ -118,6 +118,9 @@ pub fn run(args: &RenderArgs) -> ExitCode {
         for warning in rendered.parts.iter().flat_map(|p| &p.warnings) {
             eprintln!("warning: {path}: {}: {warning}", block.id);
         }
+        for note in rendered.notes() {
+            eprintln!("note: {}: {note}", block.id);
+        }
         match rendered.svg {
             Some(svg) => charts.push((block.id.clone(), svg)),
             None if rendered

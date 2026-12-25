@@ -386,6 +386,20 @@ fn entry_accounts_start_with_the_unit_tag_else_the_latest_commodity() {
     assert_eq!(unit("projects:code"), None, "time files aren't offered");
 }
 
+#[test]
+fn entry_commodities_are_the_most_used_first_then_the_declared() {
+    let vault = MemVault::with_root("/books").with_file(
+        "a.journal",
+        "commodity 1.0 km\n\n2026-12-01 a\n    (run)  3 mi\n\n2026-12-02 b\n    (run)  3 mi\n    (weight)  = 180 lb\n    (mood)  4\n",
+    );
+    let parsed = parse_journal_in(&vault, &path("a.journal"), &Default::default()).expect("parses");
+    let declared = declared_commodities(&parsed);
+    assert_eq!(
+        entry_commodities(&parsed.journal, &declared),
+        ["mi", "lb", "km"]
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Templates
 // ---------------------------------------------------------------------------

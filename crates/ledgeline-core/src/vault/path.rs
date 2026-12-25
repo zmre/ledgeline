@@ -893,6 +893,14 @@ impl TryFrom<&str> for VaultPath {
     }
 }
 
+impl std::str::FromStr for VaultPath {
+    type Err = VaultPathError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::new(value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

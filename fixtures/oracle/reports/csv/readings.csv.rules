@@ -1,0 +1,12 @@
+include shared/units.rules
+skip 1
+fields date, steps, distance, sleep
+description readings
+comment from:app
+account1 habits:walk
+amount1 %steps steps
+account2 habits:walk:distance
+amount2 %distance km
+account3 habits:sleep
+amount3 %sleep hours
+account4 tally

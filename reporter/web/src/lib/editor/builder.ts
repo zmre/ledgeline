@@ -167,9 +167,9 @@ export function withConvert(form: SourceForm, commodity: string | null): SourceF
     return form;
 }
 
-/** Whether a renderer warning is about commodities (the drawer offers the Commodity step for it). */
+/** Whether a renderer warning is about which commodity to show: each names the `commodity=` to write (the drawer offers the Commodity step for it). */
 export function isCommodityWarning(warning: string): boolean {
-    return /choose with commodity=|the table has no .+; showing/.test(warning);
+    return /`commodity=/.test(warning);
 }
 
 // ---- what: the account tree ----

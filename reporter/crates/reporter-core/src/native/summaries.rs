@@ -88,6 +88,7 @@ fn table(
         totals: None,
         show: Show::default(),
         styles: ctx.styles.clone(),
+        converted: None,
     }
 }
 

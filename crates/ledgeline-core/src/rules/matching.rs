@@ -1167,7 +1167,7 @@ fn is_off_commodity(amount: &Value, expected: Option<&str>) -> bool {
         .get(ACOMMODITY)
         .and_then(Value::as_str)
         .unwrap_or_default();
-    expected.map_or_else(|| commodity.is_empty(), |expected| commodity != expected)
+    expected.map_or(commodity.is_empty(), |expected| commodity != expected)
 }
 
 /// Whether an account is hledger's uncategorised fallback.

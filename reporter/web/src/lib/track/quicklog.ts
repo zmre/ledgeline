@@ -34,18 +34,21 @@ export function isPinEvent(event: KeyEventLike, mac = IS_MAC): boolean {
     return chordToken(event) === canonical("mod+alt+p", mac);
 }
 
-/** What a slot shows: `fitness:run`, `assets:cash → expenses:coffee`, or `Lift (template)`. */
-export function slotLabel(slot: Pick<Favourite, "account" | "from" | "template">): string {
+/** What a slot shows: `fitness:run`, `assets:cash → expenses:coffee`, or `Lift (template)`; `time:admin (business)` beside its twin. */
+export function slotLabel(slot: Pick<Favourite, "account" | "from" | "template"> & {place?: string | null}): string {
     if (slot.template !== null && slot.template !== undefined) return `${slot.template} (template)`;
-    return slot.from === null || slot.from === undefined ? slot.account : `${slot.from} → ${slot.account}`;
+    const what = slot.from === null || slot.from === undefined ? slot.account : `${slot.from} → ${slot.account}`;
+    return slot.place === null || slot.place === undefined ? what : `${what} (${slot.place})`;
 }
 
 /** A template's favourite. */
 export const templateFavourite = (name: string): Favourite => ({account: "", from: null, commodity: null, template: name});
 
-/** Two favourites name the same thing (account, pair and commodity, or template). */
+/** Two favourites name the same thing (account, pair and commodity, or template), in the same journal where both say one. */
 export function sameFavourite(a: Favourite, b: Favourite): boolean {
+    const [one, other] = [a.journal ?? null, b.journal ?? null];
     return (
+        (one === null || other === null || one === other) &&
         (a.template ?? null) === (b.template ?? null) &&
         a.account === b.account &&
         (a.from ?? null) === (b.from ?? null) &&
@@ -56,8 +59,8 @@ export function sameFavourite(a: Favourite, b: Favourite): boolean {
 /** The favourite a preview would pin: the tracker and its unit, or the money pair and its commodity. */
 export function favouriteOf(preview: QuickPreview): Favourite {
     return preview.type === "money"
-        ? {account: preview.to, from: preview.from, commodity: preview.commodity}
-        : {account: preview.tracker, from: null, commodity: preview.unit};
+        ? {account: preview.to, from: preview.from, commodity: preview.commodity, journal: preview.journal}
+        : {account: preview.tracker, from: null, commodity: preview.unit, journal: preview.journal};
 }
 
 /** The pinned favourites from the slots, in order. */
@@ -67,7 +70,7 @@ export function pinnedOf(slots: readonly Slot[]): Favourite[] {
         .map((s) =>
             s.template !== null && s.template !== undefined
                 ? templateFavourite(s.template)
-                : {account: s.account, from: s.from ?? null, commodity: s.commodity ?? null}
+                : {account: s.account, from: s.from ?? null, commodity: s.commodity ?? null, journal: s.journal ?? null}
         );
 }
 
@@ -83,8 +86,9 @@ export function togglePin(pinned: readonly Favourite[], favourite: Favourite): P
 }
 
 /** What a request asks, as one string: a preview answers the request with the same signature. */
-export function signature(line: string, date: string, pick: Favourite | null): string {
-    return JSON.stringify([line.trim(), date.trim(), pick?.account ?? null, pick?.from ?? null, pick?.commodity ?? null, pick?.template ?? null]);
+export function signature(line: string, date: string, pick: Favourite | null, journal: string | null = null): string {
+    const {account = null, from = null, commodity = null, template = null, journal: own = null} = pick ?? {};
+    return JSON.stringify([line.trim(), date.trim(), account, from, commodity, template, own, journal]);
 }
 
 /** `line` with the first whole word `word` replaced by `account` (an "ask" answered). */

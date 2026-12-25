@@ -130,18 +130,30 @@ fn what_hledger_refuses_on_every_read_refuses_the_report() {
 }
 
 #[test]
-fn a_csv_include_is_not_supported_yet() {
-    let mut a = journal("a.journal", A);
-    a.findings.push(ParseFinding {
-        kind: FindingKind::CsvInclude,
-        source_file: "a.journal".into(),
-        line: 1,
-        transaction: None,
-        account: None,
-        message: "include bank.csv".to_string(),
-    });
-    let error = print(&[&a], &options(&[], &[]).expect("options")).expect_err("refused");
-    assert!(error.unsupported().is_some(), "{error}");
+fn csv_data_that_was_not_read_refuses_the_report() {
+    // As hledger does when it can't convert the data either; as something
+    // this engine can't answer when hledger might.
+    for (kind, unsupported) in [
+        (FindingKind::CsvInclude, false),
+        (FindingKind::CsvUnread, true),
+        (FindingKind::IncludeSkipped, true),
+    ] {
+        let mut a = journal("a.journal", A);
+        a.findings.push(ParseFinding {
+            kind,
+            source_file: "a.journal".into(),
+            line: 1,
+            transaction: None,
+            account: None,
+            message: "why it wasn't".to_string(),
+        });
+        let error = print(&[&a], &options(&[], &[]).expect("options")).expect_err("refused");
+        assert_eq!(error.unsupported().is_some(), unsupported, "{error}");
+        assert!(
+            error.to_string().contains("a.journal:1: why it wasn't"),
+            "{error}"
+        );
+    }
 }
 
 #[test]

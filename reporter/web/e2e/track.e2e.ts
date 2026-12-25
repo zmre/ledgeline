@@ -4,7 +4,7 @@
 // clock is pinned to Monday 2026-12-07 so "today", "this week" and the dots
 // are fixed. Keyboard only: Metrics opens with the filter focused, so
 // `Escape` hands the keys to the cards first.
-import {readFileSync} from "node:fs";
+import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {expect, test, type Page} from "@playwright/test";
 import {API_TOKEN, TRACK_COPY, TRACK_SERVER_URL} from "../playwright.config";
@@ -361,6 +361,22 @@ test("a new tracker in an undeclared unit asks to add its commodity", async ({pa
     await page.keyboard.press("N");
     const dialog = page.getByTestId("new-tracker");
     await expect(dialog).toBeVisible();
+    // The books' accounts are offered, but not one that is a tracker already.
+    const account = dialog.getByTestId("new-tracker-account");
+    const offered = page.locator('[role="option"]');
+    await account.fill("cash");
+    await expect(offered).toContainText(["assets:cash"]);
+    await account.fill("fitness:run");
+    await expect(offered.filter({hasText: /^\s*fitness:run\s*$/})).toHaveCount(0);
+    await account.fill("ass:ca");
+    await account.press("ArrowDown");
+    await account.press("Enter");
+    await expect(account).toHaveValue("assets:cash");
+    await expect(dialog).toBeVisible();
+    // The books' commodities are offered for the unit.
+    await dialog.getByTestId("new-tracker-unit").fill("m");
+    await expect(offered.first()).toHaveText(/^\s*mi\s*$/);
+    // Any other name makes a new one.
     await dialog.getByTestId("new-tracker-account").fill("fitness:bike");
     await dialog.getByTestId("new-tracker-kind-sum").check();
     await dialog.getByTestId("new-tracker-unit").fill("km");
@@ -618,4 +634,36 @@ test("full entry: real rows that don't balance are refused, and the logger says 
     await expect(error).toBeHidden();
     await page.keyboard.press("Escape");
     expect(count("main.journal", "Bookshop") + count("log.journal", "Bookshop")).toBe(0);
+});
+
+// ---------------------------------------------------------------------------
+// A second journal with a tracker of the same account. Last of all: from here
+// on every line for fitness:run has two journals to go to.
+// ---------------------------------------------------------------------------
+
+test("an account tracked in two journals: quick log asks which, and writes only there", async ({page}) => {
+    writeFileSync(join(import.meta.dirname, "..", TRACK_COPY, "personal.journal"), "account fitness:run  ; track: sum, unit: mi\n");
+    await openTrack(page);
+    await expect(card(page, "fitness:run")).toHaveCount(2);
+    await toCards(page);
+    const before = ["main.journal", "log.journal"].map((file) => books(file));
+
+    await page.keyboard.press("q");
+    const box = page.getByTestId("quick-log");
+    const input = box.getByTestId("quick-log-input");
+    await input.fill("7.7 run ; two books");
+    const which = box.getByTestId("quick-log-which");
+    await expect(which.getByRole("option")).toHaveText(["main", "personal"]);
+    expect(books("personal.journal")).not.toContain("7.7 mi");
+
+    await input.press("ArrowDown");
+    await expect(which.getByRole("option", {selected: true})).toHaveText("personal");
+    await input.press("Enter");
+    // Picking shows the entry and its journal; the next Enter writes it.
+    await expect(box.getByTestId("quick-log-preview")).toContainText("personal");
+    await input.press("Enter");
+
+    await expect(box).toBeHidden();
+    await expect.poll(() => books("personal.journal")).toMatch(/2026-12-07 two books\n {4}\(fitness:run\) +7\.7 mi\n/);
+    expect(["main.journal", "log.journal"].map((file) => books(file))).toEqual(before);
 });

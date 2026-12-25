@@ -6,6 +6,7 @@ import UIKit
 struct ReporterDeskView: View {
     let model: AppModel
     let desk: LogDesk
+    let outside: ReporterOutside
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -28,8 +29,18 @@ struct ReporterDeskView: View {
             // The open books, however they came to be open.
             .task(id: self.model.session.map(ObjectIdentifier.init)) { await self.attach() }
             .onChange(of: self.scenePhase) { _, phase in
-                if phase == .background { ReporterShortcuts.update(self.model, slots: desk.slots) }
+                if phase == .background {
+                    ReporterShortcuts.update(self.model, slots: desk.slots)
+                    self.outside.leftTheScreen()
+                }
             }
+            // A refresh, a new day, a switch turned, books added or removed.
+            .onChange(of: self.model.session?.revision) {
+                self.outside.booksChanged()
+                // A tracker or a whole journal may be new: so are the names.
+                Task { await self.desk.load() }
+            }
+            .onChange(of: self.model.store.ledgers) { self.outside.settingsChanged() }
     }
 
     private var access: LogAccess {
@@ -47,8 +58,9 @@ struct ReporterDeskView: View {
             return
         }
         let client = TrackClient(engine: session.engine, origin: self.model.config.origin)
-        await self.desk.attach(client, books: books.id, keepsSlots: !books.requiresUnlock)
+        await self.desk.attach(client, books: books.id, keepsSlots: books.allowsWidgets)
         ReporterShortcuts.update(self.model, slots: self.desk.slots)
+        self.outside.booksChanged()
     }
 
     /// Several rows, or a template: the web page's form.
@@ -75,16 +87,17 @@ extension AppModel {
 /// Carries out an `AppRequest`, opening the books it needs first.
 @MainActor
 enum ReporterRouter {
-    static func perform(_ request: AppRequest, model: AppModel, desk: LogDesk) {
-        guard let books = model.booksForRequest else {
+    /// `id`: the books it names, else those on screen or opened last.
+    static func perform(_ request: AppRequest, in id: UUID? = nil, model: AppModel, desk: LogDesk) {
+        guard let books = id == nil ? model.booksForRequest : id.flatMap(model.store.ledger) else {
             model.showHome()
-            model.store.notice = "Open some books first."
+            model.store.notice = id == nil ? "Open some books first." : "Those books are not in Reporter's list any more."
             return
         }
         if case let .log(target) = request {
             model.logSheetUp = true
             desk.access = model.logAccess(to: books)
-            desk.prepare(for: books.id, keepsSlots: !books.requiresUnlock)
+            desk.prepare(for: books.id, keepsSlots: books.allowsWidgets)
             desk.show(target)
         }
         model.show(books, page: request.page)
@@ -94,7 +107,7 @@ enum ReporterRouter {
 }
 
 /// The icon's quick actions (long-press): Log…, two favourites, the last
-/// report. Books that ask for Face ID show no names there.
+/// report. Books not allowed in widgets show no names there.
 @MainActor
 enum ReporterShortcuts {
     private static let type = "com.zmre.ledgeline.reporter.request"
@@ -110,13 +123,13 @@ enum ReporterShortcuts {
             UIApplication.shared.shortcutItems = []
             return
         }
-        let named = !books.requiresUnlock
+        let named = books.allowsWidgets
         let favourites = named ? slots.filter { !$0.missing && $0.template == nil }.prefix(2) : []
         let last = UserDefaults.standard.dictionary(forKey: self.lastReportKey) as? [String: String]
         let title = last?["books"] == books.id.uuidString && named ? last?["title"] : nil
         UIApplication.shared.shortcutItems =
             [self.item(.log(nil), "Log…", "square.and.pencil")]
-            + favourites.map { self.item(.log(.account($0.account, from: $0.from)), "Log \($0.label(among: slots))", "plus.circle") }
+            + favourites.map { self.item(.log(.account($0.account, from: $0.from, journal: $0.journal)), "Log \($0.label(among: slots))", "plus.circle") }
             + [self.item(.report(path: nil), title ?? "Last Dashboard", "square.grid.2x2")]
     }
 
@@ -138,12 +151,12 @@ enum ReporterShortcuts {
 /// the connection options, later as a call.
 final class ReporterAppDelegate: NSObject, UIApplicationDelegate {
     /// Where a request goes; set by the app before its first scene connects.
-    static var perform: (AppRequest) -> Void = { _ in }
+    static var perform: (AppRequest, UUID?) -> Void = { _, _ in }
 
     func application(
         _: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
-        if let request = options.shortcutItem.flatMap(ReporterShortcuts.request) { Self.perform(request) }
+        if let request = options.shortcutItem.flatMap(ReporterShortcuts.request) { Self.perform(request, nil) }
         let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
         configuration.delegateClass = ReporterSceneDelegate.self
         return configuration
@@ -155,7 +168,7 @@ final class ReporterSceneDelegate: NSObject, UIWindowSceneDelegate {
         _: UIWindowScene, performActionFor item: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void
     ) {
         let request = ReporterShortcuts.request(item)
-        if let request { ReporterAppDelegate.perform(request) }
+        if let request { ReporterAppDelegate.perform(request, nil) }
         completionHandler(request != nil)
     }
 }

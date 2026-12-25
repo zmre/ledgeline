@@ -4,6 +4,7 @@
 //! shows.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use ledgeline_core::Dec;
 use ledgeline_core::edit::render_dec;
@@ -12,6 +13,8 @@ use reporter_core::render::Better;
 use reporter_core::track::summary::{Card, Entry};
 use reporter_core::track::{Goals, Source, TagName, Tracker, Value};
 use serde::Serialize;
+
+use super::Places;
 
 /// How many values a tag chip offers.
 const CHIP_VALUES: usize = 8;
@@ -25,6 +28,8 @@ pub(super) fn plain(value: Dec) -> String {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireTracker {
     journal: String,
+    /// What to call that journal, when another tracks the same account.
+    place: Option<String>,
     account: String,
     leaf: String,
     kind: &'static str,
@@ -46,6 +51,16 @@ pub(crate) struct WireTracker {
     target: Option<WireTarget>,
     card: Option<WireCard>,
     entries: usize,
+}
+
+/// Say which journal each tracker is in where another has the same account.
+pub(super) fn name_places(trackers: &mut [WireTracker], places: &Places) {
+    let accounts: Vec<String> = trackers.iter().map(|t| t.account.clone()).collect();
+    for tracker in trackers {
+        if accounts.iter().filter(|a| **a == tracker.account).count() > 1 {
+            tracker.place = places.of(&tracker.journal).map(str::to_string);
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -153,6 +168,7 @@ pub(crate) fn wire_tracker(
         ),
     };
     WireTracker {
+        place: None,
         journal: journal.to_string(),
         account: tracker.account.clone(),
         leaf: tracker.leaf().to_string(),
@@ -205,27 +221,28 @@ pub(crate) fn wire_tracker(
     }
 }
 
-/// One entry: date, value, note, tags and where it is (root-relative file
-/// and line).
+/// One entry: date, value, note, tags, where it is (root-relative file and
+/// line) and, when it came from included CSV data, the rules that made it.
 pub(crate) fn wire_entry(vault: &dyn Vault, entry: &Entry) -> serde_json::Value {
-    let file = vault
-        .vault_path(&entry.file)
-        .map(|p| p.to_string())
-        .unwrap_or_else(|_| {
-            entry
-                .file
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        });
+    let shown = |file: &Path| {
+        vault
+            .vault_path(file)
+            .map(|p| p.to_string())
+            .unwrap_or_else(|_| {
+                file.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            })
+    };
     serde_json::json!({
         "date": entry.date,
         "value": entry.value.map(plain),
         "unit": entry.unit,
         "note": entry.note,
         "tags": entry.tags.iter().map(|(n, v)| serde_json::json!({"name": n, "value": v})).collect::<Vec<_>>(),
-        "file": file,
+        "file": shown(&entry.file),
         "line": entry.line,
+        "rules": entry.rules.as_deref().map(shown),
     })
 }
 

@@ -34,6 +34,14 @@ The Swift is split so all three apps can share it:
   calls the same `/api/track` routes as the web page, in-process, so Rust stays
   the one parser and the one writer.
 
+Reporter also has a widget extension, `apple/ios/ReporterWidgets/`, with its
+widgets and the Log control. It has no Rust and never opens the books: the app
+writes small JSON files to the App Group (`write_widget_files` in
+`reporter-ffi`), and the widgets draw them. `ReporterWidgetKit/` (reading the
+files, the views) and `ReporterIntents/` (what a button or a control asks) are
+compiled into both. An intent that writes runs in the app, through
+`ReporterOutside`: iOS grants access to the books' folder to the app only.
+
 Reporter's page also says when to hide the native bar. A dashboard or slides
 posts `{type: "chrome", immersive, hidden}`
 (`reporter/web/src/lib/native/controls.svelte.ts`), and `BooksScreen` hides

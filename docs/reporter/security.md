@@ -35,7 +35,15 @@ A result over 5,000 cells is refused, and the block asks you to narrow the query
 
 hledger follows every `include`, wherever it points. So before hledger runs, Reporter reads each journal itself, with the same rules Ledgeline's desktop app uses for opening journals. If any include is refused, hledger never runs, and the block says which rule refused it.
 
-hledger must never read a file Reporter didn't read itself as a journal. So a journal that includes CSV data or a CSV rules file is refused too: an `include` of a `.csv`, `.ssv`, `.tsv` or `.rules` file, or one with a `csv:`, `ssv:`, `tsv:` or `rules:` prefix, in any mix of upper and lower case, and any such file a wildcard include matches. hledger would convert those files, and a rules file's `source | COMMAND` line runs a shell command. The error names the file and line of the include, never its text. To report on CSV data, import it into a journal and include that.
+A journal may [include CSV data](../hledger-2.md#included-csv-data), and a rules file's `source | COMMAND` line makes hledger run a shell command. Reporter never runs one, and never hands hledger a journal that would. It reads each included CSV file and its rules itself, with the same path rules as any other include, and refuses the journal when:
+
+- a rules file holds a command, even when hledger would ignore it because the CSV is included by name;
+- the CSV data or its rules can't be read or converted;
+- a wildcard include also matches something these rules refuse (a link into a hidden or system location, a hidden folder), or a name Reporter can't write on every system.
+
+Reporter checks that none of these files has changed right before each hledger run, and reads them all again if one has.
+
+The error names the file and line, never the text of the command.
 
 The same check guards every way Reporter runs hledger: blocks in the app, Track's goals, automatic and manual snapshots, the `query`, `render`, `embed` and `check --run` commands, and the assistant. The assistant reaches hledger's reports only through `run_source`; Ledgeline's raw `hledger` and `totals` tools, which run hledger past the allowlist and this check, aren't offered in Reporter. Its proposal checks (`hledger check` on a copy of the books, before and after) don't run hledger for books the check refuses; Ledgeline answers them itself from the books it has read.
 

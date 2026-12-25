@@ -13,7 +13,7 @@ use super::super::metrics;
 use super::super::options::{BarOptions, Common, Labels, Legend};
 use super::super::scale::{Linear, ticks};
 use super::super::svg::{Anchor, Canvas, Font, Mark, bar_path};
-use super::super::{Drawn, RenderContext, theme};
+use super::super::{Drawn, RenderContext, figure, theme};
 use super::{
     LegendItem, PAD, SMALL, chart_title, draw_legend, empty, heading, height, legend_place,
     legend_size, name_list, tick_label_width, x_categories, x_grid, y_grid,
@@ -456,9 +456,18 @@ pub(super) fn draw(
     let extreme = highest(&frame, &series)
         .map(|h| format!("; {h}"))
         .unwrap_or_default();
+    let shown = figure::Bar {
+        points: figure::points(&frame),
+        series: figure::series(&series, &frame.fmt),
+        ticks: figure::axis(&t, &frame.fmt),
+        stacked,
+        horizontal,
+        goal_line: figure::goal_line(goal, goal_label.as_ref()),
+    };
     let goal_alt = goal_label.map(|g| format!("; {g}")).unwrap_or_default();
     Drawn {
         canvas: Some(c),
+        figure: Ok(figure::Shape::Bar(shown)),
         html: None,
         title: chart_title(common.title.as_deref(), || name_list(&series)),
         alt: format!(

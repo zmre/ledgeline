@@ -15,9 +15,10 @@ use super::super::theme;
 use super::super::{Drawn, RenderContext};
 use super::{
     BODY, LegendItem, PAD, chart_title, draw_legend, empty, heading, height, legend_place,
-    legend_size,
+    legend_size, no_figure,
 };
 use crate::Warning;
+use crate::blocks::KindId;
 use crate::table::DataTable;
 
 pub(super) fn draw(
@@ -174,6 +175,7 @@ pub(super) fn draw(
     let what = if o.donut { "Donut chart" } else { "Pie chart" };
     Drawn {
         canvas: Some(c),
+        figure: Err(no_figure(KindId::Pie)),
         html: None,
         title: chart_title(common.title.as_deref(), || "Share of total".to_string()),
         alt: format!(

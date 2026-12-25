@@ -28,6 +28,41 @@ fn real_hledger() -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
+/// hledger's own table and the native one agree on what a report at cost
+/// converted, and on the commodity a chart of it shows.
+#[test]
+fn both_engines_know_what_a_report_converted() {
+    let Some(hledger) = real_hledger() else {
+        eprintln!("skipped; set LEDGELINE_HLEDGER to an hledger binary to run it");
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a scratch folder");
+    std::fs::write(
+        dir.path().join("usage.journal"),
+        "P 2026-01-01 HRS EUR 2.00\n\n2026-10-01 usage\n    (usage:alder)  900 HRS\n    \
+         (usage:basil)  4 HRS @@ $20.00\n    (usage:cedar)  7 TRIPS\n",
+    )
+    .expect("journal");
+    let engine = HledgerEngine::resolve([hledger]).expect("hledger resolves");
+    let root = ReportRoot::local(dir.path());
+    let inputs = root.preflight(&[vp("usage.journal")]).expect("pre-flight");
+    for (source, shown) in [
+        ("bal ^usage -M -B", "$"),
+        ("bal ^usage -M -V", "EUR"),
+        ("bal ^usage -M -X EUR", "EUR"),
+        ("bal ^usage -M", "HRS"),
+    ] {
+        let DataSpec::Hledger(spec) = spec(source) else {
+            panic!("{source} is an hledger command");
+        };
+        let theirs = engine.run_on_hledger(&spec, &inputs).expect(source);
+        let ours = engine.run(&DataSpec::Hledger(spec), &inputs).expect(source);
+        assert_eq!(theirs.converted, ours.converted, "{source}");
+        assert_eq!(theirs.default_commodity(), Some(shown), "{source}");
+        assert_eq!(ours.default_commodity(), Some(shown), "{source}");
+    }
+}
+
 #[test]
 fn real_hledger_runs_every_report_shape() {
     let Some(hledger) = real_hledger() else {
@@ -182,6 +217,64 @@ mod fake {
         assert_eq!(runs(&count), 3);
         let stats = engine.cache_stats();
         assert_eq!((stats.hits, stats.misses), (2, 3));
+    }
+
+    /// The inputs are checked again right before each run: what was safe
+    /// when they were made may not be any more.
+    #[test]
+    fn files_that_changed_since_the_preflight_are_checked_before_hledger_reads_them() {
+        let tools = tempfile::tempdir().expect("tempdir");
+        let books = tempfile::tempdir().expect("tempdir");
+        let (script, count) = fake_hledger(tools.path(), BALANCE);
+        let file = |name: &str, text: &str| {
+            std::fs::write(books.path().join(name), text).expect("write");
+        };
+        file("all.journal", "include data/a.csv\ninclude more/*\n");
+        for folder in ["data", "more"] {
+            std::fs::create_dir(books.path().join(folder)).expect("mkdir");
+        }
+        file("more/a.journal", "2026-01-01 x\n    (a)  1\n");
+        file("data/a.csv", "2026-01-01,x,1\n");
+        let rules = "fields date, description, amount\naccount1 a\n";
+        file("data/a.csv.rules", rules);
+        let engine = HledgerEngine::resolve([script]).expect("the stand-in resolves");
+        let inputs = ReportRoot::local(books.path())
+            .preflight(&[vp("all.journal")])
+            .expect("pre-flight");
+        let run = |source: &str| engine.run(&spec(source), &inputs);
+
+        // Changed, and still safe: hledger answers, but for other files than
+        // the ones the result would be kept under.
+        file("data/a.csv", "2026-01-01,x,2\n");
+        for expected in 1..=2 {
+            run("bal inacct:a").expect("runs");
+            assert_eq!(runs(&count), expected, "not cached");
+        }
+
+        // A command in the rules, a new file the wildcard matches, rules gone.
+        let refused = |why: &str| {
+            let error = run("bal inacct:a").expect_err("refused").to_string();
+            assert!(error.contains(why), "{error}");
+            assert_eq!(runs(&count), 2, "hledger must not run");
+        };
+        file(
+            "data/a.csv.rules",
+            &format!("source | touch canary\n{rules}"),
+        );
+        refused("never runs a command");
+        file("data/a.csv.rules", rules);
+        file("more/b.rules", &format!("source | touch canary\n{rules}"));
+        refused("never runs a command");
+        std::fs::remove_file(books.path().join("more/b.rules")).expect("remove");
+        std::fs::remove_file(books.path().join("data/a.csv.rules")).expect("remove");
+        refused("which was not found");
+
+        // Back as they were: nothing was cached under a wrong key.
+        file("data/a.csv", "2026-01-01,x,1\n");
+        file("data/a.csv.rules", rules);
+        run("bal inacct:a").expect("runs");
+        run("bal inacct:a").expect("cached");
+        assert_eq!(runs(&count), 3);
     }
 
     #[test]

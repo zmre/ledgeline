@@ -72,7 +72,7 @@ describe("favourites", () => {
     it("come from previews and from the pinned slots", () => {
         expect(
             favouriteOf({type: "tracker", journal: "j", tracker: "fitness:run", kind: "sum", unit: "mi", value: "3 mi", date: "2026-12-07", tags: [], note: ""})
-        ).toEqual(run);
+        ).toEqual({...run, journal: "j"});
         expect(
             favouriteOf({
                 type: "money",
@@ -86,8 +86,20 @@ describe("favourites", () => {
                 note: "",
                 text: "",
             })
-        ).toEqual(coffee);
-        expect(pinnedOf([slot({}), slot({key: 6, kind: "recent", account: "mood"})])).toEqual([run]);
+        ).toEqual({...coffee, journal: "j"});
+        expect(pinnedOf([slot({}), slot({key: 6, kind: "recent", account: "mood"})])).toEqual([{...run, journal: "main.journal"}]);
+    });
+
+    it("are two when the same account is in two journals", () => {
+        const admin = (journal: string | null): Favourite => ({account: "time:admin", from: null, commodity: "h", journal});
+        const [business, personal] = [admin("business.journal"), admin("personal.journal")];
+        expect(sameFavourite(business, personal)).toBe(false);
+        expect(togglePin([business], personal)).toHaveProperty("pinned", [business, personal]);
+        // One saved before journals were: the same thing.
+        expect(sameFavourite(business, admin(null))).toBe(true);
+        expect(signature("1h", "", business)).not.toBe(signature("1h", "", personal));
+        expect(slotLabel(slot({account: "time:admin", place: "business"}))).toBe("time:admin (business)");
+        expect(slotLabel(slot({place: null}))).toBe("fitness:run");
     });
 
     it("pin at the end, unpin when pinned, and stop at five", () => {
@@ -103,7 +115,10 @@ describe("favourites", () => {
         expect(slotLabel(lift)).toBe("Lift (template)");
         expect(sameFavourite(lift, templateFavourite("Lift"))).toBe(true);
         expect(sameFavourite(lift, {account: "", from: null, commodity: null})).toBe(false);
-        expect(pinnedOf([slot({template: "Lift", account: "", commodity: null, trackerKind: null}), slot({key: 2})])).toEqual([lift, run]);
+        expect(pinnedOf([slot({template: "Lift", account: "", commodity: null, trackerKind: null}), slot({key: 2})])).toEqual([
+            lift,
+            {...run, journal: "main.journal"},
+        ]);
         expect(togglePin([run], lift)).toEqual({pinned: [run, lift], said: "Pinned Lift (template) as ⌘⌥2."});
         expect(signature("", "", lift)).not.toBe(signature("", "", null));
     });
@@ -114,6 +129,7 @@ describe("the logger's line", () => {
         const a = signature("cash $5 coffee", "", null);
         expect(signature(" cash $5 coffee ", "", null)).toBe(a);
         expect(signature("cash $5 coffee", "yesterday", null)).not.toBe(a);
+        expect(signature("cash $5 coffee", "", null, "business.journal")).not.toBe(a);
         expect(signature("5", "", {account: "expenses:coffee", from: "assets:cash", commodity: "$"})).not.toBe(signature("5", "", null));
     });
 

@@ -33,6 +33,10 @@
         testid,
         id,
         passAltArrows = false,
+        suggestOnly = false,
+        match = matchOptions,
+        autofocus = false,
+        dataField,
     }: {
         value?: string;
         options: readonly ComboOption[];
@@ -57,6 +61,16 @@
          * an ARIA combobox's does.
          */
         passAltArrows?: boolean;
+        /**
+         * Any text is as good as a listed one: nothing is highlighted until an
+         * arrow key moves, so Enter keeps what was typed.
+         */
+        suggestOnly?: boolean;
+        /** The options for a text, best first; it keeps the list short (`COMBO_LIMIT`). */
+        match?: (text: string, options: readonly ComboOption[]) => ComboOption[];
+        autofocus?: boolean;
+        /** The field's `data-field`, for a form that finds its fields by it. */
+        dataField?: string;
     } = $props();
 
     const VISIBLE_ROWS = 8;
@@ -79,13 +93,15 @@
 
     const entries = $derived.by((): Entry[] => {
         if (!open) return [];
-        const found: Entry[] = matchOptions(browsing ? "" : value, options).map((option) => ({kind: "option", option}));
+        const found: Entry[] = match(browsing ? "" : value, options).map((option) => ({kind: "option", option}));
         const text = value.trim();
         const exact = options.some((o) => o.value.toLowerCase() === text.toLowerCase() || o.label.toLowerCase() === text.toLowerCase());
         if (!browsing && onAddNew !== undefined && addNewLabel !== undefined && text !== "" && !exact) found.push({kind: "add", text});
         return found;
     });
 
+    /** What is highlighted before any arrow key: `-1` is nothing. */
+    const start = $derived(suggestOnly ? -1 : 0);
     const uid = $props.id();
     const listId = `combo-list-${uid}`;
 
@@ -99,11 +115,11 @@
         if (disabled) return;
         browsing = all;
         open = true;
-        highlighted = 0;
+        highlighted = start;
         await tick();
         if (all) {
             const current = entries.findIndex((e) => e.kind === "option" && e.option.value === value);
-            if (current > 0) {
+            if (current > start) {
                 highlighted = current;
                 await tick();
                 popup?.querySelector(`[data-at="${current}"]`)?.scrollIntoView?.({block: "nearest"});
@@ -164,9 +180,10 @@
             return;
         }
         if (event.key === "Enter") {
-            if (open && entries.length > 0) {
+            const picked = open ? entries[highlighted] : undefined;
+            if (picked !== undefined) {
                 event.preventDefault();
-                choose(entries[highlighted]);
+                choose(picked);
                 return;
             }
             hide();
@@ -180,6 +197,11 @@
         if (choosing.pressing) return;
         if (open) hide();
         onCommit?.();
+    }
+
+    // As AccountInput's: focus follows an explicit press.
+    function focusOnMount(node: HTMLInputElement): void {
+        if (autofocus) node.focus();
     }
 
     const entryId = (at: number): string => `${listId}-${at}`;
@@ -199,10 +221,12 @@
         aria-expanded={open}
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={open && entries.length > 0 ? entryId(highlighted) : undefined}
+        aria-activedescendant={open && entries[highlighted] !== undefined ? entryId(highlighted) : undefined}
         autocomplete="off"
         spellcheck="false"
         data-testid={testid}
+        data-field={dataField}
+        use:focusOnMount
         oninput={() => void show()}
         onclick={() => {
             if (!open) void show(true);

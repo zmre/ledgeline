@@ -91,6 +91,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Assert directive](#assert-directive) | `assert-rule` |
 | [Syntax hledger 2 refuses](#syntax-hledger-2-refuses) | `strict-syntax` (an error) |
 | [Included CSV not read](#included-csv-not-read) | `csv-include` |
+| [Wildcard include not read in full](#wildcard-include-not-read-in-full) | `include-skipped` |
 | [Lot tracking](#lot-tracking) | `lots` (an error) |
 | [Automatic posting rule](#automatic-posting-rule) | `auto-rule` (an error) |
 | [Unknown account in a rule](#unknown-account-in-a-rule) | `auto-account` |
@@ -127,7 +128,8 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Balance assertion](#balance-assertion) | error | transaction |
 | [Assert directive](#assert-directive) | error or warning | file and line |
 | [Syntax hledger 2 refuses](#syntax-hledger-2-refuses) | error | transaction, or file and line |
-| [Included CSV not read](#included-csv-not-read) | warning | file and line |
+| [Included CSV not read](#included-csv-not-read) | error or warning | file and line |
+| [Wildcard include not read in full](#wildcard-include-not-read-in-full) | warning | file and line |
 | [Lot tracking](#lot-tracking) | error | transaction, or file and line |
 | [Automatic posting rule](#automatic-posting-rule) | error | transaction |
 | [Unknown account in a rule](#unknown-account-in-a-rule) | warning | account |
@@ -207,9 +209,22 @@ Fix the line as the message says. See [hledger 2](../hledger-2.md).
 
 ### Included CSV not read
 
-The journal `include`s a CSV file (or a rules file). hledger 2 converts the CSV with its rules file every time it reads the journal. Ledgeline doesn't, so the CSV's transactions are missing from every tab, and this warning says which file was left out.
+The journal `include`s [CSV data](../hledger-2.md#included-csv-data) (or a rules file) that Ledgeline couldn't turn into transactions, so they're missing from every tab. The message names the file and the row or rule to look at. It is:
 
-To have them in Ledgeline, import the CSV on the [Imports](../imports/index.md) tab, which writes its transactions into a journal file, and remove the `include` line.
+- **an error** when hledger 2 refuses the journal too: there is no rules file beside the CSV, the CSV isn't there, a row has a date or amount the rules can't read, or a rule isn't valid;
+- **a warning** when only Ledgeline doesn't read it: the rules hold a command (`source … |`), which Ledgeline never runs, or the file is in a place Ledgeline won't read. While it stands, Ledgeline doesn't run hledger on these books, because hledger would run the command.
+
+Fix the row or the rule. For rules with a command, run the command yourself, save its output as a CSV file, and name that file in `source` instead.
+
+### Wildcard include not read in full
+
+An `include` with a wildcard, such as `include bank/*.journal`, also matches something hledger would read and Ledgeline won't. Everything else it matches is read. The message names what was left out:
+
+- **a link** to a file or folder in a hidden or system location or on a network share, or, on iPhone and iPad, outside the folder you shared;
+- **a hidden file or folder** (its name starts with a dot). hledger enters one that is two or more levels below a `**`, so an app's backups in `bank/.versions` can be read twice there;
+- a pipe, socket or device, a name that can't be used on every system, or a folder with more than 10,000 files.
+
+While it stands, the numbers here may differ from hledger's, and Ledgeline doesn't run hledger on these books, because it hasn't checked what hledger would read. Make the wildcard narrower, move the file into your journal's folder, or `include` the files by name. On iPhone and iPad, a linked file included by name can be found with **Locate…**.
 
 ### Lot tracking
 

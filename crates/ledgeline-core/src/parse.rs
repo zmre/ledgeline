@@ -86,10 +86,12 @@
 //! `tests/parse_fixes.rs`.
 
 mod account_aliases;
+mod csv_include;
 mod directives;
 pub(crate) use directives::{account_block_line, account_comment_line};
 mod expr;
 mod fast_trim;
+mod glob_walk;
 mod lots;
 mod semantics;
 pub(crate) use semantics::settle_after_lots;
@@ -97,18 +99,22 @@ pub(crate) use semantics::unit_alias_rates;
 
 use account_aliases::AliasRule;
 pub use account_aliases::CliAliases;
+pub(crate) use csv_include::CsvConversions;
+pub use csv_include::DataSource;
 use fast_trim::FastTrim;
+use glob_walk::{GlobMatches, walk_glob};
 
 use crate::decimal::{Dec, DecError, MAX_PARSE_PLACES};
 use crate::model::{
     AccountDeclaration, AccountName, AliasDirective, Amount, AmountStyle, Anchor, AssertRule,
     AutoAmount, AutoPosting, AutoPostingRule, BalanceAssertion, Commodity, CommodityAlias,
-    CommoditySide, Cost, CostKind, DigitGroups, FindingKind, Journal, Lot, LotNotation,
+    CommoditySide, Cost, CostKind, DataFile, DigitGroups, FindingKind, Journal, Lot, LotNotation,
     ParseFinding, PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Posting, PostingType,
     SourcePos, Status, Tindex, Transaction,
 };
 use crate::time::{TimeFormat, timeclock, timedot};
-use crate::vault::{EntryKind, LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
+use crate::vault::{LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
+use directives::DataFormat;
 use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -424,6 +430,12 @@ struct Ctx<'v> {
     apply_years: Vec<Option<i32>>,
     /// Each open `apply account`'s parent, outermost first.
     account_prefixes: Vec<String>,
+    /// The CSV data converted so far ([`csv_include`]).
+    csv: CsvConversions,
+    /// Every CSV data and rules file read or looked for, in first-read
+    /// order, and the same files as [`Journal::data_files`] lists them.
+    data: Vec<DataSource>,
+    data_files: Vec<DataFile>,
 }
 
 impl<'v> Ctx<'v> {
@@ -470,6 +482,9 @@ impl<'v> Ctx<'v> {
             notes: RefCell::new(Vec::new()),
             apply_years: Vec::new(),
             account_prefixes: Vec::new(),
+            csv: CsvConversions::default(),
+            data: Vec::new(),
+            data_files: Vec::new(),
         }
     }
 
@@ -487,6 +502,7 @@ impl<'v> Ctx<'v> {
         let mut journal = Journal {
             source_name: source_name.to_string(),
             source_files: self.source_files,
+            data_files: self.data_files,
             transactions: self.transactions,
             time_transactions: self.time_transactions,
             periodic_transactions: self.periodic_transactions,
@@ -624,17 +640,6 @@ pub(crate) fn resolve_source_file(path: impl AsRef<Path>) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Whether `path` names a file hledger reads as CSV data or CSV rules rather
-/// than as a journal: a `csv:`/`ssv:`/`tsv:`/`rules:` prefix or a `.csv`,
-/// `.ssv`, `.tsv` or `.rules` extension, in any case. The parser skips such
-/// an `include` (recording [`FindingKind::CsvInclude`]); a caller that hands
-/// the same files to hledger can use this to refuse them, since a rules file
-/// may run a shell command (`source | CMD`).
-#[must_use]
-pub fn is_data_include(path: &str) -> bool {
-    directives::is_data_path(path)
-}
-
 /// One source file a vault parse read, as it was read.
 #[derive(Debug, Clone)]
 pub struct ParsedSource {
@@ -660,6 +665,12 @@ pub struct ParsedJournal {
     /// Main file first, then each `include`d file in first-read order; a file
     /// included twice (a diamond) appears once, as first read.
     pub sources: Vec<ParsedSource>,
+    /// Every CSV data and rules file its `include`s read or looked for, in
+    /// first-read order ([`Journal::data_files`] with their revisions).
+    pub data: Vec<DataSource>,
+    /// The conversions, for the editor to parse its own edits of the same
+    /// journal with ([`parse_reusing`]).
+    pub(crate) conversions: CsvConversions,
 }
 
 /// Parse the journal whose main file is `main` in `vault`, reading every
@@ -696,6 +707,22 @@ pub(crate) fn parse_in(
     source_name: &str,
     overrides: &HashMap<VaultPath, String>,
 ) -> Result<ParsedJournal, ParseError> {
+    let conversions = CsvConversions::default();
+    parse_reusing(vault, main, main_key, source_name, overrides, conversions)
+}
+
+/// [`parse_in`] with CSV data an earlier parse of the same journal already
+/// converted: read again, it would only be slower, and a file rewritten in
+/// between would make a journal nobody has seen.
+pub(crate) fn parse_reusing(
+    vault: &dyn Vault,
+    main: &VaultPath,
+    main_key: PathBuf,
+    source_name: &str,
+    overrides: &HashMap<VaultPath, String>,
+    conversions: CsvConversions,
+) -> Result<ParsedJournal, ParseError> {
+    refuse_data_file(vault, main)?;
     let (text, revision) = match overrides.get(main) {
         Some(text) => (std::borrow::Cow::Borrowed(text.as_str()), None),
         None => {
@@ -705,6 +732,7 @@ pub(crate) fn parse_in(
         }
     };
     let mut ctx = Ctx::new(vault, main, main_key, Some(overrides));
+    ctx.csv = conversions;
     // A main file that is itself outside the folder — a journal a host named
     // by a path or a link out of it ([`admit_named_journal`]) — keeps its text
     // out of errors, as an included one does. The desktop opens its journal
@@ -730,6 +758,8 @@ pub(crate) fn parse_in(
     .chain(std::mem::take(&mut ctx.sources))
     .collect();
     Ok(ParsedJournal {
+        data: std::mem::take(&mut ctx.data),
+        conversions: std::mem::take(&mut ctx.csv),
         journal: ctx.into_journal(source_name)?,
         sources,
     })
@@ -760,6 +790,8 @@ pub(crate) fn parse_time_rollup(
     .chain(std::mem::take(&mut ctx.sources))
     .collect();
     Ok(ParsedJournal {
+        data: std::mem::take(&mut ctx.data),
+        conversions: std::mem::take(&mut ctx.csv),
         journal: ctx.into_journal(&source_name)?,
         sources,
     })
@@ -989,6 +1021,28 @@ pub fn parse_journal_with_overrides(
         .collect();
     parse_in(&*vault, &main, main_key, main_source_name, &by_vault_path)
         .map(|parsed| parsed.journal)
+}
+
+/// Refuse a main file that is CSV data or a rules file, by its own name or by
+/// that of the file it links to. hledger picks how to read a file by its
+/// extension, so handed one it would read what this parser never looked at,
+/// and run the command of a rules file's `source | …`.
+///
+/// Asked where books are opened, not of [`parse_journal`]'s text: the entries
+/// an import makes from `bank.csv` are parsed under that name.
+fn refuse_data_file(vault: &dyn Vault, main: &VaultPath) -> Result<(), ParseError> {
+    let is_data = |name: &str| directives::data_extension(name).is_some();
+    let leads_to_data = || {
+        real_location(vault, main)
+            .and_then(|real| Some(is_data(real.file_name()?.to_str()?)))
+            .unwrap_or_default()
+    };
+    if is_data(main.as_str()) || leads_to_data() {
+        return Err(ParseError::Include(format!(
+            "{main} is CSV data or a rules file, not a journal; include it from a journal instead"
+        )));
+    }
+    Ok(())
 }
 
 /// Parse one source (the top file or an included one, at `source` in the
@@ -1306,28 +1360,51 @@ fn parse_journal_source(
             "include" => {
                 let target =
                     include_target(trimmed).map_err(|e| locate(source_name, line_no, line, e))?;
-                // CSV data and rules files are hledger 2 input that Ledgeline
-                // does not convert: say so, and read on.
-                if let Some(message) = directives::data_include(&target.path) {
-                    ctx.find(FindingKind::CsvInclude, &source_file, line_no, message);
-                    i += 1;
-                    continue;
-                }
+                let at = csv_include::At {
+                    source,
+                    source_file: &source_file,
+                    line: line_no,
+                };
                 // Confinement, cycle and budget checks all run BEFORE a file is
                 // read, so a rejected include never has its contents echoed back
                 // through a parse error (SEC-6's read oracle).
-                let paths = if is_glob(&target.path) {
-                    expand_glob(&target.path, source, ctx)
-                        .map_err(|e| locate(source_name, line_no, line, e))?
+                if target.foreign_prefix {
+                    csv_include::foreign_prefix(&at, ctx);
+                } else if is_glob(&target.path) {
+                    let matched = expand_glob(&target, &at, ctx)
+                        .map_err(|e| locate(source_name, line_no, line, e))?;
+                    for Matched { named, file } in matched {
+                        match target.format.of(named.as_str()) {
+                            FileFormat::Data(format) => {
+                                csv_include::include_matched(named, file, format, &at, ctx)
+                                    .map_err(|e| locate(source_name, line_no, line, e))?;
+                            }
+                            FileFormat::Journal(format) => {
+                                include_file(
+                                    &file,
+                                    format,
+                                    source,
+                                    source_name,
+                                    line_no,
+                                    line,
+                                    ctx,
+                                )?;
+                            }
+                        }
+                    }
                 } else {
-                    vec![
-                        admit_include(&target.path, source, ctx)
-                            .map_err(|e| locate(source_name, line_no, line, e))?,
-                    ]
-                };
-                for path in paths {
-                    let format = target.format.or_else(|| TimeFormat::of_path(path.as_str()));
-                    include_file(&path, format, source, source_name, line_no, line, ctx)?;
+                    match target.format.of(&target.path) {
+                        FileFormat::Data(format) => {
+                            csv_include::include_named(&target.path, format, &at, ctx)
+                                .map_err(|e| locate(source_name, line_no, line, e))?;
+                        }
+                        FileFormat::Journal(_) => {
+                            let path = admit_include(&target.path, source, ctx)
+                                .map_err(|e| locate(source_name, line_no, line, e))?;
+                            let format = target.format.time_format(path.as_str());
+                            include_file(&path, format, source, source_name, line_no, line, ctx)?;
+                        }
+                    }
                 }
             }
             "alias" => {
@@ -1912,36 +1989,83 @@ struct IncludeTarget {
     /// is what diagnostics quote, so a rejected include never discloses a path
     /// the journal did not already name (e.g. a symlink's target).
     path: String,
-    /// The format a `timedot:`/`timeclock:` prefix names; `None` for none (or
-    /// `journal:`), when the file's extension decides.
-    format: Option<TimeFormat>,
+    format: IncludeFormat,
+    /// It starts with a data prefix hledger does not read here
+    /// ([`directives::foreign_data_prefix`]).
+    foreign_prefix: bool,
 }
 
-/// The target of an `include [FORMAT:]PATH` directive. hledger's
-/// `timedot:`/`timeclock:` prefixes name the format; `journal:` is accepted
-/// and means the default.
+/// The format an `include`'s prefix names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IncludeFormat {
+    /// No prefix: each file's extension decides.
+    Unnamed,
+    /// `journal:`, which makes a `.csv` file a journal.
+    Journal,
+    Time(TimeFormat),
+    Data(DataFormat),
+}
+
+/// How an included file is read.
+enum FileFormat {
+    /// As a journal, or in a time format.
+    Journal(Option<TimeFormat>),
+    Data(DataFormat),
+}
+
+impl IncludeFormat {
+    /// How the file at `path` is read.
+    fn of(self, path: &str) -> FileFormat {
+        match (self, directives::data_extension(path)) {
+            (Self::Data(format), _) | (Self::Unnamed, Some(format)) => FileFormat::Data(format),
+            _ => FileFormat::Journal(self.time_format(path)),
+        }
+    }
+
+    /// The time format the file at `path` is read in, if any.
+    fn time_format(self, path: &str) -> Option<TimeFormat> {
+        match self {
+            Self::Time(format) => Some(format),
+            _ => TimeFormat::of_path(path),
+        }
+    }
+
+    /// Whether everything the glob `pattern` matches is read as data.
+    fn matches_only_data(self, pattern: &str) -> bool {
+        matches!(self.of(pattern), FileFormat::Data(_))
+    }
+}
+
+/// The target of an `include [FORMAT:]PATH` directive: the prefixes hledger
+/// 2 reads there are `timedot:`, `timeclock:`, `journal:`, `csv:`, `ssv:` and
+/// `tsv:`.
 fn include_target(line: &str) -> Result<IncludeTarget, ParseError> {
     let after = line
         .strip_prefix("include")
         .ok_or_else(|| ParseError::MalformedDirective(line.to_string()))?;
     let (path_part, _comment) = split_comment(after);
-    let path_str = path_part.trim();
-    let (format, path_str) = [TimeFormat::Timedot, TimeFormat::Timeclock]
+    let written = path_part.trim();
+    let time = [TimeFormat::Timedot, TimeFormat::Timeclock]
         .into_iter()
         .find_map(|format| {
-            path_str
-                .strip_prefix(format.name())
-                .and_then(|rest| rest.strip_prefix(':'))
-                .map(|rest| (Some(format), rest))
+            let rest = written.strip_prefix(format.name())?.strip_prefix(':')?;
+            Some((IncludeFormat::Time(format), rest))
+        });
+    let (format, path) = time
+        .or_else(|| Some((IncludeFormat::Journal, written.strip_prefix("journal:")?)))
+        .or_else(|| {
+            directives::data_prefix(written)
+                .map(|(format, rest)| (IncludeFormat::Data(format), rest))
         })
-        .or_else(|| path_str.strip_prefix("journal:").map(|rest| (None, rest)))
-        .unwrap_or((None, path_str));
-    if path_str.is_empty() {
+        .unwrap_or((IncludeFormat::Unnamed, written));
+    if path.is_empty() {
         return Err(ParseError::MalformedDirective(line.to_string()));
     }
+    refuse_unread_glob(path)?;
     Ok(IncludeTarget {
-        path: path_str.to_string(),
+        path: path.to_string(),
         format,
+        foreign_prefix: directives::foreign_data_prefix(written),
     })
 }
 
@@ -2018,6 +2142,39 @@ fn include_file(
     nested
 }
 
+/// Refuse glob syntax hledger reads and [`glob_match`] doesn't, which would
+/// match other files here than there: a range of numbers (`<1-9>`) and a `[`
+/// inside brackets (`[[:alpha:]]`). hledger refuses unclosed brackets too.
+fn refuse_unread_glob(path: &str) -> Result<(), ParseError> {
+    if directives::has_number_range(path) {
+        return Err(ParseError::Include(format!(
+            "'{path}': hledger reads <…> here as a range of numbers, which Ledgeline doesn't; \
+             name the files, or use [0-9]"
+        )));
+    }
+    for segment in path.split('/') {
+        let chars: Vec<char> = segment.chars().collect();
+        let mut from = 0;
+        while let Some(open) = chars[from..].iter().position(|&c| c == '[') {
+            let open = from + open;
+            let Some(close) = class_end(&chars, open) else {
+                return Err(ParseError::Include(format!(
+                    "'{path}': the [ is never closed, and hledger reads it as the start of a set \
+                     of characters"
+                )));
+            };
+            if chars[open + 1..close].contains(&'[') {
+                return Err(ParseError::Include(format!(
+                    "'{path}': Ledgeline doesn't read a [ inside brackets, such as [[:alpha:]]; \
+                     name the characters, as in [a-zA-Z]"
+                )));
+            }
+            from = close + 1;
+        }
+    }
+    Ok(())
+}
+
 /// Whether an `include` target is a glob: `*`, `?` or `[`, as hledger's.
 fn is_glob(path: &str) -> bool {
     path.contains(['*', '?', '['])
@@ -2038,18 +2195,20 @@ const MAX_GLOB_DIRS: usize = 10_000;
 ///
 /// `*` and `?` match within one path segment, `[...]` is a character class,
 /// and a `**` segment matches any number of directories, zero included:
-/// `include time/**/*.timedot` (verified against hledger 1.52). Two
-/// deliberate differences from hledger: hidden entries are never matched
-/// (hledger descends into `.hidden/`; an `include` may never read one here),
-/// and symbolic links are not followed while walking. The including file
-/// itself never matches (hledger skips it too); no match at all is an error,
-/// as in hledger ("No files were matched by: …").
+/// `include time/**/*.timedot` (verified against hledger 1.52). Links are
+/// followed as hledger follows them, under the guards of an include by name;
+/// [`glob_walk`] has the details. Whatever hledger would read and those guards
+/// refuse is a finding ([`FindingKind::IncludeSkipped`]), and the rest is read.
+/// The including file itself never matches, nor does a link to it (hledger
+/// skips them too); no match at all is an error, as in hledger ("No files were
+/// matched by: …"), or a finding when only CSV data could have matched.
 fn expand_glob(
-    pattern: &str,
-    includer: &VaultPath,
+    target: &IncludeTarget,
+    at: &csv_include::At<'_>,
     ctx: &mut Ctx,
-) -> Result<Vec<VaultPath>, ParseError> {
-    let as_written = pattern;
+) -> Result<Vec<Matched>, ParseError> {
+    let as_written = target.path.as_str();
+    let includer = at.source;
     let pattern = admissible_spelling(as_written, ctx.vault)?;
     let segments = glob_segments_of(&pattern, cfg!(windows));
     let literal = segments
@@ -2077,41 +2236,17 @@ fn expand_glob(
     } else {
         false
     };
-    let mut dirs = vec![base.clone()];
-    let mut files = Vec::new();
-    let mut walked = 0usize;
-    let last = segments.len().saturating_sub(1);
-    for (at, segment) in segments.iter().enumerate().skip(literal) {
-        let is_last = at == last;
-        if *segment == "**" {
-            dirs = descendants(ctx.vault, dirs, &mut walked)?;
-            if is_last {
-                files.extend(matching(
-                    ctx.vault,
-                    &dirs,
-                    "*",
-                    EntryKind::File,
-                    &mut walked,
-                )?);
-            }
-            continue;
-        }
-        let kind = if is_last {
-            EntryKind::File
-        } else {
-            EntryKind::Dir
-        };
-        let found = matching(ctx.vault, &dirs, segment, kind, &mut walked)?;
-        if is_last {
-            files = found;
-        } else {
-            dirs = found;
-        }
+    let GlobMatches { files, skipped } = walk_glob(
+        ctx.vault,
+        &ctx.include_root,
+        base.clone(),
+        &segments[literal..],
+    )?;
+    let is_read = !files.is_empty() || !skipped.is_empty();
+    for why in &skipped {
+        report_skipped(why, at, ctx);
     }
-    files.sort();
-    files.dedup();
-    files.retain(|file| file != includer);
-    if files.is_empty() {
+    if !is_read {
         if unreadable {
             return Err(outside_refusal(
                 &VaultError::OutsideRoot {
@@ -2121,65 +2256,60 @@ fn expand_glob(
                 true,
             ));
         }
-        return Err(ParseError::Include(format!(
-            "No files were matched by: {as_written}"
-        )));
+        let none = ParseError::Include(format!("No files were matched by: {as_written}"));
+        return if target.format.matches_only_data(&pattern) {
+            csv_include::refused(none, at, ctx).map(|()| Vec::new())
+        } else {
+            Err(none)
+        };
     }
-    let written = |file: &VaultPath| file.as_str().to_string();
-    files
+    // By where it really is too, which only a vault with local paths can say.
+    let here = real_location(ctx.vault, includer);
+    let is_includer = |file: &VaultPath| {
+        file == includer || (here.is_some() && real_location(ctx.vault, file) == here)
+    };
+    let others: Vec<VaultPath> = files.into_iter().filter(|f| !is_includer(f)).collect();
+    others
         .into_iter()
-        .map(|file| admit_placed(file.clone(), &written(&file), includer, ctx))
+        .map(|named| {
+            let file = admit_placed(named.clone(), named.as_str(), includer, ctx)?;
+            Ok(Matched { named, file })
+        })
         .collect()
 }
 
-/// `dirs` and every directory below them (hidden ones and symbolic links
-/// excepted), breadth first.
-fn descendants(
-    vault: &dyn Vault,
-    dirs: Vec<VaultPath>,
-    walked: &mut usize,
-) -> Result<Vec<VaultPath>, ParseError> {
-    let mut all = dirs.clone();
-    let mut frontier = dirs;
-    while !frontier.is_empty() {
-        let next = matching(vault, &frontier, "*", EntryKind::Dir, walked)?;
-        all.extend(next.iter().cloned());
-        frontier = next;
-    }
-    Ok(all)
+/// A file a glob matched, admitted.
+struct Matched {
+    /// The name it was reached by, which says how it is read.
+    named: VaultPath,
+    /// The file, links resolved.
+    file: VaultPath,
 }
 
-/// The entries of kind `kind` in `dirs` whose names match the glob segment
-/// `segment`, hidden names excepted.
-fn matching(
-    vault: &dyn Vault,
-    dirs: &[VaultPath],
-    segment: &str,
-    kind: EntryKind,
-    walked: &mut usize,
-) -> Result<Vec<VaultPath>, ParseError> {
-    let mut found = Vec::new();
-    for dir in dirs {
-        *walked += 1;
-        if *walked > MAX_GLOB_DIRS {
-            return Err(ParseError::Include(format!(
-                "a glob include walked more than {MAX_GLOB_DIRS} directories"
-            )));
-        }
-        let Ok(entries) = vault.list_dir(dir, Some(MAX_GLOB_DIRS)) else {
-            continue;
-        };
-        found.extend(
-            entries
-                .iter()
-                .filter(|entry| entry.kind == kind)
-                .map(crate::vault::Entry::name)
-                .filter(|name| !name.starts_with('.') && glob_match(segment, name))
-                .filter_map(|name| dir.child(name).ok()),
-        );
-    }
-    found.sort();
-    Ok(found)
+/// Record why something a glob `include` matches isn't read.
+fn report_skipped(why: &ParseError, at: &csv_include::At<'_>, ctx: &mut Ctx) {
+    let outside = !at.source.starts_with(&ctx.include_root) || linked_out(at.source, ctx).is_some();
+    let why = if outside {
+        "which is not shown, because this file is outside the journal folder".to_string()
+    } else {
+        without_prefix(why)
+    };
+    ctx.find(
+        FindingKind::IncludeSkipped,
+        at.source_file,
+        at.line,
+        format!(
+            "hledger may read more here than Ledgeline does: {why}. Any transactions in it are \
+             missing here"
+        ),
+    );
+}
+
+/// An include error's message without the `include error: ` in front.
+fn without_prefix(error: &ParseError) -> String {
+    let text = error.to_string();
+    text.strip_prefix("include error: ")
+        .map_or(text.clone(), str::to_string)
 }
 
 /// Whether the relative `path` matches the relative glob `pattern`, segment
@@ -2221,49 +2351,74 @@ fn glob_segments(pattern: &[&str], path: &[&str]) -> bool {
 
 /// Whether `name` matches one glob segment: `*` any run, `?` any one
 /// character, `[abc]`/`[a-z]`/`[!x]` a class.
+///
+/// With one place to go back to, the last `*`, so the time is bounded by the
+/// two lengths multiplied: a pattern comes out of a file.
 fn glob_match(pattern: &str, name: &str) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
     let name: Vec<char> = name.chars().collect();
-    glob_from(&pattern, &name)
+    let (mut at, mut read) = (0, 0);
+    // Where the last `*` was, and how much of `name` it has taken.
+    let mut star: Option<(usize, usize)> = None;
+    while read < name.len() {
+        if pattern.get(at) == Some(&'*') {
+            star = Some((at, read));
+            at += 1;
+        } else if let Some(next) = matches_one(&pattern, at, name[read]) {
+            at = next;
+            read += 1;
+        } else if let Some((star_at, taken)) = star {
+            star = Some((star_at, taken + 1));
+            at = star_at + 1;
+            read = taken + 1;
+        } else {
+            return false;
+        }
+    }
+    pattern[at..].iter().all(|&c| c == '*')
 }
 
-fn glob_from(pattern: &[char], name: &[char]) -> bool {
-    match pattern.first() {
-        None => name.is_empty(),
-        Some('*') => (0..=name.len()).any(|skip| glob_from(&pattern[1..], &name[skip..])),
-        Some('?') => !name.is_empty() && glob_from(&pattern[1..], &name[1..]),
-        Some('[') => {
-            let Some(close) = pattern
-                .iter()
-                .skip(2)
-                .position(|&c| c == ']')
-                .map(|at| at + 2)
-            else {
-                return name.first() == Some(&'[') && glob_from(&pattern[1..], &name[1..]);
-            };
-            let Some(&first) = name.first() else {
-                return false;
-            };
-            let class = &pattern[1..close];
-            let (negated, class) = match class.first() {
-                Some('!' | '^') => (true, &class[1..]),
-                _ => (false, class),
-            };
-            let mut hit = false;
-            let mut at = 0;
-            while at < class.len() {
-                if at + 2 < class.len() && class[at + 1] == '-' {
-                    hit |= (class[at]..=class[at + 2]).contains(&first);
-                    at += 3;
-                } else {
-                    hit |= class[at] == first;
-                    at += 1;
-                }
+/// Where `pattern` goes on after matching `c` with what is at `at`, which is
+/// no `*`. `None` when that doesn't match.
+fn matches_one(pattern: &[char], at: usize, c: char) -> Option<usize> {
+    let close = match pattern.get(at)? {
+        '?' => return Some(at + 1),
+        '[' => class_end(pattern, at),
+        _ => None,
+    };
+    let Some(close) = close else {
+        return (pattern[at] == c).then_some(at + 1);
+    };
+    let (negated, class) = match &pattern[at + 1..close] {
+        ['!' | '^', class @ ..] => (true, class),
+        class => (false, class),
+    };
+    let mut hit = false;
+    let mut rest = class;
+    while let Some((&first, tail)) = rest.split_first() {
+        rest = match tail {
+            ['-', last, tail @ ..] => {
+                hit |= (first..=*last).contains(&c);
+                tail
             }
-            hit != negated && glob_from(&pattern[close + 1..], &name[1..])
-        }
-        Some(&c) => name.first() == Some(&c) && glob_from(&pattern[1..], &name[1..]),
+            _ => {
+                hit |= first == c;
+                tail
+            }
+        };
     }
+    (hit != negated).then_some(close + 1)
+}
+
+/// Where the brackets opened at `open` close. A `]` right after the `[`, or
+/// after its `!`, is one of the characters.
+fn class_end(pattern: &[char], open: usize) -> Option<usize> {
+    let start = open + 1 + usize::from(matches!(pattern.get(open + 1), Some('!' | '^')));
+    pattern
+        .iter()
+        .skip(start + 1)
+        .position(|&c| c == ']')
+        .map(|at| start + 1 + at)
 }
 
 /// Place a path a file *wrote* (an `include` target, a rules file's `source`)

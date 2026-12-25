@@ -4034,6 +4034,55 @@ async fn a_hijacking_config_breaks_the_terminal_and_not_this_engine() {
     );
 }
 
+/// hledger reads the books to import into them, and would run the command of
+/// a rules file they include. Ledgeline refused that file, so the import stays
+/// on its own engine even when hledger is asked for.
+#[tokio::test]
+async fn books_with_a_command_in_included_rules_are_never_given_to_hledger() {
+    require_hledger!();
+    let tree = Tree::with_rules();
+    let canary = tree.path("the-command-ran");
+    std::fs::write(
+        tree.path("included.rules"),
+        format!(
+            "source | touch '{}'; echo 2026-01-01,x,1\nfields date, description, amount\n",
+            canary.display()
+        ),
+    )
+    .expect("write rules");
+    std::fs::write(
+        tree.path("main.journal"),
+        format!("{OPENING}\ninclude included.rules\n"),
+    )
+    .expect("write journal");
+    let config = TempDir::new().expect("temp dir");
+    std::fs::write(
+        config.path().join(ledgeline_core::ui_prefs::GLOBAL_FILE),
+        "engine = \"hledger\"\n",
+    )
+    .expect("write ui-prefs.toml");
+    let tree = Tree {
+        state: AppState::from_journal_path(tree.path("main.journal"))
+            .expect("the books open")
+            .with_app_dirs(ledgeline::AppDirs {
+                config_dir: Some(config.path().to_path_buf()),
+                hledger_conf: ledgeline_core::hledger_conf::UserConfDirs::default(),
+                ..ledgeline::AppDirs::from_env()
+            }),
+        dir: tree.dir,
+    };
+    let (status, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    assert_eq!(status, StatusCode::OK, "{staged}");
+    let id = staged["stageId"].as_str().expect("a stageId");
+    for uri in ["/api/import/dry-run", "/api/import/commit"] {
+        let (status, body) = post(&tree, uri, dry_run_body(id, "import/bank.csv.rules")).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        assert!(!canary.exists(), "{uri} ran the command");
+    }
+    let written = std::fs::read_to_string(tree.path("main.journal")).expect("read");
+    assert!(written.contains("ACME PAYROLL"), "{written}");
+}
+
 // ===========================================================================
 // Re-import matching by row id
 // ===========================================================================

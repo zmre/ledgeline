@@ -1,0 +1,366 @@
+; Invented books for the widget files: a journal with one tracker of each
+; kind, as of Wednesday 2026-12-23. No real data.
+
+commodity 1.0 mi
+commodity 1.0 lb
+commodity $1,000.00
+
+account fitness:run        ; track: sum, unit: mi, better: up
+account habits:floss       ; track: check
+account habits:reading     ; track: duration
+account body:weight        ; track: level, unit: lb, better: down, target: 175
+account mood               ; track: score, unit: pts, scale: 1-5
+account expenses:coffee    ; type: X
+account expenses:groceries ; type: X
+account expenses:books     ; type: X
+account expenses:rent      ; type: X
+account assets:cash        ; type: C
+
+~ weekly
+    (fitness:run)  15 mi
+
+~ daily
+    (habits:floss)  1
+
+~ monthly
+    (expenses:coffee)      $40.00
+    (expenses:groceries)  $300.00
+
+2026-09-01 rent
+    expenses:rent  $1,450.00
+    assets:cash
+
+2026-09-05 coffee
+    expenses:coffee  $38.50
+    assets:cash
+
+2026-09-12 groceries
+    expenses:groceries  $281.25
+    assets:cash
+
+2026-09-19 books
+    expenses:books  $18.00
+    assets:cash
+
+2026-09-28 weigh-in
+    (body:weight)  = 182.0 lb
+
+2026-09-29 run
+    (fitness:run)  5.0 mi
+
+2026-10-01 run
+    (fitness:run)  3.0 mi
+
+2026-10-01 rent
+    expenses:rent  $1,450.00
+    assets:cash
+
+2026-10-03 run
+    (fitness:run)  6.5 mi
+
+2026-10-05 weigh-in
+    (body:weight)  = 181.6 lb
+
+2026-10-05 coffee
+    expenses:coffee  $44.25
+    assets:cash
+
+2026-10-06 run
+    (fitness:run)  4.0 mi
+
+2026-10-08 run
+    (fitness:run)  7.5 mi
+
+2026-10-10 run
+    (fitness:run)  5.0 mi
+
+2026-10-12 weigh-in
+    (body:weight)  = 181.2 lb
+
+2026-10-12 groceries
+    expenses:groceries  $305.10
+    assets:cash
+
+2026-10-13 run
+    (fitness:run)  3.0 mi
+
+2026-10-15 run
+    (fitness:run)  6.5 mi
+
+2026-10-17 run
+    (fitness:run)  4.0 mi
+
+2026-10-19 weigh-in
+    (body:weight)  = 180.8 lb
+
+2026-10-20 run
+    (fitness:run)  7.5 mi
+
+2026-10-22 run
+    (fitness:run)  5.0 mi
+
+2026-10-24 run
+    (fitness:run)  3.0 mi
+
+2026-10-26 weigh-in
+    (body:weight)  = 180.4 lb
+
+2026-10-27 run
+    (fitness:run)  6.5 mi
+
+2026-10-29 run
+    (fitness:run)  4.0 mi
+
+2026-10-31 run
+    (fitness:run)  7.5 mi
+
+2026-11-01 rent
+    expenses:rent  $1,450.00
+    assets:cash
+
+2026-11-02 weigh-in
+    (body:weight)  = 180.0 lb
+
+2026-11-05 coffee
+    expenses:coffee  $36.75
+    assets:cash
+
+2026-11-09 weigh-in
+    (body:weight)  = 179.6 lb
+
+2026-11-10 run
+    (fitness:run)  5.0 mi
+
+2026-11-12 run
+    (fitness:run)  3.0 mi
+
+2026-11-12 groceries
+    expenses:groceries  $268.40
+    assets:cash
+
+2026-11-14 run
+    (fitness:run)  6.5 mi
+
+2026-11-16 weigh-in
+    (body:weight)  = 179.2 lb
+
+2026-11-17 run
+    (fitness:run)  4.0 mi
+
+2026-11-19 run
+    (fitness:run)  7.5 mi
+
+2026-11-19 books
+    expenses:books  $24.50
+    assets:cash
+
+2026-11-21 run
+    (fitness:run)  5.0 mi
+
+2026-11-23 weigh-in
+    (body:weight)  = 178.8 lb
+
+2026-11-23 floss
+    (habits:floss)  1
+
+2026-11-24 run
+    (fitness:run)  3.0 mi
+
+2026-11-24 floss
+    (habits:floss)  1
+
+2026-11-25 floss
+    (habits:floss)  1
+
+2026-11-26 run
+    (fitness:run)  6.5 mi
+
+2026-11-26 floss
+    (habits:floss)  1
+
+2026-11-27 floss
+    (habits:floss)  1
+
+2026-11-28 run
+    (fitness:run)  4.0 mi
+
+2026-11-28 floss
+    (habits:floss)  1
+
+2026-11-29 floss
+    (habits:floss)  1
+
+2026-11-30 weigh-in
+    (body:weight)  = 178.4 lb
+
+2026-11-30 floss
+    (habits:floss)  1
+
+2026-12-01 run
+    (fitness:run)  7.5 mi
+
+2026-12-01 floss
+    (habits:floss)  1
+
+2026-12-01 reading
+    (habits:reading)  0.75
+
+2026-12-01 rent
+    expenses:rent  $1,450.00
+    assets:cash
+
+2026-12-02 floss
+    (habits:floss)  1
+
+2026-12-03 run
+    (fitness:run)  5.0 mi
+
+2026-12-03 floss
+    (habits:floss)  1
+
+2026-12-04 floss
+    (habits:floss)  1
+
+2026-12-04 reading
+    (habits:reading)  0.5
+
+2026-12-05 run
+    (fitness:run)  3.0 mi
+
+2026-12-05 floss
+    (habits:floss)  1
+
+2026-12-05 coffee
+    expenses:coffee  $43.80
+    assets:cash
+
+2026-12-07 weigh-in
+    (body:weight)  = 178.0 lb
+
+2026-12-07 floss
+    (habits:floss)  1
+
+2026-12-07 reading
+    (habits:reading)  1.25
+
+2026-12-08 run
+    (fitness:run)  6.5 mi
+
+2026-12-08 floss
+    (habits:floss)  1
+
+2026-12-09 floss
+    (habits:floss)  1
+
+2026-12-10 run
+    (fitness:run)  4.0 mi
+
+2026-12-10 floss
+    (habits:floss)  1
+
+2026-12-10 reading
+    (habits:reading)  1.0
+
+2026-12-11 floss
+    (habits:floss)  1
+
+2026-12-12 run
+    (fitness:run)  7.5 mi
+
+2026-12-12 floss
+    (habits:floss)  1
+
+2026-12-12 groceries
+    expenses:groceries  $214.75
+    assets:cash
+
+2026-12-13 floss
+    (habits:floss)  1
+
+2026-12-13 reading
+    (habits:reading)  0.75
+
+2026-12-14 weigh-in
+    (body:weight)  = 177.6 lb
+
+2026-12-15 run
+    (fitness:run)  5.0 mi
+
+2026-12-15 floss
+    (habits:floss)  1
+
+2026-12-15 mood
+    (mood)  3 pts
+
+2026-12-16 floss
+    (habits:floss)  1
+
+2026-12-16 reading
+    (habits:reading)  0.5
+
+2026-12-16 mood
+    (mood)  4 pts
+
+2026-12-17 run
+    (fitness:run)  3.0 mi
+
+2026-12-17 floss
+    (habits:floss)  1
+
+2026-12-17 mood
+    (mood)  5 pts
+
+2026-12-18 floss
+    (habits:floss)  1
+
+2026-12-18 mood
+    (mood)  3 pts
+
+2026-12-19 run
+    (fitness:run)  6.5 mi
+
+2026-12-19 floss
+    (habits:floss)  1
+
+2026-12-19 reading
+    (habits:reading)  1.25
+
+2026-12-19 mood
+    (mood)  4 pts
+
+2026-12-19 books
+    expenses:books  $32.00
+    assets:cash
+
+2026-12-20 floss
+    (habits:floss)  1
+
+2026-12-20 mood
+    (mood)  5 pts
+
+2026-12-21 weigh-in
+    (body:weight)  = 177.2 lb
+
+2026-12-21 floss
+    (habits:floss)  1
+
+2026-12-21 mood
+    (mood)  3 pts
+
+2026-12-22 run
+    (fitness:run)  4.0 mi
+
+2026-12-22 floss
+    (habits:floss)  1
+
+2026-12-22 reading
+    (habits:reading)  1.0
+
+2026-12-22 mood
+    (mood)  4 pts
+
+2026-12-23 floss
+    (habits:floss)  1
+
+2026-12-23 mood
+    (mood)  5 pts

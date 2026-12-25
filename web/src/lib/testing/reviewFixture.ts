@@ -117,6 +117,8 @@ export interface SeenRequest {
 /** What the fake review engine answers; a handler may return a `Response` (an error status) or a promise of one. */
 export interface ReviewHandlers {
     queue: (url: URL) => unknown;
+    /** `/api/review/item/{index}`: the whole body, generation included. */
+    item?: (index: number) => unknown;
     similar?: (index: number, url: URL) => unknown;
     /** `/api/review/similar-key?key=` (a staged card's journal siblings). Defaults to an empty set. */
     similarKey?: (key: string, url: URL) => unknown;
@@ -148,6 +150,8 @@ export function serveReview(handlers: ReviewHandlers): SeenRequest[] {
             const key = url.searchParams.get("key") ?? "";
             return answer(handlers.similarKey?.(key, url) ?? {...similarWire(0, []), key});
         }
+        const item = /\/api\/review\/item\/(\d+)$/.exec(path);
+        if (item !== null && handlers.item !== undefined) return answer(handlers.item(Number(item[1])));
         const similar = /\/api\/review\/similar\/(\d+)$/.exec(path);
         if (similar !== null) {
             const index = Number(similar[1]);

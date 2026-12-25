@@ -3,7 +3,9 @@
 
 use super::super::options::{Common, TableOptions, TemplateOptions};
 use super::super::{Drawn, RenderContext};
+use super::no_figure;
 use crate::Warning;
+use crate::blocks::KindId;
 use crate::grammar::DisplayOption;
 use crate::table::DataTable;
 use crate::template::{TemplateError, TemplateInput, render_template};
@@ -20,6 +22,7 @@ pub(super) fn draw(
     let columns = table.columns.len();
     Drawn {
         canvas: None,
+        figure: Err(no_figure(KindId::Table)),
         html: Some(table.to_html(o.totals, o.transpose)),
         title: common.title.clone().unwrap_or_else(|| "Table".to_string()),
         alt: format!(
@@ -79,6 +82,7 @@ pub(super) fn template(
     match rendered {
         Ok(html) => Drawn {
             canvas: None,
+            figure: Err(no_figure(KindId::Template)),
             html: Some(html),
             title: common
                 .title

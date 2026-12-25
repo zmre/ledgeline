@@ -1,0 +1,6 @@
+; check: a row of included CSV data whose date can't be read is refused.
+commodity $1000.00
+account assets:bank
+account expenses:food
+
+include include/badrow.csv

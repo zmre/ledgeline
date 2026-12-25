@@ -26,6 +26,7 @@
 //! | [`quick`] | [`quick::parse`]: `3.1 run type:trail yesterday` |
 //! | [`money`] | [`money::parse`]: `cash $5 coffee`, a balanced two-posting entry ([`log_money`]) |
 //! | [`summary`] | [`summary::card`]: a Today card (period value, goal, streak, seven days); [`summary::recent`] entries |
+//! | [`glance`] | [`glance::glance`]: that card as words and positions, for a native widget |
 //! | [`report`] | [`report::report_text`]: the tracker detail's blocks as a `type: report` file |
 //! | [`full`] | [`log_full`]: a full entry, several rows in one transaction |
 //! | [`template`] | [`Templates::read`]: transactions tagged `template:NAME`; [`mark_template`] |
@@ -34,6 +35,7 @@ pub mod commodity;
 pub mod declare;
 pub mod entry;
 pub mod full;
+pub mod glance;
 pub mod goals;
 pub mod model;
 pub mod money;
@@ -53,7 +55,9 @@ pub use declare::save_as_tracker;
 pub use entry::{
     FileWrite, Format, LogOptions, LogRequest, Logged, Outside, Value, log, log_money,
 };
-pub use full::{EntryAccount, FullEntry, Row, entry_accounts, log_full, plan_full};
+pub use full::{
+    EntryAccount, FullEntry, Row, entry_accounts, entry_commodities, log_full, plan_full,
+};
 pub use goals::{Goal, GoalPeriod, GoalWritten, Goals, set_goal};
 pub use model::{Evidence, Kind, Scale, Source, Tracker, Trackers, Usage};
 pub use quick::QuickLog;

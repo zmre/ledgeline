@@ -1,6 +1,7 @@
 // Finding trackers: the Metrics filter field, its sort order,
 // and `⌘P`'s tracker and report rows. Pure: no DOM, no state.
 
+import {slotLabel} from "./quicklog.js";
 import type {Tracker} from "./types.js";
 
 export const SORTS = ["name", "recent", "kind"] as const;
@@ -66,7 +67,7 @@ export function findRows(query: string, reports: readonly {path: string; title: 
     const trackerRows: FindRow[] = filterTrackers(trackers, query).map((t) => ({
         kind: "tracker",
         key: `tracker:${t.journal}|${t.account}`,
-        label: t.account,
+        label: slotLabel({account: t.account, from: null, place: t.place}),
         detail: t.unit === null ? t.kind : `${t.kind} · ${t.unit}`,
         journal: t.journal,
         account: t.account,

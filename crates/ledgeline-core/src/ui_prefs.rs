@@ -564,6 +564,10 @@ pub struct Favourite {
     /// An entry template's name: the `template:` tag's value.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// The journal it is in, relative to the folder: the same account may be
+    /// in several. One saved before there was this has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
 }
 
 /// The longest [`Favourite::commodity`] kept.
@@ -603,7 +607,18 @@ impl Favourite {
             commodity,
             from: optional(from)?,
             template: None,
+            journal: None,
         })
+    }
+
+    /// The same favourite in `journal`: trimmed, free of control characters;
+    /// an empty one is none.
+    ///
+    /// # Errors
+    /// Why the journal is refused.
+    pub fn in_journal(self, journal: Option<&str>) -> Result<Self, &'static str> {
+        let journal = given(journal).map(check_name).transpose()?;
+        Ok(Self { journal, ..self })
     }
 
     /// An entry template's favourite, by name: trimmed, non-empty, free of
@@ -621,6 +636,7 @@ impl Favourite {
             commodity: None,
             from: None,
             template: Some(name),
+            journal: None,
         })
     }
 
@@ -631,17 +647,17 @@ impl Favourite {
         commodity: Option<&str>,
         from: Option<&str>,
         template: Option<&str>,
+        journal: Option<&str>,
     ) -> Result<Self, &'static str> {
         // An empty member is no member (a client may send `account: ""`).
         match (
             given(template),
             given(account),
-            given(commodity),
-            given(from),
+            given(commodity).or(given(from)).or(given(journal)),
         ) {
-            (Some(name), None, None, None) => Self::template(name),
+            (Some(name), None, None) => Self::template(name),
             (Some(_), ..) => Err("has a template entry with other members"),
-            (None, Some(account), ..) => Self::new(account, commodity, from),
+            (None, Some(account), _) => Self::new(account, commodity, from)?.in_journal(journal),
             (None, None, ..) => Err("has an entry with no account"),
         }
     }
@@ -662,6 +678,9 @@ impl Favourite {
         }
         if let Some(commodity) = &self.commodity {
             table.insert("commodity", commodity.as_str().into());
+        }
+        if let Some(journal) = &self.journal {
+            table.insert("journal", journal.as_str().into());
         }
         toml_edit::Value::InlineTable(table)
     }
@@ -1025,6 +1044,7 @@ impl Kind {
                             text("commodity"),
                             text("from"),
                             text("template"),
+                            text("journal"),
                         )
                         .ok()
                     })
@@ -1131,15 +1151,13 @@ impl Kind {
     }
 }
 
-/// One favourite from a patch: `{"account": …, "commodity"?: …, "from"?: …}`
-/// or `{"template": …}` (a member may be `null`), nothing else.
+/// One favourite from a patch: `{"account": …, "commodity"?: …, "from"?: …,
+/// "journal"?: …}` or `{"template": …}` (a member may be `null`), nothing else.
 fn favourite_json(value: &Json) -> Result<Favourite, &'static str> {
-    const BAD: &str = "must be a list of {account, commodity, from} or {template} objects";
+    const BAD: &str = "must be a list of {account, commodity, from, journal} or {template} objects";
     let object = value.as_object().ok_or(BAD)?;
-    if object
-        .keys()
-        .any(|k| !matches!(k.as_str(), "account" | "commodity" | "from" | "template"))
-    {
+    const MEMBERS: [&str; 5] = ["account", "commodity", "from", "template", "journal"];
+    if object.keys().any(|k| !MEMBERS.contains(&k.as_str())) {
         return Err(BAD);
     }
     let text = |key: &str| -> Result<Option<&str>, &'static str> {
@@ -1154,6 +1172,7 @@ fn favourite_json(value: &Json) -> Result<Favourite, &'static str> {
         text("commodity")?,
         text("from")?,
         text("template")?,
+        text("journal")?,
     )
     .map_err(|why| {
         if why == "has an entry with no account" {
@@ -3553,6 +3572,31 @@ unknownKey = { deep = [1, 2] }
         assert_eq!(list.len(), 5);
         assert_eq!(list[0].account, "fitness:run");
         assert!(note.is_some());
+    }
+
+    /// The same account in two journals is two favourites.
+    #[test]
+    fn a_favourite_keeps_its_journal() {
+        let kind = Kind::Favourites { max: 5 };
+        let ok = kind
+            .check_json(&serde_json::json!([
+                {"account": "time:admin", "commodity": "h", "journal": "business.journal"},
+                {"account": "time:admin", "commodity": "h", "journal": " personal.journal "},
+                {"account": "time:admin", "commodity": "h", "journal": ""},
+            ]))
+            .expect("favourites");
+        assert_eq!(
+            ok.to_toml().to_string(),
+            r#"[{ account = "time:admin", commodity = "h", journal = "business.journal" }, { account = "time:admin", commodity = "h", journal = "personal.journal" }, { account = "time:admin", commodity = "h" }]"#
+        );
+        let item = Item::Value(ok.to_toml());
+        assert_eq!(kind.check_toml(&item).expect("reads"), (ok, None));
+        for bad in [
+            serde_json::json!([{"template": "Lift", "journal": "a.journal"}]),
+            serde_json::json!([{"account": "a", "journal": "a\u{7}"}]),
+        ] {
+            assert!(kind.check_json(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -15,7 +15,7 @@ use super::super::dates::Day;
 use super::super::metrics;
 use super::super::options::{Better, Common, GoalOptions};
 use super::super::svg::{Anchor, Canvas, Font, Mark};
-use super::super::{Drawn, RenderContext};
+use super::super::{Drawn, RenderContext, figure};
 use super::{BODY, PAD, SMALL, chart_title, empty, heading};
 use crate::Warning;
 use crate::table::{Cell, DataTable, Mixed, TableKind};
@@ -130,8 +130,9 @@ fn words(v: Verdict, amount: &str) -> String {
 }
 
 /// One account's bar over `cells` (one column, or every one summed): actual
-/// and goal in the goal's commodity. `None` when no cell has a goal, or the
-/// goals are all in other commodities than `commodity=`.
+/// and goal in the goal's commodity (in a report at cost or market value,
+/// one amounts were converted to, when a goal has it). `None` when no cell
+/// has a goal, or the goals are all in other commodities than `commodity=`.
 fn bar(
     name: &str,
     label: String,
@@ -144,23 +145,30 @@ fn bar(
     if goals.is_empty() {
         return None;
     }
+    let goal_commodities: Vec<&str> = goals.iter().flat_map(|g| g.commodities()).collect();
+    let converted: BTreeSet<&str> = goal_commodities
+        .iter()
+        .copied()
+        .filter(|c| table.is_shown_commodity(c))
+        .collect();
     let commodity = match &common.commodity {
         Some(wanted) => wanted.clone(),
-        None => goals
+        None => goal_commodities
             .iter()
-            .find_map(|g| g.commodities().next())
+            .find(|c| converted.contains(*c))
+            .or(goal_commodities.first())
+            .copied()
             .or_else(|| cells.iter().find_map(|c| c.value.commodities().next()))
             .unwrap_or("")
             .to_string(),
     };
-    let goal_commodities: BTreeSet<&str> = goals.iter().flat_map(|g| g.commodities()).collect();
-    if goal_commodities.len() > 1 {
+    if converted.len() > 1 {
         warnings.push(Warning::new(
             None,
             format!("{name}: the goal has several commodities; showing {commodity}"),
         ));
     }
-    if !goal_commodities.is_empty() && !goal_commodities.contains(commodity.as_str()) {
+    if !goal_commodities.is_empty() && !goal_commodities.contains(&commodity.as_str()) {
         return None;
     }
     // Summed from the first cell, not from zero, so one column reads exactly
@@ -271,6 +279,7 @@ pub(super) fn draw(
     y += 20.0;
     let track_w = w - 2.0 * PAD;
     let mut alt_rows = Vec::new();
+    let mut shown = Vec::new();
     for s in &rows {
         let (actual, goal) = (s.actual, s.goal);
         let better = o
@@ -331,13 +340,15 @@ pub(super) fn draw(
         if fill > 0.0 {
             c.rect(PAD, ty, fill.max(TRACK), TRACK, TRACK / 2.0, v.class());
         }
-        if let Some((e, len)) = pace {
+        // Left out where it would sit on the goal marker.
+        let pace_value = pace
+            .map(|(e, len)| px(goal) * e as f64 / len as f64)
+            .filter(|p| (at(*p) - at(px(goal))).abs() >= 2.0);
+        if let Some(p) = pace_value {
             // Ink at half strength, so it reads over the track and the
             // fill alike, quieter than the goal marker.
-            let tick = at(px(goal) * e as f64 / len as f64);
-            if (tick - at(px(goal))).abs() >= 2.0 {
-                c.rect_faded((tick - 1.0, ty + 1.0, 2.0, TRACK - 2.0), 0.0, "tx", 0.55);
-            }
+            let tick = at(p);
+            c.rect_faded((tick - 1.0, ty + 1.0, 2.0, TRACK - 2.0), 0.0, "tx", 0.55);
         }
         // The goal marker: taller than the track, ringed in the surface.
         let gx = at(px(goal));
@@ -362,10 +373,25 @@ pub(super) fn draw(
         }
         c.close_mark();
         y += ROW;
+        let position = |v: f64| figure::share(v, max).unwrap_or(0.0);
+        shown.push(figure::GoalRow {
+            label: s.label.clone(),
+            actual: s.fmt.exact(actual),
+            goal: s.fmt.exact(goal),
+            words: remainder,
+            share: position(px(actual)),
+            marker: position(px(goal)),
+            pace: pace_value.map(position),
+            tone: figure::Tone::of(v.class()),
+        });
     }
     c.height = y + PAD - 10.0;
     Drawn {
         canvas: Some(c),
+        figure: Ok(figure::Shape::Goal {
+            period: period_note.clone(),
+            rows: shown,
+        }),
         html: None,
         title: chart_title(common.title.as_deref(), || format!("Goals, {span_label}")),
         alt: format!(

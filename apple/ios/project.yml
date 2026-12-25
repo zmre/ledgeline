@@ -230,6 +230,8 @@ targets:
         excludes:
           - Info.plist
           - "*.entitlements"
+      - path: ReporterWidgetKit
+      - path: ReporterIntents
       - path: Shared
         createIntermediateGroups: true
       - path: Generated/Reporter/reporter_ffi.swift
@@ -240,6 +242,7 @@ targets:
       - path: ../../assets/reporter/ledgeline-reporter.png
         buildPhase: resources
     dependencies:
+      - target: ReporterWidgets
       - framework: ReporterFFI.xcframework
         embed: false
       - sdk: SystemConfiguration.framework
@@ -256,6 +259,11 @@ targets:
         # Open in Ledgeline: asks whether Ledgeline's app is installed.
         LSApplicationQueriesSchemes:
           - ledgeline-app
+        # The widgets' files are renewed in the background (ReporterOutside).
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.zmre.ledgeline.reporter.refresh
         # `ledgeline-reporter-app://open?books=<id>`. The id is the shared list's.
         CFBundleURLTypes:
           - CFBundleURLName: com.zmre.ledgeline.reporter.ios.open
@@ -281,6 +289,45 @@ targets:
         DEAD_CODE_STRIPPING: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: LedgelineReporter
 
+  # Reporter's widgets and its Log control. No Rust: they draw the small files
+  # the app writes to the App Group. ReporterWidgetKit (files, views) and
+  # ReporterIntents (what a button or a control asks) are in the app too.
+  ReporterWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: ReporterWidgets
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+      - path: ReporterWidgetKit
+      - path: ReporterIntents
+      - path: Reporter/AppRequest.swift
+      - path: Shared/Support/WidgetFolders.swift
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    entitlements:
+      path: ReporterWidgets/ReporterWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.zmre.ledgeline
+    info:
+      path: ReporterWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Reporter
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zmre.ledgeline.reporter.ios.widgets
+        PRODUCT_NAME: ReporterWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+
   # Unit tests for what can be checked without the Rust core: the FNV-1a 64
   # vectors the conditional replace relies on, the pinch steps, the shared
   # list's coding and the App Group migration. Not hosted: the files under
@@ -291,12 +338,21 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: LedgelineTests
+        excludes:
+          - Fixtures
+      # Written by Rust's own test, so both sides read the same files.
+      - path: LedgelineTests/Fixtures/widgets
+        type: folder
+        buildPhase: resources
       - path: Shared/Support/FNV1a.swift
       - path: Shared/Support/PinchSteps.swift
       - path: Shared/Support/ScreenAwake.swift
       - path: Reporter/AppRequest.swift
       - path: Reporter/LogAccess.swift
       - path: Reporter/LogLine.swift
+      - path: ReporterWidgetKit/AccountNames.swift
+      - path: ReporterWidgetKit/WidgetFiles.swift
+      - path: Shared/Support/WidgetFolders.swift
       - path: Shared/Model/SavedBooks.swift
     settings:
       base:

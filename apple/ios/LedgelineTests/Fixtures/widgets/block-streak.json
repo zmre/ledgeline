@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "report": "reports/kinds.md",
+  "reportTitle": "One of each",
+  "id": "lr-streak",
+  "title": "Floss",
+  "days": [
+    {
+      "day": "2026-12-23",
+      "figures": [
+        {
+          "kind": "streak",
+          "rows": [
+            {
+              "label": "habits:floss",
+              "count": 9,
+              "unit": "days",
+              "best": 13,
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              },
+              "dots": [
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "missed",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "missed",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done"
+              ]
+            }
+          ],
+          "title": "Floss",
+          "alt": "habits:floss: current streak 9 days, best 13 days."
+        }
+      ],
+      "problem": null
+    },
+    {
+      "day": "2026-12-24",
+      "figures": [
+        {
+          "kind": "streak",
+          "rows": [
+            {
+              "label": "habits:floss",
+              "count": 9,
+              "unit": "days",
+              "best": 13,
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              },
+              "dots": [
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "missed",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "missed",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "done",
+                "notYet"
+              ]
+            }
+          ],
+          "title": "Floss",
+          "alt": "habits:floss: current streak 9 days, best 13 days."
+        }
+      ],
+      "problem": null
+    }
+  ]
+}

@@ -129,7 +129,8 @@ impl From<EditError> for ImportError {
             // A refusal the user can read and act on, never a fault: an
             // automatic write would have reached a shared file outside the
             // books (#157).
-            | EditError::OutsideFolder { .. } => Self::BadRequest(message),
+            | EditError::OutsideFolder { .. }
+            | EditError::FromCsv { .. } => Self::BadRequest(message),
             EditError::TransactionNotFound(_) | EditError::PostingNotFound { .. } => {
                 Self::NotFound(message)
             }

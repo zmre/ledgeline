@@ -1,14 +1,22 @@
 <!-- New tracker (`N`): an account, what it counts, its unit and
      an optional goal. Writes the `account` directive (`track:`, `unit:`) and
      the `~` goal; then, if no `commodity` directive declares the unit, asks
-     whether to add one. Money trackers need `from:`, set in Accounts. -->
+     whether to add one. Money trackers need `from:`, set in Accounts.
+
+     The books' own accounts and commodities are offered as you type; any
+     other name makes a new one. -->
 <script lang="ts">
+    import {onMount} from "svelte";
+    import Combobox from "#ui/components/Combobox.svelte";
+    import {asOptions, matchAccountOptions} from "#ui/ui/comboMatch.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {app} from "#lib/app.svelte.js";
     import {newTracker} from "../api.js";
+    import {newTrackerAccounts} from "../format.js";
     import {cardKey, track} from "../store.svelte.js";
+    import {commoditiesOf, matchCommodityOptions} from "../suggest.js";
     import {GOAL_PERIODS, KIND_HINTS, KINDS, type GoalPeriodWord, type TrackerKind} from "../types.js";
 
     registerKeys({id: "new-tracker", priority: PRIORITY.overlay, modal: true, bindings: []});
@@ -23,8 +31,15 @@
     let saving = $state(false);
 
     const journals = $derived(track.list?.journals ?? []);
+    /** This journal's accounts, but for those that are trackers already. */
+    const accounts = $derived(asOptions(newTrackerAccounts(track.entryData?.accounts ?? [], track.trackers, journal)));
+    const commodities = $derived(asOptions(commoditiesOf(track.entryData, journal)));
     const noUnit = $derived(kind === "check");
     const noGoal = $derived(kind === "level");
+
+    onMount(() => {
+        if (track.entryData === null) void track.loadEntryData();
+    });
 
     function close(): void {
         track.newOpen = false;
@@ -77,11 +92,20 @@
         }}
     >
         <h3 class="text-lg font-semibold">New tracker</h3>
-        <label class="flex flex-col gap-1 text-sm">
+        <div class="flex flex-col gap-1 text-sm">
             Account
-            <!-- svelte-ignore a11y_autofocus -->
-            <input class="input input-sm" placeholder="fitness:bike" bind:value={account} autofocus data-testid="new-tracker-account" />
-        </label>
+            <Combobox
+                bind:value={account}
+                options={accounts}
+                match={matchAccountOptions}
+                label="Account"
+                placeholder="fitness:bike"
+                suggestOnly
+                chevron={false}
+                autofocus
+                testid="new-tracker-account"
+            />
+        </div>
         <fieldset class="flex flex-col gap-1 text-sm">
             <legend class="mb-1">What it counts</legend>
             {#each KINDS as k (k)}
@@ -92,10 +116,12 @@
             {/each}
         </fieldset>
         {#if !noUnit}
-            <label class="flex flex-col gap-1 text-sm">
+            <div class="flex flex-col gap-1 text-sm">
                 Unit <span class="text-xs text-base-content/60">(mi, lb, pts, $ — leave empty for a bare number)</span>
-                <input class="input w-32 input-sm" bind:value={unit} data-testid="new-tracker-unit" />
-            </label>
+                <div class="w-40">
+                    <Combobox bind:value={unit} options={commodities} match={matchCommodityOptions} label="Unit" suggestOnly testid="new-tracker-unit" />
+                </div>
+            </div>
         {/if}
         {#if !noGoal}
             <div class="flex flex-col gap-1 text-sm">

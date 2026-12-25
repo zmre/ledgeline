@@ -17,7 +17,7 @@ export type Severity = "error" | "warning" | "info";
  * It is null for a finding about an ACCOUNT — an `account` directive
  * (`account-tag`) or a running balance (`negative-cash`) — which has no one
  * transaction to point at, and for one about a FILE LINE (`strict-syntax`,
- * `csv-include`, `assert-rule`, `commodity-tag`), which has no account either:
+ * `csv-include`, `include-skipped`, `assert-rule`, `commodity-tag`), which has no account either:
  * its message starts `file:line:`. Consumers that jump to or flag a row must
  * treat null as "nothing to jump to" rather than as index 0.
  */

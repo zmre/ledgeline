@@ -45,12 +45,36 @@ struct Harness {
 }
 
 fn harness() -> Harness {
+    harness_over(|root| {
+        copy_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/track"),
+            root,
+        );
+    })
+}
+
+/// Two sets of books in one folder, both tracking `time:admin`.
+fn two_books() -> Harness {
+    harness_over(|root| {
+        std::fs::create_dir(root).expect("mkdir");
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).expect("write");
+        write(
+            "business.journal",
+            "account time:admin  ; track:duration\naccount time:sales  ; track:duration\n\n\
+             2026-12-01 invoices\n    (time:admin)  1.5 h\n\n2026-12-02 calls\n    (time:sales)  1 h\n",
+        );
+        write(
+            "personal.journal",
+            "account time:admin  ; track:duration\naccount habits:floss  ; track:check\n\n\
+             2026-12-03 taxes\n    (time:admin)  0.5 h\n",
+        );
+    })
+}
+
+fn harness_over(fill: impl FnOnce(&Path)) -> Harness {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path().join("track");
-    copy_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/track"),
-        &root,
-    );
+    fill(&root);
     let state = AppState::new(AppDirs::under(dir.path()), None, false);
     state
         .open(&Target::of(&root).expect("a folder"))
@@ -659,6 +683,164 @@ async fn a_picked_favourite_fixes_the_tracker_or_the_money_pair() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_line_two_journals_can_take_asks_which() {
+    let h = two_books();
+    let line = |journal: Option<&str>, log: bool| json!({"line": "1h admin", "journal": journal, "log": log});
+    let (status, read) = quick(&h, line(None, false)).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(
+        read,
+        json!({"which": [
+            {"journal": "business.journal", "name": "business"},
+            {"journal": "personal.journal", "name": "personal"},
+        ]})
+    );
+    // Never written to a guess.
+    let before = (h.read("business.journal"), h.read("personal.journal"));
+    let (status, body) = quick(&h, line(None, true)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("business or personal"), "{body}");
+    assert_eq!(
+        before,
+        (h.read("business.journal"), h.read("personal.journal"))
+    );
+
+    let (_, read) = quick(&h, line(Some("personal.journal"), false)).await;
+    assert_eq!(read["preview"]["journal"], "personal.journal", "{read}");
+    assert_eq!(read["preview"]["place"], "personal");
+    let (status, done) = quick(&h, line(Some("personal.journal"), true)).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["logged"]["file"], "personal.journal");
+    assert_eq!(before.0, h.read("business.journal"));
+
+    // One journal's own needs no answer, whatever was answered before.
+    for (text, journal) in [
+        ("1h sales", "business.journal"),
+        ("floss", "personal.journal"),
+    ] {
+        let (_, read) = quick(&h, json!({"line": text, "journal": "gone.journal"})).await;
+        assert_eq!(read["preview"]["journal"], journal, "{read}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_favourite_is_logged_in_its_own_journal() {
+    let h = two_books();
+    let (_, body) = h.call("GET", "/api/track/favourites", None).await;
+    let seen = |body: &Value| -> Vec<(u64, String, String, Value)> {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        body["slots"]
+            .as_array()
+            .expect("slots")
+            .iter()
+            .map(|s| {
+                (
+                    s["key"].as_u64().unwrap(),
+                    text(&s["account"]),
+                    text(&s["journal"]),
+                    s["place"].clone(),
+                )
+            })
+            .collect()
+    };
+    let slot = |key, account: &str, journal: &str, place: Value| {
+        (key, account.to_string(), journal.to_string(), place)
+    };
+    // Two recents of one account: each is its own.
+    assert_eq!(
+        seen(&body),
+        [
+            slot(6, "time:admin", "personal.journal", json!("personal")),
+            slot(7, "time:sales", "business.journal", Value::Null),
+            slot(8, "time:admin", "business.journal", json!("business")),
+        ]
+    );
+    let pinned = json!({"pinned": [
+        {"account": "time:admin", "journal": "personal.journal"},
+        // Its journal was renamed: the first with the account.
+        {"account": "time:sales", "journal": "work-2025.journal"},
+    ]});
+    let (status, body) = h.call("PUT", "/api/track/favourites", Some(pinned)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        seen(&body),
+        [
+            slot(1, "time:admin", "personal.journal", json!("personal")),
+            slot(2, "time:sales", "business.journal", Value::Null),
+            slot(6, "time:admin", "business.journal", json!("business")),
+        ]
+    );
+
+    // Still there but no longer tracking it: gone, never another journal's.
+    let pinned = json!({"pinned": [{"account": "time:sales", "journal": "personal.journal"}]});
+    let (_, body) = h.call("PUT", "/api/track/favourites", Some(pinned)).await;
+    assert_eq!(body["slots"][0]["missing"], true, "{body}");
+    assert_eq!(body["slots"][0]["journal"], "personal.journal");
+
+    let pick = |journal: &str| json!({"line": "45m", "log": true, "pick": {"account": "time:admin", "journal": journal}});
+    for journal in ["personal.journal", "business.journal"] {
+        let (status, done) = quick(&h, pick(journal)).await;
+        assert_eq!(status, StatusCode::OK, "{done}");
+        assert_eq!(done["logged"]["file"], journal);
+    }
+    let (status, body) = quick(&h, pick("gone.journal")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tracker_says_its_journal_only_beside_its_twin() {
+    let h = two_books();
+    let (_, body) = h
+        .call("GET", &format!("/api/track?today={TODAY}"), None)
+        .await;
+    let places: Vec<(&str, &Value)> = body["trackers"]
+        .as_array()
+        .expect("trackers")
+        .iter()
+        .map(|t| (t["account"].as_str().unwrap(), &t["place"]))
+        .collect();
+    assert_eq!(places.len(), 4, "{places:?}");
+    for (account, place) in places {
+        assert_eq!(
+            place.is_null(),
+            account != "time:admin",
+            "{account}: {place}"
+        );
+    }
+}
+
+#[test]
+fn journals_are_named_by_what_tells_them_apart() {
+    let names = |paths: &[&str]| -> Vec<String> {
+        let journals: Vec<_> = paths
+            .iter()
+            .map(|p| ledgeline_core::vault::VaultPath::new(p).expect("a path"))
+            .collect();
+        let places = super::Places::new(&journals);
+        paths
+            .iter()
+            .map(|p| places.of(p).expect("one of them").to_string())
+            .collect()
+    };
+    assert_eq!(
+        names(&["business.journal", "me/home.j"]),
+        ["business", "home"]
+    );
+    assert_eq!(
+        names(&["2025/work.journal", "2026/work.journal"]),
+        ["2025/work", "2026/work"]
+    );
+    assert_eq!(
+        names(&["a.journal", "a.timedot"]),
+        ["a.journal", "a.timedot"]
+    );
+    assert_eq!(
+        names(&["work.journal", "2026/work.journal"]),
+        ["work.journal", "2026/work"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_write_is_announced_at_once() {
     let h = harness();
     let mut changes = h.state.folder().expect("open").subscribe();
@@ -811,6 +993,9 @@ async fn a_saved_template_is_listed_pinned_and_writes_to_its_file() {
         .cloned()
         .expect("accounts");
     assert_eq!(weight["unit"], "lb");
+    assert_eq!(body["commodities"][0]["journal"], "main.journal");
+    let names = body["commodities"][0]["names"].as_array().unwrap();
+    assert!(names.contains(&json!("lb")), "{names:?}");
 
     // Pinned by name; a slot says which journal has it.
     let (status, body) = h

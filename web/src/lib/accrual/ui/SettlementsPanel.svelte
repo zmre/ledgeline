@@ -11,6 +11,8 @@
     // transactions — "Details" on either side, or `d` on the focused card —
     // and each open-list row on its own; "Show details" expands everything.
     // Fetched lazily per generation.
+    import Combobox from "#ui/components/Combobox.svelte";
+    import {asOptions, matchAccountOptions} from "#ui/ui/comboMatch.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {fmt} from "#lib/format/amounts.js";
@@ -36,6 +38,7 @@
 
     const view = $derived(accrual.settlements);
     const styles = $derived(journal.reportStyles);
+    const accounts = $derived(asOptions(journal.accountNames));
     const clear = $derived((view?.proposals ?? []).filter((proposal) => proposal.clear));
     const busy = $derived(accrual.busy);
 
@@ -323,11 +326,6 @@
         {#if view.proposals.length === 0}
             <p class="py-6 text-center text-sm text-muted" data-testid="settlements-empty">No invoice has a payment to propose in the lookback.</p>
         {/if}
-        <datalist id="settlement-fee-accounts">
-            {#each journal.accountNames as name (name)}
-                <option value={name}></option>
-            {/each}
-        </datalist>
         {#each view.proposals as proposal (proposalKey(proposal))}
             {@const key = proposalKey(proposal)}
             <article
@@ -358,17 +356,21 @@
                 <div class="flex flex-wrap items-center gap-3">
                     <span class={["text-sm", proposal.fit.kind === "over" && "text-warning"]} data-testid="settlement-fit">{differenceText(proposal)}</span>
                     {#if proposal.fit.kind === "short"}
-                        <label class="flex grow items-center gap-1.5 text-sm">
+                        <div class="flex grow items-center gap-1.5 text-sm">
                             Fee account
-                            <input
-                                class="input min-w-48 grow input-sm"
-                                list="settlement-fee-accounts"
-                                placeholder="expenses:fees:payment processing"
-                                value={feeOf(proposal)}
-                                oninput={(event) => (fees = {...fees, [key]: event.currentTarget.value})}
-                                data-testid="settlement-fee"
-                            />
-                        </label>
+                            <div class="min-w-48 grow">
+                                <Combobox
+                                    bind:value={() => feeOf(proposal), (account) => (fees = {...fees, [key]: account})}
+                                    options={accounts}
+                                    match={matchAccountOptions}
+                                    label="Fee account"
+                                    placeholder="expenses:fees:payment processing"
+                                    suggestOnly
+                                    chevron={false}
+                                    testid="settlement-fee"
+                                />
+                            </div>
+                        </div>
                     {/if}
                     <!-- Never a silently grey button: whatever holds Link back is said beside it. -->
                     {#if linking === key}

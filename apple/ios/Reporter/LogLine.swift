@@ -90,18 +90,6 @@ enum LogLine {
         return String(format: "%04d-%02d-%02d", day.year ?? 1970, day.month ?? 1, day.day ?? 1)
     }
 
-    /// Each account by as few of its last parts as tell it from the others:
-    /// `body weight` beside `bench weight`, else just `weight`.
-    static func names(_ accounts: [String]) -> [String: String] {
-        let all = Set(accounts).map { $0.split(separator: ":").map(String.init) }
-        return Dictionary(uniqueKeysWithValues: all.map { parts in
-            let count = (1 ... max(parts.count, 1)).first { count in
-                all.count { $0.suffix(count) == parts.suffix(count) } == 1
-            }
-            return (parts.joined(separator: ":"), parts.suffix(count ?? parts.count).joined(separator: " "))
-        })
-    }
-
     /// The part of an account a small button has room for.
     static func leaf(_ account: String) -> String {
         account.split(separator: ":").last.map(String.init) ?? account

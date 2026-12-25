@@ -1971,6 +1971,23 @@ pub struct NativePlan {
     pub costs: ImpliedCosts,
 }
 
+/// The host's hledger, unless the books include a file Ledgeline didn't read
+/// ([`Journal::unsafe_for_hledger`]), when they were opened or on disk now: an
+/// import on hledger reads the books, and would run a command in those rules.
+fn usable_hledger(state: &dyn ImportHost) -> Option<Hledger> {
+    let books = state.books();
+    if books.raw.unsafe_for_hledger().is_some() {
+        return None;
+    }
+    let hledger = state.hledger().ok()?;
+    books
+        .storage()
+        .is_none_or(|at| {
+            crate::Journal::on_disk_is_safe_for_hledger(at.vault().as_ref(), at.main())
+        })
+        .then_some(hledger)
+}
+
 impl PlanEngine {
     /// Choose the engine for a plan: hledger when the user asked for it;
     /// otherwise the native engine, unless it doesn't run these rules (or
@@ -1989,7 +2006,7 @@ impl PlanEngine {
         // A preference for hledger with none usable imports natively, as
         // every other reader of the preference does (`engine::choose_print`).
         if state.engine_preference() == engine::EnginePreference::Hledger
-            && let Ok(hledger) = state.hledger()
+            && let Some(hledger) = usable_hledger(state)
         {
             return Ok(Self::Hledger(hledger));
         }
@@ -2015,7 +2032,7 @@ impl PlanEngine {
     ) -> Self {
         if let Err(error) = &conversion
             && error.unsupported
-            && let Ok(hledger) = state.hledger()
+            && let Some(hledger) = usable_hledger(state)
         {
             return Self::Hledger(hledger);
         }

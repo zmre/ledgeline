@@ -60,8 +60,10 @@ pub(crate) mod sync;
 pub(crate) mod storage;
 pub(crate) mod track;
 pub(crate) mod vault;
+// What a home-screen widget draws, written as files.
 #[cfg(feature = "server")]
 pub(crate) mod watch;
+pub(crate) mod widget_files;
 
 #[cfg(feature = "server")]
 use std::sync::Mutex;

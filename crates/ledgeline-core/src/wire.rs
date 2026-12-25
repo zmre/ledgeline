@@ -724,7 +724,8 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// two are hledger-level errors; `assert-rule` is an hledger 2 `assert`
 /// directive that failed (an error) or that Ledgeline can't check (a warning,
 /// [`journal_to_assert_diagnostics`]); `strict-syntax` and `csv-include` are what
-/// the parser read but hledger 2 would refuse or read differently, and `lots`
+/// the parser read but hledger 2 would refuse or read differently,
+/// `include-skipped` what a wildcard include matches and only hledger reads, and `lots`
 /// an entry or `lots:` tag hledger 2's lot tracking refuses
 /// ([`journal_to_parse_diagnostics`]); `auto-rule` is an `=` rule hledger `--auto`
 /// would refuse the journal over and `auto-account` one posting to an account
@@ -742,12 +743,13 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// `/api/diagnostics` follows these with the five local check rules
 /// (`crate::view::checks`). The SPA no longer allow-lists rule ids:
 /// the engine is the only producer of every rule.
-pub const DIAGNOSTIC_RULES: [&str; 19] = [
+pub const DIAGNOSTIC_RULES: [&str; 20] = [
     "unbalanced",
     "assertion",
     "assert-rule",
     "strict-syntax",
     "csv-include",
+    "include-skipped",
     "lots",
     "auto-rule",
     "auto-account",
@@ -839,8 +841,9 @@ pub fn journal_to_assert_diagnostics(journal: &Journal, today: &str) -> Vec<Wire
 /// The parser's own findings ([`Journal::findings`]) as diagnostics: syntax
 /// hledger 1 read and hledger 2 refuses (`strict-syntax`, an error, since
 /// hledger 2 will not open the book), CSV data included into the journal
-/// that Ledgeline does not convert (`csv-include`, a warning: hledger accepts
-/// it, and Ledgeline's numbers are missing its transactions), and a
+/// that can't be converted (`csv-include`: an error when hledger 2 refuses the
+/// book over it too, a warning when only Ledgeline doesn't read it; its
+/// transactions are missing either way), and a
 /// `commodity` directive's Ledgeline-only tag with a value Ledgeline can't use
 /// (`commodity-tag`, a warning: the tag is ignored). None ever refuses the
 /// journal.
@@ -853,7 +856,9 @@ pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
         .map(|finding| {
             let (rule, severity) = match finding.kind {
                 FindingKind::Strict => ("strict-syntax", DIAGNOSTIC_ERROR),
-                FindingKind::CsvInclude => ("csv-include", DIAGNOSTIC_WARNING),
+                FindingKind::CsvInclude => ("csv-include", DIAGNOSTIC_ERROR),
+                FindingKind::CsvUnread => ("csv-include", DIAGNOSTIC_WARNING),
+                FindingKind::IncludeSkipped => ("include-skipped", DIAGNOSTIC_WARNING),
                 FindingKind::Lots => ("lots", DIAGNOSTIC_ERROR),
                 FindingKind::CommodityTag => ("commodity-tag", DIAGNOSTIC_WARNING),
             };
@@ -1299,7 +1304,7 @@ fn duplicate_declaration_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
 /// `file`, for a message: its path relative to the main journal's folder
 /// when it is inside it (`2025/accounts.journal`), else its bare file name.
 /// Never an absolute path (see [`WireJournalInfo`]'s `file`).
-fn journal_relative_name(journal: &Journal, file: &Path) -> String {
+pub(crate) fn journal_relative_name(journal: &Journal, file: &Path) -> String {
     let main = journal.source_files.first();
     let file = if file.as_os_str().is_empty() {
         main.map_or(Path::new(&journal.source_name), PathBuf::as_path)

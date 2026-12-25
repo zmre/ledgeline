@@ -1,0 +1,12 @@
+skip 1
+newest-first
+fields date, description, amount, balance
+currency $
+account1 assets:bank
+if Paycheck
+ account2 income:pay
+ comment source: work
+if
+Bakery
+Corner
+ account2 expenses:food

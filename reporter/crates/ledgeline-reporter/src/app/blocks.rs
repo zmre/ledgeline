@@ -139,18 +139,27 @@ pub(crate) struct FolderListing {
     pub problems: Vec<String>,
 }
 
-/// The folder's reports, sorted by path.
-pub(crate) fn listing(folder: &OpenFolder) -> FolderListing {
+/// Every report in the folder, read, with its place in the list, sorted by
+/// path; and whether the scan stopped short.
+pub(crate) fn reports(folder: &OpenFolder) -> (Vec<(VaultPath, Report, ReportEntry)>, bool) {
     let root = folder.report_root();
     let (paths, truncated) = root.report_paths();
-    let mut reports: Vec<ReportEntry> = paths
-        .iter()
+    let mut reports: Vec<_> = paths
+        .into_iter()
         .filter_map(|path| {
-            let report = root.load(path).ok()?;
-            Some(entry(folder, path, &report))
+            let report = root.load(&path).ok()?;
+            let entry = entry(folder, &path, &report);
+            Some((path, report, entry))
         })
         .collect();
-    reports.sort_by(|a, b| a.path.cmp(&b.path));
+    reports.sort_by(|(_, _, a), (_, _, b)| a.path.cmp(&b.path));
+    (reports, truncated)
+}
+
+/// The folder's reports, sorted by path.
+pub(crate) fn listing(folder: &OpenFolder) -> FolderListing {
+    let (reports, truncated) = reports(folder);
+    let reports = reports.into_iter().map(|(_, _, entry)| entry).collect();
     FolderListing {
         open: true,
         name: folder.name(),
@@ -454,6 +463,10 @@ pub(crate) struct BlockResult {
     /// The table as a spreadsheet grid (Excel export).
     pub grid: Option<Value>,
     pub warnings: Vec<String>,
+    /// What the block's charts leave out with nothing to fix (amounts a
+    /// report at cost couldn't convert): the expanded view and the editor
+    /// say it, the page doesn't.
+    pub notes: Vec<String>,
     pub command: Option<String>,
     pub native: bool,
     pub error: Option<String>,
@@ -527,29 +540,16 @@ pub(crate) fn render_report(
                 .ok_or_else(|| Missing::Block(format!("{path} has no block number {n}")))?,
         ],
     };
-    let root = folder.report_root();
-    let resolved = root
-        .resolve_journals(path, &report.frontmatter)
-        .map_err(|e| e.to_string())
-        .and_then(|journals| {
-            folder
-                .inputs(&journals.paths)
-                .map(|inputs| (journals.paths, inputs))
-                .map_err(|e| e.to_string())
-        });
-    let (journals, inputs) = match resolved {
-        Ok(resolved) => resolved,
-        Err(problem) => {
+    let inputs = match report_inputs(folder, path, report) {
+        Ok(inputs) => inputs,
+        Err(error) => {
             // No journal at all is a state, not an error: one
             // quiet line per block, and the report offers a chooser.
-            let none = matches!(
-                root.resolve_journals(path, &report.frontmatter),
-                Err(InputsError::NoJournal { .. })
-            );
+            let none = matches!(error, InputsError::NoJournal { .. });
             let (problem, needs) = if none {
                 (NEEDS_JOURNAL.to_string(), Some("journal"))
             } else {
-                (problem, None)
+                (error.to_string(), None)
             };
             let blocks = blocks
                 .iter()
@@ -581,7 +581,7 @@ pub(crate) fn render_report(
         folder,
         engines,
         path,
-        journals: &journals,
+        journals: inputs.journals(),
         inputs: &inputs,
         base: &base,
         sizes,
@@ -628,6 +628,22 @@ pub(crate) fn render_report(
         notice,
         problems: hint_warnings.iter().map(ToString::to_string).collect(),
     })
+}
+
+/// The journals `report` (at `path`) reads, pre-flighted: from the folder's
+/// cache when nothing changed since.
+///
+/// # Errors
+/// Why there are none ([`InputsError::NoJournal`]) or they can't be read.
+pub(crate) fn report_inputs(
+    folder: &OpenFolder,
+    path: &VaultPath,
+    report: &Report,
+) -> Result<Arc<Inputs>, InputsError> {
+    let journals = folder
+        .report_root()
+        .resolve_journals(path, &report.frontmatter)?;
+    folder.inputs(&journals.paths)
 }
 
 /// `results` with each block's title (by ordinal).
@@ -713,6 +729,7 @@ impl Job<'_> {
             .chain(render.parts.iter().flat_map(|p| &p.warnings))
             .map(ToString::to_string)
             .collect();
+        let notes = render.notes().into_iter().map(str::to_string).collect();
         finish(BlockResult {
             id: block.id.clone(),
             ordinal: block.ordinal,
@@ -730,6 +747,7 @@ impl Job<'_> {
             table: Some(table.to_json()),
             grid: Some(table.to_grid_json()),
             warnings,
+            notes,
             command,
             native,
             error: None,
@@ -758,6 +776,7 @@ fn failed(block: &Block, command: Option<String>, native: bool, error: String) -
             .iter()
             .map(ToString::to_string)
             .collect(),
+        notes: Vec::new(),
         command,
         native,
         error: Some(error),
@@ -779,8 +798,8 @@ fn finish(mut result: BlockResult) -> BlockResult {
         hash.update(part.as_bytes());
         hash.update([0]);
     }
-    for warning in &result.warnings {
-        hash.update(warning.as_bytes());
+    for said in result.warnings.iter().chain(&result.notes) {
+        hash.update(said.as_bytes());
         hash.update([0]);
     }
     if let Some(table) = &result.table {

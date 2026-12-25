@@ -13,7 +13,7 @@
 //! folder and applies it as the desktop's watcher would.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Router;
 use ledgeline_core::vault::{Vault, VaultPath};
@@ -24,7 +24,8 @@ use crate::app::folder::{OpenFolder, Target};
 use crate::app::mbr::MbrGate;
 use crate::app::refresh::{self, RefreshState};
 use crate::app::storage::Storage;
-use crate::app::{APP, AppState, router_with_gate};
+use crate::app::widget_files;
+use crate::app::{APP, AppState, router_with_gate, track};
 
 /// How MBR's own vault tells a file that isn't downloaded
 /// ([`Served::open`]'s `mbr_probe`).
@@ -32,6 +33,7 @@ pub use mbr_core::vault::{Availability as MbrAvailability, AvailabilityProbe as 
 
 pub use crate::app::native::{Capabilities, Native, NativeRequest, PrintJob, Printed, Reply};
 pub use crate::app::refresh::{RefreshKind, Refreshed};
+pub use crate::app::widget_files::WidgetFiles;
 pub use mbr_core::pdf_config;
 
 /// The origin the app loads the SPA and the report pages from.
@@ -49,10 +51,13 @@ pub struct Refused {
 
 /// One open folder, served in-process. See the [module docs](self).
 pub struct Served {
+    state: AppState,
     folder: Arc<OpenFolder>,
     refresh: Arc<RefreshState>,
     router: Router,
     token: AccessToken,
+    /// Widget files are written by one call at a time.
+    widget_files: Mutex<()>,
 }
 
 impl Served {
@@ -101,12 +106,18 @@ impl Served {
             }
         })?;
         let refresh = Arc::new(RefreshState::new(&folder, stamp));
-        let router = router_with_gate(state, Security::in_process(token.clone()), Arc::new(gate));
+        let router = router_with_gate(
+            state.clone(),
+            Security::in_process(token.clone()),
+            Arc::new(gate),
+        );
         Ok(Self {
+            state,
             folder,
             refresh,
             router,
             token,
+            widget_files: Mutex::new(()),
         })
     }
 
@@ -148,6 +159,56 @@ impl Served {
     pub async fn refresh(&self) -> Refreshed {
         refresh::refresh(&self.folder, &self.refresh).await
     }
+
+    /// Write what the home-screen widgets draw into `out` (a folder of its
+    /// own per set of books, made if missing): every report block and tracker
+    /// as of today and as of tomorrow, so a widget is right after midnight
+    /// without the app. Files whose contents haven't changed are left alone.
+    ///
+    /// Blocks: call it off the async workers. A report or journal that can't
+    /// be read only affects its own blocks, which say why.
+    ///
+    /// # Errors
+    /// Why the files couldn't be written.
+    pub fn write_widget_files(&self, out: &Path) -> Result<WidgetFiles, String> {
+        let now = chrono::Local::now();
+        let today = now.date_naive();
+        let days: Vec<String> = [Some(today), today.succ_opt()]
+            .into_iter()
+            .flatten()
+            .map(|day| day.to_string())
+            .collect();
+        let written = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
+        self.write_widget_files_as_of(out, &days, &written)
+    }
+
+    /// [`Self::write_widget_files`] as of `days` (`YYYY-MM-DD`, today first),
+    /// stamped `written`.
+    ///
+    /// # Errors
+    /// As [`Self::write_widget_files`].
+    pub fn write_widget_files_as_of(
+        &self,
+        out: &Path,
+        days: &[String],
+        written: &str,
+    ) -> Result<WidgetFiles, String> {
+        let _one = self
+            .widget_files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let pinned = track::pinned(&self.state);
+        widget_files::write(
+            &self.folder,
+            &widget_files::Request {
+                pinned: &pinned,
+                away: &self.downloading(),
+                days,
+                written,
+            },
+            out,
+        )
+    }
 }
 
 /// Write Reporter's sample `id` (`health`, …) into `folder` as of `today`
@@ -164,8 +225,6 @@ pub fn write_sample(folder: &Path, id: &str, today: &str) -> Result<&'static str
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
     use axum::body::Body;
     use axum::http::{Request, StatusCode, header};
     use http_body_util::BodyExt as _;
@@ -303,6 +362,50 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn an_entry_logged_in_the_app_is_in_the_next_widget_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let served = served(dir.path());
+        let out = dir.path().join("widgets");
+        let days = ["2026-06-11".to_string(), "2026-06-12".to_string()];
+        let write = || {
+            served
+                .write_widget_files_as_of(&out, &days, "2026-06-11T08:00:00+00:00")
+                .expect("writes")
+        };
+        let trackers = || std::fs::read_to_string(out.join("trackers.json")).expect("trackers");
+        let first = write();
+        assert_eq!(first.trackers, 1, "{first:?}");
+        assert!(trackers().contains("\"value\":\"3 mi\""), "{}", trackers());
+
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/track/log")
+            .header(header::HOST, "localhost")
+            .header(header::AUTHORIZATION, format!("Bearer {}", served.token()))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::json!({"tracker": "fitness:run", "value": "2", "date": "2026-06-11"})
+                    .to_string(),
+            ))
+            .expect("request");
+        let response = served.router().oneshot(request).await.expect("answers");
+        let status = response.status();
+        let bytes = response.into_body().collect().await.expect("body");
+        assert!(
+            status.is_success(),
+            "{}",
+            String::from_utf8_lossy(&bytes.to_bytes())
+        );
+        // No refresh between: the app's own write is known already.
+        assert!(!write().changed.is_empty());
+        assert!(trackers().contains("\"value\":\"5 mi\""), "{}", trackers());
+
+        // As of the local day: something for today and tomorrow.
+        served.write_widget_files(&out).expect("writes");
+        assert_eq!(trackers().matches("\"trackers\":[{").count(), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn an_edit_that_keeps_size_and_time_is_still_found() {
         let dir = tempfile::tempdir().expect("tempdir");
         let served = served(dir.path());
@@ -371,6 +474,113 @@ mod tests {
         let away = first_block(&served, "away.md").await;
         assert!(!away.contains("not downloaded"), "{away}");
         assert!(served.downloading().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn widgets_keep_a_report_the_device_let_go_of() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let report = format!(
+            "{}\nValue\n```\n",
+            REPORT.trim_end().trim_end_matches("```")
+        );
+        let vault = MemVault::new()
+            .deferring_downloads()
+            .with_file("health.md", report)
+            .with_file("health.journal", JOURNAL);
+        let vault = Arc::new(vault);
+        let served = {
+            let _one = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+            Served::open(
+                Arc::clone(&vault) as Arc<dyn Vault>,
+                None,
+                dirs(dir.path()),
+                None,
+                None,
+            )
+            .expect("opens")
+        };
+        let out = dir.path().join("widgets");
+        let first = served.write_widget_files(&out).expect("writes");
+        assert_eq!((first.blocks, first.trackers), (1, 1), "{first:?}");
+
+        vault.set_availability("health.md", Availability::NotDownloaded);
+        served.refresh().await;
+        assert_eq!(served.downloading(), vec!["health.md"]);
+        let kept = served.write_widget_files(&out).expect("writes");
+        assert_eq!(kept.blocks, 1, "{kept:?}");
+    }
+
+    // A background refresh opens the books anew: what it can't read yet must
+    // not replace what the widgets have.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn widgets_keep_what_a_journal_still_downloading_showed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let with_value = |journal: &str| {
+            let report = REPORT.replace("health.journal", journal);
+            format!(
+                "{}\nValue\n```\n",
+                report.trim_end().trim_end_matches("```")
+            )
+        };
+        let vault = Arc::new(
+            MemVault::new()
+                .deferring_downloads()
+                .with_file("health.md", with_value("health.journal"))
+                .with_file("health.journal", JOURNAL)
+                .with_file("other.md", with_value("other.journal"))
+                .with_file("other.journal", JOURNAL.replace("run", "swim")),
+        );
+        let open = || {
+            let _one = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+            Served::open(
+                Arc::clone(&vault) as Arc<dyn Vault>,
+                None,
+                dirs(dir.path()),
+                None,
+                None,
+            )
+            .expect("opens")
+        };
+        let out = dir.path().join("widgets");
+        let days = ["2026-06-10".to_string(), "2026-06-11".to_string()];
+        let write = |served: &Served, days: &[String]| {
+            served
+                .write_widget_files_as_of(&out, days, "2026-06-10T08:00:00Z")
+                .expect("writes")
+        };
+        let read = || {
+            std::fs::read_dir(&out)
+                .expect("out")
+                .map(|entry| std::fs::read_to_string(entry.expect("entry").path()).expect("reads"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let first = write(&open(), &days);
+        assert_eq!((first.blocks, first.trackers), (2, 2), "{first:?}");
+        assert!(!read().contains("not downloaded"));
+
+        vault.set_availability("health.journal", Availability::NotDownloaded);
+        vault.modify_externally(
+            "other.journal",
+            JOURNAL.replace("run", "swim").replace("3 mi", "7 mi"),
+        );
+        let served = open();
+        served.refresh().await;
+        let next = write(&served, &days);
+        assert_eq!((next.blocks, next.trackers), (2, 2), "{next:?}");
+        let files = read();
+        assert!(files.contains("\"account\":\"fitness:run\""), "{files}");
+        // The other journal's are up to date.
+        assert!(files.contains("7 mi"), "{files}");
+        // Only why, for whoever asks: no block says so.
+        assert_eq!(files.matches("not downloaded").count(), 1, "{files}");
+
+        // A broken journal is news.
+        vault.set_availability("health.journal", Availability::Local);
+        vault.modify_externally("health.journal", "2026-06-10 x\n    a  1\n");
+        let served = open();
+        served.refresh().await;
+        assert_eq!(write(&served, &days).trackers, 1);
     }
 
     // A build that can run hledger asks it instead.

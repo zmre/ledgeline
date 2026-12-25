@@ -1,0 +1,263 @@
+{
+  "version": 1,
+  "report": "reports/kinds.md",
+  "reportTitle": "One of each",
+  "id": "lr-bar",
+  "title": "Miles a week",
+  "days": [
+    {
+      "day": "2026-12-23",
+      "figures": [
+        {
+          "kind": "bar",
+          "points": [
+            {
+              "key": "2026-10-26",
+              "tick": "Oct 26",
+              "label": "week of Oct 26, 2026",
+              "day": "2026-10-26"
+            },
+            {
+              "key": "2026-11-02",
+              "tick": "Nov 2",
+              "label": "week of Nov 2, 2026",
+              "day": "2026-11-02"
+            },
+            {
+              "key": "2026-11-09",
+              "tick": "Nov 9",
+              "label": "week of Nov 9, 2026",
+              "day": "2026-11-09"
+            },
+            {
+              "key": "2026-11-16",
+              "tick": "Nov 16",
+              "label": "week of Nov 16, 2026",
+              "day": "2026-11-16"
+            },
+            {
+              "key": "2026-11-23",
+              "tick": "Nov 23",
+              "label": "week of Nov 23, 2026",
+              "day": "2026-11-23"
+            },
+            {
+              "key": "2026-11-30",
+              "tick": "Nov 30",
+              "label": "week of Nov 30, 2026",
+              "day": "2026-11-30"
+            },
+            {
+              "key": "2026-12-07",
+              "tick": "Dec 7",
+              "label": "week of Dec 7, 2026",
+              "day": "2026-12-07"
+            },
+            {
+              "key": "2026-12-14",
+              "tick": "Dec 14",
+              "label": "week of Dec 14, 2026",
+              "day": "2026-12-14"
+            },
+            {
+              "key": "2026-12-21",
+              "tick": "Dec 21",
+              "label": "week of Dec 21, 2026",
+              "day": "2026-12-21"
+            }
+          ],
+          "series": [
+            {
+              "name": "fitness:run",
+              "label": "fitness:run",
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              },
+              "values": [
+                18.0,
+                0.0,
+                14.5,
+                16.5,
+                13.5,
+                15.5,
+                18.0,
+                14.5,
+                4.0
+              ],
+              "texts": [
+                "18.0 mi",
+                "0.0 mi",
+                "14.5 mi",
+                "16.5 mi",
+                "13.5 mi",
+                "15.5 mi",
+                "18.0 mi",
+                "14.5 mi",
+                "4.0 mi"
+              ]
+            }
+          ],
+          "ticks": [
+            {
+              "value": 0.0,
+              "text": "0 mi"
+            },
+            {
+              "value": 5.0,
+              "text": "5 mi"
+            },
+            {
+              "value": 10.0,
+              "text": "10 mi"
+            },
+            {
+              "value": 15.0,
+              "text": "15 mi"
+            },
+            {
+              "value": 20.0,
+              "text": "20 mi"
+            }
+          ],
+          "stacked": false,
+          "horizontal": false,
+          "goalLine": {
+            "value": 15.0,
+            "text": "goal 15.0 mi"
+          },
+          "title": "Miles a week",
+          "alt": "Column chart of fitness:run, week of Oct 26, 2026 to week of Dec 21, 2026; highest week of Dec 7, 2026, 18.0 mi; goal 15.0 mi."
+        }
+      ],
+      "problem": null
+    },
+    {
+      "day": "2026-12-24",
+      "figures": [
+        {
+          "kind": "bar",
+          "points": [
+            {
+              "key": "2026-10-26",
+              "tick": "Oct 26",
+              "label": "week of Oct 26, 2026",
+              "day": "2026-10-26"
+            },
+            {
+              "key": "2026-11-02",
+              "tick": "Nov 2",
+              "label": "week of Nov 2, 2026",
+              "day": "2026-11-02"
+            },
+            {
+              "key": "2026-11-09",
+              "tick": "Nov 9",
+              "label": "week of Nov 9, 2026",
+              "day": "2026-11-09"
+            },
+            {
+              "key": "2026-11-16",
+              "tick": "Nov 16",
+              "label": "week of Nov 16, 2026",
+              "day": "2026-11-16"
+            },
+            {
+              "key": "2026-11-23",
+              "tick": "Nov 23",
+              "label": "week of Nov 23, 2026",
+              "day": "2026-11-23"
+            },
+            {
+              "key": "2026-11-30",
+              "tick": "Nov 30",
+              "label": "week of Nov 30, 2026",
+              "day": "2026-11-30"
+            },
+            {
+              "key": "2026-12-07",
+              "tick": "Dec 7",
+              "label": "week of Dec 7, 2026",
+              "day": "2026-12-07"
+            },
+            {
+              "key": "2026-12-14",
+              "tick": "Dec 14",
+              "label": "week of Dec 14, 2026",
+              "day": "2026-12-14"
+            },
+            {
+              "key": "2026-12-21",
+              "tick": "Dec 21",
+              "label": "week of Dec 21, 2026",
+              "day": "2026-12-21"
+            }
+          ],
+          "series": [
+            {
+              "name": "fitness:run",
+              "label": "fitness:run",
+              "color": {
+                "light": "#422ad5",
+                "dark": "#615dff"
+              },
+              "values": [
+                18.0,
+                0.0,
+                14.5,
+                16.5,
+                13.5,
+                15.5,
+                18.0,
+                14.5,
+                4.0
+              ],
+              "texts": [
+                "18.0 mi",
+                "0.0 mi",
+                "14.5 mi",
+                "16.5 mi",
+                "13.5 mi",
+                "15.5 mi",
+                "18.0 mi",
+                "14.5 mi",
+                "4.0 mi"
+              ]
+            }
+          ],
+          "ticks": [
+            {
+              "value": 0.0,
+              "text": "0 mi"
+            },
+            {
+              "value": 5.0,
+              "text": "5 mi"
+            },
+            {
+              "value": 10.0,
+              "text": "10 mi"
+            },
+            {
+              "value": 15.0,
+              "text": "15 mi"
+            },
+            {
+              "value": 20.0,
+              "text": "20 mi"
+            }
+          ],
+          "stacked": false,
+          "horizontal": false,
+          "goalLine": {
+            "value": 15.0,
+            "text": "goal 15.0 mi"
+          },
+          "title": "Miles a week",
+          "alt": "Column chart of fitness:run, week of Oct 26, 2026 to week of Dec 21, 2026; highest week of Dec 7, 2026, 18.0 mi; goal 15.0 mi."
+        }
+      ],
+      "problem": null
+    }
+  ]
+}

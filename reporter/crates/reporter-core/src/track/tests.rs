@@ -11,6 +11,7 @@ use ledgeline_core::parse::parse_journal_in;
 use ledgeline_core::vault::{MemVault, Vault, VaultPath};
 
 use super::goals::goals;
+use super::summary::recent;
 use super::*;
 
 /// Invented books (`tests/fixtures/track/`, shared with the hledger and CLI
@@ -291,6 +292,56 @@ fn sum_goes_after_its_latest_posting_with_tags_and_note() {
         "date-ordered in its file:\n{log}"
     );
     assert_eq!(read(&vault, "main.journal"), MAIN, "nothing else written");
+}
+
+/// Steps another app writes to a CSV file the journal includes, and one the
+/// user adds: it can't go beside the latest, which is a row of that file.
+#[test]
+fn an_entry_never_goes_into_included_csv_data() {
+    let main = "account health:steps  ; track: sum, unit: steps\n\ninclude steps.csv\n\n\
+                2026-12-01\n    (health:steps)  10 steps\n";
+    let csv = "2026-12-01,4000\n2026-12-03,5000\n";
+    let vault = Arc::new(
+        MemVault::with_root("/books")
+            .with_file("main.journal", main)
+            .with_file("steps.csv", csv)
+            .with_file(
+                "steps.csv.rules",
+                "fields date, amount\naccount1 (health:steps)\ncurrency steps\n",
+            ),
+    );
+    let logged = log_it(
+        &vault,
+        &request("steps", Value::Number(dec("300")), "2026-12-04"),
+    )
+    .expect("logged");
+    assert_eq!(logged.target.file, main_path());
+    assert_eq!(read(&vault, "steps.csv"), csv);
+    assert!(read(&vault, "main.journal").contains("2026-12-04"));
+    let journal = parsed(&vault);
+    assert_eq!(journal.transactions.len(), 4);
+
+    // The list says which entries came from the data, and by which rules.
+    let trackers = Trackers::read(&journal);
+    let from: Vec<_> = recent(&journal, trackers.get("health:steps").unwrap(), 10)
+        .into_iter()
+        .map(|entry| {
+            let rules = entry
+                .rules
+                .and_then(|r| r.file_name().map(|n| n.to_owned()));
+            (entry.date, rules)
+        })
+        .collect();
+    let rules = Some("steps.csv.rules".into());
+    assert_eq!(
+        from,
+        [
+            ("2026-12-04".to_string(), None),
+            ("2026-12-03".to_string(), rules.clone()),
+            ("2026-12-01".to_string(), None),
+            ("2026-12-01".to_string(), rules),
+        ]
+    );
 }
 
 #[test]
@@ -1002,5 +1053,24 @@ fn declare_commodity_above_the_account_else_at_the_end() {
     assert_eq!(
         read(&bare, "main.journal"),
         "2026-01-01\n    (x)  1 km\n\ncommodity 1.0 km\n"
+    );
+}
+
+#[test]
+fn a_goal_that_takes_over_from_another_does_not_stack() {
+    let warning = |first: &str| {
+        let main = format!(
+            "account fitness:run  ; track: sum\n\n~ weekly {first}\n    (fitness:run)  5\n\n\
+             ~ weekly from 2026-11-30\n    (fitness:run)  10\n"
+        );
+        let journal = parsed(&MemVault::with_root("/books").with_file("main.journal", main));
+        let trackers = Trackers::read(&journal);
+        let tracker = trackers.get("fitness:run").expect("a tracker");
+        goals(&journal, tracker).warning
+    };
+    assert_eq!(warning("from 2026-06-01 to 2026-11-30"), None);
+    assert!(
+        warning("from 2026-06-01").is_some(),
+        "both apply from 30 Nov"
     );
 }

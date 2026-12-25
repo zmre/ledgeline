@@ -71,7 +71,7 @@ If you've set up [your own editor](../settings/external-editor.md), **Edit markd
 
 ## Expanding a block
 
-**Expand** (<kbd>f</kbd>) fills the window with the block: the chart takes the space and the table sits below it, sized to its content.
+**Expand** (<kbd>f</kbd>) fills the window with the block: the chart takes the space and the table sits below it, sized to its content. Between them, a line says what the chart leaves out when it leaves out [amounts with no cost or price](display-types.md#options-every-type-takes).
 
 - **Show entries** (<kbd>s</kbd>) lists the transactions behind the numbers: the block's query and period run as `print`, through the same [allowlist](security.md). Reporter's own commands have no entries to show. A balance sheet, or any report with `-H`, shows balances that include everything before its start date, so its entries are listed from the beginning of the journal instead, and a note says so. With `-p` the period stays, and the note says that earlier entries aren't listed.
 - **Copy the hledger command** (<kbd>y</kbd>) copies a command line you can paste into a terminal, with `-f` for each journal. Reporter's own commands say "computed by Reporter" instead.

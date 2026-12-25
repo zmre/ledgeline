@@ -226,42 +226,70 @@ fn unquoted(text: &str) -> &str {
         .unwrap_or(text)
 }
 
-/// The data formats an `include` may name that are not journals (hledger 2):
-/// a CSV-family data file or a rules file, by `FORMAT:` prefix or extension.
-const DATA_FORMATS: [&str; 4] = ["csv", "ssv", "tsv", "rules"];
-
-/// Whether `path` (an `include` target as written, or a file a glob include
-/// matched) names CSV data or a rules file: a `FORMAT:` prefix or an
-/// extension from [`DATA_FORMATS`], in any case.
-pub(super) fn is_data_path(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    let by_prefix = DATA_FORMATS
-        .iter()
-        .any(|format| lower.starts_with(&format!("{format}:")));
-    let by_extension = Path::new(&lower)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| DATA_FORMATS.contains(&ext));
-    by_prefix || by_extension
+/// What an `include` names that is not a journal (hledger 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum DataFormat {
+    /// CSV data, converted by the rules file beside it. The separator is what
+    /// the `include`'s prefix implies; the rules and the file's own extension
+    /// both come before it.
+    Csv { separator: char },
+    /// A rules file, whose `source` rule names the data.
+    Rules,
 }
 
-/// When `path` (an `include` target as written) is CSV data or a rules file,
-/// the finding to report instead of reading it.
-///
-/// hledger 2 converts these through the rules engine and inlines the
-/// transactions. Ledgeline does not: its rules model is a format-preserving
-/// editor, not a converter, and every conversion runs hledger as a subprocess
-/// — which iOS does not have and the parser must never start. So the book
-/// opens without those transactions, and says so.
-pub(super) fn data_include(path: &str) -> Option<String> {
-    is_data_path(path).then(|| {
-        format!(
-            "This book includes CSV data or CSV rules ({path}). hledger 2 converts it and reads \
-             its transactions; Ledgeline does not convert CSV inside a journal, so those \
-             transactions are missing here. Import the file instead, or use hledger 2 for \
-             reports on this book."
-        )
+/// The formats, by `FORMAT:` prefix or extension.
+const DATA_FORMATS: [(&str, DataFormat); 4] = [
+    ("csv", DataFormat::Csv { separator: ',' }),
+    ("ssv", DataFormat::Csv { separator: ';' }),
+    ("tsv", DataFormat::Csv { separator: '\t' }),
+    ("rules", DataFormat::Rules),
+];
+
+/// The format `path`'s extension names, in any case. (For CSV data, the
+/// separator is left to the converter, which reads the extension itself.)
+pub(super) fn data_extension(path: &str) -> Option<DataFormat> {
+    let lower = path.to_ascii_lowercase();
+    let extension = Path::new(&lower).extension()?.to_str()?;
+    DATA_FORMATS
+        .iter()
+        .find(|(name, _)| *name == extension)
+        .map(|(_, format)| match format {
+            DataFormat::Csv { .. } => DataFormat::Csv { separator: ',' },
+            DataFormat::Rules => DataFormat::Rules,
+        })
+}
+
+/// Whether an `include` target holds the glob syntax `<1-9>`, a number in a
+/// range with either end optional (hledger 2.0.99 reads `day<1-9>.journal`
+/// as day1.journal to day9.journal).
+pub(super) fn has_number_range(target: &str) -> bool {
+    target.split('<').skip(1).any(|rest| {
+        rest.split_once('>').is_some_and(|(range, _)| {
+            range.contains('-') && range.chars().all(|c| c.is_ascii_digit() || c == '-')
+        })
     })
+}
+
+/// `target` (an `include`'s, as written) split at a data prefix hledger 2
+/// reads there: `csv:`, `ssv:` or `tsv:`, in lower case.
+pub(super) fn data_prefix(target: &str) -> Option<(DataFormat, &str)> {
+    DATA_FORMATS
+        .iter()
+        .filter(|(_, format)| *format != DataFormat::Rules)
+        .find_map(|(name, format)| Some((*format, target.strip_prefix(name)?.strip_prefix(':')?)))
+}
+
+/// Whether `target` starts with a data prefix hledger does NOT read in an
+/// `include`, and takes as part of a file's name: `rules:`, or one of the
+/// others in capitals (hledger 2.0.99: "No files were matched by:
+/// rules:bank.rules").
+pub(super) fn foreign_data_prefix(target: &str) -> bool {
+    data_prefix(target).is_none()
+        && target.split_once(':').is_some_and(|(prefix, _)| {
+            DATA_FORMATS
+                .iter()
+                .any(|(name, _)| prefix.eq_ignore_ascii_case(name))
+        })
 }
 
 /// Read an `assert (none|some)[ PERIODEXPR][  QUERY]  [; COMMENT]` directive

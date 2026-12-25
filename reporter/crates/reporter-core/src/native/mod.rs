@@ -212,7 +212,8 @@ impl NativeEngine {
             Answer::Budget(report) => DataTable::from_budget(&report, Show::of_spec(spec)),
             Answer::Compound(report) => DataTable::from_compound(&report, Show::of_spec(spec)),
         };
-        check_cells(table.with_pivot_header(spec))
+        let table = check_cells(table.with_pivot_header(spec))?;
+        Ok(table.with_conversion(spec, inputs, &self.today()))
     }
 
     /// Whether [`Self::run_hledger`] computes `spec`'s command and options
@@ -236,6 +237,7 @@ fn merged(parsed: &[ParsedJournal]) -> Option<Cow<'_, Journal>> {
             let mut all = first.journal.clone();
             for next in rest.iter().map(|p| &p.journal) {
                 all.transactions.extend(next.transactions.iter().cloned());
+                all.data_files.extend(next.data_files.iter().cloned());
                 all.time_transactions
                     .extend(next.time_transactions.iter().cloned());
                 all.accounts.extend(next.accounts.iter().cloned());

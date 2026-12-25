@@ -32,6 +32,7 @@ use crate::model::{
 use crate::wire::{account_tag_map, posting_tags};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
 
 /// A cost annotation: `@` per unit when `per`, `@@` total otherwise; `qty`
 /// always the unsigned magnitude.
@@ -180,6 +181,21 @@ pub struct Row<'a> {
     tags: Vec<(String, String)>,
     postings: Vec<RowPosting>,
     flags: Vec<WireFlag<'a>>,
+    /// Where an entry made from included CSV data comes from; it is
+    /// read-only. Absent for an entry a journal file holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    csv: Option<RowCsv>,
+}
+
+/// The CSV row behind an entry ([`Journal::csv_data`]), its files named from
+/// the journal's folder and never by an absolute path.
+#[derive(Debug, Serialize)]
+pub struct RowCsv {
+    file: String,
+    /// The 1-based line the row starts on.
+    line: u32,
+    /// The rules file that converts it.
+    rules: String,
 }
 
 /// Journal-wide inputs every row needs, built once per request (or per
@@ -188,6 +204,8 @@ pub struct RowContext<'a> {
     declared: &'a DeclaredStyles,
     account_tags: HashMap<&'a str, &'a [(String, String)]>,
     commodity_tags: HashMap<&'a str, &'a [(String, String)]>,
+    /// Each CSV file entries were made from: its name and its rules file's.
+    csv: HashMap<&'a Path, (String, String)>,
 }
 
 impl<'a> RowContext<'a> {
@@ -201,6 +219,15 @@ impl<'a> RowContext<'a> {
                 .commodity_tags
                 .iter()
                 .map(|(commodity, tags)| (commodity.0.as_str(), tags.as_slice()))
+                .collect(),
+            csv: journal
+                .data_files
+                .iter()
+                .filter_map(|data| {
+                    let name = |file| crate::wire::journal_relative_name(journal, file);
+                    let rules = name(data.rules.as_deref()?);
+                    Some((data.path.as_path(), (name(&data.path), rules)))
+                })
                 .collect(),
         }
     }
@@ -224,6 +251,14 @@ impl<'a> RowContext<'a> {
                 .map(|posting| self.posting(posting))
                 .collect(),
             flags,
+            csv: self
+                .csv
+                .get(txn.source_file.as_path())
+                .map(|(file, rules)| RowCsv {
+                    file: file.clone(),
+                    line: txn.source_span.0.line,
+                    rules: rules.clone(),
+                }),
         }
     }
 

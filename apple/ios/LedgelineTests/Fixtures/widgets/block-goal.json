@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "report": "reports/kinds.md",
+  "reportTitle": "One of each",
+  "id": "lr-goal",
+  "title": "Budget",
+  "days": [
+    {
+      "day": "2026-12-23",
+      "figures": [
+        {
+          "kind": "goal",
+          "period": "Dec 2026 · day 23 of 31",
+          "rows": [
+            {
+              "label": "coffee",
+              "actual": "$43.80",
+              "goal": "$40.00",
+              "words": "$3.80 over",
+              "share": 0.876,
+              "marker": 0.8,
+              "pace": 0.5935,
+              "tone": "bad"
+            },
+            {
+              "label": "groceries",
+              "actual": "$214.75",
+              "goal": "$300.00",
+              "words": "$85.25 left",
+              "share": 0.5727,
+              "marker": 0.8,
+              "pace": 0.5935,
+              "tone": "good"
+            }
+          ],
+          "title": "Budget",
+          "alt": "Actual against goal, Dec 2026 · day 23 of 31: coffee $43.80 of $40.00, $3.80 over; groceries $214.75 of $300.00, $85.25 left."
+        }
+      ],
+      "problem": null
+    },
+    {
+      "day": "2026-12-24",
+      "figures": [
+        {
+          "kind": "goal",
+          "period": "Dec 2026 · day 24 of 31",
+          "rows": [
+            {
+              "label": "coffee",
+              "actual": "$43.80",
+              "goal": "$40.00",
+              "words": "$3.80 over",
+              "share": 0.876,
+              "marker": 0.8,
+              "pace": 0.6194,
+              "tone": "bad"
+            },
+            {
+              "label": "groceries",
+              "actual": "$214.75",
+              "goal": "$300.00",
+              "words": "$85.25 left",
+              "share": 0.5727,
+              "marker": 0.8,
+              "pace": 0.6194,
+              "tone": "good"
+            }
+          ],
+          "title": "Budget",
+          "alt": "Actual against goal, Dec 2026 · day 24 of 31: coffee $43.80 of $40.00, $3.80 over; groceries $214.75 of $300.00, $85.25 left."
+        }
+      ],
+      "problem": null
+    }
+  ]
+}

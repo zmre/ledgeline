@@ -404,6 +404,14 @@ pub trait Vault: Send + Sync + fmt::Debug {
     /// valid [`VaultPath`] segment) are skipped.
     fn list_dir(&self, dir: &VaultPath, cap: Option<usize>) -> Result<Vec<Entry>, VaultError>;
 
+    /// The names in `dir` that [`Vault::list_dir`] skips because no
+    /// [`VaultPath`] can hold them, for showing only. Another program (hledger)
+    /// reading the folder does see them. Each with what it is, a symlink as
+    /// itself. None on a vault that can't tell.
+    fn unlisted_names(&self, _dir: &VaultPath) -> Vec<(String, EntryKind)> {
+        Vec::new()
+    }
+
     /// Resolves symlinks in `path` and returns where it really is inside the
     /// vault. [`VaultError::NotFound`] when it does not exist;
     /// [`VaultError::OutsideRoot`] when it resolves outside the vault — even on

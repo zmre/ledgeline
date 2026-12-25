@@ -493,6 +493,22 @@ private let UNIFFI_CALLBACK_UNEXPECTED_ERROR: Int32 = 2
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
+    typealias FfiType = UInt32
+    typealias SwiftType = UInt32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
     typealias FfiType = UInt64
     typealias SwiftType = UInt64
@@ -655,6 +671,20 @@ public protocol ReporterAppProtocol: AnyObject, Sendable {
      * frame only).
      */
     func tokenInitScript()  -> String
+    
+    /**
+     * Write what the home-screen widgets draw into `folder`, one per set of
+     * books (made if missing): every report block and tracker as of today
+     * and tomorrow. See `ledgeline_reporter`'s `write_widget_files`.
+     *
+     * Reads the books as last refreshed, so call it after an open, a write
+     * or a [`Self::refresh`], and once a day. Calls wait for each other. A
+     * report that can't be worked out is no error: its blocks say why.
+     *
+     * # Errors
+     * [`MobileError::Internal`] when the files can't be written.
+     */
+    func writeWidgetFiles(folder: String) async throws  -> WidgetFiles
     
 }
 /**
@@ -866,6 +896,34 @@ open func tokenInitScript() -> String  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Write what the home-screen widgets draw into `folder`, one per set of
+     * books (made if missing): every report block and tracker as of today
+     * and tomorrow. See `ledgeline_reporter`'s `write_widget_files`.
+     *
+     * Reads the books as last refreshed, so call it after an open, a write
+     * or a [`Self::refresh`], and once a day. Calls wait for each other. A
+     * report that can't be worked out is no error: its blocks say why.
+     *
+     * # Errors
+     * [`MobileError::Internal`] when the files can't be written.
+     */
+open func writeWidgetFiles(folder: String)async throws  -> WidgetFiles  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_reporter_ffi_fn_method_reporterapp_write_widget_files(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(folder)
+                )
+            },
+            pollFunc: ffi_reporter_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_reporter_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_reporter_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeWidgetFiles_lift,
+            errorHandler: FfiConverterTypeMobileError_lift
+        )
 }
     
 
@@ -1510,6 +1568,91 @@ public func FfiConverterTypeReporterRefreshSummary_lift(_ buf: RustBuffer) throw
     return FfiConverterTypeReporterRefreshSummary.lower(value)
 }
 
+
+/**
+ * The result of a [`ReporterApp::write_widget_files`].
+ */
+public struct WidgetFiles: Equatable, Hashable {
+    /**
+     * Whether any file was written or deleted: only then have the widgets
+     * anything to reload.
+     */
+    public var changed: Bool
+    /**
+     * How many report blocks have a file.
+     */
+    public var blocks: UInt32
+    /**
+     * How many trackers there are.
+     */
+    public var trackers: UInt32
+    public var durationMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Whether any file was written or deleted: only then have the widgets
+         * anything to reload.
+         */changed: Bool, 
+        /**
+         * How many report blocks have a file.
+         */blocks: UInt32, 
+        /**
+         * How many trackers there are.
+         */trackers: UInt32, durationMs: UInt64) {
+        self.changed = changed
+        self.blocks = blocks
+        self.trackers = trackers
+        self.durationMs = durationMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension WidgetFiles: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeWidgetFiles: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> WidgetFiles {
+        return
+            try WidgetFiles(
+                changed: FfiConverterBool.read(from: &buf), 
+                blocks: FfiConverterUInt32.read(from: &buf), 
+                trackers: FfiConverterUInt32.read(from: &buf), 
+                durationMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: WidgetFiles, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.changed, into: &buf)
+        FfiConverterUInt32.write(value.blocks, into: &buf)
+        FfiConverterUInt32.write(value.trackers, into: &buf)
+        FfiConverterUInt64.write(value.durationMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWidgetFiles_lift(_ buf: RustBuffer) throws -> WidgetFiles {
+    return try FfiConverterTypeWidgetFiles.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeWidgetFiles_lower(_ value: WidgetFiles) -> RustBuffer {
+    return FfiConverterTypeWidgetFiles.lower(value)
+}
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -1852,6 +1995,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_reporter_ffi_checksum_method_reporterapp_token_init_script() != 31342) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_reporter_ffi_checksum_method_reporterapp_write_widget_files() != 60912) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_reporter_ffi_checksum_method_reporterhost_capabilities() != 35883) {

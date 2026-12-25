@@ -11,7 +11,8 @@
 
      The date chip is the entry's date: a date word in the line (`yesterday`,
      `mon`, `12-03`, ISO) moves it; the chip can be changed itself. A money
-     word naming several accounts lists them: `↑`/`↓` and `Enter` pick.
+     word naming several accounts lists them, and so does a line that several
+     journals can take: `↑`/`↓` and `Enter` pick.
 
      Full entry: `Tab` from the line (when there's no name to
      complete), the toggle, or `Q` from anywhere turns the line into a form
@@ -32,7 +33,7 @@
     import {blankDraft, draftFromPreview, draftFromTemplate, matchTemplates, type EntryDraft} from "../fullentry.js";
     import {answerAsk, dayLabel, favouriteOf, isPinEvent, pinnedOf, signature, slotLabel, slotOfEvent, templateFavourite, togglePin} from "../quicklog.js";
     import {track} from "../store.svelte.js";
-    import type {EntryAnswer, Favourite, QuickAsk, QuickPreview, Slot, Template} from "../types.js";
+    import type {EntryAnswer, Favourite, QuickAsk, QuickPlace, QuickPreview, Slot, Template} from "../types.js";
     import FullEntry from "./FullEntry.svelte";
 
     /** Full entry's row keys, live while the form is shown; they show in `?` help. */
@@ -60,6 +61,9 @@
     let dateDraft = $state("");
     let preview = $state<{sig: string; value: QuickPreview} | null>(null);
     let ask = $state<{sig: string; value: QuickAsk; selected: number} | null>(null);
+    let which = $state<{sig: string; value: QuickPlace[]; selected: number} | null>(null);
+    /** The journal chosen for a line several can take. */
+    let journal = $state<string | null>(null);
     let problem = $state<string | null>(null);
     let busy = $state(false);
     let input = $state<HTMLInputElement | null>(null);
@@ -73,10 +77,13 @@
     const slots = $derived(track.slots ?? []);
     const names = $derived(track.trackers.map((t) => ({account: t.account, leaf: t.leaf})));
     const suggestions = $derived(pick === null ? completions(line, names) : []);
-    const pickFavourite = $derived<Favourite | null>(pick === null ? null : {account: pick.account, from: pick.from, commodity: pick.commodity});
-    const sig = $derived(signature(line, dateWord, pickFavourite));
+    const pickFavourite = $derived<Favourite | null>(
+        pick === null ? null : {account: pick.account, from: pick.from, commodity: pick.commodity, journal: pick.journal}
+    );
+    const sig = $derived(signature(line, dateWord, pickFavourite, journal));
     const current = $derived(preview !== null && preview.sig === sig ? preview.value : null);
     const currentAsk = $derived(ask !== null && ask.sig === sig ? ask : null);
+    const currentWhich = $derived(which !== null && which.sig === sig ? which : null);
     const today = track.today();
     const yesterday = shiftDate(today, -1);
     const chipDate = $derived((full !== null ? fullDate : current?.date) ?? (dateWord === "" ? today : null));
@@ -162,7 +169,9 @@
             body.pick = {account: pick.account};
             if (pick.from !== null) body.pick.from = pick.from;
             if (pick.commodity !== null) body.pick.commodity = pick.commodity;
+            if (pick.journal !== null && !pick.missing) body.pick.journal = pick.journal;
         }
+        if (journal !== null) body.journal = journal;
         return body;
     }
 
@@ -176,10 +185,12 @@
             problem = null;
             preview = answer.preview === undefined ? null : {sig: at, value: answer.preview};
             ask = answer.ask === undefined ? null : {sig: at, value: answer.ask, selected: 0};
+            which = answer.which === undefined ? null : {sig: at, value: answer.which, selected: 0};
         } catch (e) {
             if (mine !== asked) return;
             preview = null;
             ask = null;
+            which = null;
             problem = e instanceof Error ? e.message : String(e);
         }
     }
@@ -192,6 +203,7 @@
             untrack(() => {
                 preview = null;
                 ask = null;
+                which = null;
                 // An empty slot's word stays until something is typed.
                 if (problem?.startsWith("Slot") !== true) problem = null;
             });
@@ -251,7 +263,11 @@
             track.slots = await savePinned(change.pinned);
             app.say(change.said);
             // A pick that was unpinned stays picked, as what it is.
-            if (pick !== null) pick = track.slots.find((s) => s.account === pick?.account && s.from === pick?.from && s.template === pick?.template) ?? pick;
+            if (pick !== null)
+                pick =
+                    track.slots.find(
+                        (s) => s.account === pick?.account && s.from === pick?.from && s.template === pick?.template && s.journal === pick?.journal
+                    ) ?? pick;
         } catch (e) {
             problem = e instanceof Error ? e.message : String(e);
         }
@@ -261,6 +277,13 @@
         if (currentAsk === null || account === undefined) return;
         line = answerAsk(line, currentAsk.value.word, account);
         ask = null;
+    }
+
+    function choosePlace(place: QuickPlace | undefined): void {
+        if (place === undefined) return;
+        journal = place.journal;
+        which = null;
+        input?.focus();
     }
 
     /** Anywhere in the dialog: `⌘⌥1`–`⌘⌥0` pick a slot, `⌘⌥P` pins. */
@@ -287,9 +310,17 @@
             ask = {...currentAsk, selected: (currentAsk.selected + step + n) % n};
             return;
         }
+        if (currentWhich !== null && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            event.preventDefault();
+            const n = currentWhich.value.length;
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            which = {...currentWhich, selected: (currentWhich.selected + step + n) % n};
+            return;
+        }
         if (event.key === "Enter") {
             event.preventDefault();
             if (currentAsk !== null) answer(currentAsk.value.candidates[currentAsk.selected]);
+            else if (currentWhich !== null) choosePlace(currentWhich.value[currentWhich.selected]);
             // A line that reads as no entry but names one template opens it.
             else if (current === null && found.length === 1) useTemplate(found[0]);
             else void submit();
@@ -333,6 +364,9 @@
             else void form?.focusFirst();
         }
     }
+
+    /** Where it goes, when there is a choice of books. */
+    const inPlace = (entry: QuickPreview): string => (entry.place === null || entry.place === undefined ? "" : ` in ${entry.place}`);
 
     /** Focus the date field once it is drawn. */
     function focusOnMount(node: HTMLInputElement): void {
@@ -447,15 +481,37 @@
                             {/each}
                         </ul>
                     </div>
+                {:else if currentWhich !== null}
+                    <div data-testid="quick-log-which">
+                        <p>
+                            Several journals can take this: <kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd> and
+                            <kbd class="kbd kbd-xs">Enter</kbd> pick one.
+                        </p>
+                        <ul class="menu w-full p-0" role="listbox" aria-label="Journals">
+                            {#each currentWhich.value as place, i (place.journal)}
+                                <li role="option" aria-selected={i === currentWhich.selected}>
+                                    <button
+                                        type="button"
+                                        data-control
+                                        class:menu-active={i === currentWhich.selected}
+                                        title={place.journal}
+                                        onclick={() => choosePlace(place)}
+                                    >
+                                        {place.name}
+                                    </button>
+                                </li>
+                            {/each}
+                        </ul>
+                    </div>
                 {:else if current !== null && current.type === "money"}
                     <div data-testid="quick-log-preview" data-type="money">
                         <pre class="rounded-box bg-base-200 p-2 text-xs" data-testid="quick-log-entry">{current.text}</pre>
-                        <p class="text-base-content/60"><kbd class="kbd kbd-xs">Enter</kbd> writes this entry</p>
+                        <p class="text-base-content/60"><kbd class="kbd kbd-xs">Enter</kbd> writes this entry{inPlace(current)}</p>
                     </div>
                 {:else if current !== null && current.type === "tracker"}
                     <p data-testid="quick-log-preview" data-type="tracker">
                         <strong>{current.tracker}</strong>
-                        {current.value} on {current.date}{#each current.tags as tag (tag.name)}&ensp;<code>
+                        {current.value} on {current.date}{inPlace(current)}{#each current.tags as tag (tag.name)}&ensp;<code>
                                 {tag.name}:{tag.value}
                             </code>{/each}{#if current.note !== ""}&ensp;“{current.note}”{/if}
                         <span class="text-base-content/60">— <kbd class="kbd kbd-xs">Enter</kbd> logs it</span>

@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "report": "reports/kinds.md",
+  "reportTitle": "One of each",
+  "id": "lr-average",
+  "title": "Miles in a usual week",
+  "days": [
+    {
+      "day": "2026-12-23",
+      "figures": [
+        {
+          "kind": "average",
+          "label": "Miles in a usual week",
+          "value": "13.4 mi",
+          "period": "2026-09-28 to today",
+          "low": {
+            "text": "0.0 mi",
+            "words": "lowest",
+            "position": 0.0
+          },
+          "high": {
+            "text": "18.0 mi",
+            "words": "highest",
+            "position": 1.0
+          },
+          "position": 0.7457,
+          "latest": "4.0 mi",
+          "spark": [
+            16.5,
+            13.5,
+            15.5,
+            18.0,
+            0.0,
+            14.5,
+            16.5,
+            13.5,
+            15.5,
+            18.0,
+            14.5,
+            4.0
+          ],
+          "color": {
+            "light": "#422ad5",
+            "dark": "#615dff"
+          },
+          "title": "Miles in a usual week",
+          "alt": "Miles in a usual week: 13.4 mi over 13 weeks; lowest 0.0 mi, highest 18.0 mi."
+        }
+      ],
+      "problem": null
+    },
+    {
+      "day": "2026-12-24",
+      "figures": [
+        {
+          "kind": "average",
+          "label": "Miles in a usual week",
+          "value": "13.4 mi",
+          "period": "2026-09-28 to today",
+          "low": {
+            "text": "0.0 mi",
+            "words": "lowest",
+            "position": 0.0
+          },
+          "high": {
+            "text": "18.0 mi",
+            "words": "highest",
+            "position": 1.0
+          },
+          "position": 0.7457,
+          "latest": "4.0 mi",
+          "spark": [
+            16.5,
+            13.5,
+            15.5,
+            18.0,
+            0.0,
+            14.5,
+            16.5,
+            13.5,
+            15.5,
+            18.0,
+            14.5,
+            4.0
+          ],
+          "color": {
+            "light": "#422ad5",
+            "dark": "#615dff"
+          },
+          "title": "Miles in a usual week",
+          "alt": "Miles in a usual week: 13.4 mi over 13 weeks; lowest 0.0 mi, highest 18.0 mi."
+        }
+      ],
+      "problem": null
+    }
+  ]
+}

@@ -11,14 +11,13 @@
     import {app} from "#lib/app.svelte.js";
     import {markTemplate} from "../api.js";
     import {track} from "../store.svelte.js";
-    import {withUnit} from "../format.js";
+    import {noTemplate, withUnit} from "../format.js";
     import type {Entry} from "../types.js";
 
     let {journal, entries, start, onClose}: {journal: string; entries: Entry[]; start: number; onClose: () => void} = $props();
 
     registerKeys({id: "track-use-template", priority: PRIORITY.overlay, modal: true, bindings: []});
 
-    const isTimeFile = (file: string): boolean => /\.(timedot|timeclock)$/i.test(file);
     // The name field takes the keys when the dialog opens (`autofocus`
     // loses to the trap's own first focus and to a click's focus).
     let nameField = $state<HTMLInputElement | null>(null);
@@ -33,10 +32,8 @@
 
     async function save(): Promise<void> {
         if (entry === undefined || saving) return;
-        if (isTimeFile(entry.file)) {
-            error = "An entry in a time file can't be a template; pick a journal entry.";
-            return;
-        }
+        error = noTemplate(entry);
+        if (error !== null) return;
         saving = true;
         error = null;
         try {
@@ -84,7 +81,7 @@
         <ul class="menu max-h-56 w-full flex-nowrap overflow-auto p-0" role="listbox" aria-label="Entries">
             {#each entries as e, i (i)}
                 <li role="option" aria-selected={i === selected}>
-                    <button type="button" data-control class:menu-active={i === selected} disabled={isTimeFile(e.file)} onclick={() => (selected = i)}>
+                    <button type="button" data-control class:menu-active={i === selected} disabled={noTemplate(e) !== null} onclick={() => (selected = i)}>
                         <span class="tabular-nums">{e.date}</span>
                         <span class="tabular-nums">{withUnit(e.value, e.unit)}</span>
                         <span class="truncate">{e.note}</span>

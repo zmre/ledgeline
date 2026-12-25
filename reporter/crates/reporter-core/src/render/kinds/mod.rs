@@ -16,11 +16,12 @@ use super::metrics;
 use super::options::{KindOptions, Legend, Options};
 use super::scale::{Linear, Ticks};
 use super::svg::{Anchor, Canvas, Font};
-use super::{Drawn, RenderContext, theme};
+use super::{Drawn, RenderContext, figure, theme};
 use crate::Warning;
 use crate::blocks::KindId;
 use crate::grammar::Display;
 use crate::table::DataTable;
+pub(crate) use tiles::meter_state;
 
 /// Draw `id` with its options.
 pub(crate) fn draw(
@@ -83,6 +84,11 @@ pub(super) fn heading(c: &mut Canvas, title: Option<&str>) -> f64 {
     }
 }
 
+/// Why kind `id` has no figure.
+pub(super) fn no_figure(id: KindId) -> String {
+    figure::why_not(id).unwrap_or_default().to_string()
+}
+
 /// A short block that says there's nothing to draw.
 pub(super) fn empty(ctx: &RenderContext, title: Option<&str>, kind: &str, message: &str) -> Drawn {
     let width = ctx.width_px().min(480.0);
@@ -99,6 +105,7 @@ pub(super) fn empty(ctx: &RenderContext, title: Option<&str>, kind: &str, messag
     );
     Drawn {
         canvas: Some(c),
+        figure: Err(message.to_string()),
         html: None,
         title: title.map_or_else(|| kind.to_string(), str::to_string),
         alt: format!("{kind}: {message}"),
@@ -218,7 +225,7 @@ pub(super) fn draw_legend(
 
 /// Whether an axis reaching `ticks` shows compact labels (dataviz: in full
 /// under 10,000).
-pub(super) fn compact(ticks: &Ticks) -> bool {
+pub(in super::super) fn compact(ticks: &Ticks) -> bool {
     ticks.min.abs().max(ticks.max.abs()) >= 10_000.0
 }
 

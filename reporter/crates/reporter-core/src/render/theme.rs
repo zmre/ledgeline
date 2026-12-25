@@ -21,6 +21,8 @@
 
 use std::fmt::Write as _;
 
+use serde::Serialize;
+
 use super::ThemeMode;
 
 /// How many categorical slots the palette has.
@@ -71,6 +73,9 @@ const fn faded(
     }
 }
 
+/// The folded tail.
+const OTHER: Role = role("--chart-other", "#81878d", "#81878d");
+
 /// The colour behind a named class (fill classes and their stroke twins).
 fn named(name: &str) -> Option<Role> {
     Some(match name {
@@ -85,7 +90,7 @@ fn named(name: &str) -> Option<Role> {
         "sf" => role("--color-base-100", "#ffffff", "#1d232a"),
         "tr" => role("--color-base-300", "#ededed", "#191e24"),
         // The folded tail and the flow tokens.
-        "ot" => role("--chart-other", "#81878d", "#81878d"),
+        "ot" => OTHER,
         "in" => role("--chart-in", "#12a772", "#00d390"),
         "out" => role("--chart-out", "#9f1239", "#e44062"),
         // Status (never a series colour; always with a word or an icon).
@@ -240,6 +245,26 @@ pub fn style_sheet<'a>(classes: impl IntoIterator<Item = &'a str>, mode: ThemeMo
     css
 }
 
+/// A colour resolved for a surface that has no CSS (a native widget).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Color {
+    /// On a light background, `#rrggbb`.
+    pub light: &'static str,
+    /// On a dark one.
+    pub dark: &'static str,
+}
+
+/// One colour class's snapshot colours, light and dark. An unknown class
+/// reads as the folded tail's grey.
+#[must_use]
+pub fn color(class: &str) -> Color {
+    let role = resolve(class).map_or(OTHER, |(role, _)| role);
+    Color {
+        light: role.light,
+        dark: role.dark,
+    }
+}
+
 /// One colour class's value as a CSS colour, for template blocks' `theme`:
 /// `var(--token,#light)` live (a faded role mixes the token, as Ledgeline
 /// draws it at an opacity), the default-light colour in a snapshot. An
@@ -311,5 +336,17 @@ mod tests {
             "color-mix(in srgb,var(--color-base-content,#e7e7e8) 10%,transparent)"
         );
         assert_eq!(token_value("nope", ThemeMode::Snapshot), "#18181b");
+    }
+
+    #[test]
+    fn colours_without_css_are_the_snapshot_ones() {
+        for class in ["c1", "c14", "ot", "in", "out", "good"] {
+            let color = color(class);
+            let css = style_sheet([class], ThemeMode::Snapshot);
+            let (light, dark) = css.split_once("@media").expect("a dark block");
+            assert!(light.contains(&format!(".{class}{{fill:{}}}", color.light)));
+            assert!(dark.contains(&format!(".{class}{{fill:{}}}", color.dark)));
+        }
+        assert_eq!(color("nope"), color("ot"));
     }
 }

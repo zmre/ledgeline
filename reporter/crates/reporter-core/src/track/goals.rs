@@ -84,6 +84,21 @@ impl GoalPeriod {
             None => is_weekdays(&rule.period.raw).then_some(Self::Weekdays),
         }
     }
+
+    /// How often a `~` rule recurs, whatever its `from` and `to`: for showing
+    /// a goal. Editing asks [`Self::of`], since a word alone would drop the
+    /// dates.
+    #[must_use]
+    pub fn recurring(rule: &PeriodicTransaction) -> Option<Self> {
+        rule.period
+            .bounded_interval()
+            .map(Self::Every)
+            .or_else(|| {
+                let words = rule.period.interval_words()?;
+                is_weekdays(&words).then_some(Self::Weekdays)
+            })
+            .or_else(|| Self::of(rule))
+    }
 }
 
 fn is_weekdays(raw: &str) -> bool {
@@ -100,6 +115,12 @@ pub struct Goal {
     pub period_text: String,
     /// The period, when Reporter can write it back.
     pub period: Option<GoalPeriod>,
+    /// How often it recurs, its dates aside ([`GoalPeriod::recurring`]).
+    pub recurring: Option<GoalPeriod>,
+    /// The first day it applies (ISO), when the rule has a `from`.
+    pub from: Option<String>,
+    /// The day it stops applying (ISO, exclusive), when the rule has a `to`.
+    pub to: Option<String>,
     /// The rule's description (what `--budget=DESCPAT` matches).
     pub description: String,
     /// The goal per period.
@@ -108,6 +129,24 @@ pub struct Goal {
     pub unit: Option<String>,
     /// The file it is written in (the parser's key).
     pub source_file: PathBuf,
+}
+
+impl Goal {
+    /// Whether the goal applies in the period `[start, end)` (ISO dates).
+    #[must_use]
+    pub fn applies(&self, start: &str, end: &str) -> bool {
+        self.from.as_deref().is_none_or(|from| from < end)
+            && self.to.as_deref().is_none_or(|to| start < to)
+    }
+
+    /// Whether some day has both goals.
+    fn overlaps(&self, other: &Self) -> bool {
+        let meets = |from: &Option<String>, to: &Option<String>| match (from, to) {
+            (Some(from), Some(to)) => from < to,
+            _ => true,
+        };
+        meets(&self.from, &other.to) && meets(&other.from, &self.to)
+    }
 }
 
 /// A level's `target:` and why it isn't a budget.
@@ -150,6 +189,9 @@ pub fn goals(journal: &Journal, tracker: &Tracker) -> Goals {
                     Some(Goal {
                         period_text: rule.period.raw.clone(),
                         period: GoalPeriod::of(rule),
+                        recurring: GoalPeriod::recurring(rule),
+                        from: rule.period.start.clone(),
+                        to: rule.period.end.clone(),
                         description: rule.description.clone(),
                         amount: amount.quantity,
                         unit: Some(amount.commodity.0.clone()).filter(|c| !c.is_empty()),
@@ -418,10 +460,22 @@ fn confirm(
 /// gets the monthly goal plus each week starting in it)`.
 #[must_use]
 pub fn stacking_warning(account: &str, budgets: &[Goal]) -> Option<String> {
-    if budgets.len() < 2 {
+    // Goals whose dates never meet don't add up: one took over from the other.
+    let stacked: Vec<&Goal> = budgets
+        .iter()
+        .enumerate()
+        .filter(|(at, goal)| {
+            budgets
+                .iter()
+                .enumerate()
+                .any(|(other_at, other)| other_at != *at && goal.overlaps(other))
+        })
+        .map(|(_, goal)| goal)
+        .collect();
+    if stacked.is_empty() {
         return None;
     }
-    let each = budgets
+    let each = stacked
         .iter()
         .map(|goal| {
             let amount = super::entry::plain(goal.amount);

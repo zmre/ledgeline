@@ -24,8 +24,9 @@
 //! Probes only run after an open (or refresh) already failed, never on the
 //! way to a successful one.
 //!
-//! Glob includes are not probed through: a glob walks folders without
-//! following links, as on the desktop.
+//! A link out of the folder that a glob matches never fails an open: the parse
+//! reports it and reads on. One it met is asked for along with the rest when
+//! another include did fail.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

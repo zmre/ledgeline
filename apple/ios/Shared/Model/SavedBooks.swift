@@ -43,6 +43,9 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     /// Reporter's log sheet may write to a locked entry without asking for
     /// Face ID; it shows none of what the books hold. `nil` means no.
     var logWithoutUnlock: Bool? = nil
+    /// Reporter may show their numbers and names outside the app: widgets, the
+    /// icon's quick actions, Siri. `nil`: only when they don't ask for Face ID.
+    var allowInWidgets: Bool? = nil
     /// The bundle id of the app whose sample this is; `nil` otherwise.
     var owner: String? = nil
     /// Files and folders the journal includes from OUTSIDE the granted folder
@@ -61,6 +64,7 @@ struct SavedBooks: Identifiable, Codable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, scope, mainFile, bookmarks, location, requireUnlock, owner, located, logWithoutUnlock
+        case allowInWidgets
         case legacyBookmark = "bookmark"
     }
 
@@ -89,6 +93,7 @@ struct SavedBooks: Identifiable, Codable, Hashable {
         self.requireUnlock = try container.decodeIfPresent(Bool.self, forKey: .requireUnlock)
         self.owner = try container.decodeIfPresent(String.self, forKey: .owner)
         self.logWithoutUnlock = try container.decodeIfPresent(Bool.self, forKey: .logWithoutUnlock)
+        self.allowInWidgets = try container.decodeIfPresent(Bool.self, forKey: .allowInWidgets)
         self.located = try container.decodeIfPresent([String: [String: Data]].self, forKey: .located) ?? [:]
         self.legacyBookmark = try container.decodeIfPresent(Data.self, forKey: .legacyBookmark)
     }
@@ -104,6 +109,7 @@ struct SavedBooks: Identifiable, Codable, Hashable {
         try container.encodeIfPresent(self.requireUnlock, forKey: .requireUnlock)
         try container.encodeIfPresent(self.owner, forKey: .owner)
         try container.encodeIfPresent(self.logWithoutUnlock, forKey: .logWithoutUnlock)
+        try container.encodeIfPresent(self.allowInWidgets, forKey: .allowInWidgets)
         // Only when there is something: an entry without picks keeps the
         // exact shape it had before they existed.
         if !self.located.isEmpty {
@@ -114,6 +120,16 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     /// Whether opening this entry, or coming back to it, asks the owner first.
     var requiresUnlock: Bool {
         self.requireUnlock ?? true
+    }
+
+    /// Whether their names and numbers may show outside the app.
+    var allowsWidgets: Bool {
+        self.allowInWidgets ?? !self.requiresUnlock
+    }
+
+    /// Whether an entry may be written with no Face ID in between.
+    var logsDirectly: Bool {
+        !self.requiresUnlock || self.logWithoutUnlock == true
     }
 
     /// Whether `bundleID`'s app lists this entry: everything but another

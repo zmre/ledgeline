@@ -1,7 +1,7 @@
 // Pure helpers for Track's cards: how full a ring is, what a value reads as,
 // the streak in words. No DOM, no state.
 
-import type {Card, Chip, DayDot, Tracker} from "./types.js";
+import type {Card, Chip, DayDot, Entry, EntryAccount, Tracker} from "./types.js";
 
 /** How far toward the goal, 0–1 (a ring never draws past full); null without a goal. */
 export function ringFraction(card: Card | null, better: Tracker["better"] = null): number | null {
@@ -11,8 +11,8 @@ export function ringFraction(card: Card | null, better: Tracker["better"] = null
     const goal = flip * Number(card.goal);
     const value = flip * Number(card.value ?? "0");
     if (!Number.isFinite(goal) || !Number.isFinite(value) || goal <= 0) return null;
-    // A level (or a down-goal): how close the reading is to the target, from below or above.
-    if (card.span === null || better === "down") {
+    // A down-goal, or a level not told to go up: how close the reading is to the target from above.
+    if (better === "down" || (card.span === null && better !== "up")) {
         if (card.value === null) return 0;
         return value <= goal ? 1 : Math.max(0, Math.min(1, goal / value));
     }
@@ -101,15 +101,36 @@ export function completions(line: string, names: readonly {account: string; leaf
     const last = (words.at(-1) ?? "").toLowerCase();
     // Nothing typed yet, or a number: nothing to complete.
     if (last === "" || /^[\d.]/.test(last)) return [];
-    return names
+    const found = names
         .filter((n) => n.account.toLowerCase().startsWith(last) || n.leaf.toLowerCase().startsWith(last))
         .map((n) => (n.account.toLowerCase().startsWith(last) ? n.account : n.leaf))
-        .filter((name) => name.toLowerCase() !== last)
-        .slice(0, max);
+        .filter((name) => name.toLowerCase() !== last);
+    // One account may be tracked in several journals.
+    return [...new Set(found)].slice(0, max);
 }
 
 /** `line` with its last word replaced by `word`, and a space. */
 export function complete(line: string, word: string): string {
     const at = line.search(/\S+$/);
     return `${at < 0 ? line : line.slice(0, at)}${word} `;
+}
+
+/** Where an entry made from included CSV data came from; `null` for one written in the books. */
+export const csvNote = (entry: Entry): string | null =>
+    entry.rules === null
+        ? null
+        : `From line ${entry.line} of ${entry.file}, by the rules in ${entry.rules}. It is read-only here: change either file to change it.`;
+
+/** Why an entry can't be marked as a template; `null` when it can: it needs a header of its own, in a journal. */
+export const noTemplate = (entry: Entry): string | null => {
+    if (/\.(timedot|timeclock)$/i.test(entry.file)) return "An entry in a time file can't be a template; pick a journal entry.";
+    if (entry.rules !== null) return "An entry from CSV data can't be a template; pick a journal entry.";
+    return null;
+};
+
+/** The accounts a new tracker in `journal` may be made from: its own, but for those declared as trackers. */
+export function newTrackerAccounts(accounts: readonly EntryAccount[], trackers: readonly Tracker[], journal: string): string[] {
+    const taken = new Set(trackers.filter((t) => t.source === "declared" && t.journal === journal).map((t) => t.account));
+    const own = accounts.filter((a) => (journal === "" || a.journal === journal) && !taken.has(a.account));
+    return [...new Set(own.map((a) => a.account))];
 }

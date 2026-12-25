@@ -16,7 +16,8 @@ use super::options::{ColorChoice, Common, NumberFormat};
 use super::scale::decimals_for;
 use super::theme;
 use crate::Warning;
-use crate::table::{DataTable, Quantity, Row, TableKind};
+use crate::table::{Conversion, DataTable, Quantity, Row, TableKind};
+use crate::text::shell_quote;
 
 /// The label of the folded tail (Ledgeline's `OTHER_LABEL`).
 pub const OTHER: &str = "(other)";
@@ -181,8 +182,8 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// Read `table` for a chart. Warnings: other commodities not shown, a
-    /// `commodity=` the table doesn't have.
+    /// Read `table` for a chart. Warnings: other commodities to choose from,
+    /// a `commodity=` the table doesn't have.
     #[must_use]
     pub fn build(table: &DataTable, common: &Common, warnings: &mut Vec<Warning>) -> Self {
         let commodity = choose_commodity(table, common, warnings);
@@ -381,42 +382,104 @@ fn invert_series(s: &mut Series) {
 }
 
 /// The commodity to show: `commodity=` when the table has it, else the
-/// table's default. Warns about the others.
+/// table's default. Warns when there was a choice to make: other commodities
+/// that aren't shown, but for the amounts a report at cost or market value
+/// couldn't convert ([`left_out`] says those).
 fn choose_commodity(table: &DataTable, common: &Common, warnings: &mut Vec<Warning>) -> String {
     let all = table.commodities();
     let fallback = table.default_commodity().unwrap_or("").to_string();
-    let chosen = match &common.commodity {
-        Some(wanted) if all.iter().any(|c| c == wanted) => wanted.clone(),
-        Some(wanted) => {
-            if !all.is_empty() {
-                warnings.push(Warning::new(
-                    None,
-                    format!(
-                        "`commodity={wanted}`: the table has no {wanted}; showing {}",
-                        shown(&fallback)
-                    ),
-                ));
-            }
-            fallback
-        }
-        None => fallback,
-    };
-    let others: Vec<&str> = all.iter().copied().filter(|c| *c != chosen).collect();
-    if !others.is_empty() && common.commodity.as_deref() != Some(chosen.as_str()) {
+    let wanted = common.commodity.as_deref();
+    if let Some(wanted) = wanted.filter(|w| all.contains(w)) {
+        return wanted.to_string();
+    }
+    let others: Vec<&str> = all
+        .iter()
+        .copied()
+        .filter(|c| *c != fallback && table.is_shown_commodity(c))
+        .collect();
+    let showing = shown(&fallback);
+    if let Some(wanted) = wanted.filter(|_| !all.is_empty()) {
+        let also = if others.is_empty() {
+            String::new()
+        } else {
+            format!("; it also has {}", list(&others))
+        };
         warnings.push(Warning::new(
             None,
             format!(
-                "the table also has {}; showing {} (choose with commodity=)",
-                others
-                    .iter()
-                    .map(|c| shown(c))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                shown(&chosen)
+                "`commodity={wanted}`: the data has no {wanted}, so this shows {showing}{also}"
+            ),
+        ));
+    } else if !others.is_empty() {
+        let unpriced = table
+            .converted
+            .as_ref()
+            .filter(|c| c.into.is_empty())
+            .and_then(|c| c.target.as_deref())
+            .map(|target| format!("nothing here has a price in {target}; "))
+            .unwrap_or_default();
+        // The bare number can't be typed as a `commodity=`.
+        let choices = std::iter::once(fallback.as_str())
+            .chain(others.iter().copied())
+            .filter(|c| !c.is_empty())
+            .take(2)
+            .map(|c| format!("`commodity={}`", shell_quote(c, false)))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        warnings.push(Warning::new(
+            None,
+            format!(
+                "{unpriced}this shows only {showing}, and the data also has {}; to choose, add \
+                 {choices}",
+                list(&others)
             ),
         ));
     }
-    chosen
+    fallback
+}
+
+/// What a chart of a report at cost or market value leaves out: the amounts
+/// with no cost or price to convert, unless `commodity=` asks for them.
+/// `None` when it leaves out none.
+///
+/// Not a warning, since there is nothing to choose; but a total without them
+/// is short, so the block's expanded view and the editor say so.
+#[must_use]
+pub fn left_out(table: &DataTable, common: &Common) -> Option<String> {
+    let converted = table.converted.as_ref()?;
+    let missing = table.unconverted();
+    if missing.is_empty()
+        || common
+            .commodity
+            .as_deref()
+            .is_some_and(|wanted| missing.contains(&wanted))
+    {
+        return None;
+    }
+    let lacks = match converted.by {
+        Conversion::Cost => "cost",
+        Conversion::Value => "market price",
+        Conversion::CostThenValue => "cost or market price",
+    };
+    let target = converted
+        .target
+        .as_ref()
+        .map(|target| format!(" in {target}"))
+        .unwrap_or_default();
+    Some(format!(
+        "Not included: amounts in {} with no {lacks}{target}.",
+        list(&missing)
+    ))
+}
+
+/// Commodities for a message: `$`, `$ and EUR`, `$, EUR and mi`.
+fn list(commodities: &[&str]) -> String {
+    let names: Vec<String> = commodities.iter().map(|c| shown(c)).collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
 }
 
 /// A commodity for a message: the bare number is "plain numbers".
@@ -904,8 +967,25 @@ fn unit_word(word: &str, value: Dec) -> String {
     pluralizer::pluralize(word, if one { 1 } else { 2 }, false)
 }
 
+/// A quantity outside any table, as words. A symbol goes where money's does
+/// (`$12.50`, in the books' `style` when they declare one); any other unit
+/// after the number as the books write it, agreeing with it when it is a word
+/// (`3.5 mi`, `1 page`).
+pub(crate) fn quantity_text(value: Dec, unit: &str, style: Option<&AmountStyle>) -> String {
+    let symbol = plain_style(unit, value.places);
+    if symbol.side == CommoditySide::Left {
+        return format_amount(unit, value, style.unwrap_or(&symbol), MAX_QUANTITY_DECIMALS);
+    }
+    let number = plain_decimal(value);
+    match unit {
+        "" => number,
+        word if is_word(word) => format!("{number} {}", unit_word(word, value)),
+        unit => format!("{number} {unit}"),
+    }
+}
+
 /// Hours as `1h 30m` (`45m`, `2h`), rounded to the minute.
-fn duration(hours: Dec) -> String {
+pub(crate) fn duration(hours: Dec) -> String {
     let minutes = hours
         .mul(Dec::new(60, 0))
         .ok()
@@ -987,6 +1067,17 @@ mod tests {
         assert_eq!(duration(Dec::new(75, 2)), "45m");
         assert_eq!(duration(Dec::new(2, 0)), "2h");
         assert_eq!(duration(Dec::new(-5, 1)), "-30m");
+    }
+
+    #[test]
+    fn quantities_read_as_words() {
+        let q = |m, p, unit| quantity_text(Dec::new(m, p), unit, None);
+        assert_eq!(q(35, 1, "mi"), "3.5 mi");
+        assert_eq!(q(1, 0, "page"), "1 page");
+        assert_eq!(q(2, 0, "page"), "2 pages");
+        assert_eq!(q(2, 0, "USD"), "2 USD");
+        assert_eq!(q(3, 0, ""), "3");
+        assert_eq!(q(-1250, 2, "$"), "$-12.50");
     }
 
     #[test]

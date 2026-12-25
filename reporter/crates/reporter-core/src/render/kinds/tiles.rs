@@ -15,7 +15,7 @@ use super::super::options::{
 };
 use super::super::scale::Linear;
 use super::super::svg::{Anchor, Canvas, Font, Mark, n};
-use super::super::{Drawn, RenderContext};
+use super::super::{Drawn, RenderContext, figure as data};
 use super::{BODY, PAD, SMALL, chart_title, empty};
 use crate::Warning;
 use crate::table::DataTable;
@@ -74,8 +74,8 @@ fn figure(c: &mut Canvas, top: f64, fig: &Figure<'_>, right_reserve: f64) -> f64
 
 /// The latest twelve values as a sparkline in the top-right corner.
 fn sparkline(c: &mut Canvas, top: f64, values: &[Dec]) {
-    let tail = &values[values.len().saturating_sub(12)..];
-    if tail.len() < 3 {
+    let tail = data::spark_tail(values);
+    if tail.is_empty() {
         return;
     }
     let (lo, hi) = tail
@@ -207,7 +207,8 @@ pub(super) fn value(
     let w = tile_width(ctx);
     let mut c = Canvas::new(w, 0.0);
     let top = PAD;
-    let spark = o.of != ValueOf::Total && s.values.len() >= 3 && w >= 300.0;
+    let has_trend = o.of != ValueOf::Total && s.values.len() >= 3;
+    let spark = has_trend && w >= 300.0;
     let value_plain = Fmt::plain(value);
     let mut y = figure(
         &mut c,
@@ -240,6 +241,7 @@ pub(super) fn value(
         );
         y += 18.0;
     }
+    let mut meter = None;
     if let (Some(g), Some(text)) = (goal, &goal_text) {
         c.text(PAD, y + 8.0, text, Anchor::Start, Font::num(BODY), "tm");
         let (fill, state) = meter_state(value, g, better);
@@ -260,10 +262,29 @@ pub(super) fn value(
             c.text(w - PAD, y + 8.0, word, Anchor::End, Font::plain(BODY), "tm");
         }
         y = ty + 8.0;
+        meter = Some(data::Meter {
+            text: text.clone(),
+            share: data::place(share),
+            state,
+            tone: data::Tone::of(fill),
+        });
     }
     c.height = y + PAD;
+    let shown = data::Value {
+        label: label_text,
+        value: formatted,
+        period,
+        goal: meter,
+        spark: if has_trend {
+            data::spark(&s.values)
+        } else {
+            Vec::new()
+        },
+        color: data::color("c1"),
+    };
     Drawn {
         canvas: Some(c),
+        figure: Ok(data::Shape::Value(shown)),
         html: None,
         title: chart_title(common.title.as_deref(), || s.label.clone()),
         alt: format!("{aria}."),
@@ -272,7 +293,11 @@ pub(super) fn value(
 
 /// A meter's fill and its word: accent toward the goal, then the status
 /// the direction gives (dataviz: the fill carries severity).
-fn meter_state(value: Dec, goal: Dec, better: Better) -> (&'static str, Option<&'static str>) {
+pub(crate) fn meter_state(
+    value: Dec,
+    goal: Dec,
+    better: Better,
+) -> (&'static str, Option<&'static str>) {
     let (value, goal) = (abs(value), abs(goal));
     match better {
         Better::Up if value >= goal => ("good", Some("goal met")),
@@ -442,8 +467,37 @@ pub(super) fn change(
         y = ay + 8.0;
     }
     c.height = y + PAD;
+    let verdict = delta_words.as_ref().and_then(|(_, _, _, v)| *v);
+    let shown = data::Change {
+        label: label_text,
+        value: formatted,
+        delta: delta_words.as_ref().map(|(text, ..)| text.clone()),
+        direction: match &delta_words {
+            None => data::Direction::None,
+            Some((_, _, d, _)) => match d.cmp(&Dec::zero()) {
+                std::cmp::Ordering::Greater => data::Direction::Up,
+                std::cmp::Ordering::Less => data::Direction::Down,
+                std::cmp::Ordering::Equal => data::Direction::Flat,
+            },
+        },
+        tone: match verdict {
+            Some(true) => data::Tone::Good,
+            Some(false) => data::Tone::Bad,
+            None => data::Tone::None,
+        },
+        verdict: verdict.map(|good| if good { "better" } else { "worse" }),
+        compared: delta_words.as_ref().map(|(_, vs, ..)| format!("vs {vs}")),
+        period: period_text(
+            frame.points[last].start,
+            frame.points[last].end,
+            ctx.today(),
+        ),
+        spark: data::spark(&s.values),
+        color: data::color("c1"),
+    };
     Drawn {
         canvas: Some(c),
+        figure: Ok(data::Shape::Change(shown)),
         html: None,
         title: chart_title(common.title.as_deref(), || format!("{} change", s.label)),
         alt: format!("{aria}."),
@@ -582,8 +636,29 @@ pub(super) fn average(
         );
     }
     c.height = label_y + PAD;
+    let position = |v: Dec| data::place((scale.at(px(v)).clamp(x0, x1) - x0) / (x1 - x0));
+    let end = |v: Dec, text: String, words| data::RangeEnd {
+        text,
+        words,
+        position: position(v),
+    };
+    let shown = data::Average {
+        label: label_text,
+        value: formatted,
+        period: match (frame.points.first(), frame.points.last()) {
+            (Some(a), Some(b)) => period_text(a.start, b.end, ctx.today()),
+            _ => None,
+        },
+        low: end(lo, lo_text, range_word.0),
+        high: end(hi, hi_text, range_word.1),
+        position: position(avg),
+        latest: frame.fmt.exact(s.last()),
+        spark: data::spark(&s.values),
+        color: data::color("c1"),
+    };
     Drawn {
         canvas: Some(c),
+        figure: Ok(data::Shape::Average(shown)),
         html: None,
         title: chart_title(common.title.as_deref(), || format!("{} average", s.label)),
         alt: format!("{aria}."),

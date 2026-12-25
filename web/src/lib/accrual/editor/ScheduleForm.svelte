@@ -5,7 +5,9 @@
     // the section writes the source tags onto the card and re-asks the engine
     // for the preview. Optional dates use DateInput (WebKit paints today into
     // an empty native date field).
+    import Combobox from "#ui/components/Combobox.svelte";
     import DateInput from "#ui/components/DateInput.svelte";
+    import {asOptions, matchAccountOptions} from "#ui/ui/comboMatch.js";
     import {CONTRACT_KINDS, type ContractKind, type Party} from "../types";
     import {defaultDescription, TERM_CHIPS, type ScheduleDraft} from "../model";
 
@@ -46,6 +48,9 @@
     } = $props();
 
     const uid = $props.id();
+    const accounts = $derived(asOptions(accountNames));
+    const parties = $derived(asOptions(partyNames));
+    const partyLabel = $derived(partyKind === "vendor" ? "Vendor" : "Customer");
     const usesEndDate = $derived(draft.term.through !== undefined);
 
     function patch(changes: Partial<ScheduleDraft>): void {
@@ -70,19 +75,18 @@
         <p class="rounded bg-info/10 px-2 py-1 text-xs" data-testid="accrual-renewal-banner">{banner}</p>
     {/if}
     {#if !endOnly}
-        <label class="flex flex-col gap-1">
-            <span class="text-xs text-muted">{partyKind === "vendor" ? "Vendor" : "Customer"} (optional)</span>
-            <input
-                class="input input-sm"
-                list="{uid}-parties"
-                value={draft.party?.name ?? ""}
-                oninput={(event) => setParty(event.currentTarget.value)}
-                data-testid="accrual-party"
+        <div class="flex flex-col gap-1">
+            <span class="text-xs text-muted">{partyLabel} (optional)</span>
+            <Combobox
+                bind:value={() => draft.party?.name ?? "", setParty}
+                options={parties}
+                label="{partyLabel} (optional)"
+                suggestOnly
+                chevron={false}
+                {disabled}
+                testid="accrual-party"
             />
-            <datalist id="{uid}-parties">
-                {#each partyNames as name (name)}<option value={name}></option>{/each}
-            </datalist>
-        </label>
+        </div>
         {#if partySuggestion !== null && draft.party === null}
             <button
                 type="button"
@@ -140,19 +144,19 @@
         </div>
     {/if}
     {#if !endOnly}
-        <label class="flex flex-col gap-1">
+        <div class="flex flex-col gap-1">
             <span class="text-xs text-muted">Recognize into</span>
-            <input
-                class="input input-sm"
-                list="{uid}-accounts"
-                value={draft.lines[0]?.targetAccount ?? ""}
-                oninput={(event) => setTarget(event.currentTarget.value)}
-                data-testid="accrual-target"
+            <Combobox
+                bind:value={() => draft.lines[0]?.targetAccount ?? "", setTarget}
+                options={accounts}
+                match={matchAccountOptions}
+                label="Recognize into"
+                suggestOnly
+                chevron={false}
+                {disabled}
+                testid="accrual-target"
             />
-            <datalist id="{uid}-accounts">
-                {#each accountNames as name (name)}<option value={name}></option>{/each}
-            </datalist>
-        </label>
+        </div>
         <div class="flex flex-col gap-1">
             <span class="text-xs text-muted">Timing</span>
             <label class="flex items-center gap-2">

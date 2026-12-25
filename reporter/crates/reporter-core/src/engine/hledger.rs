@@ -93,21 +93,32 @@ impl HledgerEngine {
         if let Some(table) = self.cache.get(&key) {
             return Ok(table);
         }
-        let output = {
+        let (unchanged, output) = {
             let _permit = self.limiter.acquire();
-            self.hledger
+            // Last thing before hledger reads the files: rules edited since
+            // the pre-flight may hold a command by now.
+            let unchanged = inputs
+                .check_again()
+                .map_err(|refused| EngineError::Command(refused.to_string()))?;
+            let output = self
+                .hledger
                 .invoke(&key.argv)
                 .current_dir(inputs.root())
                 .max_output(MAX_OUTPUT_BYTES)
                 .timeout(TIMEOUT)
                 .run()
-                .map_err(EngineError::Hledger)?
+                .map_err(EngineError::Hledger)?;
+            (unchanged, output)
         };
         if !output.success() {
             return Err(EngineError::failed(&output.stderr_lossy(), inputs));
         }
-        let table = super::check_cells(DataTable::from_hledger_json(spec, &output.stdout)?)?;
-        self.cache.insert(key, table.clone());
+        let table = super::check_cells(DataTable::from_hledger_json(spec, &output.stdout)?)?
+            .with_conversion(spec, inputs, &key.today);
+        // The key names the files as they were.
+        if unchanged {
+            self.cache.insert(key, table.clone());
+        }
         Ok(table)
     }
 }

@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "report": "reports/kinds.md",
+  "reportTitle": "One of each",
+  "id": "lr-change",
+  "title": "Spending",
+  "days": [
+    {
+      "day": "2026-12-23",
+      "figures": [
+        {
+          "kind": "change",
+          "label": "Spending",
+          "value": "$290.55",
+          "delta": "$-39.10 (-11.9%)",
+          "direction": "down",
+          "tone": "good",
+          "verdict": "better",
+          "compared": "vs Nov 2026",
+          "period": "Dec 2026 so far",
+          "spark": [
+            337.75,
+            349.35,
+            329.65,
+            290.55
+          ],
+          "color": {
+            "light": "#422ad5",
+            "dark": "#615dff"
+          },
+          "title": "Spending",
+          "alt": "Spending: $290.55, $-39.10 (-11.9%) vs Nov 2026, better."
+        }
+      ],
+      "problem": null
+    },
+    {
+      "day": "2026-12-24",
+      "figures": [
+        {
+          "kind": "change",
+          "label": "Spending",
+          "value": "$290.55",
+          "delta": "$-39.10 (-11.9%)",
+          "direction": "down",
+          "tone": "good",
+          "verdict": "better",
+          "compared": "vs Nov 2026",
+          "period": "Dec 2026 so far",
+          "spark": [
+            337.75,
+            349.35,
+            329.65,
+            290.55
+          ],
+          "color": {
+            "light": "#422ad5",
+            "dark": "#615dff"
+          },
+          "title": "Spending",
+          "alt": "Spending: $290.55, $-39.10 (-11.9%) vs Nov 2026, better."
+        }
+      ],
+      "problem": null
+    }
+  ]
+}

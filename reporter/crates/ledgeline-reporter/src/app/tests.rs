@@ -327,6 +327,38 @@ async fn blocks_render_with_a_stable_generation() {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// Amounts a report at cost couldn't convert are a note on the block, not a
+/// warning on the page.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_chart_at_cost_leaves_out_is_a_note() {
+    let h = harness("books");
+    std::fs::write(
+        h.root.join("usage.journal"),
+        "2026-10-01 usage\n    (usage:alder)  900 HRS\n    (usage:basil)  4 HRS @@ $20.00\n",
+    )
+    .expect("journal");
+    std::fs::write(
+        h.root.join("reports/usage.md"),
+        "---\ntype: report\njournal: ../usage.journal\n---\n\n```ledgeline-report\n\
+         bal ^usage -M -B\n\nBar\n```\n",
+    )
+    .expect("report");
+    let body = json!({"path": "reports/usage.md", "width": 600});
+    let (status, all) = json_of(
+        &h.router,
+        request("POST", "/api/blocks/render-all", Some(body), true),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    let block = &all["blocks"][0];
+    assert_eq!(block["error"], Value::Null, "{block}");
+    assert_eq!(block["warnings"], json!([]));
+    assert_eq!(
+        block["notes"],
+        json!(["Not included: amounts in HRS with no cost."])
+    );
+}
+
 #[cfg(feature = "server")]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_to_a_journal_changes_only_the_blocks_that_read_it() {

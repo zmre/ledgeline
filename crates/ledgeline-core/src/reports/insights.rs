@@ -1733,6 +1733,7 @@ mod tests {
         Journal {
             source_name: String::new(),
             source_files: Vec::new(),
+            data_files: Vec::new(),
             transactions,
             time_transactions: Vec::new(),
             periodic_transactions: Vec::new(),

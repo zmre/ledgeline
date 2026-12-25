@@ -1985,8 +1985,8 @@ fn style_for(
     styles
         .iter()
         .find(|(declared, _)| declared == commodity)
-        .map_or_else(
-            || AmountStyle {
+        .map_or(
+            AmountStyle {
                 side: CommoditySide::Left,
                 spaced: false,
                 decimal_mark: Some('.'),

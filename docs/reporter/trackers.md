@@ -88,7 +88,7 @@ Metrics (<kbd>g</kbd> <kbd>m</kbd>) has a card per tracker: its value for the pe
 
 **Undo** puts the file back as it was before the entry, for the last 20 entries since the app started. It refuses once the file has changed since, and you undo by hand.
 
-**New tracker** (<kbd>N</kbd>) asks for an account, a kind (sum, level, check, duration or score), a unit and an optional goal, then writes the `account` directive and the goal. A money tracker needs `from:`, which you set in Settings → Accounts.
+**New tracker** (<kbd>N</kbd>) asks for an account, a kind (sum, level, check, duration or score), a unit and an optional goal, then writes the `account` directive and the goal. The account and the unit complete from those the journal already uses; type any other name to make a new one. A money tracker needs `from:`, which you set in Settings → Accounts.
 
 ### A tracker's detail
 
@@ -135,11 +135,15 @@ Each word that isn't the amount, a date, a tag or the note matches an account: t
 
 A word that matches several accounts lists them. <kbd>↑</kbd>, <kbd>↓</kbd> and <kbd>Enter</kbd> pick one. A bare number takes the commodity last used on either account. A `money` tracker with `from:` needs only its own name: `coffee 4.50`.
 
+### Several journals
+
+A folder can hold several journals, and two of them can track the same account, such as `admin` in both `business.journal` and `personal.journal`. The logger then names each tracker's journal. When a line fits both, it asks which one: pick with <kbd>↑</kbd>, <kbd>↓</kbd> and <kbd>Enter</kbd>. Nothing is written until you do.
+
 ### Favourites
 
 The logger lists ten slots. Slots 1 to 5 are favourites you pin; 6 to 0 are what you logged most recently. <kbd>⌘⌥1</kbd> to <kbd>⌘⌥0</kbd> pick a slot from the logger or from anywhere in the app. Then type a number and press <kbd>Enter</kbd>, or press <kbd>Space</kbd> to check off a check.
 
-<kbd>⌘⌥P</kbd> pins or unpins the entry you've picked or typed. A favourite can be a tracker with its commodity, a money pair, or an [entry template](#entry-templates). Favourites are kept per folder in `ui-prefs.toml`, never in the folder itself.
+<kbd>⌘⌥P</kbd> pins or unpins the entry you've picked or typed. A favourite can be a tracker with its commodity, a money pair, or an [entry template](#entry-templates). A favourite logs to the journal it was pinned from. Favourites are kept per folder in `ui-prefs.toml`, never in the folder itself.
 
 ## Full entry
 
@@ -147,8 +151,8 @@ Some entries need several postings: a finished book is `1 book` and `540 min`; a
 
 The form has the date chip, a description, tags (`name:value, …`), a note, and rows. Each row has:
 
-- an account, completed from the accounts the books declare or use;
-- an amount and a commodity, which starts as the account's `unit:`, else its last commodity;
+- an account, completed from the accounts the books declare or use (<kbd>↓</kbd> and <kbd>Enter</kbd> pick one);
+- an amount and a commodity, completed the same way, which starts as the account's `unit:`, else its last commodity;
 - **Level**, which writes a balance assignment (`= 225 lb`), as a level tracker does;
 - **Real**, which writes a real posting instead of a virtual one;
 - a posting comment, such as `3x5`.
@@ -177,7 +181,7 @@ A template is an ordinary transaction tagged `template:NAME`. It's real data and
 
 - **Using one.** Type its name in the quick logger: matching templates list under the line, and <kbd>Tab</kbd> or <kbd>Enter</kbd> opens the first in full entry. The description, tags (except `template:`), accounts, commodities and level and real flags are filled in. The amounts are empty with the template's own as placeholders, and <kbd>Tab</kbd> walks them. The new entry doesn't carry `template:`, so the template stays the one example.
 - **Making one in full entry.** Tick "Save as template named …" before you write the entry.
-- **Making one from an old entry.** In a tracker's detail, use **Use as template…** on a recent entry, or press <kbd>T</kbd> and choose one with <kbd>↑</kbd> and <kbd>↓</kbd>. It asks for a name and adds the tag to that transaction's header, changing nothing else. Entries in timedot and timeclock files can't be templates.
+- **Making one from an old entry.** In a tracker's detail, use **Use as template…** on a recent entry, or press <kbd>T</kbd> and choose one with <kbd>↑</kbd> and <kbd>↓</kbd>. It asks for a name and adds the tag to that transaction's header, changing nothing else. Entries in timedot and timeclock files, and entries from [included CSV data](../hledger-2.md#included-csv-data), can't be templates.
 - **Pinning one.** <kbd>⌘⌥P</kbd> while a template is open pins it to a slot. Templates you've used show among the recents.
 
 A template's entries go into the template's own file. Reporter finds templates by reading every transaction's tags each time, so editing or deleting a template in a text editor works. If two templates share a name, the latest by date wins and the Problems drawer says so. A template with balanced virtual postings `[like this]`, several amounts in one posting, or a cost is left out with a warning.

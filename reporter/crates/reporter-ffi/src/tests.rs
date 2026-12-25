@@ -176,6 +176,39 @@ fn a_refresh_finds_another_devices_edit() {
 }
 
 #[test]
+fn widget_files_are_written_and_then_left_alone() {
+    let f = fixture();
+    let out = f.books.with_file_name("widgets").join("health");
+    let write = || block_on(f.app.write_widget_files(out.to_string_lossy().into_owned())).unwrap();
+    let first = write();
+    assert!(first.changed, "{first:?}");
+    assert!(first.blocks > 5 && first.trackers > 5, "{first:?}");
+    let index: Value =
+        serde_json::from_slice(&std::fs::read(out.join("index.json")).unwrap()).unwrap();
+    assert_eq!(index["version"], 1);
+
+    let again = write();
+    // (Midnight may fall between the two.)
+    assert_eq!(
+        (again.blocks, again.trackers),
+        (first.blocks, first.trackers)
+    );
+    let now: Value =
+        serde_json::from_slice(&std::fs::read(out.join("index.json")).unwrap()).unwrap();
+    assert_eq!(again.changed, now["today"] != index["today"]);
+
+    let nowhere = f.books.join("health.journal").join("widgets");
+    let refused = block_on(
+        f.app
+            .write_widget_files(nowhere.to_string_lossy().into_owned()),
+    );
+    assert!(
+        matches!(refused, Err(MobileError::Internal { .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
 fn a_pdf_is_printed_from_the_apps_scheme_and_shared() {
     let f = fixture();
     let exported = api(

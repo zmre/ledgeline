@@ -17,7 +17,7 @@
 
     let {txn}: {txn: Transaction} = $props();
 
-    const canEdit = $derived(editing.canEdit);
+    const canEdit = $derived(editing.canEdit && txn.csv === undefined);
 
     let busy = $state(false);
 
