@@ -96,7 +96,7 @@ bal @../shared/spending.args -T
 ```
 
 - `@x.args` is relative to the report; `@/x.args` is relative to the folder you opened.
-- The file must be inside the folder, end in `.args`, and be at most 64 KiB.
+- The file must be inside the folder (a link that leads out of it is refused), end in `.args`, and be at most 64 KiB.
 - Blank lines and lines starting with `#` are skipped, and each line is trimmed. An args file can't name another args file.
 
 ### Display blocks

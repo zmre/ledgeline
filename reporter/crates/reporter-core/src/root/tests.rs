@@ -607,6 +607,79 @@ fn a_symlinked_journal_out_of_the_root_is_read_by_the_links_name() {
 
 #[cfg(unix)]
 #[test]
+fn an_inside_only_root_refuses_every_way_out() {
+    let books = Outside::new();
+    books.write("shared/x.journal", TXN);
+    books.link("books/link.journal", books.path("shared/x.journal"));
+    books.link("books/linked", books.path("shared"));
+    let root = ReportRoot::local_inside_only(&books.path("books"));
+    let absolute = books.path("shared/x.journal").display().to_string();
+    for entry in [
+        "../shared/x.journal",
+        "~/x.journal",
+        "link.journal",
+        "linked/x.journal",
+    ] {
+        match root.resolve_journals(&vp("r.md"), &frontmatter(&[entry])) {
+            Err(InputsError::BadEntry { refusal, .. }) => {
+                assert_eq!(refusal, Some(IncludeRefusal::NotFollowed), "{entry}");
+            }
+            other => panic!("{entry}: {other:?}"),
+        }
+    }
+    for include in [
+        "../shared/x.journal",
+        "../shared/*.journal",
+        absolute.as_str(),
+        "~/x.journal",
+        "link.journal",
+        "linked/x.journal",
+    ] {
+        books.write("books/main.journal", &format!("include {include}\n{TXN}"));
+        let (refusal, text) = refusal(root.preflight(&[vp("main.journal")]));
+        assert_eq!(
+            refusal,
+            Some(IncludeRefusal::NotFollowed),
+            "{include}: {text}"
+        );
+    }
+    books.write("books/main.journal", TXN);
+    let inputs = root.preflight(&[vp("main.journal")]).expect("passes");
+    assert!(inputs.outside_files().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn templates_and_args_files_are_not_read_through_a_folder_linked_out() {
+    let books = Outside::new();
+    books.write("shared/t.html", "<p>theirs</p>");
+    books.write("shared/a.args", "bal\n");
+    books.link("books/linked", books.path("shared"));
+    std::fs::create_dir(books.path("books/own")).expect("mkdir");
+    books.write("books/own/t.html", "<p>ours</p>");
+    books.write("books/own/a.args", "bal\n");
+    books.link("books/alias", "own");
+    for root in [
+        books.root(),
+        ReportRoot::local_inside_only(&books.path("books")),
+    ] {
+        let template = |file: &str| root.template_source(&vp("r.md"), file);
+        let args = |file: &str| {
+            let path = ArgsPath::resolve(file, "").expect("a path in the root");
+            root.args(&vp("r.md")).read_args(&path)
+        };
+        let error = template("/linked/t.html").expect_err("refused").to_string();
+        assert!(error.contains("through a link"), "{error}");
+        let error = args("/linked/a.args").expect_err("refused");
+        assert!(error.contains("through a link"), "{error}");
+        // A link that stays inside is fine.
+        assert_eq!(template("/alias/t.html").as_deref(), Ok("<p>ours</p>"));
+        assert_eq!(args("/alias/a.args").as_deref(), Ok("bal\n"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn links_into_hidden_or_system_places_are_refused() {
     let books = Outside::new();
     books.write(".hidden/x.journal", TXN);

@@ -63,14 +63,55 @@ Writes each block's chart as SVG: one file with `-o`, or `ID.svg` for every char
 ## embed
 
 ```sh
-ledgeline-reporter embed FILE.md… [--check] [--prune] [--images inline|files] [--today DATE] [--root DIR]
+ledgeline-reporter embed FILE.md… [--check] [--prune] [--images inline|files] [--today DATE] [--root DIR] [--inside-only] [--json]
 ```
 
-Runs every block and writes [snapshots](snapshots.md) into the reports. A failed block becomes a caution callout in the file and an error on stderr.
+Runs every block and writes [snapshots](snapshots.md) into the reports. A failed block becomes a caution callout in the file and an error on stderr. Files read from outside the folder are listed on stderr.
 
 - `--check` writes nothing and exits 1 if any report would change.
 - `--prune` also removes orphan `NAME.snapshots/` folders beside the reports, deleting only `lr-*.svg` files.
 - `--images` beats the frontmatter's `snapshot-images:` and `ledgeline.toml`.
+- `--inside-only` refuses a report whose journals, or anything they include, are outside the folder or behind a link that leads out of it. Those files aren't opened, and the report isn't written. [The folder](#finding-the-folder-and-journal) depends on where the report is; add `--root` to set it yourself.
+- `--json` prints the outcome as JSON on stdout, for a program that runs `embed`. Messages still go to stderr.
+
+### JSON output
+
+```json
+{
+  "error": null,
+  "reports": [
+    {
+      "path": "reports/garden.md",
+      "status": "updated",
+      "written": true,
+      "images": { "written": [], "removed": [] },
+      "error": null,
+      "blocks": [
+        { "id": "lr-3f2a91c0", "line": 9, "error": null, "warnings": [] }
+      ],
+      "outside": ["../shared/garden.journal"],
+      "warnings": []
+    }
+  ],
+  "pruned": []
+}
+```
+
+- `reports` has one entry for each report, in the order you named them. Every path is relative to the folder.
+- `status` is one of:
+  - `updated`: the report, its images or its images folder changed. Blocks may still have failed; see `blocks`.
+  - `unchanged`: the results are the same, so nothing was written.
+  - `stale`: with `--check`, the report would change.
+  - `changed-on-disk`: something else changed the report while its blocks ran, so its text wasn't written. Its image files may have been; see `images`. Run it again.
+  - `failed`: an error stopped it, and `error` says what. The report is usually left as it was, but `written` is true when the error came after it was written, while removing old images.
+- `written` is true when the report's own text was replaced. `images` lists the SVG files written and removed; with `--check`, the ones that would be. Both are right whatever the `status`.
+- `blocks` lists the report's blocks, with the line each one's fence starts on. It is empty when the report failed before they ran. `error` is the block's error, or `null`.
+- `outside` lists the files read from outside the folder. It is empty when the report failed before its blocks ran.
+- `warnings`, on a report and on each block, holds what stderr calls warnings.
+- `pruned` lists each folder `--prune` cleaned, as `folder`, `removed` and `error`.
+- The top-level `error` is set when a usage or I/O error (exit code 2) stopped the run. `reports` then holds what was finished before it. An unknown option prints no JSON.
+
+Later versions may add keys, so ignore the ones you don't know.
 
 ## export
 
@@ -125,3 +166,7 @@ Goals that [stack](goals.md#goals-of-several-periods-add-up) get a warning on st
 | 0 | All went well. |
 | 1 | Problems were found: a block that doesn't validate or run, a journal that can't be resolved or fails pre-flight, a refused entry, or a stale report under `embed --check`. |
 | 2 | A usage or I/O error: a bad argument, an unreadable file, no hledger where one is needed. |
+| 3 | `embed` only: every report was embedded, but a block failed. The report holds its error as a caution. |
+| 4 | `embed` only: a report changed on disk while its blocks ran, so it wasn't written. Run it again. |
+
+When several apply to one `embed`, 2 comes first, then 1, 4 and 3. `embed --check` never exits 3 or 4: a failed block there is 1.

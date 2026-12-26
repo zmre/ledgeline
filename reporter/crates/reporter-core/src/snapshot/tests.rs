@@ -423,7 +423,8 @@ fn update(root: &ReportRoot, path: &str, dry: bool) -> Result<Changes, StoreErro
         },
     )
     .unwrap();
-    write(root, &path, &revision, &embedded, dry)
+    let mut changes = Changes::default();
+    write(root, &path, &revision, &embedded, dry, &mut changes).map(|()| changes)
 }
 
 fn names(dir: &Path) -> Vec<String> {
@@ -600,7 +601,7 @@ fn a_concurrent_edit_wins() {
         &report,
         &outcomes(&report),
         &Request {
-            images: SnapshotImages::Inline,
+            images: SnapshotImages::Files,
             report_stem: "r",
             now: &now,
         },
@@ -611,9 +612,13 @@ fn a_concurrent_edit_wins() {
         format!("{FILES_DOC}\nTyped meanwhile.\n"),
     )
     .unwrap();
-    let error = write(&root, &path, &revision, &embedded, false).unwrap_err();
+    let mut changes = Changes::default();
+    let error = write(&root, &path, &revision, &embedded, false, &mut changes).unwrap_err();
     assert_eq!(error, StoreError::Changed("r.md".to_string()));
     assert!(error.to_string().contains("changed on disk"), "{error}");
+    // The images went first, and the caller is told so.
+    assert!(!changes.report);
+    assert_eq!(changes.written.len(), 2);
     assert!(
         fs::read_to_string(dir.path().join("r.md"))
             .unwrap()
@@ -638,10 +643,14 @@ fn orphans_are_listed_and_pruned_only_on_request() {
     // An update of the renamed report never touches the old folder.
     update(&root, "reports/cash.md", false).unwrap();
     assert_eq!(names(&dir.path().join("reports/money.snapshots")).len(), 3);
-    let dry = prune_folder(&root, &orphans[0], true).unwrap();
+    let prune = |folder: &VaultPath, dry: bool| {
+        let mut changes = Changes::default();
+        prune_folder(&root, folder, dry, &mut changes).map(|()| changes)
+    };
+    let dry = prune(&orphans[0], true).unwrap();
     assert_eq!(dry.removed.len(), 2);
     assert_eq!(names(&dir.path().join("reports/money.snapshots")).len(), 3);
-    let done = prune_folder(&root, &orphans[0], false).unwrap();
+    let done = prune(&orphans[0], false).unwrap();
     assert_eq!(done.removed.len(), 2);
     assert_eq!(done.folder_removed, None, "keep.txt stays");
     assert_eq!(
@@ -649,7 +658,7 @@ fn orphans_are_listed_and_pruned_only_on_request() {
         vec!["keep.txt"]
     );
     assert!(orphan_folders(&root).0.is_empty());
-    assert!(prune_folder(&root, &vp("reports"), false).is_err());
+    assert!(prune(&vp("reports"), false).is_err());
 }
 
 #[cfg(unix)]
