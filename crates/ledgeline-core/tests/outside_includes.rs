@@ -19,7 +19,7 @@
 #![cfg(unix)]
 
 use ledgeline_core::model::Tindex;
-use ledgeline_core::parse::parse_journal_in;
+use ledgeline_core::parse::{IncludeRefusal, parse_journal_in};
 use ledgeline_core::vault::{LocalVault, Vault, VaultError, VaultPath};
 use ledgeline_core::{JournalEditor, parse_journal};
 use std::collections::HashMap;
@@ -469,4 +469,123 @@ fn an_unadmitted_outside_path_is_never_read() {
         vault.list_dir(&named.parent().expect("parent"), None),
         Err(VaultError::OutsideRoot { .. })
     ));
+}
+
+// ---------------------------------------------------------------------------
+// `..` after a link: the OS goes to the parent of what the link leads to
+// ---------------------------------------------------------------------------
+
+/// Checked against hledger 2.0.99 (2026-12-25): it reads the file beside the
+/// link's target. Reading the one beside the link would let a harmless file
+/// stand in for the one hledger opens.
+#[test]
+fn a_path_that_climbs_out_of_a_link_is_refused() {
+    let layout = Layout::new("climbs");
+    layout.write("books/secret.journal", SECRET);
+    layout.write("elsewhere/secret.journal", SECRET);
+    layout.write("elsewhere/deep/x.journal", TXN);
+    layout.write("books/2026/secret.journal", TXN);
+    layout.write("books/2026/sub/x.journal", TXN);
+    symlink(".", layout.folder().join("alias")).expect("link");
+    symlink("../../elsewhere/deep", layout.folder().join("out")).expect("link");
+    symlink("nowhere", layout.folder().join("dangling")).expect("link");
+    let absolute = format!("{}/alias/../secret.journal", layout.folder().display());
+    for include in [
+        "alias/../secret.journal",
+        "./sub/../alias/../secret.journal",
+        "out/../secret.journal",
+        "dangling/../secret.journal",
+        "journal:alias/../secret.journal",
+        "alias/../s?cret.journal",
+        "alias/../*.journal",
+        absolute.as_str(),
+    ] {
+        layout.main(&format!("include {include}\n"));
+        let (vault, main) = layout.vault();
+        let error = parse_journal_in(&vault, &main, &HashMap::new()).expect_err(include);
+        assert_eq!(
+            error.include_refusal(),
+            Some(IncludeRefusal::BeyondLinkedFolder),
+            "{include}: {error}"
+        );
+        assert!(!error.to_string().contains(SECRET), "{include}: {error}");
+    }
+}
+
+#[test]
+fn a_path_that_climbs_out_of_a_link_to_the_folder_beside_it_is_read() {
+    let layout = Layout::new("climbs_beside");
+    layout.write("books/2026/common.journal", TXN);
+    layout.write("books/2026/q1/x.journal", TXN);
+    symlink("q1", layout.folder().join("latest")).expect("link");
+    for include in ["latest/../common.journal", "q1/../common.journal"] {
+        layout.main(&format!("include {include}\n"));
+        let journal = layout.parse().expect(include);
+        assert_eq!(journal.transactions.len(), 1, "{include}");
+    }
+}
+
+#[test]
+fn an_outside_file_s_include_that_climbs_out_of_a_link_is_refused() {
+    let layout = Layout::new("climbs_outside");
+    layout.write("elsewhere/deep/y.journal", TXN);
+    layout.write("elsewhere/x.journal", SECRET);
+    layout.write("books/shared/x.journal", TXN);
+    layout.write("books/shared/rules.journal", "include lnk/../x.journal\n");
+    symlink("../../elsewhere/deep", layout.base.join("books/shared/lnk")).expect("link");
+    layout.main("include ../shared/rules.journal\n");
+    let (vault, main) = layout.vault();
+    let error = parse_journal_in(&vault, &main, &HashMap::new()).expect_err("refused");
+    assert_eq!(
+        error.include_refusal(),
+        Some(IncludeRefusal::BeyondLinkedFolder),
+        "{error}"
+    );
+}
+
+/// hledger places what a rules file names beside the name the rules file was
+/// reached by, links and all.
+#[test]
+fn rules_that_climb_out_of_a_link_are_never_handed_to_hledger() {
+    const RULES: &str = "fields date, description, amount\naccount1 assets:bank\n";
+    const CSV: &str = "2026-01-02,bread,-4\n";
+    let command = format!("{RULES}source ./bank.csv | touch canary\n");
+    let data = format!("{RULES}source ./bank.csv\n");
+    let layout = Layout::new("climbs_rules");
+    // Beside each link, files that are fine to read.
+    layout.write("books/2026/bank.csv", CSV);
+    layout.write("books/2026/secret.csv", CSV);
+    layout.write("books/2026/bank.rules", &data);
+    // Where the links' `..` really goes.
+    layout.write("books/secret.csv", SECRET);
+    layout.write("books/2026/own/bank.csv", CSV);
+    layout.write("books/2026/own/bank.rules", &command);
+    layout.write("books/2026/own/deep/top.rules", "include ../bank.rules\n");
+    layout.write(
+        "books/2026/outside.rules",
+        &format!("{RULES}source ../secret.csv\n"),
+    );
+    layout.write(
+        "books/2026/newest.rules",
+        &format!("{RULES}source ../s*.csv\n"),
+    );
+    symlink(".", layout.folder().join("alias")).expect("link");
+    symlink("own/deep", layout.folder().join("in")).expect("link");
+    for include in [
+        "in/../bank.rules",
+        "in/top.rules",
+        "alias/outside.rules",
+        "alias/newest.rules",
+        "alias/../secret.csv",
+    ] {
+        layout.main(&format!("include {include}\n"));
+        let journal = layout.parse().expect("the rest of the journal reads");
+        assert!(journal.transactions.is_empty(), "{include}");
+        let unread = journal.unsafe_for_hledger().expect(include);
+        assert!(
+            unread.message.contains("leave a linked folder"),
+            "{include}: {}",
+            unread.message
+        );
+    }
 }

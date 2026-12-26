@@ -671,7 +671,7 @@ impl program::RulesFiles for IncludedRules<'_, '_, '_> {
                 .ok()
                 .and_then(|from| from.parent())
                 .unwrap_or_default();
-            let named = place_written(vault, &folder, target).ok_or_else(|| unplaceable(target))?;
+            let named = place_written(vault, &folder, target, target)?;
             let file = self.reader.admit(&named, target)?;
             Ok((named, file))
         })();
@@ -725,7 +725,7 @@ fn source_spelling(source: &str) -> String {
 fn source_place(vault: &dyn Vault, rules: &VaultPath, source: &str) -> Option<VaultPath> {
     let written = admissible_spelling(&source_spelling(source), vault).ok()?;
     let written = written.replace(['*', '?'], "_");
-    place_written(vault, &rules.parent().unwrap_or_default(), &written)
+    place_written(vault, &rules.parent().unwrap_or_default(), &written, source).ok()
 }
 
 /// The file `source` names in the rules file `rules` (by the name it was
@@ -742,8 +742,7 @@ fn find_source(
     refuse_unread_glob(source)?;
     let written = admissible_spelling(&source_spelling(source), vault)?;
     let folder = rules.parent().unwrap_or_default();
-    let place =
-        |written: &str| place_written(vault, &folder, written).ok_or_else(|| unplaceable(source));
+    let place = |written: &str| place_written(vault, &folder, written, source);
     // No hidden check of its own below: a glob matches no hidden name, and
     // the guards follow for the file that wins.
     let candidates = if is_glob(&written) {

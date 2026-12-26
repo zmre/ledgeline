@@ -201,9 +201,10 @@ pub enum IncludeRefusal {
     Network,
     /// Not a regular file: a pipe, a socket or a device.
     NotRegularFile,
-    /// Written inside a file outside the folder, naming a file hledger reads
-    /// beyond a linked folder, which the folder has no name for
-    /// ([`place_from_linked`]).
+    /// Names a file hledger reads beyond a linked folder, which the folder has
+    /// no name for: written inside a file outside the folder
+    /// ([`place_from_linked`]), or climbing out of a link with `..`
+    /// ([`place_written`]).
     BeyondLinkedFolder,
     /// Outside the folder, on a vault that does not follow links out (a
     /// phone's, an in-memory one): the file can't be read there at all.
@@ -2422,8 +2423,35 @@ fn class_end(pattern: &[char], open: usize) -> Option<usize> {
 }
 
 /// Place a path a file *wrote* (an `include` target, a rules file's `source`)
-/// in the vault — **lexically**, relative to `base`, the writing file's own
-/// directory — or `None` when it cannot be named at all.
+/// in the vault, relative to `base`, the writing file's own directory.
+/// `as_written` is what an error quotes.
+///
+/// The name is worked out from the text alone ([`place_by_text`]), and hledger
+/// is handed the text and leaves `..` to the OS. `link/../x` is then beside
+/// what the link leads to, not beside the link, so checking one file would let
+/// hledger read another. Such a path is refused, on a vault whose files
+/// hledger can open.
+///
+/// # Errors
+/// [`IncludeRefusal::BeyondLinkedFolder`] for that; [`ParseError::Include`]
+/// for a path that can't be named at all.
+pub(crate) fn place_written(
+    vault: &dyn Vault,
+    base: &VaultPath,
+    written: &str,
+    as_written: &str,
+) -> Result<VaultPath, ParseError> {
+    if !is_home_spelling(written)
+        && vault.local_path(&VaultPath::root()).is_some()
+        && crate::vault::climbs_out_of_link(&vault.key(base).join(written))
+    {
+        return Err(climbs_out_of_link(as_written));
+    }
+    place_by_text(vault, base, written).ok_or_else(|| unplaceable(as_written))
+}
+
+/// [`place_written`]'s name for `written`, **lexically**, or `None` when it
+/// cannot be named at all.
 ///
 /// An absolute value, or one that climbs out with `..`, cannot be an inside
 /// [`VaultPath`] as written. It is resolved against the vault's keys (the
@@ -2437,11 +2465,7 @@ fn class_end(pattern: &[char], open: usize) -> Option<usize> {
 ///
 /// Callers that must stay inside the vault (a rules file's `source`) confine
 /// the result ([`confine`]), which refuses every outside path.
-pub(crate) fn place_written(
-    vault: &dyn Vault,
-    base: &VaultPath,
-    written: &str,
-) -> Option<VaultPath> {
+fn place_by_text(vault: &dyn Vault, base: &VaultPath, written: &str) -> Option<VaultPath> {
     // `~/x` is hledger's home directory, never a folder named `~` — it is
     // still a spelling here only on a vault with no home to expand it with.
     if is_home_spelling(written) {
@@ -2757,8 +2781,12 @@ fn place_include(
 ) -> Result<VaultPath, ParseError> {
     match linked_out(includer, ctx) {
         Some(linked) => place_from_linked(written, as_written, includer, &linked.target, ctx),
-        None => place_written(ctx.vault, &includer.parent().unwrap_or_default(), written)
-            .ok_or_else(|| unplaceable(as_written)),
+        None => place_written(
+            ctx.vault,
+            &includer.parent().unwrap_or_default(),
+            written,
+            as_written,
+        ),
     }
 }
 
@@ -2815,15 +2843,17 @@ fn place_from_linked(
     target: &Path,
     ctx: &Ctx,
 ) -> Result<VaultPath, ParseError> {
-    let candidate = place_written(ctx.vault, &linked.parent().unwrap_or_default(), written);
+    let candidate = place_by_text(ctx.vault, &linked.parent().unwrap_or_default(), written);
     if is_home_spelling(written) {
         // No home to resolve against (a phone): the spelling is all there is.
         return candidate.ok_or_else(|| unplaceable(as_written));
     }
     let real_dir = target.parent().unwrap_or(target);
-    let wanted = crate::vault::canonicalize_deepest(&crate::vault::lexically_normalize(
-        &real_dir.join(written),
-    ));
+    let native = real_dir.join(written);
+    if crate::vault::climbs_out_of_link(&native) {
+        return Err(climbs_out_of_link(as_written));
+    }
+    let wanted = crate::vault::canonicalize_deepest(&crate::vault::lexically_normalize(&native));
     if let Some(inside) = crate::vault::place_native(ctx.vault, &wanted) {
         return Ok(inside);
     }
@@ -2845,6 +2875,19 @@ fn unreachable_from_link(as_written: &str) -> ParseError {
              hledger reads for it lies beyond a linked folder, where Ledgeline cannot name it \
              from the journal folder; include it by a path that does not pass through a link, \
              or link it into the journal folder"
+        ),
+    }
+}
+
+/// The refusal for a path that climbs out of a link with `..`
+/// ([`place_written`]).
+fn climbs_out_of_link(as_written: &str) -> ParseError {
+    ParseError::IncludeRefused {
+        refusal: IncludeRefusal::BeyondLinkedFolder,
+        message: format!(
+            "'{as_written}' uses `..` to leave a linked folder, and hledger then reads from \
+             beside the folder the link leads to, not beside the link; write the path without \
+             going through the link"
         ),
     }
 }
@@ -3081,7 +3124,7 @@ pub fn admit_named_journal(
     written: &str,
 ) -> Result<VaultPath, ParseError> {
     let expanded = admissible_spelling(written, vault)?;
-    let lexical = place_written(vault, base, &expanded).ok_or_else(|| unplaceable(written))?;
+    let lexical = place_written(vault, base, &expanded, written)?;
     let (path, target) = resolve_placed(vault, lexical, written)?;
     if target.is_none()
         && let Some(hidden) = hidden_component(&path, &VaultPath::root())
