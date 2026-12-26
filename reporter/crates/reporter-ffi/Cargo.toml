@@ -35,6 +35,7 @@ ledgeline-reporter = { path = "../ledgeline-reporter", default-features = false,
 async-trait = "0.1"
 # Waiting for a foreign future on a blocking thread.
 futures = "0.3"
+thiserror = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
 
 # As ledgeline-ffi: UniFFI only on Apple targets (macOS included, where the

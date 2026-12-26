@@ -530,7 +530,7 @@ pub(super) fn average(
     ctx: &RenderContext,
     warnings: &mut Vec<Warning>,
 ) -> Drawn {
-    let frame = Frame::build(table, common, warnings);
+    let mut frame = Frame::build(table, common, warnings);
     if frame.is_empty() {
         return empty(ctx, common.title.as_deref(), "Average", "No data");
     }
@@ -540,7 +540,18 @@ pub(super) fn average(
             "Average needs several periods (add -D, -W or -M, or use a register)",
         ));
     }
-    let s = frame.total_series();
+    // The span asked for, whichever of its periods count.
+    let period = match (frame.points.first(), frame.points.last()) {
+        (Some(a), Some(b)) => period_text(a.start, b.end, ctx.today()),
+        _ => None,
+    };
+    let mut s = frame.total_series();
+    if o.skip_empty {
+        let recorded: Vec<bool> = s.values.iter().map(|v| !v.is_zero()).collect();
+        let mut keep = recorded.iter().copied();
+        frame.points.retain(|_| keep.next().unwrap_or(false));
+        s.values.retain(|v| !v.is_zero());
+    }
     let Some(avg) = mean(&s.values) else {
         return empty(ctx, common.title.as_deref(), "Average", "No data");
     };
@@ -645,10 +656,7 @@ pub(super) fn average(
     let shown = data::Average {
         label: label_text,
         value: formatted,
-        period: match (frame.points.first(), frame.points.last()) {
-            (Some(a), Some(b)) => period_text(a.start, b.end, ctx.today()),
-            _ => None,
-        },
+        period,
         low: end(lo, lo_text, range_word.0),
         high: end(hi, hi_text, range_word.1),
         position: position(avg),

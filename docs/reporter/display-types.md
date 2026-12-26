@@ -136,6 +136,7 @@ Average
 | Option | Values | Does |
 | --- | --- | --- |
 | `range` | `minmax`, `p10p90` | The bar's ends: lowest to highest period (default), or the 10th to 90th percentile. |
+| `skip-empty` | `yes`, `no` | Leave out periods with nothing recorded, such as nights without a Watch. By default they count as zero. |
 
 ## Top
 

@@ -257,3 +257,73 @@ fn folders_and_samples_that_cant_be_used_are_refused() {
     assert!(matches!(refused, Err(MobileError::InvalidRequest { .. })));
     assert!(dir.path().join("mine.journal").is_file());
 }
+
+#[test]
+fn health_is_set_up_and_kept_without_opening_the_books() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("main.journal"), "; mine\n").unwrap();
+    let open = |main: &str| {
+        HealthBooks::open(
+            dir.path().to_string_lossy().into_owned(),
+            main.into(),
+            None,
+            HashMap::new(),
+        )
+    };
+    let books = open("main.journal").unwrap();
+    assert_eq!(books.settings(), Ok(None));
+    assert_eq!(books.journals(), Ok(vec!["main.journal".to_string()]));
+    let setup = HealthSetup {
+        folder: "health".into(),
+        journal: "main.journal".into(),
+        data: health_data_types()
+            .into_iter()
+            .filter(|d| d.suggested)
+            .map(|d| d.id)
+            .collect(),
+        units: HealthUnits::Metric,
+        start: "2026-12-01".into(),
+        steps_goal: Some(8000),
+        exercise_goal: None,
+        writer: "iPhone".into(),
+        feed: HealthFeed::Include,
+    };
+    assert_eq!(
+        books.plan(setup.clone()).unwrap().include,
+        "include health/health.journal"
+    );
+    let steps = |value: f64| {
+        vec![HealthPart {
+            data: "steps".into(),
+            from: "2026-12-01".into(),
+            through: TODAY.into(),
+            rows: vec![HealthRow {
+                metric: "steps".into(),
+                day: TODAY.into(),
+                start: None,
+                value,
+                note: String::new(),
+            }],
+        }]
+    };
+    assert_eq!(
+        books.set_up(setup.clone(), vec![]),
+        Err(HealthError::Nothing)
+    );
+    let set = books.set_up(setup, steps(1200.0)).unwrap();
+    assert_eq!(books.settings(), Ok(Some(set)));
+    assert_eq!(books.write("iPhone".into(), steps(1200.0)), Ok(false));
+    assert_eq!(books.write("iPhone".into(), steps(9000.0)), Ok(true));
+    assert_eq!(
+        books.write("iPad".into(), steps(1.0)),
+        Err(HealthError::OtherDevice {
+            writer: "iPhone".into()
+        })
+    );
+    books.remove().unwrap();
+    assert_eq!(
+        books.write("iPhone".into(), steps(1.0)),
+        Err(HealthError::NotSetUp)
+    );
+    assert!(open("../main.journal").is_err());
+}

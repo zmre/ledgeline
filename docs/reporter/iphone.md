@@ -1,6 +1,6 @@
 ---
 title: Reporter on iPhone and iPad
-description: "Ledgeline Reporter on iPhone and iPad: dashboards that fill the screen, the log sheet, quick actions on the app's icon, widgets, Siri and Shortcuts, links that open the log, locking your books, and what the app leaves to a computer."
+description: "Ledgeline Reporter on iPhone and iPad: dashboards that fill the screen, the log sheet, quick actions on the app's icon, widgets, Siri and Shortcuts, Apple Health, links that open the log, locking your books, and what the app leaves to a computer."
 order: 155
 tags: [reporter]
 ---
@@ -70,6 +70,10 @@ A check has a button to log it. On iOS 27 the tap logs it and the app stays clos
 
 **What they reveal.** Anyone who can see your phone can read a widget. Books that ask for Face ID stay out of widgets until you touch and hold them in the list and turn on **Allow in Widgets**. The same switch covers the names on the icon's menu, in Siri and in Shortcuts. Turning it off, or removing the books, deletes what the widgets had. This works from Ledgeline and Invoicer too, which share the list. There, a widget already on screen can take about an hour to go blank, and the names on the icon's menu stay until you next use Reporter. Books that don't ask for Face ID are allowed from the start, and have the same switch.
 
+## Apple Health
+
+Reporter can keep your steps, sleep, workouts and more in your books, for trackers, dashboards and widgets that count today. It's off until you set it up in **Settings → Apple Health…**. See [Apple Health](apple-health.md).
+
 ## Siri, Shortcuts and controls
 
 - "Log in Reporter" opens the log sheet.
@@ -77,6 +81,8 @@ A check has a button to log it. On iOS 27 the tap logs it and the app stays clos
 - "Open Fitness in Reporter" opens that dashboard.
 
 The same three are actions in the Shortcuts app: **Log in Reporter**, **Log a Value** and **Open Dashboard**. **Log a Value** can be part of an automation, for example when a workout ends. It needs an unlocked phone, and says so when it can't write. Books that ask for Face ID also need **Log Without Unlocking**.
+
+With [Apple Health](apple-health.md) set up, **Update Health Data** reads it into your books.
 
 The **Log** control opens the log sheet from Control Center, the Lock Screen or the Action button. Choose a tracker in its settings to open the sheet on that one.
 

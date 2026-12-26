@@ -29,6 +29,9 @@
 //! - **Widgets**: another process, which can't open the folder. It draws the
 //!   files [`ReporterApp::write_widget_files`] leaves in the apps' shared
 //!   container.
+//! - **Apple Health**: [`HealthBooks`] keeps the CSVs of what the app read from
+//!   Health. It needs only the folder, not the server: iOS gives the app a few
+//!   seconds when Health has something new.
 //! - **Missing files don't keep the folder from opening.** A report whose
 //!   journal is still downloading, or was never in the folder, says so in its
 //!   own blocks. Only MBR's settings (`.mbr/`) have to be there.
@@ -39,6 +42,7 @@
 #[cfg(target_vendor = "apple")]
 uniffi::setup_scaffolding!();
 
+mod health;
 mod host;
 
 use std::collections::HashMap;
@@ -57,6 +61,10 @@ use ledgeline_ffi::{
 use ledgeline_reporter::mobile::{MbrAvailability, MbrProbe, Native, RefreshKind, Served};
 use ledgeline_shell::AppDirs;
 
+pub use health::{
+    HealthBooks, HealthDataType, HealthError, HealthFeed, HealthPart, HealthPlan, HealthRow,
+    HealthSettings, HealthSetup, HealthUnits, health_data_types,
+};
 pub use host::{ReporterCapabilities, ReporterHost};
 pub use ledgeline_ffi::{HostError, PaperSize, PrintRequest, PrintResult};
 pub use ledgeline_reporter::mobile::ORIGIN;
@@ -141,16 +149,8 @@ impl ReporterApp {
         host: Option<Arc<dyn ReporterHost>>,
         located: HashMap<String, String>,
     ) -> Result<Arc<Self>, MobileError> {
-        let root = canonical_dir(Path::new(&root_path))?;
-        let main = main_file
-            .map(|main| {
-                VaultPath::new(main.trim_start_matches('/'))
-                    .map_err(|e| open_error(format!("{main}: {e}")))
-            })
-            .transpose()?;
-        let folder = CoordinatedVault::new(root, coordinator)
-            .with_located(&located)
-            .map_err(|e| open_error(format!("a located file: {e}")))?;
+        let main = main_file.as_deref().map(journal_path).transpose()?;
+        let folder = open_folder(&root_path, coordinator, &located)?;
         let dirs = mobile_dirs(cache_dir.as_deref(), config_dir.as_deref());
         Self::with_vault(Arc::new(folder), main, dirs, host)
     }
@@ -345,6 +345,22 @@ impl ReporterApp {
             .await
             .map_err(|e| internal(format!("background task: {e}")))
     }
+}
+
+/// The granted folder, with the includes the user located outside it.
+fn open_folder(
+    root_path: &str,
+    coordinator: Option<Arc<dyn FileCoordinator>>,
+    located: &HashMap<String, String>,
+) -> Result<CoordinatedVault, MobileError> {
+    CoordinatedVault::new(canonical_dir(Path::new(root_path))?, coordinator)
+        .with_located(located)
+        .map_err(|e| open_error(format!("a located file: {e}")))
+}
+
+/// The main journal the saved books name.
+fn journal_path(main: &str) -> Result<VaultPath, MobileError> {
+    VaultPath::new(main.trim_start_matches('/')).map_err(|e| open_error(format!("{main}: {e}")))
 }
 
 /// Whether a `POST` to `path` only reads: the render routes, which every open

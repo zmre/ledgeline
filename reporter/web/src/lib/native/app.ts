@@ -8,6 +8,9 @@ export const openLogSheet = (slot: number | null): boolean => postNative({type: 
 /** The report on screen, for the icon's quick action. */
 export const publishReport = (path: string, title: string): boolean => postNative({type: "app", name: "report", path, title});
 
+/** Open the app's Apple Health sheet. */
+export const openHealth = (): boolean => postNative({type: "app", name: "health"});
+
 /** The app asks for full entry (`detail.slot`: a template's favourite). */
 export const FULL_ENTRY_EVENT = "ledgeline-reporter:full-entry";
 

@@ -247,11 +247,15 @@ targets:
         embed: false
       - sdk: SystemConfiguration.framework
       - sdk: Security.framework
+      - sdk: HealthKit.framework
     entitlements:
       path: Reporter/Reporter.entitlements
       properties:
         com.apple.security.application-groups:
           - group.com.zmre.ledgeline
+        # Apple Health, only once the user turns it on (HealthDesk).
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
     info:
       path: Reporter/Info.plist
       properties:
@@ -283,6 +287,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Reporter uses Face ID to unlock your books."
+        INFOPLIST_KEY_NSHealthShareUsageDescription: "Reporter writes the daily figures you ticked into your books folder, as plain text."
         # The assistant talks to a model server on the user's own network, as
         # Ledgeline's does.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Reporter connects to the AI model server you set up on your own network, such as a Mac running Ollama or llama-server."
@@ -304,8 +309,10 @@ targets:
       - path: ReporterWidgetKit
       - path: ReporterIntents
       - path: Reporter/AppRequest.swift
+      - path: Reporter/HealthTypes.swift
       - path: Shared/Support/WidgetFolders.swift
     dependencies:
+      - sdk: HealthKit.framework
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
     entitlements:
@@ -313,6 +320,7 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.zmre.ledgeline
+        com.apple.developer.healthkit: true
     info:
       path: ReporterWidgets/Info.plist
       properties:
@@ -350,7 +358,9 @@ targets:
       - path: Reporter/AppRequest.swift
       - path: Reporter/LogAccess.swift
       - path: Reporter/LogLine.swift
+      - path: Reporter/HealthNights.swift
       - path: ReporterWidgetKit/AccountNames.swift
+      - path: ReporterWidgetKit/HealthLive.swift
       - path: ReporterWidgetKit/WidgetFiles.swift
       - path: Shared/Support/WidgetFolders.swift
       - path: Shared/Model/SavedBooks.swift

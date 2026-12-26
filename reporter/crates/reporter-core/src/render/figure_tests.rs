@@ -171,6 +171,17 @@ fn an_average_sits_between_its_ends() {
 }
 
 #[test]
+fn an_average_can_leave_out_periods_with_nothing_recorded() {
+    let t = money(&[("sleep", &[0, 2000, 4000])]);
+    let v = one("Average skip-empty=yes", &t, "2026-04-10");
+    assert_eq!(v["value"], "$30.00");
+    assert_eq!(v["low"]["text"], "$20.00");
+    assert_eq!(v["period"], "2026-01-01 to 2026-03-31");
+    // Every period counts unless told otherwise.
+    assert_eq!(one("Average", &t, "2026-04-10")["value"], "$20.00");
+}
+
+#[test]
 fn a_top_ranks_folds_and_sizes_by_magnitude() {
     let t = money(&[
         ("expenses:food", &[4000]),

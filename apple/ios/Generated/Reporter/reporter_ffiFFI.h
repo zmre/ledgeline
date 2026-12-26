@@ -335,6 +335,61 @@ RustBuffer uniffi_reporter_ffi_fn_method_reporterapp_token_init_script(uint64_t 
 uint64_t uniffi_reporter_ffi_fn_method_reporterapp_write_widget_files(uint64_t ptr, RustBuffer folder
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_CLONE_HEALTHBOOKS
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_CLONE_HEALTHBOOKS
+uint64_t uniffi_reporter_ffi_fn_clone_healthbooks(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_FREE_HEALTHBOOKS
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_FREE_HEALTHBOOKS
+void uniffi_reporter_ffi_fn_free_healthbooks(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_CONSTRUCTOR_HEALTHBOOKS_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_CONSTRUCTOR_HEALTHBOOKS_OPEN
+uint64_t uniffi_reporter_ffi_fn_constructor_healthbooks_open(RustBuffer root_path, RustBuffer main_file, RustBuffer coordinator, RustBuffer located, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_CHOOSE
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_CHOOSE
+RustBuffer uniffi_reporter_ffi_fn_method_healthbooks_choose(uint64_t ptr, RustBuffer data, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_JOURNALS
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_JOURNALS
+RustBuffer uniffi_reporter_ffi_fn_method_healthbooks_journals(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_PLAN
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_PLAN
+RustBuffer uniffi_reporter_ffi_fn_method_healthbooks_plan(uint64_t ptr, RustBuffer setup, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_REMOVE
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_REMOVE
+void uniffi_reporter_ffi_fn_method_healthbooks_remove(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_SET_UP
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_SET_UP
+RustBuffer uniffi_reporter_ffi_fn_method_healthbooks_set_up(uint64_t ptr, RustBuffer setup, RustBuffer parts, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_SETTINGS
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_SETTINGS
+RustBuffer uniffi_reporter_ffi_fn_method_healthbooks_settings(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_TAKE_OVER
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_TAKE_OVER
+RustBuffer uniffi_reporter_ffi_fn_method_healthbooks_take_over(uint64_t ptr, RustBuffer writer, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_WRITE
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_WRITE
+int8_t uniffi_reporter_ffi_fn_method_healthbooks_write(uint64_t ptr, RustBuffer writer, RustBuffer parts, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_CLONE_REPORTERHOST
 #define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_CLONE_REPORTERHOST
 uint64_t uniffi_reporter_ffi_fn_clone_reporterhost(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -373,6 +428,12 @@ uint64_t uniffi_reporter_ffi_fn_method_reporterhost_open_in_ledgeline(uint64_t p
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_FUNC_WRITE_SAMPLE_REPORTS
 #define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_FUNC_WRITE_SAMPLE_REPORTS
 RustBuffer uniffi_reporter_ffi_fn_func_write_sample_reports(RustBuffer folder, RustBuffer id, RustBuffer today_iso, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_FUNC_HEALTH_DATA_TYPES
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_FUNC_HEALTH_DATA_TYPES
+RustBuffer uniffi_reporter_ffi_fn_func_health_data_types(RustCallStatus *_Nonnull out_status
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_REPORTER_FFI_RUSTBUFFER_ALLOC
@@ -641,6 +702,12 @@ uint16_t uniffi_reporter_ffi_checksum_func_write_sample_reports(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_FUNC_HEALTH_DATA_TYPES
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_FUNC_HEALTH_DATA_TYPES
+uint16_t uniffi_reporter_ffi_checksum_func_health_data_types(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_REPORTERAPP_ACCESS_TOKEN
 #define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_REPORTERAPP_ACCESS_TOKEN
 uint16_t uniffi_reporter_ffi_checksum_method_reporterapp_access_token(void
@@ -689,6 +756,54 @@ uint16_t uniffi_reporter_ffi_checksum_method_reporterapp_write_widget_files(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_CHOOSE
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_CHOOSE
+uint16_t uniffi_reporter_ffi_checksum_method_healthbooks_choose(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_JOURNALS
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_JOURNALS
+uint16_t uniffi_reporter_ffi_checksum_method_healthbooks_journals(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_PLAN
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_PLAN
+uint16_t uniffi_reporter_ffi_checksum_method_healthbooks_plan(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_REMOVE
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_REMOVE
+uint16_t uniffi_reporter_ffi_checksum_method_healthbooks_remove(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_SET_UP
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_SET_UP
+uint16_t uniffi_reporter_ffi_checksum_method_healthbooks_set_up(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_SETTINGS
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_SETTINGS
+uint16_t uniffi_reporter_ffi_checksum_method_healthbooks_settings(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_TAKE_OVER
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_TAKE_OVER
+uint16_t uniffi_reporter_ffi_checksum_method_healthbooks_take_over(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_WRITE
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_WRITE
+uint16_t uniffi_reporter_ffi_checksum_method_healthbooks_write(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_REPORTERHOST_CAPABILITIES
 #define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_REPORTERHOST_CAPABILITIES
 uint16_t uniffi_reporter_ffi_checksum_method_reporterhost_capabilities(void
@@ -716,6 +831,12 @@ uint16_t uniffi_reporter_ffi_checksum_method_reporterhost_open_in_ledgeline(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_CONSTRUCTOR_REPORTERAPP_OPEN
 #define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_CONSTRUCTOR_REPORTERAPP_OPEN
 uint16_t uniffi_reporter_ffi_checksum_constructor_reporterapp_open(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_CONSTRUCTOR_HEALTHBOOKS_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_CONSTRUCTOR_HEALTHBOOKS_OPEN
+uint16_t uniffi_reporter_ffi_checksum_constructor_healthbooks_open(void
     
 );
 #endif

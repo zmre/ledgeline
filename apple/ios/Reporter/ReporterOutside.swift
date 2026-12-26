@@ -27,10 +27,15 @@ final class ReporterOutside: ReporterActions {
 
     private let model: AppModel
     private let files = WidgetStore()
+    /// Apple Health; idle until it is turned on.
+    private(set) lazy var health = HealthDesk(model: self.model, outside: self)
     /// The last job started; the next waits for it.
     private var last: Task<Void, Never>?
     /// An update for the open books is waiting its turn: one is enough.
     private var updateWaiting = false
+
+    /// Settings' Apple Health row, on books that are open.
+    static var healthDesk: HealthDesk? { self.only?.health }
 
     private init(model: AppModel) {
         self.model = model
@@ -38,7 +43,7 @@ final class ReporterOutside: ReporterActions {
 
     /// `untilCancelled` ends the job when the caller is cancelled; any other
     /// is finished once asked for, so that no entry is left half logged.
-    private func inTurn<T: Sendable>(
+    func inTurn<T: Sendable>(
         untilCancelled: Bool = false, _ job: @escaping @MainActor () async throws -> T
     ) async throws -> T {
         let before = self.last
@@ -117,6 +122,7 @@ final class ReporterOutside: ReporterActions {
     /// Just opened: what another app took away while this one wasn't running
     /// goes from the screen now, not when the user leaves.
     func started() {
+        self.health.started()
         guard let files else { return }
         Task { try? await self.inTurn { self.clear(files) } }
     }
@@ -126,10 +132,25 @@ final class ReporterOutside: ReporterActions {
         Task { try? await self.inTurn { await self.sync(rereading: false) } }
     }
 
+    /// Something other than the page wrote to books `id` (`nil`: only the
+    /// widgets' files are out of date).
+    func renew(_ id: UUID?) async {
+        if let id, let session = self.model.session, session.ledgerID == id { await session.refresh(reason: "health") }
+        try? await self.inTurn {
+            guard let id else { return await self.sync(rereading: true) }
+            guard let books = self.model.store.ledger(id), books.allowsWidgets else { return }
+            try await self.withEngine(books) { await self.update(books, engine: $0) }
+        }
+    }
+
+    func updateHealth() async throws -> String {
+        try await self.health.updateFromOutside()
+    }
+
     /// iOS gives a few seconds to finish.
     func leftTheScreen() {
         self.scheduleRefresh()
-        let time = BackgroundTime()
+        let time = BackgroundTime(name: "widgets")
         Task {
             try? await self.inTurn {
                 if let session = self.model.session, let books = self.model.store.ledger(session.ledgerID) {
@@ -218,7 +239,9 @@ final class ReporterOutside: ReporterActions {
         do {
             let written = try await engine.app.writeWidgetFiles(folder: files.folder(books.id).path(percentEncoded: false))
             Log.info("outside: \(written.blocks) block(s) for widgets in \(written.durationMs)ms, changed=\(written.changed)")
-            guard written.changed else { return }
+            let here = self.health.here
+            let healthChanged = files.save(health: here?.books == books.id ? here?.recorded : nil, for: books.id)
+            guard written.changed || healthChanged else { return }
             // Something was logged since: "Not logged" is out of date.
             files.save(nil, for: books.id)
             self.redraw()
@@ -241,11 +264,11 @@ final class ReporterOutside: ReporterActions {
 
 /// Time to finish after the app leaves the screen, until `end` or iOS's limit.
 @MainActor
-private final class BackgroundTime {
+final class BackgroundTime {
     private var token = UIBackgroundTaskIdentifier.invalid
 
-    init() {
-        self.token = UIApplication.shared.beginBackgroundTask(withName: "widgets") { [weak self] in
+    init(name: String) {
+        self.token = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
             MainActor.assumeIsolated { self?.end() }
         }
     }

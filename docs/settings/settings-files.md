@@ -206,6 +206,31 @@ Ledgeline checks each value the way it checks `[ui]`. It ignores a date that isn
 
 Settings → Books shows the closed-through date, **Close books through…** and **Reopen…**, and the recognition and invoice matching preferences listed under [The keys](#the-keys).
 
+### `[health]`
+
+Ledgeline Reporter on iPhone and iPad writes this part when you set up [Apple Health](../reporter/apple-health.md), and removes it when you remove Health from the books. Change it in the app rather than by hand.
+
+```toml
+[health]
+folder = "health"
+journal = "main.journal"
+data = ["steps", "exercise", "sleep"]
+units = "us"
+start = 2026-01-01
+writer = "iPhone 4F6C"
+feed = "include"
+```
+
+| Key | Value |
+| --- | --- |
+| `folder` | Where the CSV files are, inside the journal's folder |
+| `journal` | The journal file that includes them |
+| `data` | What is read from Health |
+| `units` | `"us"` (miles, °F) or `"metric"` (kilometers, °C). Existing rows aren't converted, so don't change it |
+| `start` | The first day read |
+| `writer` | The one device that writes |
+| `feed` | `"include"`: the books include the CSV files. `"import"`: Ledgeline's sync imports them through the `[[sync.source]]` called `health` |
+
 ### `[invoicer]`
 
 [Ledgeline Invoicer](../invoicer/index.md) keeps its settings for these books under `[invoicer]`, with its word lists under `[invoicer.words]`. Ledgeline doesn't read them. [Invoicer settings](../invoicer/settings.md#in-the-settings-file) lists every key.

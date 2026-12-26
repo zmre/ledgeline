@@ -35,6 +35,8 @@ pub use crate::app::native::{Capabilities, Native, NativeRequest, PrintJob, Prin
 pub use crate::app::refresh::{RefreshKind, Refreshed};
 pub use crate::app::widget_files::WidgetFiles;
 pub use mbr_core::pdf_config;
+/// Apple Health data in the books: setup, and the CSVs the app keeps.
+pub use reporter_core::health;
 
 /// The origin the app loads the SPA and the report pages from.
 pub const ORIGIN: &str = "ledgeline-reporter://localhost";
@@ -403,6 +405,121 @@ mod tests {
         // As of the local day: something for today and tomorrow.
         served.write_widget_files(&out).expect("writes");
         assert_eq!(trackers().matches("\"trackers\":[{").count(), 2);
+    }
+
+    /// Setup, a dashboard that draws without hledger, and today's steps in the
+    /// widgets as they come in.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn health_data_reaches_the_dashboard_and_the_widgets() {
+        use health::{Feed, HealthBooks, Part, Row, Setup, Units};
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let books = dir.path().join("books");
+        std::fs::create_dir_all(&books).expect("books");
+        std::fs::write(books.join("main.journal"), JOURNAL).expect("journal");
+        let books = books.canonicalize().expect("canonical");
+        let main = VaultPath::new("main.journal").expect("path");
+        let ours = HealthBooks::new(Arc::new(LocalVault::new(books.clone())), main.clone());
+        // Relative dates in the dashboard's sources: the widget files are as
+        // of these days, whatever today is.
+        let days: Vec<String> = (1..=24).map(|d| format!("2026-12-{d:02}")).collect();
+        let (today, tomorrow) = ("2026-12-24".to_string(), "2026-12-25".to_string());
+        let part = |data: &str, metric: &str, value: f64| Part {
+            data: data.into(),
+            from: days[0].clone(),
+            through: today.clone(),
+            rows: days
+                .iter()
+                .map(|day| Row {
+                    metric: metric.into(),
+                    day: day.clone(),
+                    start: None,
+                    value,
+                    note: String::new(),
+                })
+                .collect(),
+        };
+        let parts = [
+            part("steps", "steps", 8421.0),
+            part("exercise", "exercise", 31.0),
+            part("sleep", "sleep:core", 7.25),
+            part("workouts", "workout:running:time", 30.0),
+            part("resting_hr", "resting_hr", 54.0),
+        ];
+        ours.set_up(
+            &Setup {
+                folder: "health".into(),
+                journal: "main.journal".into(),
+                data: parts.iter().map(|p| p.data.clone()).collect(),
+                units: Units::Us,
+                start: days[0].clone(),
+                steps_goal: Some(10_000),
+                exercise_goal: Some(30),
+                writer: "iPhone".into(),
+                feed: Feed::Include,
+            },
+            &parts,
+        )
+        .expect("set up");
+
+        let served = {
+            let _one = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+            Served::open(
+                Arc::new(LocalVault::new(books)),
+                Some(&main),
+                dirs(dir.path()),
+                None,
+                None,
+            )
+            .expect("opens")
+        };
+        let out = dir.path().join("widgets");
+        let read = |name: &str| -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(out.join(name)).expect(name)).expect("JSON")
+        };
+        let write = || {
+            served
+                .write_widget_files_as_of(&out, &[today.clone(), tomorrow.clone()], "now")
+                .expect("writes")
+        };
+        write();
+        let index = read("index.json");
+        let report = &index["reports"][0];
+        assert_eq!(report["path"], "health/health.md");
+        let blocks = report["blocks"].as_array().expect("blocks");
+        assert_eq!(blocks.len(), 7, "{index}");
+        for block in blocks {
+            let block = read(block["file"].as_str().expect("a widget can draw it"));
+            let shown = &block["days"][0];
+            assert_eq!(shown["problem"], serde_json::Value::Null, "{block}");
+            assert!(!shown["figures"].as_array().expect("figures").is_empty());
+        }
+        let steps = |day: usize| {
+            read("trackers.json")["days"][day]["trackers"]
+                .as_array()
+                .expect("trackers")
+                .iter()
+                .find(|t| t["account"] == "health:steps")
+                .expect("steps")
+                .clone()
+        };
+        let shown = steps(0);
+        assert_eq!(shown["value"], "8,421 steps");
+        assert_eq!(shown["goal"]["plain"], "10000");
+        assert_eq!(shown["goal"]["words"], "1,579 steps to go");
+        assert_eq!(
+            steps(1)["value"],
+            serde_json::Value::Null,
+            "tomorrow starts at 0"
+        );
+
+        let mut now = part("steps", "steps", 8421.0);
+        now.rows.last_mut().expect("today").value = 10_250.0;
+        ours.write("iPhone", &[now]).expect("writes");
+        assert_eq!(served.refresh().await.kind, RefreshKind::Reloaded);
+        write();
+        assert_eq!(steps(0)["value"], "10,250 steps");
+        assert_eq!(steps(0)["goal"]["met"], true);
     }
 
     #[tokio::test(flavor = "multi_thread")]

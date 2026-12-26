@@ -42,6 +42,15 @@ files, the views) and `ReporterIntents/` (what a button or a control asks) are
 compiled into both. An intent that writes runs in the app, through
 `ReporterOutside`: iOS grants access to the books' folder to the app only.
 
+Reporter also reads Apple Health, once the user sets it up (`HealthDesk`). The
+Rust side (`reporter_core::health`, through reporter-ffi's `HealthBooks`) knows
+the files and has no HealthKit in it; `HealthTypes.swift` maps its ids to
+HealthKit's types, and a Rust test compares the two lists. `HealthReader` reads,
+`HealthNights` turns sleep samples into nights. The app needs the HealthKit
+entitlement with background delivery, and the widget extension HealthKit alone,
+since the Tracker widgets read today's total themselves (`HealthToday`). The
+simulator has the Health app: add samples there to try it.
+
 Reporter's page also says when to hide the native bar. A dashboard or slides
 posts `{type: "chrome", immersive, hidden}`
 (`reporter/web/src/lib/native/controls.svelte.ts`), and `BooksScreen` hides

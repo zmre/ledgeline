@@ -1,11 +1,12 @@
 <!-- Settings (`mod+,`): a page, as Ledgeline's is, with its
      sections as tabs in the URL (`?section=`): General (theme and text size,
-     "Keep dashboards updated", the external editor),
+     "Keep dashboards updated" or, in the iOS app, Apple Health; the external editor),
      Accounts (the accounts editor and its journal; `g a`) and Assistant. Done
      or Escape goes back to the tab you came from. -->
 <script lang="ts">
     import {isNative} from "#ui/native/detect.js";
     import KeepUpdated from "#lib/components/KeepUpdated.svelte";
+    import HealthSettings from "#lib/components/HealthSettings.svelte";
     import EditorSettings from "#lib/components/EditorSettings.svelte";
     import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
@@ -83,7 +84,7 @@
                 />
                 <!-- MERGE SEAM (sync): Ledgeline's automatic sync, the one sync setting here.
                      The iOS app doesn't sync. -->
-                {#if !isNative()}<KeepUpdated />{/if}
+                {#if isNative()}<HealthSettings />{:else}<KeepUpdated />{/if}
                 <EditorSettings />
             {:else if section === "accounts"}
                 {#if accountsShown}

@@ -19,7 +19,7 @@ Everything it uses is a plain file in a folder you choose. A report is a markdow
 - A report shows as a document, a dashboard or slides. See [Views and layout](views.md).
 - Reports export to [PDF and Excel](export.md), and can carry [snapshots](snapshots.md) of their results so other markdown viewers show the charts.
 - The Metrics tab tracks anything that isn't money too: runs, weight, habits, reading, hours. See [Trackers and entries](trackers.md) and [Goals](goals.md).
-- An [iPhone and iPad app](iphone.md) shows dashboards that fill the screen and logs entries in a tap or two.
+- An [iPhone and iPad app](iphone.md) shows dashboards that fill the screen and logs entries in a tap or two. It can also bring in your [Apple Health](apple-health.md) data.
 - A [command line](cli.md) runs the same reports, writes snapshots and logs entries from scripts.
 
 Reports and the journals they read often come from other people, so Reporter treats both as untrusted. [Security](security.md) explains what a report can and can't do.

@@ -11,6 +11,8 @@
 //! | other virtual postings | `sum` |
 //!
 //! An account with any real posting is money, and shows only when tagged.
+//! `track: none` says an account, and those under it, are no trackers whatever
+//! their postings are; one below it may still say otherwise.
 //!
 //! Tags read: `track:`, `unit:`, `better:` (up/down), `target:` (a number),
 //! `tags:` (space-separated chip names), `file:`, `from:` and `scale:`
@@ -26,6 +28,9 @@ use super::TrackError;
 use crate::Warning;
 use crate::render::Better;
 use crate::render::hints::leading_number;
+
+/// The `track:` word for an account that is no tracker.
+pub const NOT_TRACKED: &str = "none";
 
 /// What a tracker counts, and so the entry it writes and how it aggregates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -290,6 +295,9 @@ impl Trackers {
                 let effective = effective_tags(account, &tag_map);
                 let seen = seen.get(account);
                 let (kind, source) = match effective.get("track") {
+                    Some((value, _)) if value.trim().eq_ignore_ascii_case(NOT_TRACKED) => {
+                        return None;
+                    }
                     Some((value, carrier)) => match Kind::parse(value) {
                         Some(kind) => (kind, source_of(account, carrier)),
                         None => {
@@ -298,7 +306,7 @@ impl Trackers {
                                     None,
                                     format!(
                                         "account {account}: `track: {value}` is not one of sum, \
-                                         level, check, duration, score, money; ignored"
+                                         level, check, duration, score, money, none; ignored"
                                     ),
                                 ));
                             }
