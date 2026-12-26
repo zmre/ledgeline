@@ -145,6 +145,9 @@ pub fn snapshot_file_id(name: &str) -> Option<&str> {
 /// changed, and only if it is still `revision`), then the cleanup. `dry`
 /// does nothing and says what would change.
 ///
+/// `changes` is given each change as it is made, so it is right after an error
+/// too: the images are written before the report, and the cleanup comes last.
+///
 /// # Errors
 /// [`StoreError::Changed`] when the report changed on disk (nothing after
 /// that step is done); [`StoreError::Refused`] / [`StoreError::InTheWay`]
@@ -155,9 +158,9 @@ pub fn write(
     revision: &Revision,
     embedded: &Embedded,
     dry: bool,
-) -> Result<Changes, StoreError> {
+    changes: &mut Changes,
+) -> Result<(), StoreError> {
     let vault = root.vault();
-    let mut changes = Changes::default();
     root.may_write(path)?;
     let folder = snapshots_folder(path);
     if !embedded.files.is_empty() {
@@ -210,13 +213,14 @@ pub fn write(
         changes.report = true;
     }
     if let Some(folder) = folder {
-        clean(root, &folder, &embedded.referenced, dry, &mut changes)?;
+        clean(root, &folder, &embedded.referenced, dry, changes)?;
     }
-    Ok(changes)
+    Ok(())
 }
 
 /// Delete every orphan snapshot file (`lr-*.svg`) in `folder` and the
-/// folder once empty. Only for a folder [`orphan_folders`] listed.
+/// folder once empty. Only for a folder [`orphan_folders`] listed. `changes`
+/// is as for [`write`].
 ///
 /// # Errors
 /// As [`write`]'s cleanup.
@@ -224,7 +228,8 @@ pub fn prune_folder(
     root: &ReportRoot,
     folder: &VaultPath,
     dry: bool,
-) -> Result<Changes, StoreError> {
+    changes: &mut Changes,
+) -> Result<(), StoreError> {
     if !folder
         .file_name()
         .is_some_and(|name| name.ends_with(FOLDER_SUFFIX))
@@ -234,9 +239,7 @@ pub fn prune_folder(
             why: "not a snapshots folder",
         });
     }
-    let mut changes = Changes::default();
-    clean(root, folder, &BTreeSet::new(), dry, &mut changes)?;
-    Ok(changes)
+    clean(root, folder, &BTreeSet::new(), dry, changes)
 }
 
 /// `<stem>.snapshots/` folders holding snapshot files with no `<stem>.md`

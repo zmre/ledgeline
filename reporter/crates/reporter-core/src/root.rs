@@ -457,6 +457,15 @@ impl ReportRoot {
         Self::new(Box::new(LocalVault::new(root).following_links_out()))
     }
 
+    /// A root over a local folder whose vault follows nothing out of it: a
+    /// journal, an include or a link that leads outside is refused
+    /// ([`IncludeRefusal::NotFollowed`]) before the file is opened, instead
+    /// of read and listed in [`Inputs::outside_files`].
+    #[must_use]
+    pub fn local_inside_only(root: &Path) -> Self {
+        Self::new(Box::new(LocalVault::new(root)))
+    }
+
     /// The vault.
     #[must_use]
     pub fn vault(&self) -> &dyn Vault {
@@ -769,18 +778,9 @@ impl ReportRoot {
         if path.is_outside() {
             return Err(WriteRefused::Outside(path.to_string()));
         }
-        // Resolving, not following: `canonicalize` answers `OutsideRoot` for
-        // a link out even on a vault that follows links out, and asking it
-        // marks nothing as followed.
-        match canonicalize_existing_prefix(self.vault(), path) {
-            Ok(resolved) if !resolved.is_outside() => Ok(()),
-            Ok(_)
-            | Err(
-                VaultError::OutsideRoot { .. }
-                | VaultError::HiddenTarget { .. }
-                | VaultError::SystemTarget { .. }
-                | VaultError::NetworkTarget { .. },
-            ) => Err(WriteRefused::LinkedOut(path.to_string())),
+        match leads_out(self.vault(), path) {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(WriteRefused::LinkedOut(path.to_string())),
             Err(error) => Err(WriteRefused::Unresolved {
                 path: path.to_string(),
                 message: std::io::Error::from(error.kind()).to_string(),
@@ -791,7 +791,8 @@ impl ReportRoot {
     /// The text of the template a `Template` display in the report at
     /// `report` names with `file=`: resolved as `@x.args` is
     /// ([`TemplatePath::resolve`]), read through the vault (never through a
-    /// symlink), UTF-8, at most [`MAX_TEMPLATE_BYTES`].
+    /// link out of the root, nor when it is a link itself), UTF-8, at most
+    /// [`MAX_TEMPLATE_BYTES`].
     ///
     /// # Errors
     /// [`TemplateError::BadPath`] or [`TemplateError::Read`].
@@ -803,7 +804,8 @@ impl ReportRoot {
             message,
         };
         let vault_path = VaultPath::new(path.as_str()).map_err(|e| read(e.to_string()))?;
-        self.read_text(&vault_path, MAX_TEMPLATE_BYTES)
+        refuse_linked_out(self.vault(), &vault_path)
+            .and_then(|()| self.read_text(&vault_path, MAX_TEMPLATE_BYTES))
             .map_err(read)
     }
 
@@ -1028,6 +1030,36 @@ impl ReportRoot {
     }
 }
 
+/// Whether `path`, or a folder on its way, is a link that leads out of the
+/// root (or into a place no vault follows one).
+///
+/// Resolving, not following: `canonicalize` answers `OutsideRoot` for a link
+/// out even on a vault that follows links out, and asking it marks nothing
+/// as followed.
+fn leads_out(vault: &dyn Vault, path: &VaultPath) -> Result<bool, VaultError> {
+    match canonicalize_existing_prefix(vault, path) {
+        Ok(resolved) => Ok(resolved.is_outside()),
+        Err(
+            VaultError::OutsideRoot { .. }
+            | VaultError::HiddenTarget { .. }
+            | VaultError::SystemTarget { .. }
+            | VaultError::NetworkTarget { .. },
+        ) => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+/// Args files and templates must be inside the root. A read refuses a link
+/// only as the last name of a path, so a linked folder on the way is refused
+/// here.
+fn refuse_linked_out(vault: &dyn Vault, path: &VaultPath) -> Result<(), String> {
+    match leads_out(vault, path) {
+        Ok(false) => Ok(()),
+        Ok(true) => Err("it leads out of the report folder through a link".to_string()),
+        Err(error) => Err(std::io::Error::from(error.kind()).to_string()),
+    }
+}
+
 /// Each journal parsed as it is on disk now.
 fn parse_all(
     vault: &dyn Vault,
@@ -1127,6 +1159,7 @@ impl ArgsResolver for VaultArgs<'_> {
 
     fn read_args(&self, path: &ArgsPath) -> Result<String, String> {
         let path = VaultPath::new(path.as_str()).map_err(|e| e.to_string())?;
+        refuse_linked_out(self.vault, &path)?;
         let (bytes, _) = self
             .vault
             .read_pinned(&path, Some(MAX_ARGS_BYTES))

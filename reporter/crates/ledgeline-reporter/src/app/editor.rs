@@ -661,7 +661,9 @@ pub(super) fn embed_blocks(
         },
     )
     .map_err(|e| e.to_string())?;
-    snapshot::write(root, path, &opened.revision, &embedded, false).map_err(|e| e.to_string())?;
+    let mut changes = snapshot::Changes::default();
+    snapshot::write(root, path, &opened.revision, &embedded, false, &mut changes)
+        .map_err(|e| e.to_string())?;
     if embedded.changed {
         saved.revision = store::open(root, path)
             .ok()

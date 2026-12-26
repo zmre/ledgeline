@@ -22,7 +22,7 @@ Template
   file=blocks/kpi-cards.html count=3
 ```
 
-`file=` is relative to the report, or to the folder you opened with a leading `/`. It must end in `.html`, stay inside the folder, and be at most 64 KiB. Every other option, such as `count=3` here, goes to the template as `options.count`, as text.
+`file=` is relative to the report, or to the folder you opened with a leading `/`. It must end in `.html`, stay inside the folder (a link that leads out of it is refused), and be at most 64 KiB. Every other option, such as `count=3` here, goes to the template as `options.count`, as text.
 
 ## An example
 

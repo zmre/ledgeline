@@ -16,7 +16,7 @@ A block's source runs only if every word in it is allowed. Anything Reporter doe
 - **Commands.** Only the reporting commands in [Report commands](commands.md): `balance`, `register`, `aregister`, `print`, `balancesheet`, `balancesheetequity`, `incomestatement` and `cashflow`, plus Reporter's own. Commands that write or launch something are refused by name, such as `add`, `import`, `get` (it runs importer scripts), `run`, `repl` (it can run shell commands), `ui` and `web`. Any other word is refused too, because hledger would run an add-on program called `hledger-WORD` from your `PATH`.
 - **Flags.** Each allowed flag is listed with the commands it applies to and whether it takes a value. Flags that choose files, config or output, such as `-f`, `--rules`, `-o`, `--conf` and `-O`, are refused with the reason. So are abbreviations hledger would accept, and a flag value that looks like another flag.
 - **Query terms** may not start with `-` or `@`, may not hold control characters, and may be at most 300 characters.
-- **Args files** (`@x.args`) must be inside the folder and end in `.args`. Reporter expands them itself and checks the result like any other source; hledger never sees an `@`.
+- **Args files** (`@x.args`) must be inside the folder, not behind a link that leads out of it, and end in `.args`. Reporter expands them itself and checks the result like any other source; hledger never sees an `@`.
 
 Reporter then writes every flag in its long form, `--long=value`, so hledger can't read a value as a flag.
 
@@ -55,9 +55,10 @@ A report's `journal:` and a journal's `include` may leave the folder: `../shared
 - system folders such as `/etc`, `/usr`, `/System`, `/Library` and `C:\Windows`, anywhere along a chain of links (`~/Library` is fine);
 - network and device paths;
 - anything that isn't a regular file;
-- an include, inside a linked file, that lands where the folder can't name it.
+- an include, inside a linked file, that lands where the folder can't name it;
+- a path that uses `..` to leave a linked folder (`link/../x.journal`), when hledger would read a different file from the one the path seems to name.
 
-Reading outside the folder is never silent. `check` prints a note, `query` prints the list on stderr, and the app shows it. An outside file's contents never appear in an error message.
+Reading outside the folder is never silent. `check` prints a note, `query` and `embed` print the list on stderr, and the app shows it. `embed --inside-only` refuses those files instead of reading them. An outside file's contents never appear in an error message.
 
 Reporter never writes outside the folder on its own: snapshots, snapshot images and new files stay inside it and never go through a link. Nor does it copy outside data in on its own: automatic snapshots (`snapshots: auto`) skip a report that reads a file from outside the folder. **Refresh snapshots**, which you ask for, still writes it. Entries you log yourself, and edits you make, may write through to an outside journal, as in Ledgeline.
 

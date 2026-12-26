@@ -170,8 +170,8 @@ DataTable + options + theme ──template::context──▶ Tera (sandboxed) �
 
 ```
 embed(report, {id → Outcome}, Request{images, report_stem, now}) → Embedded{text, changed, files, referenced, warnings}
-store::write(root, path, revision, &embedded, dry)           → Changes{report, written, removed, folder_removed}
-store::orphan_folders(root) / store::prune_folder(root, folder, dry)
+store::write(root, path, revision, &embedded, dry, &mut Changes{report, written, removed, folder_removed})
+store::orphan_folders(root) / store::prune_folder(root, folder, dry, &mut Changes)
 ```
 
 - `embed` is pure text. A region goes directly after the block's closing
@@ -212,11 +212,16 @@ store::orphan_folders(root) / store::prune_folder(root, folder, dry)
   `LocalVault` (refuses a link) and `MemVault`.
 
 **CLI** `embed FILE.md… [--check] [--prune] [--images inline|files]
-[--today D] [--root DIR]`: runs every block (hledger), renders snapshot
-colours, writes. Exit 0; 1 for problems, or anything stale under
-`--check`; 2 for usage or no hledger. A failed block is embedded as a
-caution and printed as an error, but still exits 0 (the callout is the
-result).
+[--today D] [--root DIR] [--inside-only] [--json]`: runs every block
+(hledger), renders snapshot colours, writes. A failed block is embedded as a
+caution and printed as an error. Exit codes, the first that applies: 2 for
+usage or no hledger; 1 for a report that failed, and under `--check` for
+anything stale or a failed block; 4 for a report that changed on disk while
+its blocks ran; 3 when all were embedded but a block failed; 0.
+`--inside-only` runs on `ReportRoot::local_inside_only`, whose vault follows
+nothing out of the root, so an outside file is refused before it is opened.
+`--json` is read by other programs (MBR's update button is meant to): its
+shape is in `docs/reporter/cli.md`, and keys are only ever added.
 
 ### As built: Reporter's own report commands
 

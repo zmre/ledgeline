@@ -31,10 +31,21 @@ pub struct Session {
 }
 
 impl Session {
-    /// A session over the folder `dir` (canonical).
+    /// A session over the folder `dir` (canonical), reading files outside it
+    /// as Ledgeline does.
     pub fn new(dir: PathBuf) -> Self {
+        Self::over(ReportRoot::local(&dir), dir)
+    }
+
+    /// A session over the folder `dir` (canonical) that refuses every file
+    /// outside it.
+    pub fn inside_only(dir: PathBuf) -> Self {
+        Self::over(ReportRoot::local_inside_only(&dir), dir)
+    }
+
+    fn over(root: ReportRoot, dir: PathBuf) -> Self {
         Self {
-            root: ReportRoot::local(&dir),
+            root,
             dir,
             engine: OnceCell::new(),
             native: NativeEngine::new(local_today),

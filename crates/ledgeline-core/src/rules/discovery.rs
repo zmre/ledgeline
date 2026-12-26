@@ -907,10 +907,12 @@ impl Discovery {
         // nowhere and is refused by containment, not by shape.
         let outside = || Refusal::bare(PreviewUnavailable::SourceOutsideRoot);
         if name.contains(GLOB_CHARS) {
-            let directory = parse::place_written(&*self.vault, dir, parent).ok_or_else(outside)?;
+            let directory =
+                parse::place_written(&*self.vault, dir, parent, raw).map_err(|_| outside())?;
             self.newest_glob_match(&directory, name)
         } else {
-            let target = parse::place_written(&*self.vault, dir, raw).ok_or_else(outside)?;
+            let target =
+                parse::place_written(&*self.vault, dir, raw, raw).map_err(|_| outside())?;
             self.admit(&target)
                 .map_err(|reason| Refusal::named(reason, name.to_string()))
         }

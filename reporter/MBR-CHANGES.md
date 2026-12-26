@@ -1,8 +1,12 @@
 # MBR changes for Ledgeline Reporter
 
 Hand-off for the MBR repo. These ship in **one MBR release**, and then Reporter
-bumps its pins. MBR never runs hledger or Ledgeline: every item is generic
-markdown or hosting behaviour. MD4 was dropped.
+bumps its pins. Every item is generic markdown or hosting behaviour, and none
+makes MBR run hledger or Ledgeline. MD4 was dropped.
+
+MBR may run Ledgeline in one case, outside this list: when the reader asks,
+its app window runs `ledgeline-reporter embed` on the open report to refresh
+its snapshots. See [Updating a report from MBR](#updating-a-report-from-mbr).
 
 Baseline: MBR 0.8.1. Ledgeline pins `=0.8.0`; bump together with wry and tao.
 
@@ -110,6 +114,32 @@ Baseline: MBR 0.8.1. Ledgeline pins `=0.8.0`; bump together with wry and tao.
 
 The old M12 item: `[page_templates] report = "…"`, so `type: report` gets a
 report template without a `template:` key. Not required.
+
+## Updating a report from MBR
+
+MBR should run `ledgeline-reporter embed --json <absolute path>`, only on
+request. The JSON and the exit codes are in `docs/reporter/cli.md`; keys and
+codes are only ever added.
+
+- **Success is exit 0 or 3.** Reload when `status` is `updated` (with image
+  files, the images can change while the note's text doesn't). 3 means a block
+  failed: show each block's `error`.
+- **Exit 4 is worth one more try**: the note changed while the blocks ran, and
+  its text was left alone. With image files, `images` may list new ones.
+- **Any other code is a failure.** Show the report's `error`, or the top-level
+  one. Reload if `written` is true all the same: removing old images can fail
+  after the note is written.
+- **`outside`** lists ledger files read from outside the folder. An updated
+  note may hold their data.
+- **`--inside-only`** refuses those files. Anything that can be asked over the
+  network (`mbr -s`) needs it, with `--root` set to the served folder:
+  otherwise the folder is worked out from where the note really is, which a
+  link can put elsewhere. Don't send its error text to clients, since it can
+  name real paths. It checks each file before hledger opens it, so it doesn't
+  protect a folder that someone else can change while it runs.
+- **Reporter 0.5.0 has neither option** and exits 2 with a usage message. It
+  answers 1 both for a failed run and for an update with failed blocks, which
+  only its `<path>: updated (…)` line tells apart.
 
 ## Not needed
 

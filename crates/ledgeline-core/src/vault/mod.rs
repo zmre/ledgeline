@@ -871,6 +871,35 @@ pub(crate) fn lexically_normalize(path: &Path) -> PathBuf {
         })
 }
 
+/// Whether a `..` in `path` (absolute, as written) climbs out of a link to a
+/// folder other than the one the link is in. The OS then goes to the parent of
+/// what the link leads to, and [`lexically_normalize`] names another file.
+/// A link that leads nowhere counts: nothing can be reached past it.
+///
+/// Reads the disk only at a `..`.
+pub(crate) fn climbs_out_of_link(path: &Path) -> bool {
+    use std::path::Component;
+    let mut at = PathBuf::new();
+    for component in path.components() {
+        if component != Component::ParentDir {
+            at.push(component);
+            continue;
+        }
+        let is_link =
+            std::fs::symlink_metadata(&at).is_ok_and(|entry| entry.file_type().is_symlink());
+        if is_link {
+            let above = |path: PathBuf| path.parent().map(Path::to_path_buf);
+            let by_link = std::fs::canonicalize(&at).ok().and_then(above);
+            let by_name = at.parent().and_then(|dir| std::fs::canonicalize(dir).ok());
+            if by_link.is_none() || by_link != by_name {
+                return true;
+            }
+        }
+        at.pop();
+    }
+    false
+}
+
 /// The symlink-free form of an absolute native `path` whose tail may not exist
 /// yet: the deepest existing ancestor canonicalized, the remaining components
 /// re-appended. Never consults the process's working directory.

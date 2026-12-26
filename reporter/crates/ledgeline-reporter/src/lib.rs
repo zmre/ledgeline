@@ -21,7 +21,8 @@
 //! Exit codes: 0 when all is well, 1 when problems were found (a block that
 //! doesn't validate or run, a journal that can't be resolved or fails
 //! pre-flight), 2 for usage and I/O errors (a bad argument, an unreadable
-//! file, no hledger).
+//! file, no hledger). `embed` also answers 3 when every report was embedded
+//! but a block failed, and 4 when a report changed on disk while it ran.
 
 // MERGE SEAM (assistant): the assistant's host.
 #[cfg(feature = "ai")]
@@ -191,6 +192,13 @@ struct EmbedArgs {
     /// The folder the reports belong to (as for `query`).
     #[arg(long)]
     root: Option<PathBuf>,
+    /// Refuse a report whose journals, or anything they include, are outside
+    /// that folder (or reached through a link out of it).
+    #[arg(long)]
+    inside_only: bool,
+    /// Print the outcome as JSON on stdout instead of a line per report.
+    #[arg(long)]
+    json: bool,
 }
 
 /// `embed --images`.
@@ -217,6 +225,11 @@ enum Format {
 const PROBLEMS: u8 = 1;
 /// A usage or I/O error.
 const USAGE: u8 = 2;
+/// `embed`: every report was embedded, but at least one block failed.
+const BLOCKS_FAILED: u8 = 3;
+/// `embed`: a report changed on disk while its blocks ran, so it was not
+/// written; running again is the fix.
+const CHANGED_ON_DISK: u8 = 4;
 
 /// The command line: parse, run, and answer the exit code.
 pub fn run_cli() -> ExitCode {
