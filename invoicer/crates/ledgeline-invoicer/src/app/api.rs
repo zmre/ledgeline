@@ -721,9 +721,18 @@ async fn patch_ui_prefs(
     let Json(body) = payload.map_err(|e| ApiError::bad_request(e.body_text()))?;
     let patch = Patch::from_json(&prefs::SCHEMA, &body)?;
     blocking(StatusCode::OK, move || {
-        to_value(prefs::apply(&state, &patch)?)
+        let saved = prefs::apply(&state, &patch)?;
+        follow_matching(&state);
+        to_value(saved)
     })
     .await
+}
+
+/// The payment matching may have been among the preferences just saved.
+fn follow_matching(state: &AppState) {
+    if let Some(books) = state.books() {
+        books.follow_matching();
+    }
 }
 
 /// `POST /api/ui-prefs/pin`: `{key, pinned}`, keep one of the shared keys
@@ -736,7 +745,12 @@ async fn pin_ui_pref(
 ) -> ApiResult {
     let Json(body) = payload.map_err(|e| ApiError::bad_request(e.body_text()))?;
     let pin = Pin::from_json(&prefs::SCHEMA, &body)?;
-    blocking(StatusCode::OK, move || to_value(prefs::pin(&state, pin)?)).await
+    blocking(StatusCode::OK, move || {
+        let saved = prefs::pin(&state, pin)?;
+        follow_matching(&state);
+        to_value(saved)
+    })
+    .await
 }
 
 /// `POST /api/session`: the cookie MBR's pages need.
