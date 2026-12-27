@@ -37,18 +37,20 @@ enum Places {
     }
 
     /// Opens the Invoicer, on `books` when given (the Invoicer opens a journal
-    /// handed to it).
-    static func openInvoicer(books: String?) {
+    /// handed to it). `failed` is told why it didn't open.
+    static func openInvoicer(books: String?, failed: @escaping @MainActor (String) -> Void) {
         guard let app = invoicerApp else {
             Log.app.error("Open Invoicer: no Ledgeline Invoicer found")
-            NSSound.beep()
+            failed("Ledgeline Invoicer wasn't found on this Mac")
             return
         }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         let report: @Sendable (NSRunningApplication?, (any Error)?) -> Void = { _, error in
             if let error {
-                Log.app.error("Open Invoicer failed: \(error.localizedDescription, privacy: .public)")
+                let reason = error.localizedDescription
+                Log.app.error("Open Invoicer failed: \(reason, privacy: .public)")
+                Task { @MainActor in failed("Couldn't open Ledgeline Invoicer: \(reason)") }
             }
         }
         if let books, FileManager.default.fileExists(atPath: books) {

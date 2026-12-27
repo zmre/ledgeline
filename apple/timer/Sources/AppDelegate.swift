@@ -417,7 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
 
     func openInvoicer() {
         panel.close()
-        Places.openInvoicer(books: state?.books ?? settings?.books)
+        Places.openInvoicer(books: state?.books ?? settings?.books) { [weak self] in self?.showError($0) }
     }
 
     func openSettings() {
