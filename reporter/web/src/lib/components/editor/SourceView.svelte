@@ -49,6 +49,7 @@
         {#if view.confirmDiscard}
             <div class="flex items-center gap-2 rounded bg-warning/15 px-2 py-1 text-sm" role="alert">
                 <span class="mr-auto">Discard your changes? Escape again discards.</span>
+                <button type="button" class="btn btn-warning btn-xs" data-control onclick={() => editor.requestCloseSource()}>Discard</button>
                 <button type="button" class="btn btn-xs" data-control onclick={() => (view.confirmDiscard = false)}>Keep editing</button>
             </div>
         {/if}

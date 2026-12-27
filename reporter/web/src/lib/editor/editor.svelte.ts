@@ -512,8 +512,13 @@ export class EditorStore {
                 () => api.fetchSource(view.path),
                 (current) => textUnchanged(view.original, current)
             );
-            this.sourceView = null;
-            this.afterWrite({...saved, id: null}, "Saved the report.");
+            if (view.text === text) this.sourceView = null;
+            else {
+                // Typed during the save: the view stays, over what was written.
+                view.original = text;
+                view.revision = saved.revision ?? view.revision;
+            }
+            this.afterWrite({...saved, id: null}, this.sourceView === null ? "Saved the report." : "Saved the report, without what you typed since.");
         } catch (error) {
             if (error instanceof SaveConflict) view.conflict = error.message;
             else view.error = message(error);
