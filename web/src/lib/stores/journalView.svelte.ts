@@ -204,6 +204,24 @@ async function loadBlock(target: ViewQuery, block: number): Promise<void> {
     }
 }
 
+/** How many times an export starts again because the journal changed under it, before it gives up. */
+const EXPORT_ATTEMPTS = 3;
+
+/** Every row of `target`, oldest first, or null when the journal changed between two pages: an edit moves the rows after it. */
+async function readAllRows(target: ViewQuery): Promise<JournalRow[] | null> {
+    const out: JournalRow[] = [];
+    let generation: string | null = null;
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+        const page = decodeRowsPage(
+            await api(target.serverUrl).journalRows(target.filter, {offset, limit: PAGE_SIZE, order: "asc", today: localToday(), collapse: false}, target.pin)
+        );
+        generation ??= page.generation;
+        if (page.generation !== generation) return null;
+        out.push(...page.rows);
+        if (page.rows.length < PAGE_SIZE || out.length >= page.total) return out;
+    }
+}
+
 export const journalView = {
     /** The (server, generation, filter) the view is showing, or null before the first `sync`. */
     get query(): ViewQuery | null {
@@ -371,18 +389,11 @@ export const journalView = {
     async allViewRows(): Promise<JournalRow[]> {
         const target = query;
         if (target === null) return [];
-        const out: JournalRow[] = [];
-        for (let offset = 0; ; offset += PAGE_SIZE) {
-            const page = decodeRowsPage(
-                await api(target.serverUrl).journalRows(
-                    target.filter,
-                    {offset, limit: PAGE_SIZE, order: "asc", today: localToday(), collapse: false},
-                    target.pin
-                )
-            );
-            out.push(...page.rows);
-            if (page.rows.length < PAGE_SIZE || out.length >= page.total) return out;
+        for (let attempt = 0; attempt < EXPORT_ATTEMPTS; attempt += 1) {
+            const rows = await readAllRows(target);
+            if (rows !== null) return rows;
         }
+        throw new Error("The journal kept changing while its rows were being read. Try again in a moment.");
     },
 };
 

@@ -197,6 +197,38 @@ describe("UNIT journalView", () => {
         });
     });
 
+    describe("reading every row for an export", () => {
+        /** Serve 1,500 rows, and change the journal after each of the first `times` pages. */
+        function changing(times: number): URL[] {
+            const {calls, generation} = serve(1500);
+            const answer = globalThis.fetch;
+            let left = times;
+            vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+                const response = await answer(input);
+                if (new URL(String(input)).searchParams.get("order") === "asc" && left > 0) {
+                    left -= 1;
+                    generation.value = `g${times - left + 1}`;
+                }
+                return response;
+            });
+            return calls;
+        }
+
+        it("starts again when the journal changes between two pages", async () => {
+            changing(1);
+            journalView.sync(FAKE_ENGINE, "g1", ALL);
+            const rows = await journalView.allViewRows();
+            expect(rows).toHaveLength(1500);
+            expect(new Set(rows.map((row) => row.txn.description.split(":")[0]))).toEqual(new Set(["g2"]));
+        });
+
+        it("says so when the journal will not hold still", async () => {
+            changing(1000);
+            journalView.sync(FAKE_ENGINE, "g1", ALL);
+            await expect(journalView.allViewRows()).rejects.toThrow("kept changing");
+        });
+    });
+
     // The recognition mode is a different list; the expanded
     // months are a re-read of the same one.
     describe("recognition rows", () => {

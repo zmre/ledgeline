@@ -163,6 +163,8 @@ A settings or sync checkbox goes back to what is saved when the change is refuse
 The Matches badge and the accrual tools come back by themselves after one failed request, instead of staying away until the journal changes.
 Find match is no longer offered on a clearing posting with a zero amount or a lot, which can never be matched.
 A chart axis no longer reads `$-0`, and an amount too small to show is no longer red or signed.
+An export of more than 1,000 transactions starts again if the journal changes while it is being read, instead of repeating or missing some.
+Switching to another ledger's server no longer lets a slow answer from the first one set your preferences.
 
 ## 0.5.0
 
