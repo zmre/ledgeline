@@ -1245,7 +1245,6 @@ impl AppState {
         &self.import_writes
     }
 
-    /// This state's quote source. `pub(crate)` — only `prices_api` reads it.
     /// The native shell's hook, when this state has one.
     pub(crate) fn desktop(&self) -> Option<&Arc<new_ledger_api::Desktop>> {
         self.desktop.as_ref()
@@ -1285,6 +1284,7 @@ impl AppState {
             .clone()
     }
 
+    /// This state's quote source. `pub(crate)` — only `prices_api` reads it.
     pub(crate) fn price_source(&self) -> &Arc<dyn yahoo::PriceFeed> {
         &self.price_source
     }
@@ -1317,7 +1317,6 @@ impl AppState {
         &self.auto_prices
     }
 
-    /// [`Self::auto_prices`], owned, for the loop that outlives any borrow.
     /// The `autoRecognize` loop's state.
     pub(crate) fn recognize(&self) -> &accrual_api::RecognizeAuto {
         &self.recognize
@@ -1336,6 +1335,7 @@ impl AppState {
         accrual_api::run_once(self, today).map_err(|error| error.to_string())
     }
 
+    /// [`Self::auto_prices`], owned, for the loop that outlives any borrow.
     pub(crate) fn auto_prices_arc(&self) -> Arc<auto_prices::AutoPrices> {
         Arc::clone(&self.auto_prices)
     }
