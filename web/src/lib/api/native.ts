@@ -1653,8 +1653,9 @@ export class LedgelineApi {
             }
             if (response.status === 404) throw new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE);
             if (!response.ok) {
-                const message = await readErrorBody(response, `GET ${url}`);
-                throw response.status === 400 ? new EngineRefusalError(message) : new ApiUnreachableError(message);
+                if (response.status === 400) throw new EngineRefusalError(await readErrorBody(response, `GET ${url}`));
+                const text = await response.text().catch(() => "");
+                throw unmappedFailure(response.status, usableErrorBody(text), `GET ${url} responded ${response.status}`);
             }
             return response.text();
         });
