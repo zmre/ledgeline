@@ -12,6 +12,7 @@
 //! read it re-run hledger, and only those whose output moved are redrawn.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 #[cfg(any(feature = "hledger", feature = "ai"))]
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -204,11 +205,13 @@ fn title_of(path: &VaultPath, report: &Report) -> String {
 
 /// The home folder as `~` in a path shown to the user.
 fn tilde(path: &str) -> String {
-    match std::env::home_dir().map(|h| h.display().to_string()) {
-        Some(home) if !home.is_empty() && path.starts_with(&home) => {
-            format!("~{}", &path[home.len()..])
-        }
-        _ => path.to_string(),
+    let below = std::env::home_dir()
+        .filter(|home| !home.as_os_str().is_empty())
+        .and_then(|home| Some(Path::new(path).strip_prefix(home).ok()?.to_path_buf()));
+    match below {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => Path::new("~").join(rest).display().to_string(),
+        None => path.to_string(),
     }
 }
 
@@ -823,6 +826,20 @@ mod tests {
             page_url("My Reports/Q1 & Q2.md"),
             "/My%20Reports/Q1%20%26%20Q2/"
         );
+    }
+
+    #[test]
+    fn the_home_folder_is_a_tilde_and_its_siblings_are_not() {
+        let home = std::env::home_dir().expect("a home folder");
+        let shown = |path: &std::path::Path| tilde(&path.display().to_string());
+        assert_eq!(shown(&home), "~");
+        let books = home.join("books");
+        assert_eq!(
+            shown(&books),
+            format!("~{}books", std::path::MAIN_SEPARATOR)
+        );
+        let sibling = std::path::PathBuf::from(format!("{}-two", home.display()));
+        assert_eq!(shown(&sibling), sibling.display().to_string());
     }
 
     #[test]
