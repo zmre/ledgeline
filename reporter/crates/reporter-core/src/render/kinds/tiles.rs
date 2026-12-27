@@ -6,7 +6,7 @@
 
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, Series, abs, mean, px, sub};
+use super::super::data::{Fmt, Frame, Series, abs, mean, px, sub, toward};
 use super::super::dates::{Day, period_text};
 use super::super::metrics;
 use super::super::options::{
@@ -298,7 +298,7 @@ pub(crate) fn meter_state(
     goal: Dec,
     better: Better,
 ) -> (&'static str, Option<&'static str>) {
-    let (value, goal) = (abs(value), abs(goal));
+    let (value, goal) = (toward(value, goal), toward(goal, goal));
     match better {
         Better::Up if value >= goal => ("good", Some("goal met")),
         Better::Up => ("c1", None),

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, abs, add, px, short_labels, sub};
+use super::super::data::{Fmt, Frame, add, px, short_labels, sub, toward};
 use super::super::dates::Day;
 use super::super::metrics;
 use super::super::options::{Better, Common, GoalOptions};
@@ -18,7 +18,7 @@ use super::super::svg::{Anchor, Canvas, Font, Mark};
 use super::super::{Drawn, RenderContext, figure};
 use super::{BODY, PAD, SMALL, chart_title, empty, heading};
 use crate::Warning;
-use crate::table::{Cell, DataTable, Mixed, TableKind};
+use crate::table::{Cell, DataTable, Mixed, Row, TableKind};
 
 const ROW: f64 = 58.0;
 
@@ -28,6 +28,9 @@ struct Bar {
     label: String,
     actual: Dec,
     goal: Dec,
+    /// `(actual, goal)` as written on the bar: the amounts, or, when they
+    /// are on opposite sides of zero, with the journal's own signs.
+    written: (Dec, Dec),
     fmt: Fmt,
 }
 const TRACK: f64 = 8.0;
@@ -69,8 +72,8 @@ pub(super) fn elapsed(start: Day, end: Day, today: Day) -> Option<(i64, i64)> {
     (today >= start && today < end).then(|| (today.0 - start.0 + 1, end.0 - start.0))
 }
 
-/// The verdict, exactly: `actual` and `goal` are magnitudes; `pace` is
-/// `(elapsed, length)` days.
+/// The verdict, exactly: `actual` and `goal` are the way up the goal is
+/// ([`toward`]); `pace` is `(elapsed, length)` days.
 pub(super) fn verdict(
     actual: Dec,
     goal: Dec,
@@ -133,14 +136,17 @@ fn words(v: Verdict, amount: &str) -> String {
 /// and goal in the goal's commodity (in a report at cost or market value,
 /// one amounts were converted to, when a goal has it). `None` when no cell
 /// has a goal, or the goals are all in other commodities than `commodity=`.
+/// Both read the way up the row's goals are ([`toward`]), in every column, so
+/// income in a period with no goal of its own still reads as an amount.
 fn bar(
-    name: &str,
+    row: &Row,
     label: String,
     cells: &[Cell],
     table: &DataTable,
     common: &Common,
     warnings: &mut Vec<Warning>,
 ) -> Option<Bar> {
+    let name = row.name.as_str();
     let goals: Vec<&Mixed> = cells.iter().filter_map(|c| c.goal.as_ref()).collect();
     if goals.is_empty() {
         return None;
@@ -173,12 +179,29 @@ fn bar(
     }
     // Summed from the first cell, not from zero, so one column reads exactly
     // as it is written.
-    let total = |values: Vec<Dec>| values.into_iter().reduce(add).map_or_else(Dec::zero, abs);
+    let way_up = row
+        .cells
+        .iter()
+        .filter_map(|c| c.goal.as_ref())
+        .map(|g| g.get(&commodity))
+        .find(|g| !g.is_zero())
+        .unwrap_or_else(Dec::zero);
+    let total = |values: Vec<Dec>| values.into_iter().reduce(add).unwrap_or_else(Dec::zero);
+    let signed = (
+        total(cells.iter().map(|c| c.value.get(&commodity)).collect()),
+        total(goals.iter().map(|g| g.get(&commodity)).collect()),
+    );
+    let (actual, goal) = (toward(signed.0, way_up), toward(signed.1, way_up));
     Some(Bar {
         name: name.to_string(),
         label,
-        actual: total(cells.iter().map(|c| c.value.get(&commodity)).collect()),
-        goal: total(goals.iter().map(|g| g.get(&commodity)).collect()),
+        actual,
+        goal,
+        written: if actual < Dec::zero() {
+            signed
+        } else {
+            (actual, goal)
+        },
         fmt: Fmt::new(table, &commodity, common),
     })
 }
@@ -242,7 +265,7 @@ pub(super) fn draw(
         .zip(short_labels(&names))
         .filter_map(|(row, label)| {
             let cells = row.cells.get(from..(to + 1).min(row.cells.len()))?;
-            bar(row.name.as_str(), label, cells, table, common, warnings)
+            bar(row, label, cells, table, common, warnings)
         })
         .collect();
     if let Some(limit) = common.limit {
@@ -288,7 +311,8 @@ pub(super) fn draw(
             .unwrap_or_else(|| inferred(&s.name));
         let (v, amount) = verdict(actual, goal, better, pace);
         let remainder = words(v, &s.fmt.exact(amount));
-        let figures = format!("{} of {}", s.fmt.exact(actual), s.fmt.exact(goal));
+        let written = (s.fmt.exact(s.written.0), s.fmt.exact(s.written.1));
+        let figures = format!("{} of {}", written.0, written.1);
         let pct = if goal.is_zero() {
             None
         } else {
@@ -304,7 +328,7 @@ pub(super) fn draw(
             pct.as_ref().map(|p| format!(" ({p})")).unwrap_or_default()
         );
         alt_rows.push(format!("{} {figures}, {remainder}", s.label));
-        let plain = Fmt::plain(actual);
+        let plain = Fmt::plain(s.written.0);
         c.open_mark(&Mark {
             series: &s.name,
             x: &span_key,
@@ -376,8 +400,8 @@ pub(super) fn draw(
         let position = |v: f64| figure::share(v, max).unwrap_or(0.0);
         shown.push(figure::GoalRow {
             label: s.label.clone(),
-            actual: s.fmt.exact(actual),
-            goal: s.fmt.exact(goal),
+            actual: written.0,
+            goal: written.1,
             words: remainder,
             share: position(px(actual)),
             marker: position(px(goal)),

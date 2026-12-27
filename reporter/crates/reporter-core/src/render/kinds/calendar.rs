@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, Grain, abs};
+use super::super::data::{Fmt, Frame, Grain, abs, toward};
 use super::super::dates::{Day, WEEKDAYS, month_name};
 use super::super::metrics;
 use super::super::options::{CalendarOptions, Common};
@@ -41,12 +41,12 @@ pub(super) fn week_start(day: Day, sunday_first: bool) -> Day {
 /// 25th, 50th and 75th percentile values); a day at or past the 75th is
 /// full, so a done/not-done habit shows every done day full.
 pub(super) fn level(value: Dec, goal: Option<Dec>, cuts: &[Dec; 3]) -> usize {
-    let v = abs(value);
-    if v.is_zero() {
+    if value.is_zero() {
         return 0;
     }
-    match goal.map(abs).filter(|g| !g.is_zero()) {
+    match goal.filter(|g| !g.is_zero()) {
         Some(g) => {
+            let (v, g) = (toward(value, g), toward(g, g));
             let times = |x: Dec, k: i128| x.mul(Dec::new(k, 0)).unwrap_or(x);
             if v >= g {
                 4
@@ -58,8 +58,8 @@ pub(super) fn level(value: Dec, goal: Option<Dec>, cuts: &[Dec; 3]) -> usize {
                 1
             }
         }
-        None if v >= cuts[2] => 4,
-        None => 1 + cuts.iter().filter(|c| v > **c).count(),
+        None if abs(value) >= cuts[2] => 4,
+        None => 1 + cuts.iter().filter(|c| abs(value) > **c).count(),
     }
 }
 

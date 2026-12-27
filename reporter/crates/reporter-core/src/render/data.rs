@@ -12,7 +12,7 @@ use ledgeline_core::model::{AmountStyle, CommoditySide};
 use ledgeline_core::view::wire::plain_decimal;
 
 use super::dates::{Day, month_name};
-use super::options::{ColorChoice, Common, NumberFormat};
+use super::options::{Better, ColorChoice, Common, NumberFormat};
 use super::scale::decimals_for;
 use super::theme;
 use crate::Warning;
@@ -45,6 +45,32 @@ pub fn neg(a: Dec) -> Dec {
 #[must_use]
 pub fn abs(a: Dec) -> Dec {
     a.abs().unwrap_or(a)
+}
+
+/// `value`, read the way up `goal` is. A negative goal is hledger's way of
+/// writing one for income or a liability (`~ monthly  income:pay  $-4000`):
+/// its entries are negative too, and reaching it means going further below
+/// zero, so everything measured against it is turned over (`goal` itself
+/// included). Never the magnitude: a value on the other side of zero from
+/// its goal is no way toward it.
+#[must_use]
+pub fn toward(value: Dec, goal: Dec) -> Dec {
+    if goal < Dec::zero() {
+        neg(value)
+    } else {
+        value
+    }
+}
+
+/// Whether `value` meets `goal`: at or past it, or, when less is better, at
+/// or under it (see [`toward`]).
+#[must_use]
+pub fn meets(value: Dec, goal: Dec, better: Option<Better>) -> bool {
+    let (value, goal) = (toward(value, goal), toward(goal, goal));
+    match better {
+        Some(Better::Down) => value <= goal,
+        _ => value >= goal,
+    }
 }
 
 /// The sum of `values`.

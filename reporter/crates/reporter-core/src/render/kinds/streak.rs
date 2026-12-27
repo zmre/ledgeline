@@ -8,7 +8,7 @@
 
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, Grain, Point, Series, abs};
+use super::super::data::{Fmt, Frame, Grain, Point, Series, meets, px};
 use super::super::dates::Day;
 use super::super::metrics;
 use super::super::options::{Common, StreakOf, StreakOptions, StreakShow};
@@ -72,14 +72,10 @@ pub(super) fn states(
                 }
                 StreakOf::Goal => match goal {
                     Some(g) if !g.is_zero() => {
-                        let (a, g) = (abs(*value), abs(*g));
-                        if a >= g {
+                        if meets(*value, *g, None) {
                             (State::Done, 1.0)
                         } else {
-                            (
-                                State::Missed,
-                                (a.floating_point() / g.floating_point()).clamp(0.0, 1.0),
-                            )
+                            (State::Missed, (px(*value) / px(*g)).clamp(0.0, 1.0))
                         }
                     }
                     _ => (State::Rest, 0.0),

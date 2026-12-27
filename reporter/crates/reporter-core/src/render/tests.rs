@@ -688,6 +688,118 @@ fn actual_vs_goal_reads_each_row_in_its_commodity() {
     assert!(r.warnings.iter().any(|w| w.message.contains("--budget")));
 }
 
+/// One December budget row per (account, actual, goal), in cents.
+fn budget_of(rows: &[(&str, i128, i128)]) -> DataTable {
+    let mut columns = months(12);
+    table(
+        TableKind::Budget,
+        columns.split_off(11),
+        rows.iter()
+            .map(|(name, actual, goal)| {
+                row(
+                    name,
+                    vec![Cell {
+                        goal: Some(mixed(&[("$", *goal, 2)])),
+                        ..cell(&[("$", *actual, 2)])
+                    }],
+                )
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn a_value_on_the_wrong_side_of_zero_never_meets_its_goal() {
+    let year = |v: i128| money(&[("net", &[v])]);
+    let says = |text: &str, t: &DataTable| {
+        let svg = render_text(text, t).svg.unwrap();
+        (svg.contains("goal met"), svg.contains("over goal"))
+    };
+    // A loss against a profit goal.
+    assert_eq!(says("Value goal=1000", &year(-150_000)), (false, false));
+    assert_eq!(says("Value goal=1000", &year(150_000)), (true, false));
+    // Income as hledger writes it, with its goal written the same way.
+    assert_eq!(says("Value goal=-1000", &year(-150_000)), (true, false));
+    assert_eq!(says("Value goal=-1000", &year(-50_000)), (false, false));
+    assert_eq!(says("Value goal=-1000", &year(150_000)), (false, false));
+    // Money back isn't money over a limit.
+    let limit = "Value goal=400 better=down";
+    assert_eq!(says(limit, &year(-50_000)), (false, false));
+    assert_eq!(says(limit, &year(50_000)), (false, true));
+}
+
+#[test]
+fn actual_vs_goal_keeps_the_side_of_zero() {
+    // A net refund leaves the whole goal and more.
+    let r = render_text(
+        "ActualVsGoal",
+        &budget_of(&[("expenses:travel", -50_000, 40_000)]),
+    );
+    assert!(
+        r.alt_text.contains("$-500.00 of $400.00, $900.00 left"),
+        "{}",
+        r.alt_text
+    );
+    // Income's goals are negative, as its entries are: both read as amounts.
+    let r = render_text(
+        "ActualVsGoal",
+        &budget_of(&[
+            ("income:pay", -450_000, -400_000),
+            ("income:side", -30_000, -40_000),
+            ("income:tips", 5_000, -40_000),
+        ]),
+    );
+    for want in [
+        "$4500.00 of $4000.00, $500.00 above target",
+        "$300.00 of $400.00, $100.00 to go",
+        "$50.00 of $-400.00, $140.32 behind pace",
+    ] {
+        assert!(r.alt_text.contains(want), "{want}: {}", r.alt_text);
+    }
+    // A month with no goal of its own reads the way the row's others do.
+    let mut t = budget_of(&[("income:pay", -450_000, 0)]);
+    t.columns = months(12).split_off(10);
+    let earlier = Cell {
+        goal: Some(mixed(&[("$", -400_000, 2)])),
+        ..cell(&[("$", -400_000, 2)])
+    };
+    t.rows[0].cells.insert(0, earlier);
+    let r = render_text("ActualVsGoal", &t);
+    assert!(r.alt_text.contains("above target"), "{}", r.alt_text);
+}
+
+#[test]
+fn streaks_and_calendars_keep_the_side_of_zero() {
+    let daily = |values: [i128; 7], goal: i128| {
+        table(
+            TableKind::Budget,
+            days("2026-12-01", 7),
+            vec![row(
+                "x",
+                values
+                    .iter()
+                    .map(|v| Cell {
+                        value: mixed(&[("", *v, 0)]),
+                        goal: Some(mixed(&[("", goal, 0)])),
+                    })
+                    .collect(),
+            )],
+        )
+    };
+    let says = |t: &DataTable| {
+        (
+            render_text("Streak of=goal", t).alt_text,
+            render_text("Calendar weeks=2", t).alt_text,
+        )
+    };
+    let (streak, calendar) = says(&daily([5, 5, 5, 5, -5, 5, 5], 5));
+    assert!(streak.contains("current streak 2 days"), "{streak}");
+    assert!(calendar.contains("goal met on 6"), "{calendar}");
+    let (streak, calendar) = says(&daily([-5, -5, -5, 5, -5, -5, -6], -5));
+    assert!(streak.contains("current streak 3 days"), "{streak}");
+    assert!(calendar.contains("goal met on 6"), "{calendar}");
+}
+
 #[test]
 fn actual_vs_goal_span_all_sums_every_column() {
     // A goal only from October; actuals every month; one row never budgeted.
