@@ -126,7 +126,7 @@ pub struct TrackerBlock {
 
 /// `account` as an hledger query matching it and its subaccounts only,
 /// quoted for the block grammar's shell-style split.
-fn account_query(account: &str) -> String {
+pub(crate) fn account_query(account: &str) -> String {
     let escaped: String = account
         .chars()
         .flat_map(|c| {

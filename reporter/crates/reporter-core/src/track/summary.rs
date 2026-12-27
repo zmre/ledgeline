@@ -41,6 +41,7 @@ use ledgeline_core::model::{Journal, PeriodExpr, Posting, Transaction};
 use super::goals::{Goal, GoalPeriod, Goals};
 use super::model::{Kind, Tracker, posting_date};
 use crate::render::Better;
+use crate::render::data::meets;
 use crate::render::dates::Day;
 
 /// How many days the dots show.
@@ -362,24 +363,7 @@ impl Rule {
         match (value, self.goal) {
             (None, _) => false,
             (Some(value), None) => !value.is_zero(),
-            (Some(value), Some(goal)) => {
-                // A negative goal is hledger's way of writing one for income
-                // or a liability (`~ monthly  income:pay  $-4000`): the
-                // entries are negative too, and "reaching" it means going
-                // further below zero. Compare both the other way up.
-                let (value, goal) = if goal < Dec::zero() {
-                    match (value.neg(), goal.neg()) {
-                        (Ok(value), Ok(goal)) => (value, goal),
-                        _ => return false,
-                    }
-                } else {
-                    (value, goal)
-                };
-                match self.better {
-                    Some(Better::Down) => value <= goal,
-                    _ => value >= goal,
-                }
-            }
+            (Some(value), Some(goal)) => meets(value, goal, self.better),
         }
     }
 

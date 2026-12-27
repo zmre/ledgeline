@@ -93,7 +93,7 @@ test("n adds a tracker's block as its own section; alt+↑ moves it; mod+Backspa
     await expect(page.getByTestId("notice")).toContainText("Added the block");
     let text = file("reports/dashboard.md");
     expect(text.match(/^---$/gm)?.length).toBe(4); // frontmatter (2) and two rules
-    expect(text).toContain('bal fitness:run -W -b "12 weeks ago"');
+    expect(text).toContain(`bal '^fitness:run(:|$)' -W -b "12 weeks ago"`);
 
     // The new block has the focus after the page reloads; it moves up past
     // the Bar block's section.

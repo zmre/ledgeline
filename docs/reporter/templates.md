@@ -54,7 +54,7 @@ block      { id }
 ```
 
 - `value` is the amount in the table's commodity (the block's `commodity=`, else the one a chart would show) as a number, for display. `text` is the same amount formatted as the journal writes it. `amounts` holds every commodity as exact strings.
-- A row's `total` is hledger's row total, else the sum of its cells. `series` is its cells' values in order.
+- A row's `total` is hledger's row total, else the sum of its cells. In a register it is the running total or balance. `series` is its cells' values in order.
 - `goal` and `goal_text` are set in `--budget` tables.
 - The `theme` colours are the theme's CSS variables in the app, so a theme change recolours the block, and fixed colours in a snapshot.
 
@@ -80,7 +80,7 @@ Tera's own filters and tests work as well, except anything that reads files or t
 Templates travel with reports, so Reporter treats them as untrusted.
 
 - A template is compiled on its own, so `{% include %}`, `{% import %}` and `{% extends %}` can't name another file.
-- `for` loops nest at most two deep, `range()` gives at most 1,000 items, the output is at most 256 KB, and a render stops after 2 seconds. Only one template renders at a time.
+- `for` loops nest at most two deep, `{% component %}` isn't allowed, `range()` gives at most 1,000 items, the output is at most 256 KB, and a render stops after 2 seconds. Only one template renders at a time.
 - The output passes through an HTML allowlist. Text, headings, lists, tables, `div` and `span`, and basic inline SVG survive, with `class`, `title`, `role`, some `aria-*` attributes and a `style` limited to layout, colour, font and border properties.
 - Only class names that start with `lr-` are kept, such as `class="lr-kpi"`; any other class name is removed. So a template can't borrow the app's or the page's own classes. In the app, a block's output is also kept inside its own box.
 - Scripts, event attributes, links, images, `id` attributes and comments are removed. Any attribute whose value holds `url(`, `expression`, `@import`, `javascript:`, `data:` or a backslash is dropped whole.

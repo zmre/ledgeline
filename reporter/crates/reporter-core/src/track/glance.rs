@@ -19,7 +19,7 @@ use serde::Serialize;
 use super::model::{Kind, Tracker};
 use super::summary::{Card, DayDot, Span};
 use crate::render::Better;
-use crate::render::data::{abs, duration, neg, px, quantity_text, sub};
+use crate::render::data::{abs, duration, px, quantity_text, sub, toward};
 use crate::render::figure::{Dot, Tone, share};
 use crate::render::meter_state;
 
@@ -183,9 +183,7 @@ pub fn glance(path: &str, journal: &Journal, tracker: &Tracker, card: &Card) -> 
 
 /// A period's goal.
 fn toward_goal(tracker: &Tracker, card: &Card, goal: Dec, span: Span, words: &Words<'_>) -> Toward {
-    // A negative goal (income, a liability) is reached below zero: read both
-    // the other way up, as the card does.
-    let up = |v: Dec| if goal < Dec::zero() { neg(v) } else { v };
+    let up = |v: Dec| toward(v, goal);
     let logged = card.value.map(up);
     let (value, size) = (logged.unwrap_or_else(Dec::zero), up(goal));
     let better = tracker.better.unwrap_or(Better::Up);

@@ -12,7 +12,7 @@ use ledgeline_core::model::{AmountStyle, CommoditySide};
 use ledgeline_core::view::wire::plain_decimal;
 
 use super::dates::{Day, month_name};
-use super::options::{ColorChoice, Common, NumberFormat};
+use super::options::{Better, ColorChoice, Common, NumberFormat};
 use super::scale::decimals_for;
 use super::theme;
 use crate::Warning;
@@ -45,6 +45,49 @@ pub fn neg(a: Dec) -> Dec {
 #[must_use]
 pub fn abs(a: Dec) -> Dec {
     a.abs().unwrap_or(a)
+}
+
+/// `value`, read the way up `goal` is. A negative goal is hledger's way of
+/// writing one for income or a liability (`~ monthly  income:pay  $-4000`):
+/// its entries are negative too, and reaching it means going further below
+/// zero, so everything measured against it is turned over (`goal` itself
+/// included). Never the magnitude: a value on the other side of zero from
+/// its goal is no way toward it.
+#[must_use]
+pub fn toward(value: Dec, goal: Dec) -> Dec {
+    if goal < Dec::zero() {
+        neg(value)
+    } else {
+        value
+    }
+}
+
+/// Whether `value` meets `goal`: at or past it, or, when less is better, at
+/// or under it (see [`toward`]).
+#[must_use]
+pub fn meets(value: Dec, goal: Dec, better: Option<Better>) -> bool {
+    let (value, goal) = (toward(value, goal), toward(goal, goal));
+    match better {
+        Some(Better::Down) => value <= goal,
+        _ => value >= goal,
+    }
+}
+
+/// `part ÷ whole × 100`, exact (to six places); `None` for a zero whole.
+#[must_use]
+pub fn percentage(part: Dec, whole: Dec) -> Option<Dec> {
+    if whole.is_zero() {
+        return None;
+    }
+    let (ratio, _) = part.div(whole, 8).ok()?;
+    ratio.mul(Dec::new(100, 0)).ok()
+}
+
+/// [`percentage`], rounded to `places` decimals.
+#[must_use]
+pub fn percent(part: Dec, whole: Dec, places: u32) -> Option<Dec> {
+    let pct = percentage(part, whole)?;
+    Some(pct.rounded(places).unwrap_or(pct).normalized())
 }
 
 /// The sum of `values`.
@@ -175,6 +218,10 @@ pub struct Frame {
     pub totals: Vec<Dec>,
     /// The per-point total goals (budget tables).
     pub total_goals: Vec<Option<Dec>>,
+    /// The total over the points: the totals row's own, else the series'.
+    /// Not the sum of `totals`, which for balances (`-H`, a register's
+    /// running total) is no amount at all.
+    pub total: Dec,
     /// How regular the points are.
     pub grain: Grain,
     /// The value formatter.
@@ -238,8 +285,8 @@ impl Frame {
         };
         let points = label_points(points, grain);
         let width = points.len();
-        let (mut totals, mut total_goals) = match totals_row {
-            Some(t) if t.values.len() == width => (t.values, t.goals),
+        let (mut totals, mut total_goals, mut total) = match totals_row {
+            Some(t) if t.values.len() == width => (t.values, t.goals, t.total),
             _ => (
                 (0..width)
                     .map(|i| sum(&series.iter().map(|s| s.values[i]).collect::<Vec<_>>()))
@@ -254,6 +301,7 @@ impl Frame {
                             })
                     })
                     .collect(),
+                sum(&series.iter().map(|s| s.total).collect::<Vec<_>>()),
             ),
         };
         if common.invert {
@@ -262,6 +310,7 @@ impl Frame {
             }
             totals = totals.into_iter().map(neg).collect();
             total_goals = total_goals.into_iter().map(|g| g.map(neg)).collect();
+            total = neg(total);
         }
         share_labels(&mut series);
         for (index, s) in series.iter_mut().enumerate() {
@@ -274,6 +323,7 @@ impl Frame {
             series,
             totals,
             total_goals,
+            total,
             grain,
             fmt,
         }
@@ -307,7 +357,7 @@ impl Frame {
             _ => "Total".to_string(),
         };
         Series {
-            total: sum(&self.totals),
+            total: self.total,
             values: self.totals.clone(),
             goals: self.total_goals.clone(),
             name,

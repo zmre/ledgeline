@@ -2,7 +2,7 @@ use proptest::prelude::*;
 
 use super::create::{
     Found, GALLERY, Preset, duplicate_text, file_name_for, gallery_copy, preset_text, starter_text,
-    starters,
+    starters, tracker_blocks,
 };
 use super::*;
 use crate::grammar::{NoArgsFiles, normalise};
@@ -269,6 +269,70 @@ fn presets_and_starters_parse_and_validate() {
     }
 }
 
+fn found_in(journal: &str) -> Found {
+    Found::read(&ledgeline_core::parse_journal(journal, "x.journal").expect("parses"))
+}
+
+#[test]
+fn the_money_tiles_read_every_spending_and_earning_account() {
+    // Two top-level accounts of each type: the first by name isn't all.
+    let two = found_in(
+        "account cogs  ; type: X\naccount expenses  ; type: X\naccount consulting  ; type: R\naccount income  ; type: R\n\n2026-12-01 a\n    cogs  $100\n    expenses:food  $40\n    consulting  $-90\n    income:pay  $-60\n    assets:bank\n",
+    );
+    assert_eq!(two.expenses.as_deref(), Some("type:X"));
+    assert_eq!(two.income.as_deref(), Some("type:R"));
+    let text = preset_text(Preset::TwoColumns, "T", None, &two);
+    assert!(
+        text.contains("bal type:X -M -b \"this month\"\n\nValue\n  title=\"Spent this month\""),
+        "{text}"
+    );
+    assert!(text.contains("bal type:R -M -b \"this month\" --invert"));
+    assert!(
+        starter_text("money", None, &two)
+            .unwrap()
+            .contains("bal type:X -b \"this year\" --depth=2")
+    );
+    for block in &Report::parse(&text).blocks {
+        block.body.data_spec(&NoArgsFiles).unwrap();
+    }
+    // One of each keeps its name, which says more.
+    let one =
+        found_in("2026-12-01 a\n    expenses:food  $40\n    income:pay  $-60\n    assets:bank\n");
+    assert_eq!(one.expenses.as_deref(), Some("expenses"));
+    assert_eq!(one.income.as_deref(), Some("income"));
+}
+
+#[test]
+fn a_trackers_block_reads_that_account_only() {
+    let found = found_in(
+        "account fitness:run  ; track: sum\naccount fitness:running  ; track: sum\naccount mood  ; track: score\n\n2026-12-01 a\n    (fitness:run)  3 mi\n    (fitness:running)  9 mi\n    (mood)  4\n",
+    );
+    let body = |account: &str| {
+        tracker_blocks(&found)
+            .into_iter()
+            .find(|b| b.account == account)
+            .unwrap()
+            .body
+    };
+    assert!(
+        body("fitness:run").starts_with("bal '^fitness:run(:|$)' -W -b \"12 weeks ago\"\n"),
+        "{}",
+        body("fitness:run")
+    );
+    // A register's line is a running total; a score is each day's.
+    assert!(
+        body("mood").starts_with("bal '^mood(:|$)' -D -b \"12 weeks ago\"\n\nLine\n"),
+        "{}",
+        body("mood")
+    );
+    let tiles = preset_text(Preset::KpiRow, "T", None, &found);
+    assert!(tiles.contains("bal '^mood(:|$)' -M"), "{tiles}");
+    for block in &Report::parse(&tiles).blocks {
+        assert!(block.body.warnings.is_empty());
+        block.body.data_spec(&NoArgsFiles).unwrap();
+    }
+}
+
 #[test]
 fn gallery_samples_validate_and_copy() {
     for sample in GALLERY {
@@ -474,7 +538,7 @@ fn source_forms_round_trip_through_bodies() {
     let read = source::read("bal expenses -M", &NoArgsFiles);
     let built = source::build(&read.form.unwrap());
     assert_eq!(built.source, "bal expenses -M");
-    let body = source::with_source("bal expenses\n\nPie\n", &built.source);
+    let body = format!("{}\n\nPie\n", built.source);
     let id = id_of(DOC, 0);
     let out = rewrite_block(DOC, &id, &body).unwrap();
     assert!(out.contains("bal expenses -M\n\nPie\n```"));

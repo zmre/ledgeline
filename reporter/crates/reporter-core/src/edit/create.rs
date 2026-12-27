@@ -23,6 +23,7 @@ use super::EditError;
 use super::frontmatter::{remove_key, set_key, yaml_scalar};
 use crate::report::strip_snapshots;
 use crate::text::shell_quote;
+use crate::track::report::account_query;
 use crate::track::{Kind, Tracker, Trackers};
 
 /// A preset layout for a new report.
@@ -104,9 +105,10 @@ impl Preset {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
-    /// The top-level expense account (`expenses`), when money is posted.
+    /// The query for spending, when money is posted: the top-level expense
+    /// account (`expenses`), or `type:X` when there are several.
     pub expenses: Option<String>,
-    /// The top-level revenue account.
+    /// The query for income, likewise (`income`, `type:R`).
     pub income: Option<String>,
     /// Whether there are real (money) postings at all.
     pub money: bool,
@@ -151,8 +153,8 @@ impl Found {
             }
         }
         Self {
-            expenses: expenses.into_iter().next(),
-            income: income.into_iter().next(),
+            expenses: every(expenses, "type:X"),
+            income: every(income, "type:R"),
             money,
             trackers: Trackers::read(journal)
                 .list
@@ -256,6 +258,14 @@ fn repo_prefix(account: &str) -> Option<String> {
     Some(format!("github:{owner}:{repo}"))
 }
 
+/// A query for all of the top-level accounts `tops`, which are every one of
+/// the type `by_type` selects: the account itself when it is the only one.
+fn every(tops: BTreeSet<String>, by_type: &str) -> Option<String> {
+    let several = tops.len() > 1;
+    let first = tops.into_iter().next()?;
+    Some(if several { by_type.to_string() } else { first })
+}
+
 fn term(word: &str) -> String {
     shell_quote(word, true).into_owned()
 }
@@ -264,7 +274,7 @@ fn term(word: &str) -> String {
 /// from a tracker).
 #[must_use]
 pub fn tracker_block(tracker: &Tracker) -> String {
-    let account = term(&tracker.account);
+    let account = account_query(&tracker.account);
     let title = shell_quote(&title_case(tracker.leaf()), false).into_owned();
     match tracker.kind {
         Kind::Sum => format!("bal {account} -W -b \"12 weeks ago\"\n\nBar\n  title={title}\n"),
@@ -295,7 +305,9 @@ pub fn tracker_block(tracker: &Tracker) -> String {
             )
         }
         Kind::Score => {
-            format!("reg {account} -b \"12 weeks ago\"\n\nLine\n  title={title} points\n")
+            // By day, as each entry is: hledger adds up a longer period, and
+            // a register charts its running total.
+            format!("bal {account} -D -b \"12 weeks ago\"\n\nLine\n  title={title} points\n")
         }
         Kind::Money => format!("bal {account} -M -b \"12 months ago\"\n\nBar\n  title={title}\n"),
     }
@@ -353,7 +365,7 @@ fn tiles(found: &Found) -> Vec<String> {
     for tracker in &found.trackers {
         out.push(format!(
             "bal {} -M -b \"this month\"{}\n\nValue\n  title={}\n",
-            term(&tracker.account),
+            account_query(&tracker.account),
             if tracker.kind == Kind::Level {
                 " -H"
             } else {
