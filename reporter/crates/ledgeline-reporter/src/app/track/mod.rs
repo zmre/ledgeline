@@ -1652,10 +1652,15 @@ async fn new_tracker(
                     Some(amount),
                     Outside::WriteThrough,
                 ) {
-                    Ok(written) => serde_json::json!({
-                        "file": written.file.as_str(),
-                        "warning": written.warning,
-                    }),
+                    Ok(written) => {
+                        if written.changed {
+                            announce(&folder, &written.file);
+                        }
+                        serde_json::json!({
+                            "file": written.file.as_str(),
+                            "warning": written.warning,
+                        })
+                    }
                     Err(error) => serde_json::json!({ "error": error.to_string() }),
                 }
             }

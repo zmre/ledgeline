@@ -922,6 +922,37 @@ fn journals_are_named_by_what_tells_them_apart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_new_trackers_goal_is_announced_too() {
+    let h = harness_over(|root| {
+        std::fs::create_dir_all(root).expect("mkdir");
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).expect("write");
+        write(
+            "main.journal",
+            "account run  ; track: sum\n\ninclude goals.journal\n",
+        );
+        write("goals.journal", "~ weekly\n    (run)  20\n");
+    });
+    let mut changes = h.state.folder().expect("open").subscribe();
+    let (status, body) = h
+        .call(
+            "POST",
+            "/api/track/new",
+            Some(json!({"account": "bike", "kind": "sum", "goal": {"period": "weekly", "amount": "50"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["goal"]["file"], "goals.journal");
+    let announced = [(); 2].map(|()| changes.try_recv().map(|c| c.paths.clone()).ok());
+    assert_eq!(
+        announced,
+        [
+            Some(vec!["main.journal".to_string()]),
+            Some(vec!["goals.journal".to_string()])
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_write_is_announced_at_once() {
     let h = harness();
     let mut changes = h.state.folder().expect("open").subscribe();
