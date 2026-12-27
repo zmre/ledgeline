@@ -28,6 +28,9 @@ final class LogDesk {
     private(set) var which: [TrackClient.Place] = []
     private var journal: String?
     private(set) var problem: String?
+    /// Why the books didn't open (`AppModel.openProblem`): the sheet shows it,
+    /// and there is nothing to wait for.
+    var openProblem: String?
     /// Writing, or waiting for the books to open to write.
     private(set) var busy = false
     /// What was logged last, while Undo is offered.
@@ -271,7 +274,8 @@ final class LogDesk {
     // MARK: Writing
 
     /// Writes what is on screen. Pressed before the books are open, it waits
-    /// for them. The sheet closes (or, for `another`, is cleared) only once
+    /// for them, unless what is on screen changes or they don't open. The
+    /// sheet closes (or, for `another`, is cleared) only once
     /// the entry is in the books; a failure leaves it as it was, with why.
     func log(another: Bool = false) async {
         guard !self.busy, self.access != .locked, let request else { return }
@@ -281,7 +285,7 @@ final class LogDesk {
         do {
             while self.client == nil {
                 try await Task.sleep(for: .milliseconds(100))
-                guard self.isShown, self.access != .locked else { return }
+                guard self.isShown, self.access != .locked, self.openProblem == nil, request == self.request else { return }
             }
             guard let client else { return }
             let answer = try await self.send(request, to: client, log: true)

@@ -51,6 +51,11 @@ final class Toast {
     /// else of the screen under the pointer, for `duration` before it fades.
     func show(_ text: String, on screen: NSScreen?, for duration: Duration = .milliseconds(1500)) {
         guard !text.isEmpty else { return }
+        // VoiceOver doesn't read a panel that never takes the focus.
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+            .announcement: text,
+            .priority: NSAccessibilityPriorityLevel.high.rawValue,
+        ])
         let mouse = NSEvent.mouseLocation
         guard let target = screen
             ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })

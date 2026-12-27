@@ -454,9 +454,24 @@ pub fn effects(before: &Settings, after: &Settings, session: &Session) -> Vec<Ef
         });
     };
 
-    let receivable = |s: &Settings| receivable_account_in(s, &roles).ok();
+    let receivable = |s: &Settings| {
+        let set = s.receivable_account.clone();
+        set.or_else(|| receivable_account_in(s, journal, &roles).ok())
+    };
     let (old, new) = (receivable(before), receivable(after));
-    if old != new {
+    let refused = after
+        .receivable_account
+        .as_ref()
+        .and_then(|_| receivable_account_in(after, journal, &roles).err());
+    if old != new
+        && !cash
+        && let Some(why) = refused
+    {
+        push(
+            "receivable-account",
+            format!("Invoices can't be sent with this setting: {why}."),
+        );
+    } else if old != new {
         let new = new.as_deref().unwrap_or(none);
         let old = old.as_deref().unwrap_or(none);
         push(

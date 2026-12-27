@@ -236,6 +236,15 @@ describe("COMPONENT UiPrefs", () => {
         expect(prefs.matching.settlementLeadDays).toBe(7);
     });
 
+    it("says a setting couldn't be saved, whichever it is", async () => {
+        const api = fakeApi();
+        const prefs = new UiPrefs(api, 0);
+        await prefs.load();
+        api.patch.mockRejectedValueOnce(new Error("the disk is full"));
+        prefs.menuBarTimer = "off";
+        await vi.waitFor(() => expect(prefs.failure).toBe("This setting couldn't be saved: the disk is full"));
+    });
+
     it("pins a key to these books, and says so when it can't", async () => {
         const api = fakeApi();
         const prefs = new UiPrefs(api, 400);

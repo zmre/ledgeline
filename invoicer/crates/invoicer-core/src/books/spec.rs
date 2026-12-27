@@ -356,12 +356,11 @@ pub fn inferred_revenue_account(journal: &Journal) -> Option<String> {
 /// account the journal declares (or names) as a receivable.
 ///
 /// # Errors
-/// [`BooksError::Setup`] when there is none, or more than one.
+/// [`BooksError::Setup`] when there is none, or more than one, or the
+/// setting names an account that isn't a receivable: what an invoice books
+/// there would never be read as owed.
 pub fn receivable_account(settings: &Settings, journal: &Journal) -> Result<String, BooksError> {
-    if let Some(account) = &settings.receivable_account {
-        return Ok(account.clone());
-    }
-    receivable_account_in(settings, &AccrualRoles::of(journal))
+    receivable_account_in(settings, journal, &AccrualRoles::of(journal))
 }
 
 /// [`receivable_account`] with the journal's roles already inferred.
@@ -370,10 +369,21 @@ pub fn receivable_account(settings: &Settings, journal: &Journal) -> Result<Stri
 /// As [`receivable_account`].
 pub fn receivable_account_in(
     settings: &Settings,
+    journal: &Journal,
     roles: &AccrualRoles,
 ) -> Result<String, BooksError> {
     if let Some(account) = &settings.receivable_account {
-        return Ok(account.clone());
+        // Resolved by itself: nothing may be declared or booked there yet.
+        let role = AccrualRoles::of_accounts(&journal.accounts, [account.as_str()]).role(account);
+        return if role == Some(AccrualRole::Receivable) {
+            Ok(account.clone())
+        } else {
+            Err(BooksError::Setup(format!(
+                "[invoicer] receivable-account is {account}, which isn't a receivable account in \
+                 these books: declare it (account {account}  ; type: A, kpi: receivable), or \
+                 change the setting in ledgeline.toml"
+            )))
+        };
     }
     let found: Vec<&str> = roles
         .iter()

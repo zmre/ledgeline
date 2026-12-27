@@ -164,6 +164,17 @@ describe("COMPONENT SettingsEditor", () => {
         expect(editor.conflict).toBeNull();
     });
 
+    it("says when the changed file can't be read again, until it can", async () => {
+        const {api, editor} = harness();
+        await editor.load();
+        api.fetch.mockRejectedValueOnce(new Error("the server stopped"));
+        await editor.refresh();
+        expect(editor.refreshError?.message).toBe("The server stopped");
+        expect(editor.form).not.toBeNull();
+        await editor.refresh();
+        expect(editor.refreshError).toBeNull();
+    });
+
     it("says the file changed under unsaved edits; Keep mine saves over it, Reload drops them", async () => {
         const {api, editor} = harness();
         await editor.load();

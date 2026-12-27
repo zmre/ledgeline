@@ -32,7 +32,7 @@ use std::time::Duration;
 use notify::event::{AccessKind, AccessMode};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
-use super::books::OpenBooks;
+use super::books::{OpenBooks, SETTINGS_FILE};
 use super::{APP, AppState};
 
 /// How long the filesystem must be quiet before a burst is acted on.
@@ -229,6 +229,10 @@ fn watch_loop(
         }
         if !prefs_changed.is_empty() {
             books.prefs_changed();
+        }
+        // Either file may hold `receivableMatching`.
+        if !prefs_changed.is_empty() || changed.iter().any(|p| p.ends_with(SETTINGS_FILE)) {
+            books.follow_matching();
         }
     }
 }

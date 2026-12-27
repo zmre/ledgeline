@@ -202,6 +202,16 @@ describe("COMPONENT Track", () => {
         expect(screen.queryByTestId("time-card")).toBeNull();
     });
 
+    it("says when today's card couldn't be read; Retry reads it", async () => {
+        const {api} = await mount();
+        api.dayLines.mockRejectedValueOnce(new Error("the server stopped"));
+        await press("c");
+        expect((await screen.findByTestId("time-card-failed")).textContent).toContain("The server stopped");
+        await fireEvent.click(screen.getByRole("button", {name: "Retry"}));
+        await vi.waitFor(() => expect(screen.getAllByTestId("time-card-row")).toHaveLength(2));
+        expect(screen.queryByTestId("time-card-failed")).toBeNull();
+    });
+
     it("opens the picker at once for ?pick=0", async () => {
         await mount(trackState(), 0);
         expect((await screen.findByTestId("time-picker")).textContent).toContain("Track another account");

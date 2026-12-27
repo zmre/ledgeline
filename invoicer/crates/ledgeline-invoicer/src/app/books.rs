@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use axum::Router;
 use invoicer_core::edit;
@@ -20,6 +20,7 @@ use invoicer_core::session::{OpenError, Session};
 use invoicer_core::settings::{Settings, SettingsError};
 use invoicer_core::time::{TimeBooks, TimeOpError};
 use ledgeline_core::accrual::books_config;
+use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::time::book::TimePaths;
 use ledgeline_core::time::model::TimeBook;
 use ledgeline_core::vault::{Vault, VaultPath};
@@ -106,6 +107,12 @@ pub(crate) struct OpenBooks {
     /// by the desktop window's watcher, which follows that file while these
     /// books are open. Dropped with the books, as [`Self::changes`] is.
     prefs: broadcast::Sender<PrefsChanged>,
+    /// Where `ui-prefs.toml` is: [`Self::use_matching`]'s.
+    app_dirs: OnceLock<ledgeline_shell::AppDirs>,
+    /// The payment matching the `paid:` mirrors were last written by; `None`
+    /// until [`Self::reconcile_all`] ran. Not the session's, which every
+    /// request brings up to date ([`Self::follow_matching`]).
+    mirrored_by: Mutex<Option<Matching>>,
     /// The editor's unsaved previews.
     drafts: DraftPreviews,
     /// The time book, read on first use and again after any
@@ -211,6 +218,8 @@ impl OpenBooks {
             renderer: Mutex::new(None),
             changes: ledgeline_shell::events::channel(),
             prefs: ledgeline_shell::events::channel(),
+            app_dirs: OnceLock::new(),
+            mirrored_by: Mutex::new(None),
             drafts: DraftPreviews::default(),
             time: Mutex::new(TimeCache::default()),
             time_writes: Mutex::new(()),
@@ -286,22 +295,48 @@ impl OpenBooks {
         self.mbr_server.current().site()
     }
 
-    /// The session, locked. A panic while it was held leaves it usable: the
-    /// session reads its files afresh before every write.
     /// Read `receivableMatching` for these books (the books' pin, else
     /// `app_dirs`' shared `ui-prefs.toml`, else the default; the default in
     /// browser mode) and match unlinked payments by it. Before the first
     /// reconcile, so the `paid:` mirrors follow the setting.
     pub(crate) fn use_matching(&self, app_dirs: &ledgeline_shell::AppDirs) {
-        let mut session = self.session();
+        let app_dirs = self.app_dirs.get_or_init(|| app_dirs.clone());
+        Self::read_matching(app_dirs, &mut self.session());
+    }
+
+    fn read_matching(app_dirs: &ledgeline_shell::AppDirs, session: &mut Session) -> Matching {
         let matching = crate::matching::receivable_matching_in(
             app_dirs,
-            &session,
+            session,
             &super::prefs::session_from_env(),
         );
         session.set_matching(matching);
+        matching
     }
 
+    /// `receivableMatching` may have changed (saved here, by another app or
+    /// by hand): when it did, bring every invoice's `paid:` in line with it,
+    /// as opening the books does. Otherwise nothing is written.
+    pub(crate) fn follow_matching(&self) -> Option<Reconciled> {
+        let app_dirs = self.app_dirs.get()?;
+        let mut session = self.session();
+        let matching = Self::read_matching(app_dirs, &mut session);
+        let mut mirrored_by = self.mirrored_by();
+        if mirrored_by.is_none_or(|by| by == matching) {
+            return None;
+        }
+        *mirrored_by = Some(matching);
+        reconcile_in(&mut session, None)
+    }
+
+    fn mirrored_by(&self) -> MutexGuard<'_, Option<Matching>> {
+        self.mirrored_by
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The session, locked. A panic while it was held leaves it usable: the
+    /// session reads its files afresh before every write.
     pub(crate) fn session(&self) -> MutexGuard<'_, Session> {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -312,6 +347,7 @@ impl OpenBooks {
         let mut session = self.session();
         // Read the payment state now, so the first change diffs against it.
         let _ = session.book_states();
+        *self.mirrored_by() = Some(session.matching());
         reconcile_in(&mut session, None)
     }
 

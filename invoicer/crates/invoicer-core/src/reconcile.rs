@@ -48,6 +48,7 @@ use crate::books::{Basis, BooksError, InvoiceBooks, StepCheck, receipt_postings}
 use crate::doc::{Paid, Status};
 use crate::frontmatter::FieldEdit;
 use crate::index::{DocumentIndex, IndexedDoc};
+use crate::numbering::posts_to_role;
 use crate::problem::{FixEdit, Problem, ProblemCode};
 use crate::table::money::MoneyStyle;
 use ledgeline_core::Dec;
@@ -377,11 +378,7 @@ impl BookStates {
                 file: txn.source_file.clone(),
                 line: txn.source_span.0.line,
             };
-            let settlement_role = |role: AccrualRole| {
-                txn.postings
-                    .iter()
-                    .any(|p| roles.role(&p.account.0) == Some(role))
-            };
+            let settlement_role = |role: AccrualRole| posts_to_role(txn, &roles, role);
             if settlement_role(AccrualRole::Payable) {
                 // A vendor's bill (or its payment): its own namespace.
                 continue;
@@ -687,8 +684,15 @@ impl BookStates {
     /// dashboard's figures count by, so its links list the same invoices.
     #[must_use]
     pub fn is_open_on(&self, doc: &IndexedDoc, today: &str) -> bool {
+        doc.header.date.as_deref().is_none_or(|date| date <= today) && self.is_unpaid_on(doc, today)
+    }
+
+    /// Whether `doc` is sent and not paid in full by the payments dated by
+    /// the end of `today`, whatever its own date: an invoice dated later
+    /// isn't owed yet ([`Self::is_open_on`]), but it isn't paid either.
+    #[must_use]
+    pub fn is_unpaid_on(&self, doc: &IndexedDoc, today: &str) -> bool {
         doc.header.status == Some(Status::Sent)
-            && doc.header.date.as_deref().is_none_or(|date| date <= today)
             && match self.paid_on(doc, Some(today)) {
                 Some(paid) => !paid.is_full(),
                 None => crate::views::is_open(&doc.header),

@@ -11,6 +11,7 @@
 // editors do (a `409` `changed`, an EditorApiError with the current
 // `revision`). Starters not copied into the books are read-only until
 // Customize copies one in.
+import {lineEndingOf, withLineEnding} from "#ui/format/lineEnding.js";
 import type {InvoiceEntry, TemplateEntry} from "./invoices.js";
 import {noteUrl} from "./library.js";
 import {send} from "./editorApi.js";
@@ -224,17 +225,19 @@ export function blockScaffold(name: string): string {
 
 /**
  * `body` with `name`'s scaffolding inserted: at `at` (a caret offset) when
- * it falls between lines, else at the end; on lines of its own. Returns the
- * text and where the caret goes (inside, after `super()`).
+ * it falls between lines, else at the end; on lines of its own, with the
+ * body's line endings. Returns the text and where the caret goes (inside,
+ * after `super()`).
  */
 export function insertBlock(body: string, name: string, at: number | null = null): {body: string; caret: number} {
-    const scaffold = blockScaffold(name);
+    const eol = lineEndingOf(body);
+    const scaffold = withLineEnding(blockScaffold(name), eol);
     let where = at === null || at < 0 || at > body.length ? body.length : at;
     // Never inside a line: move to the end of the line the caret is on.
     const lineEnd = body.indexOf("\n", where);
     if (where > 0 && body[where - 1] !== "\n") where = lineEnd === -1 ? body.length : lineEnd + 1;
     const before = body.slice(0, where);
-    const lead = before === "" || before.endsWith("\n") ? "" : "\n";
+    const lead = before === "" || before.endsWith("\n") ? "" : eol;
     const text = `${before}${lead}${scaffold}${body.slice(where)}`;
     const caret = before.length + lead.length + scaffold.indexOf("{% endblock");
     return {body: text, caret};

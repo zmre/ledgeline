@@ -199,7 +199,7 @@ fn fill_from_books(page: &mut SettingsPage, session: &Session) {
     let roles = AccrualRoles::of(journal);
     let none = Settings::default();
     page.inferred = Inferred {
-        receivable_account: receivable_account_in(&none, &roles).ok(),
+        receivable_account: receivable_account_in(&none, journal, &roles).ok(),
         revenue_account: inferred_revenue_account(journal),
         deposit_account: Some(deposit_account_in(&none, &roles)),
     };

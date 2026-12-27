@@ -13,6 +13,7 @@
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {swipeCards} from "#ui/components/swipe/touch.js";
     import type {DataView} from "#ui/ui/dataView.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
@@ -38,6 +39,8 @@
 
     let customers = $state<CustomerRow[] | null>(null);
     let error = $state<Error | null>(null);
+    /** A live reload that failed while an older answer stays on screen. */
+    let refreshError = $state<Error | null>(null);
     const view = $derived<DataView>(error !== null ? "error" : customers !== null ? "data" : "loading");
 
     // Only the latest request's answer is shown.
@@ -49,11 +52,13 @@
                 if (mine !== latest) return;
                 customers = list;
                 error = null;
+                refreshError = null;
             })
             .catch((e: unknown) => {
                 if (mine !== latest) return;
-                if (customers === null) error = e instanceof Error ? e : new Error(String(e));
-                else console.warn("customers:", e);
+                const failure = e instanceof Error ? e : new Error(String(e));
+                if (customers === null) error = failure;
+                else refreshError = failure;
             });
     }
 
@@ -133,6 +138,7 @@
     {#if showNew || customers === null}
         <CustomerFilters {query} onChange={setQuery} onJump={(text) => void jump(text)} onClear={() => setQuery(clearCustomerFilters(query))} />
     {/if}
+    <RefreshFailed error={refreshError} onRetry={() => load(queryString)} testid="customers-refresh-failed" />
     <AsyncSection {view} value={customers} {error} testid="customers-error" label="the customers" loadingLabel="Loading customers" onRetry={retry}>
         {#snippet children(list)}
             {#if list.length > 0}

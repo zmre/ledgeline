@@ -334,7 +334,7 @@ fn booking_changes_say_what_they_do() {
     let effects = super::effects(
         &before,
         &with(&before, |s| {
-            s.receivable_account = Some("assets:ar2".into());
+            s.receivable_account = Some("assets:trade receivable".into());
             s.payment_allocation = PaymentAllocation::ProRata;
         }),
         &accrual,
@@ -343,7 +343,7 @@ fn booking_changes_say_what_they_do() {
     assert!(
         effects[0]
             .message
-            .starts_with("Invoices you send from now on owe to assets:ar2."),
+            .starts_with("Invoices you send from now on owe to assets:trade receivable."),
         "{}",
         effects[0].message
     );
@@ -355,6 +355,23 @@ fn booking_changes_say_what_they_do() {
     assert_eq!(
         effects[1].message,
         "These books use accrual, so this applies only if they switch to cash."
+    );
+
+    // An account that is no receivable: sending would refuse it.
+    let wrong = super::effects(
+        &before,
+        &with(&before, |s| {
+            s.receivable_account = Some("assets:owed".into())
+        }),
+        &accrual,
+    );
+    assert_eq!(wrong.len(), 1, "{wrong:?}");
+    assert!(
+        wrong[0]
+            .message
+            .starts_with("Invoices can't be sent with this setting: "),
+        "{}",
+        wrong[0].message
     );
 }
 
