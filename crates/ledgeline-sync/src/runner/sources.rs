@@ -895,11 +895,13 @@ async fn run_one<H: SyncHost>(
             let progress = match (run.store.as_ref(), fresh.as_ref()) {
                 (Some(store), Some(merged)) => Progress {
                     since: devices::fetch_start(merged, Unit::Source(&source.id)),
+                    overlap: by == DedupBy::Uid,
                     seed: super::shared::dedup_seed(merged, &source.id),
                     store: Some(store),
                 },
                 _ => Progress {
                     since: None,
+                    overlap: false,
                     seed: before.dedup.clone().unwrap_or_default(),
                     store: None,
                 },
@@ -1066,6 +1068,11 @@ struct Csv {
 struct Progress<'a> {
     /// The fetch start: how far any device has fetched it.
     since: Option<SyncDate>,
+    /// Whether the fetch reaches back over the recipe's `--lookback` from
+    /// `since`: only when the rules dedup by id. Dedup by date takes the
+    /// first rows on the newest imported date as the ones it has, so a late
+    /// row fetched again beside them gets one of them imported twice.
+    overlap: bool,
     /// hledger's import state to seed the import with.
     seed: DedupState,
     /// Where the state a commit leaves goes; `None` keeps it in
@@ -1083,7 +1090,12 @@ async fn run_ready<H: SyncHost>(
     progress: Progress<'_>,
     settings: &SyncSettings,
 ) -> Outcome {
-    let Progress { since, seed, store } = progress;
+    let Progress {
+        since,
+        overlap,
+        seed,
+        store,
+    } = progress;
     let mut warnings = Vec::new();
     let mut incomplete = false;
     let id = ready.source.id.clone();
@@ -1120,6 +1132,15 @@ async fn run_ready<H: SyncHost>(
                     error.kind()
                 )));
             }
+            let since = since
+                .and_then(|date| chrono::NaiveDate::parse_from_str(&date.iso(), "%Y-%m-%d").ok())
+                .map(|date| {
+                    if overlap {
+                        reach_back(date, recipe)
+                    } else {
+                        date
+                    }
+                });
             match fetch(state, path, recipe, dir.path().join(name), since).await {
                 Ok((csv, notes)) => {
                     warnings.extend(notes);
@@ -1272,16 +1293,29 @@ fn keep_dedup<H: SyncHost>(
     }
 }
 
-/// Run a recipe: the CSV, and the fetcher's warnings. `since`, how far any
-/// device has fetched this source, replaces the recipe's own `--since` (its
-/// `--lookback` still applies); without it the fetcher reads hledger's
-/// progress beside `data_file` (the seed).
+/// `since` less the recipe's `--lookback`, but never before a date the recipe
+/// itself starts from: rows before that were never wanted.
+fn reach_back(since: chrono::NaiveDate, recipe: &Recipe) -> chrono::NaiveDate {
+    let back = since
+        .checked_sub_days(chrono::Days::new(u64::from(recipe.lookback_days)))
+        .unwrap_or(since);
+    match recipe.since {
+        Since::Date(first) => back.max(first).min(since),
+        _ => back,
+    }
+}
+
+/// Run a recipe: the CSV, and the fetcher's warnings. `since`, the day to
+/// fetch from, replaces the recipe's own `--since` and is used as it is: it
+/// is how far any device has fetched this source, less the recipe's
+/// `--lookback` when the rules dedup by id ([`Progress::overlap`]). Without
+/// it the fetcher reads hledger's progress beside `data_file` (the seed).
 async fn fetch<H: SyncHost>(
     state: &H,
     recipe_path: &std::path::Path,
     recipe: &Recipe,
     data_file: PathBuf,
-    since: Option<SyncDate>,
+    since: Option<chrono::NaiveDate>,
 ) -> Result<(Vec<u8>, Vec<String>), SourceProblem> {
     let mut fetcher = Fetcher::new(profiles(state));
     if let Some(cache) = state.cache_dir() {
@@ -1291,9 +1325,7 @@ async fn fetch<H: SyncHost>(
         // hledger's state for THIS source's data file, not the
         // `source |`-style rules file beside the recipe.
         rules_file: Some(data_file),
-        since: since
-            .and_then(|date| chrono::NaiveDate::parse_from_str(&date.iso(), "%Y-%m-%d").ok())
-            .map(Since::Date),
+        since: since.map(Since::Date),
         ..RunOptions::for_recipe_file(recipe_path)
     };
     let output = fetcher

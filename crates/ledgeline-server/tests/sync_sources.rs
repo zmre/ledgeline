@@ -1506,6 +1506,21 @@ impl Asked {
     }
 }
 
+/// What `${since}` asks for when a fetch starts on `date`: the day before, so
+/// it covers `date` in every time zone.
+fn asked_from(date: &str) -> String {
+    let date = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").expect("date");
+    (date - chrono::Days::new(1)).to_string()
+}
+
+/// The day source `id` was last fetched through.
+fn fetched_through(tree: &Tree, id: &str) -> String {
+    recorded(tree, id)
+        .and_then(|s| s.progress.fetched_through)
+        .expect("fetched")
+        .iso()
+}
+
 /// Add source `asked`: a recipe asking `addr` for rows from `${since}`, with
 /// `extra` lines, imported through `rules`.
 async fn add_asked(tree: &Tree, addr: &str, rules: &str, extra: &str) {
@@ -1522,6 +1537,59 @@ async fn add_asked(tree: &Tree, addr: &str, rules: &str, extra: &str) {
         "rules": "imports/asked.rules", "target": "sample.journal"
     }))
     .await;
+}
+
+/// A recipe's `--lookback` reaches back from the last fetch when the rules
+/// tell rows apart by id, so a row that turns up late is still fetched.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fetch_overlaps_the_last_one_with_dedup_uid() {
+    require_hledger!();
+    let tree = Tree::new();
+    let api = Asked::default();
+    let addr = api.serve().await;
+    let first = day(-30);
+    let extra = format!("--since={first}\n--lookback=7d\n");
+    add_asked(&tree, &addr, UID_RULES, &extra).await;
+    assert_eq!(tree.run("asked").await["lastResult"]["imported"], 1);
+    let again = tree.run("asked").await;
+    assert_eq!(again["lastResult"]["imported"], 0, "{again}");
+    assert_eq!(count(&tree.read("sample.journal"), "Asked row"), 1);
+    let through = chrono::NaiveDate::parse_from_str(&fetched_through(&tree, "asked"), "%Y-%m-%d")
+        .expect("date");
+    let back = (through - chrono::Days::new(7)).to_string();
+    assert_eq!(api.from(), vec![asked_from(&first), asked_from(&back)]);
+}
+
+/// It never reaches back past the date the recipe starts from.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fetch_never_reaches_back_past_the_recipes_own_start() {
+    require_hledger!();
+    let tree = Tree::new();
+    let api = Asked::default();
+    let addr = api.serve().await;
+    let first = day(-3);
+    let extra = format!("--since={first}\n--lookback=60d\n");
+    add_asked(&tree, &addr, UID_RULES, &extra).await;
+    tree.run("asked").await;
+    tree.run("asked").await;
+    assert_eq!(api.from(), vec![asked_from(&first), asked_from(&first)]);
+}
+
+/// By date there is no overlap: a late row beside the newest one would get
+/// that one imported twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fetch_deduped_by_date_starts_where_the_last_ended() {
+    require_hledger!();
+    let tree = Tree::new();
+    let api = Asked::default();
+    let addr = api.serve().await;
+    let first = day(-30);
+    let extra = format!("--since={first}\n--lookback=7d\n");
+    add_asked(&tree, &addr, DATE_RULES, &extra).await;
+    tree.run("asked").await;
+    tree.run("asked").await;
+    let through = fetched_through(&tree, "asked");
+    assert_eq!(api.from(), vec![asked_from(&first), asked_from(&through)]);
 }
 
 /// The tab that asked for a sync is closed while it fetches: the run goes on,
