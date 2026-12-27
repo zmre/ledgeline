@@ -319,11 +319,15 @@ final class HealthDesk {
     }
 
     /// Reads the recent days (or those from `since` on) and writes what
-    /// changed. The widgets follow while iOS lets the app run.
+    /// changed. The widgets follow while iOS lets the app run. Throws when
+    /// nothing was read, also when this device no longer writes.
     private func write(_ only: [HealthType]? = nil, since: String?) async throws {
         self.model.store.reload()
         guard let here else { return }
-        guard let books = self.model.store.ledger(here.books) else { return self.stop() }
+        guard let books = self.model.store.ledger(here.books) else {
+            self.stop()
+            throw HealthError.Failed(message: "The books aren't in Reporter any more.")
+        }
         do {
             let settings = try await self.inBooks(books) { try $0.settings() }
             guard let settings else { throw HealthError.NotSetUp }
@@ -339,9 +343,10 @@ final class HealthDesk {
             if changed { await self.outside.renew(books.id) }
         } catch HealthError.NotSetUp {
             self.stop()
+            throw HealthError.NotSetUp
         } catch let HealthError.OtherDevice(writer) {
-            Log.info("health: \(writer) writes now")
             self.stop()
+            throw HealthError.OtherDevice(writer: writer)
         } catch {
             // Locked is how it is most of the time, not a problem.
             if !(error is HealthReadError) { self.here?.problem = Self.words(error) }
