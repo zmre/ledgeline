@@ -5,6 +5,7 @@
      through the same allowlist. The hledger command to copy (`y`), or
      "computed by Reporter". -->
 <script lang="ts">
+    import {untrack} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
@@ -12,7 +13,7 @@
     import {fetchEntries} from "#lib/editor/api.js";
     import type {Entries} from "#lib/editor/types.js";
     import {actionDef} from "#lib/keys/actions.js";
-    import type {Grid} from "#lib/types.js";
+    import type {BlockResult, Grid} from "#lib/types.js";
 
     const copy = actionDef("copy-command");
     registerKeys({
@@ -20,7 +21,7 @@
         priority: PRIORITY.overlay,
         modal: true,
         bindings: [
-            {keys: copy.keys[0], label: copy.label, group: copy.group, run: () => void app.copyCommand()},
+            {keys: copy.keys[0], label: copy.label, group: copy.group, run: copyShown},
             {keys: "s", label: "Show entries", group: "Block", run: () => toggleEntries()},
         ],
     });
@@ -32,7 +33,10 @@
     let showEntries = $state(false);
     let entries = $state<Entries | null>(null);
     let entriesError = $state<string | null>(null);
-    let entriesFor = $state<string | null>(null);
+    /** The render the entries were listed for: a change on disk draws the block again. */
+    let listed: BlockResult | null = null;
+    /** The command behind what is shown: the entries', or the block's own. */
+    const command = $derived((showEntries ? entries?.command : null) ?? result?.command ?? null);
 
     function toggleEntries(): void {
         if (!canList) return;
@@ -42,16 +46,32 @@
 
     async function loadEntries(): Promise<void> {
         const path = app.path;
-        const id = app.expand?.id;
-        if (path === null || id === undefined || entriesFor === id) return;
-        entries = null;
+        const block = app.expanded;
+        if (path === null || block === null || listed === block) return;
+        // The same block's older entries stay until the new ones are in.
+        if (listed?.id !== block.id) entries = null;
         entriesError = null;
         try {
-            entries = await fetchEntries(path, id);
-            entriesFor = id;
+            const loaded = await fetchEntries(path, block.id);
+            if (app.expanded !== block) return;
+            entries = loaded;
+            listed = block;
         } catch (error) {
+            if (app.expanded !== block) return;
             entriesError = error instanceof Error ? error.message : String(error);
         }
+    }
+
+    // Drawn again with the entries showing: list them again.
+    $effect(() => {
+        void result;
+        untrack(() => {
+            if (showEntries && canList) void loadEntries();
+        });
+    });
+
+    function copyShown(): void {
+        void app.copyCommand(result === null ? null : {command, native: result.native});
     }
 
     const shownGrid = $derived<Grid | null>(showEntries ? (entries?.grid ?? null) : grid);
@@ -153,11 +173,9 @@
                     <span class="text-sm text-base-content/70" data-testid="expand-command">Computed by Reporter</span>
                 {:else}
                     <code class="min-w-0 flex-1 overflow-x-auto rounded bg-base-200 px-2 py-1 text-xs whitespace-nowrap" data-testid="expand-command">
-                        {showEntries && entries?.command ? entries.command : result.command}
+                        {command}
                     </code>
-                    <button type="button" class="btn btn-sm" data-control title="Copy the hledger command (y)" onclick={() => void app.copyCommand()}>
-                        Copy
-                    </button>
+                    <button type="button" class="btn btn-sm" data-control title="Copy the hledger command (y)" onclick={copyShown}> Copy </button>
                 {/if}
             </div>
         {/if}

@@ -383,8 +383,7 @@ export class ReporterApp {
         return this.blockInfo(this.focusedBlock);
     }
 
-    async copyCommand(): Promise<void> {
-        const block = this.commandBlock;
+    async copyCommand(block = this.commandBlock): Promise<void> {
         if (block === null) return;
         if (block.native || block.command === null) {
             this.say("This block is computed by Reporter: there is no hledger command to copy.");
