@@ -562,6 +562,9 @@ test("full entry: save as template, the template prefills, pin it to ⌘⌥1", a
 
     await page.keyboard.press(PIN);
     await expect(page.getByTestId("notice")).toContainText("Pinned Novel (template) as ⌘⌥1");
+    // An amount was typed: Escape asks once.
+    await page.keyboard.press("Escape");
+    await expect(box.getByTestId("quick-log-confirm-discard")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(box).toBeHidden();
 
@@ -633,6 +636,8 @@ test("full entry: real rows that don't balance are refused, and the logger says 
     await expect(box.getByTestId("full-entry-text")).toContainText("assets:cash");
     await expect(error).toBeHidden();
     await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(box).toBeHidden();
     expect(count("main.journal", "Bookshop") + count("log.journal", "Bookshop")).toBe(0);
 });
 
