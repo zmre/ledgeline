@@ -4,7 +4,7 @@
      these, which is what the keymap contract test checks. -->
 <script lang="ts">
     import type {Snippet} from "svelte";
-    import {formatKeys} from "#ui/keys/chord.js";
+    import {keysText} from "#ui/keys/chord.js";
     import {hint, keyHintsShown} from "#ui/keys/hint.svelte.js";
     import {actionDef, type ActionId} from "#lib/keys/actions.js";
     import {handlerFor, runAction} from "#lib/keys/registry.svelte.js";
@@ -38,13 +38,7 @@
 
     const def = $derived(actionDef(action));
     const written = $derived(hintKeys ?? def.keys[0]);
-    const keys = $derived(
-        written === undefined
-            ? null
-            : formatKeys(written)
-                  .map((t) => t.text)
-                  .join(" ")
-    );
+    const keys = $derived(written === undefined ? null : keysText(written));
     const title = $derived(keys === null ? def.label : hint(def.label, hintNote === undefined ? keys : `${keys} ${hintNote}`));
     const handler = $derived(handlerFor(action));
     const enabled = $derived(handler !== undefined && (handler.enabled?.() ?? true));

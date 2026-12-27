@@ -23,7 +23,6 @@
 <script lang="ts">
     import {imeComposing} from "#lib/keys/ime.js";
     import {onMount, tick, untrack} from "svelte";
-    import {IS_MAC} from "#ui/keys/chord.js";
     import {app} from "#lib/app.svelte.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -31,7 +30,19 @@
     import {quickLog, savePinned, type QuickInput} from "../api.js";
     import {complete, completions, shiftDate} from "../format.js";
     import {blankDraft, draftFromPreview, draftFromTemplate, draftText, matchTemplates, type EntryDraft} from "../fullentry.js";
-    import {answerAsk, dayLabel, favouriteOf, isPinEvent, pinnedOf, signature, slotLabel, slotOfEvent, templateFavourite, togglePin} from "../quicklog.js";
+    import {
+        answerAsk,
+        dayLabel,
+        favouriteOf,
+        isPinEvent,
+        pinnedOf,
+        signature,
+        slotHint,
+        slotLabel,
+        slotOfEvent,
+        templateFavourite,
+        togglePin,
+    } from "../quicklog.js";
     import {track} from "../store.svelte.js";
     import type {EntryAnswer, Favourite, QuickAsk, QuickPlace, QuickPreview, Slot, Template} from "../types.js";
     import FullEntry from "./FullEntry.svelte";
@@ -51,7 +62,7 @@
     });
 
     const PREVIEW_MS = 150;
-    const SLOT_HINT = IS_MAC ? "⌘⌥" : "Ctrl+Alt+";
+    const SLOT_HINT = slotHint();
 
     let line = $state("");
     let pick = $state<Slot | null>(null);

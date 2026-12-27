@@ -6,6 +6,8 @@
      changes. -->
 <script lang="ts">
     import {dismissible} from "#ui/keys/dismissible.js";
+    import {keysText} from "#ui/keys/chord.js";
+    import {hint} from "#ui/keys/hint.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {onMount} from "svelte";
@@ -83,7 +85,7 @@
                     data-control
                     class="btn join-item btn-xs focus-visible:outline-none {draft.tab === 'source' ? 'btn-primary' : ''}"
                     aria-selected={draft.tab === "source"}
-                    title="Data: where the numbers come from (mod+1)"
+                    title={hint("Data: where the numbers come from", keysText("mod+1"))}
                     data-testid="tab-source"
                     onclick={() => draft.showTab("source")}
                 >
@@ -95,7 +97,7 @@
                     data-control
                     class="btn join-item btn-xs focus-visible:outline-none {draft.tab === 'display' ? 'btn-primary' : ''}"
                     aria-selected={draft.tab === "display"}
-                    title="Display (mod+2)"
+                    title={hint("Display", keysText("mod+2"))}
                     data-testid="tab-display"
                     onclick={() => draft.showTab("display")}
                 >
@@ -107,7 +109,7 @@
                     type="button"
                     class="btn btn-primary btn-xs"
                     data-control
-                    title="Save (mod+s)"
+                    title={hint("Save", keysText("mod+s"))}
                     data-testid="editor-save"
                     disabled={draft.saving}
                     onclick={() => void editor.saveDraft()}

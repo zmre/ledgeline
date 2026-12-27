@@ -4,7 +4,7 @@
 // bug and it fails silently — hence the tests.
 
 import {describe, expect, it} from "vitest";
-import {canonical, chordToken, formatKeys, IS_MAC, isAltLetter, MODIFIER_JOINER, isPrefixOf, matchesKeys, steps} from "./chord";
+import {canonical, chordToken, formatKeys, keysText, IS_MAC, isAltLetter, MODIFIER_JOINER, isPrefixOf, matchesKeys, steps} from "./chord";
 
 function press(key: string, mods: Partial<{ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean; code: string}> = {}) {
     return {key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...mods};
@@ -296,5 +296,11 @@ describe("UNIT formatKeys per platform", () => {
         expect(formatKeys("alt+S", false)).toEqual([{text: "Alt+Shift+S"}]);
         expect(formatKeys("mod++", true)).toEqual([{text: "⌘-+"}]);
         expect(formatKeys("?", true)).toEqual([{text: "?"}]);
+    });
+
+    it("reads as text, one word per step", () => {
+        expect(keysText("mod+s", true)).toBe("⌘-s");
+        expect(keysText("mod+s", false)).toBe("Ctrl+s");
+        expect(keysText("g j", true)).toBe("g j");
     });
 });

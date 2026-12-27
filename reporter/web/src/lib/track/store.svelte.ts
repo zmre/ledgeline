@@ -5,6 +5,7 @@
 // call it. Any change on disk reloads it. Cards always log for today: the
 // date lives in the quick logger.
 
+import {keysText} from "#ui/keys/chord.js";
 import {tick} from "svelte";
 import {app} from "#lib/app.svelte.js";
 import {localToday} from "#lib/dates.js";
@@ -294,7 +295,7 @@ export class TrackStore {
     afterLog(journal: string, logged: Logged, what: string): void {
         const label = `${logged.account} ${what} (${logged.date})`;
         if (logged.undo !== null) this.undos = [...this.undos, {token: logged.undo, label}].slice(-MAX_UNDO);
-        app.say(`Logged ${label} in ${logged.file}. ${logged.undo !== null ? "Undo: ⌘Z." : ""}`.trim());
+        app.say(`Logged ${label} in ${logged.file}. ${logged.undo !== null ? `Undo: ${keysText("mod+z")}.` : ""}`.trim());
         if (logged.undeclaredCommodity !== null) this.commodity = {journal, unit: logged.undeclaredCommodity, near: logged.account};
     }
 

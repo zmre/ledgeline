@@ -561,7 +561,7 @@ test("full entry: save as template, the template prefills, pin it to ⌘⌥1", a
     await expect(field(page, 1, "amount")).toBeFocused();
 
     await page.keyboard.press(PIN);
-    await expect(page.getByTestId("notice")).toContainText("Pinned Novel (template) as ⌘⌥1");
+    await expect(page.getByTestId("notice")).toContainText(`Pinned Novel (template) as ${process.platform === "darwin" ? "⌘⌥" : "Ctrl+Alt+"}1`);
     // An amount was typed: Escape asks once.
     await page.keyboard.press("Escape");
     await expect(box.getByTestId("quick-log-confirm-discard")).toBeVisible();

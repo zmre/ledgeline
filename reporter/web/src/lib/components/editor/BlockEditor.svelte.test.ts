@@ -147,3 +147,12 @@ describe("a builder change the server hasn't written yet", () => {
         expect(saved()).toContain("bal -e 2026-12-01");
     });
 });
+
+describe("the drawer's buttons", () => {
+    it("name their keys as the platform writes them", () => {
+        render(BlockEditor, {draft});
+        const titles = [...document.querySelectorAll("button[title]")].map((b) => b.getAttribute("title"));
+        expect(titles).toContain(`Save (${IS_MAC ? "⌘-s" : "Ctrl+s"})`);
+        expect(titles.filter((t) => t?.includes("mod+"))).toEqual([]);
+    });
+});
