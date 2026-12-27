@@ -364,3 +364,66 @@ fn status_and_real_terms_pick_by_the_accounts_own_postings() {
         ["2026-01-05 | lunch | assets:bank | $-15 | $85"]
     );
 }
+
+/// A purchase abroad and a share purchase, for queries that read amounts.
+const PRICED: &str = "\
+P 2026-01-01 EUR $1.25
+
+2026-01-05 lunch
+    expenses:food      10 EUR
+    assets:bank
+
+2026-01-06 shares
+    assets:stock       2 AAPL @ $50
+    assets:bank    $-100
+";
+
+/// `cur:` and `amt:` pick amounts as written. Negated ones and `find:` read
+/// the amounts the report shows: valued, at cost with `-B`, and without
+/// their costs. Checked on hledger 2.0.99, 2026-12-27.
+#[test]
+fn a_query_reads_the_amounts_the_report_shows() {
+    let lunch = "2026-01-05 | lunch | expenses:food | $-12.5 | $-12.5";
+    let shares = "2026-01-06 | shares | assets:bank | AAPL2 | AAPL2";
+    assert_eq!(
+        rows(PRICED, &["bank", "not:cur:EUR", "--exchange=$"]),
+        [
+            lunch,
+            "2026-01-06 | shares | assets:stock | $-100 | $-112.5"
+        ]
+    );
+    assert_eq!(
+        rows(PRICED, &["bank", "find:12.5", "--exchange=$"]),
+        [lunch]
+    );
+    assert_eq!(rows(PRICED, &["bank", "cur:EUR", "--exchange=$"]), [lunch]);
+    // Not in EUR nor on food: the `cur:` term only picks amounts.
+    assert_eq!(rows(PRICED, &["bank", "expr:cur:EUR or food"]).len(), 2);
+    assert!(rows(PRICED, &["stock", r"not:cur:\$", "--cost"]).is_empty());
+    assert!(rows(PRICED, &["stock", "find:@"]).is_empty());
+    assert_eq!(rows(PRICED, &["stock", "not:find:@"]), [shares]);
+}
+
+/// `any:` and `all:` read the entry as it was read: every posting, its own
+/// amounts and costs, and no `--infer-equity` postings. Checked on hledger
+/// 2.0.99, 2026-12-27.
+#[test]
+fn any_and_all_read_the_entry_as_written() {
+    let euros = ["2026-01-05 | lunch | expenses:food | EUR-10 | EUR-10"];
+    assert_eq!(rows(PRICED, &["bank", "cur:EUR", "any:expenses"]), euros);
+    assert_eq!(rows(PRICED, &["bank", "cur:EUR", "any:bank"]), euros);
+    assert!(rows(PRICED, &["bank", "cur:EUR", "any:stock"]).is_empty());
+    assert_eq!(
+        rows(PRICED, &["bank", "any:cur:EUR", "--exchange=$"]),
+        ["2026-01-05 | lunch | expenses:food | $-12.5 | $-12.5"]
+    );
+    assert_eq!(
+        rows(PRICED, &["stock", "any:find:@"]),
+        ["2026-01-06 | shares | assets:bank | AAPL2 | AAPL2"]
+    );
+    assert!(rows(PRICED, &["stock", "any:equity", "--infer-equity"]).is_empty());
+    assert_eq!(
+        rows(PRICED, &["stock", "all:not equity", "--infer-equity"]).len(),
+        1
+    );
+}

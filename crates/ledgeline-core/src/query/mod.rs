@@ -256,6 +256,17 @@ impl Query {
             .is_ok_and(|node| tree::has_term(node, &|term| matches!(term, Term::Find(..))))
     }
 
+    /// Whether this query reads a posting's amounts (it holds a `cur:`,
+    /// `amt:` or `find:` term).
+    #[must_use]
+    pub(crate) fn reads_amounts(&self) -> bool {
+        self.compiled.as_ref().is_ok_and(|node| {
+            tree::has_term(node, &|term| {
+                matches!(term, Term::Cur(_) | Term::Amt(_) | Term::Find(..))
+            })
+        })
+    }
+
     /// Whether this query reads a posting's siblings (it holds `any:` or
     /// `all:`), so matching one asks about the others of its transaction.
     #[must_use]
@@ -393,6 +404,22 @@ impl Query {
     pub fn keeps_amount(&self, amount: &Amount) -> bool {
         self.amount_terms()
             .is_none_or(|terms| tree::amount_matches(&terms, amount))
+    }
+
+    /// The rest of this query once [`Self::keeps_amount`] has picked the
+    /// amounts: its `amt:` and `cur:` terms match everything, a negated one
+    /// stays (hledger's `filterQuery (not . queryIsAmtOrCur)`).
+    #[must_use]
+    pub(crate) fn without_amount_terms(&self) -> Self {
+        Self {
+            raw: self.raw.clone(),
+            compiled: self.compiled.clone().map(|node| {
+                tree::filter_query(&node, &|q| {
+                    !matches!(q, Node::Term(Term::Amt(_) | Term::Cur(_)))
+                })
+            }),
+            rows: self.rows.clone(),
+        }
     }
 
     /// Whether [`Self::keeps_amount`] can leave any amount out: the query's

@@ -11,7 +11,7 @@ use regex::Regex;
 use crate::decimal::Dec;
 use crate::lots::config::AcctType;
 use crate::model::{
-    Amount, AmountStyle, Commodity, CostKind, Posting, PostingType, Status, Transaction,
+    Amount, AmountStyle, Commodity, CostKind, Generated, Posting, PostingType, Status, Transaction,
 };
 
 /// One query: hledger's `Query`.
@@ -407,8 +407,10 @@ struct Tally {
     all: bool,
 }
 
-/// `test` over every posting of `txn` (`seen` among them, read as given):
-/// hledger's `matchesSiblingPostings`, which reads a posting's transaction.
+/// `test` over every posting of `txn`: hledger's `matchesSiblingPostings`,
+/// which reads the transaction a posting points back to. That is the one
+/// hledger read, so a report's changed copy of a posting is matched as it was
+/// written, and `--infer-equity`'s postings aren't there.
 fn siblings(
     txn: &Transaction,
     seen: &Seen<'_>,
@@ -420,23 +422,16 @@ fn siblings(
         any: false,
         all: true,
     };
-    let own = txn
-        .postings
-        .iter()
-        .any(|posting| std::ptr::eq(posting, seen.posting));
     let mut each = |sibling: &Seen<'_>| {
         let matched = test(sibling);
         tally.seen += 1;
         tally.any |= matched;
         tally.all &= matched;
     };
-    if !own {
-        // A posting made after the transaction was read (a report's copy)
-        // has no siblings but itself.
-        each(seen);
-        return tally;
-    }
     for posting in &txn.postings {
+        if matches!(posting.generated.as_deref(), Some(Generated::Conversion)) {
+            continue;
+        }
         if std::ptr::eq(posting, seen.posting) {
             each(seen);
             continue;
