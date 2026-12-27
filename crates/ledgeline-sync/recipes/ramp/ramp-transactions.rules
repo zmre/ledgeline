@@ -14,8 +14,10 @@ date-format %Y-%m-%d
 # 2.0 rejects the line):
 # dedup uid %id
 
-# Only settled transactions. Pending ones can still change or disappear;
-# the recipe's lookback brings them in once they clear.
+# Only settled transactions. Pending ones can still change or disappear.
+# One that clears later is imported only with the `dedup uid` line above on:
+# by date, hledger takes it for a row it already has once anything newer has
+# been imported, so check for those by hand.
 if %state ^(PENDING|PENDING_INITIATION|DECLINED|ERROR)$
  skip
 
