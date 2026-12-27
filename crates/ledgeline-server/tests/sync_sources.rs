@@ -1386,6 +1386,78 @@ fn day(days: i64) -> String {
         .to_string()
 }
 
+/// A scheduled payment dated ahead, by date: the next run can't tell its new
+/// rows, so it stops and says so. It used to import every row again.
+#[tokio::test]
+async fn a_source_whose_newest_date_is_to_come_stops_and_says_so() {
+    require_hledger!();
+    let tree = Tree::new();
+    tree.write("imports/dates.csv.rules", DATE_RULES);
+    let ahead = day(5);
+    let rows = format!(
+        "date,id,amount,description\n2026-08-01,a,-10,Past row\n{ahead},b,-20,Scheduled row\n"
+    );
+    tree.write("inbox/one.csv", &rows);
+    tree.add(json!({
+        "kind": "csv", "label": "Inbox", "watch": "inbox",
+        "rules": "imports/dates.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    auto_on(&tree);
+    assert_eq!(tree.run("inbox").await["lastResult"]["imported"], 2);
+    let journal = tree.read("sample.journal");
+    let before = recorded(&tree, "inbox");
+
+    let again = tree.run("inbox").await;
+    assert_eq!(tree.read("sample.journal"), journal, "nothing twice");
+    let problem = &again["problem"];
+    assert_eq!(problem["code"], "error", "{again}");
+    let text = format!("{} {}", problem["message"], problem["hint"]);
+    assert!(text.contains(&ahead), "{text}");
+    assert!(text.contains("by hand"), "{text}");
+    assert!(!text.contains("dedup uid"), "no cure for this one: {text}");
+    assert_eq!(recorded(&tree, "inbox"), before, "no state changed");
+
+    // Auto sync says it once, not every five minutes, and goes on once the
+    // date is here.
+    tree.write("inbox/one.csv", &format!("{rows}{ahead},c,-30,Late row\n"));
+    let now = ledgeline_sync::runner::now_seconds();
+    let last_run = tree.source("inbox").await["lastRun"].clone();
+    tree.state.run_sync_once(now + 60).await;
+    assert_eq!(tree.source("inbox").await["lastRun"], last_run);
+    tree.state.run_sync_once(now + 5 * 86_400).await;
+    let journal = tree.read("sample.journal");
+    assert_eq!(count(&journal, "Late row"), 1);
+    assert_eq!(count(&journal, "Past row"), 1);
+    assert!(tree.source("inbox").await.get("problem").is_none());
+}
+
+/// With ids recorded, a row dated ahead stops nothing.
+#[tokio::test]
+async fn a_row_dated_ahead_is_no_trouble_with_dedup_uid() {
+    require_hledger!();
+    let tree = Tree::new();
+    tree.write("imports/uid.csv.rules", UID_RULES);
+    let rows = format!(
+        "date,id,amount,description\n{},b,-20,Scheduled row\n",
+        day(5)
+    );
+    tree.write("inbox/one.csv", &rows);
+    tree.add(json!({
+        "kind": "csv", "label": "Inbox", "watch": "inbox",
+        "rules": "imports/uid.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    assert_eq!(tree.run("inbox").await["lastResult"]["imported"], 1);
+    tree.write(
+        "inbox/one.csv",
+        &format!("{rows}2026-08-01,a,-10,Late row\n"),
+    );
+    let again = tree.run("inbox").await;
+    assert_eq!(again["lastResult"]["imported"], 1, "{again}");
+    assert!(again.get("problem").is_none(), "{again}");
+}
+
 /// An API that notes the `from` it was asked for, and holds its answer until
 /// [`Asked::go`] when `held`.
 #[derive(Clone, Default)]

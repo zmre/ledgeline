@@ -57,6 +57,9 @@ use std::sync::Arc;
 
 use ledgeline_core::feeds::config::{SourceKind, SourceLink, SyncConfig};
 use ledgeline_core::feeds::watch::{self, WatchError};
+use ledgeline_core::import::engine as import_engine;
+use ledgeline_core::rules::RulesPath;
+use ledgeline_core::rules::exec::program::{self, DedupMode};
 use ledgeline_core::vault::{Entry, VaultPath};
 use serde::{Deserialize, Serialize};
 
@@ -338,7 +341,61 @@ fn status_of(
 /// A source whose paths all resolved, with what its run reads.
 struct Ready {
     source: SourceLink,
+    rules: RulesPath,
     input: Input,
+}
+
+/// How a rules file tells a row it has imported from a new one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DedupBy {
+    /// The newest date imported (the default).
+    Date,
+    /// `dedup uid`: each row's id.
+    Uid,
+    /// `dedup record`: each row's whole text.
+    Record,
+    /// `dedup none`: not at all.
+    Never,
+}
+
+/// How `rules`, and the files it includes, dedup. By date when they can't be
+/// read: the import says what is wrong with them.
+fn dedup_by(rules: &RulesPath) -> DedupBy {
+    let loaded = rules
+        .local_path()
+        .and_then(|path| program::load(&path, &mut import_engine::read_from_disk).ok());
+    match loaded.and_then(|program| program.settings.dedup) {
+        Some((DedupMode::Uid(_), _)) => DedupBy::Uid,
+        Some((DedupMode::Record, _)) => DedupBy::Record,
+        Some((DedupMode::None, _)) => DedupBy::Never,
+        Some((DedupMode::Date, _)) | None => DedupBy::Date,
+    }
+}
+
+/// Why source `id` can't run: the newest date imported is still to come, and
+/// its rules need that date to know which rows are new. Going on without it
+/// would import every row again, and going on with it would skip new rows
+/// without a word.
+fn imported_ahead(merged: &Merged, id: &str, by: DedupBy) -> Option<SourceProblem> {
+    let source = merged.sources.get(id)?;
+    let date = source.latest_too_new?.iso();
+    let needed = match by {
+        DedupBy::Date => true,
+        // The ids say which rows are new, once there are any.
+        DedupBy::Uid | DedupBy::Record => source.dedup.seen.is_empty(),
+        DedupBy::Never => false,
+    };
+    needed.then(|| {
+        SourceProblem::error(format!(
+            "The last import from this source reached {date}, a date in the future, so its new \
+             rows can't be told from the ones already imported."
+        ))
+        .hint(format!(
+            "Nothing was imported. Syncing this source resumes by {date}. Rows dated before \
+             then that arrive in the meantime are skipped even after it resumes, so add those \
+             by hand."
+        ))
+    })
 }
 
 enum Input {
@@ -382,7 +439,7 @@ fn check<H: SyncHost>(
         .discovery
         .as_ref()
         .ok_or_else(|| SourceProblem::error("No journal file is open."))?;
-    super::import::resolve_rules(discovery, &source.rules)
+    let rules = super::import::resolve_rules(discovery, &source.rules)
         .map_err(|_| missing("rules file", &source.rules))?;
     if !ctx
         .targets
@@ -447,6 +504,7 @@ fn check<H: SyncHost>(
     };
     Ok(Ready {
         source: source.clone(),
+        rules,
         input,
     })
 }
@@ -719,8 +777,14 @@ async fn run_one<H: SyncHost>(
             let ctx = link::Context::of(&worker, &snapshot);
             let memory = read_state(&worker);
             let approved = approved_list(&worker);
+            let ready = check(&worker, &ctx, &wanted, &approved)
+                .map(|ready| {
+                    let by = dedup_by(&ready.rules);
+                    (ready, by)
+                })
+                .map_err(Box::new);
             Ok((
-                check(&worker, &ctx, &wanted, &approved).map_err(Box::new),
+                ready,
                 remembered(&worker, &memory, &wanted.id),
                 store.map(|store| store.merged(now)),
             ))
@@ -748,7 +812,7 @@ async fn run_one<H: SyncHost>(
                 "This ledger is open read-only, so nothing can be imported.",
             ))
         }
-        Ok(ready) => {
+        Ok((ready, by)) => {
             let root = state
                 .books()
                 .storage()
@@ -756,6 +820,15 @@ async fn run_one<H: SyncHost>(
                 .unwrap_or_default();
             if auto && !due(&ready, &before, shared.as_ref(), &root, now, settings) {
                 return None;
+            }
+            // Before the claim, so auto sync doesn't write to the books'
+            // folder on every tick while it waits for the date.
+            let ahead = |merged: &Merged| imported_ahead(merged, &source.id, by);
+            if let Some(problem) = shared.as_ref().and_then(&ahead) {
+                if auto && before.problem.as_ref() == Some(&problem) {
+                    return None;
+                }
+                return Some(record(state, source, now, Outcome::stopped(problem)));
             }
             let claim = match claims::acquire(
                 run.store.clone(),
@@ -812,6 +885,10 @@ async fn run_one<H: SyncHost>(
             {
                 claim.release(run.clock).await;
                 return None;
+            }
+            if let Some(problem) = fresh.as_ref().and_then(&ahead) {
+                claim.release(run.clock).await;
+                return Some(record(state, source, now, Outcome::stopped(problem)));
             }
             // Where every device's runs reached, and their import state; this
             // device's own without device files.
