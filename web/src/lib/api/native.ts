@@ -815,6 +815,11 @@ export interface QbDeclareBody {
  */
 export const MAX_ERROR_BODY_CHARS = 2000;
 
+/** The status line `readErrorBody` falls back to. */
+function fallbackLine(response: Response, request: string): string {
+    return `${request} responded ${response.status} ${response.statusText}`;
+}
+
 /**
  * The sentence to report for a failed READ, preferring the engine's own body.
  *
@@ -831,11 +836,6 @@ export const MAX_ERROR_BODY_CHARS = 2000;
  * its own words. Both paths share `usableErrorBody`'s guards, so neither can
  * drift into showing a proxy's error page.
  */
-/** The status line `readErrorBody` falls back to. */
-function fallbackLine(response: Response, request: string): string {
-    return `${request} responded ${response.status} ${response.statusText}`;
-}
-
 async function readErrorBody(response: Response, request: string): Promise<string> {
     const fallback = fallbackLine(response, request);
     let body: string;

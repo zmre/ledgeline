@@ -79,8 +79,7 @@ export const AUTO_PRICES_WEEKS_DEFAULT = 6;
 /** Bank sync: how often a background sync may run, 3–24 hours. Default 6. */
 export const AUTO_SYNC_HOURS_RANGE = [3, 24] as const;
 export const AUTO_SYNC_HOURS_DEFAULT = 6;
-/** Where synced statements are saved, relative to the journal's folder. */
-/** The keep folder for fetched files. Default empty: they stay only in the cache, for 30 days. */
+/** The folder fetched files are kept in, relative to the journal's. Default empty: they stay only in the cache, for 30 days. */
 export const SYNC_SOURCE_DIR_DEFAULT = "";
 /** How long a synced statement is kept, 0 (forever)–3650 days. Default 0: nothing is deleted unless asked. */
 export const SYNC_KEEP_DAYS_RANGE = [0, 3650] as const;

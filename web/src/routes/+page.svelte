@@ -97,31 +97,17 @@
     let debitCreditShown = $state(false);
     const debitCredit = $derived(debitCreditShown ? debitCreditFooter(journalView.summary?.debitCredit ?? [], filters.value.accounts) : null);
 
-    /**
-     * The journal could not be loaded and there is nothing held over from a
-     * previous load.
-     *
-     * Everything below summarizes the journal, and an empty journal is a
-     * perfectly valid input to all of it — so a failed load used to fall
-     * through to the happy path and describe itself as a clean, empty journal:
-     * "No transactions match the current filters" (a causal claim about the
-     * filters that is simply untrue), Income / Expenses / Net all `$0.00` with
-     * Net in success green, "0 transactions" in the footer. Only a corner toast
-     * said otherwise (FE-5b). A load that failed AFTER data arrived is
-     * different and keeps the old rows plus that toast, which is the intended
-     * stale-but-labelled behaviour.
-     */
-    /**
-     * Download exactly what the table shows — the date, account and search
-     * filters already applied — as a QuickBooks-style journal an accountant can
-     * work from. The builder (and exceljs) load on first click only.
-     */
     /** `journal-all-dates.<ext>`, or `journal-<from>-to-<to>.<ext>`: the date filter the file holds. */
     function exportFilename(extension: string): string {
         const {from, to} = filters.value;
         return from === null && to === null ? `journal-all-dates.${extension}` : `journal-${from ?? "start"}-to-${to ?? "end"}.${extension}`;
     }
 
+    /**
+     * Download exactly what the table shows — the date, account and search
+     * filters already applied — as a QuickBooks-style journal an accountant can
+     * work from. The builder (and exceljs) load on first click only.
+     */
     async function exportJournal(): Promise<void> {
         const {exportJournalXlsx} = await import("#lib/export/journalXlsx.js");
         const styles = journal.reportStyles;
@@ -156,6 +142,20 @@
         downloadBlob(exportFilename("journal"), "text/plain", text);
     }
 
+    /**
+     * The journal could not be loaded and there is nothing held over from a
+     * previous load.
+     *
+     * Everything below summarizes the journal, and an empty journal is a
+     * perfectly valid input to all of it — so a failed load used to fall
+     * through to the happy path and describe itself as a clean, empty journal:
+     * "No transactions match the current filters" (a causal claim about the
+     * filters that is simply untrue), Income / Expenses / Net all `$0.00` with
+     * Net in success green, "0 transactions" in the footer. Only a corner toast
+     * said otherwise (FE-5b). A load that failed AFTER data arrived is
+     * different and keeps the old rows plus that toast, which is the intended
+     * stale-but-labelled behaviour.
+     */
     const loadFailed = $derived(journal.status === "error" && journal.generation === null);
 
     // Restore filters from ?from=&to=&acct=&q= once, then mirror changes to the
