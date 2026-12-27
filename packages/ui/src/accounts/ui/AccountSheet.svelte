@@ -347,11 +347,17 @@
                 keys: "a",
                 label: "Apply the first suggestion",
                 group,
-                enabled: () => editable && firstApplicable !== null,
+                enabled: () => editable && !saving && firstApplicable !== null,
                 run: () => firstApplicable !== null && apply(firstApplicable),
             },
-            {keys: "T", label: "Save as a tracker", group, enabled: () => editable && asTracker !== null, run: () => asTracker !== null && apply(asTracker)},
-            {keys: "t", label: "Add a tag", group, enabled: () => editable && !removalStaged, run: addTag},
+            {
+                keys: "T",
+                label: "Save as a tracker",
+                group,
+                enabled: () => editable && !saving && asTracker !== null,
+                run: () => asTracker !== null && apply(asTracker),
+            },
+            {keys: "t", label: "Add a tag", group, enabled: () => editable && !saving && !removalStaged, run: addTag},
             {
                 keys: "E",
                 label: "Edit the directive text",
@@ -367,12 +373,12 @@
             {keys: "[", label: "Previous account, sheet kept open", group, run: () => onStep(-1)},
             {keys: "]", label: "Next account, sheet kept open", group, run: () => onStep(1)},
             {keys: "mod+s", label: "Save the account", group, fields: true, enabled: () => editable && dirty, run: () => void save()},
-            {keys: "z", label: "Revert unsaved changes", group, enabled: () => dirty, run: revert},
+            {keys: "z", label: "Revert unsaved changes", group, enabled: () => dirty && !saving, run: revert},
             {
                 keys: "mod+Backspace",
                 label: "Remove the declaration (Save confirms)",
                 group,
-                enabled: () => editable && base !== null,
+                enabled: () => editable && !saving && base !== null,
                 run: () => (removalStaged = !removalStaged),
             },
             {keys: "r", label: "Rename the account", group, enabled: () => editable && !dirty, run: () => (renaming = true)},
@@ -476,7 +482,9 @@
             {:else}
                 <span class="text-xs text-muted">No changes</span>
             {/if}
-            <button type="button" class="btn btn-ghost btn-sm" disabled={!dirty} onclick={revert} data-testid="accounts-revert">Revert <Kbd keys="z" /></button>
+            <button type="button" class="btn btn-ghost btn-sm" disabled={!dirty || saving} onclick={revert} data-testid="accounts-revert">
+                Revert <Kbd keys="z" />
+            </button>
             <button
                 type="button"
                 class="btn btn-primary btn-sm"

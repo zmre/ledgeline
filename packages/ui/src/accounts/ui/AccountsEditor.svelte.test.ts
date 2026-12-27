@@ -620,6 +620,40 @@ describe("COMPONENT AccountsEditor", () => {
         expect(screen.queryByTestId("accounts-rename")).toBeNull();
     });
 
+    it("opens the renamed account once the reloaded listing has it", async () => {
+        const reload = vi.fn();
+        const {rerender} = render(AccountsEditor, {listing: LISTING, api: fakeApi(), config: config({reload})});
+        const sheet = await openRow("expenses:software");
+        await fireEvent.click(within(sheet).getByTestId("accounts-rename-open"));
+        const dialog = screen.getByTestId("accounts-rename");
+        await fireEvent.input(within(dialog).getByTestId("accounts-rename-to"), {target: {value: "expenses:saas"}});
+        await fireEvent.submit(dialog);
+        await tick();
+        await fireEvent.submit(dialog);
+        await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+        await tick();
+        const renamed = <T extends {name: string}>(item: T): T => (item.name === "expenses:software" ? {...item, name: "expenses:saas"} : item);
+        await rerender({listing: {...LISTING, files: [{...FILE, accounts: FILE.accounts.map(renamed)}], accounts: LISTING.accounts.map(renamed)}});
+        await tick();
+        const opened = screen.getByTestId("accounts-sheet");
+        expect(opened.dataset.account).toBe("expenses:saas");
+        await vi.waitFor(() => expect(document.activeElement).toBe(opened));
+    });
+
+    it("keeps the edits being saved from the keys", async () => {
+        const api = fakeApi({saveFile: () => new Promise(() => {})});
+        mount({api});
+        const sheet = await openRow("assets:bank:checking");
+        await fireEvent.click(within(sheet).getByRole("radio", {name: /Asset/}));
+        await fireEvent.click(within(sheet).getByRole("radio", {name: /Liabilit/}));
+        const preview = (): string => screen.getByTestId("accounts-sheet").textContent;
+        await fireEvent.click(within(sheet).getByTestId("accounts-save"));
+        const before = preview();
+        press("z");
+        press("Backspace", IS_MAC ? {metaKey: true} : {ctrlKey: true});
+        expect(preview()).toBe(before);
+    });
+
     it("keeps the focus in the rename dialog, through its preview, and gives it back", async () => {
         let answer!: () => void;
         const api = fakeApi();

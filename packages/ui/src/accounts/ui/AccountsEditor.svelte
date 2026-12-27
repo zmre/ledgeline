@@ -211,11 +211,19 @@
             return;
         }
         notice = null;
+        renamedTo = null;
         openName = name;
         const at = visible.findIndex((row) => row.name === name);
         if (at !== -1) cursor.to(at);
         void scrollTo(name).then(() => document.querySelector<HTMLElement>("[data-testid='accounts-sheet']")?.focus());
     }
+
+    /** The account just renamed to: opened once the reloaded listing has it. */
+    let renamedTo = $state<string | null>(null);
+    $effect(() => {
+        const to = renamedTo;
+        if (to !== null && rows.some((row) => row.name === to)) untrack(() => open(to));
+    });
 
     function close(): void {
         if (openName !== null && draft === openName) draft = null;
@@ -570,7 +578,7 @@
                                     onRenamed={(to) => {
                                         openName = null;
                                         sheetDirty = false;
-                                        void tick().then(() => open(to));
+                                        renamedTo = to;
                                     }}
                                 />
                             </td>
