@@ -360,6 +360,11 @@ RustBuffer uniffi_reporter_ffi_fn_method_healthbooks_choose(uint64_t ptr, RustBu
 RustBuffer uniffi_reporter_ffi_fn_method_healthbooks_journals(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_LAST_DAY
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_LAST_DAY
+RustBuffer uniffi_reporter_ffi_fn_method_healthbooks_last_day(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_PLAN
 #define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_FN_METHOD_HEALTHBOOKS_PLAN
 RustBuffer uniffi_reporter_ffi_fn_method_healthbooks_plan(uint64_t ptr, RustBuffer setup, RustCallStatus *_Nonnull out_status
@@ -765,6 +770,12 @@ uint16_t uniffi_reporter_ffi_checksum_method_healthbooks_choose(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_JOURNALS
 #define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_JOURNALS
 uint16_t uniffi_reporter_ffi_checksum_method_healthbooks_journals(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_LAST_DAY
+#define UNIFFI_FFIDEF_UNIFFI_REPORTER_FFI_CHECKSUM_METHOD_HEALTHBOOKS_LAST_DAY
+uint16_t uniffi_reporter_ffi_checksum_method_healthbooks_last_day(void
     
 );
 #endif

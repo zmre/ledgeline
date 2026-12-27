@@ -651,6 +651,15 @@ public protocol HealthBooksProtocol: AnyObject, Sendable {
     func journals() throws  -> [String]
     
     /**
+     * The last day the books have a figure for: where a device that starts
+     * writing, or starts again, picks up.
+     *
+     * # Errors
+     * As [`Self::take_over`], or [`HealthError::NotDownloaded`].
+     */
+    func lastDay() throws  -> String?
+    
+    /**
      * What `setup` would write. Writes nothing.
      *
      * # Errors
@@ -800,6 +809,22 @@ open func journals()throws  -> [String]  {
     return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeHealthError_lift) {
         uniffiCallStatus in
     uniffi_reporter_ffi_fn_method_healthbooks_journals(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The last day the books have a figure for: where a device that starts
+     * writing, or starts again, picks up.
+     *
+     * # Errors
+     * As [`Self::take_over`], or [`HealthError::NotDownloaded`].
+     */
+open func lastDay()throws  -> String?  {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeHealthError_lift) {
+        uniffiCallStatus in
+    uniffi_reporter_ffi_fn_method_healthbooks_last_day(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -3214,6 +3239,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_reporter_ffi_checksum_method_healthbooks_journals() != 64597) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_reporter_ffi_checksum_method_healthbooks_last_day() != 48198) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_reporter_ffi_checksum_method_healthbooks_plan() != 19283) {
