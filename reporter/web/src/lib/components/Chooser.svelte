@@ -5,7 +5,7 @@
      exists); Esc closes. -->
 <script lang="ts">
     import {inView} from "#lib/keys/inView.js";
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
@@ -23,7 +23,7 @@
         type ChooserRow,
         type ChooserState,
     } from "#lib/chooser.js";
-    import {localToday} from "#lib/dates.js";
+    import {localToday} from "#ui/format/localToday.js";
 
     registerKeys({id: "chooser", priority: PRIORITY.overlay, modal: true, bindings: []});
 

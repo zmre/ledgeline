@@ -21,7 +21,7 @@
      `Tab` opens the first, prefilled. A template can be pinned (`⌘⌥P` while
      it is open) and shows in the recents once used. -->
 <script lang="ts">
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {onMount, tick, untrack} from "svelte";
     import {app} from "#lib/app.svelte.js";
     import {dismissible} from "#ui/keys/dismissible.js";

@@ -3,7 +3,7 @@
      and trackers it names come first, marked as such. -->
 <script lang="ts">
     import {inView} from "#lib/keys/inView.js";
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {formatKeys} from "#ui/keys/chord.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";

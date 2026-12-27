@@ -7,7 +7,7 @@
      Space ticks; Enter creates with the chosen layout. -->
 <script lang="ts">
     import {inView} from "#lib/keys/inView.js";
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";

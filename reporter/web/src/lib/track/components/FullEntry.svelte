@@ -15,7 +15,7 @@
 <script lang="ts">
     import {keysText} from "#ui/keys/chord.js";
     import {hint} from "#ui/keys/hint.svelte.js";
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {tick, untrack} from "svelte";
     import Combobox from "#ui/components/Combobox.svelte";
     import {asOptions, matchAccountOptions} from "#ui/ui/comboMatch.js";

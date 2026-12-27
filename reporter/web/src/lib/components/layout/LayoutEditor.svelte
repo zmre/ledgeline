@@ -7,7 +7,7 @@
      minmax(), line names…) opens as text, with the reason. -->
 <script lang="ts">
     import {commitField} from "#lib/keys/commitField.js";
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import "./layout.css";
     import {onMount, tick, untrack} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";

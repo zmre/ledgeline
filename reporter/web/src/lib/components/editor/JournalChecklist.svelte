@@ -4,7 +4,7 @@
      ticks, ↑ at the top goes back to the filter, Enter submits (`onsubmit`). -->
 <script lang="ts">
     import {inView} from "#lib/keys/inView.js";
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {onMount, tick} from "svelte";
     import {filterJournals, toggleTick} from "#lib/editor/authoring.js";
 

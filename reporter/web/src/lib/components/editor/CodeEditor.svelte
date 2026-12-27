@@ -5,7 +5,7 @@
 <script lang="ts">
     import {onMount} from "svelte";
     import type {CodeView} from "./codeView";
-    import {lineEndingOf, withLineEnding} from "./lineEnding";
+    import {lineEndingOf, withLineEnding} from "#ui/format/lineEnding.js";
 
     let {value = $bindable(""), label, testid = "source-editor"}: {value?: string; label: string; testid?: string} = $props();
 

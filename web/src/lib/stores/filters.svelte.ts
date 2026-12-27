@@ -11,6 +11,7 @@ import type {ISODate} from "#lib/domain/types.js";
 import {toggleSubtreeRoot} from "#lib/filters/treeSelect.js";
 import {calendarMonth, isWholeMonth, monthRange} from "#lib/journal/calendarModel.js";
 import {addDays} from "#lib/reports/periods.js";
+import {localToday} from "#ui/format/localToday.js";
 
 export interface JournalFilter {
     from: ISODate | null; // inclusive
@@ -56,11 +57,7 @@ function pad(n: number): string {
     return String(n).padStart(2, "0");
 }
 
-/** Today as an ISO date from LOCAL Date parts (never `new Date('YYYY-MM-DD')` — that parses UTC). */
-export function localToday(): ISODate {
-    const d = new Date();
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
+export {localToday};
 
 /** Days in month `m` (1-12) of year `y`, via numeric-parts Date math only. */
 function lastDayOfMonth(y: number, m: number): number {

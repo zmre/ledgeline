@@ -8,7 +8,7 @@
 import {keysText} from "#ui/keys/chord.js";
 import {tick} from "svelte";
 import {app} from "#lib/app.svelte.js";
-import {localToday} from "#lib/dates.js";
+import {localToday} from "#ui/format/localToday.js";
 import {problems, type Problem} from "#lib/problems.svelte.js";
 import {declareCommodity, fetchEntryData, fetchSlots, fetchTrackers, logEntry, undoEntry, type LogInput} from "./api.js";
 import {filterTrackers, nextSort, sortTrackers, type TrackerSort} from "./find.js";
