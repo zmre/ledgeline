@@ -1081,7 +1081,9 @@ only one row is there to test.
 - **State files.** `dedup.rs` reads and writes their text; where they live is up to the caller.
   `dedup record` keys each record by `#` and 16 hex digits of 64-bit FNV-1a over its field values
   joined by U+001F (merged records joined by U+001E), as hledger does, so the two share a `.seen`
-  file. A `dedup uid` whose value is empty falls back to the same hash.
+  file. A `dedup uid` whose value is empty falls back to the same hash. When a rules file changes
+  between `dedup date` and `dedup uid` or `record`, the first import with anything new still goes by
+  the state file that is there, records every row in the new kind, and removes the old file.
 - **`timezone`, `%z`, `%Z`.** Refused: hledger converts such times to the computer's time zone,
   so the answer would depend on the machine.
 - **`%{...}` reading an hledger field in `merge by`.** Refused as unsupported: it needs that

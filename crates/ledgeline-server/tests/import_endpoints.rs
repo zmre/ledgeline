@@ -1397,6 +1397,45 @@ async fn the_repeat_count_in_latest_decides_which_rows_are_new() {
     );
 }
 
+/// **Rules that start using `dedup record` don't import the statement again.**
+///
+/// The first import after the change still goes by the `.latest` that is there,
+/// as hledger's does, then leaves a `.seen` naming every row and no `.latest`.
+#[tokio::test]
+async fn a_change_from_latest_to_dedup_record_imports_only_the_new_rows() {
+    let tree = Tree::with_rules();
+    let rules = tree.path("import/bank.csv.rules");
+    let mut text = std::fs::read_to_string(&rules).expect("rules");
+    text.push_str("\ndedup record\n");
+    std::fs::write(&rules, text).expect("rules saved");
+    let marker = tree.path("import/.latest.bank.csv");
+    std::fs::write(&marker, "2026-01-20\n").expect("marker");
+
+    let staged = |tree| upload(tree, "bank.csv", SAME_DAY_STATEMENT.as_bytes().to_vec());
+    let (_, body) = staged(&tree).await;
+    let id = body["stageId"].as_str().expect("a stageId").to_string();
+    let request = dry_run_body(&id, "import/bank.csv.rules");
+    let (status, preview) = post(&tree, "/api/import/dry-run", request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["count"], json!(2), "{preview}");
+    assert!(marker.is_file(), "a preview changes no state");
+
+    let mut commit = request;
+    commit["writeAssertion"] = json!(false);
+    let (status, response) = post(&tree, "/api/import/commit", commit).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response["imported"], json!(2), "{response}");
+    assert!(!marker.exists(), "nothing reads .latest any more");
+    let seen = std::fs::read_to_string(tree.path("import/.seen.bank.csv")).expect(".seen");
+    assert_eq!(seen.lines().count(), 4, "every row read: {seen}");
+
+    let (_, body) = staged(&tree).await;
+    let id = body["stageId"].as_str().expect("a stageId").to_string();
+    let request = dry_run_body(&id, "import/bank.csv.rules");
+    let (_, again) = post(&tree, "/api/import/dry-run", request).await;
+    assert_eq!(again["count"], json!(0), "{again}");
+}
+
 /// A statement whose **newest** date carries enough records that the `.latest`
 /// hledger writes for it is over a kilobyte.
 ///
