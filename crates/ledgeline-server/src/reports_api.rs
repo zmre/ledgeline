@@ -4223,7 +4223,7 @@ pub(crate) async fn balancesheet_grouped(
         // journal, so they belong on the blocking side with the report.
         let converted = balance_sheet_converted(
             &journal.transactions,
-            &report_prices(journal)?,
+            &*snapshot.view.report_prices(journal)?,
             &conversion,
             &as_of,
             depth,
@@ -4281,7 +4281,7 @@ pub(crate) async fn balancesheet_columns(
         let ends: Vec<String> = spans.iter().map(|span| span.to.clone()).collect();
         let converted = balance_sheet_columns_converted(
             &journal.transactions,
-            &report_prices(journal)?,
+            &*snapshot.view.report_prices(journal)?,
             &conversion,
             &ends,
             depth,
@@ -4419,7 +4419,7 @@ pub(crate) async fn incomestatement_grouped(
             names,
             ..
         } = StatementShape::of(journal);
-        let prices = report_prices(journal)?;
+        let prices = snapshot.view.report_prices(journal)?;
         // The Budget column covers the Total column's span.
         let goals = with_budget
             .then(|| {
@@ -4510,7 +4510,7 @@ pub(crate) async fn incomestatement_flows(
         let journal = &snapshot.journal;
         let converted = income_statement_flows_converted(
             &journal.transactions,
-            &report_prices(journal)?,
+            &*snapshot.view.report_prices(journal)?,
             &conversion,
             &FlowOpts {
                 from: &from,
@@ -4706,7 +4706,7 @@ pub(crate) async fn accounts(
         };
         let converted = account_report_converted(
             &journal.transactions,
-            &report_prices(journal)?,
+            &*snapshot.view.report_prices(journal)?,
             &conversion,
             &opts,
         )?;
@@ -5023,7 +5023,7 @@ pub(crate) async fn networth(
 
     compute(move || {
         let declared = declared_types(&account_decls(&snapshot.journal));
-        let prices = report_prices(&snapshot.journal)?;
+        let prices = snapshot.view.report_prices(&snapshot.journal)?;
         let converted = net_worth_converted(
             &snapshot.journal.transactions,
             &prices,
@@ -5078,7 +5078,7 @@ pub(crate) async fn budget(
         let converted = budget_report_converted(
             &snapshot.journal.transactions,
             &snapshot.journal.periodic_transactions,
-            &report_prices(&snapshot.journal)?,
+            &*snapshot.view.report_prices(&snapshot.journal)?,
             &conversion,
             &opts,
         )?;
@@ -5124,7 +5124,7 @@ pub(crate) async fn budget_gaps_report(
             &snapshot.journal.transactions,
             &snapshot.journal.periodic_transactions,
             &declared,
-            &report_prices(&snapshot.journal)?,
+            &*snapshot.view.report_prices(&snapshot.journal)?,
             &conversion,
             &opts,
         )?;
@@ -5167,7 +5167,7 @@ pub(crate) async fn insights_report(
         };
         let converted = insights_converted(
             &snapshot.journal,
-            &report_prices(&snapshot.journal)?,
+            &*snapshot.view.report_prices(&snapshot.journal)?,
             &conversion,
             &opts,
         )?;
@@ -5264,7 +5264,7 @@ pub(crate) async fn subscriptions(
         };
         let converted = detect_subscriptions_converted(
             &snapshot.journal,
-            &report_prices(&snapshot.journal)?,
+            &*snapshot.view.report_prices(&snapshot.journal)?,
             &conversion,
             &opts,
         )?;
