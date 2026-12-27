@@ -317,6 +317,34 @@ fn a_loop_that_prints_nothing_cannot_run_away() {
 }
 
 #[test]
+fn a_component_cannot_hide_loops() {
+    // Its loops would nest inside the loops around each use, uncounted.
+    let hidden = "{% component c() %}{% for a in range(end=3) %}x{% endfor %}{% endcomponent c %}{% for a in range(end=3) %}{% for b in range(end=3) %}{{<c/>}}{% endfor %}{% endfor %}";
+    let error = run(hidden).unwrap_err();
+    assert!(matches!(error, TemplateError::Component(_)), "{error}");
+    assert!(run("{%- component c() %}x{% endcomponent c %}").is_err());
+}
+
+#[test]
+fn a_helper_stops_at_the_deadline() {
+    // Each of the million passes reads the whole list again and prints
+    // nothing, so only the helpers can stop it.
+    let source = "{% for a in range(end=1000) %}{% for b in range(end=1000) %}{% set c = range(end=1000) | sum %}{% endfor %}{% endfor %}";
+    let mut tera = tera::Tera::new();
+    helpers::register(&mut tera, &table());
+    tera.add_raw_template(TEMPLATE_NAME, source).unwrap();
+    let result = run_bounded(tera, tera::Context::new(), Duration::from_millis(50));
+    assert!(matches!(result, Err(Stop::TooSlow)));
+    // The worker is gone, so the next template gets its turn at once.
+    let asked = Instant::now();
+    assert_eq!(
+        run("ok").unwrap(),
+        "<div class=\"lr-template\">\nok\n</div>"
+    );
+    assert!(asked.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
 fn loop_depth_reads_tags() {
     assert_eq!(
         loop_depth("{% for a in b %}{%- for c in d -%}{% endfor %}{% endfor %}"),
