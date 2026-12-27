@@ -164,6 +164,12 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **Changing servers keeps the new server's preferences.** A slow answer from the previous one could replace them.
 - **Typing Japanese, Chinese or Korean on a Mac.** The <kbd>Enter</kbd> that chooses a word no longer also picks an account, submits the field or sends the assistant's message.
 - **Invoicer: templates with Windows line endings.** Editing one in the template editor could add a blank line, and saved the whole file with LF endings. It now keeps CRLF.
+- **A mistake in your journal no longer turns editing off.** If the journal changed on disk and Ledgeline couldn't read it, editing stayed off until you restarted, even after you fixed the file. It now comes back on its own, and until then a banner names the file, the line and what is wrong.
+- **Changes to a newly included file are noticed.** When you added an `include` for a file in another folder while Ledgeline was open, or Update prices created the `prices` folder, later edits there didn't reload the journal until you restarted.
+- **Opening another journal while the first is busy.** A reload of the first journal could put its books back on screen after you opened another, and an automatic price update already fetching could write the first journal's prices into the second one's files.
+- **Update prices no longer repeats a price it already wrote.** A price for a commodity with a space in its name (`"VANGUARD 500"`), or on a line dated `2026/12/24`, was written again on every update.
+- **Stocks without a `commodity` line get their categories.** Allocation by category looked up only commodities you had declared or tagged, so the other stocks in your books always showed as unclassified.
+- **A holding still at its cost is not a gainer or a loser.** A holding bought for a total cost (`@@`) and never priced since could be listed under Top losers, for a rounding difference of a tiny fraction of a cent.
 
 ## 0.5.0
 

@@ -214,15 +214,6 @@ impl<'a> OtherInputs<'a> {
         })
     }
 
-    /// The commodity the whole report is denominated in.
-    ///
-    /// Unlike the stock engine's `choose_base`, there is nothing to optimize
-    /// for: that one walks price candidates looking for the one that prices the
-    /// most *symbols*, because a portfolio of securities has no inherent
-    /// currency. These accounts are mostly denominated in the journal's own
-    /// currency already, so the balance sheet's rule — caller's override, else
-    /// the price database's base — is both simpler and what the rest of the app
-    /// shows.
     /// The account owning `account`'s row ([`row_roots`]); itself when it
     /// owns its own.
     fn row_root<'s>(&'s self, account: &'s str) -> &'s str {
@@ -250,6 +241,15 @@ impl<'a> OtherInputs<'a> {
             .collect())
     }
 
+    /// The commodity the whole report is denominated in.
+    ///
+    /// Unlike the stock engine's `choose_base`, there is nothing to optimize
+    /// for: that one walks price candidates looking for the one that prices the
+    /// most *symbols*, because a portfolio of securities has no inherent
+    /// currency. These accounts are mostly denominated in the journal's own
+    /// currency already, so the balance sheet's rule — caller's override, else
+    /// the price database's base — is both simpler and what the rest of the app
+    /// shows.
     fn base(&self, scope: &HoldingsScope) -> Commodity {
         scope
             .value_in

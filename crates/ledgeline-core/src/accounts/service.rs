@@ -46,6 +46,7 @@ use super::overview::{AccountOverview, overview};
 use super::rename::{RenameError, RenameSummary, base_token, rename_account};
 use super::{AccountDoc, AccountEdit, AccountError, AccountLine, AccountPlan};
 use crate::edit::{EditError, Fingerprint, JournalEditor};
+use crate::import::{MAX_ID_BYTES, MAX_ID_COMPONENTS, quoted};
 use crate::journals::{self, JournalTarget};
 use crate::model::{AccountDeclaration, Journal};
 use crate::new_ledger::{ACCOUNTS_FILE, ACCOUNTS_FILE_HEADER};
@@ -58,12 +59,6 @@ pub const MAX_EDITS: usize = 200;
 
 /// How many files one bulk `PUT /api/accounts` may name.
 pub const MAX_FILES: usize = 50;
-
-/// Longest accepted `journalId`, in bytes, and how many components it may
-/// have. The same numbers every other journal-file route uses.
-const MAX_ID_BYTES: usize = 1024;
-/// See [`MAX_ID_BYTES`].
-const MAX_ID_COMPONENTS: usize = 9;
 
 /// Why a request was refused. Each host maps these onto its own error type
 /// (the status follows the variant). Nothing was written when one is
@@ -1290,20 +1285,6 @@ fn stale(id: &str) -> ServiceError {
          your edit.",
         quoted(id)
     ))
-}
-
-/// A caller-supplied handle, escaped and clipped for an error body.
-fn quoted(value: &str) -> String {
-    /// Long enough to recognise your own id, short enough that a hostile one
-    /// cannot make a large response.
-    const MAX_CHARS: usize = 120;
-    let clipped: String = value.chars().take(MAX_CHARS).collect();
-    let ellipsis = if clipped.chars().count() < value.chars().count() {
-        "…"
-    } else {
-        ""
-    };
-    format!("{clipped:?}{ellipsis}")
 }
 
 #[cfg(test)]

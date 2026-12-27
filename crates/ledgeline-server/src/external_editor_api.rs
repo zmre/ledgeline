@@ -192,7 +192,7 @@ fn resolve(state: &AppState, target: Target) -> Result<(PathBuf, Option<PathBuf>
             (path, txn.source_span.0.line.max(1))
         }
         Target::Journal { id, line } => {
-            crate::budget_api::validate_journal_id(&id)?;
+            ledgeline_core::accounts::service::validate_journal_id(&id)?;
             let path = location
                 .source_path(&snapshot.journal, &id)
                 .ok_or_else(|| AppError::NotFound(format!("no journal file {id:?}")))?;

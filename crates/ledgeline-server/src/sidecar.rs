@@ -30,7 +30,7 @@ use ledgeline_core::vault::VaultPath;
 
 use crate::error::AppError;
 use crate::reports_api::compute;
-use crate::{AppState, JournalLocation};
+use crate::{AppState, JournalLocation, Snapshot};
 
 /// Simultaneous Yahoo requests one sidecar endpoint makes: a cold cache is a
 /// one-off, and Yahoo rate-limits a burst.
@@ -114,10 +114,10 @@ struct SidecarFile {
     key: PathBuf,
 }
 
-/// `<journal dir>/<name>` in the vault of `state`'s current journal, or `None`
-/// for a journal with no storage behind it.
-fn sidecar_file(state: &AppState, name: &str) -> Option<SidecarFile> {
-    let location = state.snapshot().storage()?;
+/// `<journal dir>/<name>` in the vault of `books`, or `None` for a journal with
+/// no storage behind it.
+fn sidecar_file(books: &Snapshot, name: &str) -> Option<SidecarFile> {
+    let location = books.storage()?;
     let path = location.root_dir().child(name).ok()?;
     Some(SidecarFile {
         key: location.key(&path),
@@ -127,19 +127,23 @@ fn sidecar_file(state: &AppState, name: &str) -> Option<SidecarFile> {
 }
 
 impl<T: Sidecar> SidecarCache<T> {
-    /// The cache as it stands for `state`'s current journal.
+    /// The cache as it stands for `books`.
     ///
     /// # Errors
     /// Only if the blocking pool is shutting down.
-    pub(crate) async fn snapshot(&self, state: &AppState) -> Result<Arc<T>, AppError> {
-        let file = sidecar_file(state, T::FILE);
+    pub(crate) async fn snapshot(&self, books: &Snapshot) -> Result<Arc<T>, AppError> {
+        let file = sidecar_file(books, T::FILE);
         let mut slot = self.slot.lock().await;
         Self::current(&mut slot, file).await?;
         Ok(Arc::clone(&slot.value))
     }
 
-    /// Change the cache with `merge` and, when this session may write, store
-    /// it; returns the cache as merged.
+    /// Change `books`' cache with `merge` and, when this session may write,
+    /// store it; returns the cache as merged.
+    ///
+    /// `books` is the snapshot the request began with, not the current one:
+    /// other books may have been opened during the fetch, and what was fetched
+    /// for these does not belong beside those.
     ///
     /// `merge` runs under the lock on the CURRENT cache — which a concurrent
     /// request may have extended since this one took its snapshot — so it
@@ -150,9 +154,10 @@ impl<T: Sidecar> SidecarCache<T> {
     pub(crate) async fn update(
         &self,
         state: &AppState,
+        books: &Snapshot,
         merge: impl FnOnce(&mut T),
     ) -> Result<Arc<T>, AppError> {
-        let file = sidecar_file(state, T::FILE);
+        let file = sidecar_file(books, T::FILE);
         let mut slot = self.slot.lock().await;
         Self::current(&mut slot, file.clone()).await?;
         merge(Arc::make_mut(&mut slot.value));

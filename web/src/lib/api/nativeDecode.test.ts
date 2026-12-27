@@ -2189,6 +2189,7 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         accounts: new Map(),
         generation: "g-1",
         outsideFiles: [],
+        reloadError: null,
         closedAccounts: new Map(),
     };
 
@@ -2270,6 +2271,15 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         expect(decodeJournalInfo({...META}).outsideFiles).toEqual([]);
         expect(decodeJournalInfo({...META, outsideFiles: "../x.journal"}).outsideFiles).toEqual([]);
         expect(decodeJournalInfo({...META, outsideFiles: [7, "/Volumes/Shared/x.journal", null]}).outsideFiles).toEqual(["/Volumes/Shared/x.journal"]);
+    });
+
+    it("decodes why the last re-read failed, leniently", () => {
+        const reloadError = {message: "malformed amount", file: "main.journal", line: 7};
+        expect(decodeJournalInfo({...META, reloadError}).reloadError).toEqual(reloadError);
+        expect(decodeJournalInfo({...META, reloadError: {message: "file not found"}}).reloadError).toEqual({message: "file not found", file: null, line: null});
+        // An older engine, or one whose last re-read worked, sends none.
+        expect(decodeJournalInfo({...META}).reloadError).toBeNull();
+        expect(decodeJournalInfo({...META, reloadError: {line: 7}}).reloadError).toBeNull();
     });
 
     it("decodes the money a chart leads with, leniently", () => {

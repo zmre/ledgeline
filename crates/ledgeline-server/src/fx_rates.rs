@@ -135,8 +135,10 @@ struct Usage<'j> {
     /// Posting amounts in it, `=`-rule postings left out (the count the
     /// Holdings base is chosen by).
     count: usize,
-    /// Its balance across asset and liability accounts, on or before today.
-    held: Dec,
+    /// Its balance in each asset and liability account, on or before today.
+    /// Per account: cash in one and a card owed in another both hold it, even
+    /// when they add up to nothing.
+    held: HashMap<&'j str, Dec>,
     /// The last date on or before today a posting amount or cost is in it.
     last_used: Option<&'j str>,
 }
@@ -186,7 +188,7 @@ pub(crate) fn book_rates(journal: &Journal, today: &str) -> Result<BookRates, Re
                         order.push(commodity.as_str());
                         Usage {
                             count: 0,
-                            held: Dec::zero(),
+                            held: HashMap::new(),
                             last_used: None,
                         }
                     });
@@ -197,7 +199,8 @@ pub(crate) fn book_rates(journal: &Journal, today: &str) -> Result<BookRates, Re
                         entry.last_used = Some(date);
                     }
                     if is_amount && holds {
-                        entry.held = entry.held.add(amount.quantity)?;
+                        let balance = entry.held.entry(account).or_insert_with(Dec::zero);
+                        *balance = balance.add(amount.quantity)?;
                     }
                 }
             }
@@ -214,8 +217,8 @@ pub(crate) fn book_rates(journal: &Journal, today: &str) -> Result<BookRates, Re
         .filter(|commodity| !commodity.is_empty())
         .collect();
 
-    // One pass over the prices. Rows come grouped by pair, so which
-    // candidates a row speaks for is worked out once per pair.
+    // One pass over the prices. Which candidates a row speaks for is worked
+    // out once per run of rows of one pair.
     let mut with_base: HashMap<&str, Latest> = HashMap::new();
     let mut with_other: HashMap<&str, Latest> = HashMap::new();
     let mut dates: HashMap<(&str, &str), BTreeSet<String>> = HashMap::new();
@@ -272,7 +275,7 @@ pub(crate) fn book_rates(journal: &Journal, today: &str) -> Result<BookRates, Re
         .map(|&name| {
             let commodity = Commodity(name.to_string());
             let found = &usage[name];
-            let last_held = if found.held.is_zero() {
+            let last_held = if found.held.values().all(Dec::is_zero) {
                 found.last_used.map(str::to_string)
             } else {
                 Some(today.to_string())
@@ -508,6 +511,23 @@ commodity Rs1,000.00 ; currency: INR
 ";
         let rates = rates(&format!("{DOLLAR_BOOKS}\n{rupees}"), "2026-07-01");
         assert_eq!(fetched_as(&rates, "Rs"), triple("Rs", "$", "INRUSD=X"));
+    }
+
+    /// €100 in the bank and €100 owed on a card add up to nothing, but both are
+    /// still euros to value.
+    #[test]
+    fn a_currency_held_in_one_account_and_owed_in_another_is_held() {
+        let books = "account assets:bank  ; type: C\naccount liabilities:card  ; type: L\n\n\
+            2026-01-05 open\n    assets:bank  $900.00\n    equity:opening\n\n\
+            2026-01-06 open\n    assets:bank  €100.00\n    equity:opening\n\n\
+            2026-01-07 trip\n    expenses:travel  €100.00\n    liabilities:card\n\n\
+            2026-01-08 rent\n    expenses:rent  $500.00\n    assets:bank\n";
+        assert_eq!(
+            candidate(&rates(books, "2026-06-30"), "€")
+                .last_held
+                .as_deref(),
+            Some("2026-06-30")
+        );
     }
 
     /// Held: today while an asset or liability account has a balance in it.

@@ -582,7 +582,8 @@ pub(crate) fn parse_chart_response(
 /// trading period at all (Yahoo omits it for some instruments) keeps every
 /// candle: there is nothing to judge by, and that is how this read before.
 ///
-/// A `null` close is skipped rather than read as zero. Two candles on one date
+/// A `null` close is skipped rather than read as zero, and so is a close of
+/// zero or less (a delisted fund's), which is no price. Two candles on one date
 /// (Yahoo can append a live candle sharing the last session's date) keep the
 /// later one. An unknown ticker — `result: null` — is an empty answer, not an
 /// error: there is genuinely nothing to price it at.
@@ -596,6 +597,7 @@ pub(crate) fn parse_chart_closes(bytes: &[u8], now: i64) -> Result<Vec<FetchedPr
         return Ok(Vec::new());
     };
     let offset = result.meta.gmtoffset.unwrap_or(0);
+    let live = result.meta.regular_market_time;
     // The day whose candle is still forming, if any: the regular session's
     // local date, while it has not yet ended.
     let open_session = result
@@ -603,7 +605,7 @@ pub(crate) fn parse_chart_closes(bytes: &[u8], now: i64) -> Result<Vec<FetchedPr
         .current_trading_period
         .and_then(|periods| periods.regular)
         .filter(|regular| now < regular.end)
-        .map(|regular| date_from_timestamp(regular.start, offset));
+        .map(|regular| candle_date(regular.start, offset));
 
     // A BTreeMap: ascending by date, and a later candle on the same date
     // overwrites the earlier one.
@@ -612,8 +614,13 @@ pub(crate) fn parse_chart_closes(bytes: &[u8], now: i64) -> Result<Vec<FetchedPr
         .iter()
         .zip(quote.close.iter())
         .filter_map(|(&timestamp, close)| {
-            let close = (*close).filter(|close| close.is_finite())?;
-            let date = date_from_timestamp(timestamp, offset);
+            let close = (*close).filter(|close| close.is_finite() && *close > 0.0)?;
+            // The live candle is stamped with its last trade.
+            let date = if live == Some(timestamp) {
+                date_from_timestamp(timestamp, offset)
+            } else {
+                candle_date(timestamp, offset)
+            };
             (open_session.as_deref() != Some(date.as_str())).then_some((date, close))
         })
         .collect();
@@ -709,6 +716,18 @@ pub(crate) fn parse_chart_currency(bytes: &[u8]) -> Result<Option<String>, Yahoo
         .and_then(|result| result.meta.currency)
         .map(|currency| currency.trim().to_string())
         .filter(|currency| !currency.is_empty()))
+}
+
+/// The date of a daily candle that starts at `start`.
+///
+/// A reply gives one offset, today's, so a candle from summer time read in
+/// winter comes out an hour early. That matters to an exchange rate, whose day
+/// starts at midnight: 23:00 local time is really the next day's midnight. No
+/// daily candle starts at 23:00 of its own day.
+fn candle_date(start: i64, gmtoffset: i64) -> String {
+    const HOUR: i64 = 3_600;
+    let hour_early = (start + gmtoffset).rem_euclid(24 * HOUR) == 23 * HOUR;
+    date_from_timestamp(start + if hour_early { HOUR } else { 0 }, gmtoffset)
 }
 
 /// A Unix timestamp, shifted by an exchange's UTC offset, as an ISO calendar
@@ -817,6 +836,64 @@ mod tests {
         )
         .unwrap();
         assert_eq!(parsed.unwrap().date, "2026-06-30");
+    }
+
+    /// Exchange rates' daily candles start at midnight in London, but the
+    /// reply gives one offset, today's: read in winter, a summer day's candle
+    /// is at 23:00 the day before.
+    #[test]
+    fn a_daily_candle_from_the_other_side_of_a_clock_change_keeps_its_date() {
+        let dates = |timestamps: &[i64], offset: &str| {
+            let closes = vec!["1.16"; timestamps.len()].join(",");
+            let timestamps: Vec<String> = timestamps.iter().map(i64::to_string).collect();
+            let body = body(&timestamps.join(","), &closes, offset);
+            parse_chart_closes(body.as_bytes(), NOW)
+                .unwrap()
+                .into_iter()
+                .map(|price| price.date)
+                .collect::<Vec<_>>()
+        };
+        // Monday 2026-10-19 (summer time) and Monday 2026-10-26 (winter).
+        let candles = [
+            unix_seconds(2026, 10, 18, 23),
+            unix_seconds(2026, 10, 26, 0),
+        ];
+        assert_eq!(dates(&candles, "0"), ["2026-10-19", "2026-10-26"]);
+        // The other way round: read in summer, a winter candle is at 01:00.
+        let candles = [unix_seconds(2026, 3, 27, 0), unix_seconds(2026, 3, 29, 23)];
+        assert_eq!(dates(&candles, "3600"), ["2026-03-27", "2026-03-30"]);
+    }
+
+    /// The live candle is stamped with its last trade, not with midnight: one
+    /// at 23:00 local time belongs to the day it says.
+    #[test]
+    fn a_last_trade_at_eleven_at_night_is_not_the_next_days() {
+        let friday = unix_seconds(2026, 7, 3, 22);
+        let body = format!(
+            r#"{{"chart":{{"result":[{{"meta":{{"gmtoffset":3600,"regularMarketTime":{friday}}},
+              "timestamp":[{},{friday}],
+              "indicators":{{"quote":[{{"close":[1.16,1.17]}}]}}}}],"error":null}}}}"#,
+            unix_seconds(2026, 7, 2, 23),
+        );
+        let closes = parse_chart_closes(body.as_bytes(), NOW).unwrap();
+        assert_eq!(closes.len(), 1);
+        assert_eq!(closes[0].date, "2026-07-03");
+        assert_eq!(closes[0].quantity, Dec::parse("1.17", '.').unwrap());
+    }
+
+    /// A delisted fund's candle can close at zero: that is no price.
+    #[test]
+    fn a_close_of_zero_or_less_is_no_close() {
+        let timestamps = format!(
+            "{},{},{}",
+            unix_seconds(2026, 6, 29, 12),
+            unix_seconds(2026, 6, 30, 12),
+            unix_seconds(2026, 7, 1, 12),
+        );
+        let closes =
+            parse_chart_closes(body(&timestamps, "228.10,0,-1", "0").as_bytes(), NOW).unwrap();
+        assert_eq!(closes.len(), 1);
+        assert_eq!(closes[0].date, "2026-06-29");
     }
 
     /// Every candle postdates `as_of`: there is nothing usable yet.

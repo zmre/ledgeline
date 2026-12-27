@@ -122,6 +122,7 @@ use axum::extract::{Path, State};
 use axum::response::Response;
 use ledgeline_core::Fingerprint;
 use ledgeline_core::convert::{self, SourceFormat, Tabular};
+use ledgeline_core::import::quoted;
 use ledgeline_core::rules::{
     self, ControlField, CreateRefusal, DirectiveValue, DiscoveredRules, Discovery, EditPlan,
     HledgerField, IfLayout, Item, ItemBody, ItemId, ItemKind, MatchScope, MatcherGroupSpec,
@@ -1166,25 +1167,6 @@ fn ends_with_rules_suffix(id: &str) -> bool {
     const SUFFIX: &[u8] = b".rules";
     let bytes = id.as_bytes();
     bytes.len() > SUFFIX.len() && bytes[bytes.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX)
-}
-
-/// The caller's own string, escaped and clipped, ready to go in an error body.
-///
-/// `{:?}` escapes control characters, so a NUL or an ANSI escape sequence in a
-/// hostile id reaches a terminal or a dialog as `\u{0}` rather than as itself.
-/// The clip is because these strings are unbounded until [`validate_id`] has
-/// run, and [`validate_id`]'s own failure message is the first thing that quotes
-/// one.
-fn quoted(value: &str) -> String {
-    /// Long enough for any real id, short enough that a hostile one cannot make
-    /// a response large.
-    const MAX_QUOTED_CHARS: usize = 120;
-    let clipped: String = value.chars().take(MAX_QUOTED_CHARS).collect();
-    if clipped.len() < value.len() {
-        format!("{clipped:?}…")
-    } else {
-        format!("{clipped:?}")
-    }
 }
 
 /// The one `400` every syntactic rejection returns.

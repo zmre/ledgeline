@@ -39,7 +39,9 @@ use crate::decimal::{Dec, DecError};
 use crate::model::{AccountDeclaration, Commodity, Cost, CostKind, Tindex, Transaction};
 use crate::price_table::PriceSet;
 use crate::reports::account_types::{account_decls_from, declared_types, is_account_type};
-use crate::reports::prices::{div_round_half_even, mul_raw, per_unit_from_total, pow10};
+use crate::reports::prices::{
+    div_round_half_even, mul_converting, mul_raw, per_unit_from_total, pow10,
+};
 use crate::reports::{AccountType, FromCost, PriceDb, ReportError, ReportPrices, account_matches};
 use crate::wire::{account_tag_map, inherited_account_tags};
 
@@ -337,7 +339,7 @@ fn lot_basis_leaving(
             return Ok(None);
         };
         let cost = mul_raw(fragment.amount.quantity, basis.quantity)?;
-        sum = sum.add(mul_raw(cost, rate)?)?;
+        sum = sum.add(mul_converting(cost, rate)?)?;
     }
     Ok(Some(sum))
 }
@@ -376,7 +378,7 @@ fn lot_bases(
         } else {
             inputs
                 .rate(&lot.unit_cost.commodity, base, &lot.date)?
-                .map(|rate| mul_raw(lot.cost, rate))
+                .map(|rate| mul_converting(lot.cost, rate))
                 .transpose()?
         };
         let entry = bases
@@ -475,7 +477,7 @@ fn cost_in_base(
         return Ok(Some(own));
     }
     match inputs.rate(&cost.amount.commodity, base, date)? {
-        Some(rate) => Ok(Some(mul_raw(own, rate)?)),
+        Some(rate) => Ok(Some(mul_converting(own, rate)?)),
         None => Ok(None),
     }
 }
@@ -522,7 +524,7 @@ fn leg_flow(
         Some(cost) => signed_cost_in_base(entry.qty, cost, inputs, base, date),
         None => inputs
             .security_price(commodity, base, date)?
-            .map(|price| mul_raw(entry.qty, price))
+            .map(|price| mul_converting(entry.qty, price))
             .transpose()
             .map_err(ReportError::from),
     }
@@ -569,7 +571,7 @@ impl IncomeFunding {
                     amount.quantity
                 } else {
                     match inputs.rate(&amount.commodity, base, &txn.date)? {
-                        Some(rate) => mul_raw(amount.quantity, rate)?,
+                        Some(rate) => mul_converting(amount.quantity, rate)?,
                         None => {
                             *self = IncomeFunding::Unconvertible;
                             return Ok(());
@@ -1543,7 +1545,7 @@ fn replay_pools(
                         } else {
                             inputs
                                 .rate(&amount.commodity, base, &txn.date)?
-                                .map(|rate| mul_raw(amount.quantity, rate))
+                                .map(|rate| mul_converting(amount.quantity, rate))
                                 .transpose()?
                         };
                         if let Some(reduction) = reduction {
@@ -1966,7 +1968,7 @@ fn directive_price_by(
     // cost-implied prices are named.
     let rate = rate(directive.price.commodity, base, as_of)?.unwrap_or(probed);
     Ok(Some(DatedPrice {
-        qty: mul_raw(directive.price.quantity, rate)?,
+        qty: mul_converting(directive.price.quantity, rate)?,
         date: directive.date.to_string(),
     }))
 }
@@ -2017,7 +2019,7 @@ fn fold_cost_prices(
             } else {
                 match inputs.rate(&cost.amount.commodity, base, &txn.date)? {
                     Some(rate) => CostPrice {
-                        qty: mul_raw(per_unit, rate)?,
+                        qty: mul_converting(per_unit, rate)?,
                         date: txn.date.clone(),
                         unit: None,
                     },
@@ -2055,7 +2057,7 @@ impl CostPrice {
             None => Ok(Some(self.qty)),
             Some(unit) => inputs
                 .rate(unit, base, as_of)?
-                .map(|rate| mul_raw(self.qty, rate))
+                .map(|rate| mul_converting(self.qty, rate))
                 .transpose()
                 .map_err(ReportError::from),
         }
@@ -3298,7 +3300,7 @@ fn assemble_report(
         };
         let realised = realised_of(pool);
         let market_value = match &price {
-            Some(p) => Some(mul_raw(pool.shares, p.qty)?),
+            Some(p) => Some(mul_converting(pool.shares, p.qty)?),
             None => None,
         };
         // `gain = market_value − reference`, where `reference` is the all-time
@@ -3443,8 +3445,11 @@ fn assemble_report(
 /// `f64`-typed figure by definition. A percent means the same in any
 /// currency, so rows valued in different ones rank together.
 pub(super) fn top_movers(holdings: &[Holding]) -> (Vec<Holding>, Vec<Holding>) {
+    // A price worked out from a total cost is rounded, so a holding still at
+    // its cost can gain a billionth of a cent: that is no move.
+    const LEAST_PCT: f64 = 0.0001;
     let is_gain = |h: &Holding, positive: bool| {
-        h.gain_pct.is_some()
+        h.gain_pct.is_some_and(|pct| pct.abs() >= LEAST_PCT)
             && h.gain.is_some_and(|g| {
                 if positive {
                     g.mantissa > 0

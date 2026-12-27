@@ -55,6 +55,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use ledgeline_core::auto_form::{AutoRuleForm, form_from_rule, render as render_rule};
 use ledgeline_core::decimal::MAX_PARSE_PLACES;
+use ledgeline_core::import::quoted;
 use ledgeline_core::model::AutoPostingRule;
 use ledgeline_core::model::{
     AccountName, Amount, AmountStyle, Commodity, CommoditySide, PeriodSpec, Posting,
@@ -2726,22 +2727,6 @@ fn validate_id(id: &str) -> Result<(), AppError> {
         Ok(())
     } else {
         Err(malformed_id(id))
-    }
-}
-
-/// The caller's own string, escaped and clipped, ready to go in an error body.
-///
-/// `{:?}` escapes control characters, so a NUL or an ANSI escape sequence in a
-/// hostile id reaches a dialog as `\u{0}` rather than as itself.
-fn quoted(value: &str) -> String {
-    /// Long enough for any real id, short enough that a hostile one cannot make
-    /// a response large.
-    const MAX_QUOTED_CHARS: usize = 120;
-    let clipped: String = value.chars().take(MAX_QUOTED_CHARS).collect();
-    if clipped.len() < value.len() {
-        format!("{clipped:?}…")
-    } else {
-        format!("{clipped:?}")
     }
 }
 

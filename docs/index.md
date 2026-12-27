@@ -60,7 +60,7 @@ With no argument, Ledgeline reopens the last journal you used. The first time, w
 
 On Linux the window has no title bar or menu bar until you press <kbd>F10</kbd>.
 
-Ledgeline watches the journal for changes. If you edit it in another editor, the app reloads.
+Ledgeline watches the journal for changes. If you edit it in another editor, the app reloads. If it can't read the changed file, a banner names the file, the line and what is wrong. You keep seeing the books from before the change, and can't edit them in Ledgeline, until you fix it.
 
 The journal can `include` a CSV file too, converted by the rules file beside it. Those transactions are read-only. See [Included CSV data](hledger-2.md#included-csv-data).
 

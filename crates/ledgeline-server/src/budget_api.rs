@@ -70,7 +70,9 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
+use ledgeline_core::accounts::service::validate_journal_id;
 use ledgeline_core::edit::Fingerprint;
+use ledgeline_core::import::quoted;
 use ledgeline_core::model::{
     Amount, Commodity, Journal, PeriodExpr, PeriodicTransaction, PostingType,
 };
@@ -109,14 +111,6 @@ type DeclaredTypes = BTreeMap<String, AccountType>;
 /// what it is called; naming a file we are about to create is the opposite
 /// problem. `budget.journal` is the name hledger's own documentation uses.
 const BUDGET_FILE: &str = "budget.journal";
-
-/// Longest accepted `journalId`, in bytes, and how many components it may have.
-/// The same numbers `import_api`, `rules_api` and `alias_api` use, for the same
-/// reason: a handle longer than the platform's own limit cannot name a file that
-/// exists.
-const MAX_ID_BYTES: usize = 1024;
-/// See [`MAX_ID_BYTES`].
-const MAX_ID_COMPONENTS: usize = 9;
 
 /// How many reference periods one request may ask for. Three prior periods plus
 /// the running one is the editor's own ask; this is the ceiling on a hostile
@@ -1463,43 +1457,6 @@ fn journal_path(location: &JournalLocation, journal: &Journal, id: &str) -> Opti
     location.source_path(journal, id)
 }
 
-/// Layer 1: shape, before any filesystem call.
-///
-/// The same rules `alias_api::validate_journal_id` applies: no `..`, no leading
-/// `/`, no `\`, no `:`, no control character. A hostile handle never reaches the
-/// filesystem, and 400-vs-404 is decided on syntax rather than on existence.
-pub(crate) fn validate_journal_id(id: &str) -> Result<(), AppError> {
-    let refuse = |why: &str| {
-        Err(AppError::BadRequest(format!(
-            "{} is not a journal id: {why}",
-            quoted(id)
-        )))
-    };
-    if id.is_empty() {
-        return refuse("it is empty");
-    }
-    if id.len() > MAX_ID_BYTES {
-        return refuse("it is longer than any path this system can hold");
-    }
-    if id.starts_with('/') || id.contains('\\') || id.contains(':') {
-        return refuse("it must be a relative path with forward slashes");
-    }
-    if id.chars().any(char::is_control) {
-        return refuse("it contains a control character");
-    }
-    let components: Vec<&str> = id.split('/').collect();
-    if components.len() > MAX_ID_COMPONENTS {
-        return refuse("it has more path components than the journal scan produces");
-    }
-    if components
-        .iter()
-        .any(|part| part.is_empty() || *part == "." || *part == "..")
-    {
-        return refuse("every component must be a plain file or directory name");
-    }
-    Ok(())
-}
-
 /// A period expression, refusing anything Ledgeline does not model rather than
 /// writing a rule whose recurrence it cannot state.
 fn parse_period(raw: &str) -> Result<PeriodExpr, AppError> {
@@ -1603,20 +1560,6 @@ pub(crate) fn stale(id: &str) -> AppError {
          your edit.",
         quoted(id)
     ))
-}
-
-/// A caller-supplied handle, escaped and clipped for an error body.
-pub(crate) fn quoted(value: &str) -> String {
-    /// Long enough to recognise your own id, short enough that a hostile one
-    /// cannot make a large response.
-    const MAX_CHARS: usize = 120;
-    let clipped: String = value.chars().take(MAX_CHARS).collect();
-    let ellipsis = if clipped.chars().count() < value.chars().count() {
-        "…"
-    } else {
-        ""
-    };
-    format!("{clipped:?}{ellipsis}")
 }
 
 impl From<PeriodicError> for AppError {

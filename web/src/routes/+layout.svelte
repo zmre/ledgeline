@@ -44,6 +44,7 @@
     import {settings} from "#lib/stores/settings.svelte.js";
     import {updateCheckReachable, updates} from "#lib/update/store.svelte.js";
     import {editor} from "#lib/externalEditor/store.svelte.js";
+    import ReloadErrorNotice from "#lib/journal/ReloadErrorNotice.svelte";
     import EditorNotice from "#lib/externalEditor/EditorNotice.svelte";
     import UpdatePrompts from "#ui/update/UpdatePrompts.svelte";
     import {useAppearance} from "#ui/theme/appearance.svelte.js";
@@ -560,6 +561,7 @@
     </div>
 {/if}
 
+<ReloadErrorNotice />
 <LotsNotice />
 <EditorNotice />
 

@@ -196,23 +196,66 @@ pub fn match_number<'t>(
 /// payee (the description before `|`), trimmed.
 #[must_use]
 pub fn fifo_party(txn: &crate::model::Transaction, posting: &crate::model::Posting) -> String {
-    party_of(txn, posting)
-        .or_else(|| {
-            txn.postings
-                .iter()
-                .find_map(|p| party_of(txn, p).filter(|_| !p.tags.is_empty()))
+    named_party(txn, posting).map_or_else(
+        || {
+            txn.description
+                .split('|')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        },
+        |party| party.name,
+    )
+}
+
+/// [`fifo_party`]'s tag, if there is one.
+fn named_party(txn: &crate::model::Transaction, posting: &crate::model::Posting) -> Option<Party> {
+    party_of(txn, posting).or_else(|| {
+        txn.postings
+            .iter()
+            .find_map(|p| party_of(txn, p).filter(|_| !p.tags.is_empty()))
+    })
+}
+
+/// Which of `docs`, documents with the number `payment` names, it can be
+/// about: its own party's if there are any. Failing that, any of them for an
+/// invoice, but for a bill none that names another vendor: vendors number
+/// their own bills, so two of them can both send a bill 101.
+fn documents_named_by(
+    journal: &Journal,
+    documents: &[DocumentStatus],
+    docs: &[usize],
+    payment: &Payment,
+) -> Vec<usize> {
+    let entry = |at: PostingRef| {
+        let txn = &journal.transactions[at.position];
+        (txn, &txn.postings[at.posting])
+    };
+    let usable = || {
+        docs.iter()
+            .copied()
+            .filter(|&i| documents[i].commodity == payment.commodity)
+    };
+    let own: Vec<usize> = usable()
+        .filter(|&i| {
+            let (txn, posting) = entry(documents[i].at);
+            fifo_party(txn, posting) == payment.queue
         })
-        .map_or_else(
-            || {
-                txn.description
-                    .split('|')
-                    .next()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string()
-            },
-            |party| party.name,
-        )
+        .collect();
+    if !own.is_empty() {
+        return own;
+    }
+    let named = |at: PostingRef| {
+        let (txn, posting) = entry(at);
+        named_party(txn, posting).is_some()
+    };
+    let payer_named = named(payment.at);
+    usable()
+        .filter(|&i| {
+            payment.role != AccrualRole::Payable || !payer_named || !named(documents[i].at)
+        })
+        .collect()
 }
 
 /// What settled (part of) a document.
@@ -859,7 +902,7 @@ impl Receivables {
     /// they leave:
     ///
     /// 1. [`Matching::Tagged`]: a payment naming an open document's number
-    ///    settles it; its rest is the party's credit.
+    ///    settles it ([`documents_named_by`]); its rest is the party's credit.
     /// 2. In date order, per [`QueueKey`]: a payment no link or number placed
     ///    settles the party's oldest open documents (outside
     ///    [`Matching::Links`]) and its rest waits as credit; a document takes
@@ -911,14 +954,10 @@ impl Receivables {
             .collect();
         for mut payment in payments {
             let target = payment.number.as_ref().and_then(|number| {
-                numbers
-                    .get(&(payment.role, number.clone()))?
-                    .iter()
-                    .copied()
-                    .find(|&i| {
-                        let d = &self.documents[i];
-                        d.commodity == payment.commodity && !d.outstanding.is_zero()
-                    })
+                let docs = numbers.get(&(payment.role, number.clone()))?;
+                documents_named_by(journal, &self.documents, docs, &payment)
+                    .into_iter()
+                    .find(|&i| !self.documents[i].outstanding.is_zero())
             });
             let fifo = match target {
                 Some(doc) => {
@@ -1013,7 +1052,7 @@ impl Receivables {
                             amount: used,
                         });
                     }
-                    self.reverse(&mut refund, &keys, &key);
+                    self.reverse(journal, &mut refund, &keys, &key);
                     if !refund.left.is_zero() {
                         let doc = self.push_document(
                             NewDocument {
@@ -1045,7 +1084,13 @@ impl Receivables {
     /// documents its number names, else on its queue's documents most
     /// recently paid first. Each reversal is a [`SettlementKind::Refund`]
     /// settlement dated the refund's day.
-    fn reverse(&mut self, refund: &mut Payment, keys: &[QueueKey], key: &QueueKey) {
+    fn reverse(
+        &mut self,
+        journal: &Journal,
+        refund: &mut Payment,
+        keys: &[QueueKey],
+        key: &QueueKey,
+    ) {
         if refund.left.is_zero() {
             return;
         }
@@ -1053,12 +1098,7 @@ impl Receivables {
             .number
             .as_ref()
             .and_then(|n| self.by_number.get(&(refund.role, n.clone())))
-            .map(|docs| {
-                docs.iter()
-                    .copied()
-                    .filter(|&i| self.documents[i].commodity == refund.commodity)
-                    .collect()
-            })
+            .map(|docs| documents_named_by(journal, &self.documents, docs, refund))
             .unwrap_or_default();
         let (candidates, source) = if named.is_empty() {
             let mut mine: Vec<usize> = (0..self.documents.len())
@@ -1938,6 +1978,102 @@ account expenses  ; type: X
                 .map(|d| d.state),
             Some(PaymentState::Paid)
         );
+    }
+
+    /// Two vendors that both number a bill 101, and a payment to the second.
+    const CLASHING_BILLS: &str = "\
+account liabilities:payable  ; type: L
+account assets:bank  ; type: C
+account expenses  ; type: X
+
+2026-01-05 Acme Power  ; bill: 101, vendor: Acme Power
+    expenses:power  $50.00
+    liabilities:payable
+
+2026-01-06 Blue Water  ; bill: 101, vendor: Blue Water
+    expenses:water  $80.00
+    liabilities:payable
+
+2026-01-20 Blue Water  ; bill: 101, vendor: Blue Water
+    liabilities:payable  $80.00
+    assets:bank
+";
+
+    fn owed(r: &Receivables) -> Vec<(&str, Dec)> {
+        r.documents()
+            .iter()
+            .map(|d| {
+                let party = d.party.as_ref().map_or("", |p| p.name.as_str());
+                (party, d.outstanding)
+            })
+            .collect()
+    }
+
+    fn tagged(source: &str) -> Receivables {
+        let journal = parse_journal(source, "inline.journal").expect("parses");
+        let options = ReceivablesOptions {
+            matching: Matching::Tagged,
+            ..ReceivablesOptions::default()
+        };
+        Receivables::build(&journal, &AccrualRoles::of(&journal), &options)
+    }
+
+    #[test]
+    fn a_bill_number_two_vendors_use_settles_the_paid_vendors_bill() {
+        let r = tagged(CLASHING_BILLS);
+        assert_eq!(
+            owed(&r),
+            [
+                ("Acme Power", Dec::new(5_000, 2)),
+                ("Blue Water", Dec::zero())
+            ]
+        );
+        assert!(unapplied(&r).is_empty());
+
+        // Money back on Blue Water's bill reopens that one, not Acme's.
+        let refunded = format!(
+            "{CLASHING_BILLS}
+2026-01-22 Acme Power  ; bill: 101, vendor: Acme Power
+    liabilities:payable  $50.00
+    assets:bank
+
+2026-01-25 Blue Water refund  ; bill: 101, vendor: Blue Water
+    assets:bank  $30.00
+    liabilities:payable
+"
+        );
+        assert_eq!(
+            owed(&tagged(&refunded)),
+            [
+                ("Acme Power", Dec::zero()),
+                ("Blue Water", Dec::new(3_000, 2))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bill_number_never_settles_another_named_vendors_bill() {
+        // A payment to a vendor with no such bill is that vendor's credit.
+        let other = CLASHING_BILLS.replace(
+            "2026-01-20 Blue Water  ; bill: 101, vendor: Blue Water",
+            "2026-01-20 Gas Co  ; bill: 101, vendor: Gas Co",
+        );
+        let r = tagged(&other);
+        assert_eq!(
+            owed(&r),
+            [
+                ("Acme Power", Dec::new(5_000, 2)),
+                ("Blue Water", Dec::new(8_000, 2))
+            ]
+        );
+        assert_eq!(unapplied(&r), [("2026-01-20", Dec::new(8_000, 2))]);
+
+        // One that names no vendor still finds the bill by its number.
+        let unnamed = CLASHING_BILLS.replace(
+            "2026-01-20 Blue Water  ; bill: 101, vendor: Blue Water",
+            "2026-01-20 ACH 5512  ; bill: 101",
+        );
+        assert_eq!(owed(&tagged(&unnamed))[0], ("Acme Power", Dec::zero()));
     }
 
     #[test]

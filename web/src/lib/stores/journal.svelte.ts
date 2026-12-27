@@ -15,7 +15,7 @@
 
 import {setInputMarks} from "#lib/api/editMapping.js";
 import {LedgelineApi} from "#lib/api/native.js";
-import {decodeJournalInfo} from "#lib/api/nativeDecode.js";
+import {decodeJournalInfo, type ReloadError} from "#lib/api/nativeDecode.js";
 import type {CommodityStyles} from "#lib/api/normalize.js";
 import {NO_ACCOUNT_CLASSES, type AccountClasses} from "#lib/domain/accountClass.js";
 import {localToday} from "#lib/stores/filters.svelte.js";
@@ -47,6 +47,8 @@ let title = $state<string | null>(null);
 let file = $state<string | null>(null);
 /** Files the journal reads from outside its folder (issue #157); see `JournalInfo.outsideFiles`. */
 let outsideFiles = $state.raw<readonly string[]>([]);
+/** Why the engine couldn't re-read the changed journal; see `JournalInfo.reloadError`. */
+let reloadError = $state.raw<ReloadError | null>(null);
 let txnCount = $state(0);
 let generation = $state<string | null>(null);
 /** Bumped each time the generation moves from one known snapshot to another. See `journal.changes`. */
@@ -93,6 +95,8 @@ async function doRefresh(token: number, signal: AbortSignal): Promise<void> {
         // Swapped only when the list changes, so a 5-second poll does not
         // re-render the notice with an equal-but-new array.
         if (!sameStrings(info.outsideFiles, outsideFiles)) outsideFiles = info.outsideFiles;
+        // Outside the generation check: a failed re-read leaves the snapshot as it was.
+        if (!sameProblem(info.reloadError, reloadError)) reloadError = info.reloadError;
         // A generation is unique per snapshot, so an unchanged one means
         // nothing journal-derived changed: skip the swap and leave every
         // `$derived` downstream untouched.
@@ -127,6 +131,10 @@ async function doRefresh(token: number, signal: AbortSignal): Promise<void> {
 
 function sameStrings(a: readonly string[], b: readonly string[]): boolean {
     return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function sameProblem(a: ReloadError | null, b: ReloadError | null): boolean {
+    return a?.message === b?.message && a?.file === b?.file && a?.line === b?.line;
 }
 
 /** Begin a new round, superseding and cancelling any round already running. */
@@ -223,6 +231,10 @@ export const journal = {
      */
     get outsideFiles(): readonly string[] {
         return outsideFiles;
+    },
+    /** Why the journal on disk couldn't be read again, so the screen shows the books from before; null when it could. */
+    get reloadError(): ReloadError | null {
+        return reloadError;
     },
     get status(): JournalStatus {
         return status;
