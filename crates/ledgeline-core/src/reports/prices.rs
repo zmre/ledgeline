@@ -1433,6 +1433,36 @@ pub(crate) fn mul_raw(a: Dec, b: Dec) -> Result<Dec, DecError> {
     Ok(Dec::new(mantissa, places))
 }
 
+/// The places a price, or a value worked out from one, keeps: enough for a
+/// coin's eighteen decimals, with room left to sum a whole portfolio of them.
+const MAX_CONVERTED_PLACES: u32 = 20;
+
+/// [`mul_raw`] for a price or an exchange rate, kept to
+/// [`MAX_CONVERTED_PLACES`] (half-even; exact when it needs no more).
+///
+/// Exact products pile up places: a rate inferred from `@@` has sixteen, the
+/// price it converts ten and a coin's quantity eight, and 34 places of even a
+/// modest sum are more than an `i128` holds. When the exact product itself
+/// doesn't fit, the operand with more places gives up its last ones until it
+/// does, which leaves each some eighteen significant digits.
+pub(crate) fn mul_converting(a: Dec, b: Dec) -> Result<Dec, DecError> {
+    let (mut a, mut b) = (a, b);
+    let product = loop {
+        match mul_raw(a, b) {
+            Ok(product) => break product,
+            Err(overflow) => {
+                let wider = if a.places >= b.places { &mut a } else { &mut b };
+                let places = wider.places.checked_sub(1).ok_or(overflow)?;
+                *wider = capped(*wider, places)?;
+            }
+        }
+    };
+    if product.places <= MAX_CONVERTED_PLACES {
+        return Ok(product);
+    }
+    capped(product.normalized(), MAX_CONVERTED_PLACES)
+}
+
 /// `10^exp` as an `i128`, checked for overflow (mirrors `decimal::pow10`, which
 /// is private to that module).
 pub(crate) fn pow10(exp: u32) -> Result<i128, DecError> {
@@ -1802,6 +1832,25 @@ mod tests {
 
     fn c(s: &str) -> Commodity {
         Commodity(s.into())
+    }
+
+    #[test]
+    fn a_converting_product_is_exact_until_it_has_too_many_places() {
+        let product = |a, b| mul_converting(a, b).expect("fits");
+        assert_eq!(
+            product(Dec::new(150, 2), Dec::new(20, 1)),
+            Dec::new(3000, 3)
+        );
+        // 1.00000000005 × 1.0000000005 needs 21 places.
+        assert_eq!(
+            product(Dec::new(100_000_000_005, 11), Dec::new(10_000_000_005, 10)),
+            Dec::new(100_000_000_055_000_000_002, 20)
+        );
+        // 80,539.55 at 26 places times 1.23456789: past an `i128` when exact.
+        let price = Dec::new(8_053_955 * 10i128.pow(24), 26);
+        let value = product(price, Dec::new(123_456_789, 8));
+        assert_eq!(value.rounded_even(4), Dec::new(994_315_423, 4));
+        assert!(mul_converting(Dec::new(i128::MAX, 0), Dec::new(2, 0)).is_err());
     }
 
     #[test]

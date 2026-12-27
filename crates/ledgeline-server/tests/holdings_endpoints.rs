@@ -740,3 +740,34 @@ async fn an_at_cost_view_of_holdings_is_refused() {
         assert_eq!(body["base"], "$");
     }
 }
+
+/// A coin priced by what it cost, converted at a rate that itself comes from
+/// what an exchange cost: every factor is a quotient with its own ten or
+/// sixteen decimals, and the coin's quantity adds eight more.
+const COIN_AT_COST: &str = "\
+2026-01-02 exchange
+    assets:bank:eur      €937.21 @@ $1,021.35
+    assets:bank:usd
+
+2026-01-03 coin
+    assets:wallet        1.23456789 BTC @@ €91,234.56
+    assets:bank:eur
+";
+
+#[tokio::test]
+async fn a_coin_at_cost_converts_at_a_rate_from_a_cost() {
+    let journal = ledgeline_core::parse_journal(COIN_AT_COST, "coin.journal").expect("parses");
+    let body = body_ok(&journal, "/api/holdings?asOf=2026-02-01&valueIn=$").await;
+    let coin = holding(&body, "BTC");
+    // €91,234.56 at 1021.35/937.21.
+    let (mantissa, places) = canon(&coin["marketValue"]);
+    let value = mantissa as f64 / 10f64.powi(i32::try_from(places).expect("small"));
+    assert!((value - 99_425.334_6).abs() < 0.01, "{coin}");
+    assert!(coin["priceGain"].is_object(), "the split is kept: {coin}");
+    for route in [
+        "/api/holdings/series?asOf=2026-02-01&count=2&valueIn=$",
+        "/api/insights?asOf=2026-02-01&valueIn=$",
+    ] {
+        body_ok(&journal, route).await;
+    }
+}

@@ -39,7 +39,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::decimal::Dec;
 use crate::model::{AccountDeclaration, Commodity, Transaction};
 use crate::price_table::PriceSet;
-use crate::reports::prices::mul_raw;
+use crate::reports::prices::mul_converting;
 use crate::reports::{
     CommodityFilter, PriceDb, ReportCommodities, ReportError, ReportMeta, ReportPrices,
 };
@@ -479,6 +479,16 @@ pub fn shown_holdings(
     })
 }
 
+/// Whether two values of one holding are the same but for the rounding of a
+/// converted figure ([`mul_converting`]): within a millionth of it.
+fn same_value(a: Dec, b: Dec) -> bool {
+    a == b
+        || a.sub(b)
+            .and_then(Dec::abs)
+            .and_then(|gap| Ok(gap.mul(Dec::new(1_000_000, 0))? <= a.abs()?))
+            .unwrap_or(false)
+}
+
 /// Split each gain of `main` (shown in its base) whose holding is quoted in
 /// one of `foreign`'s currencies into its price and currency parts: the price
 /// gain is the gain in the quote currency (`report_in` that currency for the
@@ -519,11 +529,13 @@ fn split_gains(
             None => (Some(gain), Some(Dec::zero())),
             Some((quoted_gain, quoted_value, rate)) => {
                 let through_quote = match (holding.market_value, quoted_value) {
-                    (Some(shown), Some(quoted)) => shown == mul_raw(*quoted, *rate)?,
+                    (Some(shown), Some(quoted)) => {
+                        same_value(shown, mul_converting(*quoted, *rate)?)
+                    }
                     _ => false,
                 };
                 let price = match quoted_gain {
-                    Some(quoted) if through_quote => Some(mul_raw(*quoted, *rate)?),
+                    Some(quoted) if through_quote => Some(mul_converting(*quoted, *rate)?),
                     _ => None,
                 };
                 let currency = price.map(|price| gain.sub(price)).transpose()?;
