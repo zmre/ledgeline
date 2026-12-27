@@ -73,6 +73,23 @@ pub fn meets(value: Dec, goal: Dec, better: Option<Better>) -> bool {
     }
 }
 
+/// `part ÷ whole × 100`, exact (to six places); `None` for a zero whole.
+#[must_use]
+pub fn percentage(part: Dec, whole: Dec) -> Option<Dec> {
+    if whole.is_zero() {
+        return None;
+    }
+    let (ratio, _) = part.div(whole, 8).ok()?;
+    ratio.mul(Dec::new(100, 0)).ok()
+}
+
+/// [`percentage`], rounded to `places` decimals.
+#[must_use]
+pub fn percent(part: Dec, whole: Dec, places: u32) -> Option<Dec> {
+    let pct = percentage(part, whole)?;
+    Some(pct.rounded(places).unwrap_or(pct).normalized())
+}
+
 /// The sum of `values`.
 #[must_use]
 pub fn sum(values: &[Dec]) -> Dec {

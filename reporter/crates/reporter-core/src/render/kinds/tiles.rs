@@ -6,7 +6,7 @@
 
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, Grain, Series, abs, mean, px, sub, toward};
+use super::super::data::{Fmt, Frame, Grain, Series, abs, mean, percent, px, sub, toward};
 use super::super::dates::{Day, period_text};
 use super::super::metrics;
 use super::super::options::{
@@ -116,16 +116,6 @@ pub(super) fn direction(
     ctx: &RenderContext,
 ) -> Option<Better> {
     option.or_else(|| ctx.hint(&series.name).and_then(|h| h.better))
-}
-
-/// `part ÷ whole × 100`, whole percent, exact; `None` for a zero whole.
-fn percent(part: Dec, whole: Dec, places: u32) -> Option<Dec> {
-    if whole.is_zero() {
-        return None;
-    }
-    let (ratio, _) = part.div(whole, 8).ok()?;
-    let pct = ratio.mul(Dec::new(100, 0)).ok()?;
-    Some(pct.rounded(places).unwrap_or(pct).normalized())
 }
 
 fn pct_text(p: Dec) -> String {

@@ -538,7 +538,7 @@ fn source_forms_round_trip_through_bodies() {
     let read = source::read("bal expenses -M", &NoArgsFiles);
     let built = source::build(&read.form.unwrap());
     assert_eq!(built.source, "bal expenses -M");
-    let body = source::with_source("bal expenses\n\nPie\n", &built.source);
+    let body = format!("{}\n\nPie\n", built.source);
     let id = id_of(DOC, 0);
     let out = rewrite_block(DOC, &id, &body).unwrap();
     assert!(out.contains("bal expenses -M\n\nPie\n```"));

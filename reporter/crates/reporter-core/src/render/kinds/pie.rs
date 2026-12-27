@@ -7,7 +7,7 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, OTHER, Series, fold, px, sum};
+use super::super::data::{Fmt, Frame, OTHER, Series, fold, percentage, px, sum};
 use super::super::metrics;
 use super::super::options::{Common, Legend, PieOptions};
 use super::super::svg::{Anchor, Canvas, Font, Mark, n};
@@ -191,11 +191,7 @@ fn share(part: Dec, whole: Dec) -> String {
     if whole.is_zero() {
         return "0%".to_string();
     }
-    let pct = part
-        .div(whole, 8)
-        .ok()
-        .and_then(|(r, _)| r.mul(Dec::new(100, 0)).ok());
-    match pct {
+    match percentage(part, whole) {
         // Half away from zero, as people round a share they read.
         Some(p) if p < Dec::new(1, 0) => format!("{}%", Fmt::plain(p.rounded(1).unwrap_or(p))),
         Some(p) => format!("{}%", Fmt::plain(p.rounded(0).unwrap_or(p))),

@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ledgeline_core::Dec;
 use ledgeline_core::reports::{AccountType, resolve_account_type};
 
-use super::super::data::{Fmt, Frame, add, px, short_labels, sub, toward};
+use super::super::data::{Fmt, Frame, add, percent, px, short_labels, sub, toward};
 use super::super::dates::Day;
 use super::super::metrics;
 use super::super::options::{Better, Common, GoalOptions};
@@ -310,15 +310,7 @@ pub(super) fn draw(
         let remainder = words(v, &s.fmt.exact(amount));
         let written = (s.fmt.exact(s.written.0), s.fmt.exact(s.written.1));
         let figures = format!("{} of {}", written.0, written.1);
-        let pct = if goal.is_zero() {
-            None
-        } else {
-            actual
-                .div(goal, 8)
-                .ok()
-                .and_then(|(r, _)| r.mul(Dec::new(100, 0)).ok())
-                .map(|p| format!("{}%", Fmt::plain(p.rounded(0).unwrap_or(p))))
-        };
+        let pct = percent(actual, goal, 0).map(|p| format!("{}%", Fmt::plain(p)));
         let aria = format!(
             "{}: {figures}{}, {remainder}",
             s.label,

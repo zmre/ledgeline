@@ -1183,8 +1183,7 @@ fn a_target_with_no_direction_gives_no_verdict() {
 fn a_values_total_is_the_tables_own() {
     // Month-end balances (`-H`): hledger's row total is the last of them.
     let mut t = money(&[("assets:bank", &[100_000, 200_000, 50_000])]);
-    let last = || Some(cell(&[("$", 50_000, 2)]));
-    t.rows[0].total = last();
+    t.rows[0].total = Some(cell(&[("$", 50_000, 2)]));
     let says = |text: &str, t: &DataTable| render_text(text, t).alt_text;
     let alt = says("Value of=total", &t);
     assert!(alt.contains("$500.00"), "no totals row: {alt}");
