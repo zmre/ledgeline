@@ -155,16 +155,16 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 - **Closing a review no longer drops the saves still being written.** Reviewing quickly and closing straight away kept only the save in progress; the rest are now written too, and any that fail are reported. A failed save also keeps what you were typing on the next card.
 - **A transaction is not added twice when its recognition schedule fails to save.** Saving again now writes only the schedule.
 - **An edit or delete can no longer land on another transaction when the journal changes underneath.** If a sync or another window adds an entry while you are typing in a row or confirming a delete, Ledgeline now cancels it and says so, unless the transaction is unchanged.
-When a filtered journal's totals can't be loaded, Insights says so and offers Retry, instead of showing zeros as if there were no income or spending.
-Bank sync's status can no longer go back to what it showed before a change you just made, such as a source you removed.
-Mapping QuickBooks accounts works again after the journal was changed by another program, instead of being refused each time.
-A percentage change is left blank when either figure also holds something without a price, instead of covering only the part in dollars.
-A settings or sync checkbox goes back to what is saved when the change is refused, instead of showing one that was not made.
-The Matches badge and the accrual tools come back by themselves after one failed request, instead of staying away until the journal changes.
-Find match is no longer offered on a clearing posting with a zero amount or a lot, which can never be matched.
-A chart axis no longer reads `$-0`, and an amount too small to show is no longer red or signed.
-An export of more than 1,000 transactions starts again if the journal changes while it is being read, instead of repeating or missing some.
-Switching to another ledger's server no longer lets a slow answer from the first one set your preferences.
+- **Insights says when the totals can't be loaded.** It showed zeros, as if there were no income or spending. It now gives the reason and a Retry.
+- **Bank sync's status no longer goes back to an older one.** Right after a change, such as removing a source, the screen could show the settings from before it.
+- **Mapping QuickBooks accounts works after another program changes the journal.** Every attempt was refused until the page was reloaded.
+- **A percentage change is left blank when a figure is partly unpriced.** It covered only the part that had a price.
+- **A checkbox goes back when its change is refused.** Some settings and bank sync switches kept showing a change that was not saved.
+- **The Find Matches badge and the accrual tools come back after a failed request.** They stayed away until the journal changed.
+- **Find match is no longer offered where nothing can match.** A clearing posting with a zero amount or a lot had the action too.
+- **A figure that shows as zero has no sign or colour.** A chart axis could read `$-0`, and a tiny leftover could turn `$0.00` red.
+- **A long export no longer repeats or misses transactions.** If the journal changes while more than 1,000 are being read, the export starts again.
+- **Changing servers keeps the new server's preferences.** A slow answer from the previous one could replace them.
 
 ## 0.5.0
 
