@@ -4,6 +4,8 @@
 
 /** Commit the field being typed in, as leaving it would, and keep the focus there. */
 export function commitField(): void {
+    // No page in a store's unit test.
+    if (typeof document === "undefined") return;
     const field = document.activeElement;
     if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
     field.blur();

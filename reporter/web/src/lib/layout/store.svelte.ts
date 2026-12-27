@@ -5,6 +5,8 @@
 import {app} from "../app.svelte.js";
 import {copyText} from "../editor/editor.svelte.js";
 import {SaveConflict, saveRebasing} from "../editor/rebase.js";
+import type {Saved} from "../editor/types.js";
+import {commitField} from "../keys/commitField.js";
 import * as api from "./api.js";
 import {
     addArea,
@@ -43,7 +45,7 @@ export class LayoutDraft {
     readonly path: string;
     revision: string;
     /** What the editor opened, for a save after the file changed on disk. */
-    readonly started: api.LayoutSource;
+    started: api.LayoutSource;
     readonly sections: SectionInfo[];
     /** Why the file's template can't be drawn (the raw field shows then). */
     readonly undrawable: string | null;
@@ -67,7 +69,7 @@ export class LayoutDraft {
     confirmCanvas = $state(false);
     /** "Edit as text" is waiting on the server's compaction. */
     switching = $state(false);
-    readonly #original: {layout: Layout; assignment: Assignment; raw: string; gap: string};
+    #original: {layout: Layout; assignment: Assignment; raw: string; gap: string};
     #compactTimer: ReturnType<typeof setTimeout> | undefined;
     #compactSeq = 0;
     /** The text as the raw fields first showed it. */
@@ -101,6 +103,24 @@ export class LayoutDraft {
     get dirty(): boolean {
         if (this.mode === "raw") return this.rawTemplate.trim() !== this.#original.raw.trim() || this.rawGap.trim() !== this.#original.gap.trim();
         return !sameLayout(this.layout, this.#original.layout) || this.assignment.some((a, i) => a !== this.#original.assignment[i]);
+    }
+
+    /** Everything the author can change, as one string: whether a save still says it all. */
+    get state(): string {
+        return JSON.stringify([this.layout, this.assignment, this.rawTemplate, this.rawGap]);
+    }
+
+    /** `raw` or the canvas was written while the draft moved on: go on from it. */
+    async written(saved: Saved, content: {raw: {template: string; gap: string}} | {layout: Layout; assignment: Assignment}): Promise<void> {
+        this.revision = saved.revision ?? this.revision;
+        if ("raw" in content) {
+            this.#original = {...this.#original, raw: content.raw.template, gap: content.raw.gap};
+            this.#shownText = content.raw;
+        } else this.#original = {...this.#original, layout: content.layout, assignment: content.assignment};
+        // The template as the server wrote it, for a save after the file
+        // changes again. Without it such a save is a conflict, never a loss.
+        const now = await api.fetchLayout(this.path).catch(() => null);
+        if (now?.revision === this.revision) this.started = now;
     }
 
     /** Ask the server for the compact template (debounced; the latest answer wins). */
@@ -298,7 +318,8 @@ export class LayoutStore {
             const template = draft.rawTemplate;
             const layout = $state.snapshot(draft.layout);
             const assignment = $state.snapshot(draft.assignment);
-            const {revision} = await saveRebasing(
+            const sent = draft.state;
+            const {saved, revision} = await saveRebasing(
                 draft.revision,
                 (revision) =>
                     raw ? api.saveRawLayout(draft.path, revision, template, gap === "" ? null : gap) : api.saveLayout(draft.path, revision, layout, assignment),
@@ -306,8 +327,16 @@ export class LayoutStore {
                 (current) => layoutUnchanged(draft.started, current)
             );
             draft.revision = revision;
+            // Changed during the save: the editor stays, over what was written.
+            if (this.draft === draft) commitField();
+            if (this.draft === draft && draft.state !== sent) {
+                await draft.written(saved, raw ? {raw: {template, gap}} : {layout, assignment});
+                app.say("Saved the layout, without what you changed since.");
+                await app.loadDetail();
+                return;
+            }
             draft.dispose();
-            this.draft = null;
+            if (this.draft === draft) this.draft = null;
             app.say("Saved the layout.");
             await app.loadDetail();
             if (app.path === draft.path && app.view !== "dashboard") await app.showView("dashboard");
