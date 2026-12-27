@@ -317,6 +317,31 @@ fn a_loop_that_prints_nothing_cannot_run_away() {
 }
 
 #[test]
+fn a_detail_rows_amount_and_balance_are_not_added_up() {
+    let mut t = table();
+    t.kind = TableKind::Register;
+    for r in &mut t.rows {
+        r.detail = Some(crate::table::Detail {
+            date: "2026-10-05".to_string(),
+            description: "pay".to_string(),
+            code: String::new(),
+            transaction: 0,
+        });
+    }
+    let input = TemplateInput {
+        table: &t,
+        options: &[],
+        theme: ThemeMode::Snapshot,
+        block_id: "lr-0000abcd",
+    };
+    let source = "{% for r in rows %}[{{ r.total.text }}]{% endfor %}";
+    let html = render_template("blocks/t.html", source, &input);
+    assert_eq!(html.as_deref().map(body), Ok("[$250.50][$900.00][$0.00]"));
+    // A report's rows still do.
+    assert_eq!(body(&run(source).unwrap()), "[$350.50][$1800.00][$10.00]");
+}
+
+#[test]
 fn a_component_cannot_hide_loops() {
     // Its loops would nest inside the loops around each use, uncounted.
     let hidden = "{% component c() %}{% for a in range(end=3) %}x{% endfor %}{% endcomponent c %}{% for a in range(end=3) %}{% for b in range(end=3) %}{{<c/>}}{% endfor %}{% endfor %}";
