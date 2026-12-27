@@ -581,7 +581,7 @@ fn with_undo(
     Ok(serde_json::json!({
         "account": logged.account,
         "file": logged.target.file.as_str(),
-        "why": why_word(logged.target.why),
+        "why": logged.target.why.phrase(),
         "text": logged.text,
         "moved": logged.moved,
         "undeclaredCommodity": logged.undeclared_commodity,
@@ -603,17 +603,6 @@ fn insertion(before: &[u8], after: &[u8]) -> Option<Range<usize>> {
         .take_while(|(a, b)| a == b)
         .count();
     (prefix + suffix == before.len()).then(|| prefix..after.len() - suffix)
-}
-
-fn why_word(why: reporter_core::track::entry::Why) -> &'static str {
-    use reporter_core::track::entry::Why;
-    match why {
-        Why::FileTag => "its file: tag",
-        Why::LatestPosting => "its latest entry",
-        Why::Declaration => "its account directive",
-        Why::Main => "the main journal",
-        Why::Template => "its template",
-    }
 }
 
 impl TrackState {
@@ -1375,7 +1364,7 @@ async fn full_entry(
         let preview = serde_json::json!({
             "journal": main.as_str(),
             "file": target.file.as_str(),
-            "why": why_word(target.why),
+            "why": target.why.phrase(),
             "date": entry.date,
             "text": ledgeline_core::edit::format_transaction(&txn),
         });

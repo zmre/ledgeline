@@ -45,7 +45,7 @@ use ledgeline_core::vault::{Revision, Vault, VaultPath};
 
 use super::model::{Kind, Tracker, Trackers, posting_date};
 use super::quick::{minutes_per_unit, not_the_unit};
-use super::{TrackError, check_account, check_tags};
+use super::{TrackError, check_account, check_date, check_tags};
 use crate::render::dates::Day;
 
 /// Nanoseconds in a second and a minute, for [`TimeQty::from_dec`].
@@ -144,6 +144,20 @@ pub enum Why {
     Template,
 }
 
+impl Why {
+    /// What it says after "in FILE, ".
+    #[must_use]
+    pub fn phrase(self) -> &'static str {
+        match self {
+            Self::FileTag => "its file: tag",
+            Self::LatestPosting => "its latest entry",
+            Self::Declaration => "its account directive",
+            Self::Main => "the main journal",
+            Self::Template => "its template",
+        }
+    }
+}
+
 /// Where an entry goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
@@ -238,13 +252,7 @@ pub fn log(
             verify_time_entry(&*vault, main, &target.file, &new, &tracker, request)?;
             let written = vault
                 .replace(&target.file, new.as_bytes(), &revision)
-                .map_err(|error| match error {
-                    ledgeline_core::vault::VaultError::Changed { .. } => TrackError::Changed,
-                    other => TrackError::Write {
-                        path: target.file.to_string(),
-                        message: std::io::Error::from(other.kind()).to_string(),
-                    },
-                })?;
+                .map_err(|error| TrackError::writing(&target.file, &error))?;
             Ok(Logged {
                 account: tracker.account,
                 text: added_lines(&old, &new),
@@ -383,18 +391,9 @@ pub fn money_transaction(
     journal: &Journal,
     request: &MoneyRequest,
 ) -> Result<Transaction, TrackError> {
-    if Day::parse(&request.date).is_none() || request.date.len() != 10 {
-        return Err(TrackError::Invalid(format!(
-            "`{}` is not a date (YYYY-MM-DD)",
-            request.date
-        )));
-    }
+    check_date(&request.date)?;
     check_tags(&request.tags)?;
-    if request.note.contains([';', '\n', '\r']) || request.note.chars().any(char::is_control) {
-        return Err(TrackError::Invalid(
-            "a note can't hold `;` or a line break".to_string(),
-        ));
-    }
+    check_note(&request.note)?;
     for account in [&request.to, &request.from] {
         check_account(account).map_err(|why| TrackError::Invalid(format!("`{account}` {why}")))?;
     }
@@ -422,6 +421,15 @@ pub fn money_transaction(
         )));
     }
     Ok(txn)
+}
+
+fn check_note(note: &str) -> Result<(), TrackError> {
+    if note.contains(';') || note.chars().any(char::is_control) {
+        return Err(TrackError::Invalid(
+            "a note can't hold `;` or a line break".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// [`read_back_one`], refused unless the header reads back as `note` (and
@@ -462,18 +470,9 @@ pub(crate) fn read_back_one(journal: &Journal, text: &str) -> Result<Transaction
 
 /// Check `request` against `tracker`'s kind before anything is planned.
 fn check_request(tracker: &Tracker, request: &LogRequest) -> Result<(), TrackError> {
-    if Day::parse(&request.date).is_none() || request.date.len() != 10 {
-        return Err(TrackError::Invalid(format!(
-            "`{}` is not a date (YYYY-MM-DD)",
-            request.date
-        )));
-    }
+    check_date(&request.date)?;
     check_tags(&request.tags)?;
-    if request.note.contains([';', '\n', '\r']) || request.note.chars().any(char::is_control) {
-        return Err(TrackError::Invalid(
-            "a note can't hold `;` or a line break".to_string(),
-        ));
-    }
+    check_note(&request.note)?;
     let kind = tracker.kind;
     match (&request.value, kind) {
         (Value::Span { .. }, Kind::Duration) if minutes_per_unit(tracker).is_none() => {

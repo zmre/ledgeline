@@ -43,8 +43,7 @@ use super::entry::{
     read_back_one, target_fitting, write_transaction,
 };
 use super::model::{Trackers, effective_tags, posting_date};
-use super::{TrackError, check_account, check_tags};
-use crate::render::dates::Day;
+use super::{TrackError, check_account, check_date, check_tags};
 
 /// The most rows one entry holds.
 pub const MAX_ROWS: usize = 40;
@@ -246,12 +245,7 @@ fn check_comment(text: &str, what: &str) -> Result<(), String> {
 /// [`TrackError::Invalid`] for a bad date, description, note, tag, row or
 /// balance (see [`check_rows`]), or text that doesn't read back as asked.
 pub fn full_transaction(journal: &Journal, entry: &FullEntry) -> Result<Transaction, TrackError> {
-    if Day::parse(&entry.date).is_none() || entry.date.len() != 10 {
-        return Err(TrackError::Invalid(format!(
-            "`{}` is not a date (YYYY-MM-DD)",
-            entry.date
-        )));
-    }
+    check_date(&entry.date)?;
     let description = entry.description.trim();
     check_text(description, "a description").map_err(TrackError::Invalid)?;
     let note = entry.note.trim();

@@ -23,7 +23,6 @@ use std::sync::Arc;
 use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
 use reporter_core::ReportRoot;
 use reporter_core::report::Frontmatter;
-use reporter_core::track::entry::Why;
 use reporter_core::track::{
     LogOptions, LogRequest, Logged, Outside, Source, TrackError, Tracker, Trackers, quick,
 };
@@ -277,13 +276,7 @@ fn parse_books(opened: &Opened) -> Result<Trackers, TrackError> {
 
 /// What `log` prints: where it went, then the entry.
 fn describe(logged: &Logged) -> String {
-    let why = match logged.target.why {
-        Why::FileTag => "its file: tag",
-        Why::LatestPosting => "its latest entry",
-        Why::Declaration => "its account directive",
-        Why::Main => "the main journal",
-        Why::Template => "its template",
-    };
+    let why = logged.target.why.phrase();
     let sorted = if logged.moved > 0 {
         format!(", sorted ({} moved)", logged.moved)
     } else {
