@@ -21,6 +21,7 @@
     import {externalEditor} from "#lib/externalEditor.svelte.js";
     import Chooser from "#lib/components/Chooser.svelte";
     import ExpandSheet from "#lib/components/ExpandSheet.svelte";
+    import NoticeToast from "#lib/components/NoticeToast.svelte";
     import Palette from "#lib/components/Palette.svelte";
     import SampleDialog from "#lib/components/SampleDialog.svelte"; // MERGE SEAM (samples)
     // MERGE SEAM (shell): the shell: top bar, drawers, tabs, problems.
@@ -121,13 +122,6 @@
     });
 
     followTheme(app, uiPrefs);
-
-    // A notice goes after a few seconds.
-    $effect(() => {
-        if (app.notice === null) return;
-        const timer = setTimeout(() => (app.notice = null), 5000);
-        return () => clearTimeout(timer);
-    });
 
     // The desktop menus run registered actions by id (one registration for
     // the menu, its accelerator, the keys and the palette).
@@ -311,12 +305,7 @@
 <!-- MERGE SEAM (assistant) -->
 <Assistant top={topBarHeight} />
 
-{#if app.notice !== null || app.busy !== null}
-    <div class="toast toast-end" role="status" data-testid="notice">
-        {#if app.busy !== null}<div class="alert">{app.busy}</div>{/if}
-        {#if app.notice !== null}<div class="alert {app.notice.kind === 'error' ? 'alert-error' : 'alert-info'}">{app.notice.text}</div>{/if}
-    </div>
-{/if}
+<NoticeToast />
 
 <KeyHelp note="Shortcuts are off while you're typing in a field, except zoom. In a report, the page passes its keys here." />
 <ChordIndicator />
