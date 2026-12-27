@@ -12,6 +12,7 @@
     import {dismissible} from "#ui/keys/dismissible.js";
     import {keyHintsShown} from "#ui/keys/hint.svelte.js";
     import ActionButton from "./ActionButton.svelte";
+    import DropMenu from "./DropMenu.svelte";
     import Icon from "./Icon.svelte";
     import {app} from "#lib/app.svelte.js";
     import {isActionId, type ActionId} from "#lib/keys/actions.js";
@@ -37,7 +38,6 @@
         app.editHook?.(id);
     }
 
-    const menu = "absolute right-0 z-20 mt-1 flex flex-col gap-0.5 rounded-box border border-base-300 bg-base-100 p-1 shadow";
     const item = "btn justify-start btn-ghost font-normal btn-xs";
 </script>
 
@@ -101,24 +101,16 @@
 
         <div class="flex flex-1 flex-wrap items-center justify-end gap-1">
             <div class="relative" use:dismissible={{onDismiss: () => (app.blocksMenuOpen = false), outside: true, active: app.blocksMenuOpen}}>
-                <ActionButton action="blocks-menu" class="btn gap-1 btn-ghost btn-xs" pressed={app.blocksMenuOpen}>
+                <ActionButton action="blocks-menu" class="btn gap-1 btn-ghost btn-xs" menuOpen={app.blocksMenuOpen}>
                     <Icon name="blocks" class="size-3.5" />
                     Blocks
                     <Icon name="chevron-down" class="size-3" />
                 </ActionButton>
                 {#if app.blocksMenuOpen}
-                    <!-- A pick closes the menu (each item is a button, which has the keys). -->
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <div
-                        class="{menu} max-h-[70vh] w-64 overflow-y-auto"
-                        role="menu"
-                        tabindex="-1"
-                        data-testid="blocks-menu"
-                        onclick={() => (app.blocksMenuOpen = false)}
-                    >
+                    <DropMenu id="blocks-menu" label="Blocks" class="max-h-[70vh] w-64 overflow-y-auto" onClose={() => (app.blocksMenuOpen = false)}>
                         <!-- MERGE SEAM (layout): the dashboard layout editor. -->
-                        <ActionButton action="new-block" class={item} showKeys>Add block</ActionButton>
-                        <ActionButton action="report.layout" class={item}>Layout</ActionButton>
+                        <ActionButton action="new-block" class={item} role="menuitem" showKeys>Add block</ActionButton>
+                        <ActionButton action="report.layout" class={item} role="menuitem">Layout</ActionButton>
                         {#if blocks.length > 0}
                             <hr class="my-1 border-base-300" />
                             {#each blocks as block (block.id)}
@@ -136,8 +128,8 @@
                             {/each}
                         {/if}
                         <hr class="my-1 border-base-300" />
-                        <ActionButton action="edit-source" class={item} showKeys>Edit markdown</ActionButton>
-                    </div>
+                        <ActionButton action="edit-source" class={item} role="menuitem" showKeys>Edit markdown</ActionButton>
+                    </DropMenu>
                 {/if}
             </div>
             {#if renameAction !== null}
@@ -147,18 +139,18 @@
                 </ActionButton>
             {/if}
             <div class="relative" use:dismissible={{onDismiss: () => (app.exportMenuOpen = false), outside: true, active: app.exportMenuOpen}}>
-                <ActionButton action="export-menu" class="btn gap-1 btn-xs" pressed={app.exportMenuOpen}>
+                <ActionButton action="export-menu" class="btn gap-1 btn-xs" menuOpen={app.exportMenuOpen}>
                     <Icon name="share" class="size-3.5" />
                     Export
                     <Icon name="chevron-down" class="size-3" />
                 </ActionButton>
                 {#if app.exportMenuOpen}
-                    <div class="{menu} w-40" role="menu" data-testid="export-menu">
+                    <DropMenu id="export-menu" label="Export" class="w-40" onClose={() => (app.exportMenuOpen = false)}>
                         {#if app.capabilities.pdf}
-                            <ActionButton action="export-pdf" class={item}>PDF</ActionButton>
+                            <ActionButton action="export-pdf" class={item} role="menuitem">PDF</ActionButton>
                         {/if}
-                        <ActionButton action="export-xlsx" class={item}>Excel</ActionButton>
-                    </div>
+                        <ActionButton action="export-xlsx" class={item} role="menuitem">Excel</ActionButton>
+                    </DropMenu>
                 {/if}
             </div>
         </div>

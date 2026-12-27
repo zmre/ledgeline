@@ -13,6 +13,8 @@
         action,
         class: className = "btn btn-sm",
         pressed,
+        role,
+        menuOpen,
         showKeys = false,
         hintKeys,
         hintNote,
@@ -21,6 +23,10 @@
         action: ActionId;
         class?: string;
         pressed?: boolean;
+        /** `menuitem` for one in a menu. */
+        role?: "menuitem";
+        /** The button opens a menu; whether it is open. */
+        menuOpen?: boolean;
         /** Show the key on the button too, right-aligned (menus, the view switcher). */
         showKeys?: boolean;
         /** A key to hint that isn't the action's own (the view buttons hint `v`, which cycles them). */
@@ -44,7 +50,18 @@
     const enabled = $derived(handler !== undefined && (handler.enabled?.() ?? true));
 </script>
 
-<button type="button" class={className} data-action={action} {title} aria-pressed={pressed} disabled={!enabled} onclick={() => runAction(action)}>
+<button
+    type="button"
+    class={className}
+    data-action={action}
+    {title}
+    {role}
+    aria-pressed={pressed}
+    aria-haspopup={menuOpen === undefined ? undefined : "menu"}
+    aria-expanded={menuOpen}
+    disabled={!enabled}
+    onclick={() => runAction(action)}
+>
     {#if children}{@render children()}{:else}{def.label}{/if}
     {#if showKeys && keys !== null && keyHintsShown()}<kbd class="ml-auto kbd kbd-xs font-normal opacity-70" aria-hidden="true">{keys}</kbd>{/if}
 </button>

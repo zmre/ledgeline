@@ -141,7 +141,11 @@ export function dismissible(node: HTMLElement, options: DismissibleOptions) {
         if (at !== -1) stack.splice(at, 1);
         unregisterNative?.();
         unregisterNative = null;
-        if (opener !== null && opener.isConnected) opener.focus();
+        // An overlay opened by the same action that closed this one (a menu's
+        // "Add…") already has the focus: leave it there.
+        const focused = document.activeElement;
+        const taken = stack.length > 0 && stack[stack.length - 1].contains(focused) && !node.contains(focused);
+        if (opener !== null && opener.isConnected && !taken) opener.focus();
         opener = null;
     }
 
