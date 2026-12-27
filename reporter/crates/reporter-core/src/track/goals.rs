@@ -256,6 +256,24 @@ pub fn set_goal(
                 && rule.postings.iter().any(|p| p.account.0 == tracker.account)
         })
         .map(|rule| rule.source_file.clone());
+    let other = journal
+        .periodic_transactions
+        .iter()
+        .filter(|rule| GoalPeriod::of(rule) == Some(period))
+        .flat_map(|rule| &rule.postings)
+        .find(|p| p.account.0 == tracker.account)
+        .and_then(|p| p.amounts.first())
+        .filter(|a| !tracker.counts_in(&a.commodity.0));
+    if let (Some(other), Some(_)) = (other, quantity) {
+        return Err(TrackError::Invalid(format!(
+            "the {} goal for {} is written as {}, not in {}; change it in the file, or remove it \
+             first",
+            period.words(),
+            tracker.account,
+            render_amount(other),
+            tracker.unit.as_deref().unwrap_or("plain numbers"),
+        )));
+    }
     let key = match (&existing, quantity) {
         (Some(key), _) => key.clone(),
         (None, None) => {

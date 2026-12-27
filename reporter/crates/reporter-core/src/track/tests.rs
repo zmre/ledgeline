@@ -598,6 +598,32 @@ fn a_timeclock_session_may_run_past_midnight() {
 }
 
 #[test]
+fn a_goal_in_another_commodity_is_left_alone() {
+    let vault = Arc::new(MemVault::with_root("/books").with_file(
+        "main.journal",
+        "account bike  ; track: sum, unit: km\n\n~ weekly\n    (bike)  10 mi\n",
+    ));
+    let before = read(&vault, "main.journal");
+    let set = |quantity| {
+        let shared: Arc<dyn Vault> = vault.clone();
+        goals::set_goal(
+            shared,
+            &main_path(),
+            "bike",
+            GoalPeriod::Every(PeriodExpr::Weekly),
+            quantity,
+            Outside::WriteThrough,
+        )
+    };
+    let error = set(Some(dec("20")))
+        .expect_err("20 mi isn't 20 km")
+        .to_string();
+    assert!(error.contains("10 mi") && error.contains("km"), "{error}");
+    assert_eq!(read(&vault, "main.journal"), before);
+    assert!(set(None).expect("it can be removed").changed);
+}
+
+#[test]
 fn bad_requests_write_nothing() {
     let vault = vault();
     let before = |name: &str| read(&vault, name);
