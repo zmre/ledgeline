@@ -393,6 +393,8 @@ describe("UNIT journalView errors", () => {
                 const rows = Array.from({length: count}, (_, i) => wireRow(txn(count - i)));
                 return Promise.resolve(new Response(JSON.stringify({generation: "g1", total: count, offset: 0, rows})));
             }
+            if (url.pathname.endsWith("/api/journal/layout"))
+                return Promise.resolve(new Response(JSON.stringify({generation: "g1", total: count, runs: [[2, false, count]]})));
             return Promise.resolve(new Response("no route", {status: 404}));
         });
         return {heal: () => (broken = false)};
@@ -412,6 +414,18 @@ describe("UNIT journalView errors", () => {
         await vi.waitFor(() => expect(journalView.rowAt(0)).not.toBeNull());
         expect(journalView.rowsError).toBeNull();
         expect(journalView.error).toBeNull();
+    });
+
+    it("keeps a failed summary's error after the layout loads, and forgets it for another filter", async () => {
+        const engine = failing("summary");
+        journalView.setWantLayout(true);
+        journalView.sync(FAKE_ENGINE, "g1", ALL);
+        await vi.waitFor(() => expect(journalView.summaryError).not.toBeNull());
+        await vi.waitFor(() => expect(journalView.layout).not.toBeNull());
+        expect(journalView.summaryError).not.toBeNull();
+        engine.heal();
+        journalView.sync(FAKE_ENGINE, "g1", {...ALL, query: "coffee"});
+        expect(journalView.summaryError).toBeNull();
     });
 
     it("keeps a failed summary's error after a block loads", async () => {

@@ -26,7 +26,7 @@
     import {choiceOffer, commodityQuery, isAsRecorded, type CommodityChoice, type CommodityQuery} from "#lib/components/commodityChoice.js";
     import {formatAmount, toNumber} from "#lib/domain/money.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
-    import {commodityName, DEFAULT_AMOUNT_STYLE, ZERO} from "#lib/format/amounts.js";
+    import {commodityName, DEFAULT_AMOUNT_STYLE, EM_DASH, ZERO} from "#lib/format/amounts.js";
     import {signClass} from "#lib/format/sign.js";
     import {today} from "#lib/reports/periods.js";
     import {cashBalances} from "#lib/stores/cashBalances.svelte.js";
@@ -37,6 +37,7 @@
     import {running} from "#lib/stores/running.svelte.js";
     import {runningSeries} from "#lib/stores/runningSeries.svelte.js";
     import {settings, type InsightsTab} from "#lib/stores/settings.svelte.js";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import BalancesView from "./BalancesView.svelte";
     import BigNumbers from "./BigNumbers.svelte";
     import ChartWidget from "./ChartWidget.svelte";
@@ -79,6 +80,8 @@
     // whole journal so they hold still as the filter moves.
     const summary = $derived(converting ? homeAnswer : journalView.summary);
     const primary = $derived(leadOf(summary));
+    /** Why the figures on screen are missing, or older than the journal. A choice's own failure is `homeError`. */
+    const summaryError = $derived(converting ? null : journalView.summaryError);
 
     // The Balances view's data: the engine's answer for the whole journal as of
     // today, refetched whenever the journal generation moves (an edit, a file
@@ -137,6 +140,7 @@
     // one number worth a scan for whichever view you left it on.
     const headline = $derived.by(() => {
         if (settings.insightsTab === "activity") {
+            if (summary === null) return {label: "Net", qty: ZERO, text: homeError !== null || summaryError !== null ? EM_DASH : "…"};
             const qty = primary?.net ?? ZERO;
             return {
                 label: "Net",
@@ -144,8 +148,8 @@
                 text: formatAmount({commodity: primary?.commodity ?? journal.dominantCommodity, qty, style: primary?.style ?? DEFAULT_AMOUNT_STYLE}),
             };
         }
-        const summary = balancesView?.summaries[0];
-        if (summary === undefined)
+        const balances = balancesView?.summaries[0];
+        if (balances === undefined)
             return {
                 label: "Net cash",
                 qty: ZERO,
@@ -154,7 +158,7 @@
                         ? "…"
                         : formatAmount({commodity: primary?.commodity ?? journal.dominantCommodity, qty: ZERO, style: DEFAULT_AMOUNT_STYLE}),
             };
-        return {label: "Net cash", qty: summary.net, text: formatAmount({commodity: summary.commodity, qty: summary.net, style: summary.style})};
+        return {label: "Net cash", qty: balances.net, text: formatAmount({commodity: balances.commodity, qty: balances.net, style: balances.style})};
     });
 
     // Default depth matches the reports page (defaultReportParams().depth). The
@@ -256,7 +260,15 @@
                 <p class="py-6 text-center text-sm text-error-text" data-testid="insights-commodities-error">
                     Couldn't show this view that way: {homeError.message}
                 </p>
+            {:else if summaryError !== null && summary === null}
+                <div class="alert flex flex-col items-start gap-2 rounded-box px-3 py-3 text-sm alert-error" role="alert" data-testid="insights-summary-error">
+                    <span>Couldn't load these figures: {summaryError}</span>
+                    <button type="button" class="btn btn-sm" onclick={() => journalView.retry()}>Retry</button>
+                </div>
             {:else}
+                {#if summaryError !== null}
+                    <RefreshFailed error={new Error(summaryError)} onRetry={() => journalView.retry()} />
+                {/if}
                 <BigNumbers {summary} />
                 <ChartWidget {summary} {depth} conversion={commodity} drawHint={(offer?.showIn.length ?? 0) > 0} />
                 <!-- Keyed on max: the slider can mount while the summary is still loading (max=1),

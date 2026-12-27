@@ -15,9 +15,9 @@
     let {summary}: {summary: JournalSummary | null} = $props();
 
     /**
-     * An empty (or still-loading) view reads as zeros in the journal's own
-     * commodity: dollars for an empty journal, but no `$` on a book written in
-     * bare numbers (`0.00`).
+     * An empty view reads as zeros in the journal's own commodity: dollars for
+     * an empty journal, but no `$` on a book written in bare numbers (`0.00`).
+     * One still loading reads as "…": a zero would be a figure nobody computed.
      */
     const empty = $derived<CommoditySummary>({
         commodity: journal.dominantCommodity,
@@ -32,7 +32,7 @@
     const primary = $derived(lead ?? empty);
     const others = $derived(summary?.perCommodity.filter((entry) => entry !== lead) ?? []);
 
-    const fmt = (entry: CommoditySummary, qty: Dec): string => formatAmount({commodity: entry.commodity, qty, style: entry.style});
+    const fmt = (entry: CommoditySummary, qty: Dec): string => (summary === null ? "…" : formatAmount({commodity: entry.commodity, qty, style: entry.style}));
 
     interface Stat {
         label: string;
