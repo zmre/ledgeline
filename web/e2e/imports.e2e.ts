@@ -65,6 +65,18 @@ const CSV = `Date,Description,Amount
 01/17/2024,LANDLORD LLC,-1850.00
 `;
 
+/** The import-review engine and its scratch copy: one rules file, `imports/checking.csv.rules`. */
+const REVIEW_API = "http://127.0.0.1:5097";
+const REVIEW_COPY = new URL("../../target/e2e-import-review/", import.meta.url);
+
+/** Point the SPA at the import-review engine. Registered after the file's own init script, so it wins. */
+async function useReviewEngine(page: Page): Promise<void> {
+    await page.addInitScript(
+        ([url, token]) => localStorage.setItem("ledgeline.settings.v1", JSON.stringify({serverUrl: url, serverToken: token})),
+        [REVIEW_API, API_TOKEN]
+    );
+}
+
 test.beforeEach(async ({page}) => {
     // Rewritten per test: the reorder test edits this file, and every test has
     // to start from the same bytes.
@@ -403,10 +415,9 @@ test("switching files with unsaved changes asks before discarding them", async (
  *
  * The narrowness is the mechanism, not a stylistic choice. `matching::prefilter`
  * rejects any rules file whose `fields` list is wider than the data's widest
- * record, and every rules file under `fixtures/` declares at least three — so a
- * two-column drop is guaranteed to score nothing and land on the empty state
- * this flow is reached from. A cleverer CSV would depend on hledger's scoring
- * and would start failing the day someone adds a fixture.
+ * record, and the only one in the import-review engine's folder declares three,
+ * so a two-column drop scores nothing and lands on the empty state this flow is
+ * reached from. Not over `fixtures/`, which holds rules files that fit it.
  *
  * The headers say nothing an English synonym table knows, so both columns are
  * read from their VALUES — which is the weakest guess the generator makes, and
@@ -419,15 +430,17 @@ const ALIEN_CSV = `When,HowMuch
 `;
 
 /** The id the flow writes. Removed before each run so the create is a real create. */
-const CREATED_RULES = new URL("dropped.csv.rules", SCRATCH_DIR);
+const CREATED_RULES = new URL("dropped.csv.rules", REVIEW_COPY);
 
 test("drafts a rules file for a CSV nothing can read, and writes it", async ({page}) => {
     rmSync(CREATED_RULES, {force: true});
+    await useReviewEngine(page);
     await page.goto("/imports");
 
     // The engine has to be able to run imports for the candidate list to mean
     // anything. Without that the screen shows only the banner, and this test
     // would be asserting on the machine rather than on the feature.
+    await expect(page.getByTestId("imports-new")).toBeVisible();
     const drop = page.getByTestId("imports-drop-target");
     if ((await drop.count()) === 0) test.skip(true, "this engine cannot run imports");
 
@@ -514,6 +527,7 @@ test("drafts a rules file for a CSV nothing can read, and writes it", async ({pa
     await page.goto("/imports?tab=rules");
     await page.getByRole("button", {name: /^dropped/}).click();
     await expect(page.getByTestId("imports-open-file")).toHaveText("dropped");
+    await page.getByRole("tablist", {name: "Rules file settings"}).getByRole("tab", {name: "Accounts"}).click();
     await expect(page.getByPlaceholder("assets:bank:checking")).toHaveValue("assets:bank:checking");
 
     rmSync(CREATED_RULES, {force: true});
@@ -524,7 +538,12 @@ test("refuses to create a rules file over one that already exists", async ({page
     // is the write's: the draft route's own 409 is a courtesy that expires the
     // moment it returns, so this drives the name the user actually types and
     // presses Create.
+    rmSync(CREATED_RULES, {force: true});
+    const taken = new URL("imports/checking.csv.rules", REVIEW_COPY);
+    const before = readFileSync(taken, "utf8");
+    await useReviewEngine(page);
     await page.goto("/imports");
+    await expect(page.getByTestId("imports-new")).toBeVisible();
     const drop = page.getByTestId("imports-drop-target");
     if ((await drop.count()) === 0) test.skip(true, "this engine cannot run imports");
 
@@ -537,12 +556,11 @@ test("refuses to create a rules file over one that already exists", async ({page
     await page.getByTestId("imports-create-rules").click();
     await expect(page.getByTestId("imports-create-rules-panel")).toBeVisible();
 
-    // `scratch/imports-e2e/scratch.csv.rules` is written fresh by `beforeEach`,
-    // so this id is taken. The draft above succeeded under a different name —
-    // the panel does not re-draft on a rename, by design, because a re-draft
-    // would discard the corrections the user came here to make.
-    await page.getByTestId("imports-create-id").fill("scratch/imports-e2e/scratch.csv.rules");
-    const account1 = page.getByPlaceholder("assets:bank:checking");
+    // The folder has `imports/checking.csv.rules`, so this id is taken. The
+    // draft above succeeded under a different name — the panel does not re-draft
+    // on a rename, by design, because a re-draft would discard the corrections the user came here to make.
+    await page.getByTestId("imports-create-id").fill("imports/checking.csv.rules");
+    const account1 = page.getByTestId("imports-create-rules-panel").getByPlaceholder("assets:bank:checking");
     await account1.fill("assets:bank:checking");
     await account1.blur();
 
@@ -551,7 +569,7 @@ test("refuses to create a rules file over one that already exists", async ({page
     await expect(page.getByTestId("imports-create-save-error")).toContainText(/already exists/i);
 
     // And the existing file is untouched — the whole point of the refusal.
-    expect(readFileSync(SCRATCH_RULES, "utf8")).toBe(RULES);
+    expect(readFileSync(taken, "utf8")).toBe(before);
 });
 
 // ---------------------------------------------------------------------------
@@ -566,8 +584,6 @@ test("refuses to create a rules file over one that already exists", async ({page
 // The statement is the docs' `checking.csv`: five rows, of which the rules
 // file categorises four. HARDWARE STORE stays `expenses:unknown`, in posting 2.
 
-const REVIEW_API = "http://127.0.0.1:5097";
-const REVIEW_COPY = new URL("../../target/e2e-import-review/", import.meta.url);
 const CHECKING_CSV = new URL("../../fixtures/rules/simple/checking.csv", import.meta.url);
 const REVIEW_NOW = new Date(2026, 9, 31, 12, 0, 0); // local 2026-10-31
 /**
@@ -629,11 +645,7 @@ test("a rules file edited or made on disk refreshes the candidate cards in place
 test.describe("review before writing", () => {
     test.beforeEach(async ({page}) => {
         await page.clock.setFixedTime(REVIEW_NOW);
-        // Registered after the file's own init script, so this server wins.
-        await page.addInitScript(
-            ([url, token]) => localStorage.setItem("ledgeline.settings.v1", JSON.stringify({serverUrl: url, serverToken: token})),
-            [REVIEW_API, API_TOKEN]
-        );
+        await useReviewEngine(page);
     });
 
     test("reviews an unknown, remembers a rule, and writes both", async ({page}) => {
