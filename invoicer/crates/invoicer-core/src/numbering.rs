@@ -12,8 +12,8 @@
 
 use crate::doc::InvoiceNumber;
 use ledgeline_core::Journal;
-use ledgeline_core::accrual::documents::document_posting;
 use ledgeline_core::accrual::{AccrualRole, AccrualRoles, INVOICE_TAG};
+use ledgeline_core::model::Transaction;
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -208,14 +208,22 @@ pub fn explain_next_number<'a>(
     }
 }
 
+/// Whether `txn` posts to an account of `role`.
+pub(crate) fn posts_to_role(txn: &Transaction, roles: &AccrualRoles, role: AccrualRole) -> bool {
+    txn.postings
+        .iter()
+        .any(|p| roles.role(&p.account.0) == Some(role))
+}
+
 /// Every `invoice:` tag value in the books, on a transaction or one of its
 /// postings, deduplicated in first-use order: the numbers the books have
 /// used, whether or not a file still names them (invoices booked without files, an
 /// applied payment, a void reversal). [`next_number`]'s `books`.
 ///
 /// A vendor's bill carries the same tag in its own namespace (a
-/// bill 105 is not your invoice 105), so transactions whose settlement
-/// posting is payable-side are left out.
+/// bill 105 is not your invoice 105), so transactions that post to a payable
+/// account and to no receivable one (the bill, its payment, its void) are
+/// left out.
 #[must_use]
 pub fn booked_numbers(journal: &Journal) -> Vec<String> {
     let roles = AccrualRoles::of(journal);
@@ -223,7 +231,10 @@ pub fn booked_numbers(journal: &Journal) -> Vec<String> {
     journal
         .transactions
         .iter()
-        .filter(|t| !matches!(document_posting(t, &roles), Some((_, AccrualRole::Payable))))
+        .filter(|t| {
+            posts_to_role(t, &roles, AccrualRole::Receivable)
+                || !posts_to_role(t, &roles, AccrualRole::Payable)
+        })
         .flat_map(|t| {
             t.tags
                 .iter()
@@ -252,6 +263,25 @@ mod tests {
         )
         .expect("parses");
         assert_eq!(booked_numbers(&journal), ["2001", "2002"]);
+    }
+
+    /// A bill's void and its payment name the bill's number, not one of
+    /// yours; an invoice set off against a bill is still yours.
+    #[test]
+    fn booked_numbers_leave_out_a_bill_its_void_and_its_payment() {
+        let journal = ledgeline_core::parse_journal(
+            "account assets:ar  ; type: A, kpi: receivable\n\
+             account liabilities:ap  ; type: L, kpi: payable\n\n\
+             2026-01-01 A  ; invoice: 105\n    assets:ar  $100\n    revenue\n\n\
+             2026-01-02 Rent Co  ; invoice: 9001\n    expenses:rent  $10\n    liabilities:ap  $-10\n\n\
+             2026-01-03 Rent Co (void)  ; invoice: 9001, void: 2026-01-03\n    liabilities:ap  $10\n    expenses:rent  $-10\n\n\
+             2026-01-04 Rent Co  ; invoice: 9002\n    liabilities:ap  $10\n    assets:bank  $-10\n\n\
+             2026-01-05 A (void)  ; invoice: 106, void: 2026-01-05\n    assets:ar  $-100\n    revenue  $100\n\n\
+             2026-01-06 Set off  ; invoice: 107\n    liabilities:ap  $10\n    assets:ar  $90\n    revenue  $-100\n",
+            "books.journal",
+        )
+        .expect("parses");
+        assert_eq!(booked_numbers(&journal), ["105", "106", "107"]);
     }
 
     #[test]

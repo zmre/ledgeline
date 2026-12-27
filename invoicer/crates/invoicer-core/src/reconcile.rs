@@ -48,6 +48,7 @@ use crate::books::{Basis, BooksError, InvoiceBooks, StepCheck, receipt_postings}
 use crate::doc::{Paid, Status};
 use crate::frontmatter::FieldEdit;
 use crate::index::{DocumentIndex, IndexedDoc};
+use crate::numbering::posts_to_role;
 use crate::problem::{FixEdit, Problem, ProblemCode};
 use crate::table::money::MoneyStyle;
 use ledgeline_core::Dec;
@@ -377,11 +378,7 @@ impl BookStates {
                 file: txn.source_file.clone(),
                 line: txn.source_span.0.line,
             };
-            let settlement_role = |role: AccrualRole| {
-                txn.postings
-                    .iter()
-                    .any(|p| roles.role(&p.account.0) == Some(role))
-            };
+            let settlement_role = |role: AccrualRole| posts_to_role(txn, &roles, role);
             if settlement_role(AccrualRole::Payable) {
                 // A vendor's bill (or its payment): its own namespace.
                 continue;
