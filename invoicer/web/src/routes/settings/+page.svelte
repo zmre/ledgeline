@@ -28,6 +28,7 @@
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import AppearancePanel from "#ui/theme/AppearancePanel.svelte";
     import ErrorBoundary from "#ui/errors/ErrorBoundary.svelte";
@@ -334,6 +335,7 @@
                 {:else if editor.page === null}
                     <span class="loading loading-md loading-spinner" aria-label="Loading the settings"></span>
                 {:else}
+                    <RefreshFailed error={editor.refreshError} onRetry={() => void editor.refresh()} testid="settings-refresh-failed" />
                     {#if editor.conflict !== null}
                         <ConflictNotice
                             theirs={null}

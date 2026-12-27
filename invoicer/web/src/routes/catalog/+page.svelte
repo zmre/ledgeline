@@ -25,6 +25,7 @@
     import {editorBinding} from "#lib/externalEditor.svelte.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import {PAGE_NEW_ORDER} from "#lib/native/menu.js";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import {unsavedGuard} from "#lib/unsavedGuard.svelte.js";
     import type {GridForm} from "#lib/editor.js";
@@ -49,6 +50,8 @@
 
     let list = $state<CatalogList | null>(null);
     let loadError = $state<string | null>(null);
+    /** A live reload that failed while an older answer stays on screen. */
+    let refreshError = $state<Error | null>(null);
     /** The note being edited (a books folder may have more than one catalog). */
     let chosen = $state<string | null>(null);
     const note = $derived<CatalogNote | null>(list?.catalogs.find((c) => c.path === chosen) ?? list?.catalogs[0] ?? null);
@@ -96,6 +99,7 @@
 
     async function load(): Promise<void> {
         loadError = null;
+        refreshError = null;
         try {
             adopt(await fetchCatalog());
         } catch (e) {
@@ -109,6 +113,7 @@
         if (saving) return;
         try {
             const next = await fetchCatalog();
+            refreshError = null;
             const theirs = next.catalogs.find((c) => c.path === chosen);
             if (!dirty) {
                 if (theirs?.hash !== hash || next.catalogs.length !== (list?.catalogs.length ?? 0)) adopt(next);
@@ -118,7 +123,7 @@
             // refused, and the notice offers the choice.
             if (theirs !== undefined && theirs.hash !== hash && theirs.hash !== lastSaved) conflict = theirs.hash;
         } catch (e) {
-            console.warn("catalog:", e);
+            refreshError = new Error(errorText(e));
         }
     }
 
@@ -313,6 +318,7 @@
         </p>
     {/if}
 
+    <RefreshFailed error={refreshError} onRetry={() => void refresh()} testid="catalog-refresh-failed" />
     {#if loadError !== null}
         <div role="alert" class="alert alert-soft alert-error" data-testid="catalog-load-error">
             <span>{loadError}</span>

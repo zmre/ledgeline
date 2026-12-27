@@ -78,6 +78,8 @@ export class InvoiceEditor {
     books = $state<WouldBook | null>(null);
     options = $state<EditorOptions | null>(null);
     loadError = $state<Error | null>(null);
+    /** The file changed on disk but couldn't be read again: the form shows the older one. */
+    refreshError = $state<Error | null>(null);
     saveError = $state<string | null>(null);
     saving = $state(false);
     /** The file on disk, when it changed under unsaved edits. */
@@ -85,6 +87,8 @@ export class InvoiceEditor {
     /** A save waiting for the user's yes: a sent invoice is re-booked. */
     confirmRebook = $state(false);
     previewUrl = $state<string | null>(null);
+    /** The preview couldn't be drawn again: it shows older text. */
+    previewError = $state<Error | null>(null);
     /** When the last save landed (for "Saved" feedback). */
     savedAt = $state<number | null>(null);
 
@@ -120,6 +124,7 @@ export class InvoiceEditor {
 
     /** Show `state` as the file is: the form, its revision, its amounts. */
     adopt(state: EditorState): void {
+        this.refreshError = null;
         this.number = state.number;
         this.path = state.path;
         this.title = state.title;
@@ -174,8 +179,9 @@ export class InvoiceEditor {
         if (text === undefined || this.number === "") return;
         try {
             this.previewUrl = (await draftPreview(this.number, text, this.form?.template ?? null)).url;
+            this.previewError = null;
         } catch (error) {
-            console.warn("preview:", error);
+            this.previewError = new Error(errorText(error));
         }
     }
 
@@ -271,8 +277,9 @@ export class InvoiceEditor {
         let theirs: EditorState;
         try {
             theirs = await fetchForm(this.number);
+            this.refreshError = null;
         } catch (error) {
-            console.warn("reload:", error);
+            this.refreshError = new Error(errorText(error));
             return;
         }
         if (this.saving) {

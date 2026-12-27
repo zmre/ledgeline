@@ -61,6 +61,8 @@ export class SettingsEditor {
     base = $state<Baseline | null>(null);
     form = $state<Form | null>(null);
     loadError = $state<string | null>(null);
+    /** The settings changed on disk but couldn't be read again: the page shows the older ones. */
+    refreshError = $state<Error | null>(null);
     saving = $state(false);
     saveError = $state<string | null>(null);
     /** The server's problems with the values as edited, by setting. */
@@ -119,6 +121,7 @@ export class SettingsEditor {
 
     async load(): Promise<void> {
         this.loadError = null;
+        this.refreshError = null;
         try {
             this.#adopt(await this.#api.fetch());
         } catch (e) {
@@ -131,6 +134,7 @@ export class SettingsEditor {
         if (this.saving) return;
         try {
             const next = await this.#api.fetch();
+            this.refreshError = null;
             if (!this.dirty) {
                 this.#adopt(next);
                 return;
@@ -138,7 +142,7 @@ export class SettingsEditor {
             const revision = this.page?.revision ?? null;
             if (next.revision !== revision && next.revision !== this.#lastSaved) this.conflict = next.revision ?? "";
         } catch (e) {
-            console.warn("settings:", e);
+            this.refreshError = new Error(messageOf(e));
         }
     }
 
