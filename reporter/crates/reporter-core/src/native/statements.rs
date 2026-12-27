@@ -33,54 +33,14 @@ use ledgeline_core::reports::income_statement::Columns;
 use ledgeline_core::reports::periods::add_days;
 use ledgeline_core::reports::{AccountTypes, account_decls};
 
-use super::{Ctx, add, mixed, negate, nonzero, single};
+use super::{Ctx, add, mixed, named, negate, nonzero, row, single, table};
 use crate::table::{
-    Cell, Column, DataTable, Detail, Mixed, Period, Quantity, Row, Section, Show, TableKind,
+    Cell, Column, DataTable, Detail, Mixed, Period, Quantity, Row, Section, TableKind,
 };
 
 /// Account lines without a `cfgroup:` roll up to this many segments (as
 /// Ledgeline's Cash flow tab does by default).
 const CF_DEPTH: usize = 2;
-
-fn row(name: &str, label: &str, cells: Vec<Mixed>) -> Row {
-    Row {
-        name: name.to_string(),
-        label: label.to_string(),
-        depth: None,
-        section: None,
-        detail: None,
-        fields: Vec::new(),
-        cells: cells.into_iter().map(Cell::amount).collect(),
-        total: None,
-        average: None,
-    }
-}
-
-fn empty(ctx: &Ctx<'_>, kind: TableKind, header: &str, columns: Vec<Column>) -> DataTable {
-    DataTable {
-        kind,
-        title: None,
-        row_header: header.to_string(),
-        fields: Vec::new(),
-        columns,
-        rows: Vec::new(),
-        sections: Vec::new(),
-        totals: None,
-        show: Show::default(),
-        styles: ctx.styles.clone(),
-        converted: None,
-    }
-}
-
-fn named(labels: &[&str]) -> Vec<Column> {
-    labels
-        .iter()
-        .map(|label| Column {
-            label: (*label).to_string(),
-            period: None,
-        })
-        .collect()
-}
 
 /// `statement cashflow`.
 pub(super) fn cashflow(ctx: &Ctx<'_>) -> Result<DataTable, String> {
@@ -144,7 +104,7 @@ pub(super) fn cashflow(ctx: &Ctx<'_>) -> Result<DataTable, String> {
         total: Some(Cell::amount(shown(&columns.total))),
         ..row(name, label, columns.values.iter().map(shown).collect())
     };
-    let mut out = empty(ctx, TableKind::Compound, "Line", columns);
+    let mut out = table(ctx, TableKind::Compound, "Line", &[], columns);
     out.title = Some(format!("Statement of cash flows {from}..{to}"));
     out.show.row_total = statement.buckets.len() > 1;
     let push_section =
@@ -283,10 +243,11 @@ pub(super) fn ledger(ctx: &Ctx<'_>) -> Result<DataTable, String> {
         || "Other accounts".to_string(),
         |field| format!("Other accounts ({field})"),
     );
-    let mut out = empty(
+    let mut out = table(
         ctx,
         TableKind::Ledger,
         &header,
+        &[],
         named(&["Amount", "Balance"]),
     );
     let (mut change, mut closing) = (Mixed::default(), Mixed::default());
@@ -376,10 +337,11 @@ pub(super) fn trial_balance(ctx: &Ctx<'_>) -> Result<DataTable, String> {
         *entry = add(entry, &retained);
     }
     let header = ctx.pivot.clone().unwrap_or_else(|| "Account".to_string());
-    let mut out = empty(
+    let mut out = table(
         ctx,
         TableKind::Summary,
         &header,
+        &[],
         named(&["Debit", "Credit"]),
     );
     out.title = Some(format!("Trial balance as of {as_of}"));

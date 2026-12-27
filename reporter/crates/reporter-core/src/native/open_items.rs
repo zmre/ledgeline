@@ -36,9 +36,9 @@ use ledgeline_core::model::{Posting, Transaction};
 use ledgeline_core::projections::is_generated;
 use ledgeline_core::reports::periods::days_between;
 
-use super::{Ctx, add, negate, nonzero, payee, single};
+use super::{Ctx, add, named, negate, nonzero, payee, row, single, table};
 use crate::spec::{Party, Side};
-use crate::table::{Cell, Column, DataTable, Detail, Mixed, Row, Section, Show, TableKind};
+use crate::table::{Cell, DataTable, Detail, Mixed, Row, Section, TableKind};
 
 /// Label of the item carrying what the engine couldn't itemise.
 const NOT_ITEMISED: &str = "(not itemised)";
@@ -245,61 +245,10 @@ fn bucket_of(days: i64, buckets: &[u32]) -> usize {
         .map_or(buckets.len() + 1, |i| i + 1)
 }
 
-fn named(labels: &[String]) -> Vec<Column> {
-    labels
-        .iter()
-        .map(|label| Column {
-            label: label.clone(),
-            period: None,
-        })
-        .collect()
-}
-
-fn amounts(cells: Vec<Mixed>) -> Vec<Cell> {
-    cells.into_iter().map(Cell::amount).collect()
-}
-
-fn row(name: &str, label: &str, cells: Vec<Mixed>) -> Row {
-    Row {
-        name: name.to_string(),
-        label: label.to_string(),
-        depth: None,
-        section: None,
-        detail: None,
-        fields: Vec::new(),
-        cells: amounts(cells),
-        total: None,
-        average: None,
-    }
-}
-
 fn sum<'i>(values: impl IntoIterator<Item = &'i Mixed>) -> Mixed {
     values
         .into_iter()
         .fold(Mixed::default(), |total, value| add(&total, value))
-}
-
-/// A table of `kind` with no rows yet.
-fn table(
-    ctx: &Ctx<'_>,
-    kind: TableKind,
-    header: String,
-    fields: &[&str],
-    columns: Vec<Column>,
-) -> DataTable {
-    DataTable {
-        kind,
-        title: None,
-        row_header: header,
-        fields: fields.iter().map(|f| (*f).to_string()).collect(),
-        columns,
-        rows: Vec::new(),
-        sections: Vec::new(),
-        totals: None,
-        show: Show::default(),
-        styles: ctx.styles.clone(),
-        converted: None,
-    }
 }
 
 /// `aging receivable|payable`.
@@ -327,7 +276,7 @@ pub(super) fn aging(
     let mut out = table(
         ctx,
         TableKind::Summary,
-        party_header(ctx, by),
+        &party_header(ctx, by),
         &[],
         named(&labels),
     );
@@ -400,9 +349,9 @@ fn aging_detail(
     let mut out = table(
         ctx,
         TableKind::OpenItems,
-        party_header(ctx, by),
+        &party_header(ctx, by),
         &["Number", "Due", "Days"],
-        named(&["Amount".to_string(), "Open balance".to_string()]),
+        named(&["Amount", "Open balance"]),
     );
     for (slot, label) in labels.iter().enumerate() {
         let start = out.rows.len();
@@ -471,9 +420,9 @@ pub(super) fn balances(
         let mut out = table(
             ctx,
             TableKind::Summary,
-            party_header(ctx, by),
+            &party_header(ctx, by),
             &[],
-            named(&["Balance".to_string()]),
+            named(&["Balance"]),
         );
         out.rows = parties
             .iter()
@@ -486,7 +435,7 @@ pub(super) fn balances(
     let mut out = table(
         ctx,
         TableKind::OpenItems,
-        party_header(ctx, by),
+        &party_header(ctx, by),
         &["Number", "Due"],
         named(&[
             "Amount".to_string(),

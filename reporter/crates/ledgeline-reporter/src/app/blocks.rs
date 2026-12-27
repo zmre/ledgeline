@@ -12,14 +12,10 @@
 //! read it re-run hledger, and only those whose output moved are redrawn.
 
 use std::collections::BTreeMap;
-#[cfg(any(feature = "hledger", feature = "ai"))]
-use std::path::PathBuf;
 use std::sync::Arc;
 #[cfg(feature = "hledger")]
 use std::sync::OnceLock;
 
-#[cfg(any(feature = "hledger", feature = "ai"))]
-use ledgeline_core::hledger::sibling_hledger;
 use ledgeline_core::vault::VaultPath;
 use reporter_core::blocks::KindId;
 use reporter_core::engine::{Engine, EngineError};
@@ -35,10 +31,10 @@ use sha2::{Digest, Sha256};
 
 use super::folder::OpenFolder;
 use super::vault::{View, is_markdown};
-
-/// The environment variable naming the hledger to run, as in Ledgeline.
 #[cfg(any(feature = "hledger", feature = "ai"))]
-const HLEDGER_ENV: &str = "LEDGELINE_HLEDGER";
+pub(crate) use crate::session::candidates;
+pub(crate) use crate::session::local_today;
+use crate::session::outside_notice;
 
 /// The narrowest and widest a block is laid out at.
 const WIDTH_RANGE: (u32, u32) = (240, 2400);
@@ -95,24 +91,6 @@ impl Engines {
             }
         }
     }
-}
-
-/// `$LEDGELINE_HLEDGER`, then the hledger beside this binary (`$PATH` is
-/// added by the resolver). MERGE SEAM (assistant): `pub(crate)` for the
-/// assistant's host.
-#[cfg(any(feature = "hledger", feature = "ai"))]
-pub(crate) fn candidates() -> Vec<PathBuf> {
-    std::env::var_os(HLEDGER_ENV)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .into_iter()
-        .chain(sibling_hledger())
-        .collect()
-}
-
-/// Today in the local time zone, as hledger reads "today".
-pub(crate) fn local_today() -> String {
-    chrono::Local::now().date_naive().to_string()
 }
 
 /// A report in the folder's list.
@@ -609,18 +587,7 @@ pub(crate) fn render_report(
             })
             .collect()
     });
-    let notice = match inputs.outside_files() {
-        [] => None,
-        files => Some(format!(
-            "reads {} from outside the folder: {}",
-            if files.len() == 1 {
-                "a file".to_string()
-            } else {
-                format!("{} files", files.len())
-            },
-            files.join(", ")
-        )),
-    };
+    let notice = outside_notice(&inputs);
     Ok(ReportRender {
         path: path.to_string(),
         title: title_of(path, report),

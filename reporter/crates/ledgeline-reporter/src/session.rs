@@ -4,7 +4,7 @@
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
-#[cfg(feature = "hledger")]
+#[cfg(any(feature = "hledger", feature = "ai"))]
 use ledgeline_core::hledger::sibling_hledger;
 use ledgeline_core::vault::VaultPath;
 use reporter_core::engine::{Engine, EngineError};
@@ -13,7 +13,7 @@ use reporter_core::engine::{HledgerEngine, run_found};
 use reporter_core::{Block, DataSpec, DataTable, Inputs, NativeEngine, ReportRoot, SourceError};
 
 /// The environment variable naming the hledger to run, as in Ledgeline.
-#[cfg(feature = "hledger")]
+#[cfg(any(feature = "hledger", feature = "ai"))]
 const HLEDGER_ENV: &str = "LEDGELINE_HLEDGER";
 
 /// The engine for what the native one doesn't compute. A build without
@@ -101,7 +101,7 @@ impl Session {
 }
 
 /// Today in the local time zone, as hledger reads "today".
-fn local_today() -> String {
+pub(crate) fn local_today() -> String {
     chrono::Local::now().date_naive().to_string()
 }
 
@@ -117,8 +117,10 @@ fn find_engine() -> Result<HledgerEngine, EngineError> {
     ))
 }
 
-#[cfg(feature = "hledger")]
-fn candidates() -> Vec<PathBuf> {
+/// `$LEDGELINE_HLEDGER`, then the hledger beside this binary (`$PATH` is
+/// added by the resolver).
+#[cfg(any(feature = "hledger", feature = "ai"))]
+pub(crate) fn candidates() -> Vec<PathBuf> {
     std::env::var_os(HLEDGER_ENV)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)

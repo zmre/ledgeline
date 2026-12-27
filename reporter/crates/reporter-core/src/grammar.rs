@@ -376,8 +376,9 @@ impl ArgsResolver for NoArgsFiles {
     }
 }
 
-/// The largest args file read, in bytes.
-pub const MAX_ARGS_FILE_BYTES: usize = 64 * 1024;
+/// The largest args file read, in bytes: [`crate::root::MAX_ARGS_BYTES`],
+/// for a resolver that read more.
+pub const MAX_ARGS_FILE_BYTES: usize = crate::root::MAX_ARGS_BYTES as usize;
 
 /// An args file's path, resolved and normalised: relative to the report
 /// root, `/`-separated, inside the root, ending in `.args`.
