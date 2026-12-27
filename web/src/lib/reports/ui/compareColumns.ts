@@ -52,14 +52,6 @@ export function windowFigure(block: readonly MixedAmount[], reading: WindowReadi
     }
 }
 
-/** Whether `ma` holds anything but `base` (a commodity no price converted). */
-function holdsOther(ma: MixedAmount, base: string): boolean {
-    for (const [commodity, quantity] of ma) {
-        if (commodity !== base && quantity.m !== 0n) return true;
-    }
-    return false;
-}
-
 /**
  * The comparison of one row whose 2N `values` are `split` actual columns then
  * the as-projected ones.
@@ -73,8 +65,7 @@ export function compareCells(values: readonly MixedAmount[], split: number, read
     const actual = windowFigure(values.slice(0, split), reading);
     const projected = windowFigure(values.slice(split), reading);
     const delta = maAdd(actual, maNeg(projected));
-    const mixed = base === null || holdsOther(actual, base) || holdsOther(projected, base);
-    return {actual, projected, delta, pct: mixed ? null : pctChange(actual, projected, base, precision)};
+    return {actual, projected, delta, pct: pctChange(actual, projected, base, precision)};
 }
 
 /** Whether a row's Δ is zero in every commodity. */

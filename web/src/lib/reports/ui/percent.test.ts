@@ -16,6 +16,13 @@ describe("UNIT reports/ui/percent — pctChange", () => {
         expect(pctChange(usd(10000), usd(5000), null)).toBeNull();
     });
 
+    it("states no change when either figure also holds something without a price", () => {
+        const withShares = new Map([...usd(10000), ["ACME", dec(5, 0)]]);
+        expect(pctChange(withShares, usd(5000), "$")).toBeNull();
+        expect(pctChange(usd(5000), withShares, "$")).toBeNull();
+        expect(pctChange(new Map([...usd(10000), ["ACME", dec(0, 0)]]), usd(5000), "$")).toBe(100);
+    });
+
     it("the precision check is opt-in: a prior that rounds to zero is refused only when asked", () => {
         const tiny = usd(4, 3); // $0.004
         expect(pctChange(usd(100), tiny, "$")).not.toBeNull();
