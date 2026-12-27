@@ -3,13 +3,12 @@
 //!
 //! A render reads the report fresh, resolves and pre-flights its journals
 //! (cached by the folder until the watcher sees a change), validates each
-//! block through the allowlist (the only way to hledger), runs it
-//! (hledger's results cached by argv and every source's fingerprint;
-//! Reporter's own commands computed natively), and draws it with the live
-//! theme's colours and the journals' account hints. Each result carries a
-//! `generation`, a hash of what it shows, so the widget swaps only the
-//! blocks that changed: after an edit to one journal, only the blocks that
-//! read it re-run hledger, and only those whose output moved are redrawn.
+//! block through the allowlist (the only way to hledger), runs it (natively,
+//! computed again each time; hledger, with its results cached by argv and
+//! every source's fingerprint, only for what the native engine doesn't
+//! compute), and draws it with the live theme's colours and the journals'
+//! account hints. Each result carries a `generation`, a hash of what it
+//! shows, so the widget swaps only the blocks that changed.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;

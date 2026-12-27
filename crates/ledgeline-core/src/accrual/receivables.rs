@@ -557,9 +557,23 @@ pub struct Receivables {
     payments: FxHashMap<PostingRef, (AccrualRole, String, String, Dec)>,
     /// What refunds took from credits.
     refunds: Vec<RefundUse>,
-    /// Postings in a settlement account the engine can't itemise: (role,
-    /// commodity, date, signed so that positive is owed).
-    not_itemised: Vec<(AccrualRole, String, String, Dec)>,
+    not_itemised: Vec<NotItemised>,
+}
+
+/// An amount in a settlement account the engine can't itemise (see
+/// [`Position::not_itemised`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotItemised {
+    /// The posting.
+    pub at: PostingRef,
+    /// Receivable or payable.
+    pub role: AccrualRole,
+    /// The amount's commodity.
+    pub commodity: String,
+    /// The posting's date.
+    pub date: String,
+    /// The amount, positive when it is owed.
+    pub amount: Dec,
 }
 
 /// A settlement-side candidate, as found in the scan.
@@ -671,15 +685,21 @@ impl Receivables {
                 if as_of.is_some_and(|as_of| date > as_of) {
                     continue;
                 }
+                let at = PostingRef {
+                    position,
+                    txn: txn.index,
+                    posting: posting_at,
+                };
                 let mut not_itemised = || {
                     for amount in &posting.amounts {
                         if !amount.quantity.is_zero() {
-                            out.not_itemised.push((
+                            out.not_itemised.push(NotItemised {
+                                at,
                                 role,
-                                amount.commodity.0.clone(),
-                                date.to_string(),
-                                signed(role, amount.quantity),
-                            ));
+                                commodity: amount.commodity.0.clone(),
+                                date: date.to_string(),
+                                amount: signed(role, amount.quantity),
+                            });
                         }
                     }
                 };
@@ -701,11 +721,6 @@ impl Receivables {
                     not_itemised();
                     continue;
                 }
-                let at = PostingRef {
-                    position,
-                    txn: txn.index,
-                    posting: posting_at,
-                };
                 let link = tag_value(&posting.tags, MATCH_TAG)
                     .filter(|id| !id.is_empty() && *id != matching::IGNORE_VALUE)
                     .filter(|_| options.matching != Matching::Fifo);
@@ -1272,6 +1287,13 @@ impl Receivables {
         &self.unapplied
     }
 
+    /// Every amount the engine can't itemise, in file order (none in
+    /// generated transactions, which it doesn't read).
+    #[must_use]
+    pub fn not_itemised(&self) -> &[NotItemised] {
+        &self.not_itemised
+    }
+
     /// The document numbered `number` (the first, if the number is used
     /// twice — [`super::documents::DocumentIndex::duplicates`] lists those).
     #[must_use]
@@ -1381,14 +1403,14 @@ impl Receivables {
             add(&mut p.unapplied, rest);
             p.credits += 1;
         }
-        for (r, commodity, date, amount) in &self.not_itemised {
-            if *r != role || date.as_str() > today {
+        for rest in &self.not_itemised {
+            if rest.role != role || rest.date.as_str() > today {
                 continue;
             }
             let p = out
-                .entry(commodity.as_str())
-                .or_insert_with(|| blank(commodity));
-            add(&mut p.not_itemised, *amount);
+                .entry(rest.commodity.as_str())
+                .or_insert_with(|| blank(&rest.commodity));
+            add(&mut p.not_itemised, rest.amount);
         }
         out.into_values()
             .map(|mut p| {

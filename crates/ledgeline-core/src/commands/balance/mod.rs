@@ -195,7 +195,11 @@ pub(super) fn report<'a>(
         empty: options.empty,
         drop: options.drop,
         depth: &options.depth,
-        dormant: options.query.rows().has_balance(),
+        // hledger lists what a `balance:` term matched only by postings
+        // before the report, but not with --cumulative, whose balances start
+        // at zero (2.0.99, 2026-12-27).
+        dormant: options.query.rows().has_balance()
+            && options.accumulation != Accumulation::Cumulative,
     };
     let selected = matching_rows(selected, options, columns, valuer)?;
     let mut root = Node::root(width);

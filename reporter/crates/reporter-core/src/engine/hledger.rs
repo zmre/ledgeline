@@ -78,7 +78,7 @@ impl HledgerEngine {
         let key = CacheKey {
             argv: runner_args(spec, files),
             sources: inputs.sources().to_vec(),
-            today: chrono::Local::now().date_naive().to_string(),
+            today: local_today(),
         };
         if let Some(table) = self.cache.get(&key) {
             return Ok(table);

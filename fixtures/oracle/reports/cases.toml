@@ -254,6 +254,23 @@ journals = ["fixtures/oracle/reports/reading/declared.journal"]
 source = "bal --declared -E --auto -M"
 
 [[case]]
+name = "reading-declared-bal-payee"
+journals = ["fixtures/oracle/reports/reading/declared.journal"]
+source = "bal --declared -E payee:shop"
+notes = "payee: is a tag query, which no account passes, so no unused account is listed"
+
+[[case]]
+name = "reading-declared-bal-note"
+journals = ["fixtures/oracle/reports/reading/declared.journal"]
+source = "bal --declared -E note:move"
+
+[[case]]
+name = "reading-dormant-bal-cumulative"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "bal --begin=2026-02 --cumulative expenses 'balance:>100'"
+notes = "expenses:books, matched by its January balance, is listed without --cumulative but not with it."
+
+[[case]]
 name = "reading-declared-bal-type"
 journals = ["fixtures/oracle/reports/reading/declared.journal"]
 source = "bal type:C"
@@ -916,6 +933,18 @@ source = "bal --gain -M -b 2026-02"
 notes = "Gain by month from a start inside the books, with months that have no price."
 
 [[case]]
+name = "costs-bal-auto-total-cost"
+journals = ["fixtures/oracle/reports/costs/auto-totals.journal"]
+source = "bal --auto"
+notes = "A rule's negative multiplier over a total cost: the amountless leg takes the other side of it."
+
+[[case]]
+name = "costs-reg-auto-total-cost"
+journals = ["fixtures/oracle/reports/costs/auto-totals.journal"]
+source = "reg --auto -B budget"
+notes = "The same at cost, with a cost only the entry's two commodities give, and a refund."
+
+[[case]]
 name = "values-bse"
 journals = ["fixtures/oracle/reports/values/books.journal"]
 source = "bse -V"
@@ -950,6 +979,18 @@ name = "values-bse-named-gain-account"
 journals = ["fixtures/oracle/reports/values/named-gain.journal"]
 source = "bse -V"
 notes = "With no account typed U, the one named like unrealised gains takes them."
+
+[[case]]
+name = "values-areg-not-currency"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "areg assets:eur -V not:cur:€"
+differs = "hledger's aregister tests not:cur: on the valued amounts, so euro postings shown in dollars pass it; Ledgeline tests the amounts as written, as hledger's own balance and register do: see values-reg-not-currency"
+
+[[case]]
+name = "values-reg-not-currency"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "reg -V assets not:cur:€"
+notes = "register tests not:cur: on the amounts as written, before valuing them."
 
 [[case]]
 name = "costs-print-infer-costs"
@@ -1579,6 +1620,27 @@ name = "budget-rule-nth-weekday"
 journals = ["fixtures/oracle/reports/budget/nth-weekday.journal"]
 source = "balance --budget -M -b 2026-01 -e 2026-03"
 notes = "A goal on the second Monday of each month."
+
+[[case]]
+name = "budget-balance-term-weekly"
+journals = ["fixtures/oracle/reports/budget/tuesdays.journal"]
+source = "bal --budget --weekly 'balance:>0'"
+notes = "The first goal falls before the report; a balance: term reads actual balances from there, not goals."
+
+[[case]]
+name = "budget-balance-term-monthly"
+journals = ["fixtures/oracle/reports/budget/tuesdays.journal"]
+source = "bal --budget --monthly 'balance:>0'"
+
+[[case]]
+name = "budget-balance-term-whole"
+journals = ["fixtures/oracle/reports/budget/tuesdays.journal"]
+source = "bal --budget 'balance:>0'"
+
+[[case]]
+name = "budget-balance-term-historical"
+journals = ["fixtures/oracle/reports/budget/tuesdays.journal"]
+source = "bal --budget --weekly -H 'balance:>0'"
 
 [[case]]
 name = "budget-rule-weekdays"

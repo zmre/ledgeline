@@ -43,33 +43,15 @@ use ledgeline_core::time::book::TimeConfig;
 use ledgeline_core::time::model::{TimeBook, TimeSource};
 use ledgeline_core::time::query::unbilled;
 
-use super::{Ctx, add, mixed, single};
-use crate::table::{Cell, Column, DataTable, Mixed, Period, Row, Show, TableKind};
+use super::{Ctx, add, mixed, named, single};
+use crate::table::{Column, DataTable, Mixed, Period, Row, TableKind};
 
+/// A row labelled with its name.
 fn row(name: &str, cells: Vec<Mixed>) -> Row {
-    Row {
-        name: name.to_string(),
-        label: name.to_string(),
-        depth: None,
-        section: None,
-        detail: None,
-        fields: Vec::new(),
-        cells: cells.into_iter().map(Cell::amount).collect(),
-        total: None,
-        average: None,
-    }
+    super::row(name, name, cells)
 }
 
-fn named(labels: &[&str]) -> Vec<Column> {
-    labels
-        .iter()
-        .map(|label| Column {
-            label: (*label).to_string(),
-            period: None,
-        })
-        .collect()
-}
-
+/// A summary table of `rows`.
 fn table(
     ctx: &Ctx<'_>,
     header: &str,
@@ -78,17 +60,8 @@ fn table(
     rows: Vec<Row>,
 ) -> DataTable {
     DataTable {
-        kind: TableKind::Summary,
-        title: None,
-        row_header: header.to_string(),
-        fields: fields.iter().map(|f| (*f).to_string()).collect(),
-        columns,
         rows,
-        sections: Vec::new(),
-        totals: None,
-        show: Show::default(),
-        styles: ctx.styles.clone(),
-        converted: None,
+        ..super::table(ctx, TableKind::Summary, header, fields, columns)
     }
 }
 

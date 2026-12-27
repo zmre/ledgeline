@@ -15,7 +15,7 @@ use std::process::ExitCode;
 
 use reporter_core::{Block, KindId, RenderContext, ThemeMode, render_block};
 
-use crate::session::{Session, block_ids, find_root, source_line};
+use crate::session::{Session, block_ids, find_root, local_today, source_line};
 use crate::{PROBLEMS, RenderArgs, out, usage};
 
 pub fn run(args: &RenderArgs) -> ExitCode {
@@ -35,7 +35,7 @@ pub fn run(args: &RenderArgs) -> ExitCode {
     let today = match &args.today {
         Some(day) if is_iso_date(day) => day.clone(),
         Some(day) => return usage(&format!("--today {day}: expected YYYY-MM-DD")),
-        None => chrono::Local::now().date_naive().to_string(),
+        None => local_today(),
     };
     let session = Session::new(dir);
     let Some(path) = session.vault_path(&file) else {

@@ -28,7 +28,7 @@ use reporter_core::track::{
     LogOptions, LogRequest, Logged, Outside, Source, TrackError, Tracker, Trackers, quick,
 };
 
-use crate::session::find_root;
+use crate::session::{find_root, local_today};
 use crate::{PROBLEMS, out, usage};
 
 #[derive(clap::Args)]
@@ -121,10 +121,7 @@ pub fn log(args: &LogArgs) -> ExitCode {
         Ok(opened) => opened,
         Err(message) => return usage(&message),
     };
-    let today = args
-        .today
-        .clone()
-        .unwrap_or_else(|| chrono::Local::now().date_naive().to_string());
+    let today = args.today.clone().unwrap_or_else(local_today);
     let date = match &args.date {
         Some(word) => match quick::date(word, &today) {
             Some(date) => date,

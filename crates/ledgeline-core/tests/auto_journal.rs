@@ -12,9 +12,9 @@ mod common;
 use common::fixtures_dir;
 use ledgeline_core::auto::{self, RuleProblem};
 use ledgeline_core::model::{Commodity, Journal};
-use ledgeline_core::reports::Interval;
 use ledgeline_core::reports::budget::{BudgetOpts, budget_report};
 use ledgeline_core::reports::subscriptions::{SubscriptionOpts, detect_subscriptions};
+use ledgeline_core::reports::{Interval, PostingFilter, account_totals, balance_sheet};
 use ledgeline_core::{Dec, journal_meta, parse_journal, wire};
 use std::collections::BTreeMap;
 use std::process::Command;
@@ -322,6 +322,56 @@ fn budget_actuals_include_auto_postings_and_goals_do_not() {
         .collect();
     // hledger: $28.70 / $16.20 / $96.20 — the virtual reserve is not an expense.
     assert_eq!(actuals, ["28.7", "16.2", "96.2"]);
+}
+
+/// The journal Ledgeline's views read ([`ledgeline_core::pipeline`]) when
+/// rules take back spending written with a total cost, or given one by its
+/// entry's two commodities: `hledger bal --auto`, plain and `-B` (2.0.99,
+/// 2026-12-27).
+#[test]
+fn a_negative_rule_over_a_total_cost_reaches_the_reports_with_the_right_sign() {
+    let path = fixtures_dir().join("oracle/reports/costs/auto-totals.journal");
+    let text = std::fs::read_to_string(&path).expect("fixture readable");
+    let raw = parse_journal(&text, &path.to_string_lossy()).expect("fixture parses");
+    let journal = ledgeline_core::pipeline::processed_journal(&raw, true);
+    let dollars = Commodity("$".into());
+
+    let at_cost = account_totals(
+        &journal.transactions,
+        &PostingFilter {
+            at_cost: true,
+            ..PostingFilter::default()
+        },
+    )
+    .expect("totals");
+    let cost = |account: &str| {
+        at_cost
+            .get(account)
+            .and_then(|total| total.get(&dollars))
+            .map(show)
+            .unwrap_or_default()
+    };
+    assert_eq!(cost("budget:food"), "-108");
+    assert_eq!(cost("budget:travel"), "-48");
+    assert_eq!(cost("budget:pool"), "48");
+
+    // The amountless leg is the other side of the cost even in a report
+    // that isn't at cost.
+    let declared = BTreeMap::from([(
+        "budget:pool".to_string(),
+        ledgeline_core::reports::AccountType::Asset,
+    )]);
+    let sheet =
+        balance_sheet(&journal.transactions, "2026-12-31", 9, &declared).expect("balance sheet");
+    let pool = sheet.sections[0]
+        .rows
+        .iter()
+        .find(|row| row.account == "budget:pool")
+        .expect("the pool is an asset");
+    assert_eq!(
+        pool.inclusive.get(&dollars).map(show),
+        Some("48".to_string())
+    );
 }
 
 /// A rule on every subscription must not invent a phantom charge: Streamy is
