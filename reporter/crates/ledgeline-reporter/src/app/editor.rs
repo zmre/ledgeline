@@ -103,6 +103,44 @@ pub(super) fn store_error(error: StoreError) -> ApiError {
     }
 }
 
+/// Why a report's snapshots weren't written.
+#[derive(Debug)]
+pub(super) enum EmbedFailure {
+    /// The report couldn't be opened.
+    Open(StoreError),
+    /// Its snapshot markers are malformed.
+    Markers(snapshot::EmbedError),
+    /// The new text or its images couldn't be written.
+    Write(snapshot::store::StoreError),
+}
+
+impl std::fmt::Display for EmbedFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Open(error) => error.fmt(f),
+            Self::Markers(error) => error.fmt(f),
+            Self::Write(error) => error.fmt(f),
+        }
+    }
+}
+
+fn embed_error(failure: EmbedFailure) -> ApiError {
+    use snapshot::store::StoreError as SnapshotError;
+    match failure {
+        EmbedFailure::Open(error) => store_error(error),
+        EmbedFailure::Write(SnapshotError::Changed(_)) => {
+            ApiError::status(StatusCode::CONFLICT, failure.to_string())
+        }
+        EmbedFailure::Write(SnapshotError::Refused(_)) => {
+            ApiError::status(StatusCode::FORBIDDEN, failure.to_string())
+        }
+        EmbedFailure::Write(SnapshotError::Io { .. }) => ApiError::internal(failure.to_string()),
+        EmbedFailure::Markers(_) | EmbedFailure::Write(SnapshotError::InTheWay { .. }) => {
+            ApiError::bad_request(failure.to_string())
+        }
+    }
+}
+
 pub(super) fn edit_error(error: EditError) -> ApiError {
     store_error(StoreError::Edit(error))
 }
@@ -519,9 +557,9 @@ async fn save_block(
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
-    let prefs = snapshot_prefs(&state);
     let written = (Arc::clone(&folder), path.clone());
     let answer = blocking(move || {
+        let prefs = snapshot_prefs(&state);
         let opened = opened(&folder, &path, &revision)?;
         let had_snapshot = Report::parse(&opened.text).snapshot(&id).is_some();
         let edited = edit::rewrite_block_edit(&opened.text, &id, &text).map_err(edit_error)?;
@@ -604,7 +642,7 @@ fn refresh_snapshot(
 /// Run block `only` (or every block) and embed the snapshots, as the CLI's
 /// `embed` does; the report's new revision goes into `saved`. `images`: the
 /// UI pref's image mode, used when the report and the folder don't say.
-/// Whether the report changed.
+/// Whether the report or an image file of it changed.
 pub(super) fn embed_blocks(
     folder: &OpenFolder,
     engines: &Engines,
@@ -612,9 +650,9 @@ pub(super) fn embed_blocks(
     only: Option<&str>,
     images: Option<SnapshotImages>,
     saved: &mut Saved,
-) -> Result<bool, String> {
+) -> Result<bool, EmbedFailure> {
     let root = folder.report_root();
-    let opened = store::open(root, path).map_err(|e| e.to_string())?;
+    let opened = store::open(root, path).map_err(EmbedFailure::Open)?;
     let report = Report::parse(&opened.text);
     let mut outcomes = BTreeMap::new();
     for block in report
@@ -651,16 +689,16 @@ pub(super) fn embed_blocks(
             now: &now,
         },
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(EmbedFailure::Markers)?;
     let mut changes = snapshot::Changes::default();
     snapshot::write(root, path, &opened.revision, &embedded, false, &mut changes)
-        .map_err(|e| e.to_string())?;
+        .map_err(EmbedFailure::Write)?;
     if embedded.changed {
         saved.revision = store::open(root, path)
             .ok()
             .map(|o| served_revision(folder, path, o));
     }
-    Ok(embedded.changed)
+    Ok(!changes.is_empty())
 }
 
 #[derive(Deserialize)]
@@ -676,21 +714,22 @@ async fn refresh_snapshots(
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
-    let images = snapshot_prefs(&state).images;
     let written = (Arc::clone(&folder), path.clone());
-    let answer = blocking(move || {
+    let (changed, answer) = blocking(move || {
+        let images = snapshot_prefs(&state).images;
         let mut saved = Saved::default();
         let changed = embed_blocks(&folder, &engines, &path, None, images, &mut saved)
-            .map_err(ApiError::bad_request)?;
-        Ok(no_store_json(json!({
+            .map_err(embed_error)?;
+        let answer = no_store_json(json!({
             "path": path.to_string(),
             "changed": changed,
             "revision": saved.revision.as_ref().map(ledgeline_core::vault::Revision::token),
-        })))
+        }));
+        Ok((changed, answer))
     })
-    .await;
-    announce(&written, answer.is_ok()).await;
-    answer
+    .await?;
+    announce(&written, changed).await;
+    Ok(answer)
 }
 
 #[derive(Deserialize)]

@@ -1153,3 +1153,53 @@ async fn every_journal_of_a_report_offers_its_trackers_and_tags() {
     let text = std::fs::read_to_string(h.root.join(made["path"].as_str().unwrap())).unwrap();
     assert!(text.contains("fit:run"), "{text}");
 }
+
+/// A report whose blocks need no hledger, saved as `reports/native.md`.
+fn native_report(h: &Harness) {
+    write_file(
+        h,
+        "reports/native.md",
+        "---\ntype: report\njournal: ../all.journal\n---\n\n```ledgeline-report\nbalances receivable --by customer\n```\n",
+    );
+}
+
+// Refresh snapshots tells the page only when it wrote something.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_that_changes_nothing_is_not_announced() {
+    let h = harness();
+    native_report(&h);
+    let refresh = || {
+        let router = h.router.clone();
+        async move {
+            let body = json!({"path": "reports/native.md"});
+            call(&router, "POST", "/api/editor/snapshots", Some(body)).await
+        }
+    };
+    assert_eq!(refresh().await.1["changed"], json!(true));
+    // Past the watcher's own news of that write.
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let mut changes = h.state.folder().expect("open").subscribe();
+    assert_eq!(refresh().await.1["changed"], json!(false));
+    assert!(changes.try_recv().is_err(), "nothing changed, nothing said");
+}
+
+// The report changed on disk while its snapshots were made: the same answer
+// as any other editor route gives.
+#[test]
+fn a_snapshot_write_overtaken_by_an_edit_is_a_conflict() {
+    use axum::response::IntoResponse as _;
+    use reporter_core::edit::store::StoreError as EditStoreError;
+    use reporter_core::snapshot::store::StoreError;
+
+    use super::EmbedFailure;
+    let status = |failure: EmbedFailure| super::embed_error(failure).into_response().status();
+    let path = "reports/a.md".to_string();
+    assert_eq!(
+        status(EmbedFailure::Write(StoreError::Changed(path.clone()))),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        status(EmbedFailure::Open(EditStoreError::Changed(path))),
+        StatusCode::CONFLICT
+    );
+}

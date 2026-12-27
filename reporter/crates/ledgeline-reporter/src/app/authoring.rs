@@ -233,10 +233,10 @@ async fn rename(
     let from = blocks::report_path(&path)?;
     let to = blocks::report_path(to.trim_start_matches('/'))?;
     let engines = state.engines();
-    let prefs = snapshot_prefs(&state);
     let moved_from = (Arc::clone(&folder), from.clone());
     let moved_to = (Arc::clone(&folder), to.clone());
     let answer = blocking(move || {
+        let prefs = snapshot_prefs(&state);
         let opened = opened(&folder, &from, &revision)?;
         let moved = store::rename(folder.report_root(), &from, &opened, &to).map_err(store_error)?;
         // The view picked in the app follows the report.
