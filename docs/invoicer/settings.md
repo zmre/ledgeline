@@ -314,12 +314,12 @@ If `default-template` names a template that isn't in your books, or one that isn
 
 When an account isn't set, the invoicer finds one for you. Set it when your books have more than one candidate, or when you want another account.
 
-| Setting              | On the page        | When unset                                                                            | What it is                                                                               |
-|----------------------|--------------------|---------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------|
-| `receivable-account` | Receivable account | the books' one receivable account; with more than one, booking asks you to set this   | Where accrual books record what customers owe.                                           |
-| `revenue-account`    | Revenue account    | the books' one revenue account                                                        | Where a row books when neither the row, its catalog item nor the customer says.          |
-| `deposit-account`    | Deposit account    | the one account declared `kpi: deferred-revenue`, else `liabilities:deferred-revenue` | Where deposit invoices book. See [Deposits](booking.md#deposits).                        |
-| `discount-account`   | Discount account   | none: discounts are shared over the rows they apply to                                | An account for every discount with a blank books cell, such as a contra-revenue account. |
+| Setting              | On the page        | When unset                                                                            | What it is                                                                                                                                             |
+|----------------------|--------------------|---------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `receivable-account` | Receivable account | the books' one receivable account; with more than one, booking asks you to set this   | Where accrual books record what customers owe. It has to be a receivable in your books: [declared as one](../settings/accounts.md), or named like one. |
+| `revenue-account`    | Revenue account    | the books' one revenue account                                                        | Where a row books when neither the row, its catalog item nor the customer says.                                                                        |
+| `deposit-account`    | Deposit account    | the one account declared `kpi: deferred-revenue`, else `liabilities:deferred-revenue` | Where deposit invoices book. See [Deposits](booking.md#deposits).                                                                                      |
+| `discount-account`   | Discount account   | none: discounts are shared over the rows they apply to                                | An account for every discount with a blank books cell, such as a contra-revenue account.                                                               |
 
 The app recognizes accounts by their declared type or `kpi:` tag first and by name only as a fallback, as Ledgeline does. See [Declaring accounts](../settings/accounts.md).
 
