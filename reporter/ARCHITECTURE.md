@@ -697,6 +697,9 @@ detail ──▶ report::report_text ──Report::parse──▶ blocks::render
   It takes the entry out only while the file still has that fingerprint,
   over the revision read (else 409: undo by hand). An undo that fails can
   be tried again.
+- **Reads.** The list, the slots, the detail and the previews use the
+  pre-flight's parse that the blocks share, once every file it read is
+  checked to still hold the same bytes; a write parses for itself.
 - **Detail.** `track::report` builds the blocks (summary, trend, goal,
   streaks with calendar, recent entries) by D/W/M/Y as `ledgeline-report`
   fences; the server renders that text in memory through

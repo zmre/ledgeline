@@ -249,7 +249,15 @@ pub fn log(
                 .cloned()
                 .ok_or(TrackError::Changed)?;
             let new = time_entry(&old, target.format, &tracker, request)?;
-            verify_time_entry(&*vault, main, &target.file, &new, &tracker, request)?;
+            verify_time_entry(
+                &*vault,
+                main,
+                editor.journal(),
+                &target.file,
+                &new,
+                &tracker,
+                request,
+            )?;
             let written = vault
                 .replace(&target.file, new.as_bytes(), &revision)
                 .map_err(|error| TrackError::writing(&target.file, &error))?;
@@ -846,10 +854,12 @@ fn time_entry(
 }
 
 /// Re-parse the whole journal with `file` as `new` and require the
-/// tracker's hours on the entry's date to have grown by exactly the entry.
+/// tracker's hours on the entry's date to have grown by exactly the entry
+/// since `before`.
 fn verify_time_entry(
     vault: &dyn Vault,
     main: &VaultPath,
+    before: &Journal,
     file: &VaultPath,
     new: &str,
     tracker: &Tracker,
@@ -865,8 +875,6 @@ fn verify_time_entry(
             .flat_map(|p| &p.amounts)
             .fold(Dec::zero(), |sum, a| sum.add(a.quantity).unwrap_or(sum))
     };
-    let before = parse_journal_in(vault, main, &HashMap::new())
-        .map_err(|e| TrackError::Journal(e.to_string()))?;
     let overrides = HashMap::from([(file.clone(), new.to_string())]);
     let after = parse_journal_in(vault, main, &overrides)
         .map_err(|e| TrackError::Journal(e.to_string()))?;
@@ -880,7 +888,7 @@ fn verify_time_entry(
         }
     };
     let grown = hours_on(&after.journal)
-        .sub(hours_on(&before.journal))
+        .sub(hours_on(before))
         .map_err(|_| too_long())?;
     // Within a second's worth of hours: timeclock keeps seconds exactly,
     // a timedot quantity is exact.

@@ -64,13 +64,13 @@
 //! template is a transaction tagged `template:NAME`; its rows prefill full
 //! entry, and the entry made from it goes to the template's file without
 //! the tag. Templates are read from the books on every request (nothing is
-//! cached or configured); a tie of names is a warning in the list's
+//! stored or configured); a tie of names is a warning in the list's
 //! `warnings`, which the Problems drawer shows.
 
 pub(crate) mod accounts;
 mod wire;
 
-use std::ops::Range;
+use std::ops::{Deref, Range};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -84,7 +84,6 @@ use ledgeline_core::parse::{ParsedJournal, parse_journal_in};
 use ledgeline_core::vault::{Fingerprint, Vault, VaultError, VaultPath};
 use ledgeline_core::{Dec, DecError};
 use ledgeline_shell::security::no_store_json;
-use reporter_core::InputsError;
 use reporter_core::render::dates::Day;
 use reporter_core::report::{Frontmatter, Report};
 use reporter_core::track::goals::goals;
@@ -95,6 +94,7 @@ use reporter_core::track::{
     Template, Templates, TrackError, Trackers, Value, declared_commodities, entry_accounts,
     entry_commodities, quick, summary,
 };
+use reporter_core::{Inputs, InputsError};
 use serde::Deserialize;
 
 use super::api::{ApiError, ApiResult, blocking, body, open_folder};
@@ -333,6 +333,58 @@ pub(crate) fn parse_books(
         .map_err(|e| TrackError::Journal(e.to_string()))
 }
 
+/// One of Track's journals, parsed for a request that only reads.
+enum ReadBooks {
+    /// The parse the open report's blocks share, and where in it.
+    Shared(Arc<Inputs>, usize),
+    Own(Box<ParsedJournal>),
+}
+
+impl Deref for ReadBooks {
+    type Target = ParsedJournal;
+
+    fn deref(&self) -> &ParsedJournal {
+        match self {
+            Self::Shared(inputs, at) => &inputs.parsed()[*at],
+            Self::Own(parsed) => parsed,
+        }
+    }
+}
+
+/// `journal` for a request that only reads (a list, a preview): the
+/// pre-flight's parse while every file it read still holds what it did, so
+/// typing doesn't parse the books again. The check is Track's own because the
+/// watcher may not watch a file outside the folder, and says a change late.
+/// Books a report refuses (an include that can't be read) may still do for
+/// Track, so those are parsed here. A write always parses for itself.
+fn read_books(folder: &OpenFolder, journal: &VaultPath) -> Result<ReadBooks, TrackError> {
+    let shared = folder.preflighted(journal).or_else(|| {
+        let inputs = folder.inputs(std::slice::from_ref(journal)).ok()?;
+        Some((inputs, 0))
+    });
+    if let Some((inputs, at)) = shared
+        && inputs.parsed().get(at).is_some()
+        && unchanged(folder, &inputs)
+    {
+        return Ok(ReadBooks::Shared(inputs, at));
+    }
+    parse_books(&*books_vault(folder), journal).map(|parsed| ReadBooks::Own(Box::new(parsed)))
+}
+
+/// Whether every file `inputs` read still holds the bytes it read (one it
+/// looked for and didn't find has an empty revision).
+fn unchanged(folder: &OpenFolder, inputs: &Inputs) -> bool {
+    // The vault that read them: it has been told which links out to follow.
+    let vault = folder.report_root().vault();
+    inputs.sources().iter().all(|source| {
+        let now = vault
+            .read_pinned(&source.path, None)
+            .map(|(_, revision)| revision.token())
+            .unwrap_or_default();
+        now == source.revision
+    })
+}
+
 fn parse(vault: &dyn Vault, main: &VaultPath) -> Result<ParsedJournal, ApiError> {
     Ok(parse_books(vault, main)?)
 }
@@ -410,10 +462,9 @@ async fn list(State(state): State<AppState>, Query(query): Query<ListQuery>) -> 
     };
     let body = blocking(move || {
         let (journals, mut warnings) = track_books(&folder)?;
-        let vault = books_vault(&folder);
         let mut trackers = Vec::new();
         for journal in &journals {
-            match parse_books(&*vault, journal) {
+            match read_books(&folder, journal) {
                 Ok(parsed) => {
                     let (list, w) = trackers_of(journal, &parsed, &today);
                     trackers.extend(list);
@@ -834,11 +885,16 @@ async fn quick_log(
         let mut first_error: Option<ApiError> = None;
         let mut read = Vec::new();
         for main in asked {
-            let parsed = match parse(&*vault, &main) {
+            let parsed = if request.log {
+                parse_books(&*vault, &main).map(|parsed| ReadBooks::Own(Box::new(parsed)))
+            } else {
+                read_books(&folder, &main)
+            };
+            let parsed = match parsed {
                 Ok(parsed) => parsed,
                 // One that can't be read is no reason to refuse another's.
                 Err(_) if !read.is_empty() => continue,
-                Err(error) => return Err(error),
+                Err(error) => return Err(error.into()),
             };
             let trackers = Trackers::read(&parsed.journal);
             match read_line(&parsed, &trackers, &request, &today, date.as_deref()) {
@@ -991,14 +1047,13 @@ pub(crate) fn pinned(state: &AppState) -> Vec<Favourite> {
 /// journal and tracker (or template) it is, or that it isn't in the books
 /// any more.
 fn slots(folder: &OpenFolder, pinned: &[Favourite]) -> Result<Vec<serde_json::Value>, ApiError> {
-    let vault = books_vault(folder);
     let mut trackers: Vec<(VaultPath, reporter_core::track::Tracker)> = Vec::new();
     let mut accounts: Vec<(VaultPath, Vec<String>)> = Vec::new();
     let mut templates: Vec<(VaultPath, Template)> = Vec::new();
     let journals = track_journals(folder)?;
     let places = Places::new(&journals);
     for journal in journals {
-        let Ok(parsed) = parse_books(&*vault, &journal) else {
+        let Ok(parsed) = read_books(folder, &journal) else {
             continue;
         };
         let read = Trackers::read(&parsed.journal);
@@ -1201,7 +1256,7 @@ async fn templates(State(state): State<AppState>) -> ApiResult {
         let mut commodities = Vec::new();
         let mut warnings = Vec::new();
         for journal in track_journals(&folder)? {
-            match parse_books(&*vault, &journal) {
+            match read_books(&folder, &journal) {
                 Ok(parsed) => {
                     let declared = declared_commodities(&parsed);
                     commodities.push(serde_json::json!({
@@ -1759,7 +1814,7 @@ async fn detail(State(state): State<AppState>, Query(query): Query<DetailQuery>)
     let answer = blocking(move || {
         let main = pick_journal(&folder, query.journal.as_deref())?;
         let vault = books_vault(&folder);
-        let parsed = parse(&*vault, &main)?;
+        let parsed = read_books(&folder, &main)?;
         let journal = &parsed.journal;
         let trackers = Trackers::read(journal);
         let tracker = trackers.find(&query.tracker)?;

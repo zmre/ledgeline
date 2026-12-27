@@ -921,6 +921,39 @@ fn journals_are_named_by_what_tells_them_apart() {
     );
 }
 
+/// A list or a preview reuses the parse until a file changes, wherever the
+/// file is and whether or not a watcher has said so.
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_share_a_parse_and_see_an_edit_at_once() {
+    use super::{ReadBooks, read_books};
+    let h = harness_over(|root| {
+        std::fs::create_dir_all(root).expect("mkdir");
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).expect("write");
+        write(
+            "main.journal",
+            "account run  ; track: sum\n\ninclude ../outside.journal\n",
+        );
+        write("../outside.journal", &format!("{TODAY}\n    (run)  3\n"));
+    });
+    let folder = h.state.folder().expect("open");
+    let journal = ledgeline_core::vault::VaultPath::new("main.journal").expect("a path");
+    let shared = || match read_books(&folder, &journal).expect("reads") {
+        ReadBooks::Shared(inputs, _) => inputs,
+        ReadBooks::Own(_) => panic!("parsed again"),
+    };
+    assert!(Arc::ptr_eq(&shared(), &shared()));
+    assert_eq!(h.tracker("run").await["card"]["value"], "3");
+
+    std::fs::write(
+        h.root.join("../outside.journal"),
+        format!("{TODAY}\n    (run)  5\n"),
+    )
+    .expect("write");
+    assert_eq!(h.tracker("run").await["card"]["value"], "5");
+    let (status, body) = quick(&h, json!({"line": "2 run"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_trackers_goal_is_announced_too() {
     let h = harness_over(|root| {
