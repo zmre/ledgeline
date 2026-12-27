@@ -272,6 +272,8 @@ export class EditorStore {
     schema = $state<Schema | null>(null);
     pivots = $state<Pivots | null>(null);
     loading = $state<string | null>(null);
+    /** A create or duplicate is under way: a second click must not make another report. */
+    #making = false;
     /** Args files writes stopped using that nothing else names: kept until
      *  the user deletes them (Delete) or keeps them (×). Never deleted by a save. */
     unusedArgs = $state<string[]>([]);
@@ -542,18 +544,23 @@ export class EditorStore {
 
     // ---- reports ----
 
-    /** Create a report and open it; `edit` opens its first block's editor. */
-    async create(body: Parameters<typeof api.createReport>[0], edit: boolean): Promise<void> {
+    /** Create a report and open it; `edit` opens its first block's editor, `onMade` gets its path just before it opens. */
+    async create(body: Parameters<typeof api.createReport>[0], edit: boolean, onMade?: (path: string) => void): Promise<void> {
+        if (this.#making) return;
+        this.#making = true;
         try {
             const made = await api.createReport(body);
             this.newOpen = false;
             await app.loadFolder();
             // Tagged with the new report's path: only its load opens the editor.
             if (edit) app.editAfterLoad = made.path;
+            onMade?.(made.path);
             app.open(made.path);
             app.say(`Created ${made.path}.`);
         } catch (error) {
             app.say(`The report wasn't created: ${message(error)}`, "error");
+        } finally {
+            this.#making = false;
         }
     }
 
@@ -605,7 +612,8 @@ export class EditorStore {
 
     async duplicate(): Promise<void> {
         const path = app.path;
-        if (path === null) return;
+        if (path === null || this.#making) return;
+        this.#making = true;
         try {
             const made = await api.duplicateReport(path);
             await app.loadFolder();
@@ -613,6 +621,8 @@ export class EditorStore {
             app.say(`Duplicated as ${made.path}.`);
         } catch (error) {
             app.say(`The report wasn't duplicated: ${message(error)}`, "error");
+        } finally {
+            this.#making = false;
         }
     }
 

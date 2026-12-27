@@ -18,8 +18,8 @@
     import {editor} from "#lib/editor/editor.svelte.js";
     import type {JournalChoices, NewOptions} from "#lib/editor/types.js";
     import JournalChecklist from "./JournalChecklist.svelte";
-    import {isDashboardPreset} from "#lib/layout/model.js"; // MERGE SEAM (layout)
-    import {layoutEditor} from "#lib/layout/store.svelte.js"; // MERGE SEAM (layout)
+    import {isDashboardPreset} from "#lib/layout/model.js";
+    import {layoutEditor} from "#lib/layout/store.svelte.js";
 
     registerKeys({id: "new-report", priority: PRIORITY.overlay, modal: true, bindings: []});
 
@@ -87,8 +87,7 @@
     function create(index: number): void {
         const row = rows[index];
         if (row === undefined || creating) return;
-        // MERGE SEAM (layout): a dashboard preset opens in the layout editor.
-        if (row.kind === "preset" && isDashboardPreset(options?.presets ?? [], row.id)) layoutEditor.openAfterCreate();
+        const dashboard = row.kind === "preset" && isDashboardPreset(options?.presets ?? [], row.id);
         creating = true;
         void editor
             .create(
@@ -101,7 +100,9 @@
                     journals: ticked,
                     name: row.kind === "preset" || named ? name : undefined,
                 },
-                row.kind === "gallery"
+                row.kind === "gallery",
+                // A dashboard preset opens in the layout editor.
+                (path) => dashboard && layoutEditor.openAfterCreate(path)
             )
             .finally(() => (creating = false));
     }
@@ -195,7 +196,7 @@
             {#if named || rows[selected] === undefined || rows[selected].kind === "preset"}
                 Creates <code>{folder === "" ? "" : `${folder}/`}{name.endsWith(".md") ? name : `${name}.md`}</code>; Enter creates it.
             {:else}
-                Creates the report under its own name{#if folder !== ""}{" "}in <code>{folder}/</code>{/if}; Enter creates it.
+                Creates the report under its own name{folder === "" ? "" : ` in ${folder}/`}; Enter creates it.
             {/if}
         </p>
     </div>

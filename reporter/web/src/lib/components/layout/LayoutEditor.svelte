@@ -205,11 +205,19 @@
                 <p class="text-xs text-base-content/60">
                     Saved as written, if MBR's grid grammar allows it (no <code>;</code>, <code>url(</code> or braces). Sections keep their <code>area=</code>.
                 </p>
-                <div>
-                    <button type="button" class="btn btn-sm" data-control data-testid="layout-draw-instead" onclick={() => draft.drawInstead()}>
-                        {draft.undrawable === null ? "Back to the canvas" : "Draw a new layout instead"}
-                    </button>
-                </div>
+                {#if draft.confirmCanvas}
+                    <div class="flex items-center gap-2 rounded bg-warning/15 px-2 py-1 text-sm" role="alert" data-testid="layout-confirm-canvas">
+                        <span class="mr-auto">The canvas won't have your changes to the text.</span>
+                        <button type="button" class="btn btn-warning btn-xs" data-control onclick={() => draft.requestCanvas()}>Drop them</button>
+                        <button type="button" class="btn btn-xs" data-control onclick={() => (draft.confirmCanvas = false)}>Keep editing</button>
+                    </div>
+                {:else}
+                    <div>
+                        <button type="button" class="btn btn-sm" data-control data-testid="layout-draw-instead" onclick={() => draft.requestCanvas()}>
+                            {draft.undrawable === null ? "Back to the canvas" : "Draw a new layout instead"}
+                        </button>
+                    </div>
+                {/if}
             </section>
         {:else}
             <div class="grid min-h-0 flex-1 gap-4 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_20rem]">

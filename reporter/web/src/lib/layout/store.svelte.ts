@@ -26,8 +26,6 @@ import {
 } from "./model.js";
 
 const COMPACT_DELAY_MS = 150;
-/** How long after "create a dashboard" the new report may take to open its editor. */
-const AFTER_CREATE_MS = 15_000;
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -65,11 +63,15 @@ export class LayoutDraft {
     /** The layout changed on disk since the editor opened: Reload or Copy my text. */
     conflict = $state<string | null>(null);
     confirmDiscard = $state(false);
+    /** Leaving changed text for the canvas waits for the author's yes. */
+    confirmCanvas = $state(false);
     /** "Edit as text" is waiting on the server's compaction. */
     switching = $state(false);
     readonly #original: {layout: Layout; assignment: Assignment; raw: string; gap: string};
     #compactTimer: ReturnType<typeof setTimeout> | undefined;
     #compactSeq = 0;
+    /** The text as the raw fields first showed it. */
+    #shownText: {template: string; gap: string};
 
     constructor(source: api.LayoutSource) {
         this.path = source.path;
@@ -85,6 +87,7 @@ export class LayoutDraft {
         this.rawTemplate = source.template ?? "";
         this.rawGap = source.gap ?? "";
         this.compact = source.compact;
+        this.#shownText = {template: this.rawTemplate, gap: this.rawGap};
         this.#original = {layout, assignment: [...this.assignment], raw: this.rawTemplate, gap: this.rawGap};
     }
 
@@ -181,10 +184,20 @@ export class LayoutDraft {
         return at === null ? null : (this.sections[at] ?? null);
     }
 
-    /** Leave the raw text for a fresh canvas (the file keeps its template until Save). */
-    drawInstead(): void {
+    /**
+     * Leave the raw text for the canvas as it was, or a fresh one when the
+     * file's template can't be drawn. Text changes don't carry over, so
+     * with any the first call only asks. The file keeps its template until Save.
+     */
+    requestCanvas(): void {
+        const changed = this.rawTemplate !== this.#shownText.template || this.rawGap !== this.#shownText.gap;
+        if (changed && !this.confirmCanvas) {
+            this.confirmCanvas = true;
+            return;
+        }
+        this.confirmCanvas = false;
         this.mode = "canvas";
-        this.status = "A new 12 × 12 canvas: draw the areas.";
+        this.status = this.undrawable === null ? "The canvas, as it was before the text." : "A new 12 × 12 canvas: draw the areas.";
     }
 
     /**
@@ -221,6 +234,7 @@ export class LayoutDraft {
             }
             this.rawTemplate = template ?? this.rawTemplate;
             this.rawGap = this.layout.gap ?? "";
+            this.#shownText = {template: this.rawTemplate, gap: this.rawGap};
             this.mode = "raw";
         } finally {
             this.switching = false;
@@ -236,7 +250,7 @@ export class LayoutDraft {
 export class LayoutStore {
     draft = $state<LayoutDraft | null>(null);
     loading = $state(false);
-    #afterCreate: {from: string | null; until: number} | null = null;
+    #afterCreate: string | null = null;
 
     get open(): boolean {
         return this.draft !== null || this.loading;
@@ -258,18 +272,16 @@ export class LayoutStore {
         }
     }
 
-    // MERGE SEAM (layout): the new-report dialog calls this before it creates a
-    // dashboard preset; the next report that loads opens in the editor.
-    openAfterCreate(): void {
-        this.#afterCreate = {from: app.path, until: Date.now() + AFTER_CREATE_MS};
+    /** The dashboard just created at `path` opens in the editor once it has loaded. */
+    openAfterCreate(path: string): void {
+        this.#afterCreate = path;
     }
 
-    /** A report finished loading: open the editor if a dashboard was just created. */
+    /** A report finished loading: open the editor if it is the dashboard just created. */
     onLoaded(path: string): void {
-        const pending = this.#afterCreate;
-        if (pending === null || path === pending.from) return;
+        if (path !== this.#afterCreate) return;
         this.#afterCreate = null;
-        if (Date.now() <= pending.until) void this.openEditor();
+        void this.openEditor();
     }
 
     /** Save. A 409 re-reads the layout: unchanged on disk, the save goes
