@@ -311,6 +311,27 @@ async fn a_symbol_the_journal_does_not_know_is_omitted_and_never_looked_up() {
     assert_eq!(feed.asked(), vec!["AAPL".to_string()]);
 }
 
+/// A stock bought or priced without a `commodity` line is the journal's own
+/// all the same.
+#[tokio::test]
+async fn a_symbol_with_no_commodity_directive_is_looked_up() {
+    let tree = Tree::new();
+    std::fs::write(
+        tree.dir.path().join("main.journal"),
+        "P 2026-01-06 VXUS $60.00\n\n2026-01-05 buy\n    assets:broker    10 VTI @ $200.00\n    assets:cash\n",
+    )
+    .expect("write journal");
+    let feed = FakeFeed::new([("VTI", Answer::Found(apple()))]);
+    let (status, body) = get(
+        tree.state(feed.clone()),
+        "/api/holdings/profiles?symbols=VTI,VXUS,NOTMINE",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["profiles"].as_array().unwrap().len(), 2, "{body}");
+    assert_eq!(feed.asked(), ["VTI", "VXUS"]);
+}
+
 #[tokio::test]
 async fn no_symbols_is_an_empty_answer() {
     let tree = Tree::new();

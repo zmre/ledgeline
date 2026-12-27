@@ -336,12 +336,12 @@ fn with_chart_type(
     }
 }
 
-/// Each symbol the journal knows, with its tags and Yahoo ticker. A symbol it
-/// does not know is dropped here, so this endpoint can only ever ask Yahoo
+/// Each symbol the journal knows (declares, prices or uses), with its tags and
+/// Yahoo ticker. A symbol it does not know is dropped here, so this endpoint can only ever ask Yahoo
 /// about the journal's own commodities.
 fn plan(journal: &Journal, symbols: &[&str]) -> Vec<Planned> {
     let tickers = Tickers::for_journal(journal, &crate::reports_api::today_utc());
-    let known: BTreeSet<&str> = journal
+    let mut known: BTreeSet<&str> = journal
         .commodity_styles
         .iter()
         .map(|(commodity, _)| commodity.0.as_str())
@@ -351,7 +351,25 @@ fn plan(journal: &Journal, symbols: &[&str]) -> Vec<Planned> {
                 .iter()
                 .map(|(commodity, _)| commodity.0.as_str()),
         )
+        .chain(
+            journal
+                .prices
+                .commodities()
+                .iter()
+                .map(|commodity| commodity.0.as_str()),
+        )
         .collect();
+    // The postings are only walked for a symbol nothing above names.
+    if symbols.iter().any(|symbol| !known.contains(symbol)) {
+        known.extend(
+            journal
+                .transactions
+                .iter()
+                .flat_map(|txn| &txn.postings)
+                .flat_map(|posting| &posting.amounts)
+                .map(|amount| amount.commodity.0.as_str()),
+        );
+    }
     symbols
         .iter()
         .filter(|symbol| known.contains(*symbol))
