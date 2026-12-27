@@ -588,7 +588,10 @@ fn amounts(auto: &AutoPosting, matched: &Posting, query: &Query) -> Result<Vec<A
                             .map(|cost| -> Result<_, DecError> {
                                 let mut cost = cost.as_ref().clone();
                                 if cost.kind == CostKind::Total {
-                                    cost.amount.quantity = cost.amount.quantity.mul(*factor)?;
+                                    // The total as written, which the new
+                                    // quantity's own sign then applies to.
+                                    cost.amount.quantity =
+                                        cost.amount.quantity.mul(factor.abs()?)?;
                                 }
                                 Ok(Box::new(cost))
                             })
@@ -878,6 +881,45 @@ mod tests {
         assert_eq!(
             (cost.amount.commodity.0.as_str(), show(cost.amount.quantity)),
             ("$", "1200".to_string())
+        );
+    }
+
+    /// A negative multiplier turns the quantity and what it costs, not the
+    /// `@@` total written. `hledger print --auto` over this journal gives
+    /// `90 EUR @@ $100`, `-180 EUR @@ $200`, `-30 EUR @@ $33` and `60 EUR @@
+    /// $66`, and `bal -B` costs the mirror `$100` and `$-33` (hledger 2.0.99,
+    /// 2026-12-27).
+    #[test]
+    fn a_negative_multiplier_keeps_the_total_cost_as_written() {
+        let journal = parse_journal(
+            "= assets:eur\n\
+             \x20   (mirror)  *-1\n\
+             \x20   (twice)   *2\n\n\
+             2026-01-01 sell\n    assets:eur  -90 EUR @@ $100\n    assets:usd  $100\n\n\
+             2026-01-02 buy\n    assets:eur  30 EUR @@ $33\n    assets:usd  $-33\n",
+            "mirror.journal",
+        )
+        .expect("parses");
+        let costs: Vec<[String; 3]> = journal
+            .transactions
+            .iter()
+            .flat_map(|txn| apply(&journal.auto_rules, txn).expect("applies").postings)
+            .filter(|posting| posting.generated.is_some())
+            .map(|posting| {
+                let amount = &posting.amounts[0];
+                let cost = amount.cost.as_deref().expect("the cost is kept");
+                let (_, worth) = amount.at_cost().expect("no overflow");
+                [amount.quantity, cost.amount.quantity, worth].map(show)
+            })
+            .collect();
+        assert_eq!(
+            costs,
+            [
+                ["90", "100", "100"],
+                ["-180", "200", "-200"],
+                ["-30", "33", "-33"],
+                ["60", "66", "66"],
+            ]
         );
     }
 

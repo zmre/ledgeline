@@ -664,3 +664,31 @@ fn lots_shows_each_lot_then_the_carrier_of_the_balance_assertion() {
         "assets:broker"
     );
 }
+
+/// A `@@` total is given as written, negated on a negative amount, whatever
+/// sign it was written with (`hledger print -O json`, 2.0.99, 2026-12-27).
+#[test]
+fn print_gives_a_total_cost_the_sign_hledger_does() {
+    let books = journal(
+        "costs.journal",
+        "\
+2026-01-01 bought at a negative total
+    assets:e   10 EUR @@ $-11
+    assets:u  $11
+
+2026-01-02 sold at a negative total
+    assets:e  -10 EUR @@ $-11
+    assets:u  $-11
+
+2026-01-03 sold
+    assets:e  -10 EUR @@ $11
+    assets:u  $11
+",
+    );
+    let totals: Vec<f64> = printed(&[&books], &[], &[])
+        .iter()
+        .filter_map(|txn| txn.postings[0].amount[0].cost.as_deref())
+        .map(|cost| cost.amount.quantity.floating_point())
+        .collect();
+    assert_eq!(totals, [-11.0, 11.0, -11.0]);
+}

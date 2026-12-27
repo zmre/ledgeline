@@ -245,8 +245,8 @@ pub fn journal_to_print(journal: &Journal) -> Vec<crate::hledger::json::Transact
         .collect()
 }
 
-/// One amount as [`journal_to_print`] gives it; a `@@` total carries the
-/// sign of the amount it annotates, as in hledger's JSON ([`cost_to_wire`]).
+/// One amount as [`journal_to_print`] gives it; a `@@` total is negated on a
+/// negative amount, as in hledger's JSON ([`cost_to_wire`]).
 fn amount_to_json(amount: &Amount) -> crate::hledger::json::Amount {
     use crate::hledger::json;
     let plain = |amount: &Amount| json::Amount {
@@ -258,12 +258,7 @@ fn amount_to_json(amount: &Amount) -> crate::hledger::json::Amount {
     json::Amount {
         cost: amount.cost.as_deref().map(|cost| {
             let mut total = plain(&cost.amount);
-            if cost.kind == CostKind::Total
-                && (amount.quantity.mantissa < 0) != (cost.amount.quantity.mantissa < 0)
-                && cost.amount.quantity.mantissa != 0
-            {
-                total.quantity.mantissa = -total.quantity.mantissa;
-            }
+            total.quantity = amount.json_cost_quantity(cost);
             Box::new(json::Cost {
                 kind: cost.kind,
                 amount: total,
