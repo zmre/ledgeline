@@ -399,7 +399,7 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
                 if (Array.isArray(answer.localKeys)) this.#localKeys = answer.localKeys.filter((k): k is string => typeof k === "string");
                 this.failure = null;
             } catch (error) {
-                this.failure = `Your appearance couldn't be saved: ${error instanceof Error ? error.message : String(error)}`;
+                this.failure = `This setting couldn't be saved: ${error instanceof Error ? error.message : String(error)}`;
                 console.warn("ui prefs:", error);
             } finally {
                 this.#unansweredBy(keys, -1);
