@@ -367,6 +367,11 @@ struct LoggedNotice: View {
             .padding(.bottom, 24)
             .padding(.horizontal)
             .transition(.move(edge: .bottom).combined(with: .opacity))
+            // It comes and goes by itself, so VoiceOver has to be told.
+            .onChange(of: done, initial: true) { _, done in
+                let logged = "Logged \(done.what)" + (done.undo == nil ? "" : ". Undo is at the bottom of the screen.")
+                AccessibilityNotification.Announcement(done.failed ?? logged).post()
+            }
         }
     }
 }
