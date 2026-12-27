@@ -3,7 +3,10 @@
 // can't draw opening as text. The server's compaction is stubbed.
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import {flushSync, tick} from "svelte";
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {IS_MAC} from "#ui/keys/chord.js";
+import {keymap} from "#ui/keys/keymap.svelte.js";
+import {commitOnBlur} from "#ui/testing/commitOnBlur.js";
 import * as layoutApi from "#lib/layout/api.js";
 import type {LayoutSource} from "#lib/layout/api.js";
 import {LayoutDraft, layoutEditor} from "#lib/layout/store.svelte.js";
@@ -154,5 +157,82 @@ describe("edit as text", () => {
         expect(draft.mode).toBe("raw");
         expect(draft.rawTemplate).toBe('"a" / 1fr');
         draft.dispose();
+    });
+});
+
+// Fields that commit on `change`: Save and Escape come before it when the
+// keyboard is still in the field.
+describe("a field still being typed in", () => {
+    const press = (target: HTMLElement, key: string, mod = false): void => {
+        const event = new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true, metaKey: mod && IS_MAC, ctrlKey: mod && !IS_MAC});
+        target.dispatchEvent(event);
+        if (!event.defaultPrevented) keymap.handle(event);
+        flushSync();
+    };
+    const type = async (testid: string, value: string): Promise<HTMLElement> => {
+        const field = screen.getByTestId(testid);
+        field.focus();
+        await fireEvent.input(field, {target: {value}});
+        return field;
+    };
+    let undo: () => void;
+    beforeEach(() => {
+        undo = commitOnBlur();
+        vi.mocked(layoutApi.saveLayout)
+            .mockReset()
+            .mockReturnValue(new Promise(() => {}));
+    });
+    afterEach(() => {
+        undo();
+        keymap.reset();
+    });
+
+    it("is part of what mod+s saves", async () => {
+        mount();
+        await tick();
+        press(await type("layout-column-size-0", "200px"), "s", true);
+        expect(vi.mocked(layoutApi.saveLayout).mock.calls[0]?.[2].columns[0]).toBe("200px");
+    });
+
+    it("counts as a change when Escape closes", async () => {
+        mount();
+        await tick();
+        press(await type("layout-gap", "1rem"), "Escape");
+        expect(screen.getByTestId("layout-confirm-discard")).toBeTruthy();
+    });
+
+    it("stops the save when its value is refused", async () => {
+        mount();
+        await tick();
+        const size = await type("layout-column-size-0", "wide");
+        press(size, "s", true);
+        expect(layoutApi.saveLayout).not.toHaveBeenCalled();
+        expect(screen.getByText(/isn't a size the editor draws/)).toBeTruthy();
+        // The field went back to its old value: saving that is a new choice.
+        press(size, "s", true);
+        expect(layoutApi.saveLayout).toHaveBeenCalledOnce();
+    });
+
+    it("stops a click on Save that refused it", async () => {
+        mount();
+        await tick();
+        const size = await type("layout-column-size-0", "wide");
+        const save = screen.getByTestId("layout-save");
+        await fireEvent.pointerDown(save);
+        size.blur();
+        await fireEvent.click(save);
+        expect(layoutApi.saveLayout).not.toHaveBeenCalled();
+    });
+
+    it("keeps Save off while the gap is wrong", async () => {
+        mount();
+        await tick();
+        const gap = await type("layout-gap", "wide");
+        press(gap, "s", true);
+        press(gap, "s", true);
+        expect(layoutApi.saveLayout).not.toHaveBeenCalled();
+        await type("layout-gap", "2rem");
+        press(gap, "s", true);
+        expect(vi.mocked(layoutApi.saveLayout).mock.calls[0]?.[2].gap).toBe("2rem");
     });
 });

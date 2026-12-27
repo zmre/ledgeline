@@ -10,7 +10,8 @@
     import {PRIORITY} from "#ui/keys/types.js";
     import {onMount} from "svelte";
     import {isCommodityWarning} from "#lib/editor/builder.js";
-    import {editor, type BlockDraft} from "#lib/editor/editor.svelte.js";
+    import {editor, type BlockDraft, type EditorTab} from "#lib/editor/editor.svelte.js";
+    import {commitField} from "#lib/keys/commitField.js";
     import {builderNav} from "./builder/nav.svelte.js";
     import DisplayPanel from "./DisplayPanel.svelte";
     import SaveConflict from "./SaveConflict.svelte";
@@ -20,9 +21,24 @@
 
     onMount(() => builderNav.reset());
 
+    function save(): void {
+        commitField();
+        void editor.saveDraft();
+    }
+
+    function close(): void {
+        commitField();
+        editor.requestCloseDraft();
+    }
+
+    function showTab(tab: EditorTab): void {
+        commitField();
+        draft.showTab(tab);
+    }
+
     /** The builder's step `delta` away, from either tab. */
     function step(delta: number): void {
-        draft.showTab("source");
+        showTab("source");
         if (delta > 0) builderNav.next();
         else builderNav.prev();
     }
@@ -38,9 +54,9 @@
         priority: PRIORITY.overlay,
         modal: true,
         bindings: [
-            {keys: "mod+1", label: "Data tab", group: "Block", fields: true, run: () => draft.showTab("source")},
-            {keys: "mod+2", label: "Display tab", group: "Block", fields: true, run: () => draft.showTab("display")},
-            {keys: "mod+s", label: "Save the block", group: "Block", fields: true, run: () => void editor.saveDraft()},
+            {keys: "mod+1", label: "Data tab", group: "Block", fields: true, run: () => showTab("source")},
+            {keys: "mod+2", label: "Display tab", group: "Block", fields: true, run: () => showTab("display")},
+            {keys: "mod+s", label: "Save the block", group: "Block", fields: true, run: save},
             {keys: "mod+]", label: "Next builder step", group: "Block", fields: true, run: () => step(1)},
             {keys: "mod+[", label: "Previous builder step", group: "Block", fields: true, run: () => step(-1)},
         ],
@@ -55,7 +71,7 @@
     aria-modal="true"
     aria-label={draft.id === null ? "New block" : "Edit block"}
     data-testid="block-editor"
-    use:dismissible={{onDismiss: () => editor.requestCloseDraft(), trap: true}}
+    use:dismissible={{onDismiss: close, trap: true}}
 >
     <div class="flex h-full w-full max-w-3xl flex-col border-l border-base-300 bg-base-100 shadow-xl">
         <header class="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-base-300 px-3 py-2">

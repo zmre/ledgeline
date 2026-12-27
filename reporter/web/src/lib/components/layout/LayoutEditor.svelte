@@ -6,6 +6,7 @@
      when there are changes. A template the canvas can't draw (repeat(),
      minmax(), line names…) opens as text, with the reason. -->
 <script lang="ts">
+    import {commitField} from "#lib/keys/commitField.js";
     import {imeComposing} from "#lib/keys/ime.js";
     import "./layout.css";
     import {onMount, tick, untrack} from "svelte";
@@ -25,7 +26,7 @@
         id: "layout-editor",
         priority: PRIORITY.overlay,
         modal: true,
-        bindings: [{keys: "mod+s", label: "Save the layout", group: "Report", fields: true, run: () => void layoutEditor.save()}],
+        bindings: [{keys: "mod+s", label: "Save the layout", group: "Report", fields: true, run: save}],
     });
 
     let at = $state<Cursor>({cursor: {row: 0, column: 0}, anchor: {row: 0, column: 0}});
@@ -34,6 +35,10 @@
     let trackError = $state<string | null>(null);
     let gapText = $state(untrack(() => draft.layout.gap ?? ""));
     let gapError = $state<string | null>(null);
+    let gapInput = $state<HTMLInputElement | null>(null);
+    /** The key or press being handled made a field refuse its value and go
+     *  back to the old one: a Save by the same action must not save that. */
+    let refused = false;
 
     const layout = $derived(draft.layout);
     const current = $derived(areaAt(layout, at.cursor));
@@ -53,6 +58,20 @@
         );
     });
 
+    function save(): void {
+        commitField();
+        if (draft.mode === "canvas") {
+            if (gapError !== null) return gapInput?.focus();
+            if (refused) return;
+        }
+        void layoutEditor.save();
+    }
+
+    function close(): void {
+        commitField();
+        layoutEditor.requestClose();
+    }
+
     async function edit(area: Area): Promise<void> {
         at = {cursor: {row: area.row, column: area.column}, anchor: {row: area.row, column: area.column}};
         await tick();
@@ -63,7 +82,9 @@
     function rename(event: Event & {currentTarget: HTMLInputElement}): void {
         if (current === undefined) return;
         nameError = draft.rename(current.name, event.currentTarget.value);
-        if (nameError !== null) event.currentTarget.value = current.name;
+        if (nameError === null) return;
+        refused = true;
+        event.currentTarget.value = current.name;
     }
 
     function setCount(axis: "columns" | "rows", value: string): void {
@@ -78,6 +99,7 @@
         if (size === null) {
             trackError = `“${input.value}” isn't a size the editor draws: use fr, auto, px or rem (for example 1fr, 200px, 12rem).`;
             input.value = draft.layout[axis][index];
+            refused = true;
             return;
         }
         trackError = null;
@@ -110,7 +132,9 @@
     aria-modal="true"
     aria-labelledby="lr-layout-title"
     data-testid="layout-editor"
-    use:dismissible={{onDismiss: () => layoutEditor.requestClose(), trap: true}}
+    onkeydowncapture={() => (refused = false)}
+    onpointerdowncapture={() => (refused = false)}
+    use:dismissible={{onDismiss: close, trap: true}}
 >
     <div class="modal-box flex h-[94vh] w-[96vw] max-w-[110rem] flex-col gap-3 p-4">
         <header class="flex flex-wrap items-center gap-2">
@@ -136,7 +160,7 @@
                 title="Save (mod+s)"
                 data-testid="layout-save"
                 disabled={draft.saving || (draft.mode === "canvas" && draft.compactError !== null)}
-                onclick={() => void layoutEditor.save()}
+                onclick={save}
             >
                 Save
             </button>
@@ -222,6 +246,7 @@
                                 placeholder="theme's"
                                 spellcheck="false"
                                 data-testid="layout-gap"
+                                bind:this={gapInput}
                                 bind:value={gapText}
                                 onchange={setGap}
                                 aria-invalid={gapError !== null}

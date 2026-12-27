@@ -56,6 +56,9 @@ export class BlockDraft {
      *  later edit (on either side) has started since. */
     #buildSeq = 0;
     #inspectSeq = 0;
+    /** The builder is ahead of `source`: its last change isn't written yet, or couldn't be. */
+    #unbuilt = false;
+    #building: Promise<void> = Promise.resolve();
 
     constructor(path: string, id: string | null, after: string | null, revision: string, body: string) {
         this.path = path;
@@ -75,7 +78,7 @@ export class BlockDraft {
     #loaded: string | null = null;
 
     get dirty(): boolean {
-        if (this.id === null) return true;
+        if (this.id === null || this.#unbuilt) return true;
         return this.body.trim() !== (this.#loaded ?? this.original).trim();
     }
 
@@ -95,12 +98,19 @@ export class BlockDraft {
     }
 
     /** The builder changed: the server writes the source and judges it. */
-    async applyForm(form: SourceForm): Promise<void> {
+    applyForm(form: SourceForm): Promise<void> {
         this.form = form;
+        this.#building = this.#build(form);
+        return this.#building;
+    }
+
+    async #build(form: SourceForm): Promise<void> {
         const seq = this.#startBuild();
+        this.#unbuilt = true;
         try {
             const built = await api.buildSource(form);
             if (seq !== this.#buildSeq) return;
+            this.#unbuilt = false;
             this.source = built.source;
             this.sourceError = built.error;
             this.argsFiles = [];
@@ -111,9 +121,18 @@ export class BlockDraft {
         }
     }
 
+    /** Wait until `source` says what the builder does, writing it again if
+     *  that failed. False (with `sourceError`) when it still can't be written. */
+    async settle(): Promise<boolean> {
+        await this.#building;
+        if (this.#unbuilt && this.form !== null) await this.applyForm(this.form);
+        return !this.#unbuilt;
+    }
+
     /** The raw source changed: re-read the builder's fields from it. */
     setSource(text: string): void {
         this.source = text;
+        this.#unbuilt = false;
         // A build still in flight was for an older form; its source must not
         // overwrite what was just typed.
         this.#buildSeq++;
@@ -333,6 +352,12 @@ export class EditorStore {
         draft.saveError = null;
         draft.conflict = null;
         try {
+            if (!(await draft.settle())) {
+                draft.saveError = `The builder's last change couldn't be written into the block: ${draft.sourceError ?? "no answer"}`;
+                return;
+            }
+            // Discarded while the build was waited for.
+            if (this.draft !== draft) return;
             const body = draft.body;
             const {saved, revision} = await saveRebasing(
                 draft.revision,
