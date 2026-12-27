@@ -21,13 +21,19 @@
     // Dismissed suggestions last this session (Reporter keeps no per-folder settings file).
     const dismissed = new SvelteSet<string>();
 
+    /** Numbers the reads: an answer for an older one (another journal's, say) is dropped. */
+    let loadSeq = 0;
+
     async function load(): Promise<void> {
+        const seq = ++loadSeq;
         try {
             const loaded = await fetchAccountListing(track.today(), journal);
+            if (seq !== loadSeq) return;
             listing = loaded.listing;
             journal = loaded.journal;
             error = null;
         } catch (e) {
+            if (seq !== loadSeq) return;
             error = e instanceof Error ? e.message : String(e);
         }
     }

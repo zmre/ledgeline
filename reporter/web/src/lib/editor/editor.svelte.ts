@@ -210,12 +210,16 @@ export class BlockDraft {
     /** The type gallery's thumbnails, when the source changed since the last ones. */
     async refreshThumbs(): Promise<void> {
         if (this.#thumbSource === this.source && this.thumbs !== null) return;
-        this.#thumbSource = this.source;
+        const source = this.source;
+        this.#thumbSource = source;
+        let thumbs: Thumbnails;
         try {
-            this.thumbs = await api.thumbnails(this.path, this.id, composeBody(this.source, []));
+            thumbs = await api.thumbnails(this.path, this.id, composeBody(source, []));
         } catch (error) {
-            this.thumbs = {error: message(error), kinds: []};
+            thumbs = {error: message(error), kinds: []};
         }
+        // Drawn from an older source: a later request's are on the way.
+        if (source === this.#thumbSource) this.thumbs = thumbs;
     }
 
     showTab(tab: EditorTab): void {

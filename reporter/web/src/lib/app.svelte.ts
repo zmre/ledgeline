@@ -317,11 +317,16 @@ export class ReporterApp {
         return this.detail?.view ?? this.current?.view ?? "document";
     }
 
+    /** Numbers the view changes: only the latest one, on the report still shown, redraws it. */
+    #viewSeq = 0;
+
     async showView(view: View): Promise<void> {
         const path = this.path;
         if (path === null) return;
+        const seq = ++this.#viewSeq;
         try {
             await setView(path, view === this.detail?.defaultView ? null : view);
+            if (seq !== this.#viewSeq || this.path !== path) return;
             if (this.detail !== null) this.detail = {...this.detail, view};
             this.frameNonce += 1;
         } catch (error) {

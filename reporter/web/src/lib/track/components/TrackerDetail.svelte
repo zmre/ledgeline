@@ -38,13 +38,19 @@
     /** "Use as template…" open, at this entry. */
     let templateAt = $state<number | null>(null);
 
+    /** Numbers the reads: only the latest one's answer is shown. */
+    let loadSeq = 0;
+
     async function load(): Promise<void> {
+        const seq = ++loadSeq;
         try {
             const loaded = await fetchDetail(journal, account, interval, track.today(), Math.round(width));
+            if (seq !== loadSeq) return;
             detail = loaded;
             goalWarning = loaded.tracker.goalWarning;
             error = null;
         } catch (e) {
+            if (seq !== loadSeq) return;
             error = e instanceof Error ? e.message : String(e);
         }
     }

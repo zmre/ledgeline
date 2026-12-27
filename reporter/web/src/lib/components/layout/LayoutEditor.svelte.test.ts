@@ -7,6 +7,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {IS_MAC} from "#ui/keys/chord.js";
 import {keymap} from "#ui/keys/keymap.svelte.js";
 import {commitOnBlur} from "#ui/testing/commitOnBlur.js";
+import {app} from "#lib/app.svelte.js";
 import * as layoutApi from "#lib/layout/api.js";
 import type {LayoutSource} from "#lib/layout/api.js";
 import {LayoutDraft, layoutEditor} from "#lib/layout/store.svelte.js";
@@ -234,5 +235,20 @@ describe("a field still being typed in", () => {
         await type("layout-gap", "2rem");
         press(gap, "s", true);
         expect(vi.mocked(layoutApi.saveLayout).mock.calls[0]?.[2].gap).toBe("2rem");
+    });
+});
+
+describe("opening the layout editor", () => {
+    it("drops a layout that lands after another report is shown", async () => {
+        let answer!: (source: LayoutSource) => void;
+        vi.mocked(layoutApi.fetchLayout).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+        app.path = "reports/dash.md";
+        const opening = layoutEditor.openEditor();
+        app.path = "reports/other.md";
+        answer(SOURCE);
+        await opening;
+        expect(layoutEditor.draft).toBeNull();
+        expect(layoutEditor.open).toBe(false);
+        app.path = null;
     });
 });

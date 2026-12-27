@@ -12,6 +12,7 @@ vi.mock("./api.js", async (importOriginal) => ({
     ensureSession: vi.fn(async () => {}),
     fetchReport: vi.fn(),
     renderBlock: vi.fn(),
+    setView: vi.fn(),
 }));
 
 interface Deferred<T> {
@@ -137,5 +138,34 @@ describe("requests waiting for a report", () => {
         vi.advanceTimersByTime(10_001);
         app.onFrameMessage(settled(frame), () => {});
         expect(focusPosts(post)).toEqual([]);
+    });
+});
+
+describe("a view change", () => {
+    it("lands only on the report it was for", async () => {
+        const change = deferred<void>();
+        vi.mocked(api.setView).mockReturnValueOnce(change.promise);
+        vi.mocked(api.fetchReport).mockImplementation(async (path) => detail(path));
+        await app.loadDetail();
+        const shown = app.showView("slides");
+        await app.select("b.md");
+        change.resolve();
+        await shown;
+        expect(app.detail).toMatchObject({path: "b.md", view: "document"});
+    });
+
+    it("shows the view chosen last when the answers cross", async () => {
+        const first = deferred<void>();
+        const second = deferred<void>();
+        vi.mocked(api.setView).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        vi.mocked(api.fetchReport).mockImplementation(async (path) => detail(path));
+        await app.loadDetail();
+        const slides = app.showView("slides");
+        const dashboard = app.showView("dashboard");
+        second.resolve();
+        await dashboard;
+        first.resolve();
+        await slides;
+        expect(app.view).toBe("dashboard");
     });
 });

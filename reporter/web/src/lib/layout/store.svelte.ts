@@ -248,7 +248,9 @@ export class LayoutStore {
         if (path === null || this.open) return;
         this.loading = true;
         try {
-            this.draft = new LayoutDraft(await api.fetchLayout(path));
+            const source = await api.fetchLayout(path);
+            // Another report is shown now: its layout isn't this one.
+            if (app.path === path) this.draft = new LayoutDraft(source);
         } catch (error) {
             app.say(`The layout didn't open: ${message(error)}`, "error");
         } finally {
