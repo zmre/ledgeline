@@ -3387,7 +3387,7 @@ fn normalize_iso_date(raw: &str) -> Result<String, String> {
     };
     // Digits only, and width-checked: a 4-digit year is what keeps the ISO form
     // fixed-width, which is what makes the engine's lexical ordering correct.
-    let component = |src: &str, widths: std::ops::RangeInclusive<usize>| -> Option<i32> {
+    let component = |src: &str, widths: std::ops::RangeInclusive<usize>| -> Option<i64> {
         (widths.contains(&src.len()) && src.bytes().all(|byte| byte.is_ascii_digit()))
             .then(|| src.parse().ok())
             .flatten()
@@ -3405,35 +3405,13 @@ fn normalize_iso_date(raw: &str) -> Result<String, String> {
     if !(1..=12).contains(&month) {
         return Err(format!("there is no month {month}"));
     }
-    if !(1..=days_in_month(year, month)).contains(&day) {
+    if !(1..=periods::days_in_month(year, month)).contains(&day) {
         return Err(format!(
             "month {month:02} of {year:04} has no day {day} (it has {})",
-            days_in_month(year, month)
+            periods::days_in_month(year, month)
         ));
     }
     Ok(format!("{year:04}-{month:02}-{day:02}"))
-}
-
-/// The number of days in `month` (1-12) of `year`.
-///
-/// Duplicated from `ledgeline_core::parse` (and, in `i64`, from
-/// `reports::periods`) only because both copies are private to their modules and
-/// neither crate exports a date validator. Folding all three into one place is
-/// the `IsoDate` newtype of DRY-2; this copy is confined to the HTTP boundary
-/// until then.
-fn days_in_month(year: i32, month: i32) -> i32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        _ => 0,
-    }
-}
-
-/// The proleptic Gregorian leap-year rule hledger's `Data.Time` calendar uses.
-fn is_leap_year(year: i32) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
 /// Validate `raw` as an ISO date, naming `field` in the `400` message.
@@ -4598,6 +4576,29 @@ impl CashFlowWindow {
             depth: query.depth.unwrap_or(DEFAULT_DEPTH),
         })
     }
+
+    /// The window as `(from, to, interval, depth)`: a trailing one starts
+    /// where its first bucket does.
+    fn columns(self) -> Result<(String, String, Option<Interval>, usize), ReportError> {
+        match self {
+            Self::Range {
+                from,
+                to,
+                interval,
+                depth,
+            } => Ok((from, to, interval, depth)),
+            Self::Trailing(window) => {
+                let buckets = ledgeline_core::reports::last_n_buckets(
+                    &window.end,
+                    window.interval,
+                    window.count,
+                )?;
+                let first = buckets.first().cloned().unwrap_or_default();
+                let (from, _) = ledgeline_core::reports::bucket_span(&first, &window.end)?;
+                Ok((from, window.end, Some(window.interval), window.depth))
+            }
+        }
+    }
 }
 
 /// `?from=&to=&interval=&depth=&empty=` — Reports › Accounts. The window is
@@ -4675,24 +4676,7 @@ pub(crate) async fn accounts(
         ..CashFlowQuery::default()
     })?;
     compute(move || {
-        let (from, to, interval, depth) = match window {
-            CashFlowWindow::Range {
-                from,
-                to,
-                interval,
-                depth,
-            } => (from, to, interval, depth),
-            CashFlowWindow::Trailing(window) => {
-                let buckets = ledgeline_core::reports::last_n_buckets(
-                    &window.end,
-                    window.interval,
-                    window.count,
-                )?;
-                let first = buckets.first().cloned().unwrap_or_default();
-                let (from, _) = ledgeline_core::reports::bucket_span(&first, &window.end)?;
-                (from, window.end, Some(window.interval), window.depth)
-            }
-        };
+        let (from, to, interval, depth) = window.columns()?;
         let journal = &snapshot.journal;
         let types = ledgeline_core::reports::AccountTypes::from_declared(declared_types(
             &account_decls(journal),
@@ -4766,25 +4750,8 @@ pub(crate) async fn cashflow(
     let window = CashFlowWindow::resolve(query)?;
 
     compute(move || {
-        let (from, to, interval, depth) = match window {
-            CashFlowWindow::Range {
-                from,
-                to,
-                interval,
-                depth,
-            } => (from, to, interval, depth),
-            CashFlowWindow::Trailing(window) => {
-                let buckets = ledgeline_core::reports::last_n_buckets(
-                    &window.end,
-                    window.interval,
-                    window.count,
-                )?;
-                let first = buckets.first().cloned().unwrap_or_default();
-                let (from, _) = ledgeline_core::reports::bucket_span(&first, &window.end)?;
-                (from, window.end, Some(window.interval), window.depth)
-            }
-        };
-        let prices = report_prices(&snapshot.journal)?;
+        let (from, to, interval, depth) = window.columns()?;
+        let prices = snapshot.view.report_prices(&snapshot.journal)?;
         let converted = cash_flow_statement_converted(
             &snapshot.journal.transactions,
             &prices,
