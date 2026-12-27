@@ -14,7 +14,7 @@
     import {listenForMenuZoom} from "#ui/theme/zoom.svelte.js";
     import {APP_NAME, app} from "#lib/app.svelte.js";
     import {ensureSession} from "#lib/api.js";
-    import {postToFrame} from "#lib/frame.js";
+    import {followTheme} from "#lib/frameTheme.svelte.js";
     import {MENU_EVENT, REPORTER_KEY_GROUPS, isEnabled, menuAction, scopeLayer} from "#lib/keys/actions.js";
     import {handlerFor, provideActions, runAction} from "#lib/keys/registry.svelte.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
@@ -120,11 +120,7 @@
         untrack(() => track.useFolder(root));
     });
 
-    // The frame follows the theme at once (its page picks it up on reload).
-    $effect(() => {
-        const theme = uiPrefs.theme;
-        postToFrame(app.frame, {lr: 1, type: "theme", theme});
-    });
+    followTheme(app, uiPrefs);
 
     // A notice goes after a few seconds.
     $effect(() => {
