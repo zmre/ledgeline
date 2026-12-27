@@ -4170,3 +4170,20 @@ async fn incomestatement_budget_column_counts_periods_from_the_first_posting_dat
         assert_eq!(shown, goal, "{from}..{to}");
     }
 }
+
+/// A backwards range is refused on both P&L routes, with an interval or not,
+/// never answered with an empty statement.
+#[tokio::test]
+async fn a_backwards_incomestatement_range_is_400() {
+    let journal = sample_journal();
+    for route in [
+        "grouped?compare=none&",
+        "grouped?",
+        "grouped?compare=none&interval=monthly&",
+        "flows?",
+    ] {
+        let uri = format!("/api/reports/incomestatement/{route}from=2026-03-01&to=2026-01-01");
+        let (status, _, _) = get_on(&journal, &uri).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+    }
+}

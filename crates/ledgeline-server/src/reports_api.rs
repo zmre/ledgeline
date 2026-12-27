@@ -4420,9 +4420,7 @@ pub(crate) async fn incomestatement_grouped(
             )));
         }
     };
-    if grain.is_some() {
-        check_range(&from, &to, grain)?;
-    }
+    check_range(&from, &to, grain)?;
     let depth = query.depth;
     let with_budget = match query.budget.as_deref() {
         None | Some("0") => false,
@@ -4528,6 +4526,7 @@ pub(crate) async fn incomestatement_flows(
         format!("{}-01-01", periods::bucket_key(&today, Interval::Yearly))
     })?;
     let to = parse_date("to", query.to, || today)?;
+    check_range(&from, &to, None)?;
 
     compute(move || {
         let journal = &snapshot.journal;
