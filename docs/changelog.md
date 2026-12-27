@@ -156,6 +156,9 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 - **A transaction is not added twice when its recognition schedule fails to save.** Saving again now writes only the schedule.
 - **An edit or delete can no longer land on another transaction when the journal changes underneath.** If a sync or another window adds an entry while you are typing in a row or confirming a delete, Ledgeline now cancels it and says so, unless the transaction is unchanged.
 When a filtered journal's totals can't be loaded, Insights says so and offers Retry, instead of showing zeros as if there were no income or spending.
+Bank sync's status can no longer go back to what it showed before a change you just made, such as a source you removed.
+Mapping QuickBooks accounts works again after the journal was changed by another program, instead of being refused each time.
+A percentage change is left blank when either figure also holds something without a price, instead of covering only the part in dollars.
 
 ## 0.5.0
 
