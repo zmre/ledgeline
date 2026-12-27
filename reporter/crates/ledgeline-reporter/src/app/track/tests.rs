@@ -220,6 +220,61 @@ async fn a_check_off_logs_and_undo_takes_it_out() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+impl Harness {
+    /// Log `value` for the run tracker and answer its undo token.
+    async fn log_run(&self, value: &str) -> Value {
+        let (status, logged) = self
+            .call(
+                "POST",
+                "/api/track/log",
+                Some(json!({"tracker": "run", "value": value, "today": TODAY})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{logged}");
+        logged["undo"].clone()
+    }
+
+    async fn undo(&self, token: &Value) -> (StatusCode, Value) {
+        self.call("POST", "/api/track/undo", Some(json!({"undo": token})))
+            .await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn entries_undo_one_after_another() {
+    let h = harness();
+    let before = h.read("log.journal");
+    let first = h.log_run("3").await;
+    let between = h.read("log.journal");
+    let second = h.log_run("4").await;
+    let (status, body) = h.undo(&second).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.read("log.journal"), between);
+    // The first undo replaced the file: the one before it still applies.
+    let (status, body) = h.undo(&first).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.read("log.journal"), before);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_undo_that_could_not_write_can_be_tried_again() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let h = harness();
+    let before = h.read("log.journal");
+    let token = h.log_run("3").await;
+    let mode = |mode| {
+        std::fs::set_permissions(&h.root, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    };
+    mode(0o555);
+    let (status, body) = h.undo(&token).await;
+    mode(0o755);
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    let (status, body) = h.undo(&token).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.read("log.journal"), before);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn undo_refuses_when_the_file_changed_since() {
     let h = harness();
@@ -394,6 +449,32 @@ async fn save_as_report_writes_a_new_file_and_never_overwrites() {
         )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_detail_measures_a_quarterly_goal_by_the_quarter() {
+    // The blocks read the real clock.
+    let today = crate::app::blocks::local_today();
+    let h = harness_over(|root| {
+        std::fs::create_dir_all(root).expect("mkdir");
+        let text = format!(
+            "commodity 1.0 mi\naccount run  ; track: sum, unit: mi\n\n\
+             ~ quarterly\n    (run)  300 mi\n\n{today}\n    (run)  40 mi\n"
+        );
+        std::fs::write(root.join("main.journal"), text).expect("write");
+    });
+    let (status, body) = h
+        .call("GET", "/api/track/detail?tracker=run&interval=M", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let goal = body["blocks"]
+        .as_array()
+        .expect("blocks")
+        .iter()
+        .find(|b| b["title"] == "Goal")
+        .expect("a goal block")
+        .to_string();
+    assert!(goal.contains("40.0 mi of 300.0 mi"), "{goal}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -840,6 +921,70 @@ fn journals_are_named_by_what_tells_them_apart() {
     );
 }
 
+/// A list or a preview reuses the parse until a file changes, wherever the
+/// file is and whether or not a watcher has said so.
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_share_a_parse_and_see_an_edit_at_once() {
+    use super::{ReadBooks, read_books};
+    let h = harness_over(|root| {
+        std::fs::create_dir_all(root).expect("mkdir");
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).expect("write");
+        write(
+            "main.journal",
+            "account run  ; track: sum\n\ninclude ../outside.journal\n",
+        );
+        write("../outside.journal", &format!("{TODAY}\n    (run)  3\n"));
+    });
+    let folder = h.state.folder().expect("open");
+    let journal = ledgeline_core::vault::VaultPath::new("main.journal").expect("a path");
+    let shared = || match read_books(&folder, &journal).expect("reads") {
+        ReadBooks::Shared(inputs, _) => inputs,
+        ReadBooks::Own(_) => panic!("parsed again"),
+    };
+    assert!(Arc::ptr_eq(&shared(), &shared()));
+    assert_eq!(h.tracker("run").await["card"]["value"], "3");
+
+    std::fs::write(
+        h.root.join("../outside.journal"),
+        format!("{TODAY}\n    (run)  5\n"),
+    )
+    .expect("write");
+    assert_eq!(h.tracker("run").await["card"]["value"], "5");
+    let (status, body) = quick(&h, json!({"line": "2 run"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_trackers_goal_is_announced_too() {
+    let h = harness_over(|root| {
+        std::fs::create_dir_all(root).expect("mkdir");
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).expect("write");
+        write(
+            "main.journal",
+            "account run  ; track: sum\n\ninclude goals.journal\n",
+        );
+        write("goals.journal", "~ weekly\n    (run)  20\n");
+    });
+    let mut changes = h.state.folder().expect("open").subscribe();
+    let (status, body) = h
+        .call(
+            "POST",
+            "/api/track/new",
+            Some(json!({"account": "bike", "kind": "sum", "goal": {"period": "weekly", "amount": "50"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["goal"]["file"], "goals.journal");
+    let announced = [(); 2].map(|()| changes.try_recv().map(|c| c.paths.clone()).ok());
+    assert_eq!(
+        announced,
+        [
+            Some(vec!["main.journal".to_string()]),
+            Some(vec!["goals.journal".to_string()])
+        ]
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_is_announced_at_once() {
     let h = harness();
@@ -913,6 +1058,36 @@ async fn a_full_entry_previews_writes_and_undoes_like_a_quick_one() {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(h.read("main.journal"), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_comma_that_could_be_a_decimal_mark_is_refused() {
+    let h = harness();
+    let before = (h.read("main.journal"), h.read("log.journal"));
+    let mut entry = book(true);
+    entry["rows"][1]["amount"] = json!("4,50");
+    let goal = json!({"tracker": "fitness:run", "period": "weekly", "amount": "2,5"});
+    for (method, uri, body, instead) in [
+        ("POST", "/api/track/entry", entry, "write 4.50"),
+        ("PUT", "/api/track/goal", goal, "write 2.5"),
+    ] {
+        let (status, body) = h.call(method, uri, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {body}");
+        let error = body["error"].as_str().expect("a reason");
+        assert!(error.contains(instead), "{uri}: {error}");
+    }
+    assert_eq!((h.read("main.journal"), h.read("log.journal")), before);
+    // A comma that groups thousands is unambiguous.
+    let mut entry = book(true);
+    entry["rows"][1]["amount"] = json!("1,540");
+    let (status, body) = h.call("POST", "/api/track/entry", Some(entry)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["logged"]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("1540 min")),
+        "{body}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

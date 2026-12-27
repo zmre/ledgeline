@@ -29,7 +29,7 @@ use ledgeline_core::edit::{JournalEditor, render_amount};
 use ledgeline_core::model::Journal;
 use ledgeline_core::parse::{ParsedJournal, commodity_directive_symbol, parse_journal_in};
 use ledgeline_core::time::TimeFormat;
-use ledgeline_core::vault::{Vault, VaultError, VaultPath};
+use ledgeline_core::vault::{Vault, VaultPath};
 
 use super::TrackError;
 use super::entry::{Outside, amount_in};
@@ -122,6 +122,11 @@ pub(crate) fn editor_texts(editor: &mut JournalEditor) -> Vec<(VaultPath, String
 /// `unit` when the editor's journal doesn't declare it.
 pub(crate) fn missing_in_editor(editor: &mut JournalEditor, unit: Option<&str>) -> Option<String> {
     let unit = unit.filter(|u| !u.is_empty())?;
+    // The parsed journal usually answers; only a symbol-only directive needs
+    // the files' text (a big price file's too), copied to be read.
+    if declared_in(editor.journal(), std::iter::empty()).contains(unit) {
+        return None;
+    }
     let texts = editor_texts(editor);
     let declared = declared_in(editor.journal(), texts.iter().map(|(_, t)| t.as_str()));
     (!declared.contains(unit)).then(|| unit.to_string())
@@ -237,13 +242,7 @@ pub fn declare_commodity(
     }
     vault
         .replace(&file, new_text.as_bytes(), &revision)
-        .map_err(|error| match error {
-            VaultError::Changed { .. } => TrackError::Changed,
-            other => TrackError::Write {
-                path: file.to_string(),
-                message: std::io::Error::from(other.kind()).to_string(),
-            },
-        })?;
+        .map_err(|error| TrackError::writing(&file, &error))?;
     Ok(CommodityDeclared {
         file,
         line,

@@ -9,7 +9,7 @@ import {tick} from "svelte";
 import {app} from "#lib/app.svelte.js";
 import {localToday} from "#ui/format/localToday.js";
 import {problems, type Problem} from "#lib/problems.svelte.js";
-import {declareCommodity, fetchEntryData, fetchSlots, fetchTrackers, logEntry, undoEntry, type LogInput} from "./api.js";
+import {declareCommodity, fetchEntryData, fetchSlots, fetchTrackers, logEntry, TrackRequestError, undoEntry, type LogInput} from "./api.js";
 import {filterTrackers, nextSort, sortTrackers, type TrackerSort} from "./find.js";
 import {chosenTags} from "./format.js";
 import type {EntryData, Logged, Slot, Tracker, TrackList} from "./types.js";
@@ -64,6 +64,7 @@ export class TrackStore {
     /** The value typed per card ({@link cardKey}). */
     typed = $state<Record<string, string>>({});
     undos = $state<Undoable[]>([]);
+    private undoing: Promise<void> = Promise.resolve();
     quickOpen = $state(false);
     newOpen = $state(false);
     commodity = $state<CommodityQuestion | null>(null);
@@ -298,18 +299,30 @@ export class TrackStore {
         if (logged.undeclaredCommodity !== null) this.commodity = {journal, unit: logged.undeclaredCommodity, near: logged.account};
     }
 
-    async undoLast(): Promise<void> {
+    /** Undo the last entry. One at a time, so ⌘Z twice takes out two. */
+    undoLast(): Promise<void> {
+        this.undoing = this.undoing.then(() => this.undoOne());
+        return this.undoing;
+    }
+
+    private async undoOne(): Promise<void> {
         const last = this.undos.at(-1);
         if (last === undefined) {
             app.say("Nothing to undo.");
             return;
         }
-        this.undos = this.undos.slice(0, -1);
+        const forget = (): void => {
+            this.undos = this.undos.filter(({token}) => token !== last.token);
+        };
         try {
             await undoEntry(last.token);
+            forget();
             app.say(`Undid ${last.label}.`);
             await this.load();
         } catch (error) {
+            // Kept to try again, unless the server no longer has it or the
+            // file changed since (that one is undone by hand).
+            if (error instanceof TrackRequestError && (error.status === 404 || error.conflict)) forget();
             app.say(message(error), "error");
         }
     }

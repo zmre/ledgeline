@@ -217,6 +217,15 @@ impl Tracker {
     pub fn leaf(&self) -> &str {
         self.account.rsplit(':').next().unwrap_or(&self.account)
     }
+
+    /// Whether an amount in `commodity` is in what the tracker counts: its
+    /// unit, a plain alias of it, or a bare number.
+    #[must_use]
+    pub fn counts_in(&self, commodity: &str) -> bool {
+        commodity.is_empty()
+            || self.unit.as_deref().is_none_or(|unit| unit == commodity)
+            || self.unit_aliases.iter().any(|alias| alias == commodity)
+    }
 }
 
 /// Every tracker in a journal, sorted by account, and what couldn't be read.

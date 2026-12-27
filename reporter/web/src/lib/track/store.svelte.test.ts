@@ -5,7 +5,8 @@ import * as api from "./api.js";
 import {cardKey, TrackStore} from "./store.svelte.js";
 import type {EntryData, Logged, Tracker, TrackList} from "./types.js";
 
-vi.mock("./api.js", () => ({
+vi.mock("./api.js", async (original) => ({
+    ...(await original<typeof api>()),
     fetchTrackers: vi.fn(),
     logEntry: vi.fn(),
     undoEntry: vi.fn(),
@@ -90,6 +91,40 @@ describe("per-card state", () => {
         await store.logTyped(work);
         expect(vi.mocked(api.logEntry).mock.calls[0][0]).toMatchObject({journal: "work.journal", value: "81", tags: []});
         expect(store.typed[cardKey(home)]).toBe("80");
+    });
+});
+
+describe("undo", () => {
+    beforeEach(() => {
+        vi.mocked(api.undoEntry).mockReset();
+        store.undos = [
+            {token: "u1", label: "first"},
+            {token: "u2", label: "second"},
+        ];
+    });
+
+    it("keeps an entry whose undo failed, to try again", async () => {
+        vi.mocked(api.undoEntry).mockRejectedValueOnce(new api.TrackRequestError("could not be written", 500));
+        await store.undoLast();
+        expect(store.undos.map((u) => u.token)).toEqual(["u1", "u2"]);
+        await store.undoLast();
+        expect(vi.mocked(api.undoEntry).mock.calls).toEqual([["u2"], ["u2"]]);
+        expect(store.undos.map((u) => u.token)).toEqual(["u1"]);
+    });
+
+    it("forgets an entry that can't be undone any more", async () => {
+        for (const status of [404, 409]) {
+            store.undos = [{token: "u1", label: "first"}];
+            vi.mocked(api.undoEntry).mockRejectedValueOnce(new api.TrackRequestError("no", status));
+            await store.undoLast();
+            expect(store.undos).toEqual([]);
+        }
+    });
+
+    it("takes out two entries when asked twice at once", async () => {
+        await Promise.all([store.undoLast(), store.undoLast()]);
+        expect(vi.mocked(api.undoEntry).mock.calls).toEqual([["u2"], ["u1"]]);
+        expect(store.undos).toEqual([]);
     });
 });
 

@@ -43,8 +43,7 @@ use super::entry::{
     read_back_one, target_fitting, write_transaction,
 };
 use super::model::{Trackers, effective_tags, posting_date};
-use super::{TrackError, check_tags};
-use crate::render::dates::Day;
+use super::{TrackError, check_account, check_date, check_tags};
 
 /// The most rows one entry holds.
 pub const MAX_ROWS: usize = 40;
@@ -199,24 +198,6 @@ fn check_balance(rows: &[Row]) -> Result<(), TrackError> {
     )))
 }
 
-/// Why `account` can't be written as a posting's account, if it can't.
-fn check_account(account: &str) -> Result<(), &'static str> {
-    if account.trim().is_empty() {
-        return Err("is not an account; give each row an account");
-    }
-    if account != account.trim()
-        || account.contains("  ")
-        || account.contains(['\t', ';', '(', ')', '[', ']'])
-        || account.chars().any(char::is_control)
-    {
-        return Err("can't be written as an account name");
-    }
-    if account.chars().count() > MAX_TEXT_CHARS {
-        return Err("is too long for an account name");
-    }
-    Ok(())
-}
-
 /// Why `commodity` can't be written, if it can't.
 fn check_commodity(commodity: &str) -> Result<(), String> {
     if commodity.chars().count() > MAX_COMMODITY_CHARS {
@@ -264,12 +245,7 @@ fn check_comment(text: &str, what: &str) -> Result<(), String> {
 /// [`TrackError::Invalid`] for a bad date, description, note, tag, row or
 /// balance (see [`check_rows`]), or text that doesn't read back as asked.
 pub fn full_transaction(journal: &Journal, entry: &FullEntry) -> Result<Transaction, TrackError> {
-    if Day::parse(&entry.date).is_none() || entry.date.len() != 10 {
-        return Err(TrackError::Invalid(format!(
-            "`{}` is not a date (YYYY-MM-DD)",
-            entry.date
-        )));
-    }
+    check_date(&entry.date)?;
     let description = entry.description.trim();
     check_text(description, "a description").map_err(TrackError::Invalid)?;
     let note = entry.note.trim();

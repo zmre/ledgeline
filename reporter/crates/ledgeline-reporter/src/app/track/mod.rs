@@ -38,10 +38,11 @@
 //! report never overwrites a file and goes only where Reporter may write
 //! ([`reporter_core::ReportRoot::may_write`]).
 //!
-//! **Undo** keeps the file's bytes from before the entry and after it, in
-//! memory, for the last [`UNDO_DEPTH`] entries of this run. Undoing puts the
-//! "before" bytes back only when the file still holds exactly the "after"
-//! bytes (revision-checked at the write); anything else since then refuses.
+//! **Undo** remembers where in its file each of the last [`UNDO_DEPTH`]
+//! entries of this run went (after a date sort, the file as it was), in
+//! memory. Undoing takes the entry out only when the file still holds exactly
+//! what the entry left (over the revision just read); anything else since
+//! then refuses, and the entry stays undoable until it is undone.
 //!
 //! **Live.** After every write (an entry, an undo, a goal, a directive) the
 //! server announces the file at once on the `changed` stream, as the
@@ -63,12 +64,13 @@
 //! template is a transaction tagged `template:NAME`; its rows prefill full
 //! entry, and the entry made from it goes to the template's file without
 //! the tag. Templates are read from the books on every request (nothing is
-//! cached or configured); a tie of names is a warning in the list's
+//! stored or configured); a tie of names is a warning in the list's
 //! `warnings`, which the Problems drawer shows.
 
 pub(crate) mod accounts;
 mod wire;
 
+use std::ops::{Deref, Range};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -77,12 +79,11 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
-use ledgeline_core::Dec;
 use ledgeline_core::edit::JournalEditor;
 use ledgeline_core::parse::{ParsedJournal, parse_journal_in};
-use ledgeline_core::vault::{Revision, Vault, VaultError, VaultPath};
+use ledgeline_core::vault::{Fingerprint, Vault, VaultError, VaultPath};
+use ledgeline_core::{Dec, DecError};
 use ledgeline_shell::security::no_store_json;
-use reporter_core::InputsError;
 use reporter_core::render::dates::Day;
 use reporter_core::report::{Frontmatter, Report};
 use reporter_core::track::goals::goals;
@@ -93,6 +94,7 @@ use reporter_core::track::{
     Template, Templates, TrackError, Trackers, Value, declared_commodities, entry_accounts,
     entry_commodities, quick, summary,
 };
+use reporter_core::{Inputs, InputsError};
 use serde::Deserialize;
 
 use super::api::{ApiError, ApiResult, blocking, body, open_folder};
@@ -122,7 +124,7 @@ pub(crate) struct TrackState {
 #[derive(Default)]
 struct Undos {
     next: u64,
-    stack: Vec<Undo>,
+    stack: Vec<Arc<Undo>>,
 }
 
 /// One entry that can be taken out again.
@@ -130,9 +132,35 @@ struct Undo {
     token: String,
     root: PathBuf,
     file: VaultPath,
-    before: Vec<u8>,
-    after: Vec<u8>,
-    after_revision: Revision,
+    /// The content the entry left: undo applies only while the file holds it.
+    after: Fingerprint,
+    restore: Restore,
+}
+
+/// How an undo gets the bytes before an entry back.
+enum Restore {
+    /// The entry is these bytes of the file: take them out.
+    Cut(Range<usize>),
+    /// A date sort moved other entries too: the file as it was.
+    Whole(Vec<u8>),
+}
+
+impl Restore {
+    /// How to get `before` back from `after`: only for a write that is one
+    /// insertion, or that `sorted` the file.
+    fn of(before: Vec<u8>, after: &[u8], sorted: bool) -> Option<Self> {
+        match insertion(&before, after) {
+            Some(entry) => Some(Self::Cut(entry)),
+            None => sorted.then_some(Self::Whole(before)),
+        }
+    }
+
+    fn before(&self, after: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Cut(entry) => [&after[..entry.start], &after[entry.end..]].concat(),
+            Self::Whole(before) => before.clone(),
+        }
+    }
 }
 
 /// The routes (the token is checked around them, with the rest of `/api`).
@@ -305,6 +333,58 @@ pub(crate) fn parse_books(
         .map_err(|e| TrackError::Journal(e.to_string()))
 }
 
+/// One of Track's journals, parsed for a request that only reads.
+enum ReadBooks {
+    /// The parse the open report's blocks share, and where in it.
+    Shared(Arc<Inputs>, usize),
+    Own(Box<ParsedJournal>),
+}
+
+impl Deref for ReadBooks {
+    type Target = ParsedJournal;
+
+    fn deref(&self) -> &ParsedJournal {
+        match self {
+            Self::Shared(inputs, at) => &inputs.parsed()[*at],
+            Self::Own(parsed) => parsed,
+        }
+    }
+}
+
+/// `journal` for a request that only reads (a list, a preview): the
+/// pre-flight's parse while every file it read still holds what it did, so
+/// typing doesn't parse the books again. The check is Track's own because the
+/// watcher may not watch a file outside the folder, and says a change late.
+/// Books a report refuses (an include that can't be read) may still do for
+/// Track, so those are parsed here. A write always parses for itself.
+fn read_books(folder: &OpenFolder, journal: &VaultPath) -> Result<ReadBooks, TrackError> {
+    let shared = folder.preflighted(journal).or_else(|| {
+        let inputs = folder.inputs(std::slice::from_ref(journal)).ok()?;
+        Some((inputs, 0))
+    });
+    if let Some((inputs, at)) = shared
+        && inputs.parsed().get(at).is_some()
+        && unchanged(folder, &inputs)
+    {
+        return Ok(ReadBooks::Shared(inputs, at));
+    }
+    parse_books(&*books_vault(folder), journal).map(|parsed| ReadBooks::Own(Box::new(parsed)))
+}
+
+/// Whether every file `inputs` read still holds the bytes it read (one it
+/// looked for and didn't find has an empty revision).
+fn unchanged(folder: &OpenFolder, inputs: &Inputs) -> bool {
+    // The vault that read them: it has been told which links out to follow.
+    let vault = folder.report_root().vault();
+    inputs.sources().iter().all(|source| {
+        let now = vault
+            .read_pinned(&source.path, None)
+            .map(|(_, revision)| revision.token())
+            .unwrap_or_default();
+        now == source.revision
+    })
+}
+
 fn parse(vault: &dyn Vault, main: &VaultPath) -> Result<ParsedJournal, ApiError> {
     Ok(parse_books(vault, main)?)
 }
@@ -382,10 +462,9 @@ async fn list(State(state): State<AppState>, Query(query): Query<ListQuery>) -> 
     };
     let body = blocking(move || {
         let (journals, mut warnings) = track_books(&folder)?;
-        let vault = books_vault(&folder);
         let mut trackers = Vec::new();
         for journal in &journals {
-            match parse_books(&*vault, journal) {
+            match read_books(&folder, journal) {
                 Ok(parsed) => {
                     let (list, w) = trackers_of(journal, &parsed, &today);
                     trackers.extend(list);
@@ -525,7 +604,7 @@ fn log_options(auto_sort: bool) -> LogOptions {
 }
 
 /// Run `write` (an entry), keep what undo needs, announce the file, and
-/// answer with what was written. Undo keeps the bytes the write itself read
+/// answer with what was written. Undo goes by the bytes the write itself read
 /// and wrote ([`Logged::write`], revision-checked), never a read of its own,
 /// so an outside edit can't be taken for "before"; and only when the write
 /// is exactly an insertion into them (or a date sort of them).
@@ -542,19 +621,18 @@ fn with_undo(
         after,
         revision,
     } = logged.write;
-    let undo = (logged.moved > 0 || is_insertion(&before, &after)).then(|| {
+    let undo = Restore::of(before, &after, logged.moved > 0).map(|restore| {
         track.push_undo(
             folder.root().to_path_buf(),
             logged.target.file.clone(),
-            before,
-            after,
-            revision,
+            revision.fingerprint,
+            restore,
         )
     });
     Ok(serde_json::json!({
         "account": logged.account,
         "file": logged.target.file.as_str(),
-        "why": why_word(logged.target.why),
+        "why": logged.target.why.phrase(),
         "text": logged.text,
         "moved": logged.moved,
         "undeclaredCommodity": logged.undeclared_commodity,
@@ -563,10 +641,10 @@ fn with_undo(
     }))
 }
 
-/// Whether `after` is `before` with bytes inserted at one place.
-fn is_insertion(before: &[u8], after: &[u8]) -> bool {
+/// The bytes of `after` that make it `before` with one insertion, if it is.
+fn insertion(before: &[u8], after: &[u8]) -> Option<Range<usize>> {
     if after.len() <= before.len() {
-        return false;
+        return None;
     }
     let prefix = before.iter().zip(after).take_while(|(a, b)| a == b).count();
     let suffix = before[prefix..]
@@ -575,18 +653,7 @@ fn is_insertion(before: &[u8], after: &[u8]) -> bool {
         .zip(after[prefix..].iter().rev())
         .take_while(|(a, b)| a == b)
         .count();
-    prefix + suffix == before.len()
-}
-
-fn why_word(why: reporter_core::track::entry::Why) -> &'static str {
-    use reporter_core::track::entry::Why;
-    match why {
-        Why::FileTag => "its file: tag",
-        Why::LatestPosting => "its latest entry",
-        Why::Declaration => "its account directive",
-        Why::Main => "the main journal",
-        Why::Template => "its template",
-    }
+    (prefix + suffix == before.len()).then(|| prefix..after.len() - suffix)
 }
 
 impl TrackState {
@@ -594,35 +661,32 @@ impl TrackState {
         &self,
         root: PathBuf,
         file: VaultPath,
-        before: Vec<u8>,
-        after: Vec<u8>,
-        after_revision: Revision,
+        after: Fingerprint,
+        restore: Restore,
     ) -> String {
         let mut undos = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
         undos.next += 1;
         let token = format!("u{}", undos.next);
-        undos.stack.push(Undo {
+        undos.stack.push(Arc::new(Undo {
             token: token.clone(),
             root,
             file,
-            before,
             after,
-            after_revision,
-        });
+            restore,
+        }));
         let excess = undos.stack.len().saturating_sub(UNDO_DEPTH);
         undos.stack.drain(..excess);
         token
     }
 
-    fn take_undo(&self, token: &str) -> Option<Undo> {
-        let mut undos = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
-        let at = undos.stack.iter().position(|u| u.token == token)?;
-        Some(undos.stack.remove(at))
+    fn undo_of(&self, token: &str) -> Option<Arc<Undo>> {
+        let undos = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
+        undos.stack.iter().find(|u| u.token == token).cloned()
     }
 
-    fn put_back(&self, undo: Undo) {
+    fn forget_undo(&self, token: &str) {
         let mut undos = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
-        undos.stack.push(undo);
+        undos.stack.retain(|u| u.token != token);
     }
 }
 
@@ -642,7 +706,7 @@ async fn undo(
     let _write = track.writes.lock().await;
     let track = Arc::clone(&track);
     let file = blocking(move || {
-        let entry = track.take_undo(&undo).ok_or_else(|| {
+        let entry = track.undo_of(&undo).ok_or_else(|| {
             ApiError::status(
                 StatusCode::NOT_FOUND,
                 "that entry can't be undone any more (only this session's last entries can)",
@@ -655,19 +719,23 @@ async fn undo(
             ));
         }
         let vault = books_vault(&folder);
-        let current = vault
-            .read(&entry.file)
+        // The revision is the file's as it is now: an undo of a later entry
+        // replaced the one this entry's write left.
+        let (current, revision) = vault
+            .read_pinned(&entry.file, None)
             .map_err(|e| ApiError::internal(format!("{}: {}", entry.file, e.kind())))?;
-        if current != entry.after {
-            let file = entry.file.to_string();
-            track.put_back(entry);
+        if !entry.after.content_matches(&revision.fingerprint) {
             return Err(ApiError::status(
                 StatusCode::CONFLICT,
-                format!("{file} changed since that entry was made, so it wasn't undone; remove it by hand"),
+                format!(
+                    "{} changed since that entry was made, so it wasn't undone; remove it by hand",
+                    entry.file
+                ),
             ));
         }
-        match vault.replace(&entry.file, &entry.before, &entry.after_revision) {
+        match vault.replace(&entry.file, &entry.restore.before(&current), &revision) {
             Ok(_) => {
+                track.forget_undo(&undo);
                 announce(&folder, &entry.file);
                 Ok(entry.file.to_string())
             }
@@ -817,11 +885,16 @@ async fn quick_log(
         let mut first_error: Option<ApiError> = None;
         let mut read = Vec::new();
         for main in asked {
-            let parsed = match parse(&*vault, &main) {
+            let parsed = if request.log {
+                parse_books(&*vault, &main).map(|parsed| ReadBooks::Own(Box::new(parsed)))
+            } else {
+                read_books(&folder, &main)
+            };
+            let parsed = match parsed {
                 Ok(parsed) => parsed,
                 // One that can't be read is no reason to refuse another's.
                 Err(_) if !read.is_empty() => continue,
-                Err(error) => return Err(error),
+                Err(error) => return Err(error.into()),
             };
             let trackers = Trackers::read(&parsed.journal);
             match read_line(&parsed, &trackers, &request, &today, date.as_deref()) {
@@ -974,14 +1047,13 @@ pub(crate) fn pinned(state: &AppState) -> Vec<Favourite> {
 /// journal and tracker (or template) it is, or that it isn't in the books
 /// any more.
 fn slots(folder: &OpenFolder, pinned: &[Favourite]) -> Result<Vec<serde_json::Value>, ApiError> {
-    let vault = books_vault(folder);
     let mut trackers: Vec<(VaultPath, reporter_core::track::Tracker)> = Vec::new();
     let mut accounts: Vec<(VaultPath, Vec<String>)> = Vec::new();
     let mut templates: Vec<(VaultPath, Template)> = Vec::new();
     let journals = track_journals(folder)?;
     let places = Places::new(&journals);
     for journal in journals {
-        let Ok(parsed) = parse_books(&*vault, &journal) else {
+        let Ok(parsed) = read_books(folder, &journal) else {
             continue;
         };
         let read = Trackers::read(&parsed.journal);
@@ -1184,7 +1256,7 @@ async fn templates(State(state): State<AppState>) -> ApiResult {
         let mut commodities = Vec::new();
         let mut warnings = Vec::new();
         for journal in track_journals(&folder)? {
-            match parse_books(&*vault, &journal) {
+            match read_books(&folder, &journal) {
                 Ok(parsed) => {
                     let declared = declared_commodities(&parsed);
                     commodities.push(serde_json::json!({
@@ -1274,9 +1346,10 @@ fn full_entry_of(request: &EntryBody, today: &str) -> Result<FullEntry, ApiError
         .map(|(at, row)| {
             let amount = match row.amount.as_deref().map(str::trim) {
                 None | Some("") => None,
-                Some(text) => Some(Dec::parse(text, '.').map_err(|_| {
-                    ApiError::bad_request(format!("row {}: `{text}` is not a number", at + 1))
-                })?),
+                Some(text) => Some(
+                    parse_amount(text)
+                        .map_err(|why| ApiError::bad_request(format!("row {}: {why}", at + 1)))?,
+                ),
             };
             Ok(Row {
                 account: row.account.trim().to_string(),
@@ -1346,7 +1419,7 @@ async fn full_entry(
         let preview = serde_json::json!({
             "journal": main.as_str(),
             "file": target.file.as_str(),
-            "why": why_word(target.why),
+            "why": target.why.phrase(),
             "date": entry.date,
             "text": ledgeline_core::edit::format_transaction(&txn),
         });
@@ -1447,9 +1520,20 @@ fn parse_period(text: &str) -> Result<GoalPeriod, ApiError> {
     })
 }
 
-fn parse_amount(text: &str) -> Result<Dec, ApiError> {
-    Dec::parse(text.trim(), '.')
-        .map_err(|_| ApiError::bad_request(format!("{text:?} is not a number")))
+/// A typed amount, with `.` as its decimal mark; else why not. `2,5` is
+/// refused, not read as 25: only a comma between thousands is clear.
+fn parse_amount(text: &str) -> Result<Dec, String> {
+    let text = text.trim();
+    Dec::parse_strict(text, '.').map_err(|error| match error {
+        DecError::AmbiguousNumber { .. } => {
+            let instead = match text.matches([',', '.', ' ', '_', '\'']).count() {
+                1 => text.replace([',', ' ', '_', '\''], "."),
+                _ => "it like 1234.50".to_string(),
+            };
+            format!("`{text}` could be two different numbers; write {instead}")
+        }
+        _ => format!("`{text}` is not a number"),
+    })
 }
 
 async fn set_goal(
@@ -1465,7 +1549,7 @@ async fn set_goal(
         let period = parse_period(&request.period)?;
         let amount = match request.amount.as_deref().map(str::trim) {
             None | Some("") => None,
-            Some(text) => Some(parse_amount(text)?),
+            Some(text) => Some(parse_amount(text).map_err(ApiError::bad_request)?),
         };
         let written = reporter_core::track::set_goal(
             books_vault(&folder),
@@ -1579,7 +1663,12 @@ async fn new_tracker(
             .goal
             .as_ref()
             .filter(|g| !g.amount.trim().is_empty())
-            .map(|g| Ok::<_, ApiError>((parse_period(&g.period)?, parse_amount(&g.amount)?)))
+            .map(|g| {
+                Ok::<_, ApiError>((
+                    parse_period(&g.period)?,
+                    parse_amount(&g.amount).map_err(ApiError::bad_request)?,
+                ))
+            })
             .transpose()?;
         if goal.is_some() && kind == Kind::Level {
             return Err(ApiError::bad_request(
@@ -1618,10 +1707,15 @@ async fn new_tracker(
                     Some(amount),
                     Outside::WriteThrough,
                 ) {
-                    Ok(written) => serde_json::json!({
-                        "file": written.file.as_str(),
-                        "warning": written.warning,
-                    }),
+                    Ok(written) => {
+                        if written.changed {
+                            announce(&folder, &written.file);
+                        }
+                        serde_json::json!({
+                            "file": written.file.as_str(),
+                            "warning": written.warning,
+                        })
+                    }
                     Err(error) => serde_json::json!({ "error": error.to_string() }),
                 }
             }
@@ -1690,6 +1784,11 @@ struct DetailQuery {
     width: Option<u32>,
 }
 
+/// `today` ([`today_of`]'s) as a day.
+fn day_of(today: &str) -> Result<Day, ApiError> {
+    Day::parse(today).ok_or_else(|| ApiError::bad_request("today must be a date"))
+}
+
 fn interval_of(text: Option<&str>) -> Result<Interval, ApiError> {
     match text {
         None | Some("") => Ok(Interval::Week),
@@ -1715,7 +1814,7 @@ async fn detail(State(state): State<AppState>, Query(query): Query<DetailQuery>)
     let answer = blocking(move || {
         let main = pick_journal(&folder, query.journal.as_deref())?;
         let vault = books_vault(&folder);
-        let parsed = parse(&*vault, &main)?;
+        let parsed = read_books(&folder, &main)?;
         let journal = &parsed.journal;
         let trackers = Trackers::read(journal);
         let tracker = trackers.find(&query.tracker)?;
@@ -1734,10 +1833,12 @@ async fn detail(State(state): State<AppState>, Query(query): Query<DetailQuery>)
             .iter()
             .map(|entry| wire_entry(&*vault, entry))
             .collect();
+        let day = day_of(&today)?;
         let text = report_text(
             tracker,
             &tracker_goals,
             interval,
+            day,
             journal_entry(&main, &VaultPath::root()).as_deref(),
         );
         // Rendered as if saved at the root (its `journal:` is relative to it).
@@ -1753,7 +1854,7 @@ async fn detail(State(state): State<AppState>, Query(query): Query<DetailQuery>)
             &blocks::Sizes::default(),
             &Selector::All,
         )?;
-        let titles = reporter_core::track::report::blocks(tracker, &tracker_goals, interval);
+        let titles = reporter_core::track::report::blocks(tracker, &tracker_goals, interval, day);
         let rendered_blocks: Vec<serde_json::Value> = rendered
             .blocks
             .iter()
@@ -1875,6 +1976,7 @@ async fn save_report(
             tracker,
             &goals(&parsed.journal, tracker),
             interval,
+            day_of(&blocks::local_today())?,
             journal_entry(&main, &dir).as_deref(),
         );
         if dir.as_str().split('/').any(|part| part.starts_with('.')) {
