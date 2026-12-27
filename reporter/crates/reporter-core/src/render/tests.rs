@@ -593,6 +593,59 @@ fn streak_today_not_logged_and_rest_days() {
 }
 
 #[test]
+fn a_streak_ends_at_today_whatever_the_table_holds_after_it() {
+    // `-p "this month"` has a column for every day of the month.
+    let done = |n: usize| (0..n).map(|_| 1).chain(std::iter::repeat_n(0, 31 - n));
+    let month = |n: usize| {
+        table(
+            TableKind::Periodic,
+            days("2026-12-01", 31),
+            vec![row(
+                "habits:x",
+                done(n).map(|v| cell(&[("", v, 0)])).collect(),
+            )],
+        )
+    };
+    // Done through today, the 7th.
+    let r = render_text("Streak show=both score=yes", &month(7));
+    assert!(
+        r.alt_text.contains("current streak 7 days, best 7 days"),
+        "{}",
+        r.alt_text
+    );
+    let exact = table(
+        TableKind::Periodic,
+        days("2026-12-01", 7),
+        vec![row("habits:x", vec![cell(&[("", 1, 0)]); 7])],
+    );
+    assert_eq!(
+        r.alt_text,
+        render_text("Streak show=both score=yes", &exact).alt_text,
+        "the days to come don't lower the strength either"
+    );
+    assert!(!r.svg.unwrap().contains("2026-12-08"), "no dot after today");
+    // Not done yet today: the streak stands.
+    let r = render_text("Streak", &month(6));
+    assert!(
+        r.alt_text.contains("current streak 6 days"),
+        "{}",
+        r.alt_text
+    );
+    // A table that starts after today has nothing to count.
+    let later = table(
+        TableKind::Periodic,
+        days("2026-12-20", 3),
+        vec![row("habits:x", vec![cell(&[("", 1, 0)]); 3])],
+    );
+    let r = render_text("Streak", &later);
+    assert!(
+        r.alt_text.contains("current streak 0 days"),
+        "{}",
+        r.alt_text
+    );
+}
+
+#[test]
 fn actual_vs_goal_reads_each_row_in_its_commodity() {
     let t = table(
         TableKind::Budget,

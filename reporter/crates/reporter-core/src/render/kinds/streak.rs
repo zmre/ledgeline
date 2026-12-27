@@ -185,6 +185,13 @@ pub(super) fn draw(
     }
     let mut points = frame.points.clone();
     let today = ctx.today();
+    // Periods still to come (`-p "this month"` has a column for each) are
+    // neither done nor missed.
+    if let Some(t) = today
+        && let Some(ahead) = points.iter().position(|p| p.start.is_some_and(|s| s > t))
+    {
+        points.truncate(ahead);
+    }
     let virtual_from = points.len();
     if let Some(t) = today {
         extend_to_today(&mut points, frame.grain, t);

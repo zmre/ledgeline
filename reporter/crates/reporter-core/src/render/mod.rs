@@ -34,7 +34,8 @@
 //!   or meets its `~` goal (`of=goal`, where periods with no goal are rest
 //!   periods: skipped, never breaking a streak). The period holding today
 //!   counts when done and is skipped when not ("not yet"). Periods between
-//!   the table's last column and today are missed. `score=yes` is Loop
+//!   the table's last column and today are missed; periods after today are
+//!   left out. `score=yes` is Loop
 //!   Habit Tracker's habit strength: `s ← s·m + v·(1−m)` per counted period,
 //!   `m = 0.5^(1/13)` (a 13-period half-life), `v` = 1 when done, else 0;
 //!   with `of=goal`, `v = min(actual ÷ goal, 1)` (partial credit). Rest

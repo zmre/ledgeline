@@ -263,7 +263,7 @@ Streak
 
 - A period is done when its value isn't zero, or with `of=goal`, when it meets its `~` goal. Periods with no goal, such as weekends under an `every weekday` goal, are rest periods: skipped, and they never break a streak.
 - The period holding today counts once it's done. Until then it shows as "not yet" and doesn't break the streak.
-- Periods between the last entry and today count as missed.
+- Periods between the last entry and today count as missed. Periods after today, such as the rest of `-p "this month"`, don't count at all.
 
 | Option | Values | Does |
 | --- | --- | --- |
