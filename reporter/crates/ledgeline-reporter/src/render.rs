@@ -178,14 +178,18 @@ fn write(file: &Path, svg: &str) -> Result<(), String> {
     std::fs::write(file, format!("{svg}\n")).map_err(|e| format!("{}: {e}", file.display()))
 }
 
+/// Whether `text` is a day that exists, as `YYYY-MM-DD`.
 pub(crate) fn is_iso_date(text: &str) -> bool {
     let b = text.as_bytes();
     b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && b.iter()
-            .enumerate()
-            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+        && b.iter().enumerate().all(|(i, c)| {
+            if i == 4 || i == 7 {
+                *c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
+        && text.parse::<chrono::NaiveDate>().is_ok()
 }
 
 fn ids(report: &Report) -> String {
