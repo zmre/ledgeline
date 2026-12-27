@@ -8,6 +8,8 @@ mod books_common;
 use books_common::*;
 use invoicer_core::books::{ApplyDeposit, Basis, BooksError, InvoiceBooks, Rebook, Send, Void};
 use invoicer_core::doc::Invoice;
+use invoicer_core::problem::ProblemCode;
+use invoicer_core::reconcile::{self, BookStates};
 use invoicer_core::table::words::Words;
 use ledgeline_core::Dec;
 use ledgeline_core::accrual::ops::OpsError;
@@ -115,6 +117,56 @@ fn the_fixture_books_are_in_step_with_their_files() {
         ids_blanked(draft.would_book.as_deref().expect("would book")),
         BOOKED_108
     );
+}
+
+/// 105 with no due date and no terms, booked (as releases before `due:` was
+/// always written did) without a `due:`: nobody edited it, so its books are
+/// in step, re-booking writes nothing, and a real edit still shows.
+#[test]
+fn an_invoice_booked_before_due_was_always_written_is_in_step() {
+    let dir = scratch("accrual", "due-unwritten");
+    let markdown = read(&dir, INV_105);
+    let undated = replace_once(
+        &replace_once(&markdown, "terms: 30\n", ""),
+        "due_date: 2026-12-10\n",
+        "",
+    );
+    write(&dir, INV_105, &undated);
+    let journal = read(&dir, "books.journal");
+    let journal = replace_once(
+        &journal,
+        "Invoice 105.md, due: 2026-12-10,",
+        "Invoice 105.md,",
+    );
+    write(&dir, "books.journal", &journal);
+    let in_step = || {
+        let (books, index) = open(&dir);
+        books.preview(&index, "105").expect("previews").in_step
+    };
+    assert_eq!(in_step(), Some(true));
+
+    let (books, index) = open(&dir);
+    let loaded = books.load().expect("loads");
+    let states = BookStates::build(loaded.journal(), Basis::of(&loaded), Default::default());
+    let drifted: Vec<String> = reconcile::audit(&books, &index, &loaded, &states, None)
+        .iter()
+        .filter(|p| p.code == ProblemCode::BooksOutOfDate)
+        .map(|p| p.message.clone())
+        .collect();
+    assert_eq!(drifted, Vec::<String>::new());
+
+    let (books, mut index) = open(&dir);
+    books.rebook(&mut index, &rebook("105")).expect("re-books");
+    assert_eq!(read(&dir, "books.journal"), journal);
+    assert_eq!(read(&dir, INV_105), undated);
+
+    // Terms stated in the file are a difference the books don't have.
+    write(
+        &dir,
+        INV_105,
+        &replace_once(&undated, "status: sent\n", "status: sent\nterms: 30\n"),
+    );
+    assert_eq!(in_step(), Some(false));
 }
 
 #[test]

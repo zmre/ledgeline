@@ -1,6 +1,6 @@
 //! Preview, send, re-book and void (ARCHITECTURE §4.1, §4.5).
 
-use super::spec::{DOCUMENT_TAG, InvoiceBooking, receivable_account};
+use super::spec::{DOCUMENT_TAG, DUE_TAG, InvoiceBooking, receivable_account};
 use super::{BooksError, Document, InvoiceBooks, check_generation};
 use crate::catalog::Catalog;
 use crate::company;
@@ -248,6 +248,21 @@ fn shape(txn: &Transaction) -> Shape {
             })
             .collect(),
     )
+}
+
+/// Whether `booked` is what `document` books now (`would`), by [`shape`].
+///
+/// A document with no due date and no terms is due on its date, and is booked
+/// with that `due:`. Books written before that was so have no `due:` for it:
+/// nothing about the invoice changed, so that alone is no difference.
+fn books_as(document: &Document, booked: &Transaction, would: &Transaction) -> bool {
+    let due_unwritten = document.invoice.header().due().is_none();
+    if due_unwritten && tag_value(&booked.tags, DUE_TAG).is_none() {
+        let mut undated = would.clone();
+        undated.tags.retain(|(name, _)| name != DUE_TAG);
+        return shape(booked) == shape(&undated);
+    }
+    shape(booked) == shape(would)
 }
 
 /// The transaction `spec` builds (with placeholder schedule ids). A zero
@@ -657,7 +672,7 @@ impl<'a> StepCheck<'a> {
             }
             Basis::Cash => cash_marker(self.loaded, &booking, self.index.settings().cash_deposits)?,
         };
-        Ok(shape(booked) == shape(&would))
+        Ok(books_as(document, booked, &would))
     }
 }
 
@@ -797,7 +812,7 @@ impl InvoiceBooks {
             let plan = self.plan_for(index, &loaded, &preview.booking, basis)?;
             let would = plan.transaction(&loaded)?;
             if let Some(found) = booked(&loaded, number)? {
-                preview.in_step = Some(shape(&found.transaction) == shape(&would));
+                preview.in_step = Some(books_as(document, &found.transaction, &would));
                 preview.linked = found.linked();
                 preview.booked = BookedTransaction::of(&loaded, found.tindex);
             }
@@ -880,7 +895,7 @@ impl InvoiceBooks {
                     ));
                 }
                 Some(found) => {
-                    if shape(&found.transaction) != shape(&plan.transaction(&loaded)?) {
+                    if !books_as(&document, &found.transaction, &plan.transaction(&loaded)?) {
                         return Err(BooksError::Refused(format!(
                             "invoice {} is already booked ({}), and not as its file says; mark \
                              it `status: sent` and re-book it, or remove that transaction",
@@ -1100,7 +1115,7 @@ impl InvoiceBooks {
             )));
         };
         rebooked.previous = BookedTransaction::of(&loaded, found.tindex);
-        if shape(&found.transaction) == shape(&plan.transaction(&loaded)?) {
+        if books_as(&document, &found.transaction, &plan.transaction(&loaded)?) {
             rebooked.booked = rebooked.previous.clone();
             return Ok(rebooked);
         }
