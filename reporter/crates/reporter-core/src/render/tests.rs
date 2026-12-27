@@ -1042,6 +1042,7 @@ fn hints_set_direction_and_target() {
         account: "body".to_string(),
         better: Some(Better::Down),
         target: Some(Dec::new(175, 0)),
+        kind: None,
     });
     assert_eq!(
         c.hint("body:weight").map(|h| h.account.as_str()),
@@ -1057,6 +1058,37 @@ fn hints_set_direction_and_target() {
         r.alt_text.contains("175 mi goal") || r.alt_text.contains("175.0 mi goal"),
         "{}",
         r.alt_text
+    );
+}
+
+#[test]
+fn a_spending_account_is_one_by_its_type_not_its_name() {
+    let t = budget_of(&[
+        ("ausgaben:essen", 45_000, 40_000),
+        ("expenses:food", 45_000, 40_000),
+        ("lohn", 45_000, 40_000),
+    ]);
+    let mut c = ctx();
+    c.hints.push(AccountHint {
+        account: "ausgaben".to_string(),
+        better: None,
+        target: None,
+        kind: Some(AccountType::Expense),
+    });
+    let body = display("ActualVsGoal");
+    let alt = render(body.displays.first(), &t, &c).alt_text;
+    assert!(
+        alt.contains("ausgaben:essen $450.00 of $400.00, $50.00 over"),
+        "{alt}"
+    );
+    // Books that declare no types are read by hledger's own names.
+    assert!(
+        alt.contains("expenses:food $450.00 of $400.00, $50.00 over"),
+        "{alt}"
+    );
+    assert!(
+        alt.contains("lohn $450.00 of $400.00, $50.00 above"),
+        "{alt}"
     );
 }
 
@@ -1082,6 +1114,7 @@ fn a_limit_is_kept_by_staying_under_it() {
         account: "caffeine".to_string(),
         better: Some(Better::Down),
         target: None,
+        kind: None,
     });
     let says = |text: &str, c: &RenderContext| {
         let body = display(text);
@@ -1132,6 +1165,7 @@ fn a_target_with_no_direction_gives_no_verdict() {
             account: "health:weight".to_string(),
             better,
             target: Some(Dec::new(170, 0)),
+            kind: None,
         });
         let body = display(text);
         render(body.displays.first(), &t, &c).svg.unwrap()

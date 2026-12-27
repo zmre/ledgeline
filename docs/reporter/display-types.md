@@ -245,7 +245,7 @@ The words under each bar ("$395.00 left", "ahead of pace", "over") say the same 
 | Option | Values | Does |
 | --- | --- | --- |
 | `pace` | `yes`, `no` | Show the pace tick. Default `yes`. |
-| `better` | `up`, `down` | Which way is good, for every bar. By default each account's `better:` tag, else `down` for `expenses` and `liabilities` accounts and `up` for the rest. |
+| `better` | `up`, `down` | Which way is good, for every bar. By default each account's `better:` tag, else `down` for expense and liability accounts, by their `type:`, and `up` for the rest. |
 | `span` | `current`, `all` | `current` (default) shows the period holding today. `all` sums every column, paced over the whole range. |
 
 ## Streak

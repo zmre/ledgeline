@@ -6,9 +6,10 @@
 //! today. The words carry the verdict (`$51.90 over`, `12 mi to go`), so the
 //! colour never stands alone.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ledgeline_core::Dec;
+use ledgeline_core::reports::{AccountType, resolve_account_type};
 
 use super::super::data::{Fmt, Frame, add, px, short_labels, sub, toward};
 use super::super::dates::Day;
@@ -106,17 +107,12 @@ pub(super) fn verdict(
 }
 
 /// The direction for an account with no `better=` and no tag: spending
-/// accounts (`expenses`, `liabilities`) want less; anything else more. A
-/// fallback only; the account's declared tags come first.
-fn inferred(name: &str) -> Better {
-    let first = name.split(':').next().unwrap_or("").to_ascii_lowercase();
-    if matches!(
-        first.as_str(),
-        "expenses" | "expense" | "liabilities" | "liability"
-    ) {
-        Better::Down
-    } else {
-        Better::Up
+/// accounts (expenses, liabilities) want less; anything else more. By its
+/// declared type (`kind`), else by the names hledger knows.
+fn inferred(name: &str, kind: Option<AccountType>) -> Better {
+    match kind.or_else(|| resolve_account_type(name, &BTreeMap::new())) {
+        Some(AccountType::Expense | AccountType::Liability) => Better::Down,
+        _ => Better::Up,
     }
 }
 
@@ -305,10 +301,11 @@ pub(super) fn draw(
     let mut shown = Vec::new();
     for s in &rows {
         let (actual, goal) = (s.actual, s.goal);
+        let hint = ctx.hint(&s.name);
         let better = o
             .better
-            .or_else(|| ctx.hint(&s.name).and_then(|h| h.better))
-            .unwrap_or_else(|| inferred(&s.name));
+            .or_else(|| hint.and_then(|h| h.better))
+            .unwrap_or_else(|| inferred(&s.name, hint.and_then(|h| h.kind)));
         let (v, amount) = verdict(actual, goal, better, pace);
         let remainder = words(v, &s.fmt.exact(amount));
         let written = (s.fmt.exact(s.written.0), s.fmt.exact(s.written.1));
@@ -488,8 +485,11 @@ mod tests {
     }
 
     #[test]
-    fn direction_falls_back_to_the_name() {
-        assert_eq!(inferred("expenses:food"), Better::Down);
-        assert_eq!(inferred("fitness:run"), Better::Up);
+    fn direction_is_the_types_and_falls_back_to_the_name() {
+        assert_eq!(inferred("expenses:food", None), Better::Down);
+        assert_eq!(inferred("fitness:run", None), Better::Up);
+        let (spending, earning) = (Some(AccountType::Expense), Some(AccountType::Revenue));
+        assert_eq!(inferred("ausgaben", spending), Better::Down);
+        assert_eq!(inferred("expenses:refunds", earning), Better::Up);
     }
 }

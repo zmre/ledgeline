@@ -1,5 +1,5 @@
-//! [`AccountHint`]s from a journal's `account` directives: `better: up|down`
-//! and `target: N`. Pure: the caller hands in the declarations
+//! [`AccountHint`]s from a journal's `account` directives: `better: up|down`,
+//! `target: N` and the account's type. Pure: the caller hands in the declarations
 //! its pre-flight parse already holds ([`crate::Inputs::account_hints`]).
 //!
 //! Subaccounts inherit each tag from their nearest ancestor that has it, as
@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use ledgeline_core::Dec;
 use ledgeline_core::model::AccountDeclaration;
+use ledgeline_core::reports::{ACCOUNT_TYPE_TAG, AccountTypes, parse_account_type_tag};
 
 use super::AccountHint;
 use super::options::Better;
@@ -30,6 +31,7 @@ pub fn account_hints<'a>(
     declarations: impl IntoIterator<Item = &'a AccountDeclaration>,
 ) -> (Vec<AccountHint>, Vec<Warning>) {
     let mut own: BTreeMap<&str, Tags> = BTreeMap::new();
+    let mut types = BTreeMap::new();
     let mut warnings = Vec::new();
     for declaration in declarations {
         let account = declaration.name.0.as_str();
@@ -50,16 +52,30 @@ pub fn account_hints<'a>(
                         format!("account {account}: `target: {value}` is not a number; ignored"),
                     )),
                 },
+                ACCOUNT_TYPE_TAG => {
+                    if let Some(kind) = parse_account_type_tag(value) {
+                        types.insert(account.to_string(), kind);
+                        // Its parents too: a report cut to a depth shows
+                        // them, and their subaccounts may be all that says
+                        // what they are.
+                        own.entry(account).or_default();
+                        for (at, _) in account.match_indices(':') {
+                            own.entry(&account[..at]).or_default();
+                        }
+                    }
+                }
                 _ => {}
             }
         }
     }
+    let types = AccountTypes::from_declared(types);
     let hints = own
         .iter()
         .map(|(&account, &(better, target))| AccountHint {
             account: account.to_string(),
             better: better.or_else(|| inherited(&own, account, |t| t.0)),
             target: target.or_else(|| inherited(&own, account, |t| t.1)),
+            kind: types.resolve_group(account),
         })
         .collect();
     (hints, warnings)
@@ -101,6 +117,7 @@ mod tests {
     use std::path::PathBuf;
 
     use ledgeline_core::model::{AccountName, SourcePos};
+    use ledgeline_core::reports::AccountType;
 
     use super::*;
     use crate::render::RenderContext;
@@ -138,16 +155,53 @@ mod tests {
             hints,
             [
                 AccountHint {
+                    account: "assets".to_string(),
+                    better: None,
+                    target: None,
+                    kind: Some(AccountType::Asset),
+                },
+                AccountHint {
+                    account: "assets:checking".to_string(),
+                    better: None,
+                    target: None,
+                    kind: Some(AccountType::Cash),
+                },
+                AccountHint {
                     account: "fitness:run".to_string(),
                     better: Some(Better::Up),
                     target: Some(Dec::new(40, 0)),
+                    kind: None,
                 },
                 AccountHint {
                     account: "health:weight".to_string(),
                     better: Some(Better::Down),
                     target: Some(Dec::new(170, 0)),
+                    kind: None,
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn types_come_from_declarations_and_their_groups() {
+        let accounts = [
+            declare("ausgaben:essen", &[("type", "X")]),
+            declare("ausgaben:miete", &[("type", "X"), ("better", "up")]),
+            declare("einnahmen", &[("type", "R")]),
+        ];
+        let ctx = RenderContext {
+            hints: account_hints(&accounts).0,
+            ..RenderContext::new("lr-test")
+        };
+        let kind = |account: &str| ctx.hint(account).and_then(|h| h.kind);
+        assert_eq!(kind("ausgaben:essen:kantine"), Some(AccountType::Expense));
+        assert_eq!(kind("ausgaben"), Some(AccountType::Expense), "a group");
+        assert_eq!(kind("einnahmen:lohn"), Some(AccountType::Revenue));
+        assert_eq!(kind("sonstiges"), None);
+        assert_eq!(
+            ctx.hint("ausgaben").and_then(|h| h.better),
+            None,
+            "a tag goes down the tree, never up"
         );
     }
 

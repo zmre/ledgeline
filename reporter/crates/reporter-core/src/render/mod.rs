@@ -77,6 +77,7 @@ pub mod theme;
 use std::collections::BTreeMap;
 
 use ledgeline_core::Dec;
+use ledgeline_core::reports::AccountType;
 
 use crate::Warning;
 use crate::blocks::{KindId, TABLE};
@@ -99,8 +100,8 @@ pub enum ThemeMode {
     Snapshot,
 }
 
-/// What an account's tags say about it (`better:`, `target:`), from the
-/// journal's `account` directives. Subaccounts inherit.
+/// What an account's tags say about it (`better:`, `target:`, `type:`), from
+/// the journal's `account` directives. Subaccounts inherit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountHint {
     /// The account the tags are on.
@@ -109,6 +110,8 @@ pub struct AccountHint {
     pub better: Option<Better>,
     /// `target: N` (a level's goal).
     pub target: Option<Dec>,
+    /// Its type, as the reports read it.
+    pub kind: Option<AccountType>,
 }
 
 /// Everything a render needs besides the table and the options.
@@ -125,7 +128,7 @@ pub struct RenderContext {
     /// Today, `YYYY-MM-DD` (streaks, pace, calendars). `None`: the table's
     /// last day stands in.
     pub today: Option<String>,
-    /// Account tags (`better:`, `target:`).
+    /// Account tags (`better:`, `target:`, `type:`).
     pub hints: Vec<AccountHint>,
     /// Template blocks' sources by `file=` as written: the
     /// text, or why it couldn't be read. The caller reads them (through
