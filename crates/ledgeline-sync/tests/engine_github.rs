@@ -455,6 +455,26 @@ async fn details_come_from_the_cache_then_revalidate_with_etags() {
     }
 }
 
+/// The cache only saves requests: a folder that can't be written costs a
+/// warning, not the rows.
+#[tokio::test]
+async fn a_cache_that_cannot_be_written_is_only_a_warning() {
+    let (_, addr) = serve().await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    // A file where the cache folder should be.
+    let blocked = dir.path().join("cache");
+    std::fs::write(&blocked, "in the way").expect("write");
+    let clock = FakeClock::at("2026-12-10T20:00:00Z");
+    let out = run(&addr, &clock, &blocked, &[]).await;
+    assert_eq!(csv(&out), EXPECTED_CSV);
+    assert_eq!(out.warnings.len(), 1, "one a run: {:?}", out.warnings);
+    assert!(
+        out.warnings[0].contains("couldn't be cached"),
+        "{:?}",
+        out.warnings
+    );
+}
+
 #[tokio::test]
 async fn vars_fill_the_search_query() {
     let (fake, addr) = serve().await;
