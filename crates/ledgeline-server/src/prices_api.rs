@@ -95,11 +95,13 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::response::Response;
 use futures::stream::{self, StreamExt};
+use ledgeline_core::accounts::service::validate_journal_id;
 use ledgeline_core::decimal::MAX_PARSE_PLACES;
 use ledgeline_core::edit::{EditError, render_amount, render_commodity, write_files_pinned};
 use ledgeline_core::holdings::{
     CurrencyCodes, HoldingsScope, QuoteCurrency, ScopeMode, compute_holdings, quote_currency,
 };
+use ledgeline_core::import::quoted;
 use ledgeline_core::model::{Amount, AmountStyle, Commodity, CommodityAlias, Journal};
 use ledgeline_core::parse::split_price_line;
 use ledgeline_core::reports::PriceDb;
@@ -129,14 +131,6 @@ use crate::yahoo::{ChartReply, FetchedPrice, Instrument, YahooError};
 /// that a typical portfolio (a few dozen symbols at most) still finishes in
 /// one or two round trips' worth of wall-clock time.
 const FETCH_CONCURRENCY: usize = 5;
-
-/// Longest accepted `journalId`, in bytes, and how many components it may
-/// have. The same numbers `budget_api`, `import_api`, `rules_api` and
-/// `alias_api` use, for the same reason: a handle longer than the platform's
-/// own limit cannot name a file that exists.
-const MAX_ID_BYTES: usize = 1024;
-/// See [`MAX_ID_BYTES`].
-const MAX_ID_COMPONENTS: usize = 9;
 
 /// How many `-N` suffixes [`route`] tries for a new prices file whose name is
 /// taken before giving up on it.
@@ -2159,41 +2153,6 @@ fn journal_path(location: &JournalLocation, journal: &Journal, id: &str) -> Opti
     location.source_path(journal, id)
 }
 
-/// Layer 1: shape, before any filesystem call. Mirrors
-/// `budget_api::validate_journal_id` exactly — duplicated rather than shared,
-/// the existing convention across this route-family of modules.
-fn validate_journal_id(id: &str) -> Result<(), AppError> {
-    let refuse = |why: &str| {
-        Err(AppError::BadRequest(format!(
-            "{} is not a journal id: {why}",
-            quoted(id)
-        )))
-    };
-    if id.is_empty() {
-        return refuse("it is empty");
-    }
-    if id.len() > MAX_ID_BYTES {
-        return refuse("it is longer than any path this system can hold");
-    }
-    if id.starts_with('/') || id.contains('\\') || id.contains(':') {
-        return refuse("it must be a relative path with forward slashes");
-    }
-    if id.chars().any(char::is_control) {
-        return refuse("it contains a control character");
-    }
-    let components: Vec<&str> = id.split('/').collect();
-    if components.len() > MAX_ID_COMPONENTS {
-        return refuse("it has more path components than the journal scan produces");
-    }
-    if components
-        .iter()
-        .any(|part| part.is_empty() || *part == "." || *part == "..")
-    {
-        return refuse("every component must be a plain file or directory name");
-    }
-    Ok(())
-}
-
 /// Read one journal file, reporting only what the caller already knows, with
 /// the [`Revision`] a later write of it must still match — identity and
 /// fingerprint from one read.
@@ -2245,18 +2204,6 @@ fn stale(id: &str) -> AppError {
         "{} changed on disk while prices were being fetched, so nothing was written. Try again.",
         quoted(id)
     ))
-}
-
-/// A caller-supplied handle, escaped and clipped for an error body.
-fn quoted(value: &str) -> String {
-    const MAX_CHARS: usize = 120;
-    let clipped: String = value.chars().take(MAX_CHARS).collect();
-    let ellipsis = if clipped.chars().count() < value.chars().count() {
-        "…"
-    } else {
-        ""
-    };
-    format!("{clipped:?}{ellipsis}")
 }
 
 // ===========================================================================

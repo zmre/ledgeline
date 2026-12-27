@@ -21,7 +21,7 @@ pub const MAX_ID_COMPONENTS: usize = 9;
 ///
 /// `{:?}` escapes control characters, so a NUL or an ANSI escape sequence in a
 /// hostile handle reaches a terminal or a dialog as `\u{0}` rather than as
-/// itself. Byte-for-byte the argument Ledgeline's `rules_api::quoted` makes.
+/// itself.
 #[must_use]
 pub fn quoted(value: &str) -> String {
     /// Long enough for any real handle, short enough that a hostile one cannot
