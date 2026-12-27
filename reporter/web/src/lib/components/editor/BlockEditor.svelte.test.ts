@@ -6,13 +6,15 @@ import {IS_MAC} from "#ui/keys/chord.js";
 import {keymap} from "#ui/keys/keymap.svelte.js";
 import * as api from "#lib/editor/api.js";
 import {BlockDraft, editor} from "#lib/editor/editor.svelte.js";
-import type {Built, Schema, SourceForm} from "#lib/editor/types.js";
+import type {Built, Saved, Schema, SourceForm} from "#lib/editor/types.js";
 import {commitOnBlur} from "#ui/testing/commitOnBlur.js";
+import {deferred} from "#ui/testing/deferred.js";
 import BlockEditor from "./BlockEditor.svelte";
 
 vi.mock("#lib/editor/api.js", () => ({
     inspect: vi.fn(),
     buildSource: vi.fn(),
+    addBlock: vi.fn(),
     saveBlock: vi.fn(() => Promise.resolve({id: "lr-1", snapshot: null, unused: []})),
     preview: vi.fn(() => new Promise(() => {})),
     thumbnails: vi.fn(() => new Promise(() => {})),
@@ -154,5 +156,57 @@ describe("the drawer's buttons", () => {
         const titles = [...document.querySelectorAll("button[title]")].map((b) => b.getAttribute("title"));
         expect(titles).toContain(`Save (${IS_MAC ? "⌘-s" : "Ctrl+s"})`);
         expect(titles.filter((t) => t?.includes("mod+"))).toEqual([]);
+    });
+});
+
+describe("typing while the block saves", () => {
+    const answer = (id: string, revision: string): Saved => ({path: "r.md", id, revision, snapshotsRemoved: [], unused: [], snapshot: null});
+
+    it("keeps the drawer open with it, over the block just written", async () => {
+        const first = deferred<Saved>();
+        vi.mocked(api.saveBlock).mockReturnValueOnce(first.promise);
+        draft.tab = "display";
+        render(BlockEditor, {draft});
+        press(await type("option-title", "Rent"), "s", true);
+        await vi.waitFor(() => expect(api.saveBlock).toHaveBeenCalledTimes(1));
+        const field = await type("option-title", "Rent and more");
+        first.resolve(answer("lr-2", "rev-2"));
+        await vi.waitFor(() => expect(draft.saving).toBe(false));
+        expect(editor.draft).toBe(draft);
+        expect((screen.getByTestId("option-title") as HTMLInputElement).value).toBe("Rent and more");
+        expect(draft.dirty).toBe(true);
+        press(field, "s", true);
+        await vi.waitFor(() => expect(api.saveBlock).toHaveBeenCalledTimes(2));
+        const [path, id, body, revision] = vi.mocked(api.saveBlock).mock.calls[1]!;
+        expect([path, id, revision]).toEqual(["r.md", "lr-2", "rev-2"]);
+        expect(body).toContain('title="Rent and more"');
+    });
+
+    it("turns a new block into the one it added, so the next save doesn't add another", async () => {
+        const first = deferred<Saved>();
+        vi.mocked(api.addBlock).mockReturnValueOnce(first.promise);
+        draft.id = null;
+        const done = editor.saveDraft();
+        await vi.waitFor(() => expect(api.addBlock).toHaveBeenCalledTimes(1));
+        draft.setSource("bal -Q");
+        first.resolve(answer("lr-9", "rev-9"));
+        await done;
+        await editor.saveDraft();
+        expect(api.addBlock).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(api.saveBlock).mock.calls[0]).toEqual(["r.md", "lr-9", "bal -Q\n\nBar\n", "rev-9"]);
+        expect(editor.draft).toBeNull();
+    });
+
+    it("leaves another block's drawer alone when the first save lands", async () => {
+        const first = deferred<Saved>();
+        vi.mocked(api.saveBlock).mockReturnValueOnce(first.promise);
+        const done = editor.saveDraft();
+        await vi.waitFor(() => expect(api.saveBlock).toHaveBeenCalledTimes(1));
+        const other = new BlockDraft("r.md", "lr-5", null, "rev", "bal\n");
+        editor.draft = other;
+        first.resolve(answer("lr-2", "rev-2"));
+        await done;
+        expect(editor.draft).toBe(other);
+        other.dispose();
     });
 });

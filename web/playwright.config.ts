@@ -78,8 +78,6 @@ export default defineConfig({
             url: "http://127.0.0.1:5096/",
             reuseExistingServer: false,
         },
-        // MERGE SEAM: the default-projection engine (:5095). Another scratch engine
-        // goes beside it, on its own port.
         {
             // The default-projection engine (e2e/projectionDefault.e2e.ts),
             // over a SCRATCH COPY of fixtures/projection-default/

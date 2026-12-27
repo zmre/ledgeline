@@ -7,8 +7,8 @@ import {describe, expect, it} from "vitest";
 import DescriptionInput from "./DescriptionInput.svelte";
 import TagChips from "./TagChips.svelte";
 
-const keydown = async (target: Element, key: string): Promise<KeyboardEvent> => {
-    const event = new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true});
+const keydown = async (target: Element, key: string, init: KeyboardEventInit = {}): Promise<KeyboardEvent> => {
+    const event = new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true, ...init});
     target.dispatchEvent(event);
     await tick();
     return event;
@@ -35,6 +35,15 @@ describe("COMPONENT DescriptionInput", () => {
         expect(event.defaultPrevented).toBe(true);
         expect(field.value).toBe("Blue Bottle Coffee");
         expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    it("leaves the Enter that commits an input method's word alone, as Safari reports it", async () => {
+        render(DescriptionInput, {props: {value: "", payees, today: "2026-10-30"}});
+        const field = screen.getByLabelText("Description") as HTMLInputElement;
+        await fireEvent.input(field, {target: {value: "blue"}});
+        await tick();
+        expect((await keydown(field, "Enter", {keyCode: 229})).defaultPrevented).toBe(false);
+        expect(field.value).toBe("blue");
     });
 
     it("keeps a | note while completing the payee, and Escape closes the popup first", async () => {
@@ -84,6 +93,16 @@ describe("COMPONENT TagChips", () => {
         await keydown(field, "Backspace");
         await tick();
         expect(screen.queryAllByTestId("review-tag")).toHaveLength(0);
+    });
+
+    it("leaves the Enter that commits an input method's word alone, as Safari reports it", async () => {
+        const props = $state({tags: [] as [string, string][], vocabulary});
+        render(TagChips, {props});
+        const field = screen.getByLabelText("Add a tag") as HTMLInputElement;
+        await fireEvent.input(field, {target: {value: "tr"}});
+        await tick();
+        expect((await keydown(field, "Enter", {keyCode: 229})).defaultPrevented).toBe(false);
+        expect(field.value).toBe("tr");
     });
 
     it("refuses a tag the engine could not write", async () => {

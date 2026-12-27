@@ -4,6 +4,7 @@
 // through the server's Revision check; the watcher's `changed` event then
 // reloads the report as for any other edit.
 import {app} from "../app.svelte.js";
+import {commitField} from "../keys/commitField.js";
 import type {BlockResult} from "../types.js";
 import * as api from "./api.js";
 import {composeBody} from "./body.js";
@@ -22,10 +23,10 @@ function message(error: unknown): string {
 /** One block being edited (or a new one, `id` null, added after `after`). */
 export class BlockDraft {
     readonly path: string;
-    id: string | null;
+    id = $state<string | null>(null);
     readonly after: string | null;
     revision: string;
-    readonly original: string;
+    original: string;
     /** The block's place in the report when it opened (a conflict's Reload
      *  finds it there when its body, and so its id, changed). */
     ordinal: number | null = null;
@@ -80,6 +81,19 @@ export class BlockDraft {
     get dirty(): boolean {
         if (this.id === null || this.#unbuilt) return true;
         return this.body.trim() !== (this.#loaded ?? this.original).trim();
+    }
+
+    /** Whether the draft says anything `body` doesn't. */
+    changedFrom(body: string): boolean {
+        return this.#unbuilt || this.body !== body;
+    }
+
+    /** `body` was written while the draft moved on: go on from it. A new block is now the one added. */
+    written(saved: Saved, body: string): void {
+        this.id = saved.id ?? this.id;
+        this.revision = saved.revision ?? this.revision;
+        this.original = body;
+        this.#loaded = body;
     }
 
     /** Read `body` into the fields (the server parses it). */
@@ -372,9 +386,17 @@ export class EditorStore {
                 (current) => blockUnchanged(draft, current)
             );
             draft.revision = revision;
+            const done = draft.id === null ? "Added the block" : "Saved the block";
+            // Typed during the save: the drawer stays, over what was written.
+            if (this.draft === draft) commitField();
+            if (this.draft === draft && draft.changedFrom(body)) {
+                draft.written(saved, body);
+                this.afterWrite({...saved, id: null}, `${done}, without what you changed since.`);
+                return;
+            }
             draft.dispose();
-            this.draft = null;
-            this.afterWrite(saved, draft.id === null ? "Added the block." : "Saved the block.");
+            if (this.draft === draft) this.draft = null;
+            this.afterWrite(saved, `${done}.`);
         } catch (error) {
             if (error instanceof SaveConflict) draft.conflict = error.message;
             else draft.saveError = message(error);
@@ -512,13 +534,15 @@ export class EditorStore {
                 () => api.fetchSource(view.path),
                 (current) => textUnchanged(view.original, current)
             );
-            if (view.text === text) this.sourceView = null;
-            else {
+            const open = this.sourceView === view;
+            const typed = open && view.text !== text;
+            if (open && !typed) this.sourceView = null;
+            if (typed) {
                 // Typed during the save: the view stays, over what was written.
                 view.original = text;
                 view.revision = saved.revision ?? view.revision;
             }
-            this.afterWrite({...saved, id: null}, this.sourceView === null ? "Saved the report." : "Saved the report, without what you typed since.");
+            this.afterWrite({...saved, id: null}, typed ? "Saved the report, without what you typed since." : "Saved the report.");
         } catch (error) {
             if (error instanceof SaveConflict) view.conflict = error.message;
             else view.error = message(error);

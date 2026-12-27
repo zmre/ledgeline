@@ -80,6 +80,7 @@
     // nothing is selected, and no rule is saved until the user picks. The save
     // order is the import's: the rule, then the card (the usual batch).
     import {flushSync, tick, untrack} from "svelte";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {addComment, cardChange, cardOps, emptyLot, formToBody, isSplit, parseAmountInput, reviewFormOf, validateForm} from "#lib/api/editMapping.js";
     import {openAutoRule} from "#lib/autoRules/openRule.js";
@@ -859,7 +860,7 @@
     function onKeydown(event: KeyboardEvent): void {
         // A keystroke mid-animation finishes it, then acts on the new card.
         finishMotion(stack);
-        if (event.defaultPrevented || event.isComposing) return;
+        if (event.defaultPrevented || imeComposing(event)) return;
         if (event.key === "Escape" && isTypingTarget(event.target as TargetLike | null)) {
             event.preventDefault();
             void focusCard();

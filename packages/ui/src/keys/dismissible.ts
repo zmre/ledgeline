@@ -15,6 +15,7 @@
 
 import {addOverlay} from "#ui/native/bridge.svelte.js";
 import {isNative} from "#ui/native/detect.js";
+import {imeComposing} from "./ime";
 import {FOCUSABLE} from "./target";
 
 export interface DismissibleOptions {
@@ -88,7 +89,7 @@ export function dismissible(node: HTMLElement, options: DismissibleOptions) {
         // already claimed this key. It is what lets the account combobox swallow
         // the first Escape (closing its popup) while an enclosing modal keeps the
         // second one — with no `stopPropagation`, which this codebase never uses.
-        if (event.defaultPrevented) return;
+        if (event.defaultPrevented || imeComposing(event)) return;
         if (!isTopmost()) return;
         if (event.key === "Escape") {
             event.preventDefault();

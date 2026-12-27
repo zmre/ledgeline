@@ -20,6 +20,7 @@
 //
 // Colours are daisyUI's variables, so the editor follows the app's theme,
 // light or dark, with no JavaScript when the theme changes.
+import {lineEndingOf, withLineEnding} from "#ui/format/lineEnding.js";
 import {defaultKeymap, history, historyKeymap, indentWithTab} from "@codemirror/commands";
 import {html} from "@codemirror/lang-html";
 import {bracketMatching, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting} from "@codemirror/language";
@@ -59,8 +60,9 @@ export interface CodeView {
     setValue(text: string): void;
     setReadOnly(readonly: boolean): void;
     setProblem(line: number | null): void;
-    /** Focus, put the caret at `offset` and scroll it into view. */
+    /** Focus, put the caret at `offset` (in the page's text) and scroll it into view. */
     focusAt(offset: number): void;
+    /** The caret's offset in the page's text. */
     caret(): number;
     destroy(): void;
 }
@@ -362,6 +364,17 @@ export function createCodeView(parent: HTMLElement, opts: CodeViewOptions): Code
     const readOnlyExt = (on: boolean): Extension => [EditorState.readOnly.of(on), EditorView.contentAttributes.of({"aria-readonly": String(on)})];
     // Set while we apply `setValue`, so the change isn't echoed back.
     let applying = false;
+    // The text as the page has it. CodeMirror holds every line break as one
+    // character, so a CRLF template's ending is put back on the way out and
+    // the page's offsets are translated both ways.
+    let text = opts.doc;
+    let eol = lineEndingOf(text);
+    const toView = (offset: number): number => withLineEnding(text.slice(0, offset), "\n").length;
+    const toPage = (at: number): number => {
+        let offset = 0;
+        for (let n = 0; n < at; n++) offset += text.startsWith("\r\n", offset) ? 2 : 1;
+        return offset;
+    };
 
     const view = new EditorView({
         parent,
@@ -401,7 +414,9 @@ export function createCodeView(parent: HTMLElement, opts: CodeViewOptions): Code
                     autocorrect: "off",
                 }),
                 EditorView.updateListener.of((update) => {
-                    if (update.docChanged && !applying) opts.onChange(update.state.doc.toString());
+                    if (!update.docChanged || applying) return;
+                    text = withLineEnding(update.state.doc.toString(), eol);
+                    opts.onChange(text);
                 }),
             ],
         }),
@@ -409,18 +424,22 @@ export function createCodeView(parent: HTMLElement, opts: CodeViewOptions): Code
     view.dispatch({effects: setProblemEffect.of(opts.problemLine)});
 
     return {
-        setValue(text) {
+        setValue(value) {
+            if (value === text) return;
+            text = value;
+            eol = lineEndingOf(value);
             const current = view.state.doc.toString();
-            if (text === current) return;
+            const next = withLineEnding(value, "\n");
+            if (next === current) return;
             // Only the span that differs, so the caret, the scroll and undo stay put.
             let start = 0;
-            const max = Math.min(text.length, current.length);
-            while (start < max && text.charCodeAt(start) === current.charCodeAt(start)) start++;
+            const max = Math.min(next.length, current.length);
+            while (start < max && next.charCodeAt(start) === current.charCodeAt(start)) start++;
             let end = 0;
-            while (end < max - start && text.charCodeAt(text.length - 1 - end) === current.charCodeAt(current.length - 1 - end)) end++;
+            while (end < max - start && next.charCodeAt(next.length - 1 - end) === current.charCodeAt(current.length - 1 - end)) end++;
             applying = true;
             try {
-                view.dispatch({changes: {from: start, to: current.length - end, insert: text.slice(start, text.length - end)}});
+                view.dispatch({changes: {from: start, to: current.length - end, insert: next.slice(start, next.length - end)}});
             } finally {
                 applying = false;
             }
@@ -432,11 +451,11 @@ export function createCodeView(parent: HTMLElement, opts: CodeViewOptions): Code
             if (view.state.field(problemField) !== line) view.dispatch({effects: setProblemEffect.of(line)});
         },
         focusAt(offset) {
-            const at = Math.max(0, Math.min(offset, view.state.doc.length));
+            const at = Math.min(toView(Math.max(0, offset)), view.state.doc.length);
             view.focus();
             view.dispatch({selection: {anchor: at}, effects: EditorView.scrollIntoView(at, {y: "center"})});
         },
-        caret: () => view.state.selection.main.head,
+        caret: () => toPage(view.state.selection.main.head),
         destroy: () => view.destroy(),
     };
 }

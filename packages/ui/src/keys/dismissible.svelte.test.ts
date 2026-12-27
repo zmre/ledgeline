@@ -26,6 +26,16 @@ describe("COMPONENT dismissible", () => {
         expect(dismissed).toBe(1);
     });
 
+    it("leaves the Escape that ends a composition to the input method, however the browser reports it", () => {
+        let dismissed = 0;
+        render(DismissibleProbe, {props: {optionsOf: () => ({onDismiss: () => (dismissed += 1)})}});
+
+        document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", isComposing: true}));
+        document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", keyCode: 229}));
+
+        expect(dismissed).toBe(0);
+    });
+
     it("focuses the first focusable child when trapping", () => {
         render(DismissibleProbe, {props: {optionsOf: () => ({onDismiss: () => {}, trap: true})}});
 
