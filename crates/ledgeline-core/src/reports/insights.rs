@@ -994,9 +994,9 @@ pub(crate) fn is_bookkeeping_only(txn: &Transaction, types: &AccountTypes) -> bo
         && !accounts().any(|account| is_operating_leg(account, types))
 }
 
-/// A transaction's income-and-expense impact: the larger of
+/// A transaction's income-and-expense impact over `[from, to]`: the larger of
 /// the debit-side and credit-side sums of its revenue- and expense-typed
-/// postings, each read through the conversion at its own date, in the drawn
+/// postings dated in it, each read through the conversion at its own date, in the drawn
 /// commodity ([`Drawn::posting`]; anything else it holds is named there).
 ///
 /// Revenue DEBITS in a transaction that credits deferred revenue are moves to
@@ -1009,6 +1009,8 @@ pub(crate) fn is_bookkeeping_only(txn: &Transaction, types: &AccountTypes) -> bo
 /// Returns [`ReportError`] on decimal overflow.
 fn pnl_impact(
     txn: &Transaction,
+    from: &str,
+    to: &str,
     types: &AccountTypes,
     kpi: &dyn Fn(&str) -> Option<KpiRole>,
     drawn: &mut Drawn,
@@ -1021,13 +1023,17 @@ fn pnl_impact(
     let mut credits = Dec::zero();
     for posting in &txn.postings {
         let account = posting.account.0.as_str();
+        let date = effective_date(txn, posting);
+        if date < from || date > to {
+            continue;
+        }
         let revenue = types.is_type(account, AccountType::Revenue);
         if !revenue && !types.is_type(account, AccountType::Expense) {
             continue;
         }
         // One figure per posting: its amounts, converted, net into the drawn
         // commodity, so a debit and a credit are told apart by its sign.
-        let valued = drawn.posting(posting, effective_date(txn, posting))?;
+        let valued = drawn.posting(posting, date)?;
         if valued > Dec::zero() {
             if revenue && deferred_credit {
                 continue;
@@ -1041,7 +1047,8 @@ fn pnl_impact(
 }
 
 /// The largest transactions over `[from, to]` by income-and-expense impact
-/// (Box 10): [`pnl_impact`], the amount displayed. Ranking by
+/// (Box 10): [`pnl_impact`], the amount displayed, so a posting counts on its
+/// own date here as in every total. Ranking by
 /// money MOVED filled the box with near-duplicates of one sale (invoice,
 /// payment, deferral); ranking by what hits the P&L shows each once.
 ///
@@ -1065,16 +1072,13 @@ fn top_transactions(
     // Month → (total, entries, the latest entry's (date, index)).
     let mut months: BTreeMap<&str, (Dec, usize, (&str, u32))> = BTreeMap::new();
     for txn in txns {
-        if txn.date.as_str() < from || txn.date.as_str() > to {
-            continue;
-        }
         if is_bookkeeping_only(txn, types) {
             continue;
         }
         if is_closing_entry(txn, types) {
             continue;
         }
-        let amount = pnl_impact(txn, types, kpi, drawn)?;
+        let amount = pnl_impact(txn, from, to, types, kpi, drawn)?;
         if amount.is_zero() {
             continue;
         }
@@ -2649,6 +2653,52 @@ account equity:closing          ; type: E
 
     fn dollars(cents: i128) -> Dec {
         Dec::new(cents, 2)
+    }
+
+    /// The largest transactions are read by posting date, as every total is: a
+    /// charge whose postings are dated in the next period ranks there, not in
+    /// the period its transaction is dated in, and only for what falls there.
+    #[test]
+    fn top_txns_count_postings_on_their_own_dates() {
+        let text = format!(
+            "{PAYEE_DECLS}
+2025-06-30 Card run | posts in July
+    expenses:shopping       $30.00  ; date:2025-07-02
+    assets:checking        $-30.00  ; date:2025-07-02
+
+2025-12-31 Split | half posts next year
+    expenses:shopping       $10.00
+    expenses:shopping       $25.00  ; date:2026-01-02
+    assets:checking
+
+2025-12-30 Late | posts next year
+    expenses:shopping       $99.00  ; date:2026-01-02
+    assets:checking        $-99.00  ; date:2026-01-02
+"
+        );
+        let journal = crate::parse_journal(&text, "dates.journal").expect("parses");
+        let report = insights(
+            &journal,
+            &InsightsOpts {
+                start: "2025-01-01",
+                end: "2025-12-31",
+                cost_exclude: &[],
+                change_min: Dec::zero(),
+            },
+        )
+        .expect("insights succeeds");
+        let ranked: Vec<(&str, Dec)> = report
+            .top_txns
+            .iter()
+            .map(|row| (row.description.as_str(), row.amount))
+            .collect();
+        assert_eq!(
+            ranked,
+            [
+                ("Card run | posts in July", dollars(3_000)),
+                ("Split | half posts next year", dollars(1_000)),
+            ]
+        );
     }
 
     #[test]
