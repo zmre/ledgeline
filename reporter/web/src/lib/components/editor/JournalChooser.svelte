@@ -20,12 +20,14 @@
     let ticked = $state<string[]>([]);
     let error = $state<string | null>(null);
     let saving = $state(false);
+    /** The folder's standalone journals, and any the report reads that another one includes: unlisted, a save would drop it. */
+    const offered = $derived(choices === null ? [] : [...new Set([...choices.journals, ...choices.current])]);
 
     onMount(() => {
         fetchJournals(app.path)
             .then((c) => {
                 choices = c;
-                ticked = initialTicks(c.journals, c.current.length > 0 ? c.current : c.main);
+                ticked = initialTicks(offered, c.current.length > 0 ? c.current : c.main);
             })
             .catch((e: unknown) => (error = e instanceof Error ? e.message : String(e)));
     });
@@ -54,7 +56,7 @@
             {#if choices.entries.length > 0}
                 <p class="text-xs text-base-content/60">Now: <code>journal: {choices.entries.join(", ")}</code></p>
             {/if}
-            <JournalChecklist journals={choices.journals} main={choices.main} bind:ticked autofocus onsubmit={save} />
+            <JournalChecklist journals={offered} main={choices.main} bind:ticked autofocus onsubmit={save} />
             <p class="text-xs text-base-content/60">Written relative to the report, so it works whichever folder Reporter opens.</p>
         {/if}
         <div class="flex justify-end gap-2">
