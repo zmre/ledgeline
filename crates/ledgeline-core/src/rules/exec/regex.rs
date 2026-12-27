@@ -31,6 +31,7 @@
 //! empty alternative (`a|`), unbalanced parentheses, a trailing backslash,
 //! and the collating forms `[.x.]` and `[=x=]`.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 /// A pattern this module will not run, and why.
@@ -67,6 +68,13 @@ pub fn is_regex_message(message: &str) -> bool {
 /// that needs more than this is refused rather than left to run.
 const MAX_STEPS: usize = 200_000;
 
+/// The deepest [`AllEnds::walk`] recurses before giving up the same way. The
+/// depth grows with the pattern, never with the text.
+const MAX_DEPTH: usize = 500;
+
+/// The deepest `(` may be nested in a pattern.
+const MAX_NESTING: usize = 100;
+
 /// A compiled rules-file regular expression.
 #[derive(Debug, Clone)]
 pub struct HRegex {
@@ -95,6 +103,7 @@ impl HRegex {
             chars: pattern.chars().collect(),
             at: 0,
             groups: 0,
+            nesting: 0,
         };
         let tree = parser.alternation().map_err(|reason| fail(&reason))?;
         if parser.at < parser.chars.len() {
@@ -139,13 +148,18 @@ impl HRegex {
     ///
     /// # Errors
     ///
-    /// A [`RegexError`] when the match needs more than [`MAX_STEPS`] attempts.
+    /// A [`RegexError`] when the match needs more than [`MAX_STEPS`] attempts or
+    /// [`MAX_DEPTH`] levels.
     pub fn captures_from(&self, text: &str, from: usize) -> Result<Option<Vec<Span>>, RegexError> {
         let Some(found) = self.rust.find_at(text, from) else {
             return Ok(None);
         };
         let start = found.start();
-        let mut matcher = Matcher { text, steps: 0 };
+        let mut matcher = Matcher {
+            text,
+            steps: 0,
+            depth: 0,
+        };
         let mut all = AllEnds::default();
         all.walk(
             &mut matcher,
@@ -153,7 +167,7 @@ impl HRegex {
             start,
             vec![None; self.groups + 1],
         );
-        if matcher.steps > MAX_STEPS {
+        if matcher.exhausted() {
             return Err(RegexError {
                 pattern: self.source.clone(),
                 reason: "it is too complex to match".into(),
@@ -290,6 +304,8 @@ struct Parser {
     chars: Vec<char>,
     at: usize,
     groups: usize,
+    /// How many groups are open.
+    nesting: usize,
 }
 
 impl Parser {
@@ -340,7 +356,12 @@ impl Parser {
                 }
                 self.groups += 1;
                 let index = self.groups;
+                self.nesting += 1;
+                if self.nesting > MAX_NESTING {
+                    return Err("its groups are nested too deeply".into());
+                }
                 let inner = self.alternation()?;
+                self.nesting -= 1;
                 if self.peek() != Some(')') {
                     return Err("a `(` is never closed".into());
                 }
@@ -602,6 +623,13 @@ fn push_class_char(c: char, out: &mut String) {
 struct Matcher<'t> {
     text: &'t str,
     steps: usize,
+    depth: usize,
+}
+
+impl Matcher<'_> {
+    fn exhausted(&self) -> bool {
+        self.steps > MAX_STEPS
+    }
 }
 
 /// Every way a node sequence can match from a position: each completion's
@@ -610,26 +638,36 @@ struct Matcher<'t> {
 /// made over all of them at the end.
 #[derive(Default)]
 struct AllEnds {
-    ends: Vec<(usize, Vec<Span>)>,
+    ends: BTreeSet<(usize, Vec<Span>)>,
 }
 
 impl AllEnds {
-    fn push(&mut self, end: usize, caps: Vec<Span>) {
-        let item = (end, caps);
-        if !self.ends.contains(&item) {
-            self.ends.push(item);
-        }
-    }
-
     fn walk(&mut self, m: &mut Matcher<'_>, nodes: &[&Node], at: usize, caps: Vec<Span>) {
         m.steps += 1;
-        if m.steps > MAX_STEPS {
+        if m.depth >= MAX_DEPTH {
+            m.steps = MAX_STEPS + 1;
+        }
+        if m.exhausted() {
             return;
         }
         let Some((node, rest)) = nodes.split_first() else {
-            self.push(at, caps);
+            self.ends.insert((at, caps));
             return;
         };
+        m.depth += 1;
+        self.step(m, node, rest, at, caps);
+        m.depth -= 1;
+    }
+
+    /// `node` at `at`, then `rest`.
+    fn step(
+        &mut self,
+        m: &mut Matcher<'_>,
+        node: &Node,
+        rest: &[&Node],
+        at: usize,
+        caps: Vec<Span>,
+    ) {
         let text = m.text;
         let next_char = text[at..].chars().next();
         match node {
@@ -696,39 +734,42 @@ impl AllEnds {
                 node: inner,
                 min,
                 max,
-            } => self.repeat(m, inner, (*min, *max), 0, rest, at, caps),
+            } => self.repeat(m, inner, (*min, *max), rest, at, caps),
         }
     }
 
-    /// `inner` repeated, `done` times so far, then `rest`. An iteration that
-    /// matches nothing is not repeated once the minimum is met: it could go
-    /// on forever and changes nothing.
-    #[allow(clippy::too_many_arguments)]
+    /// `inner` repeated, then `rest`. An iteration that matches nothing is not
+    /// repeated once the minimum is met: it could go on forever and changes
+    /// nothing. A loop, not a recursion: a repetition takes an iteration for
+    /// each character of a long field.
     fn repeat(
         &mut self,
         m: &mut Matcher<'_>,
         inner: &Node,
         (min, max): (u32, Option<u32>),
-        done: u32,
         rest: &[&Node],
         at: usize,
         caps: Vec<Span>,
     ) {
-        if m.steps > MAX_STEPS {
-            return;
-        }
-        if max.is_none_or(|max| done < max) {
-            let mut once = AllEnds::default();
-            once.walk(m, &[inner], at, caps.clone());
-            for (end, caps) in once.ends {
-                if end == at && done >= min {
-                    continue;
-                }
-                self.repeat(m, inner, (min, max), done + 1, rest, end, caps);
+        // Each way to have matched `done` iterations so far.
+        let mut pending = vec![(0u32, at, caps)];
+        while let Some((done, at, caps)) = pending.pop() {
+            if m.exhausted() {
+                return;
             }
-        }
-        if done >= min {
-            self.walk(m, rest, at, caps);
+            if max.is_none_or(|max| done < max) {
+                let mut once = AllEnds::default();
+                once.walk(m, &[inner], at, caps.clone());
+                pending.extend(
+                    once.ends
+                        .into_iter()
+                        .filter(|(end, _)| *end != at || done < min)
+                        .map(|(end, caps)| (done + 1, end, caps)),
+                );
+            }
+            if done >= min {
+                self.walk(m, rest, at, caps);
+            }
         }
     }
 }
@@ -888,5 +929,50 @@ mod tests {
         assert_eq!(re.replace_all("a ref#42 b", r"\1").unwrap(), "42");
         let re = HRegex::compile("u").unwrap();
         assert_eq!(re.replace_all("fuel", "oo").unwrap(), "fooel");
+    }
+
+    /// Neither a long field nor a long or deeply nested pattern overflows
+    /// the stack: run on a 1 MB thread (half a tokio blocking thread's stack;
+    /// a debug build's frames are large).
+    #[test]
+    fn long_fields_and_patterns_do_not_overflow_the_stack() {
+        let run = |pattern: String, text: String| -> Result<Option<Span>, String> {
+            std::thread::Builder::new()
+                .stack_size(1024 * 1024)
+                .spawn(move || {
+                    let regex = HRegex::compile(&pattern).map_err(|e| e.reason)?;
+                    let caps = regex.captures(&text).map_err(|e| e.reason)?;
+                    Ok(caps.map(|caps| caps[1]))
+                })
+                .expect("thread")
+                .join()
+                .expect("no overflow")
+        };
+        let long = "a".repeat(20_000);
+        assert_eq!(
+            run("(.*)".into(), long.clone()),
+            Ok(Some(Some((0, 20_000))))
+        );
+        assert_eq!(
+            run("(a|b)+".into(), long.clone()),
+            Ok(Some(Some((19_999, 20_000))))
+        );
+        assert_eq!(
+            run("(.*)".into(), "a".repeat(300_000)),
+            Err("it is too complex to match".into())
+        );
+        assert_eq!(
+            run(format!("({})", "a".repeat(2_000)), "a".repeat(2_000)),
+            Err("it is too complex to match".into())
+        );
+        assert_eq!(
+            run(
+                format!("{}a{}", "(".repeat(20_000), ")".repeat(20_000)),
+                long
+            ),
+            Err("its groups are nested too deeply".into())
+        );
+        let nested = format!("{}a{}", "(".repeat(50), ")".repeat(50));
+        assert_eq!(run(nested, "a".into()), Ok(Some(Some((0, 1)))));
     }
 }
