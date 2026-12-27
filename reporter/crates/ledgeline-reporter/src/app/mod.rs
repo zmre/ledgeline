@@ -183,6 +183,18 @@ struct Shared {
     sync: sync::SyncState,
 }
 
+/// Whether an opened folder is kept up to date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Follow {
+    /// Pre-flight every report's journals at once, and watch the folder.
+    Changes,
+    /// Neither. A host's first page would wait for every report's journals,
+    /// and it says itself when to look; `export --pdf` prints one report and
+    /// ends.
+    #[cfg_attr(not(any(feature = "mobile", feature = "gui")), allow(dead_code))]
+    Nothing,
+}
+
 impl AppState {
     /// State with nothing open. UI prefs go to the files unless
     /// [`prefs::IN_BROWSER_ENV`] says the browser keeps them (e2e).
@@ -244,7 +256,8 @@ impl AppState {
     /// # Errors
     /// Why MBR can't start over the folder.
     pub(crate) fn open(&self, target: &Target) -> Result<Arc<OpenFolder>, String> {
-        let folder = self.open_in(target, Storage::Disk(target.root.clone()))?;
+        let storage = Storage::Disk(target.root.clone());
+        let folder = self.open_in(target, storage, Follow::Changes)?;
         if let Some(journal) = target.journal.as_deref()
             && !self.ui_prefs().is_browser()
         {
@@ -254,9 +267,7 @@ impl AppState {
     }
 
     /// [`Self::open`] with the folder's files in `storage`, whose root is
-    /// `target`'s. A host's books are not read ahead (its first page would
-    /// wait for every report's journals) and not watched (it says when to
-    /// look).
+    /// `target`'s; read ahead and watched only with [`Follow::Changes`].
     ///
     /// # Errors
     /// Why MBR can't start over the folder.
@@ -264,8 +275,8 @@ impl AppState {
         &self,
         target: &Target,
         storage: Storage,
+        follow: Follow,
     ) -> Result<Arc<OpenFolder>, String> {
-        let on_disk = matches!(storage, Storage::Disk(_));
         let folder = Arc::new(OpenFolder::open_in(
             target,
             storage,
@@ -279,7 +290,7 @@ impl AppState {
             weak.upgrade()
                 .map(|inner| prefs::receivable_matching(&Self { inner }))
         }));
-        if on_disk {
+        if follow == Follow::Changes {
             folder.warm();
         }
         #[cfg(feature = "server")]
@@ -292,7 +303,7 @@ impl AppState {
             // The old watcher first: it holds the old folder.
             *watcher = None;
             self.inner.folder.store(Some(Arc::clone(&folder)));
-            if on_disk {
+            if follow == Follow::Changes {
                 *watcher = watch::spawn(Arc::clone(&folder), self.auto_context())
                     .inspect_err(|error| {
                         eprintln!("{}: live updates are off: {error}", APP.log_prefix);
