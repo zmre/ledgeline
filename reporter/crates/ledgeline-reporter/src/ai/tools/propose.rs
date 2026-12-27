@@ -4,7 +4,8 @@
 //! nothing is written until the user approves; approval checks every file
 //! is still what was read (Revision-checked) and writes all or none.
 //!
-//! - A block is checked by the allowlist and run once by the engine.
+//! - A block goes in as the block editor puts it (`reporter_core::edit`), is
+//!   checked by the allowlist and run once by the engine.
 //! - A report must read as a report, every block's source must validate, and
 //!   its journals must resolve.
 //! - Entries are written by Track's own writers (`reporter_core::track::log`)
@@ -20,7 +21,7 @@ use ledgeline_assistant::{AssistantHost, Books};
 use ledgeline_core::hledger::Hledger;
 use ledgeline_core::vault::{Vault, VaultPath};
 use reporter_core::edit::frontmatter::yaml_scalar;
-use reporter_core::report::edit::{BlockEdit, edit_block};
+use reporter_core::edit::{Placement, insert_block_under, rewrite_block_edit};
 use reporter_core::track::{LogOptions, LogRequest, Outside, Trackers, quick};
 use reporter_core::{BlockBody, DataSpec, Report};
 use serde::Deserialize;
@@ -94,8 +95,8 @@ fn runs(state: &AppState, path: &VaultPath, report: &Report, spec: &DataSpec) ->
 }
 
 /// The first source line of a block body, for a card's line.
-fn first_line(body: &str) -> String {
-    let line = BlockBody::parse(body).source.replace('\n', " ");
+fn first_line(body: &BlockBody) -> String {
+    let line = body.source.replace('\n', " ");
     if line.chars().count() > 80 {
         format!("{}…", line.chars().take(79).collect::<String>())
     } else {
@@ -154,24 +155,34 @@ impl FileStager for BlockStager {
         if !report.is_report() {
             return Err(format!("{path} is not a report (no `type: report`)"));
         }
-        let body = BlockBody::parse(&a.body);
+        let block = a.block.as_deref().map(str::trim).filter(|b| !b.is_empty());
+        let edited = match block {
+            Some(id) => rewrite_block_edit(&text, id, &a.body),
+            None => insert_block_under(
+                &text,
+                a.after.as_deref().map(str::trim).filter(|b| !b.is_empty()),
+                a.heading.as_deref(),
+                &a.body,
+                Placement::Auto,
+            ),
+        }
+        .map_err(|e| e.to_string())?;
+        // The block as it was written, not as it was sent: the writer takes
+        // a fence around it off.
+        let after = Report::parse(&edited.text);
+        let written = edited
+            .id
+            .as_deref()
+            .and_then(|id| after.block(id))
+            .ok_or("the edited report doesn't read back with the block")?;
+        let body = &written.body;
         let spec = body
             .data_spec(&root.args(&path))
             .map_err(|e| format!("the block's source is refused: {e}"))?;
-        let block = a.block.as_deref().map(str::trim).filter(|b| !b.is_empty());
-        let edit = match block {
-            Some(id) => BlockEdit::Replace { id, body: &a.body },
-            None => BlockEdit::Insert {
-                after: a.after.as_deref().map(str::trim).filter(|b| !b.is_empty()),
-                heading: a.heading.as_deref(),
-                body: &a.body,
-            },
-        };
-        let edited = edit_block(&text, &edit).map_err(|e| e.to_string())?;
         let mut checks = vec![
             FileCheck::passed("The source passes the report allowlist"),
             FileCheck::passed("The report reads back with the block as written"),
-            runs(&self.state, &path, &Report::parse(&edited.text), &spec),
+            runs(&self.state, &path, &after, &spec),
         ];
         if !body.warnings.is_empty() {
             checks.push(FileCheck::note(
@@ -190,15 +201,8 @@ impl FileStager for BlockStager {
             .filter(|t| !t.trim().is_empty())
             .unwrap_or_else(|| path.to_string());
         let line = match block {
-            Some(id) => format!(
-                "Replace block {id} in {path} with `{}`",
-                first_line(&a.body)
-            ),
-            None => format!(
-                "Add block {} to {path}: `{}`",
-                edited.id,
-                first_line(&a.body)
-            ),
+            Some(id) => format!("Replace block {id} in {path} with `{}`", first_line(body)),
+            None => format!("Add block {} to {path}: `{}`", written.id, first_line(body)),
         };
         Ok(FileStaging {
             title: match block {
@@ -229,9 +233,12 @@ impl Tool for ProposeBlock {
     fn description(&self) -> &'static str {
         "Propose adding one ledgeline-report block to a report, or replacing one block's body. \
          body is the block's text: the source lines, then after a blank line any display \
-         blocks (a type name, then indented key=value options). With block (an id from \
-         list_reports) it replaces that block; otherwise it adds one after the block named by \
-         after (default: at the end), under an optional heading. The source is checked by the \
+         blocks (a type name, then indented key=value options), without the fence around it. \
+         With block (an id from list_reports) it replaces that block; otherwise it adds one \
+         after the block named by after (default: at the end), under an optional heading. In a \
+         dashboard or slides, or after a block with a `---` section to itself, the new block \
+         gets its own section, so don't add one. A line of only backticks that would end the \
+         block early is refused. The source is checked by the \
          report allowlist and run once; the user sees a diff and approves it."
     }
     fn schema(&self) -> Json {

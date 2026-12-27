@@ -110,7 +110,8 @@ None shows a table.
 A block's id is `lr-` and 8 hex digits, a hash of its normalised text (plus \
 `-2`, `-3` for identical blocks). `id=` in any display block pins it. \
 list_reports shows each block's id; propose_block replaces a block by id or \
-adds one after it.
+adds one after it. In a dashboard or slides, or after a block with a `---` \
+section to itself, a new block gets its own section.
 ";
 
 const COMMANDS: &str = "\
