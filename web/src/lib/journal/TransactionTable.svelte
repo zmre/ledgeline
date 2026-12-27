@@ -334,13 +334,14 @@
     // Its index is only good in the journal it was armed in. A refresh that
     // changed anything disarms it: pressing `x` again is cheap, deleting the
     // wrong transaction is not.
+    function disarmDelete(): void {
+        if (armedDelete === null) return;
+        armedDelete = null;
+        editing.reportFailure({kind: "conflict", message: ENTRY_MOVED});
+    }
     $effect(() => {
         void journal.generation;
-        untrack(() => {
-            if (armedDelete === null) return;
-            armedDelete = null;
-            editing.reportFailure({kind: "conflict", message: ENTRY_MOVED});
-        });
+        untrack(disarmDelete);
     });
 
     const announcement = $derived.by(() => {
