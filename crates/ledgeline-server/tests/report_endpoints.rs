@@ -4126,3 +4126,47 @@ async fn cashflow_converts_and_still_reconciles() {
         assert!(message.contains(says), "{query}: {message}");
     }
 }
+
+/// A rule with no start date fires from the journal's first date, a posting's
+/// own date included, in the P&L's Budget column as on the Budget tab. Each
+/// week's goal is what `hledger bal --budget -b FROM -e TO+1 expenses` shows
+/// (hledger 2.0.99, 2026-12-27).
+#[tokio::test]
+async fn incomestatement_budget_column_counts_periods_from_the_first_posting_date() {
+    let text = "\
+~ every 2 weeks
+    expenses:food   $100
+    assets:bank
+
+2026-01-14 first
+    expenses:food   $5.00  ; date:2026-01-05
+    assets:bank    $-5.00  ; date:2026-01-05
+
+2026-03-10 later
+    expenses:food   $5.00
+    assets:bank
+";
+    let journal = parse_journal(text, "budget-phase.journal").expect("parses");
+    let usd = |dollars: i128| -> Canon { BTreeMap::from([("$".to_string(), canon(dollars, 0))]) };
+    for (from, to, goal) in [
+        ("2026-01-19", "2026-01-25", usd(-100)),
+        ("2026-01-26", "2026-02-01", Canon::new()),
+        ("2026-02-02", "2026-02-08", usd(-100)),
+        ("2026-02-09", "2026-02-15", Canon::new()),
+    ] {
+        let body = body_ok(
+            &journal,
+            &format!(
+                "/api/reports/incomestatement/grouped?from={from}&to={to}&compare=none&budget=1"
+            ),
+        )
+        .await;
+        let net = &body["netIncomeBudget"];
+        let shown = if net.is_null() {
+            Canon::new()
+        } else {
+            wire_ma(net)
+        };
+        assert_eq!(shown, goal, "{from}..{to}");
+    }
+}

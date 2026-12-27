@@ -4447,11 +4447,7 @@ pub(crate) async fn incomestatement_grouped(
         // The Budget column covers the Total column's span.
         let goals = with_budget
             .then(|| {
-                let first = journal
-                    .transactions
-                    .iter()
-                    .map(|txn| txn.date.as_str())
-                    .min();
+                let first = ledgeline_core::reports::first_date(&journal.transactions);
                 range_goals(&journal.periodic_transactions, first, &from, &to)
             })
             .transpose()?;
