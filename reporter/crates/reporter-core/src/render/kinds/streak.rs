@@ -156,6 +156,8 @@ fn extend_to_today(points: &mut Vec<Point>, grain: Grain, today: Day) -> usize {
     added
 }
 
+/// The rows shown without a `limit=`.
+const ROWS: usize = 6;
 const ROW: f64 = 84.0;
 const DOT: f64 = 5.0;
 const DOT_STEP: f64 = 15.0;
@@ -209,7 +211,16 @@ pub(super) fn draw(
         })
     });
     let mut rows: Vec<&Series> = frame.series.iter().collect();
-    rows.truncate(common.limit.unwrap_or(6));
+    if common.limit.is_none() && rows.len() > ROWS {
+        warnings.push(Warning::new(
+            None,
+            format!(
+                "showing the first {ROWS} of {count} rows; `limit={count}` shows them all",
+                count = rows.len()
+            ),
+        ));
+    }
+    rows.truncate(common.limit.unwrap_or(ROWS));
     let (one, many) = frame.grain.unit();
     let unit = |count: usize| if count == 1 { one } else { many };
 

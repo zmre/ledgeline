@@ -27,7 +27,7 @@ These work on every chart type. A [table](#table) takes only `id`.
 | `unit` | text | The word after the number, in place of the commodity's name. It agrees with the number: `1 cloner`, `33 cloners`. |
 | `commodity` | a commodity | Which commodity to show when the data has several, such as `$` or `mi`. It picks one and doesn't rename it; that's `unit`. |
 | `invert` | `yes`, `no` | Flip the signs, so income and liabilities show positive. |
-| `limit` | a whole number | At most this many series; the rest fold into "(other)". |
+| `limit` | a whole number | At most this many series; the rest fold into "(other)". Streak and ActualVsGoal leave the rest out, and Streak shows six unless you set it. |
 | `fill` | `yes`, `no` | In a dashboard, grow the chart into the height its cell has to spare. See [Views and layout](views.md#filling-a-cell). |
 | `id` | an id | Pins the [block id](blocks.md#block-ids). |
 

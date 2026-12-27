@@ -1210,6 +1210,32 @@ fn a_week_is_compared_with_the_one_52_weeks_before() {
 }
 
 #[test]
+fn streaks_left_out_are_said() {
+    let rows = |n: usize| {
+        table(
+            TableKind::Periodic,
+            days("2026-12-01", 2),
+            (0..n)
+                .map(|i| row(&format!("habits:h{i}"), vec![cell(&[("", 1, 0)]); 2]))
+                .collect(),
+        )
+    };
+    let warned = |text: &str, n: usize| {
+        render_text(text, &rows(n))
+            .warnings
+            .iter()
+            .map(|w| w.message.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        warned("Streak", 8),
+        ["showing the first 6 of 8 rows; `limit=8` shows them all"]
+    );
+    assert!(warned("Streak", 6).is_empty());
+    assert!(warned("Streak limit=3", 8).is_empty(), "asked for");
+}
+
+#[test]
 fn output_is_deterministic() {
     let t = money(&[
         ("a", &[100, -250, 300]),
