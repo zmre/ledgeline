@@ -5,7 +5,7 @@
      quick logger's. `active`: this is where `space`/`i` send the focus
      when they ask for the value field. -->
 <script lang="ts">
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {untrack} from "svelte";
     import {cardKey, track} from "../store.svelte.js";
     import {cardChips, placeholderFor, toggleChip} from "../format.js";

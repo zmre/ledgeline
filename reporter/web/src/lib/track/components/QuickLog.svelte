@@ -21,17 +21,28 @@
      `Tab` opens the first, prefilled. A template can be pinned (`⌘⌥P` while
      it is open) and shows in the recents once used. -->
 <script lang="ts">
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {onMount, tick, untrack} from "svelte";
-    import {IS_MAC} from "#ui/keys/chord.js";
     import {app} from "#lib/app.svelte.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {quickLog, savePinned, type QuickInput} from "../api.js";
     import {complete, completions, shiftDate} from "../format.js";
-    import {blankDraft, draftFromPreview, draftFromTemplate, matchTemplates, type EntryDraft} from "../fullentry.js";
-    import {answerAsk, dayLabel, favouriteOf, isPinEvent, pinnedOf, signature, slotLabel, slotOfEvent, templateFavourite, togglePin} from "../quicklog.js";
+    import {blankDraft, draftFromPreview, draftFromTemplate, draftText, matchTemplates, type EntryDraft} from "../fullentry.js";
+    import {
+        answerAsk,
+        dayLabel,
+        favouriteOf,
+        isPinEvent,
+        pinnedOf,
+        signature,
+        slotHint,
+        slotLabel,
+        slotOfEvent,
+        templateFavourite,
+        togglePin,
+    } from "../quicklog.js";
     import {track} from "../store.svelte.js";
     import type {EntryAnswer, Favourite, QuickAsk, QuickPlace, QuickPreview, Slot, Template} from "../types.js";
     import FullEntry from "./FullEntry.svelte";
@@ -51,7 +62,7 @@
     });
 
     const PREVIEW_MS = 150;
-    const SLOT_HINT = IS_MAC ? "⌘⌥" : "Ctrl+Alt+";
+    const SLOT_HINT = slotHint();
 
     let line = $state("");
     let pick = $state<Slot | null>(null);
@@ -73,6 +84,10 @@
     let full = $state<EntryDraft | null>(null);
     let form = $state<ReturnType<typeof FullEntry> | null>(null);
     let fullDate = $state<string | null>(null);
+    /** What the full entry form opened with: anything else in it is the user's. */
+    let openedWith = "";
+    /** What was asked for that would drop a changed form; asking again, or Discard, does it. */
+    let leaving = $state<(() => void) | null>(null);
 
     const slots = $derived(track.slots ?? []);
     const names = $derived(track.trackers.map((t) => ({account: t.account, leaf: t.leaf})));
@@ -96,6 +111,23 @@
         track.quickSlot = null;
     }
 
+    /** Do `then`, asking first when it would drop a changed full entry. */
+    function leave(then: () => void): void {
+        if (leaving === null && full !== null && draftText(full) !== openedWith) {
+            leaving = then;
+            return;
+        }
+        leaving = null;
+        then();
+    }
+
+    // Typing again takes the question away.
+    const typed = $derived(full === null ? null : draftText(full));
+    $effect(() => {
+        void typed;
+        untrack(() => (leaving = null));
+    });
+
     onMount(() => {
         if (track.quickFull) openFull(blankDraft());
         else input?.focus();
@@ -106,12 +138,16 @@
         });
     });
 
-    /** Pick `slot` (digit `key` when it is empty or gone); a template's opens full entry. */
+    /** Pick `slot` (digit `key` when it is empty or gone); a template's opens full entry. A changed full entry is asked about first. */
     function choose(slot: Slot | null, key: number): void {
         if (slot === null) {
             problem = `Slot ${SLOT_HINT}${key} is empty. Type an entry, then ${SLOT_HINT}P pins it.`;
             return;
         }
+        leave(() => take(slot));
+    }
+
+    function take(slot: Slot): void {
         if (slot.missing) {
             problem = `${slotLabel(slot)} isn't in these books any more. ${SLOT_HINT}P unpins it once picked.`;
         } else problem = null;
@@ -130,6 +166,7 @@
     /** Show the full entry form with `draft`, and focus its first field. */
     function openFull(draft: EntryDraft): void {
         full = draft;
+        openedWith = draftText(draft);
         problem = null;
         void tick().then(() => form?.focusFirst());
     }
@@ -381,7 +418,7 @@
     aria-modal="true"
     aria-label="Quick log"
     data-testid="quick-log"
-    use:dismissible={{onDismiss: close, trap: true}}
+    use:dismissible={{onDismiss: () => leave(leaving ?? close), trap: true}}
 >
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="modal-box flex flex-col gap-3 {full === null ? 'max-w-xl' : 'max-w-4xl'}" onkeydown={onDialogKey}>
@@ -444,7 +481,7 @@
                 type="button"
                 class="btn btn-ghost btn-xs"
                 data-control
-                onclick={() => (full === null ? toFull() : toLine())}
+                onclick={() => (full === null ? toFull() : leave(toLine))}
                 title={full === null ? "Several rows in one entry (Tab from the line)" : "Back to the one-line logger"}
                 data-testid="quick-log-mode"
             >
@@ -452,6 +489,13 @@
             </button>
         </div>
 
+        {#if leaving !== null}
+            <div class="flex items-center gap-2 rounded bg-warning/15 px-3 py-2 text-sm" role="alert" data-testid="quick-log-confirm-discard">
+                <span class="mr-auto">Discard your changes? Escape again discards.</span>
+                <button type="button" class="btn btn-warning btn-xs" data-control onclick={() => leaving !== null && leave(leaving)}>Discard</button>
+                <button type="button" class="btn btn-xs" data-control onclick={() => (leaving = null)}>Keep editing</button>
+            </div>
+        {/if}
         {#if full !== null}
             <FullEntry bind:this={form} bind:draft={full} {dateWord} onWritten={written} onDate={(date) => (fullDate = date)} />
         {:else}
@@ -574,5 +618,5 @@
         {/if}
         <p class="text-xs text-base-content/60"><kbd class="kbd kbd-xs">{SLOT_HINT}P</kbd> pins or unpins the picked or shown entry (five pins).</p>
     </div>
-    <button type="button" class="modal-backdrop" data-control aria-label="Close" onclick={close}></button>
+    <button type="button" class="modal-backdrop" data-control aria-label="Close" onclick={() => leave(leaving ?? close)}></button>
 </div>

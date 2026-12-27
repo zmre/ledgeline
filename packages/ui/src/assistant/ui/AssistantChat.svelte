@@ -9,6 +9,7 @@
      picking another profile starts a new chat on it (asking first when this
      one has messages), never carrying this one over. -->
 <script lang="ts">
+    import {imeComposing} from "#ui/keys/ime.js";
     import {tick} from "svelte";
     import type {AssistantChat, SwitchPlan} from "../chatStore.svelte";
     import {draftFrom, providerName, TIER_HELP, TIER_LABELS} from "../profiles";
@@ -171,7 +172,7 @@
     const KIND_LABELS = {pdf: "PDF", email: "Email", image: "Image", text: "Text"} as const;
 
     function onKeydown(event: KeyboardEvent): void {
-        if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key !== "Enter" || event.shiftKey || imeComposing(event) || event.altKey || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         void send();
     }

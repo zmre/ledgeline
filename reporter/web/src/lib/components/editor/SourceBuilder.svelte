@@ -6,6 +6,8 @@
      the source. The step bar jumps to a step (←/→ move along it, Enter opens); mod+] and
      mod+[ go to the next and previous step from anywhere in the drawer. -->
 <script lang="ts">
+    import {keysText} from "#ui/keys/chord.js";
+    import {hint} from "#ui/keys/hint.svelte.js";
     import {onMount, tick, untrack} from "svelte";
     import {STEPS, STEP_LABELS, isCommodityWarning, type Step} from "#lib/editor/builder.js";
     import {editor, type BlockDraft} from "#lib/editor/editor.svelte.js";
@@ -81,7 +83,7 @@
                     class="btn btn-xs {builderNav.step === step ? 'btn-primary' : 'btn-ghost'}"
                     aria-current={builderNav.step === step ? "step" : undefined}
                     tabindex={builderNav.step === step ? 0 : -1}
-                    title="{STEP_LABELS[step]} (mod+] next, mod+[ previous)"
+                    title={hint(STEP_LABELS[step], `${keysText("mod+]")} next, ${keysText("mod+[")} previous`)}
                     data-testid="builder-tab-{step}"
                     onclick={() => builderNav.open(step)}
                     onkeydown={(e) => onStepKey(e, step)}
@@ -118,7 +120,7 @@
         {#if form.other.length > 0}
             <p class="text-base-content/70">Other flags, kept as written: <code>{form.other.join(" ")}</code></p>
         {/if}
-        <p class="text-xs text-base-content/60">Then choose how it looks on the Display tab (mod+2).</p>
+        <p class="text-xs text-base-content/60">Then choose how it looks on the {hint("Display tab", keysText("mod+2"))}.</p>
     {/if}
     {#if draft.argsFiles.length > 0}
         <p class="rounded bg-info/10 p-2" role="note" data-testid="args-note">

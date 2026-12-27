@@ -43,7 +43,7 @@ export type HostMessage =
     | {lr: 1; type: "block"; move: BlockMove}
     | {lr: 1; type: "theme"; theme: string}
     | {lr: 1; type: "claim"; keys: string[]}
-    // MERGE SEAM (editor): focus a block by id (after an edit reloads the page);
+    // Focus a block by id (after an edit reloads the page);
     // `keys`: the write was made from the keyboard, so the ring shows.
     | {lr: 1; type: "focus-block"; id: string; keys?: boolean}
     // Play or pause the slides (the `slides-play` action, `a`).

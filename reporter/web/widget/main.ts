@@ -416,15 +416,15 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     return global;
 }
 
+/** Keys that move a Reveal deck by hand. */
+const DECK_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "PageUp", "PageDown", "Home", "End", "n", "p", "h", "j", "k", "l"]);
+
 /**
  * MBR folds a section when its heading is clicked (or Enter/space on it).
  * In a report that only ever hides things by accident,
  * so the clicks and keys stop here, before MBR's own listener on the
  * heading sees them; a permalink inside the heading still works.
  */
-/** Keys that move a Reveal deck by hand. */
-const DECK_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "PageUp", "PageDown", "Home", "End", "n", "p", "h", "j", "k", "l"]);
-
 export function keepHeadingsOpen(doc: Document): void {
     const heading = (event: Event): Element | null => {
         const target = event.target instanceof Element ? event.target : null;

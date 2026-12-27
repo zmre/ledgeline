@@ -53,6 +53,9 @@ export function blankDraft(): EntryDraft {
     return {description: "", tags: "", note: "", rows: [blankRow()], saveAs: false, saveName: "", template: null, journal: null};
 }
 
+/** What `draft` says, for telling whether it was changed (row ids aside). */
+export const draftText = (draft: EntryDraft): string => JSON.stringify({...draft, rows: draft.rows.map((row) => ({...row, id: 0}))});
+
 /** The commodity a row in `account` starts with: its `unit:` tag, else its last-used commodity. */
 export function defaultCommodity(account: string, accounts: readonly EntryAccount[], journal: string | null = null): string {
     const found = accounts.find((a) => a.account === account && (journal === null || a.journal === journal)) ?? accounts.find((a) => a.account === account);

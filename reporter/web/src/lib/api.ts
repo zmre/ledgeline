@@ -2,7 +2,7 @@
 // `ledgeline-reporter` under /app, so every request is same-origin and
 // relative. The token comes from packages/ui's client (injected by the
 // window, or adopted from the `#token=` launch fragment).
-import {ApiShapeError, ApiUnreachableError, ConflictError, authHeaders} from "#ui/api/client.js";
+import {ApiShapeError, ApiUnreachableError, ConflictError, authHeaders, REQUEST_TIMEOUT_MS, withDeadline} from "#ui/api/client.js";
 import {isFolder, isRenderAll, isReportDetail, isBlockResult, type BlockResult, type Folder, type RenderAll, type ReportDetail, type View} from "./types.js";
 
 /** Thrown for a 503: the feature needs the desktop app (PDF, Open folder…). */
@@ -24,11 +24,46 @@ export async function failureMessage(method: string, path: string, response: Res
     return `${method} ${path}: HTTP ${response.status}`;
 }
 
-async function call(method: string, path: string, body?: unknown): Promise<Response> {
+/** Requests that touch neither the folder nor its books: quick, or something is wrong. */
+const QUICK = new Set(["/api/version", "/api/session", "/api/samples", "/api/editor/schema", "/api/editor/source"]);
+
+/**
+ * Requests with no limit, because no length of time says they failed: they
+ * wait for the user (the folder and save dialogs), for a bank (a sync), or
+ * for as many hledger runs as the report has blocks or the books have trackers.
+ */
+const UNLIMITED = new Set([
+    "/api/open",
+    "/api/export/pdf",
+    "/api/sync/now",
+    "/api/blocks/render-all",
+    "/api/editor/snapshots",
+    "/api/editor/thumbnails",
+    "/api/track",
+    "/api/track/detail",
+]);
+
+/** Everything else reads or writes the books: far longer than the first read of a very big journal takes. */
+const BOOKS_TIMEOUT_MS = 10 * 60_000;
+
+/** How long a request to `path` may take, headers and body, before the app gives up on it; null: as long as it takes. */
+export function requestLimit(path: string): number | null {
+    const route = path.split("?")[0] ?? path;
+    if (UNLIMITED.has(route)) return null;
+    return QUICK.has(route) ? REQUEST_TIMEOUT_MS : BOOKS_TIMEOUT_MS;
+}
+
+/** Run one request to `path` under its {@link requestLimit}. */
+export function limited<T>(method: string, path: string, run: (signal?: AbortSignal) => Promise<T>): Promise<T> {
+    const limit = requestLimit(path);
+    return limit === null ? run() : withDeadline(`${method} ${path}`, limit, undefined, run);
+}
+
+async function send(method: string, path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
     const headers = authHeaders(body === undefined ? {Accept: "application/json"} : {Accept: "application/json", "Content-Type": "application/json"}, path);
     let response: Response;
     try {
-        response = await fetch(path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store"});
+        response = await fetch(path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal});
     } catch (error) {
         throw new ApiUnreachableError(`${method} ${path}: ${String(error)}`, {cause: error});
     }
@@ -39,13 +74,15 @@ async function call(method: string, path: string, body?: unknown): Promise<Respo
     return response;
 }
 
+const call = (method: string, path: string, body?: unknown): Promise<Response> => limited(method, path, (signal) => send(method, path, body, signal));
+
 async function json<T>(method: string, path: string, check: (body: unknown) => boolean, body?: unknown): Promise<T> {
-    const parsed: unknown = await (await call(method, path, body)).json();
+    const parsed: unknown = await limited(method, path, async (signal) => (await send(method, path, body, signal)).json());
     if (!check(parsed)) throw new ApiShapeError(`${method} ${path}: not the shape this app expects`);
     return parsed as T;
 }
 
-// MERGE SEAM (editor): the block editor's client (editor/api.ts) uses the same request path.
+// The block editor's client (editor/api.ts) uses the same request path.
 export const requestJson = json;
 
 const isObject = (body: unknown): body is Record<string, unknown> => typeof body === "object" && body !== null && !Array.isArray(body);
@@ -117,7 +154,6 @@ export async function openFolder(path?: string): Promise<Folder | null> {
     return body;
 }
 
-// MERGE SEAM (samples): Open sample….
 /** A sample folder "Open sample…" can write and open. */
 export interface SampleFolder {
     id: string;
@@ -157,7 +193,7 @@ export async function exportPdf(path: string, to?: string): Promise<ExportOutcom
 }
 
 /**
- * MERGE SEAM (authoring): A workbook's bytes saved through the
+ * A workbook's bytes saved through the
  * desktop's dialog, which starts where PDF's does. `UnavailableError`
  * without the desktop (the caller downloads it instead).
  */
@@ -166,6 +202,7 @@ export async function saveWorkbook(name: string, bytes: ArrayBuffer): Promise<Ex
     const headers = authHeaders({Accept: "application/json", "Content-Type": "application/octet-stream"}, path);
     let response: Response;
     try {
+        // No limit: it waits on the save dialog.
         response = await fetch(path, {method: "POST", headers, body: bytes, cache: "no-store"});
     } catch (error) {
         throw new ApiUnreachableError(`POST ${path}: ${String(error)}`, {cause: error});

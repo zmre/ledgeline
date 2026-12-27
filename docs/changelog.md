@@ -162,6 +162,7 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **A figure that shows as zero has no sign or colour.** A chart axis could read `$-0`, and a tiny leftover could turn `$0.00` red.
 - **A long export no longer repeats or misses transactions.** If the journal changes while more than 1,000 are being read, the export starts again.
 - **Changing servers keeps the new server's preferences.** A slow answer from the previous one could replace them.
+- **Typing Japanese, Chinese or Korean on a Mac.** The <kbd>Enter</kbd> that chooses a word no longer also picks an account, submits the field or sends the assistant's message.
 
 ## 0.5.0
 

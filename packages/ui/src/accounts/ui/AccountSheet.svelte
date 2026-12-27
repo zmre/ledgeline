@@ -2,11 +2,14 @@
      and suggestions on the left, the four sections as tabs (1–4) on the
      right, and the directive preview with Save along the bottom.
 
-     The sheet owns the form. It is seeded once per (account, declaration)
-     through a PLAIN `let` latch, never a `$state` one: re-seeding must not
+     The sheet owns the form. It is seeded once per account and listing
+     through PLAIN `let` latches, never `$state` ones: re-seeding must not
      depend on itself (the self-feeding effect that once froze the old
-     panel). A save re-seeds from what the engine WROTE, because an index is
-     a parse ordinal and a declare can hand the account a new one. -->
+     panel). A new listing re-seeds a clean form; edits stay, and are saved
+     against the files they began from, so the engine refuses them when the
+     declaration has changed since. A save re-seeds from what the engine
+     WROTE, because an index is a parse ordinal and a declare can hand the
+     account a new one. -->
 <script lang="ts">
     import {tick, untrack} from "svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -20,6 +23,7 @@
         getTag,
         inheritedTag,
         isDirty,
+        sameDeclaration,
         setTag,
         targetFileFor,
         toForm,
@@ -29,6 +33,7 @@
         validateForm,
         addRow,
         combinedSave,
+        declarations,
         declarationsOf,
         withEntry,
         type AccountForm,
@@ -88,15 +93,37 @@
     let saving = $state(false);
     let renaming = $state(false);
     let copied = $state(false);
+    /** Closing was asked for with unsaved edits; the next request discards them. */
+    let confirmDiscard = $state(false);
     let target = $state("");
     let root = $state<HTMLElement | null>(null);
 
-    // The latch: a PLAIN `let`, so seeding cannot depend on itself.
+    /** The files the form was last in step with: what a save is checked against. */
+    let files = $state.raw<readonly AccountFile[]>([]);
+    const filesDeclared = $derived(declarations(files));
+
+    // The latches: PLAIN `let`s, so seeding cannot depend on itself.
     let seededFor: string | null = null;
+    let seenFiles: readonly AccountFile[] | null = null;
     $effect(() => {
-        const key = `${row.name}#${row.entry?.journalId ?? ""}#${row.entry?.index ?? "new"}`;
-        if (key === seededFor) return;
-        seededFor = key;
+        if (row.name === seededFor && listing.files === seenFiles) return;
+        const sameAccount = row.name === seededFor;
+        seededFor = row.name;
+        seenFiles = listing.files;
+        const inStep = untrack(
+            () =>
+                sameDeclaration(base, row.entry) &&
+                [...extra.keys()].every((name) => sameDeclaration(filesDeclared.get(name) ?? null, declared.get(name) ?? null))
+        );
+        if (sameAccount && inStep) {
+            // Nothing the form was read from has changed: follow the declaration to its new line.
+            base = row.entry;
+            files = listing.files;
+            return;
+        }
+        // It has: edits stay on the files they began from.
+        if (sameAccount && untrack(() => dirty)) return;
+        files = listing.files;
         base = row.entry;
         form = toForm(row.name, row.entry);
         extra = new Map();
@@ -104,6 +131,7 @@
         problems = [];
         serverError = null;
         savedAt = null;
+        confirmDiscard = false;
         target = targetFileFor(row.name, listing.files, declared)?.journalId ?? "";
     });
 
@@ -156,6 +184,7 @@
         setForm: (next: AccountForm) => {
             form = next;
             savedAt = null;
+            confirmDiscard = false;
             if (problems.length > 0) problems = validateForm(next);
         },
     });
@@ -177,7 +206,7 @@
     });
 
     function fileOf(journalId: string): AccountFile | null {
-        return listing.files.find((file) => file.journalId === journalId) ?? null;
+        return files.find((file) => file.journalId === journalId) ?? null;
     }
 
     function fail(message: string, conflict: boolean): void {
@@ -216,7 +245,7 @@
             if (!outcome.ok) return fail(outcome.failure.message, outcome.failure.conflict);
             written = [outcome.value];
         } else {
-            const combined = combinedSave(form, base, own, extra, listing.files, declared);
+            const combined = combinedSave(form, base, own, extra, files, filesDeclared);
             if (!combined.ok) {
                 saving = false;
                 return fail(combined.message, false);
@@ -231,7 +260,7 @@
         // so an account declared twice in one file keeps its first.
         const after = named.find((entry) => base !== null && entry.journalId === base.journalId && entry.index === base.index) ?? named[0] ?? null;
         base = after;
-        seededFor = `${form.name}#${after?.journalId ?? ""}#${after?.index ?? "new"}`;
+        files = files.map((file) => written.find((next) => next.journalId === file.journalId) ?? file);
         form = toForm(form.name, after);
         extra = new Map();
         savedAt = Date.now();
@@ -244,6 +273,16 @@
         removalStaged = false;
         problems = [];
         serverError = null;
+        confirmDiscard = false;
+    }
+
+    /** Close, asking first when there are edits to lose. */
+    export function requestClose(): void {
+        if (dirty && !confirmDiscard) {
+            confirmDiscard = true;
+            return;
+        }
+        onClose();
     }
 
     async function focusIn(selector: string): Promise<void> {
@@ -308,11 +347,17 @@
                 keys: "a",
                 label: "Apply the first suggestion",
                 group,
-                enabled: () => editable && firstApplicable !== null,
+                enabled: () => editable && !saving && firstApplicable !== null,
                 run: () => firstApplicable !== null && apply(firstApplicable),
             },
-            {keys: "T", label: "Save as a tracker", group, enabled: () => editable && asTracker !== null, run: () => asTracker !== null && apply(asTracker)},
-            {keys: "t", label: "Add a tag", group, enabled: () => editable && !removalStaged, run: addTag},
+            {
+                keys: "T",
+                label: "Save as a tracker",
+                group,
+                enabled: () => editable && !saving && asTracker !== null,
+                run: () => asTracker !== null && apply(asTracker),
+            },
+            {keys: "t", label: "Add a tag", group, enabled: () => editable && !saving && !removalStaged, run: addTag},
             {
                 keys: "E",
                 label: "Edit the directive text",
@@ -328,16 +373,16 @@
             {keys: "[", label: "Previous account, sheet kept open", group, run: () => onStep(-1)},
             {keys: "]", label: "Next account, sheet kept open", group, run: () => onStep(1)},
             {keys: "mod+s", label: "Save the account", group, fields: true, enabled: () => editable && dirty, run: () => void save()},
-            {keys: "z", label: "Revert unsaved changes", group, enabled: () => dirty, run: revert},
+            {keys: "z", label: "Revert unsaved changes", group, enabled: () => dirty && !saving, run: revert},
             {
                 keys: "mod+Backspace",
                 label: "Remove the declaration (Save confirms)",
                 group,
-                enabled: () => editable && base !== null,
+                enabled: () => editable && !saving && base !== null,
                 run: () => (removalStaged = !removalStaged),
             },
             {keys: "r", label: "Rename the account", group, enabled: () => editable && !dirty, run: () => (renaming = true)},
-            {keys: "Escape", label: "Close the account", group, run: () => onClose()},
+            {keys: "Escape", label: "Close the account", group, run: requestClose},
         ],
     });
 
@@ -401,6 +446,7 @@
                         bind:target
                         {writableFiles}
                         {removalStaged}
+                        removalDisabled={!editable || saving}
                         onToggleRemoval={() => (removalStaged = !removalStaged)}
                         onOpenFile={openFile}
                     />
@@ -436,7 +482,9 @@
             {:else}
                 <span class="text-xs text-muted">No changes</span>
             {/if}
-            <button type="button" class="btn btn-ghost btn-sm" disabled={!dirty} onclick={revert} data-testid="accounts-revert">Revert <Kbd keys="z" /></button>
+            <button type="button" class="btn btn-ghost btn-sm" disabled={!dirty || saving} onclick={revert} data-testid="accounts-revert">
+                Revert <Kbd keys="z" />
+            </button>
             <button
                 type="button"
                 class="btn btn-primary btn-sm"
@@ -450,6 +498,13 @@
         </div>
     </footer>
 
+    {#if confirmDiscard && dirty}
+        <div class="flex items-center gap-2 rounded-box bg-warning/15 px-3 py-2 text-sm" role="alert" data-testid="accounts-confirm-discard">
+            <span class="mr-auto">Discard your changes? Escape again discards.</span>
+            <button type="button" class="btn btn-warning btn-xs" onclick={requestClose}>Discard</button>
+            <button type="button" class="btn btn-xs" onclick={() => (confirmDiscard = false)}>Keep editing</button>
+        </div>
+    {/if}
     {#if problems.length > 0}
         <ul class="alert list-inside list-disc rounded-box py-2 text-sm alert-error" data-testid="accounts-client-errors">
             {#each problems as problem, i (i)}<li>{problem.message}</li>{/each}

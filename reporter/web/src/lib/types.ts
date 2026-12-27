@@ -52,7 +52,7 @@ export interface ReportDetail {
     blocks: BlockInfo[];
     warnings: string[];
     problems: string[];
-    /** MERGE SEAM (authoring): no journal named or found. */
+    /** No journal named or found. */
     noJournal?: boolean;
     /** `journal:` entries starting with `/` (they depend on the folder opened). */
     rootJournals?: string[];

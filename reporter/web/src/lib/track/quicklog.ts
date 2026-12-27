@@ -16,6 +16,9 @@ export const SLOT_DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0] as const;
 /** The binding for slot `digit` (`mod+alt+3`). */
 export const slotKeys = (digit: number): string => `mod+alt+${digit}`;
 
+/** What the slot and pin keys start with, as shown: `⌘⌥`3, `Ctrl+Alt+`P. */
+export const slotHint = (mac: boolean = IS_MAC): string => (mac ? "⌘⌥" : "Ctrl+Alt+");
+
 /** The slot a binding names (`"mod+alt+3"` → 3), or null. */
 export function slotOfKeys(keys: string | undefined): number | null {
     const match = /^mod\+alt\+([0-9])$/.exec(keys ?? "");
@@ -77,12 +80,12 @@ export function pinnedOf(slots: readonly Slot[]): Favourite[] {
 export type PinChange = {pinned: Favourite[]; said: string} | {error: string};
 
 /** Pin `favourite` (at the end), or unpin it when it is pinned already. */
-export function togglePin(pinned: readonly Favourite[], favourite: Favourite): PinChange {
+export function togglePin(pinned: readonly Favourite[], favourite: Favourite, mac: boolean = IS_MAC): PinChange {
     const at = pinned.findIndex((p) => sameFavourite(p, favourite));
     const label = slotLabel(favourite);
     if (at >= 0) return {pinned: pinned.filter((_, i) => i !== at), said: `Unpinned ${label}.`};
-    if (pinned.length >= PINNED) return {error: `${PINNED} favourites are pinned already; unpin one first (pick it, then ⌘⌥P).`};
-    return {pinned: [...pinned, favourite], said: `Pinned ${label} as ⌘⌥${pinned.length + 1}.`};
+    if (pinned.length >= PINNED) return {error: `${PINNED} favourites are pinned already; unpin one first (pick it, then ${slotHint(mac)}P).`};
+    return {pinned: [...pinned, favourite], said: `Pinned ${label} as ${slotHint(mac)}${pinned.length + 1}.`};
 }
 
 /** What a request asks, as one string: a preview answers the request with the same signature. */

@@ -82,7 +82,7 @@
                     onTheme={(id) => (uiPrefs.theme = id)}
                     onScale={(s) => (uiPrefs.uiScale = s)}
                 />
-                <!-- MERGE SEAM (sync): Ledgeline's automatic sync, the one sync setting here.
+                <!-- Ledgeline's automatic sync, the one sync setting here.
                      The iOS app doesn't sync. -->
                 {#if isNative()}<HealthSettings />{:else}<KeepUpdated />{/if}
                 <EditorSettings />
@@ -93,7 +93,7 @@
                     <p class="text-base-content/70">Open a folder with your journals to edit its accounts.</p>
                 {/if}
             {:else}
-                <!-- MERGE SEAM (assistant): the assistant's profiles, shared with Ledgeline. -->
+                <!-- The assistant's profiles, shared with Ledgeline. -->
                 <AssistantSettingsPanel status={assistantStatus} />
             {/if}
         </ErrorBoundary>

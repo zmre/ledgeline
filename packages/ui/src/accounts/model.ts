@@ -543,6 +543,12 @@ function sameTags(a: readonly AccountTag[], b: readonly AccountTag[]): boolean {
     return a.length === b.length && a.every((tag, i) => tag.name === b[i]?.name && tag.value === b[i]?.value);
 }
 
+/** Whether two readings of one account's declaration say the same thing, wherever its line is now. */
+export function sameDeclaration(a: AccountEntry | null, b: AccountEntry | null): boolean {
+    if (a === null || b === null) return a === b;
+    return a.journalId === b.journalId && a.note === b.note && sameTags(a.tags, b.tags);
+}
+
 /** Whether `form` differs from what `entry` (or an undeclared account) holds: whether a save would write anything. */
 export function isDirty(entry: AccountEntry | null, form: AccountForm): boolean {
     const base = toForm(form.name, entry);

@@ -240,3 +240,10 @@ export function formatKeys(keys: string, mac: boolean = IS_MAC): KeyToken[] {
         return {text};
     });
 }
+
+/** `keys` as text for a tooltip or a sentence: `⌘-s`, `Ctrl+s`, `g j`. */
+export function keysText(keys: string, mac: boolean = IS_MAC): string {
+    return formatKeys(keys, mac)
+        .map((token) => token.text)
+        .join(" ");
+}

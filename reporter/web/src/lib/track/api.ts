@@ -3,7 +3,7 @@
 // token, the server's own sentence on a failure.
 
 import {ApiShapeError, ApiUnreachableError, authHeaders} from "#ui/api/client.js";
-import {failureMessage} from "#lib/api.js";
+import {failureMessage, limited} from "#lib/api.js";
 import {
     isDetail,
     isEntryAnswer,
@@ -43,14 +43,16 @@ export class TrackRequestError extends Error {
 
 export async function request<T>(method: string, path: string, body?: unknown, check: (v: unknown) => boolean = () => true): Promise<T> {
     const headers = authHeaders(body === undefined ? {Accept: "application/json"} : {Accept: "application/json", "Content-Type": "application/json"}, path);
-    let response: Response;
-    try {
-        response = await fetch(path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store"});
-    } catch (error) {
-        throw new ApiUnreachableError(`${method} ${path}: ${String(error)}`, {cause: error});
-    }
-    if (!response.ok) throw new TrackRequestError(await failureMessage(method, path, response), response.status);
-    const parsed: unknown = await response.json();
+    const parsed: unknown = await limited(method, path, async (signal) => {
+        let response: Response;
+        try {
+            response = await fetch(path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal});
+        } catch (error) {
+            throw new ApiUnreachableError(`${method} ${path}: ${String(error)}`, {cause: error});
+        }
+        if (!response.ok) throw new TrackRequestError(await failureMessage(method, path, response), response.status);
+        return response.json();
+    });
     if (!check(parsed)) throw new ApiShapeError(`${method} ${path}: not the shape this app expects`);
     return parsed as T;
 }

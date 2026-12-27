@@ -284,6 +284,18 @@ describe("COMPONENT AccountsEditor", () => {
         expect(api.calls.saveFile[0]).toEqual({journalId: "accounts.journal", body: {revision: "rev-1", edits: [{kind: "delete", index: 3}]}});
     });
 
+    it("lets a staged removal be taken back with the button that staged it", async () => {
+        mount();
+        const sheet = await openRow("expenses:hosting");
+        await fireEvent.click(within(sheet).getByTestId("accounts-tab-advanced"));
+        const toggle = within(sheet).getByTestId("accounts-remove-toggle") as HTMLButtonElement;
+        await fireEvent.click(toggle);
+        expect(toggle.textContent).toContain("Keep the declaration");
+        expect(toggle.disabled).toBe(false);
+        await fireEvent.click(toggle);
+        expect(within(sheet).queryByTestId("accounts-removal-warning")).toBeNull();
+    });
+
     it("moves with j and k, opens with Enter, and switches tabs with digits", async () => {
         mount();
         press("j");
@@ -339,6 +351,199 @@ describe("COMPONENT AccountsEditor", () => {
 
     // A Spanish book nothing declares: the engine's hints name what each
     // account is, and one button declares them all.
+    describe("unsaved edits", () => {
+        const dirtied = async (): Promise<HTMLElement> => {
+            const sheet = await openRow("assets:bank:checking");
+            await fireEvent.input(within(sheet).getByPlaceholderText("Checking"), {target: {value: "Everyday"}});
+            return sheet;
+        };
+
+        it("asks once before Escape discards them", async () => {
+            mount();
+            await dirtied();
+            press("Escape");
+            expect(screen.getByTestId("accounts-confirm-discard").textContent).toContain("Discard your changes?");
+            press("Escape");
+            expect(screen.queryByTestId("accounts-sheet")).toBeNull();
+        });
+
+        it("asks when the open row's name is clicked, and Keep editing keeps them", async () => {
+            mount();
+            const sheet = await dirtied();
+            const row = screen.getAllByTestId("accounts-row").find((r) => r.dataset.account === "assets:bank:checking") as HTMLElement;
+            await fireEvent.click(within(row).getByTestId("accounts-row-open"));
+            await fireEvent.click(within(sheet).getByText("Keep editing"));
+            expect(screen.queryByTestId("accounts-confirm-discard")).toBeNull();
+            expect((within(sheet).getByPlaceholderText("Checking") as HTMLInputElement).value).toBe("Everyday");
+        });
+
+        it("closes without asking after a saved removal", async () => {
+            mount();
+            const sheet = await openRow("expenses:hosting");
+            press("Backspace", {metaKey: IS_MAC, ctrlKey: !IS_MAC});
+            await fireEvent.click(within(sheet).getByTestId("accounts-save"));
+            await tick();
+            expect(screen.queryByTestId("accounts-sheet")).toBeNull();
+        });
+
+        it("keeps the open account listed when the filter or view no longer matches it", async () => {
+            mount();
+            const sheet = await dirtied();
+            await fireEvent.input(screen.getByTestId("accounts-filter"), {target: {value: "hosting"}});
+            await fireEvent.click(screen.getByTestId("accounts-view-trackers"));
+            expect(document.contains(sheet)).toBe(true);
+            expect((within(sheet).getByPlaceholderText("Checking") as HTMLInputElement).value).toBe("Everyday");
+        });
+    });
+
+    describe("when the journal changes under an open sheet", () => {
+        /** The listing after an outside edit: `accounts` for the file's declarations, at a new revision. */
+        const reread = (accounts: AccountFile["accounts"]): AccountListing => ({...LISTING, files: [{...FILE, revision: "rev-2", accounts}]});
+        const kpiAdded = FILE.accounts.map((a) => (a.name === "expenses:hosting" ? {...a, tags: [...a.tags, {name: "kpi", value: "hosting"}]} : a));
+        const oneAbove = [entry(0, "assets:savings"), ...FILE.accounts.map((a) => ({...a, index: a.index + 1, line: a.line + 1}))];
+
+        const openHosting = async () => {
+            const api = fakeApi();
+            const {rerender} = render(AccountsEditor, {listing: LISTING, api, config: config()});
+            const sheet = await openRow("expenses:hosting");
+            const type = (value: string) => fireEvent.input(within(sheet).getByPlaceholderText("Hosting"), {target: {value}});
+            return {api, rerender, sheet, type};
+        };
+        const save = async (sheet: HTMLElement): Promise<void> => {
+            await fireEvent.click(within(sheet).getByTestId("accounts-save"));
+            await tick();
+        };
+
+        it("shows an outside change in a clean sheet, and keeps it on the next save", async () => {
+            const {api, rerender, sheet, type} = await openHosting();
+            await rerender({listing: reread(kpiAdded)});
+            expect(within(sheet).getByTestId("accounts-directive").textContent).toContain("kpi: hosting");
+            await type("Servers");
+            await save(sheet);
+            expect(api.calls.saveFile[0]).toMatchObject({
+                body: {revision: "rev-2", edits: [{tags: expect.arrayContaining([{name: "kpi", value: "hosting"}])}]},
+            });
+        });
+
+        it("saves edits begun before the change against the revision they began from", async () => {
+            const {api, rerender, sheet, type} = await openHosting();
+            await type("Servers");
+            await rerender({listing: reread(kpiAdded)});
+            expect((within(sheet).getByPlaceholderText("Hosting") as HTMLInputElement).value).toBe("Servers");
+            await save(sheet);
+            expect(api.calls.saveFile[0]).toMatchObject({body: {revision: "rev-1", edits: [{index: 3}]}});
+        });
+
+        it("keeps edits and follows the declaration when only its line moved", async () => {
+            const {api, rerender, sheet, type} = await openHosting();
+            await type("Servers");
+            await rerender({listing: reread(oneAbove)});
+            expect((within(sheet).getByPlaceholderText("Hosting") as HTMLInputElement).value).toBe("Servers");
+            await save(sheet);
+            expect(api.calls.saveFile[0]).toMatchObject({body: {revision: "rev-2", edits: [{index: 4}]}});
+        });
+
+        it("keeps edits to an account whose declaration was deleted, against the old revision", async () => {
+            const {api, rerender, sheet, type} = await openHosting();
+            await type("Servers");
+            await rerender({listing: {...reread(FILE.accounts.filter((a) => a.name !== "expenses:hosting")), accounts: []}});
+            expect(document.contains(sheet)).toBe(true);
+            await save(sheet);
+            expect(api.calls.saveFile[0]).toMatchObject({body: {revision: "rev-1", edits: [{index: 3}]}});
+        });
+
+        it("does not write a suggestion's edit over a parent that changed", async () => {
+            const api = fakeApi();
+            const {rerender} = render(AccountsEditor, {listing: LISTING, api, config: config()});
+            const sheet = await openRow("assets:receivable:alder-co");
+            const s4 = within(sheet)
+                .getAllByTestId("accounts-suggestion")
+                .find((s) => s.dataset.rule === "S4") as HTMLElement;
+            await fireEvent.click(within(s4).getByTestId("accounts-suggestion-apply"));
+            await rerender({listing: reread(FILE.accounts.map((a) => (a.name === "assets:receivable" ? {...a, note: "outside"} : a)))});
+            await save(sheet);
+            expect(api.calls.saveFiles[0]).toMatchObject({files: [{revision: "rev-1"}]});
+        });
+
+        it("saves twice in a row before the listing is read again", async () => {
+            const saved: AccountFile = {...FILE, revision: "rev-saved"};
+            const api = fakeApi();
+            api.saveFile = (journalId, body) => {
+                api.calls.saveFile.push({journalId, body});
+                return Promise.resolve({ok: true, value: saved});
+            };
+            mount({api});
+            const sheet = await openRow("expenses:hosting");
+            await fireEvent.input(within(sheet).getByPlaceholderText("Hosting"), {target: {value: "One"}});
+            await save(sheet);
+            await fireEvent.input(within(sheet).getByPlaceholderText("Hosting"), {target: {value: "Two"}});
+            await save(sheet);
+            expect(api.calls.saveFile[1]).toMatchObject({body: {revision: "rev-saved"}});
+        });
+    });
+
+    describe("Enter and Space on a focused control", () => {
+        const focusIn = async (name: string, testid: string): Promise<{sheet: HTMLElement; control: HTMLElement}> => {
+            const sheet = await openRow(name);
+            const control = within(sheet).getByTestId(testid);
+            control.focus();
+            return {sheet, control};
+        };
+
+        it("press it, not the row under the cursor", async () => {
+            mount();
+            press("j");
+            const {sheet} = await focusIn("expenses:hosting", "accounts-tab-money");
+            press("Enter");
+            expect(within(sheet).getByTestId("accounts-money")).toBeDefined();
+            within(sheet).getByTestId("accounts-tab-advanced").focus();
+            press(" ");
+            expect(within(sheet).getByTestId("accounts-advanced")).toBeDefined();
+            expect(screen.queryByTestId("accounts-bulkbar")).toBeNull();
+        });
+
+        it("Space ticks the focused row's own checkbox", () => {
+            mount();
+            press("j");
+            const row = screen.getAllByTestId("accounts-row").find((r) => r.dataset.account === "transfers") as HTMLElement;
+            within(row).getByTestId("accounts-row-select").focus();
+            press(" ");
+            expect(row.getAttribute("aria-selected")).toBe("true");
+            expect(screen.getByTestId("accounts-bulkbar").textContent).toContain("1 selected");
+        });
+
+        it("act on the cursor's row again once a key has moved the cursor", async () => {
+            mount();
+            const tab = screen.getByTestId("accounts-view-all");
+            await fireEvent.click(tab);
+            tab.focus();
+            press("j");
+            press("Enter");
+            expect(screen.getByTestId("accounts-sheet").dataset.account).toBe("assets:bank:checking");
+        });
+    });
+
+    it("never bulk-writes a value from another tag's list", async () => {
+        const {api} = mount();
+        press("j");
+        press(" ");
+        const pick = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), {target: {value}});
+        await pick("accounts-bulk-key", "issection");
+        await pick("accounts-bulk-value", "opex");
+        expect(screen.getByTestId("accounts-pending-chip").textContent).toContain("issection: opex");
+        await pick("accounts-bulk-key", "type");
+        expect(screen.getByTestId("accounts-pending-chip").textContent).not.toContain("opex");
+        expect((screen.getByTestId("accounts-bulk-save") as HTMLButtonElement).disabled).toBe(true);
+
+        // The same through a typed tag name.
+        await pick("accounts-bulk-key", "other");
+        await fireEvent.input(screen.getByTestId("accounts-bulk-value"), {target: {value: "opex"}});
+        await fireEvent.input(screen.getByTestId("accounts-bulk-other"), {target: {value: "type"}});
+        expect((screen.getByTestId("accounts-bulk-save") as HTMLButtonElement).disabled).toBe(true);
+        press("s", {metaKey: IS_MAC, ctrlKey: !IS_MAC});
+        expect(api.calls.saveFiles).toEqual([]);
+    });
+
     describe("names that are types in another language", () => {
         const hinted: AccountListing = {
             ...LISTING,
@@ -413,6 +618,73 @@ describe("COMPONENT AccountsEditor", () => {
             {from: "expenses:software", to: "expenses:saas", apply: true, base: "base-1"},
         ]);
         expect(screen.queryByTestId("accounts-rename")).toBeNull();
+    });
+
+    it("opens the renamed account once the reloaded listing has it", async () => {
+        const reload = vi.fn();
+        const {rerender} = render(AccountsEditor, {listing: LISTING, api: fakeApi(), config: config({reload})});
+        const sheet = await openRow("expenses:software");
+        await fireEvent.click(within(sheet).getByTestId("accounts-rename-open"));
+        const dialog = screen.getByTestId("accounts-rename");
+        await fireEvent.input(within(dialog).getByTestId("accounts-rename-to"), {target: {value: "expenses:saas"}});
+        await fireEvent.submit(dialog);
+        await tick();
+        await fireEvent.submit(dialog);
+        await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+        await tick();
+        const renamed = <T extends {name: string}>(item: T): T => (item.name === "expenses:software" ? {...item, name: "expenses:saas"} : item);
+        await rerender({listing: {...LISTING, files: [{...FILE, accounts: FILE.accounts.map(renamed)}], accounts: LISTING.accounts.map(renamed)}});
+        await tick();
+        const opened = screen.getByTestId("accounts-sheet");
+        expect(opened.dataset.account).toBe("expenses:saas");
+        await vi.waitFor(() => expect(document.activeElement).toBe(opened));
+    });
+
+    it("keeps the edits being saved from the keys", async () => {
+        const api = fakeApi({saveFile: () => new Promise(() => {})});
+        mount({api});
+        const sheet = await openRow("assets:bank:checking");
+        await fireEvent.click(within(sheet).getByRole("radio", {name: /Asset/}));
+        await fireEvent.click(within(sheet).getByRole("radio", {name: /Liabilit/}));
+        const preview = (): string => screen.getByTestId("accounts-sheet").textContent;
+        await fireEvent.click(within(sheet).getByTestId("accounts-save"));
+        const before = preview();
+        press("z");
+        press("Backspace", IS_MAC ? {metaKey: true} : {ctrlKey: true});
+        expect(preview()).toBe(before);
+    });
+
+    it("keeps the focus in the rename dialog, through its preview, and gives it back", async () => {
+        let answer!: () => void;
+        const api = fakeApi();
+        const rename = api.rename;
+        api.rename = (request) => new Promise((resolve) => (answer = () => void rename(request).then(resolve)));
+        mount({api});
+        const sheet = await openRow("expenses:software");
+        const opener = within(sheet).getByTestId("accounts-rename-open");
+        opener.focus();
+        await fireEvent.click(opener);
+        const dialog = screen.getByTestId("accounts-rename");
+        const to = within(dialog).getByTestId("accounts-rename-to");
+        expect(document.activeElement).toBe(to);
+        await fireEvent.input(to, {target: {value: "expenses:saas"}});
+        await fireEvent.submit(dialog);
+        // Still loading: the field keeps the focus, so the next Enter renames.
+        expect(document.activeElement).toBe(to);
+        expect((to as HTMLInputElement).disabled).toBe(false);
+        expect((to as HTMLInputElement).readOnly).toBe(true);
+        await fireEvent.submit(dialog);
+        answer();
+        await screen.findByTestId("accounts-rename-preview");
+        expect(api.calls.rename).toHaveLength(1);
+        // Tab from the last button goes round to the field, not to the page.
+        const last = within(dialog).getByTestId("accounts-rename-apply");
+        last.focus();
+        await fireEvent.keyDown(last, {key: "Tab"});
+        expect(document.activeElement).toBe(to);
+        await fireEvent.keyDown(document.body, {key: "Escape"});
+        expect(screen.queryByTestId("accounts-rename")).toBeNull();
+        expect(document.activeElement).toBe(opener);
     });
 
     it("shows a rename's warnings in its preview", async () => {

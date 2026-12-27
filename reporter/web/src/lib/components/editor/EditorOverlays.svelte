@@ -51,7 +51,7 @@
 
     // Not the palette: it lists these (and runs them after it closes); its
     // modal layer already keeps their keys while it is open.
-    const free = () => !editor.open && !app.chooserOpen && !app.settingsOpen && app.expand === null;
+    const free = () => !editor.open && !app.chooserOpen && app.expand === null;
     const shown = () => free() && app.detail !== null;
     const focused = () => shown() && app.focusedBlock !== null;
 

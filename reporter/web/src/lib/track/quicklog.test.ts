@@ -103,8 +103,9 @@ describe("favourites", () => {
     });
 
     it("pin at the end, unpin when pinned, and stop at five", () => {
-        const pinned = togglePin([run], coffee);
+        const pinned = togglePin([run], coffee, true);
         expect(pinned).toEqual({pinned: [run, coffee], said: "Pinned assets:cash → expenses:coffee as ⌘⌥2."});
+        expect(togglePin([run], coffee, false)).toHaveProperty("said", "Pinned assets:cash → expenses:coffee as Ctrl+Alt+2.");
         expect(togglePin([run, coffee], run)).toEqual({pinned: [coffee], said: "Unpinned fitness:run."});
         const five = ["a", "b", "c", "d", "e"].map((account) => ({account, from: null, commodity: null}));
         expect(togglePin(five, run)).toHaveProperty("error");
@@ -119,7 +120,7 @@ describe("favourites", () => {
             lift,
             {...run, journal: "main.journal"},
         ]);
-        expect(togglePin([run], lift)).toEqual({pinned: [run, lift], said: "Pinned Lift (template) as ⌘⌥2."});
+        expect(togglePin([run], lift, true)).toEqual({pinned: [run, lift], said: "Pinned Lift (template) as ⌘⌥2."});
         expect(signature("", "", lift)).not.toBe(signature("", "", null));
     });
 });

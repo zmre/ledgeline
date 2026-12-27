@@ -1,5 +1,5 @@
 // The stale-page reload's guard: once per text, also when
-// sessionStorage is unavailable (code review 2026-12-08, finding 27).
+// sessionStorage is unavailable.
 import {describe, expect, it} from "vitest";
 import type {RenderAll} from "../src/lib/types";
 import {inMemory, shouldReload, windowNameMemory, WINDOW_NAME_PREFIX} from "./stale";

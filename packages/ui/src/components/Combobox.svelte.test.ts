@@ -22,8 +22,8 @@ async function type(field: HTMLInputElement, text: string): Promise<void> {
     await tick();
 }
 
-function key(field: HTMLElement, k: string): boolean {
-    const event = new KeyboardEvent("keydown", {key: k, bubbles: true, cancelable: true});
+function key(field: HTMLElement, k: string, init: KeyboardEventInit = {}): boolean {
+    const event = new KeyboardEvent("keydown", {key: k, bubbles: true, cancelable: true, ...init});
     field.dispatchEvent(event);
     return event.defaultPrevented;
 }
@@ -95,6 +95,13 @@ describe("COMPONENT Combobox", () => {
         expect(key(field, "Tab")).toBe(false);
         await tick();
         expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    it("leaves the Enter that commits an input method's word alone, as Safari reports it", () => {
+        const onCommit = vi.fn();
+        const {field} = mount({onCommit});
+        key(field, "Enter", {keyCode: 229});
+        expect(onCommit).not.toHaveBeenCalled();
     });
 
     it("opens with every option, the current one highlighted, on a click, ArrowDown or the chevron", async () => {

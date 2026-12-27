@@ -6,10 +6,13 @@
      when there are changes. A template the canvas can't draw (repeat(),
      minmax(), line names…) opens as text, with the reason. -->
 <script lang="ts">
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {commitField} from "#lib/keys/commitField.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import "./layout.css";
     import {onMount, tick, untrack} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
+    import {keysText} from "#ui/keys/chord.js";
+    import {hint} from "#ui/keys/hint.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {areaAt, colourSlot, cssTemplate, MAX_TRACKS, normalizeGap, normalizeTrack, resize, setTrack, type Area, type Cursor} from "#lib/layout/model.js";
@@ -25,7 +28,7 @@
         id: "layout-editor",
         priority: PRIORITY.overlay,
         modal: true,
-        bindings: [{keys: "mod+s", label: "Save the layout", group: "Report", fields: true, run: () => void layoutEditor.save()}],
+        bindings: [{keys: "mod+s", label: "Save the layout", group: "Report", fields: true, run: save}],
     });
 
     let at = $state<Cursor>({cursor: {row: 0, column: 0}, anchor: {row: 0, column: 0}});
@@ -34,6 +37,10 @@
     let trackError = $state<string | null>(null);
     let gapText = $state(untrack(() => draft.layout.gap ?? ""));
     let gapError = $state<string | null>(null);
+    let gapInput = $state<HTMLInputElement | null>(null);
+    /** The key or press being handled made a field refuse its value and go
+     *  back to the old one: a Save by the same action must not save that. */
+    let refused = false;
 
     const layout = $derived(draft.layout);
     const current = $derived(areaAt(layout, at.cursor));
@@ -53,6 +60,20 @@
         );
     });
 
+    function save(): void {
+        commitField();
+        if (draft.mode === "canvas") {
+            if (gapError !== null) return gapInput?.focus();
+            if (refused) return;
+        }
+        void layoutEditor.save();
+    }
+
+    function close(): void {
+        commitField();
+        layoutEditor.requestClose();
+    }
+
     async function edit(area: Area): Promise<void> {
         at = {cursor: {row: area.row, column: area.column}, anchor: {row: area.row, column: area.column}};
         await tick();
@@ -63,7 +84,9 @@
     function rename(event: Event & {currentTarget: HTMLInputElement}): void {
         if (current === undefined) return;
         nameError = draft.rename(current.name, event.currentTarget.value);
-        if (nameError !== null) event.currentTarget.value = current.name;
+        if (nameError === null) return;
+        refused = true;
+        event.currentTarget.value = current.name;
     }
 
     function setCount(axis: "columns" | "rows", value: string): void {
@@ -78,6 +101,7 @@
         if (size === null) {
             trackError = `“${input.value}” isn't a size the editor draws: use fr, auto, px or rem (for example 1fr, 200px, 12rem).`;
             input.value = draft.layout[axis][index];
+            refused = true;
             return;
         }
         trackError = null;
@@ -110,7 +134,9 @@
     aria-modal="true"
     aria-labelledby="lr-layout-title"
     data-testid="layout-editor"
-    use:dismissible={{onDismiss: () => layoutEditor.requestClose(), trap: true}}
+    onkeydowncapture={() => (refused = false)}
+    onpointerdowncapture={() => (refused = false)}
+    use:dismissible={{onDismiss: close, trap: true}}
 >
     <div class="modal-box flex h-[94vh] w-[96vw] max-w-[110rem] flex-col gap-3 p-4">
         <header class="flex flex-wrap items-center gap-2">
@@ -133,10 +159,10 @@
                 type="button"
                 class="btn btn-primary btn-sm"
                 data-control
-                title="Save (mod+s)"
+                title={hint("Save", keysText("mod+s"))}
                 data-testid="layout-save"
                 disabled={draft.saving || (draft.mode === "canvas" && draft.compactError !== null)}
-                onclick={() => void layoutEditor.save()}
+                onclick={save}
             >
                 Save
             </button>
@@ -181,11 +207,19 @@
                 <p class="text-xs text-base-content/60">
                     Saved as written, if MBR's grid grammar allows it (no <code>;</code>, <code>url(</code> or braces). Sections keep their <code>area=</code>.
                 </p>
-                <div>
-                    <button type="button" class="btn btn-sm" data-control data-testid="layout-draw-instead" onclick={() => draft.drawInstead()}>
-                        {draft.undrawable === null ? "Back to the canvas" : "Draw a new layout instead"}
-                    </button>
-                </div>
+                {#if draft.confirmCanvas}
+                    <div class="flex items-center gap-2 rounded bg-warning/15 px-2 py-1 text-sm" role="alert" data-testid="layout-confirm-canvas">
+                        <span class="mr-auto">The canvas won't have your changes to the text.</span>
+                        <button type="button" class="btn btn-warning btn-xs" data-control onclick={() => draft.requestCanvas()}>Drop them</button>
+                        <button type="button" class="btn btn-xs" data-control onclick={() => (draft.confirmCanvas = false)}>Keep editing</button>
+                    </div>
+                {:else}
+                    <div>
+                        <button type="button" class="btn btn-sm" data-control data-testid="layout-draw-instead" onclick={() => draft.requestCanvas()}>
+                            {draft.undrawable === null ? "Back to the canvas" : "Draw a new layout instead"}
+                        </button>
+                    </div>
+                {/if}
             </section>
         {:else}
             <div class="grid min-h-0 flex-1 gap-4 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -222,6 +256,7 @@
                                 placeholder="theme's"
                                 spellcheck="false"
                                 data-testid="layout-gap"
+                                bind:this={gapInput}
                                 bind:value={gapText}
                                 onchange={setGap}
                                 aria-invalid={gapError !== null}

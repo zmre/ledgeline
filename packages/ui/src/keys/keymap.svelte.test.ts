@@ -113,6 +113,25 @@ describe("COMPONENT keymap guards", () => {
         expect(fired).toBe(0);
     });
 
+    it("leaves a field's composing Escape to the input method, as Safari reports it", () => {
+        let fired = 0;
+        const bindings = [{keys: "Escape", label: "close", group: "Journal" as const, fields: true, run: () => (fired += 1)}];
+        render(KeysProbe, {props: {layerOf: () => ({id: "probe", bindings})}});
+        const field = document.body.appendChild(document.createElement("input"));
+        const press = (init: KeyboardEventInit): void => {
+            const event = new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true, ...init});
+            field.dispatchEvent(event);
+            keymap.handle(event);
+        };
+
+        press({keyCode: 229});
+        expect(fired).toBe(0);
+        press({});
+        field.remove();
+
+        expect(fired).toBe(1);
+    });
+
     it("fires a `once` binding on the first press of a held key, not on its repeats", () => {
         let once = 0;
         let held = 0;

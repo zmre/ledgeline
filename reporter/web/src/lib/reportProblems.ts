@@ -22,8 +22,8 @@ export function folderProblems(texts: readonly string[]): Problem[] {
 }
 
 /**
- * What "Choose…" a journal runs: section B's action, when it has registered
- * one (MERGE SEAM (shell): its id is one of these), else Edit markdown, where
+ * What "Choose…" a journal runs: the first of these actions
+ * that exists, else Edit markdown, where
  * `journal:` is written by hand.
  */
 export function chooseJournalsAction(): ActionId {

@@ -229,7 +229,7 @@ test("one ring: j/k selects a block without a second ring on its chart, and the 
     expect(await tab.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
 });
 
-// Decisions 2026-12-09 (item 2): saves after the file changed on disk. Each
+// Saves after the file changed on disk. Each
 // spec writes its own report and journal (so the fixture's listing is
 // unchanged for the specs above, and each report starts its own
 // `snapshots: auto` window).
