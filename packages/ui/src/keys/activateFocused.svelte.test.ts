@@ -26,10 +26,9 @@ describe("activateFocused", () => {
         expect(clicked).not.toHaveBeenCalled();
     });
 
-    it("skips what the caller handles itself, and controls outside its root", () => {
+    it("skips what the caller handles itself", () => {
         const {clicked} = focus('<button data-row="1">Row</button>');
-        expect(activateFocused({skip: "[data-row]"})).toBe(false);
-        expect(activateFocused({root: document.createElement("div")})).toBe(false);
+        expect(activateFocused("[data-row]")).toBe(false);
         expect(clicked).not.toHaveBeenCalled();
     });
 });

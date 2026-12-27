@@ -470,6 +470,47 @@ describe("COMPONENT AccountsEditor", () => {
         });
     });
 
+    describe("Enter and Space on a focused control", () => {
+        const focusIn = async (name: string, testid: string): Promise<{sheet: HTMLElement; control: HTMLElement}> => {
+            const sheet = await openRow(name);
+            const control = within(sheet).getByTestId(testid);
+            control.focus();
+            return {sheet, control};
+        };
+
+        it("press it, not the row under the cursor", async () => {
+            mount();
+            press("j");
+            const {sheet} = await focusIn("expenses:hosting", "accounts-tab-money");
+            press("Enter");
+            expect(within(sheet).getByTestId("accounts-money")).toBeDefined();
+            within(sheet).getByTestId("accounts-tab-advanced").focus();
+            press(" ");
+            expect(within(sheet).getByTestId("accounts-advanced")).toBeDefined();
+            expect(screen.queryByTestId("accounts-bulkbar")).toBeNull();
+        });
+
+        it("Space ticks the focused row's own checkbox", () => {
+            mount();
+            press("j");
+            const row = screen.getAllByTestId("accounts-row").find((r) => r.dataset.account === "transfers") as HTMLElement;
+            within(row).getByTestId("accounts-row-select").focus();
+            press(" ");
+            expect(row.getAttribute("aria-selected")).toBe("true");
+            expect(screen.getByTestId("accounts-bulkbar").textContent).toContain("1 selected");
+        });
+
+        it("act on the cursor's row again once a key has moved the cursor", async () => {
+            mount();
+            const tab = screen.getByTestId("accounts-view-all");
+            await fireEvent.click(tab);
+            tab.focus();
+            press("j");
+            press("Enter");
+            expect(screen.getByTestId("accounts-sheet").dataset.account).toBe("assets:bank:checking");
+        });
+    });
+
     describe("names that are types in another language", () => {
         const hinted: AccountListing = {
             ...LISTING,

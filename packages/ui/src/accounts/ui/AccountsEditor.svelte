@@ -8,6 +8,7 @@
      differs between the two apps (`config`); see `../api.ts`. -->
 <script lang="ts">
     import {tick, untrack} from "svelte";
+    import {activateFocused} from "#ui/keys/activateFocused.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {listCursor} from "#ui/ui/listCursor.svelte.js";
@@ -268,10 +269,19 @@
         config.reload();
     }
 
-    function move(delta: number): void {
-        cursor.move(delta);
+    /** Run a cursor move and show the row. A button left focused by a click lets go, so Enter and Space act on that row. */
+    function moveCursor(move: () => void): void {
+        move();
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && focused.matches("button, input")) focused.blur();
         const row = cursor.item;
         if (row !== null) void scrollTo(row.name);
+    }
+
+    /** Enter, unless a focused button wants it: a row's own button is the row, and a checkbox does nothing with Enter. */
+    function openFromKey(): void {
+        if (activateFocused("[data-testid='accounts-row-open'], input")) return;
+        if (cursor.item !== null) open(cursor.item.name);
     }
 
     const group = untrack(() => config.keyGroup);
@@ -279,13 +289,13 @@
         id: "accounts-list",
         priority: PRIORITY.widget,
         bindings: [
-            {keys: "j", label: "Next account", group, run: () => move(1)},
-            {keys: "ArrowDown", label: "Next account", group, run: () => move(1), help: false},
-            {keys: "k", label: "Previous account", group, run: () => move(-1)},
-            {keys: "ArrowUp", label: "Previous account", group, run: () => move(-1), help: false},
-            {keys: "g g", label: "First account", group, run: () => (cursor.first(), void scrollTo(cursor.item?.name ?? ""))},
-            {keys: "G", label: "Last account", group, run: () => (cursor.last(), void scrollTo(cursor.item?.name ?? ""))},
-            {keys: "Enter", label: "Open the account", group, enabled: () => cursor.item !== null, run: () => cursor.item !== null && open(cursor.item.name)},
+            {keys: "j", label: "Next account", group, run: () => moveCursor(() => cursor.move(1))},
+            {keys: "ArrowDown", label: "Next account", group, run: () => moveCursor(() => cursor.move(1)), help: false},
+            {keys: "k", label: "Previous account", group, run: () => moveCursor(() => cursor.move(-1))},
+            {keys: "ArrowUp", label: "Previous account", group, run: () => moveCursor(() => cursor.move(-1)), help: false},
+            {keys: "g g", label: "First account", group, run: () => moveCursor(() => cursor.first())},
+            {keys: "G", label: "Last account", group, run: () => moveCursor(() => cursor.last())},
+            {keys: "Enter", label: "Open the account", group, enabled: () => cursor.item !== null, run: openFromKey},
             {keys: "e", label: "Edit the account", group, enabled: () => cursor.item !== null, run: () => cursor.item !== null && open(cursor.item.name)},
             {keys: "/", label: "Filter (type:X, track:, undeclared, closed)", group, run: () => filterInput?.focus()},
             {keys: "n", label: "New account", group, enabled: () => editable, run: startNew},
@@ -294,7 +304,10 @@
                 label: "Select or deselect for bulk",
                 group,
                 enabled: () => editable && cursor.item !== null,
-                run: () => cursor.item !== null && toggle(cursor.item.name),
+                run: () => {
+                    if (activateFocused("[data-testid='accounts-row-open']")) return;
+                    if (cursor.item !== null) toggle(cursor.item.name);
+                },
             },
             {
                 keys: "mod+a",
