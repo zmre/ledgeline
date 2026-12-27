@@ -3,6 +3,7 @@
      ↓ from the filter enters the list; in the list ↑/↓ (j/k) move, Space
      ticks, ↑ at the top goes back to the filter, Enter submits (`onsubmit`). -->
 <script lang="ts">
+    import {inView} from "#lib/keys/inView.js";
     import {imeComposing} from "#lib/keys/ime.js";
     import {onMount, tick} from "svelte";
     import {filterJournals, toggleTick} from "#lib/editor/authoring.js";
@@ -111,6 +112,7 @@
             <li
                 id="{uid}-{i}"
                 role="option"
+                use:inView={i === active}
                 aria-selected={ticked.includes(journal)}
                 class="flex items-center gap-2 rounded px-2 py-1 {i === active ? 'bg-base-200' : ''}"
                 title={journal}

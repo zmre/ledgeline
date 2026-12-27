@@ -2,6 +2,7 @@
      searchable, each with its key; with a query, the reports
      and trackers it names come first, marked as such. -->
 <script lang="ts">
+    import {inView} from "#lib/keys/inView.js";
     import {imeComposing} from "#lib/keys/ime.js";
     import {formatKeys} from "#ui/keys/chord.js";
     import {dismissible} from "#ui/keys/dismissible.js";
@@ -84,7 +85,7 @@
         />
         <ul class="menu max-h-[60vh] w-full flex-nowrap overflow-y-auto p-0" role="listbox" aria-label="Commands">
             {#each rows as row, i (row.id)}
-                <li role="option" aria-selected={i === selected}>
+                <li role="option" aria-selected={i === selected} use:inView={i === selected}>
                     <button type="button" data-control class:menu-active={i === selected} onclick={() => run(i)}>
                         <span class="flex-1 text-left">{row.label}</span>
                         <span class="text-xs text-base-content/60">{row.group}</span>
@@ -98,7 +99,7 @@
             {/each}
             {#each finds as find, f (find.key)}
                 {@const i = f + rows.length}
-                <li role="option" aria-selected={i === selected} data-testid="palette-find" data-kind={find.kind}>
+                <li role="option" aria-selected={i === selected} use:inView={i === selected} data-testid="palette-find" data-kind={find.kind}>
                     <button type="button" data-control class:menu-active={i === selected} onclick={() => run(i)}>
                         <span class="badge badge-sm {find.kind === 'tracker' ? 'badge-secondary' : 'badge-ghost'}">
                             {find.kind === "tracker" ? "Tracker" : "Report"}

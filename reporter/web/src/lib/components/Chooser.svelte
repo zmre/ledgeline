@@ -4,6 +4,7 @@
      Ctrl+N/P move; Enter opens (Cmd/Ctrl+Enter too, until a second window
      exists); Esc closes. -->
 <script lang="ts">
+    import {inView} from "#lib/keys/inView.js";
     import {imeComposing} from "#lib/keys/ime.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -138,7 +139,7 @@
         {/if}
         <ul class="menu w-full p-0" role="listbox" aria-label="Reports" data-testid="chooser-results">
             {#each rows as row, i (row.url)}
-                <li role="option" aria-selected={i === selected}>
+                <li role="option" aria-selected={i === selected} use:inView={i === selected}>
                     <button type="button" data-control class:menu-active={i === selected} onclick={() => choose(row)}>
                         <span class="flex min-w-0 flex-col items-start">
                             <span class="truncate">{row.title}</span>

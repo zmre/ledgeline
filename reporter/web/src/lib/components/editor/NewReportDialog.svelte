@@ -6,6 +6,7 @@
      name and folder ↑/↓ (ctrl+n/p) choose the layout; in the journal list
      Space ticks; Enter creates with the chosen layout. -->
 <script lang="ts">
+    import {inView} from "#lib/keys/inView.js";
     import {imeComposing} from "#lib/keys/ime.js";
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
@@ -175,7 +176,7 @@
         <ul class="menu max-h-[36vh] w-full flex-nowrap overflow-y-auto p-0" role="listbox" aria-label="Layout">
             {#each rows as row, i (`${row.kind}:${row.id}`)}
                 {#if i === 0 || rows[i - 1].group !== row.group}<li class="menu-title">{row.group}</li>{/if}
-                <li role="option" aria-selected={i === selected}>
+                <li role="option" aria-selected={i === selected} use:inView={i === selected}>
                     <button
                         type="button"
                         data-control
