@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use axum::Router;
+use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::vault::VaultPath;
 use ledgeline_shell::events::{self, Changed};
 use mbr_core::Config as MbrConfig;
@@ -49,6 +50,18 @@ pub(crate) type ThemeName = Arc<RwLock<String>>;
 /// is never what a later request gets.
 type PreFlight = OnceLock<Result<Arc<Inputs>, InputsError>>;
 
+/// Reads the shared `receivableMatching` preference; `None` once the app is
+/// closing.
+pub(crate) type ReadMatching = Box<dyn Fn() -> Option<Matching> + Send + Sync>;
+
+/// How payments are matched when the folder doesn't say.
+#[derive(Default)]
+struct SharedMatching {
+    read: Option<ReadMatching>,
+    /// What the cached pre-flights were made with.
+    used: Matching,
+}
+
 /// An open folder.
 pub(crate) struct OpenFolder {
     /// The folder, canonical.
@@ -64,6 +77,8 @@ pub(crate) struct OpenFolder {
     /// Pre-flighted journals by the journal list asked for; emptied on every
     /// change the journals may read ([`Self::apply_changes`]).
     inputs: Mutex<HashMap<Vec<VaultPath>, Arc<PreFlight>>>,
+    /// The shared preference the pre-flights read, and what it said last.
+    matching: Mutex<SharedMatching>,
     /// The folder the last export was saved in (PDF and Excel
     /// both start there, else in the books folder). Memory only.
     export_dir: Mutex<Option<PathBuf>>,
@@ -188,6 +203,7 @@ impl OpenFolder {
             views,
             changes: events::channel(),
             inputs: Mutex::new(HashMap::new()),
+            matching: Mutex::default(),
             export_dir: Mutex::new(None),
             served: super::served::ServedTexts::default(),
             #[cfg(feature = "server")]
@@ -402,11 +418,25 @@ impl OpenFolder {
 
     /// Match payments as the shared `receivableMatching` preference says
     /// when the folder doesn't say (see `ReportRoot::set_receivable_matching`).
-    pub(crate) fn set_receivable_matching(
-        &self,
-        matching: ledgeline_core::accrual::receivables::Matching,
-    ) {
-        self.report_root.set_receivable_matching(matching);
+    /// `read` is asked before each pre-flight: Ledgeline and the Invoicer
+    /// change the preference too.
+    pub(crate) fn follow_receivable_matching(&self, read: ReadMatching) {
+        self.matching
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .read = Some(read);
+    }
+
+    /// Take the preference as it is now, dropping the pre-flights made with
+    /// another.
+    fn refresh_receivable_matching(&self) {
+        let mut matching = self.matching.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = matching.read.as_ref().and_then(|read| read());
+        if let Some(now) = now.filter(|now| *now != matching.used) {
+            matching.used = now;
+            self.report_root.set_receivable_matching(now);
+            self.forget_inputs();
+        }
     }
 
     /// `journals` pre-flighted, from the cache when nothing changed since.
@@ -415,6 +445,7 @@ impl OpenFolder {
     /// # Errors
     /// The pre-flight's refusal (never cached: the next request tries again).
     pub(crate) fn inputs(&self, journals: &[VaultPath]) -> Result<Arc<Inputs>, InputsError> {
+        self.refresh_receivable_matching();
         let pre_flight = Arc::clone(
             self.inputs
                 .lock()

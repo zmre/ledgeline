@@ -1062,3 +1062,27 @@ async fn a_folder_full_of_files_still_lists_its_subfolders() {
         .collect();
     assert!(missing.is_empty(), "{missing:?}");
 }
+
+// Match payments by is shared with Ledgeline and the Invoicer: a change made
+// there while the folder is open counts from the next render.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_payment_matching_setting_counts_at_once() {
+    use ledgeline_core::accrual::receivables::Matching;
+    use ledgeline_core::vault::VaultPath;
+    let h = harness();
+    let folder = h.state.folder().expect("open");
+    let journals = [VaultPath::new("all.journal").unwrap()];
+    let before = folder.inputs(&journals).expect("a pre-flight");
+    assert_eq!(before.aging_match(), Ok(Matching::Tagged));
+    let file = h
+        .state
+        .app_dirs()
+        .config_file(ledgeline_core::ui_prefs::GLOBAL_FILE)
+        .expect("a config dir");
+    std::fs::create_dir_all(file.parent().expect("a parent")).unwrap();
+    std::fs::write(&file, "receivableMatching = \"fifo\"\n").unwrap();
+    let after = folder.inputs(&journals).expect("a pre-flight");
+    assert_eq!(after.aging_match(), Ok(Matching::Fifo));
+    let again = folder.inputs(&journals).expect("a pre-flight");
+    assert!(Arc::ptr_eq(&after, &again), "parsed again only on a change");
+}

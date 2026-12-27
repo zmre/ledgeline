@@ -273,7 +273,12 @@ impl AppState {
             Arc::clone(&self.inner.theme),
             self.inner.page_templates.clone(),
         )?);
-        folder.set_receivable_matching(prefs::receivable_matching(self));
+        // Through a weak reference: the state holds the folder.
+        let weak = Arc::downgrade(&self.inner);
+        folder.follow_receivable_matching(Box::new(move || {
+            weak.upgrade()
+                .map(|inner| prefs::receivable_matching(&Self { inner }))
+        }));
         if on_disk {
             folder.warm();
         }
