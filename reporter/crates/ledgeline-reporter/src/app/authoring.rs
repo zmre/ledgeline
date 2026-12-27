@@ -39,14 +39,11 @@ use super::editor::{
     announce, books_and_tags, edit_error, embed_blocks, opened, saved_json, snapshot_prefs,
     store_error, wants_snapshots, write,
 };
-use super::folder::OpenFolder;
+use super::folder::{IGNORED_DIRS, OpenFolder};
 
 /// How deep, and how many, folders the new-report and rename dialogs offer.
 const FOLDER_DEPTH: usize = 6;
 const FOLDER_LIMIT: usize = 500;
-
-/// Folders never offered: build output and dependencies.
-const SKIPPED_FOLDERS: &[&str] = &["node_modules", "target", "build", "dist", "result"];
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -295,11 +292,11 @@ async fn folders(State(state): State<AppState>) -> ApiResult {
             if depth >= FOLDER_DEPTH || out.len() >= FOLDER_LIMIT {
                 continue;
             }
-            let Ok(entries) = vault.list_dir(&dir, Some(FOLDER_LIMIT)) else {
+            let Ok(entries) = vault.list_dir(&dir, None) else {
                 continue;
             };
             for entry in entries.iter().filter(|e| {
-                e.is_dir() && !e.name().starts_with('.') && !SKIPPED_FOLDERS.contains(&e.name())
+                e.is_dir() && !e.name().starts_with('.') && !IGNORED_DIRS.contains(&e.name())
             }) {
                 if let Ok(child) = dir.child(entry.name()) {
                     out.push(child.to_string());

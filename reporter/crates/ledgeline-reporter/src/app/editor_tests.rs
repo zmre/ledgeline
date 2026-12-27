@@ -1041,3 +1041,24 @@ async fn any_other_change_on_disk_is_still_a_conflict() {
             .contains("Written elsewhere.")
     );
 }
+
+// A folder of receipts with more files than the list has room for still
+// shows the folders beside them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_full_of_files_still_lists_its_subfolders() {
+    let h = harness();
+    for n in 0..600 {
+        write_file(&h, &format!("receipts/{n:03}.txt"), "");
+    }
+    let years: Vec<String> = (2001..2041).map(|y| format!("receipts/{y}")).collect();
+    for year in &years {
+        std::fs::create_dir_all(h.root.join(year)).unwrap();
+    }
+    let (_, body) = call(&h.router, "GET", "/api/editor/folders", None).await;
+    let folders = body["folders"].as_array().unwrap();
+    let missing: Vec<&String> = years
+        .iter()
+        .filter(|year| !folders.contains(&json!(year)))
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+}

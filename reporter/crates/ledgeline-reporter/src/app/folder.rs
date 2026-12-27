@@ -30,7 +30,6 @@ pub(crate) const MBR_DIR: &str = ".mbr";
 
 /// Folders whose changes are never a report's or a journal's: build output
 /// and dependencies (MBR's `watcher_ignore_dirs`, plus the scan's skips).
-#[cfg(any(feature = "server", feature = "mobile"))]
 pub(crate) const IGNORED_DIRS: &[&str] = &["target", "node_modules", "build", "dist", "result"];
 
 /// The note type report pages have.
