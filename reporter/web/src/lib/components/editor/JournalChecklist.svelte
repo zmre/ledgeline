@@ -124,7 +124,10 @@
                     checked={ticked.includes(journal)}
                     aria-label={journal}
                     data-testid="journal-{journal}"
-                    onchange={() => toggle(journal)}
+                    onchange={() => {
+                        active = i;
+                        toggle(journal);
+                    }}
                 />
                 <span class="min-w-0 flex-1 truncate">{journal}</span>
                 {#if main.includes(journal)}<span class="badge badge-ghost badge-xs">main</span>{/if}
