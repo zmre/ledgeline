@@ -77,7 +77,7 @@ mod tree;
 use crate::lots::config::AcctType;
 use crate::model::{Amount, Journal, Posting, Transaction};
 
-pub(crate) use parse::tokens;
+pub(crate) use parse::{tokens, words};
 pub use rows::RowQuery;
 pub(crate) use tree::Sight;
 use tree::{Node, Seen, Term};
@@ -135,10 +135,7 @@ impl Query {
     #[must_use]
     pub fn parse(raw: &str) -> Self {
         let raw = raw.trim().to_string();
-        let (compiled, rows) = match tokens(&raw) {
-            Ok(tokens) => compile(&tokens, None),
-            Err(why) => (Err(why), RowQuery::default()),
-        };
+        let (compiled, rows) = compile(&tokens(&raw), None);
         Self {
             raw,
             compiled,

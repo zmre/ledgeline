@@ -213,7 +213,7 @@ impl JournalFilter {
 
 /// `hledger print QUERY` with `today` as today, for the query `text`.
 fn print_options(text: &str, today: &str) -> Result<ReportOptions, SearchError> {
-    let terms = crate::query::tokens(text).map_err(SearchError)?;
+    let terms = crate::query::tokens(text);
     interpret::<String>(Command::Print, &[], &terms, today).map_err(|error| {
         SearchError(match error {
             OptionsError::Invalid(why) | OptionsError::Unsupported(why) => why,
@@ -425,6 +425,10 @@ mod tests {
             ("not:food", &["Rent", "Salary", "Closing"]),
             ("desc:coffee", &["Coffee Shop | latte"]),
             ("payee:'coffee shop'", &["Coffee Shop | latte"]),
+            ("'desc:coffee shop'", &["Coffee Shop | latte"]),
+            ("not:desc:\"coffee shop\" food", &["Dinner"]),
+            // A quote nothing closes is a character: no description holds it.
+            ("desc:'coffee", &[]),
             ("status:*", &["Coffee Shop | latte"]),
             ("not:status:", &["Coffee Shop | latte", "Dinner"]),
             ("tag:project", &["Salary"]),
@@ -472,7 +476,6 @@ mod tests {
             ("amt:>lots", "is not an amount"),
             ("inacct:assets", "not supported"),
             ("expr:'(food'", "never closed"),
-            ("desc:'unclosed", "never closed"),
             ("status:x", "not a status"),
         ] {
             let error = JournalFilter::new(None, None, Vec::new(), search, TODAY)

@@ -493,7 +493,9 @@ fn normalized_extra(extra: &str) -> Result<String, FormError> {
         );
     }
     let Some(terms) = raw_terms(extra) else {
-        return refuse("a quote in the extra query terms is never closed");
+        return refuse(
+            "a quote in the extra query terms is never closed, or has no space after it",
+        );
     };
     Ok(terms
         .into_iter()
@@ -506,40 +508,18 @@ fn is_forecast_only(term: &str) -> bool {
     term == FORECAST_ONLY_TERM || term == FORECAST_ONLY_VISIBLE
 }
 
-/// A query split into its terms the way [`crate::query`] splits it — on
-/// whitespace outside quotes — but with the quotes KEPT, so each term can be
-/// written back as it was. `None` for an unclosed quote.
+/// A query's terms as [`crate::query`] splits them, with the quotes KEPT, so
+/// each term can be written back as it was. `None` for a term that opens with
+/// a quote it never closes, or for text right after a closing quote, which
+/// hledger drops.
 fn raw_terms(query: &str) -> Option<Vec<String>> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let mut quote: Option<char> = None;
-    for c in query.chars() {
-        match quote {
-            Some(q) => {
-                current.push(c);
-                if c == q {
-                    quote = None;
-                }
-            }
-            None if c == '\'' || c == '"' => {
-                quote = Some(c);
-                current.push(c);
-            }
-            None if c.is_whitespace() => {
-                if !current.is_empty() {
-                    out.push(std::mem::take(&mut current));
-                }
-            }
-            None => current.push(c),
-        }
-    }
-    if quote.is_some() {
-        return None;
-    }
-    if !current.is_empty() {
-        out.push(current);
-    }
-    Some(out)
+    let (words, unread) = crate::query::words(query);
+    (unread.is_empty() && !words.iter().any(|word| word.unclosed)).then(|| {
+        words
+            .into_iter()
+            .map(|word| word.written.to_string())
+            .collect()
+    })
 }
 
 // ===========================================================================
@@ -676,11 +656,10 @@ fn split_query(query: &str) -> Option<(String, String, bool)> {
 fn account_term(term: &str) -> Option<String> {
     let unquoted = match term.chars().next() {
         Some(q @ ('\'' | '"')) => term.strip_prefix(q)?.strip_suffix(q)?,
+        // Its value alone is quoted (`acct:'a b'`).
+        _ if crate::query::tokens(term) != [term] => return None,
         _ => term,
     };
-    if unquoted.contains(['\'', '"']) {
-        return None;
-    }
     let body = unquoted.strip_prefix("acct:").unwrap_or(unquoted);
     let account = if let Some(anchored) = body.strip_prefix('^') {
         unescape(anchored.strip_suffix(SUBTREE)?)?
@@ -1014,6 +993,34 @@ mod tests {
         assert_eq!(back.comment, "commission, sales: yes");
         assert_eq!(back.postings, f.postings);
         assert_eq!(back.counter.as_deref(), Some("assets:checking"));
+    }
+
+    /// An apostrophe in an account name or a term is a character, as hledger
+    /// reads it, so neither locks the form.
+    #[test]
+    fn apostrophes_round_trip() {
+        for (account, query) in [
+            (
+                "expenses:o'food",
+                "= ^expenses:o'food(:|$) tag:_generated-transaction desc:O'Brien",
+            ),
+            (
+                "expenses:o'food stand",
+                "= \"^expenses:o'food stand(:|$)\" tag:_generated-transaction desc:O'Brien",
+            ),
+        ] {
+            let mut f = form(
+                account,
+                &[("expenses:comm", pct(35, 1))],
+                Some("assets:checking"),
+            );
+            f.extra_query = "desc:O'Brien".into();
+            let text = render(&f, &types(), &JournalStyles::default()).expect("renders");
+            assert_eq!(text.lines().next(), Some(query));
+            let back = form_from_rule(&rule_of(&text), &types()).expect("representable");
+            assert_eq!(back.match_account, account);
+            assert_eq!(back.extra_query, "desc:O'Brien");
+        }
     }
 
     /// The user's own hand-written rules read as forms: a plain account
