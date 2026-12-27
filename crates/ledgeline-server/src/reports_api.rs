@@ -4343,9 +4343,10 @@ pub(crate) async fn incomestatement(
 /// - `to=YYYY-MM-DD` (default: today) — both INCLUSIVE
 /// - `value`, `valueIn`, `atCost`, `only`, `except`: what the statement shows
 ///   and what it shows it in ([`parse_conversion`]). As recorded by default.
-///   Each posting is valued at its own date (hledger's `--value=then`), the
-///   Budget column's goals at `to`. A `valueIn` nothing on the statement
-///   converts into, in any of its windows, is a `400`. Prices as on
+///   Each posting is valued at its own date (hledger's `--value=then`), each
+///   of the Budget column's goals on the day its rule fires. A `valueIn`
+///   nothing on the statement converts into, in any of its windows, is a
+///   `400`. Prices as on
 ///   [`balancesheet_grouped`]; `commodities` carries the Commodities
 ///   control's choices.
 /// - `compare=previous|none` (default: `previous`) — the immediately preceding
@@ -4371,9 +4372,8 @@ pub(crate) async fn incomestatement(
 /// In interval mode the report carries `buckets` (`[{key, from, to}]`) and every
 /// figure carries `values` (one per bucket) with `current` as their Total.
 ///
-/// A `400` here can come from the JOURNAL as well as the query: an `account`
-/// directive declaring an `issection:` outside the closed vocabulary is refused
-/// by name rather than silently misfiled (see [`AppError`]'s `From<ReportError>`).
+/// An `account` directive declaring an `issection:` outside the closed
+/// vocabulary is read as declaring none, and is reported as a diagnostic.
 ///
 /// `/api/reports/incomestatement` is untouched and still serves the flat
 /// hledger-parity shape.
@@ -4478,8 +4478,8 @@ pub(crate) async fn incomestatement_grouped(
 ///   date. A link's width is one number, so the widths are in `valueIn`, or,
 ///   without one, in the commodity most of the statement's postings come out
 ///   in; anything else is left out of the widths and named in
-///   `meta.unpriced`. A `valueIn` the statement would refuse is refused here
-///   too, on the same postings.
+///   `meta.unpriced` or, as recorded, in `notDrawn`. A `valueIn` the statement
+///   would refuse is refused here too, on the same postings.
 ///
 /// **Money in** decomposes Revenue: each revenue line to the accounts its money
 /// landed in. **Money out** decomposes the cost boxes: the accounts that funded
@@ -4490,9 +4490,6 @@ pub(crate) async fn incomestatement_grouped(
 /// A SIBLING of `/api/reports/incomestatement/grouped`, not a field on it: this
 /// is a second pass over every posting, and the panels are collapsible, so a
 /// reader who has them shut should not pay for them.
-///
-/// A `400` here can come from the JOURNAL as well as the query, exactly as on the
-/// grouped statement: this reads the same `issection:` tags.
 pub(crate) async fn incomestatement_flows(
     State(state): State<AppState>,
     Query(query): Query<IncomeStatementFlowsQuery>,

@@ -327,7 +327,8 @@ pub struct Summary {
     /// Transactions matching the filter — as rows, so a collapsed transfer
     /// pair counts once ([`Summary::with_total`]).
     total: usize,
-    /// The primary commodity's net, or empty when there is none or it is zero.
+    /// The most used commodity's net (`commodities[0]`, which need not be
+    /// `primary`), or empty when there is none or it is zero.
     visible_net: Vec<SummaryAmount>,
     /// Commodities posted to (under the account selection), most-used first.
     commodities: Vec<String>,
