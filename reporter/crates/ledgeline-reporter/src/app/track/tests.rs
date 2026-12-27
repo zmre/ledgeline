@@ -971,6 +971,36 @@ async fn a_full_entry_previews_writes_and_undoes_like_a_quick_one() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_comma_that_could_be_a_decimal_mark_is_refused() {
+    let h = harness();
+    let before = (h.read("main.journal"), h.read("log.journal"));
+    let mut entry = book(true);
+    entry["rows"][1]["amount"] = json!("4,50");
+    let goal = json!({"tracker": "fitness:run", "period": "weekly", "amount": "2,5"});
+    for (method, uri, body, instead) in [
+        ("POST", "/api/track/entry", entry, "write 4.50"),
+        ("PUT", "/api/track/goal", goal, "write 2.5"),
+    ] {
+        let (status, body) = h.call(method, uri, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {body}");
+        let error = body["error"].as_str().expect("a reason");
+        assert!(error.contains(instead), "{uri}: {error}");
+    }
+    assert_eq!((h.read("main.journal"), h.read("log.journal")), before);
+    // A comma that groups thousands is unambiguous.
+    let mut entry = book(true);
+    entry["rows"][1]["amount"] = json!("1,540");
+    let (status, body) = h.call("POST", "/api/track/entry", Some(entry)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["logged"]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("1540 min")),
+        "{body}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_unbalanced_real_entry_is_refused_with_the_reason() {
     let h = harness();
     let before = h.read("log.journal");

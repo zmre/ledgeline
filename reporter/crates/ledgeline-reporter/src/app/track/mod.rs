@@ -79,10 +79,10 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
-use ledgeline_core::Dec;
 use ledgeline_core::edit::JournalEditor;
 use ledgeline_core::parse::{ParsedJournal, parse_journal_in};
 use ledgeline_core::vault::{Fingerprint, Vault, VaultError, VaultPath};
+use ledgeline_core::{Dec, DecError};
 use ledgeline_shell::security::no_store_json;
 use reporter_core::InputsError;
 use reporter_core::render::dates::Day;
@@ -1302,9 +1302,10 @@ fn full_entry_of(request: &EntryBody, today: &str) -> Result<FullEntry, ApiError
         .map(|(at, row)| {
             let amount = match row.amount.as_deref().map(str::trim) {
                 None | Some("") => None,
-                Some(text) => Some(Dec::parse(text, '.').map_err(|_| {
-                    ApiError::bad_request(format!("row {}: `{text}` is not a number", at + 1))
-                })?),
+                Some(text) => Some(
+                    parse_amount(text)
+                        .map_err(|why| ApiError::bad_request(format!("row {}: {why}", at + 1)))?,
+                ),
             };
             Ok(Row {
                 account: row.account.trim().to_string(),
@@ -1475,9 +1476,20 @@ fn parse_period(text: &str) -> Result<GoalPeriod, ApiError> {
     })
 }
 
-fn parse_amount(text: &str) -> Result<Dec, ApiError> {
-    Dec::parse(text.trim(), '.')
-        .map_err(|_| ApiError::bad_request(format!("{text:?} is not a number")))
+/// A typed amount, with `.` as its decimal mark; else why not. `2,5` is
+/// refused, not read as 25: only a comma between thousands is clear.
+fn parse_amount(text: &str) -> Result<Dec, String> {
+    let text = text.trim();
+    Dec::parse_strict(text, '.').map_err(|error| match error {
+        DecError::AmbiguousNumber { .. } => {
+            let instead = match text.matches([',', '.', ' ', '_', '\'']).count() {
+                1 => text.replace([',', ' ', '_', '\''], "."),
+                _ => "it like 1234.50".to_string(),
+            };
+            format!("`{text}` could be two different numbers; write {instead}")
+        }
+        _ => format!("`{text}` is not a number"),
+    })
 }
 
 async fn set_goal(
@@ -1493,7 +1505,7 @@ async fn set_goal(
         let period = parse_period(&request.period)?;
         let amount = match request.amount.as_deref().map(str::trim) {
             None | Some("") => None,
-            Some(text) => Some(parse_amount(text)?),
+            Some(text) => Some(parse_amount(text).map_err(ApiError::bad_request)?),
         };
         let written = reporter_core::track::set_goal(
             books_vault(&folder),
@@ -1607,7 +1619,12 @@ async fn new_tracker(
             .goal
             .as_ref()
             .filter(|g| !g.amount.trim().is_empty())
-            .map(|g| Ok::<_, ApiError>((parse_period(&g.period)?, parse_amount(&g.amount)?)))
+            .map(|g| {
+                Ok::<_, ApiError>((
+                    parse_period(&g.period)?,
+                    parse_amount(&g.amount).map_err(ApiError::bad_request)?,
+                ))
+            })
             .transpose()?;
         if goal.is_some() && kind == Kind::Level {
             return Err(ApiError::bad_request(
