@@ -11,17 +11,12 @@
 //! blocks that changed: after an edit to one journal, only the blocks that
 //! read it re-run hledger, and only those whose output moved are redrawn.
 
-use std::collections::BTreeMap;
-#[cfg(any(feature = "hledger", feature = "ai"))]
-use std::path::PathBuf;
-use std::sync::Arc;
-#[cfg(feature = "hledger")]
-use std::sync::OnceLock;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
-#[cfg(any(feature = "hledger", feature = "ai"))]
-use ledgeline_core::hledger::sibling_hledger;
 use ledgeline_core::vault::VaultPath;
-use reporter_core::blocks::KindId;
 use reporter_core::engine::{Engine, EngineError};
 #[cfg(feature = "hledger")]
 use reporter_core::engine::{HledgerEngine, run_found};
@@ -35,13 +30,13 @@ use sha2::{Digest, Sha256};
 
 use super::folder::OpenFolder;
 use super::vault::{View, is_markdown};
-
-/// The environment variable naming the hledger to run, as in Ledgeline.
 #[cfg(any(feature = "hledger", feature = "ai"))]
-const HLEDGER_ENV: &str = "LEDGELINE_HLEDGER";
+pub(crate) use crate::session::candidates;
+pub(crate) use crate::session::local_today;
+use crate::session::outside_notice;
 
 /// The narrowest and widest a block is laid out at.
-const WIDTH_RANGE: (u32, u32) = (240, 2400);
+pub(super) const WIDTH_RANGE: (u32, u32) = (240, 2400);
 
 /// Why a report the native engine refuses has no table, where hledger can't
 /// run at all.
@@ -95,24 +90,6 @@ impl Engines {
             }
         }
     }
-}
-
-/// `$LEDGELINE_HLEDGER`, then the hledger beside this binary (`$PATH` is
-/// added by the resolver). MERGE SEAM (assistant): `pub(crate)` for the
-/// assistant's host.
-#[cfg(any(feature = "hledger", feature = "ai"))]
-pub(crate) fn candidates() -> Vec<PathBuf> {
-    std::env::var_os(HLEDGER_ENV)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .into_iter()
-        .chain(sibling_hledger())
-        .collect()
-}
-
-/// Today in the local time zone, as hledger reads "today".
-pub(crate) fn local_today() -> String {
-    chrono::Local::now().date_naive().to_string()
 }
 
 /// A report in the folder's list.
@@ -204,11 +181,13 @@ fn title_of(path: &VaultPath, report: &Report) -> String {
 
 /// The home folder as `~` in a path shown to the user.
 fn tilde(path: &str) -> String {
-    match std::env::home_dir().map(|h| h.display().to_string()) {
-        Some(home) if !home.is_empty() && path.starts_with(&home) => {
-            format!("~{}", &path[home.len()..])
-        }
-        _ => path.to_string(),
+    let below = std::env::home_dir()
+        .filter(|home| !home.as_os_str().is_empty())
+        .and_then(|home| Some(Path::new(path).strip_prefix(home).ok()?.to_path_buf()));
+    match below {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => Path::new("~").join(rest).display().to_string(),
+        None => path.to_string(),
     }
 }
 
@@ -493,7 +472,7 @@ pub(crate) struct ReportRender {
 /// Render `selector`'s blocks of the report at `path`, `width` px wide, or
 /// each at its own width in `widths` (by ordinal: a dashboard's blocks
 /// differ, and a picture drawn narrow and scaled up has giant text).
-/// Blocks run side by side (hledger at most four at once).
+/// Blocks run side by side, at most [`MAX_RENDER_THREADS`] at once.
 pub(crate) fn render(
     folder: &OpenFolder,
     engines: &Engines,
@@ -586,19 +565,12 @@ pub(crate) fn render_report(
         base: &base,
         sizes,
     };
-    let results: Vec<BlockResult> = std::thread::scope(|scope| {
-        let handles: Vec<_> = blocks
-            .iter()
-            .map(|&block| {
-                let job = &job;
-                scope.spawn(move || job.block(block))
-            })
-            .collect();
-        handles
+    let results: Vec<BlockResult> =
+        side_by_side(&blocks, render_threads(), |block| job.block(block))
             .into_iter()
             .zip(&blocks)
-            .map(|(handle, block)| {
-                handle.join().unwrap_or_else(|_| {
+            .map(|(result, block)| {
+                result.unwrap_or_else(|| {
                     failed(
                         block,
                         None,
@@ -607,27 +579,54 @@ pub(crate) fn render_report(
                     )
                 })
             })
-            .collect()
-    });
-    let notice = match inputs.outside_files() {
-        [] => None,
-        files => Some(format!(
-            "reads {} from outside the folder: {}",
-            if files.len() == 1 {
-                "a file".to_string()
-            } else {
-                format!("{} files", files.len())
-            },
-            files.join(", ")
-        )),
-    };
+            .collect();
     Ok(ReportRender {
         path: path.to_string(),
         title: title_of(path, report),
         blocks: titled(results, report),
-        notice,
+        notice: outside_notice(&inputs),
         problems: hint_warnings.iter().map(ToString::to_string).collect(),
     })
+}
+
+/// The most blocks of one report run at once.
+const MAX_RENDER_THREADS: usize = 4;
+
+/// How many blocks of one report run at once on this computer.
+fn render_threads() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(MAX_RENDER_THREADS)
+}
+
+/// `run` over `items` on at most `threads` threads (a natively computed
+/// block works on its own copy of the journal, so a long report must not
+/// hold one per block): the results in the items' order, `None` where `run`
+/// panicked.
+fn side_by_side<T: Sync, R: Send + Sync>(
+    items: &[T],
+    threads: usize,
+    run: impl Fn(&T) -> R + Sync,
+) -> Vec<Option<R>> {
+    let next = AtomicUsize::new(0);
+    let results: Vec<OnceLock<R>> = items.iter().map(|_| OnceLock::new()).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..threads.clamp(1, items.len().max(1)) {
+            scope.spawn(|| {
+                loop {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((item, slot)) = items.get(at).zip(results.get(at)) else {
+                        break;
+                    };
+                    // The panic hook has said it; the other blocks still run.
+                    if let Ok(result) = catch_unwind(AssertUnwindSafe(|| run(item))) {
+                        let _ = slot.set(result);
+                    }
+                }
+            });
+        }
+    });
+    results.into_iter().map(OnceLock::into_inner).collect()
 }
 
 /// The journals `report` (at `path`) reads, pre-flighted: from the folder's
@@ -682,9 +681,9 @@ impl Job<'_> {
             Ok(table) => table,
             Err(error) => return failed(block, command, native, error),
         };
-        let mut ctx = RenderContext {
+        let ctx = RenderContext {
             id: block.id.clone(),
-            templates: BTreeMap::new(),
+            templates: root.block_templates(self.path, &block.body),
             height: self
                 .sizes
                 .heights
@@ -701,16 +700,6 @@ impl Job<'_> {
                 }),
             ..self.base.clone()
         };
-        for display in &block.body.displays {
-            if display.kind.is_some_and(|k| k.id == KindId::Template)
-                && let Some(file) = display.option("file")
-            {
-                let source = root
-                    .template_source(self.path, file)
-                    .map_err(|e| e.to_string());
-                ctx.templates.insert(file.to_string(), source);
-            }
-        }
         let render = render_block(&block.body, &table, &ctx);
         let html = render
             .parts
@@ -826,11 +815,45 @@ mod tests {
     }
 
     #[test]
+    fn the_home_folder_is_a_tilde_and_its_siblings_are_not() {
+        let home = std::env::home_dir().expect("a home folder");
+        let shown = |path: &std::path::Path| tilde(&path.display().to_string());
+        assert_eq!(shown(&home), "~");
+        let books = home.join("books");
+        assert_eq!(
+            shown(&books),
+            format!("~{}books", std::path::MAIN_SEPARATOR)
+        );
+        let sibling = std::path::PathBuf::from(format!("{}-two", home.display()));
+        assert_eq!(shown(&sibling), sibling.display().to_string());
+    }
+
+    #[test]
     fn report_paths_are_relative_markdown_inside() {
         assert!(report_path("reports/a.md").is_ok());
         assert!(report_path("/reports/a.md").is_ok());
         assert!(report_path("../x.md").is_err());
         assert!(report_path("books.journal").is_err());
+    }
+
+    #[test]
+    fn a_long_report_runs_a_few_blocks_at_a_time_in_order() {
+        let (running, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let items: Vec<usize> = (0..40).collect();
+        let results = side_by_side(&items, 4, |n| {
+            most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            running.fetch_sub(1, Ordering::SeqCst);
+            assert!(*n != 7, "one block panics");
+            n * 10
+        });
+        let expected: Vec<Option<usize>> =
+            items.iter().map(|n| (*n != 7).then_some(n * 10)).collect();
+        assert_eq!(results, expected);
+        let most = most.load(Ordering::SeqCst);
+        assert!((2..=4).contains(&most), "{most} at once");
+        assert!(side_by_side(&[] as &[usize], 4, |n| *n).is_empty());
+        assert!((1..=MAX_RENDER_THREADS).contains(&render_threads()));
     }
 
     #[test]

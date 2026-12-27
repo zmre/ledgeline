@@ -10,7 +10,8 @@
 //!   that say nothing while the global `reporter.snapshots` pref is `auto`.
 //! - **How often.** At most once per [`AUTO_INTERVAL`] per report. A change
 //!   inside the window is not dropped: one write is queued for when the
-//!   window ends (with the data as it is then).
+//!   window ends (with the data as it is then). So is one for a change that
+//!   lands while a write runs, since that write may have read its data.
 //! - **How.** Exactly as **Refresh snapshots** does ([`embed_blocks`]): every
 //!   block run, only changed regions rewritten, nothing written when the
 //!   results are the same (and then the window doesn't start), the report
@@ -62,7 +63,18 @@ pub(crate) struct AutoSnapshots {
 #[derive(Debug, Default)]
 struct Throttle {
     last: HashMap<VaultPath, Instant>,
-    busy: HashSet<VaultPath>,
+    busy: HashMap<VaultPath, Busy>,
+    /// Changed again while their write ran: they need another.
+    missed: HashSet<VaultPath>,
+}
+
+/// Where a claimed write is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Busy {
+    /// Not started: it reads the data as it is when it does.
+    Waiting,
+    /// Running: it may have read its data already.
+    Running,
 }
 
 /// What to do about a report whose data changed.
@@ -72,24 +84,63 @@ pub(crate) enum Decision {
     Now,
     /// Write when the window ends, after this long.
     Later(Duration),
-    /// A write is already queued or running; it will see this change.
+    /// A write is already queued, and will see this change, or is running,
+    /// and another follows it ([`AutoSnapshots::reclaim`]).
     Queued,
+}
+
+impl Decision {
+    /// How long until the write this decision asks for; `None` when it asks
+    /// for none.
+    fn delay(self) -> Option<Duration> {
+        match self {
+            Self::Now => Some(Duration::ZERO),
+            Self::Later(wait) => Some(wait),
+            Self::Queued => None,
+        }
+    }
 }
 
 impl AutoSnapshots {
     /// Decide for `path` at `now`, and mark it busy unless it already was.
     pub(crate) fn claim(&self, path: &VaultPath, now: Instant, interval: Duration) -> Decision {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.busy.contains(path) {
-            return Decision::Queued;
-        }
-        state.busy.insert(path.clone());
+        match state.busy.get(path) {
+            Some(Busy::Waiting) => return Decision::Queued,
+            Some(Busy::Running) => {
+                state.missed.insert(path.clone());
+                return Decision::Queued;
+            }
+            None => state.busy.insert(path.clone(), Busy::Waiting),
+        };
         match state.last.get(path) {
             Some(last) if now.duration_since(*last) < interval => {
                 Decision::Later(interval - now.duration_since(*last))
             }
             _ => Decision::Now,
         }
+    }
+
+    /// The claimed write of `path` starts reading its data.
+    fn start(&self, path: &VaultPath) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.busy.insert(path.clone(), Busy::Running);
+    }
+
+    /// [`Self::claim`] for a report that changed while the write just
+    /// released was running: when to write it again, or `None` when it
+    /// didn't change (or someone else claimed it since).
+    fn reclaim(&self, path: &VaultPath, now: Instant, interval: Duration) -> Option<Duration> {
+        let missed = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .missed
+            .remove(path);
+        if !missed {
+            return None;
+        }
+        self.claim(path, now, interval).delay()
     }
 
     /// A claimed write is over; `wrote_at` when it changed the report (the
@@ -187,28 +238,54 @@ pub(crate) fn after_change(
     let reports = affected(folder, changed, mode.as_deref());
     let now = Instant::now();
     for path in reports {
-        let delay = match folder.auto_snapshots().claim(&path, now, AUTO_INTERVAL) {
-            Decision::Queued => continue,
-            Decision::Now => Duration::ZERO,
-            Decision::Later(wait) => wait,
-        };
-        let weak = Arc::downgrade(folder);
-        let ctx = ctx.clone();
+        let claimed = folder.auto_snapshots().claim(&path, now, AUTO_INTERVAL);
+        if let Some(delay) = claimed.delay() {
+            runtime.spawn(write_when_due(
+                Arc::downgrade(folder),
+                ctx.clone(),
+                path,
+                delay,
+            ));
+        }
+    }
+}
+
+/// Write `path` (claimed) after `delay`, and again for as long as its data
+/// changes while a write runs.
+async fn write_when_due(
+    folder: Weak<OpenFolder>,
+    ctx: AutoContext,
+    path: VaultPath,
+    mut delay: Duration,
+) {
+    loop {
         // Released however the write ends: a panic in it (or a cancelled
         // task) must not leave the report busy, and never written, again.
-        let claim = Claim::new(weak.clone(), path.clone());
-        runtime.spawn(async move {
-            if !delay.is_zero() {
-                tokio::time::sleep(delay).await;
+        let claim = Claim::new(folder.clone(), path.clone());
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        let ctx = ctx.clone();
+        let weak = folder.clone();
+        let task = tokio::task::spawn_blocking(move || {
+            let mut claim = claim;
+            if let Some(folder) = weak.upgrade() {
+                folder.auto_snapshots().start(&claim.path);
             }
-            let task = tokio::task::spawn_blocking(move || {
-                let mut claim = claim;
-                claim.wrote_at = write_now(&weak, &ctx, &claim.path);
-            });
-            if let Err(error) = task.await {
-                eprintln!("{}: automatic snapshots failed: {error}", APP.log_prefix);
-            }
+            claim.wrote_at = write_now(&weak, &ctx, &claim.path);
         });
+        if let Err(error) = task.await {
+            eprintln!("{}: automatic snapshots failed: {error}", APP.log_prefix);
+        }
+        let again = folder.upgrade().and_then(|folder| {
+            folder
+                .auto_snapshots()
+                .reclaim(&path, Instant::now(), AUTO_INTERVAL)
+        });
+        match again {
+            Some(wait) => delay = wait,
+            None => return,
+        }
     }
 }
 
@@ -304,9 +381,11 @@ mod tests {
         let a = vp("reports/a.md");
         let window = Duration::from_secs(600);
         assert_eq!(auto.claim(&a, start, window), Decision::Now);
-        // A second change while the first write runs rides along with it.
+        // A second change before the first write starts rides along with it.
         assert_eq!(auto.claim(&a, start, window), Decision::Queued);
+        auto.start(&a);
         auto.release(&a, Some(start));
+        assert_eq!(auto.reclaim(&a, start, window), None);
         // Inside the window: one write queued for its end.
         let later = start + Duration::from_secs(60);
         assert_eq!(
@@ -322,6 +401,16 @@ mod tests {
         assert_eq!(auto.claim(&a, after, window), Decision::Now);
         auto.release(&a, None);
         assert_eq!(auto.claim(&a, after, window), Decision::Now);
+        // One that changes while its write runs is written again, once, when
+        // the window that write started ends.
+        auto.start(&a);
+        assert_eq!(auto.claim(&a, after, window), Decision::Queued);
+        assert_eq!(auto.claim(&a, after, window), Decision::Queued);
+        auto.release(&a, Some(after));
+        assert_eq!(auto.reclaim(&a, after, window), Some(window));
+        auto.start(&a);
+        auto.release(&a, None);
+        assert_eq!(auto.reclaim(&a, after, window), None);
     }
 
     /// The `outside` fixture (`books/` reading `shared/`), copied, with
@@ -436,6 +525,60 @@ mod tests {
             Decision::Now,
             "released, not Queued forever"
         );
+    }
+
+    // A change that lands while a write runs, after it has read the journals,
+    // is written by another one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_change_during_a_write_is_written_after_it() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (_dir, folder) = outside_books();
+        let path = vp("reports/inside.md");
+        let journal = folder.root().join("inside.journal");
+        let snapshot =
+            |folder: &OpenFolder| store::open(folder.report_root(), &path).expect("open").text;
+        assert!(write_now(&Arc::downgrade(&folder), &context(), &path).is_some());
+        assert!(snapshot(&folder).contains("20.00"));
+
+        let runtime = tokio::runtime::Handle::current();
+        let asked = Arc::new(AtomicUsize::new(0));
+        let ctx = AutoContext {
+            engines: Arc::new(Engines::default()),
+            prefs: {
+                let (weak, journal) = (Arc::downgrade(&folder), journal.clone());
+                let runtime = runtime.clone();
+                Arc::new(move || {
+                    let folder = weak.upgrade().expect("open");
+                    // 0: the first change; 1: its write, with the journals
+                    // already pre-flighted, while a second change lands;
+                    // 2: that write finds the pre-flights forgotten.
+                    match asked.fetch_add(1, Ordering::SeqCst) {
+                        1 => {
+                            let text = std::fs::read_to_string(&journal).expect("read");
+                            std::fs::write(&journal, text.replace("20.00", "35.00"))
+                                .expect("write");
+                            after_change(
+                                &runtime,
+                                &folder,
+                                &context(),
+                                std::slice::from_ref(&journal),
+                            );
+                        }
+                        2 => folder.forget_inputs(),
+                        _ => {}
+                    }
+                    SnapshotPrefs::default()
+                })
+            },
+        };
+        after_change(&runtime, &folder, &ctx, std::slice::from_ref(&journal));
+        for _ in 0..100 {
+            if snapshot(&folder).contains("35.00") {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the second change was never written");
     }
 
     #[test]

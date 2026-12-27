@@ -184,6 +184,9 @@ async fn the_last_report_is_app_state_not_the_folders() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _, _) = send(&h.router, put("reports/gone.md")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "only the folder's reports");
+    std::fs::write(h.root.join("note.md"), "# A plain note\n").expect("write");
+    let (status, _, _) = send(&h.router, put("note.md")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a note is not a report");
     assert_eq!(last(&h).await.1, json!({"path": "reports/money.md"}));
     let data_dir = h.state.app_dirs().data_dir.clone().expect("data dir");
     assert!(data_dir.join(super::last_report::FILE).is_file());
