@@ -28,7 +28,7 @@
 //! using that nothing else in the folder names (`unused`), and the user
 //! deletes them, or not, with `args/delete`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::extract::rejection::JsonRejection;
@@ -50,8 +50,8 @@ use reporter_core::edit::{self, Direction, EditError, Edited, Placement};
 use reporter_core::grammar::{hashed_id, normalise};
 use reporter_core::report::{SnapshotImages, SnapshotMode};
 use reporter_core::snapshot::{self, Outcome, Request, resolve_images};
-use reporter_core::track::TagIndex;
-use reporter_core::{BlockBody, DataTable, RenderContext, Report, ThemeMode, render_block};
+use reporter_core::track::{Source, TagIndex, Tracker};
+use reporter_core::{BlockBody, DataTable, Inputs, RenderContext, Report, ThemeMode, render_block};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -839,6 +839,34 @@ fn books(folder: &OpenFolder, context: Option<&VaultPath>) -> (Found, Option<Vau
     (found, first)
 }
 
+/// What the journals of `inputs` hold between them.
+fn found_in(inputs: &Inputs) -> Found {
+    let mut all = Found::default();
+    let mut trackers: BTreeMap<String, Tracker> = BTreeMap::new();
+    let mut repos = BTreeSet::new();
+    for parsed in inputs.parsed() {
+        let found = Found::read(&parsed.journal);
+        all.expenses = all.expenses.or(found.expenses);
+        all.income = all.income.or(found.income);
+        all.money |= found.money;
+        repos.extend(found.repos);
+        for tracker in found.trackers {
+            // An account in two journals: what a `track:` tag says beats what
+            // its postings suggest, then the journal that uses it more.
+            let rank = |t: &Tracker| (!matches!(t.source, Source::Inferred(_)), t.usage.postings);
+            match trackers.get(&tracker.account) {
+                Some(kept) if rank(kept) >= rank(&tracker) => {}
+                _ => {
+                    trackers.insert(tracker.account.clone(), tracker);
+                }
+            }
+        }
+    }
+    all.trackers = trackers.into_values().collect();
+    all.repos = repos.into_iter().collect();
+    all
+}
+
 /// hledger's own `--pivot` fields, offered before the books' tags.
 const PIVOT_FIELDS: &[&str] = &[
     "payee",
@@ -878,13 +906,10 @@ pub(super) fn books_and_tags(
         })
         .unwrap_or_default();
     let parsed = folder.inputs(&journals).ok();
-    let journal = parsed
-        .as_ref()
-        .and_then(|inputs| inputs.parsed().first().map(|p| &p.journal));
-    let found = journal.map(Found::read).unwrap_or_default();
+    let found = parsed.as_deref().map(found_in).unwrap_or_default();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    if let Some(journal) = journal {
-        for (_, tags) in TagIndex::build(journal).accounts() {
+    for journal in parsed.iter().flat_map(|inputs| inputs.parsed()) {
+        for (_, tags) in TagIndex::build(&journal.journal).accounts() {
             for name in &tags.names {
                 *counts.entry(name.name.clone()).or_default() += name.count;
             }
@@ -1005,7 +1030,7 @@ async fn new_report(
                 let found = folder
                     .inputs(paths)
                     .ok()
-                    .and_then(|inputs| inputs.parsed().first().map(|p| Found::read(&p.journal)))
+                    .map(|inputs| found_in(&inputs))
                     .unwrap_or_default();
                 (found, None)
             }

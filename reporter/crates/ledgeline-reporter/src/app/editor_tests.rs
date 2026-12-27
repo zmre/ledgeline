@@ -1086,3 +1086,70 @@ async fn a_changed_payment_matching_setting_counts_at_once() {
     let again = folder.inputs(&journals).expect("a pre-flight");
     assert!(Arc::ptr_eq(&after, &again), "parsed again only on a change");
 }
+
+// The builder and New report read every journal of the report, not only the
+// first: whichever order they are named in, both journals' trackers and tags
+// are offered.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_journal_of_a_report_offers_its_trackers_and_tags() {
+    let h = harness();
+    write_file(
+        &h,
+        "two/spend.journal",
+        "2026-01-01 Shop  ; trip:rome\n    expenses:food  $3\n    assets:cash\n",
+    );
+    write_file(
+        &h,
+        "two/fit.journal",
+        "account fit:run  ; track: sum, unit: mi\n\n2026-01-01 run  ; route:hill\n    (fit:run)  3 mi\n",
+    );
+    for (name, journals) in [
+        ("a", "[two/spend.journal, two/fit.journal]"),
+        ("b", "[two/fit.journal, two/spend.journal]"),
+    ] {
+        write_file(
+            &h,
+            &format!("{name}.md"),
+            &format!(
+                "---\ntype: report\njournal: {journals}\n---\n\n```ledgeline-report\nbal\n```\n"
+            ),
+        );
+        let get = |route: &str| {
+            let (router, uri) = (h.router.clone(), format!("{route}?path={name}.md"));
+            async move { call(&router, "GET", &uri, None).await.1 }
+        };
+        let trackers = get("/api/editor/trackers").await;
+        assert_eq!(
+            trackers[0]["account"],
+            json!("fit:run"),
+            "{name}: {trackers}"
+        );
+        let tags = get("/api/editor/pivots").await["tags"].clone();
+        for tag in ["trip", "route"] {
+            assert!(
+                tags.as_array().unwrap().contains(&json!(tag)),
+                "{name}: {tags}"
+            );
+        }
+        let new = get("/api/editor/new").await;
+        let starters: Vec<&str> = new["starters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["id"].as_str())
+            .collect();
+        assert!(starters.contains(&"money"), "{name}: {starters:?}");
+        assert!(starters.contains(&"trackers"), "{name}: {starters:?}");
+    }
+    let (status, made) = call(
+        &h.router,
+        "POST",
+        "/api/editor/new",
+        Some(json!({"kind": "starter", "id": "trackers", "title": "Mine",
+            "journals": ["two/spend.journal", "two/fit.journal"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let text = std::fs::read_to_string(h.root.join(made["path"].as_str().unwrap())).unwrap();
+    assert!(text.contains("fit:run"), "{text}");
+}
