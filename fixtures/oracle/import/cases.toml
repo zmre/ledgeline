@@ -265,6 +265,20 @@ rules = "fixtures/oracle/import/dedup/latest/bank.rules"
 notes = ".latest by date, with records sharing the last date"
 
 [[dedup]]
+name = "dedup-latest-older"
+old = "fixtures/oracle/import/dedup/latest-older/old.csv"
+new = "fixtures/oracle/import/dedup/latest-older/new.csv"
+rules = "fixtures/oracle/import/dedup/latest-older/bank.rules"
+notes = "an older statement with nothing new leaves .latest alone"
+
+[[dedup]]
+name = "dedup-latest-partial"
+old = "fixtures/oracle/import/dedup/latest-partial/old.csv"
+new = "fixtures/oracle/import/dedup/latest-partial/new.csv"
+rules = "fixtures/oracle/import/dedup/latest-partial/bank.rules"
+notes = "fewer records on the last date leave .latest alone"
+
+[[dedup]]
 name = "dedup-uid"
 old = "fixtures/oracle/import/dedup/uid/old.csv"
 new = "fixtures/oracle/import/dedup/uid/new.csv"

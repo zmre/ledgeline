@@ -1,0 +1,6 @@
+# A file cut short on the last date, nothing new: .latest keeps its count.
+skip 1
+fields date, description, amount
+currency $
+account1 assets:bank
+account2 expenses:misc
