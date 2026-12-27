@@ -406,6 +406,13 @@ pub(crate) fn day_distance(a: i64, b: i64) -> i64 {
     direct.min(31 - direct)
 }
 
+/// Distance between two months of the year, wrapping around its end so a
+/// renewal that slips from December into January reads as 1 month apart.
+fn month_distance(a: i64, b: i64) -> i64 {
+    let direct = (a - b).abs();
+    direct.min(12 - direct)
+}
+
 /// The middle value of a sorted-by-value copy of `values`.
 fn median(values: &[i64]) -> i64 {
     let mut sorted = values.to_vec();
@@ -452,7 +459,10 @@ fn detect_cadence(dates: &[String], opts: &SubscriptionOpts) -> Option<Cadence> 
         // An annual charge should also recur in the same month each year.
         let months: Vec<i64> = dates.iter().map(|date| month_of(date)).collect();
         let typical_month = median(&months);
-        if months.iter().all(|m| (m - typical_month).abs() <= 1) {
+        if months
+            .iter()
+            .all(|m| month_distance(*m, typical_month) <= 1)
+        {
             return Some(Cadence::Annual);
         }
     }
