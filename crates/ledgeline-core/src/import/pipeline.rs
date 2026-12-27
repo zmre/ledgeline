@@ -2318,16 +2318,33 @@ pub fn catch_up(plan: &Plan) -> Result<Option<String>, ImportError> {
                 Ok(before) => before,
                 Err(error) => return Ok(Some(error.to_string())),
             };
-            let after = dedup::after(conversion, &before, &vec![true; conversion.origins.len()]);
+            let after = dedup::after(conversion, &before);
             let (vault, dir) = plan.latest_dir();
-            for (file, was, now) in [
+            let mut files = [
                 (
                     stage::latest_name(&plan.csv_name),
                     &before.latest,
                     &after.latest,
                 ),
                 (stage::seen_name(&plan.csv_name), &before.seen, &after.seen),
-            ] {
+            ];
+            // The file written first, then the one the rules no longer use
+            // removed, so an interruption never leaves neither.
+            files.sort_by_key(|(_, _, now)| now.is_none());
+            for (file, was, now) in files {
+                if now.is_none() && was.is_some() {
+                    // The file just written is the one these rules read, so
+                    // one that can't be removed doesn't undo the import.
+                    if let Ok(path) = dir.child(&file)
+                        && let Err(error) = vault.remove_file(&path)
+                    {
+                        eprintln!(
+                            "ledgeline: {file} is no longer used and could not be removed: {}",
+                            error.kind()
+                        );
+                    }
+                    continue;
+                }
                 let Some(now) = now.as_ref().filter(|now| Some(*now) != was.as_ref()) else {
                     continue;
                 };

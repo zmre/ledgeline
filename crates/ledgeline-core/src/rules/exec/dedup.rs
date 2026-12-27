@@ -9,12 +9,16 @@
 //!   in the file. New lines are added at the end; existing ones are kept as
 //!   they are.
 //!
+//! A data file has one of the two. When its rules change from one kind to the
+//! other, the first import still goes by the file that is there, then writes
+//! the new kind and removes the old one ([`fresh`], [`after`]).
+//!
 //! These are plain functions over text and dates; reading and writing the
 //! files is the caller's business.
 
 use std::collections::HashSet;
 
-use super::{Conversion, Dedup};
+use super::{Conversion, Dedup, Origin};
 
 /// One data file's import state, as text: `.latest.NAME` and `.seen.NAME`,
 /// each `None` when there is no such file.
@@ -27,55 +31,68 @@ pub struct State {
 /// Which of `conversion`'s transactions an import against `before` would
 /// add: everything after `.latest` (by date), not in `.seen` (by key), or
 /// all of them under `dedup none`.
+///
+/// When the rules changed from one to the other and only the other's file is
+/// there, that file decides: `dedup uid` without a `.seen` goes by `.latest`,
+/// and `dedup date` without a `.latest` goes by the dates in `.seen`.
 #[must_use]
 pub fn fresh(conversion: &Conversion, before: &State) -> Vec<bool> {
-    match conversion.dedup {
-        Dedup::Date => {
-            let dates: Vec<&str> = conversion.origins.iter().map(|o| o.date.as_str()).collect();
-            new_since_latest(before.latest.as_deref(), &dates)
+    let dates = || -> Vec<&str> { conversion.origins.iter().map(|o| o.date.as_str()).collect() };
+    match (conversion.dedup, &before.seen) {
+        (Dedup::Date, seen) => {
+            let latest = before
+                .latest
+                .clone()
+                .filter(|text| read_latest(text).is_some())
+                .or_else(|| seen.as_deref().map(seen_dates));
+            new_since_latest(latest.as_deref(), &dates())
         }
-        Dedup::Uid => {
-            let keys: Vec<&str> = conversion
-                .origins
-                .iter()
-                .map(|o| o.key.as_deref().unwrap_or_default())
-                .collect();
-            new_since_seen(before.seen.as_deref(), &keys)
+        // An empty `.seen` is still a `.seen`: nothing has been imported.
+        (Dedup::Uid, Some(seen)) => {
+            let keys: Vec<&str> = conversion.origins.iter().map(seen_key).collect();
+            new_since_seen(Some(seen), &keys)
         }
-        Dedup::None => vec![true; conversion.origins.len()],
+        (Dedup::Uid, None) => new_since_latest(before.latest.as_deref(), &dates()),
+        (Dedup::None, _) => vec![true; conversion.origins.len()],
     }
 }
 
-/// The state after importing the transactions of `conversion` marked in
-/// `imported` (what [`fresh`] answered for an import; all of them for a
-/// catch-up). `.latest` records the newest date of every transaction read,
-/// unless it already holds a later one; `.seen` gains the keys imported. The file the rules don't use is left as
-/// it was.
+/// The state after importing, or catching up on, `conversion` against
+/// `before`. With nothing new ([`fresh`]) it is `before`, untouched.
+/// Otherwise every transaction read is recorded in the file the rules use
+/// (`.latest`: the newest date; `.seen`: each key it lacks), and the other
+/// file goes, since it would no longer be kept up to date.
 #[must_use]
-pub fn after(conversion: &Conversion, before: &State, imported: &[bool]) -> State {
+pub fn after(conversion: &Conversion, before: &State) -> State {
+    if !fresh(conversion, before).contains(&true) {
+        return before.clone();
+    }
     match conversion.dedup {
         Dedup::Date => {
             let dates: Vec<&str> = conversion.origins.iter().map(|o| o.date.as_str()).collect();
             State {
                 latest: latest_text(before.latest.as_deref(), &dates),
-                seen: before.seen.clone(),
+                seen: None,
             }
         }
         Dedup::Uid => {
-            let added: Vec<(&str, &str)> = conversion
+            let read: Vec<(&str, &str)> = conversion
                 .origins
                 .iter()
-                .zip(imported)
-                .filter(|(_, imported)| **imported)
-                .map(|(o, _)| (o.date.as_str(), o.key.as_deref().unwrap_or_default()))
+                .map(|o| (o.date.as_str(), seen_key(o)))
                 .collect();
             State {
-                latest: before.latest.clone(),
-                seen: seen_text(before.seen.as_deref(), &added),
+                latest: None,
+                seen: seen_text(before.seen.as_deref(), &read),
             }
         }
         Dedup::None => before.clone(),
     }
+}
+
+/// A transaction's `.seen` key.
+fn seen_key(origin: &Origin) -> &str {
+    origin.key.as_deref().unwrap_or_default()
 }
 
 /// A `dedup uid` key as hledger saves it: line breaks become spaces and the
@@ -184,6 +201,14 @@ pub fn seen_keys(text: &str) -> HashSet<String> {
         .collect()
 }
 
+/// The dates a `.seen` file lists, one a line, as a `.latest` file has them.
+fn seen_dates(text: &str) -> String {
+    text.lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .map(|date| format!("{date}\n"))
+        .collect()
+}
+
 /// Which of `keys` are new since the `.seen` file `seen`.
 #[must_use]
 pub fn new_since_seen(seen: Option<&str>, keys: &[&str]) -> Vec<bool> {
@@ -191,17 +216,18 @@ pub fn new_since_seen(seen: Option<&str>, keys: &[&str]) -> Vec<bool> {
     keys.iter().map(|key| !known.contains(*key)).collect()
 }
 
-/// The `.seen` file after importing `(date, key)` transactions: `old`'s lines,
-/// then a line for each key not already there.
+/// The `.seen` file after reading `(date, key)` transactions: `old`'s lines,
+/// then a line for each transaction whose key is not among them (two for a
+/// key read twice, as hledger writes them).
 #[must_use]
-pub fn seen_text(old: Option<&str>, imported: &[(&str, &str)]) -> Option<String> {
-    let mut known = old.map(seen_keys).unwrap_or_default();
+pub fn seen_text(old: Option<&str>, read: &[(&str, &str)]) -> Option<String> {
+    let known = old.map(seen_keys).unwrap_or_default();
     let mut out = old.unwrap_or_default().to_string();
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
-    for (date, key) in imported {
-        if known.insert((*key).to_string()) {
+    for (date, key) in read {
+        if !known.contains(*key) {
             out.push_str(&format!("{date} {key}\n"));
         }
     }
@@ -257,6 +283,125 @@ mod tests {
         let seen = seen_text(Some(&seen), &[("2025-12-31", "a4")]).unwrap();
         assert_eq!(seen, "2026-01-01 a1\n2026-01-02 a2\n2025-12-31 a4\n");
         assert_eq!(uid_key("  x\ny  "), "x y");
+    }
+
+    /// Five transactions, three of them on 2026-01-02, read by rules that end
+    /// in `dedup`.
+    fn converted(dedup: &str) -> Conversion {
+        let rules = format!(
+            "skip 1\nfields id,date,description,amount\naccount1 a:bank\naccount2 e:x\n{dedup}\n"
+        );
+        let csv = "id,date,desc,amt\na1,2026-01-01,one,1\na2,2026-01-02,two,2\n\
+                   a3,2026-01-02,three,3\na4,2026-01-02,four,4\na5,2026-01-03,five,5\n";
+        super::super::convert(
+            std::path::Path::new("bank.csv"),
+            csv.as_bytes(),
+            std::path::Path::new("bank.csv.rules"),
+            &mut |_| Ok(rules.clone()),
+        )
+        .expect("converts")
+    }
+
+    fn state(latest: Option<&str>, seen: Option<&str>) -> State {
+        State {
+            latest: latest.map(str::to_string),
+            seen: seen.map(str::to_string),
+        }
+    }
+
+    /// How many of [`converted`]'s five each state lets through, the last
+    /// ones, and what is kept after. Each row is what hledger 2.0.99 does.
+    #[test]
+    fn rules_that_change_kind_go_by_the_file_that_is_there() {
+        let all = "2026-01-01 a1\n2026-01-02 a2\n2026-01-02 a3\n2026-01-02 a4\n2026-01-03 a5\n";
+        let uid = converted("dedup uid %id");
+        let date = converted("dedup date");
+        for (conversion, before, new, after_import) in [
+            // `.latest` only, with one or two of the day's three read.
+            (
+                &uid,
+                state(Some("2026-01-02\n"), None),
+                3,
+                state(None, Some(all)),
+            ),
+            (
+                &uid,
+                state(Some("2026-01-02\n2026-01-02\n"), None),
+                2,
+                state(None, Some(all)),
+            ),
+            // Nothing new: both files stay as they are.
+            (
+                &uid,
+                state(Some("2026-02-02\n"), None),
+                0,
+                state(Some("2026-02-02\n"), None),
+            ),
+            (
+                &uid,
+                state(Some("2026-01-02\n"), Some(all)),
+                0,
+                state(Some("2026-01-02\n"), Some(all)),
+            ),
+            // An empty `.seen` counts, and wins over `.latest`.
+            (
+                &uid,
+                state(Some("2026-01-02\n"), Some("")),
+                5,
+                state(None, Some(all)),
+            ),
+            // `.seen`'s dates stand in for `.latest`, whatever its keys.
+            (
+                &date,
+                state(None, Some("2026-01-02 y\n2026-01-01 z\n")),
+                3,
+                state(Some("2026-01-03\n"), None),
+            ),
+            (
+                &date,
+                state(Some(""), Some("2026-01-02 y\n")),
+                3,
+                state(Some("2026-01-03\n"), None),
+            ),
+            (
+                &date,
+                state(None, Some("2026-03-01 y\n")),
+                0,
+                state(None, Some("2026-03-01 y\n")),
+            ),
+            // Both: `.latest` decides.
+            (
+                &date,
+                state(Some("2026-01-01\n"), Some("2026-01-03 y\n")),
+                4,
+                state(Some("2026-01-03\n"), None),
+            ),
+        ] {
+            let expected: Vec<bool> = (0..5).map(|n| n >= 5 - new).collect();
+            assert_eq!(fresh(conversion, &before), expected, "{before:?}");
+            assert_eq!(after(conversion, &before), after_import, "{before:?}");
+        }
+
+        // Both files, some keys seen: `.seen` decides, and gains the rest.
+        let before = state(Some("2026-01-03\n"), Some("2026-01-01 a1\n2026-01-02 a4\n"));
+        assert_eq!(fresh(&uid, &before), [false, true, true, false, true]);
+        assert_eq!(
+            after(&uid, &before),
+            state(
+                None,
+                Some("2026-01-01 a1\n2026-01-02 a4\n2026-01-02 a2\n2026-01-02 a3\n2026-01-03 a5\n")
+            )
+        );
+
+        // `dedup record` changes over the same way; `dedup none` touches neither.
+        let record = converted("dedup record");
+        let before = state(Some("2026-01-02\n"), None);
+        assert_eq!(fresh(&record, &before), [false, false, true, true, true]);
+        let kept = after(&record, &before);
+        assert_eq!(kept.latest, None);
+        assert_eq!(kept.seen.map(|seen| seen.lines().count()), Some(5));
+        let before = state(Some("2026-01-02\n"), Some("2026-01-01 a1\n"));
+        assert_eq!(after(&converted("dedup none"), &before), before);
     }
 
     #[test]

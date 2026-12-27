@@ -115,26 +115,22 @@ struct State {
 /// The native overlap detection: `hledger import --catchup old.csv`, then
 /// `hledger import new.csv`, done with [`exec::dedup`]'s functions.
 #[allow(clippy::unnecessary_wraps)]
-fn native_dedup(old: &Path, new: &Path, rules: &Path) -> Option<Result<DedupOutcome, String>> {
-    Some(dedup_run(old, new, rules).map_err(|e| e.to_string()))
+fn native_dedup(dedup: &Dedup) -> Option<Result<DedupOutcome, String>> {
+    Some(dedup_run(dedup).map_err(|e| e.to_string()))
 }
 
-fn dedup_run(old: &Path, new: &Path, rules: &Path) -> Result<DedupOutcome, exec::ExecError> {
+fn dedup_run(case: &Dedup) -> Result<DedupOutcome, exec::ExecError> {
     use exec::dedup;
     let state = |s: dedup::State| State {
         latest: s.latest,
         seen: s.seen,
     };
     // Catching up reads every transaction and saves the state.
-    let first = exec::convert_file(old, rules)?;
-    let catchup = dedup::after(
-        &first,
-        &dedup::State::default(),
-        &vec![true; first.origins.len()],
-    );
-    let second = exec::convert_file(new, rules)?;
+    let first = exec::convert_file(&case.old, &case.old_rules)?;
+    let catchup = dedup::after(&first, &dedup::State::default());
+    let second = exec::convert_file(&case.new, &case.rules)?;
     let fresh = dedup::fresh(&second, &catchup);
-    let import = dedup::after(&second, &catchup, &fresh);
+    let import = dedup::after(&second, &catchup);
     let proposed = oracle::from_journal(&second.journal)
         .into_iter()
         .zip(&fresh)
@@ -167,6 +163,9 @@ struct Dedup {
     name: String,
     old: PathBuf,
     new: PathBuf,
+    /// The rules the old CSV is caught up with; `rules` unless the case
+    /// changes how overlap is found.
+    old_rules: PathBuf,
     rules: PathBuf,
 }
 
@@ -230,6 +229,7 @@ fn dedups() -> Vec<Dedup> {
             name: required(t, "name"),
             old: repo().join(required(t, "old")),
             new: repo().join(required(t, "new")),
+            old_rules: repo().join(text(t, "old_rules").unwrap_or_else(|| required(t, "rules"))),
             rules: repo().join(required(t, "rules")),
         })
         .collect()
@@ -545,7 +545,7 @@ fn native_overlap_detection_matches_hledger() {
     let verdicts: Vec<(String, Verdict)> = dedups()
         .into_iter()
         .map(|dedup| {
-            let verdict = match native_dedup(&dedup.old, &dedup.new, &dedup.rules) {
+            let verdict = match native_dedup(&dedup) {
                 None => Verdict::Pending,
                 Some(Err(message)) => Verdict::Fail(format!(
                     "case {}: the native engine refused it: {message}",
@@ -643,9 +643,9 @@ fn state_in(dir: &Path) -> State {
 fn live_dedup(dedup: &Dedup) -> Result<DedupOutcome, String> {
     let work = tempfile::tempdir().expect("tempdir");
     let dir = work.path();
-    std::fs::copy(&dedup.rules, dir.join("bank.rules")).expect("copy rules");
     std::fs::write(dir.join("main.journal"), "").expect("journal");
-    let import = |data: &Path, flag: Option<&str>| {
+    let import = |data: &Path, rules: &Path, flag: Option<&str>| {
+        std::fs::copy(rules, dir.join("bank.rules")).expect("copy rules");
         std::fs::copy(data, dir.join("bank.csv")).expect("copy csv");
         let mut command = hledger(dir);
         command.args(["-I", "-f", "main.journal", "import"]);
@@ -653,9 +653,9 @@ fn live_dedup(dedup: &Dedup) -> Result<DedupOutcome, String> {
         command.args(["--rules", "bank.rules", "bank.csv"]);
         run_ok(&mut command, &dedup.name)
     };
-    import(&dedup.old, Some("--catchup"))?;
+    import(&dedup.old, &dedup.old_rules, Some("--catchup"))?;
     let catchup = state_in(dir);
-    import(&dedup.new, None)?;
+    import(&dedup.new, &dedup.rules, None)?;
     let json = run_ok(
         hledger(dir).args(["-I", "-f", "main.journal", "print", "-O", "json"]),
         &dedup.name,
