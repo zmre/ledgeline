@@ -28,7 +28,7 @@ use std::sync::Arc;
 use super::wire::js_trim;
 use crate::commands::print::Selector;
 use crate::model::Journal;
-use crate::report_options::{Command, OptionsError, ReportOptions, interpret};
+use crate::report_options::{Command, DateTerms, OptionsError, ReportOptions, interpret};
 use crate::reports::account_matches;
 
 /// hledger's query prefixes (`queryprefixes` in its `Hledger.Query`), each
@@ -93,17 +93,20 @@ enum Search {
 
 /// A search that is an hledger query: as typed (trimmed), the today its
 /// relative dates were read against, and what `print` makes of it. Two are
-/// the same search when they were written the same way on the same day.
+/// the same search when they were written the same way on the same day, and
+/// both keep their date terms or neither does.
 #[derive(Debug, Clone)]
 struct QuerySearch {
     text: String,
     today: String,
+    /// Its `date:` and `date2:` terms are set aside ([`JournalFilter::undated`]).
+    undated: bool,
     options: Arc<ReportOptions>,
 }
 
 impl PartialEq for QuerySearch {
     fn eq(&self, other: &Self) -> bool {
-        self.text == other.text && self.today == other.today
+        self.text == other.text && self.today == other.today && self.undated == other.undated
     }
 }
 
@@ -113,6 +116,7 @@ impl Hash for QuerySearch {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.text.hash(state);
         self.today.hash(state);
+        self.undated.hash(state);
     }
 }
 
@@ -156,6 +160,7 @@ impl JournalFilter {
             Search::Query(QuerySearch {
                 text: text.to_string(),
                 today: today.to_string(),
+                undated: false,
                 options: Arc::new(print_options(text, today)?),
             })
         } else {
@@ -188,14 +193,33 @@ impl JournalFilter {
         matches!(self.search, Search::Text(_))
     }
 
-    /// This filter without its date range: the transactions that match it,
-    /// whenever they are. What a running balance over a search sums.
+    /// This filter without its dates, neither the range nor the search's
+    /// `date:` and `date2:` terms (a negated one stays: hledger reads it as
+    /// a term like any other): the transactions that match it, whenever they
+    /// are. What a running balance over a search sums.
     #[must_use]
     pub fn undated(&self) -> Self {
+        let search = match &self.search {
+            Search::Query(query) => {
+                let options = ReportOptions {
+                    begin: None,
+                    end: None,
+                    dates: DateTerms::default(),
+                    ..(*query.options).clone()
+                };
+                Search::Query(QuerySearch {
+                    undated: true,
+                    options: Arc::new(options),
+                    ..query.clone()
+                })
+            }
+            other => other.clone(),
+        };
         Self {
             from: None,
             to: None,
-            ..self.clone()
+            accounts: self.accounts.clone(),
+            search,
         }
     }
 
