@@ -76,7 +76,7 @@ A short recipe, for an invented API:
 | `--date=PATH`, `--tz=ZONE` | The record's date, converted to `local` (the default), `utc` or an offset. |
 | `--id=PATH` | A stable id column, also used to drop repeats. |
 | `--since=WHEN`, `--until=WHEN` | The range: `latest` (the default), `all` or a date; `today` (the default), `yesterday` or `-Nd`. |
-| `--lookback=Nd`, `--epoch=DATE` | Start this many days before the last import; where `all` starts. |
+| `--lookback=Nd`, `--epoch=DATE` | Start this many days before the last import (in Ledgeline, only with [`dedup uid`](#duplicates)); where `all` starts. |
 | `--window=Nd`, `--cap=N`, `--total=PATH`, `--newest-first` | For APIs that limit how many results one query returns, or that list newest first. |
 | `--detail-url=URL` or `--detail-op=ID` | One more call per record. Its response is under `detail.`, and is cached. |
 | `--explode=LIST`, `--group=PATH`, `--slots=LIST:KEY:N` | One row per list element (an invoice's lines), joined back by the rules file's merge ladder. |
@@ -145,10 +145,12 @@ The rules file is ordinary hledger CSV rules, with a few things that matter more
 
 ### Duplicates
 
-Every fetch overlaps the last one a little (`--lookback`), and hledger drops what it already imported:
+Rows imported before are dropped, exactly as with `hledger import` in a terminal:
 
 - **By date**, always: hledger's `.latest` file remembers the newest date imported for that rules file, and `--since=latest` starts the next fetch from it.
 - **By id**, with `dedup uid %id` in the rules file: hledger remembers each row's id and skips one it has seen, whatever its date. The hledger that Ledgeline bundles reads this line; hledger 2.0 releases don't yet, which is why the bundled rules files have it commented out.
+
+A row the service adds late, dated before the newest one you have, is imported only **by id**. In Ledgeline, a fetch starts where the last one ended, and reaches back by the recipe's `--lookback` only when the rules file has a `dedup uid` line. By date, a late row fetched again would make hledger import a row it already has a second time. The date check also can't go past a row dated in the future, such as a scheduled payment: the source stops until that date, and says so. A new source that starts out with `dedup uid` has neither problem.
 
 On the command line, `--since=latest` reads hledger's progress for `x.rules` beside `x.largs` (`.latest.x.rules`). The fetcher reads those files but never writes them; `hledger import` does.
 

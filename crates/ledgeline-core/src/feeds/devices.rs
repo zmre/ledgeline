@@ -65,7 +65,9 @@
 //!   so no file can say "synced just now" forever;
 //! - a request time that far ahead counts as now;
 //! - `fetched_through` is capped at tomorrow (UTC), and a `latest` dated after
-//!   tomorrow is dropped, so hledger can't be made to skip every row;
+//!   tomorrow is kept apart ([`MergedSource::latest_too_new`]), so a source
+//!   that needs it stops with a problem instead of skipping every row, or
+//!   importing every row again as if it had no `latest`;
 //! - a claim lasts at most [`CLAIM_TTL_SECS`] from its start or last renewal,
 //!   and one started or renewed in the future is ignored, so no file can hold
 //!   the lock forever.
@@ -1026,6 +1028,10 @@ pub struct MergedSource {
     /// `seen` united, the newest `latest`, and the `files` of the entry with
     /// the newest `last_success`.
     pub dedup: Dedup,
+    /// The newest `latest` dated after tomorrow, which `dedup` leaves out: an
+    /// imported row dated ahead, or a broken file. Rows can't be told new by
+    /// date until then, so this is never the same as having no `latest`.
+    pub latest_too_new: Option<SyncDate>,
 }
 
 /// Every device file in the books, merged.
@@ -1064,7 +1070,8 @@ fn clamp_time(time: i64, now: i64) -> i64 {
 
 /// The latest date a `fetched_through` or `latest` may name: tomorrow, UTC
 /// (a local date can be a day ahead of UTC).
-fn latest_date_allowed(now: i64) -> SyncDate {
+#[must_use]
+pub fn latest_date_allowed(now: i64) -> SyncDate {
     SyncDate(now.div_euclid(DAY) + 1)
 }
 
@@ -1142,7 +1149,7 @@ fn claim_order(a: &HeldClaim, b: &HeldClaim) -> std::cmp::Ordering {
 /// | `last_success` | newest (one in the future is dropped, with a warning) |
 /// | `fetched_through` | newest (at most tomorrow, UTC) |
 /// | `seen` | union |
-/// | `latest` | newest date; same date → larger count (after tomorrow: dropped, with a warning) |
+/// | `latest` | newest date; same date → larger count (after tomorrow: kept apart as `latest_too_new`, with a warning) |
 /// | `files` | the entry with the newest `last_success` (ties: lower device id) |
 /// | `requests` | every device's, with conflict copies of one device counted once |
 /// | `running` | every unexpired claim, with its device |
@@ -1194,11 +1201,13 @@ pub fn merge<'a>(files: impl IntoIterator<Item = &'a DeviceFile>, now: i64) -> M
                 .dedup
                 .latest
                 .filter(|latest| latest.date <= latest_date_allowed(now));
-            if latest.is_none() && state.dedup.latest.is_some() {
+            if let Some(too_new) = state.dedup.latest.filter(|_| latest.is_none()) {
+                entry.latest_too_new = entry.latest_too_new.max(Some(too_new.date));
                 merged.warnings.push(format!(
-                    "device {device}, {unit}: `latest` is after tomorrow; ignored"
+                    "device {device}, {unit}: `latest` is after tomorrow; not used"
                 ));
             }
+            let dedup = &mut entry.dedup;
             dedup.latest = dedup.latest.max(latest);
             let at = believable_success(state.progress.last_success, now).unwrap_or(i64::MIN);
             let replace = files_from
@@ -1492,6 +1501,19 @@ fn seen_entry(text: &str) -> Option<String> {
 #[must_use]
 pub fn seen_text(seen: &BTreeSet<String>) -> String {
     seen.iter().map(|entry| format!("{entry}\n")).collect()
+}
+
+/// The newest date in `seen` and how many entries are on it: what `latest`
+/// would say of the same rows. `None` when `seen` is empty.
+#[must_use]
+pub fn newest_seen(seen: &BTreeSet<String>) -> Option<Latest> {
+    let date_of = |entry: &String| SyncDate::from_iso(entry.split_whitespace().next()?);
+    let date = seen.iter().next_back().and_then(date_of)?;
+    let on_it = seen.iter().rev().take_while(|e| date_of(e) == Some(date));
+    Some(Latest {
+        date,
+        count: u32::try_from(on_it.count()).unwrap_or(u32::MAX),
+    })
 }
 
 /// Read a `.seen.<csv>`. Blank lines are skipped silently, malformed ones with

@@ -278,10 +278,7 @@ fn the_dedup_seed_comes_from_every_device_and_a_commit_comes_back_to_mine() {
     let warnings = store_b
         .record_commit(
             "amazon",
-            &dedup(
-                Some("2026-12-02 order-2\nnot a line\n"),
-                Some("2026-12-02\n"),
-            ),
+            &dedup(Some("2026-12-02 order-2\nnot a line\n"), None),
             NOW,
         )
         .expect("b");
@@ -291,7 +288,7 @@ fn the_dedup_seed_comes_from_every_device_and_a_commit_comes_back_to_mine() {
         seed.seen.as_deref(),
         Some("2026-12-01 order-1\n2026-12-02 order-2\n")
     );
-    assert_eq!(seed.latest.as_deref(), Some("2026-12-02\n"));
+    assert_eq!(seed.latest, None);
     assert_eq!(
         dedup_seed(&store_a.merged(NOW), "other"),
         DedupState::default()
@@ -303,6 +300,34 @@ fn the_dedup_seed_comes_from_every_device_and_a_commit_comes_back_to_mine() {
         mine.sources["amazon"].progress,
         devices::Progress::default()
     );
+}
+
+/// A commit drops the kind of state hledger dropped from my file; another
+/// device's file keeps it, so the seed is whichever kind reaches further.
+#[test]
+fn the_dedup_seed_is_the_kind_kept_up_to_date_since() {
+    let books = Books::new();
+    let store_a = books.store(&device(1), &books.cache());
+    let store_b = books.store(&device(2), &books.dir.path().join("cache-b"));
+    let commit = |store: &DeviceStore, seen, latest| {
+        store
+            .record_commit("bank", &dedup(seen, latest), NOW)
+            .expect("recorded");
+        dedup_seed(&store_a.merged(NOW), "bank")
+    };
+    // Both by date, then A by id: one more row on the newest date.
+    let by_date = Some("2026-12-02\n");
+    commit(&store_b, None, by_date);
+    assert_eq!(commit(&store_a, None, by_date), dedup(None, by_date));
+    let by_id = Some("2026-12-02 b\n2026-12-02 c\n");
+    assert_eq!(commit(&store_a, by_id, None), dedup(by_id, None));
+    let mine = store_a.read_mine().expect("read").expect("mine");
+    assert_eq!(mine.sources["bank"].dedup.latest, None);
+    // B by date again, with a third row that day, then A by id once more.
+    let by_date = Some("2026-12-02\n2026-12-02\n2026-12-02\n");
+    assert_eq!(commit(&store_b, None, by_date), dedup(None, by_date));
+    let by_id = Some("2026-12-02 b\n2026-12-02 c\n2026-12-02 d\n2026-12-03 e\n");
+    assert_eq!(commit(&store_a, by_id, None), dedup(by_id, None));
 }
 
 #[test]

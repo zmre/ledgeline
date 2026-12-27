@@ -124,6 +124,8 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **Account types guessed from names now match hledger 2.** A top-level name has to be the whole word, so `incometax:federal` is no longer income. `debts` is a liability, `assets:check` and `assets:cheque` are Cash, and `equity:trading` and `income:gains` get hledger's Conversion and Gain types. See [Account types](settings/accounts.md#account-types).
 - **Gain (`G`) and Conversion (`V`) accounts are classified everywhere.** Insights' revenue changes, subscriptions, holdings and the review and accrual cards treated them as unknown.
 - **The assistant dates a posting by its own `date:` tag**, as the desktop reports do, when it totals or lists transactions by period.
+- **A saved assistant key stays with its server.** Changing a profile's address to another server removes the saved API key, instead of sending it to the new address with the next question.
+- **Connecting a bank survives a closed window.** Closing the tab or window while Ledgeline exchanged a SimpleFIN setup token used up the token without saving the connection.
 - **A bank sync no longer evicts a statement you are reviewing**, and opening an iCloud journal that isn't downloaded yet asks you to retry instead of failing.
 - **Insights shows "new" for a category with nothing to compare against**, instead of a 0.0% change.
 - **The startup metrics Excel export leaves gross margin blank in a month with negative revenue**, as the screen does.

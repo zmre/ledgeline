@@ -85,7 +85,43 @@ pub struct Gh {
 enum GhFailure {
     /// HTTP 403: no push access (traffic needs it).
     Forbidden,
+    /// The hour's requests are used up, which is a 403 too.
+    RateLimited,
     Other(String),
+}
+
+impl GhFailure {
+    /// The error for a call that needs its answer, named `what`.
+    fn error(self, what: &str) -> Error {
+        match self {
+            Self::Forbidden => Error::new(format!("gh api {what}: HTTP 403")),
+            Self::RateLimited => Error::new(format!(
+                "gh api {what}: GitHub's rate limit is used up; try again later"
+            )),
+            Self::Other(msg) => Error::new(msg),
+        }
+    }
+}
+
+/// Which failure `stderr` from `gh api` is.
+fn gh_failure(stderr: &str) -> GhFailure {
+    let stderr = stderr.trim();
+    if stderr.to_ascii_lowercase().contains("rate limit") {
+        GhFailure::RateLimited
+    } else if stderr.contains("HTTP 403") {
+        GhFailure::Forbidden
+    } else {
+        GhFailure::Other(format!("gh api failed: {stderr}"))
+    }
+}
+
+/// What the traffic endpoint answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Traffic {
+    Days(Vec<TrafficDay>),
+    /// Reading traffic needs push access.
+    NoAccess,
+    RateLimited,
 }
 
 fn run_gh(args: &[String]) -> std::result::Result<String, GhFailure> {
@@ -97,12 +133,7 @@ fn run_gh(args: &[String]) -> std::result::Result<String, GhFailure> {
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
-    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    if stderr.contains("HTTP 403") {
-        Err(GhFailure::Forbidden)
-    } else {
-        Err(GhFailure::Other(format!("gh api failed: {stderr}")))
-    }
+    Err(gh_failure(&String::from_utf8_lossy(&out.stderr)))
 }
 
 /// The item fields the issue and pull-request queries share.
@@ -131,10 +162,7 @@ impl Gh {
                     .flat_map(|(k, v)| ["-f".to_string(), format!("{k}={v}")]),
             )
             .collect();
-        let text = run_gh(&args).map_err(|f| match f {
-            GhFailure::Forbidden => Error::new("gh api graphql: HTTP 403"),
-            GhFailure::Other(msg) => Error::new(msg),
-        })?;
+        let text = run_gh(&args).map_err(|f| f.error("graphql"))?;
         let json: Value = serde_json::from_str(&text)?;
         if let Some(errors) = json.get("errors").filter(|e| !e.is_null()) {
             return Err(Error::new(format!("GitHub GraphQL error: {errors}")));
@@ -316,15 +344,16 @@ impl Gh {
         Ok(found)
     }
 
-    /// Daily traffic, or `None` without push access (HTTP 403).
-    pub fn traffic(&self, endpoint: &str) -> Result<Option<Vec<TrafficDay>>> {
+    /// Daily traffic.
+    pub fn traffic(&self, endpoint: &str) -> Result<Traffic> {
         let path = format!("repos/{}/{}/traffic/{endpoint}", self.owner, self.name);
         match run_gh(&["api".to_string(), path]) {
-            Ok(text) => Ok(Some(parse_traffic(
+            Ok(text) => Ok(Traffic::Days(parse_traffic(
                 &serde_json::from_str(&text)?,
                 endpoint,
             )?)),
-            Err(GhFailure::Forbidden) => Ok(None),
+            Err(GhFailure::Forbidden) => Ok(Traffic::NoAccess),
+            Err(GhFailure::RateLimited) => Ok(Traffic::RateLimited),
             Err(GhFailure::Other(msg)) => Err(Error::new(msg)),
         }
     }
@@ -339,10 +368,7 @@ impl Gh {
                 "repos/{}/{}/releases?per_page={RELEASES_PER_PAGE}&page={page}",
                 self.owner, self.name
             );
-            let text = run_gh(&["api".to_string(), path]).map_err(|f| match f {
-                GhFailure::Forbidden => Error::new("gh api releases: HTTP 403"),
-                GhFailure::Other(msg) => Error::new(msg),
-            })?;
+            let text = run_gh(&["api".to_string(), path]).map_err(|f| f.error("releases"))?;
             let json: Value = serde_json::from_str(&text)?;
             out.extend(parse_releases(&json)?);
             if json.as_array().map_or(0, Vec::len) < RELEASES_PER_PAGE {
@@ -597,12 +623,7 @@ pub fn parse_releases(json: &Value) -> Result<Vec<Release>> {
 
 /// One REST GET through `gh api` (`path` may carry a query string), as JSON.
 pub(crate) fn rest_json(path: &str) -> Result<Value> {
-    let text = run_gh(&["api".to_string(), path.to_string()]).map_err(|f| match f {
-        GhFailure::Forbidden => Error::new(format!(
-            "gh api {path}: HTTP 403 (no access, or a rate limit)"
-        )),
-        GhFailure::Other(msg) => Error::new(msg),
-    })?;
+    let text = run_gh(&["api".to_string(), path.to_string()]).map_err(|f| f.error(path))?;
     Ok(serde_json::from_str(&text)?)
 }
 
@@ -739,6 +760,27 @@ mod tests {
             ]
         );
         assert!(parse_traffic(&j, "clones").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_rate_limits_403_is_not_missing_access() {
+        for stderr in [
+            "gh: API rate limit exceeded for user ID 1. (HTTP 403)",
+            "gh: You have exceeded a secondary rate limit. (HTTP 403)\n",
+        ] {
+            assert!(
+                matches!(gh_failure(stderr), GhFailure::RateLimited),
+                "{stderr}"
+            );
+        }
+        assert!(matches!(
+            gh_failure("gh: Must have push access to repository (HTTP 403)"),
+            GhFailure::Forbidden
+        ));
+        assert!(matches!(
+            gh_failure("gh: Not Found (HTTP 404)"),
+            GhFailure::Other(msg) if msg.contains("404")
+        ));
     }
 
     #[test]

@@ -205,8 +205,8 @@ impl ClientCredentials {
     /// pacing and retries, without its login).
     ///
     /// # Errors
-    /// [`Error::Auth`] for a refused or unusable answer; [`Error::Http`] for
-    /// transport failures.
+    /// [`Error::LoginRefused`] for a refused login; [`Error::Auth`] for an
+    /// unusable answer; [`Error::Http`] for transport failures.
     pub(crate) async fn fetch(&self, client: &Client, profile_host: &str) -> Result<AccessToken> {
         let url = self.checked_token_url(profile_host)?;
         let host = host_of(&url).unwrap_or_default();
@@ -262,10 +262,16 @@ impl ClientCredentials {
             (None, Some(d)) => format!(": {d}"),
             (None, None) => String::new(),
         };
-        Error::Auth(format!(
+        let text = format!(
             "the token request to {host} was refused ({}){detail}",
             response.status
-        ))
+        );
+        // A server fault isn't an answer about the login.
+        if matches!(response.status, 400 | 401 | 403) {
+            Error::LoginRefused(text)
+        } else {
+            Error::Auth(text)
+        }
     }
 
     /// One line, short, and without the secret even if the server put it

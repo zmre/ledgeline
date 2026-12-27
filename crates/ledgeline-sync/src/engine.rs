@@ -32,8 +32,8 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use futures::{StreamExt, TryStreamExt, stream};
@@ -319,6 +319,7 @@ impl Fetcher {
                 range.warnings,
                 listed.warnings,
                 shaped.warnings,
+                session.cache_failed.get().cloned().into_iter().collect(),
             ]
             .concat()
             .into_iter()
@@ -412,6 +413,8 @@ struct Session<'a> {
     /// Detail calls done, and how many of them the cache answered.
     details_done: AtomicUsize,
     details_cached: AtomicUsize,
+    /// Set by the first cache write that failed: a warning, once a run.
+    cache_failed: OnceLock<String>,
 }
 
 /// The fetch's date range.
@@ -552,6 +555,7 @@ impl<'a> Session<'a> {
             listed: AtomicUsize::new(0),
             details_done: AtomicUsize::new(0),
             details_cached: AtomicUsize::new(0),
+            cache_failed: OnceLock::new(),
         })
     }
 
@@ -823,7 +827,8 @@ impl<'a> Session<'a> {
                     .send_detail(req.clone().with_header("If-None-Match", etag))
                     .await?;
                 if response.is_not_modified() {
-                    cache.put(&key, &entry.clone().refreshed(now)).await?;
+                    self.keep_in(cache, &key, &entry.clone().refreshed(now))
+                        .await;
                     self.details_cached.fetch_add(1, Ordering::Relaxed);
                     return Ok(entry.body);
                 }
@@ -838,8 +843,19 @@ impl<'a> Session<'a> {
             fetched.status,
             body,
         );
-        cache.put(&key, &entry).await?;
+        self.keep_in(cache, &key, &entry).await;
         Ok(entry.body)
+    }
+
+    /// Put `entry` in the cache. The answer in hand is good either way, and
+    /// the cache only saves requests, so a failure is a warning (one a run).
+    async fn keep_in(&self, cache: &Cache, key: &CacheKey, entry: &Entry) {
+        if let Err(error) = cache.put(key, entry).await {
+            let _ = self.cache_failed.set(format!(
+                "the detail responses couldn't be cached, so the next fetch asks for them again \
+                 ({error})"
+            ));
+        }
     }
 
     /// The first detail page's body with the items of any further pages
@@ -988,49 +1004,44 @@ impl<'a> Session<'a> {
     /// with a warning rather than written with a blank one.
     fn shape_all(&self, records: Vec<Value>, range: &Range) -> Result<Shaped> {
         let date_path = self.recipe.date.as_ref().map(|p| p.0.as_str());
-        records.into_iter().try_fold(
-            Shaped {
-                rows: Vec::new(),
-                warnings: Vec::new(),
-            },
-            |acc, record| {
-                let date = match date_path {
-                    None => Ok(None),
-                    Some(p) => self
-                        .date_of(&record)
-                        .map(Some)
-                        .ok_or_else(|| format!("a record has no usable date at `{p}`; skipped")),
-                };
-                let id = self
-                    .id_of(&record)
-                    .map_err(|e| format!("a record has no id ({e}); skipped"));
-                match (date, id) {
-                    (Err(w), _) | (_, Err(w)) => Ok(Shaped {
-                        warnings: acc.warnings.into_iter().chain([w]).collect(),
-                        ..acc
-                    }),
-                    (Ok(Some(d)), _) if !range.contains(d) => Ok(acc),
-                    (Ok(date), Ok(id)) => {
-                        let extra: Vec<(String, String)> = date
-                            .map(|d| ("date".to_string(), d.format("%Y-%m-%d").to_string()))
-                            .into_iter()
-                            .chain(id.map(|i| ("id".to_string(), i)))
-                            .collect();
-                        let rows = shape::rows_in_zone(
-                            &self.recipe.shape,
-                            &record,
-                            &extra,
-                            &self.recipe.vars,
-                            self.zone,
-                        )?;
-                        Ok(Shaped {
-                            rows: acc.rows.into_iter().chain(rows).collect(),
-                            ..acc
-                        })
-                    }
+        let mut shaped = Shaped {
+            rows: Vec::new(),
+            warnings: Vec::new(),
+        };
+        for record in records {
+            let date = match date_path {
+                None => Ok(None),
+                Some(p) => self
+                    .date_of(&record)
+                    .map(Some)
+                    .ok_or_else(|| format!("a record has no usable date at `{p}`; skipped")),
+            };
+            let id = self
+                .id_of(&record)
+                .map_err(|e| format!("a record has no id ({e}); skipped"));
+            match (date, id) {
+                (Err(w), _) | (_, Err(w)) => shaped.warnings.push(w),
+                (Ok(Some(d)), _) if !range.contains(d) => {}
+                (Ok(date), Ok(id)) => {
+                    let extra: Vec<(String, String)> = date
+                        .map(|d| ("date".to_string(), d.format("%Y-%m-%d").to_string()))
+                        .into_iter()
+                        .chain(id.map(|i| ("id".to_string(), i)))
+                        .collect();
+                    // Added in place: a first fetch can be tens of thousands
+                    // of records, and rebuilding the list for each is
+                    // quadratic.
+                    shaped.rows.extend(shape::rows_in_zone(
+                        &self.recipe.shape,
+                        &record,
+                        &extra,
+                        &self.recipe.vars,
+                        self.zone,
+                    )?);
                 }
-            },
-        )
+            }
+        }
+        Ok(shaped)
     }
 }
 

@@ -465,4 +465,13 @@ async fn a_watched_spreadsheet_is_left_for_ledgeline() {
     assert_eq!(books.read("main.journal"), journal);
     let (_, status) = books.call("GET", "/api/sync/status", None).await;
     assert_eq!(status["needsPerson"], 1, "{status}");
+    // Nor does it say it was read, or Ledgeline would never look at it.
+    for entry in std::fs::read_dir(books.path("")).expect("books").flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with(".ledgeline-sync-") {
+            let device = books.read(&name);
+            assert!(!device.contains("last_success"), "{device}");
+            assert!(!device.contains("may.xlsx"), "{device}");
+        }
+    }
 }

@@ -260,6 +260,18 @@ impl DeviceStore {
         self.read_all().merged(now)
     }
 
+    /// [`Self::merged`] with `kept` too: the import state of source `id` that
+    /// my file couldn't be written with, held to the merge's own limits.
+    #[must_use]
+    pub fn merged_with(&self, id: &str, kept: &DedupState, now: i64) -> Merged {
+        let mut mine = DeviceFile::new(self.me.clone(), now);
+        mine.sources.entry(id.to_string()).or_default().dedup =
+            dedup_from_hledger(kept.seen.as_deref(), kept.latest.as_deref()).value;
+        let mut snapshot = self.read_all();
+        snapshot.files.push(mine);
+        snapshot.merged(now)
+    }
+
     /// My own file as it is on disk: `None` when there is none yet.
     ///
     /// # Errors
@@ -370,9 +382,11 @@ impl DeviceStore {
     /// Add what hledger left in the staging folder after a commit of
     /// `source` ([`DedupState`]: `.seen.<csv>` and `.latest.<csv>`, each
     /// when present) to my file. `seen` is added to mine, `latest` merges as
-    /// newest; times and claims are untouched (a run may commit several
-    /// CSVs, and [`devices::DeviceFile::record_run`] closes it). Answers the
-    /// lines it skipped, safe to log.
+    /// newest. hledger keeps one of the two, and removes the other when the
+    /// rules change from one kind of dedup to the other, so mine goes too.
+    /// Times and claims are untouched (a run may commit several CSVs, and
+    /// [`devices::DeviceFile::record_run`] closes it). Answers the lines it
+    /// skipped, safe to log.
     ///
     /// # Errors
     /// My file couldn't be read or written.
@@ -390,25 +404,41 @@ impl DeviceStore {
             let mine = file.sources.entry(source.to_string()).or_default();
             mine.dedup.seen.extend(dedup.seen);
             mine.dedup.latest = mine.dedup.latest.max(dedup.latest);
+            match (&state.seen, &state.latest) {
+                (Some(_), None) => mine.dedup.latest = None,
+                (None, Some(_)) => mine.dedup.seen.clear(),
+                _ => {}
+            }
         })?;
         Ok(warnings)
     }
 }
 
 /// What to stage as hledger's dedup state for `source` before its import:
-/// every device's merged `seen` and `latest` (`merged`), as hledger's own
+/// every device's merged `seen` or `latest` (`merged`), as hledger's own
 /// `.seen`/`.latest` text.
+///
+/// Never both. When the rules change from one kind of dedup to the other, the
+/// device that imports next drops the old kind from its file, but another
+/// device's file still has it. The one that reaches further is the one kept
+/// up to date since: the import that changes over always brings a later row,
+/// or one more on the newest date, and records it only in the new kind.
+/// Whichever kind the rules use now, the importer goes by the one it is given.
 #[must_use]
 pub fn dedup_seed(merged: &Merged, source: &str) -> DedupState {
     let Some(state) = merged.sources.get(source) else {
         return DedupState::default();
     };
     let dedup = &state.dedup;
-    DedupState {
-        seen: (!dedup.seen.is_empty()).then(|| devices::seen_text(&dedup.seen)),
-        latest: dedup
-            .latest
-            .map(|latest| devices::latest_text(latest.date, latest.count)),
+    match dedup.latest {
+        Some(latest) if Some(latest) > devices::newest_seen(&dedup.seen) => DedupState {
+            seen: None,
+            latest: Some(devices::latest_text(latest.date, latest.count)),
+        },
+        _ => DedupState {
+            seen: (!dedup.seen.is_empty()).then(|| devices::seen_text(&dedup.seen)),
+            latest: None,
+        },
     }
 }
 

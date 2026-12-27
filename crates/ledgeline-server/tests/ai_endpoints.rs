@@ -1897,6 +1897,35 @@ async fn a_kept_key_only_goes_to_its_own_server() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// Saving a profile with another server's address drops the kept key, or the
+/// next chat would send it there; any other change keeps it.
+#[tokio::test]
+async fn a_kept_key_goes_when_its_profile_moves_to_another_server() {
+    let tree = Tree::new();
+    tree.send("PUT", "/api/ai/profiles/local", Some(local_profile()))
+        .await;
+    tree.send(
+        "PUT",
+        "/api/ai/profiles/local/key",
+        Some(json!({"key": "sk-kept"})),
+    )
+    .await;
+    let mut body = local_profile();
+    for (field, value, kept) in [
+        ("model", "another-model", true),
+        ("url", "http://127.0.0.1:9/v2", true),
+        ("url", "http://127.0.0.2:9/v2", false),
+    ] {
+        body["profile"][field] = json!(value);
+        let (status, answer) = tree
+            .send("PUT", "/api/ai/profiles/local", Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["profiles"][0]["hasKey"], kept, "{value}: {answer}");
+        assert_eq!(tree.secrets.contains("ai-local"), kept, "{value}");
+    }
+}
+
 #[tokio::test]
 async fn tool_rounds_are_a_checked_profile_field() {
     let tree = Tree::scripted(&[

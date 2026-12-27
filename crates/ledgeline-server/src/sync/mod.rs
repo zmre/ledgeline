@@ -49,30 +49,13 @@ use ledgeline_sync::runner::owner;
 use ledgeline_sync::runner::shared::BooksKey;
 pub use ledgeline_sync::runner::{
     AccountsQuery, FeedError, FeedProvider, MemoryStore, SecretError, SecretStore, SimpleFinClient,
-    UnavailableStore, filter_batch,
+    UnavailableStore, filter_batch, saved_download_pages,
 };
 pub(crate) use ledgeline_sync::runner::{
     SyncSession, api, auto, engine, link, local_offset, now_seconds, read_config, status,
     update_state, wire, write_config,
 };
 use wire::WireProblem;
-
-/// The download pages saved on the open ledger's `[[sync.manual]]` accounts,
-/// as written. The desktop window hands one of these, and no
-/// other bank page, to the system browser. An unreadable `ledgeline.toml` has
-/// none.
-#[must_use]
-pub fn saved_download_pages(state: &AppState) -> Vec<String> {
-    read_config(state)
-        .map(|(config, _)| {
-            config
-                .manual
-                .into_iter()
-                .filter_map(|manual| manual.download_url)
-                .collect()
-        })
-        .unwrap_or_default()
-}
 
 /// The background task: a jittered first check, then a run every
 /// [`auto::WAKE_EVERY`] of wall-clock time (each a cheap local check unless

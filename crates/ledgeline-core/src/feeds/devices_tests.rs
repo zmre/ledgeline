@@ -1273,7 +1273,7 @@ files = [{{ path = "hostile.csv", size = 1, modified = 2026-12-01T00:00:00Z }}]
 }
 
 #[test]
-fn a_latest_after_tomorrow_is_dropped() {
+fn a_latest_after_tomorrow_is_kept_apart() {
     let with_latest = |device: &str, day: &str| {
         let mut file = DeviceFile::new(id(device), now());
         file.sources.entry("s".into()).or_default().dedup.latest = Some(Latest {
@@ -1289,10 +1289,16 @@ fn a_latest_after_tomorrow_is_dropped() {
         merged.sources["s"].dedup.latest.map(|l| l.date),
         Some(date("2026-12-13"))
     );
+    assert_eq!(
+        merged.sources["s"].latest_too_new,
+        Some(date("9999-12-31")),
+        "too new is not the same as none"
+    );
     assert_eq!(merged.warnings.len(), 1, "{:?}", merged.warnings);
     assert!(merged.warnings[0].contains("bbbbbbbbbbbb"));
     // Tomorrow (UTC) is still allowed: a local date can be ahead.
     let tomorrow = with_latest(A, "2026-12-15");
+    assert_eq!(merge([&tomorrow], now()).sources["s"].latest_too_new, None);
     assert_eq!(
         merge([&tomorrow], now()).sources["s"]
             .dedup

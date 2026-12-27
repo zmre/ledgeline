@@ -81,6 +81,18 @@ pub fn commit(
     pipeline::headless_commit(state, import)
 }
 
+/// The rows of a staged import that dedup by date, with hledger's `.latest`
+/// text `latest`, counts as imported already, as `.seen` lines. `None` when
+/// the native engine can't read the statement with these rules.
+#[must_use]
+pub fn imported_by_date(
+    state: &dyn ImportHost,
+    import: &HeadlessImport,
+    latest: &str,
+) -> Option<String> {
+    pipeline::headless_imported_by_date(state, import, latest)
+}
+
 /// The folder under the cache that sync imports' private run folders go in.
 pub const IMPORT_DIR: &str = "sync-import";
 
