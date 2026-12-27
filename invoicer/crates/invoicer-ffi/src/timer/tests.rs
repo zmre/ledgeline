@@ -438,6 +438,15 @@ fn other_adjust_snap_and_note() {
     assert_eq!(more.state.running.expect("running").since, "14:25");
     let less = core.adjust(-5).expect("adjust");
     assert!(less.change.text.ends_with(" −5m"), "{}", less.change.text);
+    // Under a minute old, there is nothing to take off.
+    fixture.set_clock("2026-11-26T14:30:20");
+    let none = core.adjust(-5).expect("adjust");
+    assert_eq!(none.change.kind, TimerChangeKind::Adjusted);
+    assert!(
+        none.change.text.ends_with(" started just now"),
+        "{}",
+        none.change.text
+    );
     // Snap goes back to where the last stop ended.
     let snapped = core.snap().expect("snap");
     assert_eq!(snapped.change.kind, TimerChangeKind::Snapped);
