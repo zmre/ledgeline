@@ -1708,6 +1708,8 @@ interface RawJournalInfo {
     generation?: unknown;
     // Issue #157: files read from outside the main folder; absent from older engines.
     outsideFiles?: unknown;
+    // Why the last re-read failed; absent when it didn't.
+    reloadError?: unknown;
     // Account → closed date; absent from older engines.
     closedAccounts?: unknown;
 }
@@ -5538,6 +5540,15 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
 // Journal identity (which ledger is on screen)
 // ---------------------------------------------------------------------------
 
+/** Why the journal could not be re-read after it changed on disk. */
+export interface ReloadError {
+    /** What is wrong, without the file and line. */
+    message: string;
+    /** The file it is in, from the journal's folder; null when the failure names none. */
+    file: string | null;
+    line: number | null;
+}
+
 /**
  * Which journal the engine has open, as the app bar labels it, plus the
  * whole-journal display metadata every screen needs without walking the
@@ -5581,6 +5592,8 @@ export interface JournalInfo {
      * Empty when everything is inside the folder (or the engine predates it).
      */
     outsideFiles: readonly string[];
+    /** Why the engine couldn't re-read the changed journal, so this is still the one from before; null when it could. */
+    reloadError: ReloadError | null;
     /**
      * Every account with an effective `closed:` date (its own or a
      * parent's), as account → YYYY-MM-DD. After the date the entry pickers
@@ -5634,6 +5647,17 @@ function decodeLenientStrings(raw: unknown): readonly string[] {
     return Object.freeze(raw.filter((entry): entry is string => typeof entry === "string"));
 }
 
+/** Leniently: a banner that can't be worded is left out, never a failed load. */
+function decodeReloadError(raw: unknown): ReloadError | null {
+    const problem = raw as {message?: unknown; file?: unknown; line?: unknown} | null | undefined;
+    if (typeof problem?.message !== "string") return null;
+    return Object.freeze({
+        message: problem.message,
+        file: typeof problem.file === "string" ? problem.file : null,
+        line: typeof problem.line === "number" ? problem.line : null,
+    });
+}
+
 /**
  * `GET /api/journal` → which ledger this engine has open, and its metadata.
  *
@@ -5663,6 +5687,7 @@ export function decodeJournalInfo(raw: unknown): JournalInfo {
         accounts: decodeAccountClasses(info.accounts),
         generation: str(info.generation, "journal info generation"),
         outsideFiles: decodeLenientStrings(info.outsideFiles),
+        reloadError: decodeReloadError(info.reloadError),
         closedAccounts: decodeClosedAccounts(info.closedAccounts),
     });
 }
