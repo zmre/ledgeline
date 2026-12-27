@@ -105,9 +105,10 @@ impl Preset {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
-    /// The top-level expense account (`expenses`), when money is posted.
+    /// The query for spending, when money is posted: the top-level expense
+    /// account (`expenses`), or `type:X` when there are several.
     pub expenses: Option<String>,
-    /// The top-level revenue account.
+    /// The query for income, likewise (`income`, `type:R`).
     pub income: Option<String>,
     /// Whether there are real (money) postings at all.
     pub money: bool,
@@ -152,8 +153,8 @@ impl Found {
             }
         }
         Self {
-            expenses: expenses.into_iter().next(),
-            income: income.into_iter().next(),
+            expenses: every(expenses, "type:X"),
+            income: every(income, "type:R"),
             money,
             trackers: Trackers::read(journal)
                 .list
@@ -255,6 +256,14 @@ fn repo_prefix(account: &str) -> Option<String> {
         return None;
     };
     Some(format!("github:{owner}:{repo}"))
+}
+
+/// A query for all of the top-level accounts `tops`, which are every one of
+/// the type `by_type` selects: the account itself when it is the only one.
+fn every(tops: BTreeSet<String>, by_type: &str) -> Option<String> {
+    let several = tops.len() > 1;
+    let first = tops.into_iter().next()?;
+    Some(if several { by_type.to_string() } else { first })
 }
 
 fn term(word: &str) -> String {
