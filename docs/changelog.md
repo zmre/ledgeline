@@ -149,6 +149,11 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 - **Lot subaccounts in a rules file import as hledger imports them.** An account rule that names a lot subaccount (`account1 assets:broker:{%date, %cost EUR}`) keeps that name in the preview and in the entry written, with the lot on the amount too, and a blank leg opposite an equity account takes the units (`-2 AAA`) rather than the cost, as `hledger import` does.
 - **`..` after a linked folder can no longer reach a file Ledgeline didn't check.** For `include link/../x.journal`, where `link` leads to a folder kept somewhere else, Ledgeline read the `x.journal` next to the link while hledger read the one next to the other folder. A report could then show a file from outside your folder without saying so, or hledger could run a command from a rules file that Ledgeline hadn't checked. Ledgeline and Reporter now refuse such a path in a journal, a rules file or a report's `journal:`. A link to a folder right beside it still works. See [Opening a journal](index.md#opening-a-journal).
 - **Reporter: templates and args files behind a link out of the folder are refused.** A `file=` template or an `@x.args` file was read when a folder on its path was a link leading out of the folder you opened, though both must be inside it.
+- **`=` rules and searches with an apostrophe.** `= desc:O'Brien` never applied, because the apostrophe was read as a quote left open. Quotes now group words where hledger reads them: around a whole term, or right after its prefix.
+- **Every-two-weeks goals on the P&L.** When a posting's own `date:` is the earliest date in the books, the P&L's Budget column could put a `~ every 2 weeks` goal a week off the Budget tab and hledger.
+- **Top Transactions on Insights go by posting date.** A charge whose postings are dated in the next period is listed there, as every total already counted it.
+- **Yearly subscriptions that renew around New Year** are found when one renewal falls in December and the next in January.
+- **A P&L range that ends before it starts** is refused with a message instead of showing an empty statement.
 
 ## 0.5.0
 
