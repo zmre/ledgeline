@@ -210,7 +210,7 @@ async fn folder(State(state): State<AppState>) -> ApiResult {
 
 /// Whether `path` is one of `folder`'s reports.
 fn is_report(folder: &OpenFolder, path: &str) -> bool {
-    blocks::report_path(path).is_ok_and(|path| folder.report_root().load(&path).is_ok())
+    blocks::report_path(path).is_ok_and(|path| blocks::load(folder, &path).is_ok())
 }
 
 /// `GET /api/folder/last-report`: `{"path": …}`, the report viewed last in
