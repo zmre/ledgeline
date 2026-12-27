@@ -9,7 +9,10 @@ import {editor} from "#lib/editor/editor.svelte.js";
 import type {Saved} from "#lib/editor/types.js";
 import SourceView from "./SourceView.svelte";
 
-vi.mock("#lib/editor/api.js", () => ({fetchSource: vi.fn(() => Promise.resolve({path: "r.md", text: "one", revision: "r1", blocks: []})), saveSource: vi.fn()}));
+vi.mock("#lib/editor/api.js", () => ({
+    fetchSource: vi.fn(() => Promise.resolve({path: "r.md", text: "one", revision: "r1", blocks: []})),
+    saveSource: vi.fn(),
+}));
 vi.mock("#lib/app.svelte.js", () => ({app: {path: "r.md", say: vi.fn(), loadDetail: vi.fn()}}));
 
 const saved = (revision: string): Saved => ({path: "r.md", id: null, revision, snapshotsRemoved: [], unused: [], snapshot: null});

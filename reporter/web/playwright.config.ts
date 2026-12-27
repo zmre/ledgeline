@@ -33,11 +33,11 @@ export const COPY = "../../target/e2e-reporter-books";
 export const LIVE_SERVER_URL = "http://127.0.0.1:5182";
 export const LIVE_COPY = "../../target/e2e-reporter-live";
 
-// MERGE SEAM (editor): the block editor's server.
+// The block editor's server.
 export const EDITOR_SERVER_URL = "http://127.0.0.1:5183";
 export const EDITOR_COPY = "../../target/e2e-reporter-editor";
 
-// MERGE SEAM (assistant): a third server for assistant.e2e.ts,
+// A third server for assistant.e2e.ts,
 // over its own copy, whose model is a script (LEDGELINE_AI_FAKE; honoured only
 // by a build with `--features test-fakes`, which `just reporter-e2e` builds).
 export const AI_SERVER_URL = "http://127.0.0.1:5185";
@@ -48,23 +48,23 @@ const AI_SCRIPT = fileURLToPath(new URL("./e2e/fixtures/assistant-script.json", 
 const FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/books";
 const EDITOR_FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/editor";
 
-// MERGE SEAM (track): Track's own books, on their own server.
+// Track's own books, on their own server.
 export const TRACK_SERVER_URL = "http://127.0.0.1:5184";
 export const TRACK_COPY = "../../target/e2e-reporter-track";
 const TRACK_FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/track";
 
-// MERGE SEAM (sync): Sync now over a watched folder.
+// Sync now over a watched folder.
 export const SYNC_SERVER_URL = "http://127.0.0.1:5186";
 export const SYNC_COPY = "../../target/e2e-reporter-sync";
 export const SYNC_HOME = fileURLToPath(new URL("../../target/e2e-reporter-sync-home", import.meta.url));
 const SYNC_FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/sync";
 
-// MERGE SEAM (shell): the shell's server.
+// The shell's server.
 export const SHELL_SERVER_URL = "http://127.0.0.1:5188";
 export const SHELL_COPY = "../../target/e2e-reporter-shell";
 const SHELL_FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/shell";
 
-// MERGE SEAM (samples): Open sample… writes under the cache dir, so this
+// Open sample… writes under the cache dir, so this
 // server gets its own HOME (macOS and Linux caches live under it) and never
 // touches the real one. It starts on the shell fixture and opens samples.
 export const SAMPLES_SERVER_URL = "http://127.0.0.1:5189";
@@ -97,9 +97,7 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {command: stage(TRACK_COPY, 5184, TRACK_FIXTURE), env: SERVER_ENV, url: `${TRACK_SERVER_URL}/app/`, reuseExistingServer: false},
-        // MERGE SEAM (assistant)
         {command: stage(AI_COPY, 5185), env: {...SERVER_ENV, LEDGELINE_AI_FAKE: AI_SCRIPT}, url: `${AI_SERVER_URL}/app/`, reuseExistingServer: false},
-        // MERGE SEAM (sync)
         {
             command: `rm -rf ${SYNC_HOME} && ${stage(SYNC_COPY, 5186, SYNC_FIXTURE)}`,
             env: {
@@ -112,9 +110,7 @@ export default defineConfig({
             url: `${SYNC_SERVER_URL}/app/`,
             reuseExistingServer: false,
         },
-        // MERGE SEAM (shell)
         {command: stage(SHELL_COPY, 5188, SHELL_FIXTURE), env: SERVER_ENV, url: `${SHELL_SERVER_URL}/app/`, reuseExistingServer: false},
-        // MERGE SEAM (samples)
         {
             command: `rm -rf ${SAMPLES_HOME} && ${stage(SAMPLES_COPY, 5189, SHELL_FIXTURE)}`,
             env: {...SERVER_ENV, HOME: SAMPLES_HOME, XDG_CACHE_HOME: `${SAMPLES_HOME}/.cache`},

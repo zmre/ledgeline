@@ -1,6 +1,5 @@
 // Metrics cards for one account tracked in two journals are two cards: the
-// typed value, chosen chips and busy state are each card's own (code review
-// 2026-12-08, finding 9).
+// typed value, chosen chips and busy state are each card's own.
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import * as api from "./api.js";
 import {cardKey, TrackStore} from "./store.svelte.js";

@@ -1,5 +1,5 @@
 // The block draft's builder ⇄ source round trips: a late reply never
-// overwrites a newer edit (code review 2026-12-08, finding 6).
+// overwrites a newer edit.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import * as api from "./api.js";
 import {BlockDraft} from "./editor.svelte.js";

@@ -82,7 +82,7 @@ async function json<T>(method: string, path: string, check: (body: unknown) => b
     return parsed as T;
 }
 
-// MERGE SEAM (editor): the block editor's client (editor/api.ts) uses the same request path.
+// The block editor's client (editor/api.ts) uses the same request path.
 export const requestJson = json;
 
 const isObject = (body: unknown): body is Record<string, unknown> => typeof body === "object" && body !== null && !Array.isArray(body);
@@ -154,7 +154,6 @@ export async function openFolder(path?: string): Promise<Folder | null> {
     return body;
 }
 
-// MERGE SEAM (samples): Open sample….
 /** A sample folder "Open sample…" can write and open. */
 export interface SampleFolder {
     id: string;
@@ -194,7 +193,7 @@ export async function exportPdf(path: string, to?: string): Promise<ExportOutcom
 }
 
 /**
- * MERGE SEAM (authoring): A workbook's bytes saved through the
+ * A workbook's bytes saved through the
  * desktop's dialog, which starts where PDF's does. `UnavailableError`
  * without the desktop (the caller downloads it instead).
  */

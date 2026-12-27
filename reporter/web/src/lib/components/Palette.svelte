@@ -12,7 +12,7 @@
     import {moveSelection} from "#lib/chooser.js";
     import {filterRows, paletteRows} from "#lib/keys/actions.js";
     import {handlerFor, runAction} from "#lib/keys/registry.svelte.js";
-    // MERGE SEAM (metrics): reports and trackers found by name.
+    // Reports and trackers found by name.
     import {findRows, type FindRow} from "#lib/track/find.js";
     import {openTracker} from "#lib/track/open.js";
     import {track} from "#lib/track/store.svelte.js";
@@ -22,7 +22,7 @@
     let query = $state("");
     let selected = $state(0);
     const rows = $derived(filterRows(paletteRows(handlerFor), query));
-    // MERGE SEAM (metrics): found reports and trackers, after the commands.
+    // Found reports and trackers, after the commands.
     if (track.list === null && app.folder?.open === true) void track.load();
     const finds = $derived(findRows(query, app.reports, track.trackers));
     const count = $derived(finds.length + rows.length);

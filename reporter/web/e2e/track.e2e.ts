@@ -17,7 +17,7 @@ function books(file: string): string {
     return readFileSync(join(import.meta.dirname, "..", TRACK_COPY, file), "utf8");
 }
 
-// MERGE SEAM (shell): Track is the Metrics tab of the root route.
+// Track is the Metrics tab of the root route.
 async function openTrack(page: Page, query = ""): Promise<void> {
     await page.clock.setFixedTime(new Date(TODAY));
     await page.goto(`${TRACK_SERVER_URL}/app/?tab=metrics${query.replace(/^\?/, "&")}#token=${API_TOKEN}`);
@@ -413,7 +413,7 @@ test("g a opens Settings → Accounts, and a tag saves to the journal", async ({
     await toCards(page);
     await page.keyboard.press("g");
     await page.keyboard.press("a");
-    // MERGE SEAM (shell): Accounts is a Settings section, on the folder's journal.
+    // Accounts is a Settings section, on the folder's journal.
     await expect(page.getByTestId("settings")).toBeVisible();
     await expect(page.getByTestId("accounts-area")).toBeVisible();
     await expect(page.getByTestId("accounts-journal")).toHaveValue("main.journal");

@@ -1,5 +1,4 @@
-// The app's late replies and leftover requests (code review 2026-12-08,
-// findings 12 and 28): an old render never fills the sheet, `y` never copies
+// The app's late replies and leftover requests: an old render never fills the sheet, `y` never copies
 // a closed sheet's block, and a focus or edit request waits only for its own
 // report.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";

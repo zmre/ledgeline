@@ -34,7 +34,7 @@ function message(error: unknown): string {
 export type LayoutMode = "canvas" | "raw";
 
 /** Whether the layout on disk is still what the editor opened: the
- *  template, the gap and the sections (decisions 2026-12-09). */
+ *  template, the gap and the sections. */
 export function layoutUnchanged(started: api.LayoutSource, current: api.LayoutSource): boolean {
     return current.template === started.template && current.gap === started.gap && JSON.stringify(current.sections) === JSON.stringify(started.sections);
 }

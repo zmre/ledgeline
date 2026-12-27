@@ -1,7 +1,6 @@
 // The Track area's state: the trackers with their
 // cards, the focused card, the filter and sort, chosen tag chips, the undo
-// stack, the quick logger's slots, full entry's templates and accounts (plan
-// 59), and the overlays (quick log, new tracker, the commodity question). Components read it; the actions they provide
+// stack, the quick logger's slots, full entry's templates and accounts, and the overlays (quick log, new tracker, the commodity question). Components read it; the actions they provide
 // call it. Any change on disk reloads it. Cards always log for today: the
 // date lives in the quick logger.
 
@@ -157,7 +156,7 @@ export class TrackStore {
         }
     }
 
-    // MERGE SEAM (metrics): the trackers' problems drawer entries: the
+    // The trackers' problems drawer entries: the
     // load error and the list's warnings (a bad tag value, an unreadable
     // journal), together, so one publisher owns the "trackers" source. On
     // merge, the shell's `problems.set("trackers", …)` folds into this.

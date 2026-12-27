@@ -1,5 +1,4 @@
-// The 2026-12-08 app fixes ("MERGE SEAM (app fixes)"):
-// slides that advance on their own, a move that rewrites a report's
+// Slides that advance on their own, a move that rewrites a report's
 // relative paths, and `snapshots: auto` writing after a journal changes.
 //
 // Each spec writes its own report into a server's scratch copy, so the

@@ -1,6 +1,6 @@
 // What the accounts editor needs from its host app: the writes, already
 // decoded, and the few things that differ between Ledgeline and Reporter.
-// Each app supplies its own (Ledgeline's is `web/src/lib/accounts/host.ts`);
+// Each app supplies its own (Ledgeline's is `web/src/lib/accounts/accountsStore.svelte.ts`);
 // tests hand in a fake, so nothing in this folder knows which engine client
 // it is talking to. The same split `#ui/assistant/api.ts` makes.
 

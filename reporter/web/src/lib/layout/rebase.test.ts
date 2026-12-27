@@ -1,4 +1,4 @@
-// The layout editor's save after the file changed on disk (decisions 2026-12-09).
+// The layout editor's save after the file changed on disk.
 import {describe, expect, it} from "vitest";
 import type {LayoutSource} from "./api.js";
 import {layoutUnchanged} from "./store.svelte.js";

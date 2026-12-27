@@ -53,7 +53,6 @@
             <Icon name="sidebar" />
             <span class="sr-only">Browse</span>
         </ActionButton>
-        <!-- MERGE SEAM (editor) -->
         <ActionButton action="new-report" class="btn gap-1 btn-ghost btn-xs">
             <Icon name="plus" class="size-3.5" />
             New report
@@ -108,7 +107,7 @@
                 </ActionButton>
                 {#if app.blocksMenuOpen}
                     <DropMenu id="blocks-menu" label="Blocks" class="max-h-[70vh] w-64 overflow-y-auto" onClose={() => (app.blocksMenuOpen = false)}>
-                        <!-- MERGE SEAM (layout): the dashboard layout editor. -->
+                        <!-- The dashboard layout editor. -->
                         <ActionButton action="new-block" class={item} role="menuitem" showKeys>Add block</ActionButton>
                         <ActionButton action="report.layout" class={item} role="menuitem">Layout</ActionButton>
                         {#if blocks.length > 0}

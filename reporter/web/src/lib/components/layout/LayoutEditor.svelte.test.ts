@@ -119,8 +119,7 @@ describe("layout editor", () => {
     });
 });
 
-// "Edit as text" asks for the canvas's compact template there and then (code
-// review 2026-12-08, finding 16): never a stale or missing debounced one.
+// "Edit as text" asks for the canvas's compact template there and then: never a stale or missing debounced one.
 describe("edit as text", () => {
     it("uses the canvas as it is now, before the debounced compaction ran", async () => {
         const draft = new LayoutDraft(SOURCE);

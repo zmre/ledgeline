@@ -270,7 +270,7 @@ html[data-lr-nav="keys"] .reveal .lr-block:focus-visible {
     }
 }
 
-/* MERGE SEAM (shell): Reporter's own page template
+/* Reporter's own page template
  * (`page_templates/index.html`: `main.lr-page`).
  *
  * A dashboard, and any page MBR lays out by `grid-template`, takes the
@@ -288,7 +288,7 @@ html[data-lr-nav="keys"] .reveal .lr-block:focus-visible {
     display: none;
 }
 
-/* MERGE SEAM (app fixes): slides that advance on their own (slideshow.ts):
+/* Slides that advance on their own (slideshow.ts):
  * the play/pause button, bottom left, clear of Reveal's own controls
  * (bottom right) and its progress bar. Never printed. */
 .reveal .lr-slideshow {
