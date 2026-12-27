@@ -363,6 +363,17 @@ fn tiles(found: &Found) -> Vec<String> {
         ));
     }
     for tracker in &found.trackers {
+        if tracker.kind == Kind::Score {
+            // A month of scores added up means nothing: average the days
+            // that have one.
+            let title = format!("{}, last 30 days", title_case(tracker.leaf()));
+            out.push(format!(
+                "bal {} -D -b \"30 days ago\"\n\nAverage\n  title={}\n  skip-empty=yes\n",
+                account_query(&tracker.account),
+                shell_quote(&title, false)
+            ));
+            continue;
+        }
         out.push(format!(
             "bal {} -M -b \"this month\"{}\n\nValue\n  title={}\n",
             account_query(&tracker.account),

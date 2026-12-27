@@ -371,7 +371,17 @@ fn a_trackers_block_reads_that_account_only() {
         body("mood")
     );
     let tiles = preset_text(Preset::KpiRow, "T", None, &found);
-    assert!(tiles.contains("bal '^mood(:|$)' -M"), "{tiles}");
+    assert!(
+        tiles.contains("bal '^fitness:run(:|$)' -M -b \"this month\"\n\nValue\n"),
+        "{tiles}"
+    );
+    // A score is averaged over the days that have one, never added up.
+    assert!(
+        tiles.contains(
+            "bal '^mood(:|$)' -D -b \"30 days ago\"\n\nAverage\n  title=\"Mood, last 30 days\"\n  skip-empty=yes\n"
+        ),
+        "{tiles}"
+    );
     for block in &Report::parse(&tiles).blocks {
         assert!(block.body.warnings.is_empty());
         block.body.data_spec(&NoArgsFiles).unwrap();
