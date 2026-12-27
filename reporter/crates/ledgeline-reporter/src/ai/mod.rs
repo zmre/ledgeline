@@ -164,12 +164,13 @@ fn books_of(state: &AppState) -> Option<(Arc<dyn Vault>, VaultPath)> {
     Some((folder.storage().books(), main))
 }
 
-fn edit_error(error: &EditError) -> AiError {
+/// Why the journal couldn't be `done` ("read", "saved").
+fn edit_error(done: &str, error: &EditError) -> AiError {
     match error {
         EditError::ExternalChange => {
             AiError::Conflict("the journal changed on disk; try again".to_string())
         }
-        other => AiError::Conflict(format!("the journal could not be read: {other}")),
+        other => AiError::Conflict(format!("the journal could not be {done}: {other}")),
     }
 }
 
@@ -192,7 +193,7 @@ impl ReporterHost {
         });
         if !current {
             *slot = None;
-            *slot = Some(JournalEditor::open_in(vault, main).map_err(|e| edit_error(&e))?);
+            *slot = Some(JournalEditor::open_in(vault, main).map_err(|e| edit_error("read", &e))?);
         }
         self.publish(slot);
         Ok(())
@@ -434,7 +435,7 @@ impl AssistantHost for ReporterHost {
         };
         if let Err(error) = editor.save() {
             let _ = self.resync_from_disk(slot);
-            return Err(edit_error(&error));
+            return Err(edit_error("saved", &error));
         }
         self.publish(slot);
         if let Some(folder) = self.0.folder() {

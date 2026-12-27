@@ -206,6 +206,41 @@ impl Tree {
     }
 }
 
+/// A save that fails says the journal wasn't saved, not that it couldn't be
+/// read.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_save_says_so() {
+    use ledgeline_assistant::AssistantHost as _;
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("books");
+    std::fs::create_dir_all(&root).expect("mkdir");
+    std::fs::write(
+        root.join("a.journal"),
+        "2026-01-01 Shop\n    expenses:food  $3\n    assets:cash\n",
+    )
+    .expect("journal");
+    let state = AppState::new(AppDirs::under(dir.path()), None, false);
+    state
+        .open(&Target::of(&root).expect("a folder"))
+        .expect("opens");
+    let host = super::ReporterHost(state);
+    let mut slot = None;
+    host.refresh(&mut slot).expect("reads the journal");
+    let editor = slot.as_mut().expect("an editor");
+    let first = editor.journal().transactions[0].index;
+    editor
+        .set_status(first, ledgeline_core::model::Status::Cleared)
+        .expect("an edit");
+    // No new file can be made beside the journal, so it can't be replaced.
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+    let saved = host.save_and_publish(&mut slot);
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let message = format!("{:?}", saved.expect_err("the folder is read-only"));
+    assert!(message.contains("could not be saved"), "{message}");
+}
+
 fn results(events: &[Value]) -> Vec<&Value> {
     events
         .iter()
