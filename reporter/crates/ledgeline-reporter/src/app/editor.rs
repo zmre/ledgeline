@@ -56,7 +56,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::api::{ApiError, ApiResult, blocking, body, open_folder};
-use super::blocks::{self, Engines, Selector, local_today, render_report};
+use super::blocks::{self, Engines, Selector, WIDTH_RANGE, local_today, render_report};
 use super::folder::OpenFolder;
 use super::{AppState, prefs};
 
@@ -410,25 +410,16 @@ fn table_for(
         .map_err(|e| e.to_string())?;
     let table = engines.run(&spec, &inputs)?;
     let (hints, _) = inputs.account_hints();
-    let mut ctx = RenderContext {
+    let ctx = RenderContext {
         width: width
             .unwrap_or(reporter_core::render::DEFAULT_WIDTH)
-            .clamp(160, 2400),
+            .clamp(WIDTH_RANGE.0, WIDTH_RANGE.1),
+        templates: root.block_templates(path, &block.body),
         theme,
         today: Some(local_today()),
         hints,
         ..RenderContext::new(block.id.clone())
     };
-    for display in &block.body.displays {
-        if display.kind.is_some_and(|k| k.id == KindId::Template)
-            && let Some(file) = display.option("file")
-        {
-            ctx.templates.insert(
-                file.to_string(),
-                root.template_source(path, file).map_err(|e| e.to_string()),
-            );
-        }
-    }
     Ok((table, ctx))
 }
 

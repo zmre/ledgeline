@@ -2,10 +2,10 @@
 
 use std::process::ExitCode;
 
-use reporter_core::{Block, Report};
+use reporter_core::Block;
 use serde_json::{Value, json};
 
-use crate::session::{Session, find_root, outside_notice, source_line};
+use crate::session::{Session, block_ids, find_root, outside_notice, source_line};
 use crate::{Format, PROBLEMS, QueryArgs, out, usage};
 
 /// One block's outcome.
@@ -46,7 +46,12 @@ pub fn run(args: &QueryArgs) -> ExitCode {
     let blocks: Vec<&Block> = match &args.block {
         Some(id) => match report.block(id) {
             Some(block) => vec![block],
-            None => return usage(&format!("no block `{id}`; the report has {}", ids(&report))),
+            None => {
+                return usage(&format!(
+                    "no block `{id}`; the report has {}",
+                    block_ids(&report)
+                ));
+            }
         },
         None => report.blocks.iter().collect(),
     };
@@ -56,7 +61,7 @@ pub fn run(args: &QueryArgs) -> ExitCode {
     if args.format == Format::Csv && blocks.len() > 1 {
         return usage(&format!(
             "CSV is one table: choose a block with --block ({})",
-            ids(&report)
+            block_ids(&report)
         ));
     }
     for warning in report
@@ -141,15 +146,6 @@ pub fn run(args: &QueryArgs) -> ExitCode {
     } else {
         ExitCode::from(PROBLEMS)
     }
-}
-
-fn ids(report: &Report) -> String {
-    report
-        .blocks
-        .iter()
-        .map(|b| b.id.as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 /// Each block's table; with several, each under a heading naming the block

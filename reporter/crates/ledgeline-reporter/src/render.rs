@@ -13,9 +13,9 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use reporter_core::{Block, KindId, RenderContext, Report, ThemeMode, render_block};
+use reporter_core::{Block, KindId, RenderContext, ThemeMode, render_block};
 
-use crate::session::{Session, find_root, source_line};
+use crate::session::{Session, block_ids, find_root, source_line};
 use crate::{PROBLEMS, RenderArgs, out, usage};
 
 pub fn run(args: &RenderArgs) -> ExitCode {
@@ -48,7 +48,12 @@ pub fn run(args: &RenderArgs) -> ExitCode {
     let blocks: Vec<&Block> = match &args.block {
         Some(id) => match report.block(id) {
             Some(block) => vec![block],
-            None => return usage(&format!("no block `{id}`; the report has {}", ids(&report))),
+            None => {
+                return usage(&format!(
+                    "no block `{id}`; the report has {}",
+                    block_ids(&report)
+                ));
+            }
         },
         None => report.blocks.iter().collect(),
     };
@@ -190,13 +195,4 @@ pub(crate) fn is_iso_date(text: &str) -> bool {
             }
         })
         && text.parse::<chrono::NaiveDate>().is_ok()
-}
-
-fn ids(report: &Report) -> String {
-    report
-        .blocks
-        .iter()
-        .map(|b| b.id.as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
 }
