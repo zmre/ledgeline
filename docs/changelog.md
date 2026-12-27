@@ -159,6 +159,7 @@ When a filtered journal's totals can't be loaded, Insights says so and offers Re
 Bank sync's status can no longer go back to what it showed before a change you just made, such as a source you removed.
 Mapping QuickBooks accounts works again after the journal was changed by another program, instead of being refused each time.
 A percentage change is left blank when either figure also holds something without a price, instead of covering only the part in dollars.
+A settings or sync checkbox goes back to what is saved when the change is refused, instead of showing one that was not made.
 
 ## 0.5.0
 

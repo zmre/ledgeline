@@ -11,6 +11,7 @@
     // engine has the list, so the Update prices button on Holdings knows at
     // once whether a rate is due. ↑/↓ move between the boxes, Space ticks.
     import {untrack} from "svelte";
+    import PinToggle from "#ui/components/PinToggle.svelte";
     import {ratePair, rateUse} from "#lib/holdings/exchangeRates.js";
     import type {PriceRate} from "#lib/holdings/pricesTypes.js";
     import {journal} from "#lib/stores/journal.svelte.js";
@@ -74,17 +75,9 @@
         <div class="flex flex-wrap items-baseline justify-between gap-2">
             <h2 class="text-base font-semibold">Exchange rates</h2>
             {#if settings.canPinToLedger}
-                <label class="flex cursor-pointer items-center gap-2 text-sm">
-                    <input
-                        type="checkbox"
-                        class="checkbox checkbox-sm"
-                        checked={pinned}
-                        disabled={pinBusy}
-                        onchange={(e) => void pin(e.currentTarget.checked)}
-                        data-testid="exchange-rates-pin"
-                    />
+                <PinToggle {pinned} busy={pinBusy} onChange={(on) => void pin(on)} testid="exchange-rates-pin">
                     Keep in this ledger's <code>ledgeline.toml</code>
-                </label>
+                </PinToggle>
             {/if}
         </div>
 

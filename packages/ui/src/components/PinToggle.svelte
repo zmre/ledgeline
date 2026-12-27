@@ -5,16 +5,22 @@
      caller says whether it is pinned and does the pinning; this only draws
      it, and stays disabled while a pin is under way. -->
 <script lang="ts">
+    import type {Snippet} from "svelte";
+    import {storedChecked} from "./storedChecked";
+
     let {
         pinned,
         busy = false,
         label = "Use for this ledger only",
+        children,
         onChange,
         testid,
     }: {
         pinned: boolean;
         busy?: boolean;
         label?: string;
+        /** A label with markup in it, in place of `label`. */
+        children?: Snippet;
         onChange: (pinned: boolean) => void;
         testid?: string;
     } = $props();
@@ -28,6 +34,7 @@
         disabled={busy}
         onchange={(e) => onChange(e.currentTarget.checked)}
         data-testid={testid}
+        {@attach storedChecked(pinned, busy)}
     />
-    {label}
+    {#if children}{@render children()}{:else}{label}{/if}
 </label>

@@ -7,6 +7,7 @@
 <script lang="ts">
     import {onMount} from "svelte";
     import {resolve} from "$app/paths";
+    import PinToggle from "#ui/components/PinToggle.svelte";
     import {AUTO_SYNC_HOURS_RANGE, isOptionalRelDir, MANUAL_REMIND_DAYS_RANGE} from "#lib/settings/uiPrefs.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {syncStore} from "../syncStore.svelte";
@@ -40,17 +41,7 @@
     <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h2 class="text-base font-semibold">Bank sync</h2>
         {#if settings.canPinToLedger}
-            <label class="flex cursor-pointer items-center gap-2 text-sm">
-                <input
-                    type="checkbox"
-                    class="checkbox checkbox-sm"
-                    checked={pinned}
-                    disabled={pinBusy}
-                    onchange={(e) => void pin(e.currentTarget.checked)}
-                    data-testid="sync-pin"
-                />
-                Use for this ledger only
-            </label>
+            <PinToggle {pinned} busy={pinBusy} onChange={(on) => void pin(on)} testid="sync-pin" />
         {/if}
     </div>
 

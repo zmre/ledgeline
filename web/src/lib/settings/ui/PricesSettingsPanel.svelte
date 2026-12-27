@@ -13,6 +13,7 @@
     // The help text matters more than the controls. The updater never chooses
     // a file for a journal's FIRST price, so with the setting on and no prices
     // file nothing at all happens — the text says how to start it.
+    import PinToggle from "#ui/components/PinToggle.svelte";
     import {splitIncomeAccounts} from "#lib/holdings/returnIncome.js";
     import {AUTO_PRICES_WEEKS_RANGE, RETURN_INCOME_DEFAULT} from "#lib/settings/uiPrefs.js";
     import {journal} from "#lib/stores/journal.svelte.js";
@@ -65,17 +66,7 @@
     <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h2 class="text-base font-semibold">Automatic price updates</h2>
         {#if settings.canPinToLedger}
-            <label class="flex cursor-pointer items-center gap-2 text-sm">
-                <input
-                    type="checkbox"
-                    class="checkbox checkbox-sm"
-                    checked={pinned}
-                    disabled={pinBusy}
-                    onchange={(e) => void pin(e.currentTarget.checked)}
-                    data-testid="prices-pin"
-                />
-                Use for this ledger only
-            </label>
+            <PinToggle {pinned} busy={pinBusy} onChange={(on) => void pin(on)} testid="prices-pin" />
         {/if}
     </div>
 
@@ -176,17 +167,7 @@
     <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h2 class="text-base font-semibold">Income that counts as investment return</h2>
         {#if settings.canPinToLedger}
-            <label class="flex cursor-pointer items-center gap-2 text-sm">
-                <input
-                    type="checkbox"
-                    class="checkbox checkbox-sm"
-                    checked={returnPinned}
-                    disabled={returnPinBusy}
-                    onchange={(e) => void pinReturn(e.currentTarget.checked)}
-                    data-testid="return-income-pin"
-                />
-                Use for this ledger only
-            </label>
+            <PinToggle pinned={returnPinned} busy={returnPinBusy} onChange={(on) => void pinReturn(on)} testid="return-income-pin" />
         {/if}
     </div>
 
