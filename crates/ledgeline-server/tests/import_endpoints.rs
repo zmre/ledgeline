@@ -2073,13 +2073,107 @@ async fn hledgers_statement_balance_is_the_named_accounts_own() {
     for (account, balance) in [
         ("assets:bank", "$10.00"),
         ("assets:Co-op & Sons (#1) [a+b]", "$7.00"),
-        ("savings", "0"),
     ] {
         let found =
             ledgeline_core::import::pipeline::verify_balance(&hledger, &root, proposed, account)
                 .unwrap_or_else(|_| panic!("{account}: hledger runs"));
         assert_eq!(found.as_deref(), Some(balance), "{account}");
     }
+}
+
+/// Refuse `account` in a dry run and an asserting commit alike, writing
+/// nothing, and return what was said.
+async fn refused_balance_account(tree: &Tree, account: &str) -> String {
+    let before = tree.snapshot();
+    let (_, staged) = upload(tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let mut body = dry_run_body(id, "import/bank.csv.rules");
+    body["balance"] = json!("$2143.55");
+    body["balanceAccount"] = json!(account);
+    let (status, preview) = post(tree, "/api/import/dry-run", body.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{account}: {preview}");
+    body["writeAssertion"] = json!(true);
+    let (status, commit) = post(tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{account}: {commit}");
+    assert_eq!(as_text(&preview), as_text(&commit));
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+    as_text(&commit)
+}
+
+/// The computed balance a dry run reports for `account`.
+async fn computed_balance(tree: &Tree, account: &str) -> Value {
+    let (_, staged) = upload(tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let mut body = dry_run_body(id, "import/bank.csv.rules");
+    body["balance"] = json!("$1.00");
+    body["balanceAccount"] = json!(account);
+    let (status, response) = post(tree, "/api/import/dry-run", body).await;
+    assert_eq!(status, StatusCode::OK, "{account}: {response}");
+    response["balance"]["computed"].clone()
+}
+
+/// An account the books don't have is refused by name, not read as a zero
+/// balance, on whichever engine answers.
+async fn unknown_balance_accounts_are_refused(tree: &Tree) {
+    let mut journal = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    journal.push_str(
+        "\naccount assets:unused\n\n\
+         2026-01-02 in\n    assets:spent  $5\n    equity:opening\n\n\
+         2026-01-03 out\n    assets:spent  $-5\n    equity:opening\n",
+    );
+    std::fs::write(tree.path("main.journal"), journal).expect("journal");
+
+    for (typed, hint) in [
+        ("checking", "did you mean assets:bank:checking?"),
+        ("Assets:Bank:Checking", "did you mean assets:bank:checking?"),
+        ("assets:bank", "did you mean assets:bank:checking?"),
+    ] {
+        let said = refused_balance_account(tree, typed).await;
+        assert!(
+            said.contains(typed) && said.contains(hint),
+            "{typed}: {said}"
+        );
+    }
+    // Nothing like it, or more than one: no guess.
+    for typed in ["assets:nowhere", "assets"] {
+        let said = refused_balance_account(tree, typed).await;
+        assert!(
+            said.contains(typed) && !said.contains("did you mean"),
+            "{said}"
+        );
+    }
+    // Declared and never posted to, posted to and back at zero, and posted to
+    // only by this import: all in the books.
+    assert_eq!(
+        computed_balance(tree, "assets:unused").await,
+        json!("$0.00")
+    );
+    assert_eq!(computed_balance(tree, "assets:spent").await, json!("$0.00"));
+    let added = computed_balance(tree, "income:salary").await;
+    assert_eq!(added, json!("$-3000.00"));
+}
+
+#[tokio::test]
+async fn an_unknown_statement_account_is_refused_by_name() {
+    unknown_balance_accounts_are_refused(&Tree::with_rules()).await;
+}
+
+#[tokio::test]
+async fn an_unknown_statement_account_is_refused_by_name_on_hledger() {
+    require_hledger!();
+    let config = TempDir::new().expect("config folder");
+    prefer_hledger(config.path());
+    let mut tree = Tree::with_rules();
+    tree.state = tree.state.with_app_dirs(ledgeline::AppDirs {
+        config_dir: Some(config.path().to_path_buf()),
+        hledger_conf: ledgeline_core::hledger_conf::UserConfDirs::default(),
+        ..ledgeline::AppDirs::from_env()
+    });
+    assert_eq!(
+        ledgeline_core::import::ImportHost::engine_preference(&tree.state),
+        ledgeline_core::import::engine::EnginePreference::Hledger
+    );
+    unknown_balance_accounts_are_refused(&tree).await;
 }
 
 /// **The regression for fact 4 arriving in our own output.**

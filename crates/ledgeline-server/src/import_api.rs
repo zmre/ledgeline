@@ -3356,10 +3356,15 @@ mod tests {
     #[test]
     fn the_balance_is_read_from_csv_output() {
         let csv = "\"account\",\"balance\"\n\"assets:bank:checking\",\"$2945.05\"\n";
-        assert_eq!(balance_from_csv(csv).as_deref(), Some("$2945.05"));
+        let balance = |csv: &str| balance_from_csv(csv, "assets:bank:checking");
+        assert_eq!(balance(csv).as_deref(), Some("$2945.05"));
+        // hledger's match ignores case, so another account's row may come back.
+        assert_eq!(balance(&csv.replace("assets", "Assets")), None);
+        let two = "\"account\",\"balance\"\n\"assets:bank:checking\",\"$1.00, 3 AAPL\"\n";
+        assert_eq!(balance(two).as_deref(), Some("$1.00, 3 AAPL"));
         // A query that matched nothing is a real answer, not a zero.
-        assert_eq!(balance_from_csv("\"account\",\"balance\"\n"), None);
-        assert_eq!(balance_from_csv(""), None);
+        assert_eq!(balance("\"account\",\"balance\"\n"), None);
+        assert_eq!(balance(""), None);
     }
 
     /// Exact-decimal reconciliation, including the shapes a bank actually
@@ -3971,6 +3976,8 @@ mod tests {
                 .invoke(["-f", "-", "balance"])
                 .arg("assets:bank")
                 .args(["--no-total", "--flat", "-O", "csv"]),
+            // `verify_balance` again — whether the account exists at all.
+            hledger.invoke(["-f", "-", "accounts"]),
             // `check_assertion` — the same pipe, one commodity later.
             hledger.invoke(["-f", "-", "check"]),
         ];
@@ -4005,7 +4012,7 @@ mod tests {
     fn the_lint_covers_every_builder() {
         /// How many `.invoke(` call sites `every_import_invocation_disables_config_files`
         /// mirrors. Bump this **and add the builder to that test** together.
-        const MIRRORED: usize = 4;
+        const MIRRORED: usize = 5;
 
         // The builders live in this module and in the core pipeline it wraps.
         let sources = [
