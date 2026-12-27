@@ -16,10 +16,11 @@
 //!   is its `due:` tag, else its date plus 30 days; an unapplied credit is
 //!   never past due, so it sits in Current (its date is in the detail). `--buckets 30,60,90` makes Current (not yet due),
 //!   1–30, 31–60, 61–90 and 91+.
-//! - **Reconciled.** The items always add up to the accounts' balance: a
-//!   posting the open-item engine can't itemise (several commodities in one
-//!   posting, a cost, a virtual posting) shows as one "(not itemised)"
-//!   current item carrying the difference.
+//! - **Reconciled.** With no query, the items always add up to the accounts'
+//!   balance: the postings the open-item engine can't itemise (several
+//!   commodities in one posting, a cost, a virtual posting) show as one
+//!   "(not itemised)" current item. A query picks items, each still net of
+//!   every payment, and those postings.
 //! - **Party.** `--by customer` (vendor) reads the `customer:` (`vendor:`)
 //!   tag of the item's posting, its transaction, then any posting of it,
 //!   else the payee; `--pivot` replaces it.
@@ -32,6 +33,7 @@ use ledgeline_core::accrual::receivables::{
 };
 use ledgeline_core::accrual::{AccrualRole, AccrualRoles, tag_value};
 use ledgeline_core::model::{Posting, Transaction};
+use ledgeline_core::projections::is_generated;
 use ledgeline_core::reports::periods::days_between;
 
 use super::{Ctx, add, negate, nonzero, payee, single};
@@ -142,10 +144,14 @@ fn items(ctx: &Ctx<'_>, side: Side, by: Party, matching: Matching) -> Result<Vec
             })
         });
     let mut items: Vec<Item> = documents.chain(credits).collect();
-    // What the engine couldn't itemise: the accounts' balance less the items.
-    let balance = journal
+    // What the engine couldn't itemise, of what the query picks. Not the
+    // picked balance less the items: an item is net of its payments, picked
+    // or not. The engine skips transactions tagged as a forecast's, which
+    // hledger counts when a file holds them.
+    let unread = journal
         .transactions
         .iter()
+        .filter(|txn| is_generated(txn))
         .flat_map(|txn| txn.postings.iter().map(move |p| (txn, p)))
         .filter(|(txn, p)| {
             roles.role(&p.account.0) == Some(role)
@@ -153,13 +159,19 @@ fn items(ctx: &Ctx<'_>, side: Side, by: Party, matching: Matching) -> Result<Vec
                 && ctx.picks(txn, p)
         })
         .flat_map(|(_, p)| &p.amounts)
-        .fold(Mixed::default(), |sum, a| {
-            add(&sum, &single(&a.commodity.0, sign(a.quantity)))
-        });
-    let itemised = items
+        .map(|a| single(&a.commodity.0, sign(a.quantity)));
+    let rest = receivables
+        .not_itemised()
         .iter()
-        .fold(Mixed::default(), |sum, i| add(&sum, &i.open));
-    let rest = nonzero(add(&balance, &negate(&itemised)));
+        .filter(|n| n.role == role)
+        .filter(|n| {
+            let (txn, posting) = posting_of(n.at.position, n.at.posting);
+            ctx.picks(txn, posting)
+        })
+        .map(|n| single(&n.commodity, n.amount))
+        .chain(unread)
+        .fold(Mixed::default(), |sum, amount| add(&sum, &amount));
+    let rest = nonzero(rest);
     if !rest.is_zero() {
         items.push(Item {
             party: NOT_ITEMISED.to_string(),
