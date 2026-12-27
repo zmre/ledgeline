@@ -587,8 +587,12 @@ fn amounts(auto: &AutoPosting, matched: &Posting, query: &Query) -> Result<Vec<A
                             .as_ref()
                             .map(|cost| -> Result<_, DecError> {
                                 let mut cost = cost.as_ref().clone();
+                                // A total takes the amount's sign where it is
+                                // read (`Amount::at_cost`), so only its size
+                                // scales here.
                                 if cost.kind == CostKind::Total {
-                                    cost.amount.quantity = cost.amount.quantity.mul(*factor)?;
+                                    cost.amount.quantity =
+                                        cost.amount.quantity.mul(factor.abs()?)?;
                                 }
                                 Ok(Box::new(cost))
                             })
@@ -879,6 +883,35 @@ mod tests {
             (cost.amount.commodity.0.as_str(), show(cost.amount.quantity)),
             ("$", "1200".to_string())
         );
+    }
+
+    /// A negative factor turns an amount and its `@@` total around once, not
+    /// twice: `hledger -B reg --auto budget` over these journals books
+    /// `$-60` and `$60`, and `$24` for a returned `-20 EUR @@ $24` taken
+    /// back (hledger 2.0.99, 2026-12-27).
+    #[test]
+    fn a_negative_factor_keeps_a_total_cost_on_its_amounts_side() {
+        for (matched, budget, pool) in [
+            ("50 EUR @@ $60", "$-60", "$60"),
+            ("50 EUR @ $1.20", "$-60", "$60"),
+            ("-20 EUR @@ $24", "$24", "$-24"),
+        ] {
+            let journal = parse_journal(
+                &format!(
+                    "= expenses:food\n    budget:food  *-1\n    budget:pool\n\n\
+                     2026-01-05 dinner\n    expenses:food  {matched}\n    assets:cash\n"
+                ),
+                "n.journal",
+            )
+            .expect("parses");
+            let txn = apply(&journal.auto_rules, &journal.transactions[0]).expect("applies");
+            let at_cost = |posting: &Posting| {
+                let (commodity, quantity) = posting.amounts[0].at_cost().expect("no overflow");
+                format!("{}{}", commodity.0, show(quantity))
+            };
+            assert_eq!(at_cost(&txn.postings[1]), budget, "{matched}");
+            assert_eq!(at_cost(&txn.postings[2]), pool, "{matched}");
+        }
     }
 
     /// The amountless leg balances the scaled one AT COST. `hledger print

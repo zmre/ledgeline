@@ -916,6 +916,18 @@ source = "bal --gain -M -b 2026-02"
 notes = "Gain by month from a start inside the books, with months that have no price."
 
 [[case]]
+name = "costs-bal-auto-total-cost"
+journals = ["fixtures/oracle/reports/costs/auto-totals.journal"]
+source = "bal --auto"
+notes = "A rule's negative multiplier over a total cost: the amountless leg takes the other side of it."
+
+[[case]]
+name = "costs-reg-auto-total-cost"
+journals = ["fixtures/oracle/reports/costs/auto-totals.journal"]
+source = "reg --auto -B budget"
+notes = "The same at cost, with a cost only the entry's two commodities give, and a refund."
+
+[[case]]
 name = "values-bse"
 journals = ["fixtures/oracle/reports/values/books.journal"]
 source = "bse -V"
