@@ -417,6 +417,34 @@ async fn a_block_is_staged_approved_and_undone() {
 }
 
 #[tokio::test]
+async fn a_block_sent_with_its_fence_is_staged_without_it() {
+    let tree = Tree::scripted(&[
+        calls(json!([{"name": "propose_block", "arguments": {
+            "report": "reports/health.md",
+            "body": "```ledgeline-report\ntrial-balance\n```"
+        }}])),
+        json!({"text": "Proposed."}),
+    ]);
+    let session = tree.session().await;
+    let events = tree.ask(&session, "add a trial balance").await;
+    assert!(
+        events.iter().any(|e| e["type"] == "proposal"),
+        "{events:#?}"
+    );
+    let detail = tree.proposal(&session, "p1").await;
+    let diff = detail["files"][0]["diff"].as_str().expect("a diff");
+    assert!(
+        diff.contains("+```ledgeline-report\n+trial-balance\n+```"),
+        "{diff}"
+    );
+    assert_eq!(diff.matches("+```ledgeline-report").count(), 1, "{diff}");
+    assert!(
+        detail["edits"].to_string().contains("`trial-balance`"),
+        "{detail}"
+    );
+}
+
+#[tokio::test]
 async fn a_new_report_is_created_and_undo_removes_it() {
     let tree = Tree::scripted(&[
         calls(json!([{"name": "propose_report", "arguments": {
@@ -592,10 +620,12 @@ async fn account_setup_feeds_propose_changes_with_account_tags() {
 
 #[tokio::test]
 async fn refusals_go_back_to_the_model() {
+    let health = include_str!("../../tests/fixtures/books/reports/health.md");
+    let block = reporter_core::Report::parse(health).blocks[0].id.clone();
     let tree = Tree::scripted(&[
         calls(json!([
             {"name": "propose_block", "arguments": {"report": "reports/health.md", "body": "add expenses"}},
-            {"name": "propose_block", "arguments": {"report": "reports/health.md", "body": "bal\n```\nx"}},
+            {"name": "propose_block", "arguments": {"report": "reports/health.md", "block": block, "body": "bal\n```\nx"}},
             {"name": "propose_block", "arguments": {"report": "reports/nope.md", "body": "bal"}},
             {"name": "propose_report", "arguments": {"path": "reports/health.md", "title": "T", "body": "x"}},
             {"name": "propose_report", "arguments": {"path": "../outside.md", "title": "T", "body": "x"}},
@@ -610,7 +640,7 @@ async fn refusals_go_back_to_the_model() {
     assert_eq!(r.len(), 7, "{events:#?}");
     let wants = [
         "refused",
-        "code fence",
+        "end the block early",
         "no report reports/nope.md",
         "already exists",
         "not a report path",

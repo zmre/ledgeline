@@ -151,6 +151,51 @@ fn insert_inline_and_as_a_section() {
 }
 
 #[test]
+fn insert_with_a_heading_goes_where_a_block_would() {
+    let first = id_of(DOC, 0);
+    let edited = insert_block_under(
+        DOC,
+        Some(&first),
+        Some(" Coffee "),
+        "bal expenses:coffee -M",
+        Placement::Auto,
+    )
+    .unwrap();
+    assert!(
+        edited
+            .text
+            .contains("\n\n## Coffee\n\n```ledgeline-report\nbal expenses:coffee -M\n```\n"),
+        "{}",
+        edited.text
+    );
+    assert_eq!(edited.id, Some(id_of(&edited.text, 1)));
+    // A dashboard with CRLF line ends and embedded images: a section of its
+    // own, before the images, in the report's line ends.
+    let dash = "---\ntype: report\ngrid-template: '\"a b\" / 1fr 1fr'\n---\n\n```ledgeline-report\nbal a\n```\n\n<!-- ledgeline-report:images -->\n[lr-0000abcd]: x.snapshots/lr-0000abcd.svg\n<!-- /ledgeline-report:images -->\n"
+        .replace('\n', "\r\n");
+    let edited = insert_block_under(&dash, None, Some("B"), "bal b", Placement::Auto).unwrap();
+    assert!(
+        edited.text.contains(
+            "---\r\n\r\n## B\r\n\r\n```ledgeline-report\r\nbal b\r\n```\r\n\r\n<!-- ledgeline-report:images -->"
+        ),
+        "{}",
+        edited.text
+    );
+    assert_eq!(
+        edited.text.matches('\n').count(),
+        edited.text.matches("\r\n").count()
+    );
+    // Blank is none; two lines is refused.
+    let plain = insert_block(DOC, Some(&first), "bal b", Placement::Auto).unwrap();
+    let blank = insert_block_under(DOC, Some(&first), Some("  "), "bal b", Placement::Auto);
+    assert_eq!(blank.unwrap(), plain);
+    assert_eq!(
+        insert_block_under(DOC, None, Some("a\nb"), "bal b", Placement::Auto),
+        Err(EditError::Heading)
+    );
+}
+
+#[test]
 fn delete_removes_the_block_and_an_empty_section() {
     let id = id_of(DOC, 1);
     let edited = delete_block(DOC, &id).unwrap();

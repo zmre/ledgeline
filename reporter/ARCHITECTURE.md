@@ -854,7 +854,7 @@ first, as for journal proposals.
 
 | Tool | Stages with | Checks |
 | --- | --- | --- |
-| `propose_block` | `report::edit::edit_block` (replace by id, or insert after an id / at the end, optional `##` heading; a replaced block's snapshot region goes too) | `may_write`; is a report; the source passes the allowlist; the report reads back; the block runs (not run without hledger) |
+| `propose_block` | the block editor's writers, `edit::rewrite_block_edit` and `edit::insert_block_under` (replace by id, or insert after an id / at the end, optional `##` heading, its own `---` section where the editor gives one) | `may_write`; is a report; the source passes the allowlist; the report reads back; the block runs (not run without hledger) |
 | `propose_report` | frontmatter (`type`, `title`, `journal`) + body, a new file only | `may_write`; reads as a report; every block's source validates; journals resolve |
 | `propose_entries` | `track::log` per entry over an `Overlay` vault (reads from the folder, `replace` kept in memory) | Track's own read-back; a note for units with no `commodity` |
 

@@ -111,6 +111,25 @@ pub fn insert_block(
     body: &str,
     placement: Placement,
 ) -> Result<Edited, EditError> {
+    insert_block_under(text, after, None, body, placement)
+}
+
+/// [`insert_block`], with a `## heading` above the block when it isn't
+/// blank.
+///
+/// # Errors
+/// As [`insert_block`], and [`EditError::Heading`] for more than one line.
+pub fn insert_block_under(
+    text: &str,
+    after: Option<&str>,
+    heading: Option<&str>,
+    body: &str,
+    placement: Placement,
+) -> Result<Edited, EditError> {
+    let heading = heading.map(str::trim).filter(|h| !h.is_empty());
+    if heading.is_some_and(|h| h.contains(['\n', '\r'])) {
+        return Err(EditError::Heading);
+    }
     let report = Report::parse(text);
     if report.snapshots.malformed {
         return Err(EditError::Markers);
@@ -168,6 +187,9 @@ pub fn insert_block(
         insert.push_str("---");
         insert.push_str(eol);
         insert.push_str(eol);
+    }
+    if let Some(heading) = heading {
+        insert.push_str(&format!("## {heading}{eol}{eol}"));
     }
     insert.push_str(&fenced);
     if !after_text.is_empty() && !starts_with_blank_line(after_text) {
