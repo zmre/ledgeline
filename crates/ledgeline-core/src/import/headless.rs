@@ -18,9 +18,9 @@ use serde::{Deserialize, Serialize};
 /// converter will also accept.
 pub const MAX_UPLOAD_BYTES: usize = 16 * 1024 * 1024;
 
-/// The biggest `.seen.NAME` read back after a commit. It grows by one
-/// `DATE ID` line per row ever imported, so years of a busy source reach
-/// megabytes; the same bound the import's stage applies when it reads one.
+/// The biggest `.seen.NAME` read, before an import and back after a commit. It
+/// grows by one `DATE ID` line per row ever imported, so years of a busy source
+/// reach megabytes; 64 MiB is still a bound worth having.
 pub const MAX_SEEN_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The name hledger keeps an import's `.latest` dates under, beside `name`.
