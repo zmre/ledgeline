@@ -1,5 +1,5 @@
 <!-- New block (`n`): a blank block opens in the
-     editor, or a tracker's block is added at once, after the focused block.
+     editor, or a tracker's block is added at once, at the end of the report.
      The filter field has the focus: typing filters the trackers (and picks
      the first match), ↑/↓ (or ctrl+n/p) move, Enter picks, Escape closes. -->
 <script lang="ts">
@@ -70,7 +70,7 @@
     use:dismissible={{onDismiss: () => (editor.addOpen = false), trap: true}}
 >
     <div class="modal-box flex max-w-xl flex-col gap-2 p-3">
-        <h3 class="font-semibold">New block {app.focusedBlock === null ? "at the end" : "after this one"}</h3>
+        <h3 class="font-semibold">New block at the end</h3>
         <input
             bind:this={filter}
             class="input w-full input-sm"
