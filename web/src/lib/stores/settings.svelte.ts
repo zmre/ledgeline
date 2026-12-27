@@ -188,6 +188,8 @@ let serverNonce = $state(0);
  * until the engine says it keeps it, then "server". See the file header.
  */
 let uiMode: "local" | "server" = "local";
+/** Numbers the `loadUiPrefs` calls: an answer from an engine since left is dropped. */
+let uiLoads = 0;
 /** True once the first `loadUiPrefs` has settled, either way. */
 let uiReady = $state(false);
 /** What the engine reported about its settings files, plus any failed save. */
@@ -403,11 +405,14 @@ async function pinToLedger(key: PinnableUiPrefKey, pinned: boolean): Promise<boo
  * "local" mode.
  */
 async function loadUiPrefs(serverUrl: string): Promise<void> {
+    const mine = ++uiLoads;
     // A save still waiting for the previous engine goes there first.
     if (uiMode === "server") await flushUiPrefs();
+    if (mine !== uiLoads) return;
     const api = new LedgelineApi(serverUrl, {timeoutMs: UI_PREFS_LOAD_TIMEOUT_MS});
     try {
         let answer = decodeUiPrefsState(await api.getUiPrefs());
+        if (mine !== uiLoads) return;
         if (answer.storage === "browser") {
             setUiMode("local");
             return;
@@ -426,6 +431,7 @@ async function loadUiPrefs(serverUrl: string): Promise<void> {
                 console.warn("[settings] could not move saved view settings to the engine; keeping them in this browser", cause);
                 answer = {...answer, prefs: applyPatch(answer.prefs, move)};
             }
+            if (mine !== uiLoads) return;
         }
         applyUiPrefs(answer.prefs);
         uiNotices = describeIssues(answer.issues);
@@ -434,12 +440,13 @@ async function loadUiPrefs(serverUrl: string): Promise<void> {
         setUiMode("server");
         if (migrated) writeBlob(withoutUiFields(readBlob()));
     } catch (cause) {
+        if (mine !== uiLoads) return;
         // No route (hledger-web, an older engine) or no answer: the browser's
         // copy is all there is.
         console.warn("[settings] UI preferences unavailable from the engine; using this browser's", cause);
         setUiMode("local");
     } finally {
-        uiReady = true;
+        if (mine === uiLoads) uiReady = true;
     }
 }
 
