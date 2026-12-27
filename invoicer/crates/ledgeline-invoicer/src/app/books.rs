@@ -286,8 +286,6 @@ impl OpenBooks {
         self.mbr_server.current().site()
     }
 
-    /// The session, locked. A panic while it was held leaves it usable: the
-    /// session reads its files afresh before every write.
     /// Read `receivableMatching` for these books (the books' pin, else
     /// `app_dirs`' shared `ui-prefs.toml`, else the default; the default in
     /// browser mode) and match unlinked payments by it. Before the first
@@ -302,6 +300,8 @@ impl OpenBooks {
         session.set_matching(matching);
     }
 
+    /// The session, locked. A panic while it was held leaves it usable: the
+    /// session reads its files afresh before every write.
     pub(crate) fn session(&self) -> MutexGuard<'_, Session> {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
