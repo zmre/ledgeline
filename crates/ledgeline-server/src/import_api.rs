@@ -2463,7 +2463,7 @@ fn cli_import_csv(
     let (count, status, balance) = match run_dry_run(state, &request)? {
         WireDryRun::Failed(failed) => {
             return Err(AppError::BadRequest(format!(
-                "the import preview failed and nothing was written. hledger said:\n{}",
+                "the import preview failed and nothing was written:\n{}",
                 crate::error::tool_output_tail(&failed.failed.stderr)
             )));
         }

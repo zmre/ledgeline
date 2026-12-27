@@ -2929,8 +2929,8 @@ impl IdOutcome {
             None => Ok(()),
             Some(reason) => Err(ImportError::BadRequest(format!(
                 "nothing was imported into {}: the rows carry an id: tag, but Ledgeline could \
-                 not read hledger's proposal to check which of them the journal already holds, \
-                 so importing could duplicate them. The proposal could not be read: {}",
+                 not read the proposed entries to check which of them the journal already holds, \
+                 so importing could duplicate them. They could not be read: {}",
                 quoted(journal_id),
                 redactor.apply(reason),
             ))),
@@ -3281,13 +3281,11 @@ pub fn refuse_unusable_dedup_state(
     let dir = destination.parent().unwrap_or_default();
     match stage::latest_state(vault, &dir, csv_name) {
         stage::Latest::Absent | stage::Latest::Present(_) => Ok(()),
-        stage::Latest::Unusable(reason) => Err(ImportError::Conflict(format!(
-            "{} records which rows of {} hledger has already imported, and it {reason}. Going \
-             ahead without it would treat every row as new, so nothing was done. Inspect that \
-             file, or move it aside to start this statement's de-duplication over.",
-            quoted(&stage::latest_name(csv_name)),
-            quoted(handle),
-        ))),
+        stage::Latest::Unusable(reason) => Err(unusable_state(
+            &stage::latest_name(csv_name),
+            reason,
+            handle,
+        )),
     }
 }
 
@@ -3769,22 +3767,23 @@ pub fn catchup_failed(
     current: &Revision,
     complaint: &str,
 ) -> ImportError {
+    let said = plan.engine.said();
     match plan
         .location
         .vault()
         .replace(&plan.target_path, before, current)
     {
         Ok(_) => ImportError::Internal(format!(
-            "the import was undone because hledger could not record which rows it had already \
-             taken. {} is exactly as it was; {} was saved. hledger said:\n{complaint}",
+            "the import was undone because the rows it took could not be recorded as imported. \
+             {} is exactly as it was; {} was saved; {said}:\n{complaint}",
             quoted(&request.journal_id),
             quoted(&request.csv_path),
         )),
         Err(error) => ImportError::Internal(format!(
-            "hledger could not record which rows it had already taken, and {} could not be put \
+            "the rows this import took could not be recorded as imported, and {} could not be put \
              back ({}). The entries ARE in the journal and the de-duplication marker was NOT \
              updated, so importing {} again would add them a second time — check the end of the \
-             journal before you do. hledger said:\n{complaint}",
+             journal before you do; {said}:\n{complaint}",
             quoted(&request.journal_id),
             match error {
                 VaultError::Changed { .. } => "it changed on disk after the import".to_string(),
@@ -3899,7 +3898,7 @@ pub fn assertion_lines(
         computed.ok_or_else(|| {
             ImportError::BadRequest(
                 "Ledgeline could not tell which currency this balance is in, so it did not write \
-                 an assertion: hledger has no balance for that account to take one from. An \
+                 an assertion: that account has no balance to take one from. An \
                  amount with no currency asserts a balance in a currency of its own, which would \
                  fail every later `hledger check`. Type the balance with its symbol (for example \
                  `$2945.05`), or check the account name."
@@ -4446,7 +4445,7 @@ pub fn headless_commit(
     .imported;
     let dedup = DedupState::read_beside(&import.csv_dir, &import.csv_name).map_err(|error| {
         ImportError::Internal(format!(
-            "{added} transactions were imported, but hledger's record of them could not be \
+            "{added} transactions were imported, but the record of them could not be \
              read back ({}); the next sync may propose them again",
             error.kind()
         ))
