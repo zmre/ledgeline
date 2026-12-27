@@ -30,7 +30,7 @@ let available = $state(true);
 /** The last load key, so a page visit after a prefetch does not re-read the tree. */
 let listingKey: string | null = null;
 
-/** Run one write against the configured engine, as an `Outcome`, and reload the listing after a success. */
+/** Run one write against the configured engine, as an `Outcome`. The editor asks for the reload (`AccountsEditorConfig.reload`). */
 async function write<T>(run: (api: LedgelineApi) => Promise<T>): Promise<Outcome<T>> {
     const url = settings.serverUrl;
     if (url === null) return {ok: false, failure: {message: "No server is configured.", conflict: false}};
