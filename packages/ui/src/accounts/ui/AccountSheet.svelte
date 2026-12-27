@@ -88,6 +88,8 @@
     let saving = $state(false);
     let renaming = $state(false);
     let copied = $state(false);
+    /** Closing was asked for with unsaved edits; the next request discards them. */
+    let confirmDiscard = $state(false);
     let target = $state("");
     let root = $state<HTMLElement | null>(null);
 
@@ -104,6 +106,7 @@
         problems = [];
         serverError = null;
         savedAt = null;
+        confirmDiscard = false;
         target = targetFileFor(row.name, listing.files, declared)?.journalId ?? "";
     });
 
@@ -156,6 +159,7 @@
         setForm: (next: AccountForm) => {
             form = next;
             savedAt = null;
+            confirmDiscard = false;
             if (problems.length > 0) problems = validateForm(next);
         },
     });
@@ -244,6 +248,16 @@
         removalStaged = false;
         problems = [];
         serverError = null;
+        confirmDiscard = false;
+    }
+
+    /** Close, asking first when there are edits to lose. */
+    export function requestClose(): void {
+        if (dirty && !confirmDiscard) {
+            confirmDiscard = true;
+            return;
+        }
+        onClose();
     }
 
     async function focusIn(selector: string): Promise<void> {
@@ -337,7 +351,7 @@
                 run: () => (removalStaged = !removalStaged),
             },
             {keys: "r", label: "Rename the account", group, enabled: () => editable && !dirty, run: () => (renaming = true)},
-            {keys: "Escape", label: "Close the account", group, run: () => onClose()},
+            {keys: "Escape", label: "Close the account", group, run: requestClose},
         ],
     });
 
@@ -450,6 +464,13 @@
         </div>
     </footer>
 
+    {#if confirmDiscard && dirty}
+        <div class="flex items-center gap-2 rounded-box bg-warning/15 px-3 py-2 text-sm" role="alert" data-testid="accounts-confirm-discard">
+            <span class="mr-auto">Discard your changes? Escape again discards.</span>
+            <button type="button" class="btn btn-warning btn-xs" onclick={requestClose}>Discard</button>
+            <button type="button" class="btn btn-xs" onclick={() => (confirmDiscard = false)}>Keep editing</button>
+        </div>
+    {/if}
     {#if problems.length > 0}
         <ul class="alert list-inside list-disc rounded-box py-2 text-sm alert-error" data-testid="accounts-client-errors">
             {#each problems as problem, i (i)}<li>{problem.message}</li>{/each}

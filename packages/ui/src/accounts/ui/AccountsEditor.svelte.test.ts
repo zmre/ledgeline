@@ -339,6 +339,51 @@ describe("COMPONENT AccountsEditor", () => {
 
     // A Spanish book nothing declares: the engine's hints name what each
     // account is, and one button declares them all.
+    describe("unsaved edits", () => {
+        const dirtied = async (): Promise<HTMLElement> => {
+            const sheet = await openRow("assets:bank:checking");
+            await fireEvent.input(within(sheet).getByPlaceholderText("Checking"), {target: {value: "Everyday"}});
+            return sheet;
+        };
+
+        it("asks once before Escape discards them", async () => {
+            mount();
+            await dirtied();
+            press("Escape");
+            expect(screen.getByTestId("accounts-confirm-discard").textContent).toContain("Discard your changes?");
+            press("Escape");
+            expect(screen.queryByTestId("accounts-sheet")).toBeNull();
+        });
+
+        it("asks when the open row's name is clicked, and Keep editing keeps them", async () => {
+            mount();
+            const sheet = await dirtied();
+            const row = screen.getAllByTestId("accounts-row").find((r) => r.dataset.account === "assets:bank:checking") as HTMLElement;
+            await fireEvent.click(within(row).getByTestId("accounts-row-open"));
+            await fireEvent.click(within(sheet).getByText("Keep editing"));
+            expect(screen.queryByTestId("accounts-confirm-discard")).toBeNull();
+            expect((within(sheet).getByPlaceholderText("Checking") as HTMLInputElement).value).toBe("Everyday");
+        });
+
+        it("closes without asking after a saved removal", async () => {
+            mount();
+            const sheet = await openRow("expenses:hosting");
+            press("Backspace", {metaKey: IS_MAC, ctrlKey: !IS_MAC});
+            await fireEvent.click(within(sheet).getByTestId("accounts-save"));
+            await tick();
+            expect(screen.queryByTestId("accounts-sheet")).toBeNull();
+        });
+
+        it("keeps the open account listed when the filter or view no longer matches it", async () => {
+            mount();
+            const sheet = await dirtied();
+            await fireEvent.input(screen.getByTestId("accounts-filter"), {target: {value: "hosting"}});
+            await fireEvent.click(screen.getByTestId("accounts-view-trackers"));
+            expect(document.contains(sheet)).toBe(true);
+            expect((within(sheet).getByPlaceholderText("Checking") as HTMLInputElement).value).toBe("Everyday");
+        });
+    });
+
     describe("names that are types in another language", () => {
         const hinted: AccountListing = {
             ...LISTING,

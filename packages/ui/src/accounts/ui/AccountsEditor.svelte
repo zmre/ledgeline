@@ -78,6 +78,7 @@
     let filterInput = $state<HTMLInputElement | null>(null);
     let newInput = $state<HTMLInputElement | null>(null);
     let bulkKeySelect = $state<HTMLSelectElement | null>(null);
+    let sheet = $state<AccountSheet | null>(null);
 
     const editable = $derived(listing.editable);
     const declared = $derived(declarations(listing.files));
@@ -109,7 +110,10 @@
     const facts = $derived(new Map(rows.map((row) => [row.name, factsOf(row)])));
     const factOf = (name: string): RowFacts => facts.get(name) ?? {type: null, tracker: null, attention: 0, closed: null};
     const counts = $derived(Object.fromEntries(VIEWS.map((v) => [v, rows.filter((row) => inView(factOf(row.name), v)).length])) as Record<AccountView, number>);
-    const visible = $derived(rows.filter((row) => row.name === draft || (inView(factOf(row.name), view) && matchesQuery(row, factOf(row.name), query))));
+    // The open account stays listed whatever the filter says: its sheet, and any edits in it, live under its row.
+    const visible = $derived(
+        rows.filter((row) => row.name === draft || row.name === openName || (inView(factOf(row.name), view) && matchesQuery(row, factOf(row.name), query)))
+    );
     const openRow = $derived(openName === null ? null : (rows.find((row) => row.name === openName) ?? null));
 
     const cursor = listCursor(
@@ -488,7 +492,7 @@
                                 class="text-left break-all hover:underline {row.entry === null ? 'italic' : ''}"
                                 aria-expanded={isOpen}
                                 title={row.entry === null ? `${row.name} (not declared)` : row.name}
-                                onclick={() => (isOpen ? close() : open(row.name))}
+                                onclick={() => (isOpen ? sheet?.requestClose() : open(row.name))}
                                 data-testid="accounts-row-open"
                             >
                                 <span class="text-muted">{row.name.slice(0, cut + 1)}</span>{row.name.slice(cut + 1)}
@@ -532,6 +536,7 @@
                         <tr class="hover:bg-transparent">
                             <td colspan="7" class="p-1">
                                 <AccountSheet
+                                    bind:this={sheet}
                                     row={openRow}
                                     {listing}
                                     {declared}
