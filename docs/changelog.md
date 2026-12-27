@@ -163,6 +163,7 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **A long export no longer repeats or misses transactions.** If the journal changes while more than 1,000 are being read, the export starts again.
 - **Changing servers keeps the new server's preferences.** A slow answer from the previous one could replace them.
 - **Typing Japanese, Chinese or Korean on a Mac.** The <kbd>Enter</kbd> that chooses a word no longer also picks an account, submits the field or sends the assistant's message.
+- **Invoicer: templates with Windows line endings.** Editing one in the template editor could add a blank line, and saved the whole file with LF endings. It now keeps CRLF.
 
 ## 0.5.0
 
