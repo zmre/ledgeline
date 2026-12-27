@@ -3226,7 +3226,6 @@ dependencies = [
  "chrono",
  "clap",
  "dirs 7.0.0",
- "dunce",
  "futures",
  "getrandom 0.4.4",
  "http-body-util",
@@ -3257,7 +3256,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "wry",
  "zip",
 ]
 
@@ -3335,7 +3333,6 @@ dependencies = [
  "itertools 0.15.0",
  "ledgeline-core",
  "proptest",
- "proptest-derive",
  "regex",
  "ropey",
  "rustix",
@@ -3397,10 +3394,8 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tower",
- "tower-http 0.7.1",
  "unicode-width",
  "windows-sys 0.61.2",
- "wry",
 ]
 
 [[package]]
@@ -3468,7 +3463,6 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tower",
- "wry",
 ]
 
 [[package]]
@@ -4923,17 +4917,6 @@ dependencies = [
  "rusty-fork",
  "tempfile",
  "unarray",
-]
-
-[[package]]
-name = "proptest-derive"
-version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "587d11bad8340bf431e47b2ca2a3f11ecac3b09ecbf2f6e17dcf6655eead1ca9"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
 ]
 
 [[package]]

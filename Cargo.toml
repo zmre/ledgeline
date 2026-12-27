@@ -146,7 +146,6 @@ chardetng = "1"
 rustix = { version = "1", features = ["fs"] }
 
 proptest = "1"
-proptest-derive = "0.9"
 
 # Aggressive release optimization. `panic` is left
 # at the default "unwind" so the future axum server can catch per-request panics
