@@ -130,16 +130,20 @@
     const bulkTag = $derived(bulkKey === "other" ? bulkOther.trim() : bulkKey);
     const bulkOptions = $derived(specFor(bulkTag)?.kind === "closed" ? (specFor(bulkTag)?.options ?? []) : []);
     let bulkRemove = $state(false);
+    /** What a save would write: a tag with a fixed list takes only what is on it. */
+    const bulkWrites = $derived(
+        bulkTag === CLEARING_TAG || (bulkOptions.length > 0 && !bulkOptions.some((option) => option.value === bulkValue)) ? "" : bulkValue
+    );
     const bulkPlan = $derived(
         selection.size === 0 || bulkTag === ""
             ? null
-            : planBulk([...selection], {key: bulkTag, value: bulkRemove ? null : bulkTag === CLEARING_TAG ? "" : bulkValue}, listing.files, (name) =>
+            : planBulk([...selection], {key: bulkTag, value: bulkRemove ? null : bulkWrites}, listing.files, (name) =>
                   targetFileFor(name, listing.files, declared)
               )
     );
     const pending = $derived(new Map((bulkPlan?.lines ?? []).filter((line) => !line.same).map((line) => [line.name, line])));
     const bulkReady = $derived(
-        bulkPlan !== null && bulkPlan.changed > 0 && bulkPlan.problem === null && (bulkRemove || bulkTag === CLEARING_TAG || bulkValue.trim() !== "")
+        bulkPlan !== null && bulkPlan.changed > 0 && bulkPlan.problem === null && (bulkRemove || bulkTag === CLEARING_TAG || bulkWrites.trim() !== "")
     );
 
     function toggle(name: string): void {
@@ -541,7 +545,7 @@
                                         </span>
                                     {:else}
                                         <span class="badge badge-soft font-mono badge-xs badge-success" data-testid="accounts-pending-chip">
-                                            + {tagText({name: bulkTag, value: bulkTag === CLEARING_TAG ? "" : bulkValue})}
+                                            + {tagText({name: bulkTag, value: bulkWrites})}
                                         </span>
                                     {/if}
                                 {/if}
@@ -589,7 +593,13 @@
         >
             <span class="font-medium">{selection.size} selected</span>
             <span class="text-xs text-muted">Set</span>
-            <select bind:this={bulkKeySelect} class="select-bordered select w-auto select-sm" bind:value={bulkKey} data-testid="accounts-bulk-key">
+            <select
+                bind:this={bulkKeySelect}
+                class="select-bordered select w-auto select-sm"
+                bind:value={bulkKey}
+                onchange={() => (bulkValue = "")}
+                data-testid="accounts-bulk-key"
+            >
                 {#each BULK_KEYS as key (key)}<option value={key}>{key}:</option>{/each}
                 <option value="other">other tag…</option>
             </select>

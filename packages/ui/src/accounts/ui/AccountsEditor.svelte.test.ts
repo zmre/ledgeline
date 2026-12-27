@@ -511,6 +511,27 @@ describe("COMPONENT AccountsEditor", () => {
         });
     });
 
+    it("never bulk-writes a value from another tag's list", async () => {
+        const {api} = mount();
+        press("j");
+        press(" ");
+        const pick = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), {target: {value}});
+        await pick("accounts-bulk-key", "issection");
+        await pick("accounts-bulk-value", "opex");
+        expect(screen.getByTestId("accounts-pending-chip").textContent).toContain("issection: opex");
+        await pick("accounts-bulk-key", "type");
+        expect(screen.getByTestId("accounts-pending-chip").textContent).not.toContain("opex");
+        expect((screen.getByTestId("accounts-bulk-save") as HTMLButtonElement).disabled).toBe(true);
+
+        // The same through a typed tag name.
+        await pick("accounts-bulk-key", "other");
+        await fireEvent.input(screen.getByTestId("accounts-bulk-value"), {target: {value: "opex"}});
+        await fireEvent.input(screen.getByTestId("accounts-bulk-other"), {target: {value: "type"}});
+        expect((screen.getByTestId("accounts-bulk-save") as HTMLButtonElement).disabled).toBe(true);
+        press("s", {metaKey: IS_MAC, ctrlKey: !IS_MAC});
+        expect(api.calls.saveFiles).toEqual([]);
+    });
+
     describe("names that are types in another language", () => {
         const hinted: AccountListing = {
             ...LISTING,
