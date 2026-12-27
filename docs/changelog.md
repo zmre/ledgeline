@@ -178,6 +178,11 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **Stocks without a `commodity` line get their categories.** Allocation by category looked up only commodities you had declared or tagged, so the other stocks in your books always showed as unclassified.
 - **A holding still at its cost is not a gainer or a loser.** A holding bought for a total cost (`@@`) and never priced since could be listed under Top losers, for a rounding difference of a tiny fraction of a cent.
 - **Invoicer: templates with Windows line endings.** Editing one in the template editor could add a blank line, and saved the whole file with LF endings. It now keeps CRLF, in a block added with **Override block** too.
+- **`=` rules and searches with an apostrophe.** `= desc:O'Brien` never applied, because the apostrophe was read as a quote left open. Quotes now group words where hledger reads them: around a whole term, or right after its prefix.
+- **Every-two-weeks goals on the P&L.** When a posting's own `date:` is the earliest date in the books, the P&L's Budget column could put a `~ every 2 weeks` goal a week off the Budget tab and hledger.
+- **Top Transactions on Insights go by posting date.** A charge whose postings are dated in the next period is listed there, as every total already counted it.
+- **Yearly subscriptions that renew around New Year** are found when one renewal falls in December and the next in January.
+- **A P&L range that ends before it starts** is refused with a message instead of showing an empty statement.
 
 ## 0.5.0
 

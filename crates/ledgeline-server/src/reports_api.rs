@@ -3387,7 +3387,7 @@ fn normalize_iso_date(raw: &str) -> Result<String, String> {
     };
     // Digits only, and width-checked: a 4-digit year is what keeps the ISO form
     // fixed-width, which is what makes the engine's lexical ordering correct.
-    let component = |src: &str, widths: std::ops::RangeInclusive<usize>| -> Option<i32> {
+    let component = |src: &str, widths: std::ops::RangeInclusive<usize>| -> Option<i64> {
         (widths.contains(&src.len()) && src.bytes().all(|byte| byte.is_ascii_digit()))
             .then(|| src.parse().ok())
             .flatten()
@@ -3405,35 +3405,13 @@ fn normalize_iso_date(raw: &str) -> Result<String, String> {
     if !(1..=12).contains(&month) {
         return Err(format!("there is no month {month}"));
     }
-    if !(1..=days_in_month(year, month)).contains(&day) {
+    if !(1..=periods::days_in_month(year, month)).contains(&day) {
         return Err(format!(
             "month {month:02} of {year:04} has no day {day} (it has {})",
-            days_in_month(year, month)
+            periods::days_in_month(year, month)
         ));
     }
     Ok(format!("{year:04}-{month:02}-{day:02}"))
-}
-
-/// The number of days in `month` (1-12) of `year`.
-///
-/// Duplicated from `ledgeline_core::parse` (and, in `i64`, from
-/// `reports::periods`) only because both copies are private to their modules and
-/// neither crate exports a date validator. Folding all three into one place is
-/// the `IsoDate` newtype of DRY-2; this copy is confined to the HTTP boundary
-/// until then.
-fn days_in_month(year: i32, month: i32) -> i32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        _ => 0,
-    }
-}
-
-/// The proleptic Gregorian leap-year rule hledger's `Data.Time` calendar uses.
-fn is_leap_year(year: i32) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
 /// Validate `raw` as an ISO date, naming `field` in the `400` message.
@@ -4245,7 +4223,7 @@ pub(crate) async fn balancesheet_grouped(
         // journal, so they belong on the blocking side with the report.
         let converted = balance_sheet_converted(
             &journal.transactions,
-            &report_prices(journal)?,
+            &*snapshot.view.report_prices(journal)?,
             &conversion,
             &as_of,
             depth,
@@ -4303,7 +4281,7 @@ pub(crate) async fn balancesheet_columns(
         let ends: Vec<String> = spans.iter().map(|span| span.to.clone()).collect();
         let converted = balance_sheet_columns_converted(
             &journal.transactions,
-            &report_prices(journal)?,
+            &*snapshot.view.report_prices(journal)?,
             &conversion,
             &ends,
             depth,
@@ -4365,9 +4343,10 @@ pub(crate) async fn incomestatement(
 /// - `to=YYYY-MM-DD` (default: today) — both INCLUSIVE
 /// - `value`, `valueIn`, `atCost`, `only`, `except`: what the statement shows
 ///   and what it shows it in ([`parse_conversion`]). As recorded by default.
-///   Each posting is valued at its own date (hledger's `--value=then`), the
-///   Budget column's goals at `to`. A `valueIn` nothing on the statement
-///   converts into, in any of its windows, is a `400`. Prices as on
+///   Each posting is valued at its own date (hledger's `--value=then`), each
+///   of the Budget column's goals on the day its rule fires. A `valueIn`
+///   nothing on the statement converts into, in any of its windows, is a
+///   `400`. Prices as on
 ///   [`balancesheet_grouped`]; `commodities` carries the Commodities
 ///   control's choices.
 /// - `compare=previous|none` (default: `previous`) — the immediately preceding
@@ -4393,9 +4372,8 @@ pub(crate) async fn incomestatement(
 /// In interval mode the report carries `buckets` (`[{key, from, to}]`) and every
 /// figure carries `values` (one per bucket) with `current` as their Total.
 ///
-/// A `400` here can come from the JOURNAL as well as the query: an `account`
-/// directive declaring an `issection:` outside the closed vocabulary is refused
-/// by name rather than silently misfiled (see [`AppError`]'s `From<ReportError>`).
+/// An `account` directive declaring an `issection:` outside the closed
+/// vocabulary is read as declaring none, and is reported as a diagnostic.
 ///
 /// `/api/reports/incomestatement` is untouched and still serves the flat
 /// hledger-parity shape.
@@ -4420,9 +4398,7 @@ pub(crate) async fn incomestatement_grouped(
             )));
         }
     };
-    if grain.is_some() {
-        check_range(&from, &to, grain)?;
-    }
+    check_range(&from, &to, grain)?;
     let depth = query.depth;
     let with_budget = match query.budget.as_deref() {
         None | Some("0") => false,
@@ -4443,15 +4419,11 @@ pub(crate) async fn incomestatement_grouped(
             names,
             ..
         } = StatementShape::of(journal);
-        let prices = report_prices(journal)?;
+        let prices = snapshot.view.report_prices(journal)?;
         // The Budget column covers the Total column's span.
         let goals = with_budget
             .then(|| {
-                let first = journal
-                    .transactions
-                    .iter()
-                    .map(|txn| txn.date.as_str())
-                    .min();
+                let first = ledgeline_core::reports::first_date(&journal.transactions);
                 range_goals(&journal.periodic_transactions, first, &from, &to)
             })
             .transpose()?;
@@ -4506,8 +4478,8 @@ pub(crate) async fn incomestatement_grouped(
 ///   date. A link's width is one number, so the widths are in `valueIn`, or,
 ///   without one, in the commodity most of the statement's postings come out
 ///   in; anything else is left out of the widths and named in
-///   `meta.unpriced`. A `valueIn` the statement would refuse is refused here
-///   too, on the same postings.
+///   `meta.unpriced` or, as recorded, in `notDrawn`. A `valueIn` the statement
+///   would refuse is refused here too, on the same postings.
 ///
 /// **Money in** decomposes Revenue: each revenue line to the accounts its money
 /// landed in. **Money out** decomposes the cost boxes: the accounts that funded
@@ -4518,9 +4490,6 @@ pub(crate) async fn incomestatement_grouped(
 /// A SIBLING of `/api/reports/incomestatement/grouped`, not a field on it: this
 /// is a second pass over every posting, and the panels are collapsible, so a
 /// reader who has them shut should not pay for them.
-///
-/// A `400` here can come from the JOURNAL as well as the query, exactly as on the
-/// grouped statement: this reads the same `issection:` tags.
 pub(crate) async fn incomestatement_flows(
     State(state): State<AppState>,
     Query(query): Query<IncomeStatementFlowsQuery>,
@@ -4532,12 +4501,13 @@ pub(crate) async fn incomestatement_flows(
         format!("{}-01-01", periods::bucket_key(&today, Interval::Yearly))
     })?;
     let to = parse_date("to", query.to, || today)?;
+    check_range(&from, &to, None)?;
 
     compute(move || {
         let journal = &snapshot.journal;
         let converted = income_statement_flows_converted(
             &journal.transactions,
-            &report_prices(journal)?,
+            &*snapshot.view.report_prices(journal)?,
             &conversion,
             &FlowOpts {
                 from: &from,
@@ -4602,6 +4572,29 @@ impl CashFlowWindow {
             interval,
             depth: query.depth.unwrap_or(DEFAULT_DEPTH),
         })
+    }
+
+    /// The window as `(from, to, interval, depth)`: a trailing one starts
+    /// where its first bucket does.
+    fn columns(self) -> Result<(String, String, Option<Interval>, usize), ReportError> {
+        match self {
+            Self::Range {
+                from,
+                to,
+                interval,
+                depth,
+            } => Ok((from, to, interval, depth)),
+            Self::Trailing(window) => {
+                let buckets = ledgeline_core::reports::last_n_buckets(
+                    &window.end,
+                    window.interval,
+                    window.count,
+                )?;
+                let first = buckets.first().cloned().unwrap_or_default();
+                let (from, _) = ledgeline_core::reports::bucket_span(&first, &window.end)?;
+                Ok((from, window.end, Some(window.interval), window.depth))
+            }
+        }
     }
 }
 
@@ -4680,24 +4673,7 @@ pub(crate) async fn accounts(
         ..CashFlowQuery::default()
     })?;
     compute(move || {
-        let (from, to, interval, depth) = match window {
-            CashFlowWindow::Range {
-                from,
-                to,
-                interval,
-                depth,
-            } => (from, to, interval, depth),
-            CashFlowWindow::Trailing(window) => {
-                let buckets = ledgeline_core::reports::last_n_buckets(
-                    &window.end,
-                    window.interval,
-                    window.count,
-                )?;
-                let first = buckets.first().cloned().unwrap_or_default();
-                let (from, _) = ledgeline_core::reports::bucket_span(&first, &window.end)?;
-                (from, window.end, Some(window.interval), window.depth)
-            }
-        };
+        let (from, to, interval, depth) = window.columns()?;
         let journal = &snapshot.journal;
         let types = ledgeline_core::reports::AccountTypes::from_declared(declared_types(
             &account_decls(journal),
@@ -4727,7 +4703,7 @@ pub(crate) async fn accounts(
         };
         let converted = account_report_converted(
             &journal.transactions,
-            &report_prices(journal)?,
+            &*snapshot.view.report_prices(journal)?,
             &conversion,
             &opts,
         )?;
@@ -4771,25 +4747,8 @@ pub(crate) async fn cashflow(
     let window = CashFlowWindow::resolve(query)?;
 
     compute(move || {
-        let (from, to, interval, depth) = match window {
-            CashFlowWindow::Range {
-                from,
-                to,
-                interval,
-                depth,
-            } => (from, to, interval, depth),
-            CashFlowWindow::Trailing(window) => {
-                let buckets = ledgeline_core::reports::last_n_buckets(
-                    &window.end,
-                    window.interval,
-                    window.count,
-                )?;
-                let first = buckets.first().cloned().unwrap_or_default();
-                let (from, _) = ledgeline_core::reports::bucket_span(&first, &window.end)?;
-                (from, window.end, Some(window.interval), window.depth)
-            }
-        };
-        let prices = report_prices(&snapshot.journal)?;
+        let (from, to, interval, depth) = window.columns()?;
+        let prices = snapshot.view.report_prices(&snapshot.journal)?;
         let converted = cash_flow_statement_converted(
             &snapshot.journal.transactions,
             &prices,
@@ -5061,7 +5020,7 @@ pub(crate) async fn networth(
 
     compute(move || {
         let declared = declared_types(&account_decls(&snapshot.journal));
-        let prices = report_prices(&snapshot.journal)?;
+        let prices = snapshot.view.report_prices(&snapshot.journal)?;
         let converted = net_worth_converted(
             &snapshot.journal.transactions,
             &prices,
@@ -5116,7 +5075,7 @@ pub(crate) async fn budget(
         let converted = budget_report_converted(
             &snapshot.journal.transactions,
             &snapshot.journal.periodic_transactions,
-            &report_prices(&snapshot.journal)?,
+            &*snapshot.view.report_prices(&snapshot.journal)?,
             &conversion,
             &opts,
         )?;
@@ -5162,7 +5121,7 @@ pub(crate) async fn budget_gaps_report(
             &snapshot.journal.transactions,
             &snapshot.journal.periodic_transactions,
             &declared,
-            &report_prices(&snapshot.journal)?,
+            &*snapshot.view.report_prices(&snapshot.journal)?,
             &conversion,
             &opts,
         )?;
@@ -5205,7 +5164,7 @@ pub(crate) async fn insights_report(
         };
         let converted = insights_converted(
             &snapshot.journal,
-            &report_prices(&snapshot.journal)?,
+            &*snapshot.view.report_prices(&snapshot.journal)?,
             &conversion,
             &opts,
         )?;
@@ -5302,7 +5261,7 @@ pub(crate) async fn subscriptions(
         };
         let converted = detect_subscriptions_converted(
             &snapshot.journal,
-            &report_prices(&snapshot.journal)?,
+            &*snapshot.view.report_prices(&snapshot.journal)?,
             &conversion,
             &opts,
         )?;

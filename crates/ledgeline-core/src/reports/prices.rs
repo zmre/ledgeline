@@ -1492,8 +1492,9 @@ pub(crate) fn div_round_half_even(numerator: i128, denominator: i128) -> Result<
     Ok(if negative { -q } else { q })
 }
 
-/// Per-unit price from a `@@` total: `total / |qty|`. Shared by the holdings
-/// engine and cost inference ([`infer_market_prices`]).
+/// Per-unit price from a `@@` total: `total / |qty|`, as the holdings engine
+/// reads one. Cost inference ([`infer_market_prices`]) divides with
+/// [`unit_price`].
 ///
 /// hledger divides `Data.Decimal`s, so its unit price is effectively exact and
 /// `unit × qty` gives back the total. `Dec` is `i128`-backed, so, as for the

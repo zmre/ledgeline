@@ -39,13 +39,21 @@ impl DataTable {
     pub fn from_hledger_json(spec: &HledgerSpec, json: &[u8]) -> Result<Self, TableError> {
         let has = |long: &str| spec.flags.iter().any(|f| f.flag.long == long);
         let show = Show::of_spec(spec);
+        // The last calculation flag wins, in the shape of hledger's answer too.
+        let budget = spec
+            .flags
+            .iter()
+            .rev()
+            .map(|f| f.flag.long)
+            .find(|long| matches!(*long, "sum" | "budget" | "count" | "valuechange" | "gain"))
+            == Some("budget");
         let table = match spec.command {
             HledgerCommand::Balance => {
                 let object = json
                     .iter()
                     .find(|b| !b.is_ascii_whitespace())
                     .is_some_and(|b| *b == b'{');
-                match (object, has("budget")) {
+                match (object, budget) {
                     (false, _) => Self::from_balance(&decode(json, "balance")?, show),
                     (true, false) => Self::from_periodic(&decode(json, "periodic balance")?, show),
                     (true, true) => Self::from_budget(&decode(json, "budget")?, show),

@@ -560,3 +560,22 @@ fn tree_mode_comes_from_the_flags_or_shortened_names() {
         );
     }
 }
+
+/// The last calculation flag wins, in the shape of hledger's answer too: a
+/// budget report only when that is `--budget` (hledger 2.0.99, 2026-12-27).
+#[test]
+fn a_calculation_after_budget_is_no_budget_report() {
+    let kind = |source: &str, golden: &str| {
+        let words = shlex::split(source).expect("splits");
+        let DataSpec::Hledger(spec) = DataSpec::from_words(&words).expect("valid") else {
+            panic!("{source} is an hledger command")
+        };
+        DataTable::from_hledger_json(&spec, &bytes("v2", golden)).map(|table| table.kind)
+    };
+    for other in ["--count", "--sum", "--gain", "--valuechange"] {
+        let source = format!("bal -M --budget {other}");
+        assert_eq!(kind(&source, "bal_count"), Ok(TableKind::Periodic));
+        let source = format!("bal -M {other} --budget");
+        assert_eq!(kind(&source, "bal_budget"), Ok(TableKind::Budget));
+    }
+}

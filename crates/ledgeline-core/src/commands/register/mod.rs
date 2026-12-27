@@ -52,9 +52,12 @@
 //! - **`--invert`** negates every amount before anything is added, `-H`'s
 //!   starting total included.
 
+use std::borrow::Cow;
+
 use crate::Dec;
 use crate::hledger::json;
 use crate::model::{Journal, Posting, PostingType, Status, Transaction};
+use crate::query::Query;
 use crate::report_options::{
     Accumulation, Calculation, DataRange, DateSpan, JournalDates, ReportOptions, report_span,
 };
@@ -326,6 +329,8 @@ impl<'a> Tags<'a> {
 /// postings, with the journal's tags and account types at hand.
 pub(super) struct Matcher<'a> {
     pub(super) options: &'a ReportOptions,
+    /// The query [`Self::selects`] tests: the report's.
+    pub(super) query: Cow<'a, Query>,
     pub(super) tags: Tags<'a>,
     types: crate::lots::config::Config,
     /// `--pivot`, if the report has one.
@@ -338,6 +343,7 @@ impl<'a> Matcher<'a> {
     pub(super) fn new(journal: &'a Journal, options: &'a ReportOptions) -> Self {
         Self {
             options,
+            query: Cow::Borrowed(&options.query),
             tags: Tags::new(journal),
             types: super::load::account_types(journal),
             pivot: Pivot::of(journal, options),
@@ -374,7 +380,6 @@ impl<'a> Matcher<'a> {
         txn: &Transaction,
         posting: &Posting,
     ) -> Result<(String, bool), CommandError> {
-        let options = self.options;
         let flags = self.flags_keep(txn, posting);
         let tags = self.tags.for_query(posting);
         let tags_of = |p: &Posting| self.tags.for_query(p);
@@ -392,7 +397,7 @@ impl<'a> Matcher<'a> {
         Ok(match &self.pivot {
             None => {
                 let matched = flags
-                    && options
+                    && self
                         .query
                         .matches_as(txn, posting, &tags, &[&posting.account.0], &sight);
                 (posting.account.0.clone(), matched)
@@ -400,7 +405,7 @@ impl<'a> Matcher<'a> {
             Some(pivot) => {
                 let pivoted = pivot.name(txn, posting, &tags_of);
                 let matched = flags
-                    && options.query.matches_as(
+                    && self.query.matches_as(
                         txn,
                         posting,
                         &tags,

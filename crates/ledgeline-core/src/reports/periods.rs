@@ -53,7 +53,9 @@ fn is_leap(year: i64) -> bool {
     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
-pub(crate) fn days_in_month(year: i64, month: i64) -> i64 {
+/// The number of days in `month` (1-12) of `year`; 0 for any other month.
+#[must_use]
+pub fn days_in_month(year: i64, month: i64) -> i64 {
     if month == 2 && is_leap(year) {
         29
     } else if (1..=12).contains(&month) {

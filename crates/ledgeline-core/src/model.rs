@@ -354,6 +354,17 @@ impl Amount {
         }
     }
 
+    /// `cost`, one of this amount's, as hledger's JSON gives its quantity: a
+    /// `@@` total [as hledger holds it](Self::signed_total), a unit cost as
+    /// written.
+    pub(crate) fn json_cost_quantity(&self, cost: &Cost) -> Dec {
+        let written = cost.amount.quantity;
+        match cost.kind {
+            CostKind::Unit => written,
+            CostKind::Total => self.signed_total(written).unwrap_or(written),
+        }
+    }
+
     /// `magnitude`'s absolute value with this amount's sign (a lot's
     /// `{{TOTAL}}` is a magnitude).
     fn signed_magnitude(&self, magnitude: Dec) -> Result<Dec, DecError> {

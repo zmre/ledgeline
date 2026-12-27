@@ -651,3 +651,31 @@ fn a_filter_keeps_only_its_commodities() {
     // The control still offers both.
     assert_eq!(converted.commodities.present.len(), 2);
 }
+
+/// A yearly renewal that slips across New Year is still yearly: December and
+/// January are neighbours.
+#[test]
+fn a_yearly_charge_around_new_year_is_annual() {
+    let journal = parse_journal(
+        "\
+2024-12-31 Domain Host
+    expenses:hosting   $20.00
+    liabilities:card
+
+2026-01-01 Domain Host
+    expenses:hosting   $20.00
+    liabilities:card
+",
+        "new-year.journal",
+    )
+    .expect("parses");
+    let report = detect_subscriptions(
+        &journal,
+        &SubscriptionOpts {
+            as_of: AS_OF,
+            ..SubscriptionOpts::default()
+        },
+    )
+    .expect("detection succeeds");
+    assert_eq!(payees(&report.annual), ["Domain Host"]);
+}

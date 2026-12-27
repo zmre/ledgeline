@@ -233,7 +233,7 @@ fn plan(raw: &str) -> Result<Plan, String> {
         start: None,
         end: None,
     };
-    for token in crate::query::tokens(raw)? {
+    for token in crate::query::tokens(raw) {
         let mut negated = false;
         let mut rest = token.as_str();
         while let Some(after) = rest.strip_prefix("not:") {
