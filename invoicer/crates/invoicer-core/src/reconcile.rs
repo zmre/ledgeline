@@ -687,8 +687,15 @@ impl BookStates {
     /// dashboard's figures count by, so its links list the same invoices.
     #[must_use]
     pub fn is_open_on(&self, doc: &IndexedDoc, today: &str) -> bool {
+        doc.header.date.as_deref().is_none_or(|date| date <= today) && self.is_unpaid_on(doc, today)
+    }
+
+    /// Whether `doc` is sent and not paid in full by the payments dated by
+    /// the end of `today`, whatever its own date: an invoice dated later
+    /// isn't owed yet ([`Self::is_open_on`]), but it isn't paid either.
+    #[must_use]
+    pub fn is_unpaid_on(&self, doc: &IndexedDoc, today: &str) -> bool {
         doc.header.status == Some(Status::Sent)
-            && doc.header.date.as_deref().is_none_or(|date| date <= today)
             && match self.paid_on(doc, Some(today)) {
                 Some(paid) => !paid.is_full(),
                 None => crate::views::is_open(&doc.header),

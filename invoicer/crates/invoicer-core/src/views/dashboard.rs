@@ -701,7 +701,7 @@ fn local_date(modified: SystemTime, utc_offset: i64) -> Option<String> {
 fn standing_of(doc: &IndexedDoc, states: &BookStates, today: &str) -> String {
     match doc.header.status {
         Some(Status::Sent) if super::overdue_in(Some(states), doc, today) => "overdue".into(),
-        Some(Status::Sent) if super::open_on(Some(states), doc, today) => "open".into(),
+        Some(Status::Sent) if super::unpaid_on(Some(states), doc, today) => "open".into(),
         Some(Status::Sent) => "paid".into(),
         Some(status) => status.as_str().into(),
         None => "draft".into(),
@@ -965,6 +965,22 @@ mod tests {
         assert_eq!(local_date(at, 0).as_deref(), Some("2026-11-18"));
         assert_eq!(local_date(at, -12 * 3600).as_deref(), Some("2026-11-17"));
         assert_eq!(local_date(at, 16 * 3600).as_deref(), Some("2026-11-19"));
+    }
+
+    /// Its card says so too: an invoice dated after today is open, not paid.
+    #[test]
+    fn an_invoice_dated_after_today_stands_open() {
+        let journal = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/accrual/books.journal");
+        let session = crate::session::Session::open_local(&journal).expect("opens");
+        let standing = |number: &str, today: &str| {
+            let doc = session.find(number).expect("found");
+            standing_of(doc, session.book_states(), today)
+        };
+        assert_eq!(standing("106", "2026-07-31"), "open");
+        assert_eq!(standing("106", "2026-08-01"), "open");
+        assert_eq!(standing("106", "2026-11-17"), "overdue");
+        assert_eq!(standing("101", "2026-11-17"), "paid");
     }
 
     #[test]
