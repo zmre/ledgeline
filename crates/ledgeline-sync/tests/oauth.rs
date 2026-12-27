@@ -390,6 +390,10 @@ async fn a_refused_token_request_shows_only_error_fields() {
     ));
     let c = client(&clock(), profile(&s, creds(&s, ClientAuth::Body)));
     let err = c.send(get_api(&s)).await.expect_err("refused");
+    assert!(
+        matches!(err, ledgeline_sync::Error::LoginRefused(_)),
+        "{err}"
+    );
     let msg = err.to_string();
     assert!(
         msg.contains("401") && msg.contains("invalid_client"),
