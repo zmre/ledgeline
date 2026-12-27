@@ -126,7 +126,11 @@ pub fn entry(
     let p1_virtual = values
         .get("account1")?
         .is_some_and(|a| a.trim().starts_with('('));
-    for n in 1..=MAX_POSTINGS {
+    // The unnumbered amount fields can make postings 1 and 2; any other needs
+    // a field with its number.
+    let mut numbers = values.field_numbers();
+    numbers.extend([1, 2]);
+    for n in numbers.range(1..=MAX_POSTINGS).copied() {
         if let Some(line) = posting(program, mark, values, n, p1_virtual)? {
             text.push_str(&line);
         }

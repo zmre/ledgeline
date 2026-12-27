@@ -28,8 +28,8 @@
 //! the group in turn ([`Group::row`]): `%FIELD` is that row's, and a
 //! whole-record matcher sees only that row.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeSet, HashMap};
 
 use super::ExecError;
 use super::dates::{self, DateFormat};
@@ -51,6 +51,8 @@ pub struct Group<'r> {
     pub row: Option<usize>,
     /// The `merge` rule that made the group, if any.
     pub merge: Option<&'r Merge>,
+    /// [`Self::whole`]'s answer: every whole-record matcher asks for it.
+    whole: OnceCell<String>,
 }
 
 impl<'r> Group<'r> {
@@ -61,6 +63,7 @@ impl<'r> Group<'r> {
             number,
             row: None,
             merge: None,
+            whole: OnceCell::new(),
         }
     }
 
@@ -72,21 +75,29 @@ impl<'r> Group<'r> {
             number: self.number,
             row: Some(row),
             merge: self.merge,
+            whole: OnceCell::new(),
         }
+    }
+
+    /// Merge `record` in, after the rows already here.
+    fn push(&mut self, record: &'r Record) {
+        self.rows.push(record);
+        self.whole = OnceCell::new();
     }
 
     /// The record as a whole-record matcher sees it: values joined by
     /// commas, rows one after another (or just the current row's).
-    fn whole(&self) -> String {
-        match self.row.and_then(|row| self.rows.get(row)) {
-            Some(row) => row.fields.join(","),
-            None => self
-                .rows
-                .iter()
-                .map(|row| row.fields.join(","))
-                .collect::<Vec<_>>()
-                .join(","),
-        }
+    fn whole(&self) -> &str {
+        self.whole
+            .get_or_init(|| match self.row.and_then(|row| self.rows.get(row)) {
+                Some(row) => row.fields.join(","),
+                None => self
+                    .rows
+                    .iter()
+                    .map(|row| row.fields.join(","))
+                    .collect::<Vec<_>>()
+                    .join(","),
+            })
     }
 }
 
@@ -164,8 +175,7 @@ pub fn groups<'r>(
                 Some(Merge::While { matchers, .. }) => {
                     let mut all = true;
                     for matcher in matchers {
-                        let (hit, _) =
-                            test(program, formats, matcher, &next, &next.whole(), false)?;
+                        let (hit, _) = test(program, formats, matcher, &next, false)?;
                         all &= hit != matcher.negated;
                     }
                     all
@@ -175,7 +185,7 @@ pub fn groups<'r>(
             if !joins {
                 break;
             }
-            group.rows.push(&records[j]);
+            group.push(&records[j]);
             j += 1;
         }
         out.push(group);
@@ -268,13 +278,12 @@ pub fn block_matches(
     group: &Group<'_>,
     want_groups: bool,
 ) -> Result<Option<Vec<Option<String>>>, ExecError> {
-    let whole = group.whole();
     let mut captures = Vec::new();
     let mut any = false;
     for and_group in &block.groups {
         let mut all = true;
         for matcher in and_group {
-            let (hit, groups) = test(program, formats, matcher, group, &whole, want_groups)?;
+            let (hit, groups) = test(program, formats, matcher, group, want_groups)?;
             if hit && !matcher.negated {
                 captures.extend(groups);
             }
@@ -292,12 +301,11 @@ fn test(
     formats: &Formats,
     matcher: &Matcher,
     group: &Group<'_>,
-    whole: &str,
     want_groups: bool,
 ) -> Result<(bool, Vec<Option<String>>), ExecError> {
     let text = match &matcher.field {
         Some(field) => csv_value(program, group, field),
-        None => whole,
+        None => group.whole(),
     };
     Ok(match &matcher.test {
         Test::Regex(regex) => {
@@ -502,6 +510,22 @@ impl<'a> Values<'a> {
     /// Whether any rule assigns `field` for this record.
     pub fn is_assigned(&self, field: &str) -> bool {
         self.assigned.contains_key(field)
+    }
+
+    /// The numbers in the names of the fields assigned for this record
+    /// (`account3`, `amount3-in`).
+    pub fn field_numbers(&self) -> BTreeSet<u8> {
+        self.assigned
+            .keys()
+            .filter_map(|field| {
+                field
+                    .trim_end_matches("-in")
+                    .trim_end_matches("-out")
+                    .trim_start_matches(|c: char| !c.is_ascii_digit())
+                    .parse()
+                    .ok()
+            })
+            .collect()
     }
 
     /// How many rules assign `field` for this record.
