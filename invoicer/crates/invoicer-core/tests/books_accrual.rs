@@ -169,6 +169,37 @@ fn an_invoice_booked_before_due_was_always_written_is_in_step() {
     assert_eq!(in_step(), Some(false));
 }
 
+/// `[invoicer] receivable-account` naming an account the books don't read as
+/// a receivable: what was billed there would never show as owed, so nothing
+/// is sent. One the books know nothing of yet is read by its name.
+#[test]
+fn a_receivable_setting_that_is_no_receivable_books_nothing() {
+    let dir = scratch("accrual", "wrong-receivable");
+    let settings = read(&dir, "ledgeline.toml");
+    let set = |account: &str| {
+        write(
+            &dir,
+            "ledgeline.toml",
+            &replace_once(
+                &settings,
+                "\"assets:accounts receivable\"",
+                &format!("{account:?}"),
+            ),
+        );
+        open(&dir)
+    };
+    let journal = read(&dir, "books.journal");
+    for account in ["assets:owed by customers", "assets:bank:checking"] {
+        let (books, mut index) = set(account);
+        let refused = books.send(&mut index, &send("108")).expect_err("refused");
+        assert!(matches!(refused, BooksError::Setup(_)), "{refused:?}");
+        assert!(refused.to_string().contains(account), "{refused}");
+        assert_eq!(read(&dir, "books.journal"), journal);
+    }
+    let (books, mut index) = set("assets:receivable:trade receivable");
+    books.send(&mut index, &send("108")).expect("sends");
+}
+
 #[test]
 fn sending_books_exactly_what_the_fixture_holds() {
     // 105, un-booked and set back to draft, sends back to the fixture's own

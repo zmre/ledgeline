@@ -657,7 +657,7 @@ impl<'a> StepCheck<'a> {
                     (self.index.settings(), self.loaded.journal(), self.roles);
                 let receivable = match self.receivable.get_or_insert_with(|| {
                     match roles {
-                        Some(roles) => super::spec::receivable_account_in(settings, roles),
+                        Some(roles) => super::spec::receivable_account_in(settings, journal, roles),
                         None => receivable_account(settings, journal),
                     }
                     .map_err(|e| e.to_string())
