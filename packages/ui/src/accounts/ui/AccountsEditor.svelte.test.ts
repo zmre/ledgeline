@@ -284,6 +284,18 @@ describe("COMPONENT AccountsEditor", () => {
         expect(api.calls.saveFile[0]).toEqual({journalId: "accounts.journal", body: {revision: "rev-1", edits: [{kind: "delete", index: 3}]}});
     });
 
+    it("lets a staged removal be taken back with the button that staged it", async () => {
+        mount();
+        const sheet = await openRow("expenses:hosting");
+        await fireEvent.click(within(sheet).getByTestId("accounts-tab-advanced"));
+        const toggle = within(sheet).getByTestId("accounts-remove-toggle") as HTMLButtonElement;
+        await fireEvent.click(toggle);
+        expect(toggle.textContent).toContain("Keep the declaration");
+        expect(toggle.disabled).toBe(false);
+        await fireEvent.click(toggle);
+        expect(within(sheet).queryByTestId("accounts-removal-warning")).toBeNull();
+    });
+
     it("moves with j and k, opens with Enter, and switches tabs with digits", async () => {
         mount();
         press("j");
@@ -606,6 +618,39 @@ describe("COMPONENT AccountsEditor", () => {
             {from: "expenses:software", to: "expenses:saas", apply: true, base: "base-1"},
         ]);
         expect(screen.queryByTestId("accounts-rename")).toBeNull();
+    });
+
+    it("keeps the focus in the rename dialog, through its preview, and gives it back", async () => {
+        let answer!: () => void;
+        const api = fakeApi();
+        const rename = api.rename;
+        api.rename = (request) => new Promise((resolve) => (answer = () => void rename(request).then(resolve)));
+        mount({api});
+        const sheet = await openRow("expenses:software");
+        const opener = within(sheet).getByTestId("accounts-rename-open");
+        opener.focus();
+        await fireEvent.click(opener);
+        const dialog = screen.getByTestId("accounts-rename");
+        const to = within(dialog).getByTestId("accounts-rename-to");
+        expect(document.activeElement).toBe(to);
+        await fireEvent.input(to, {target: {value: "expenses:saas"}});
+        await fireEvent.submit(dialog);
+        // Still loading: the field keeps the focus, so the next Enter renames.
+        expect(document.activeElement).toBe(to);
+        expect((to as HTMLInputElement).disabled).toBe(false);
+        expect((to as HTMLInputElement).readOnly).toBe(true);
+        await fireEvent.submit(dialog);
+        answer();
+        await screen.findByTestId("accounts-rename-preview");
+        expect(api.calls.rename).toHaveLength(1);
+        // Tab from the last button goes round to the field, not to the page.
+        const last = within(dialog).getByTestId("accounts-rename-apply");
+        last.focus();
+        await fireEvent.keyDown(last, {key: "Tab"});
+        expect(document.activeElement).toBe(to);
+        await fireEvent.keyDown(document.body, {key: "Escape"});
+        expect(screen.queryByTestId("accounts-rename")).toBeNull();
+        expect(document.activeElement).toBe(opener);
     });
 
     it("shows a rename's warnings in its preview", async () => {

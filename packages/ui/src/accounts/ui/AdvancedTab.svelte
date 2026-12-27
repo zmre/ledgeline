@@ -14,6 +14,7 @@
         target = $bindable(),
         writableFiles,
         removalStaged,
+        removalDisabled,
         onToggleRemoval,
         onOpenFile,
     }: {
@@ -22,6 +23,8 @@
         target: string;
         writableFiles: readonly AccountFile[];
         removalStaged: boolean;
+        /** Nothing can be written now. Not `ctx.disabled`, which a staged removal turns on: this button takes one back. */
+        removalDisabled: boolean;
         onToggleRemoval: () => void;
         onOpenFile: (() => void) | null;
     } = $props();
@@ -181,7 +184,7 @@
             <button
                 type="button"
                 class="btn btn-outline btn-sm {removalStaged ? '' : 'btn-error'}"
-                disabled={ctx.disabled}
+                disabled={removalDisabled}
                 onclick={onToggleRemoval}
                 data-testid="accounts-remove-toggle"
             >

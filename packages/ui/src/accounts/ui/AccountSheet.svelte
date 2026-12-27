@@ -440,6 +440,7 @@
                         bind:target
                         {writableFiles}
                         {removalStaged}
+                        removalDisabled={!editable || saving}
                         onToggleRemoval={() => (removalStaged = !removalStaged)}
                         onOpenFile={openFile}
                     />
