@@ -691,10 +691,12 @@ detail ──▶ report::report_text ──Report::parse──▶ blocks::render
   own (`Outside::WriteThrough`); one lock orders the app's own writes.
   `autoSortJournal` (Ledgeline's, from `ui-prefs.toml`) sorts after an
   entry.
-- **Undo** keeps the file's bytes before and after an entry, in memory,
-  for the last 20 entries of this run, and only when the write was an
-  insertion (or a date sort). It puts "before" back only while the file
-  still holds "after", over the revision read (else 409: undo by hand).
+- **Undo** remembers, in memory, where each of the last 20 entries of this
+  run went and the fingerprint of the file it left, and only when the write
+  was an insertion (or a date sort, for which it keeps the file as it was).
+  It takes the entry out only while the file still has that fingerprint,
+  over the revision read (else 409: undo by hand). An undo that fails can
+  be tried again.
 - **Detail.** `track::report` builds the blocks (summary, trend, goal,
   streaks with calendar, recent entries) by D/W/M/Y as `ledgeline-report`
   fences; the server renders that text in memory through

@@ -38,10 +38,11 @@
 //! report never overwrites a file and goes only where Reporter may write
 //! ([`reporter_core::ReportRoot::may_write`]).
 //!
-//! **Undo** keeps the file's bytes from before the entry and after it, in
-//! memory, for the last [`UNDO_DEPTH`] entries of this run. Undoing puts the
-//! "before" bytes back only when the file still holds exactly the "after"
-//! bytes (revision-checked at the write); anything else since then refuses.
+//! **Undo** remembers where in its file each of the last [`UNDO_DEPTH`]
+//! entries of this run went (after a date sort, the file as it was), in
+//! memory. Undoing takes the entry out only when the file still holds exactly
+//! what the entry left (over the revision just read); anything else since
+//! then refuses, and the entry stays undoable until it is undone.
 //!
 //! **Live.** After every write (an entry, an undo, a goal, a directive) the
 //! server announces the file at once on the `changed` stream, as the
@@ -69,6 +70,7 @@
 pub(crate) mod accounts;
 mod wire;
 
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -80,7 +82,7 @@ use axum::{Extension, Json, Router};
 use ledgeline_core::Dec;
 use ledgeline_core::edit::JournalEditor;
 use ledgeline_core::parse::{ParsedJournal, parse_journal_in};
-use ledgeline_core::vault::{Revision, Vault, VaultError, VaultPath};
+use ledgeline_core::vault::{Fingerprint, Vault, VaultError, VaultPath};
 use ledgeline_shell::security::no_store_json;
 use reporter_core::InputsError;
 use reporter_core::render::dates::Day;
@@ -122,7 +124,7 @@ pub(crate) struct TrackState {
 #[derive(Default)]
 struct Undos {
     next: u64,
-    stack: Vec<Undo>,
+    stack: Vec<Arc<Undo>>,
 }
 
 /// One entry that can be taken out again.
@@ -130,9 +132,35 @@ struct Undo {
     token: String,
     root: PathBuf,
     file: VaultPath,
-    before: Vec<u8>,
-    after: Vec<u8>,
-    after_revision: Revision,
+    /// The content the entry left: undo applies only while the file holds it.
+    after: Fingerprint,
+    restore: Restore,
+}
+
+/// How an undo gets the bytes before an entry back.
+enum Restore {
+    /// The entry is these bytes of the file: take them out.
+    Cut(Range<usize>),
+    /// A date sort moved other entries too: the file as it was.
+    Whole(Vec<u8>),
+}
+
+impl Restore {
+    /// How to get `before` back from `after`: only for a write that is one
+    /// insertion, or that `sorted` the file.
+    fn of(before: Vec<u8>, after: &[u8], sorted: bool) -> Option<Self> {
+        match insertion(&before, after) {
+            Some(entry) => Some(Self::Cut(entry)),
+            None => sorted.then_some(Self::Whole(before)),
+        }
+    }
+
+    fn before(&self, after: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Cut(entry) => [&after[..entry.start], &after[entry.end..]].concat(),
+            Self::Whole(before) => before.clone(),
+        }
+    }
 }
 
 /// The routes (the token is checked around them, with the rest of `/api`).
@@ -525,7 +553,7 @@ fn log_options(auto_sort: bool) -> LogOptions {
 }
 
 /// Run `write` (an entry), keep what undo needs, announce the file, and
-/// answer with what was written. Undo keeps the bytes the write itself read
+/// answer with what was written. Undo goes by the bytes the write itself read
 /// and wrote ([`Logged::write`], revision-checked), never a read of its own,
 /// so an outside edit can't be taken for "before"; and only when the write
 /// is exactly an insertion into them (or a date sort of them).
@@ -542,13 +570,12 @@ fn with_undo(
         after,
         revision,
     } = logged.write;
-    let undo = (logged.moved > 0 || is_insertion(&before, &after)).then(|| {
+    let undo = Restore::of(before, &after, logged.moved > 0).map(|restore| {
         track.push_undo(
             folder.root().to_path_buf(),
             logged.target.file.clone(),
-            before,
-            after,
-            revision,
+            revision.fingerprint,
+            restore,
         )
     });
     Ok(serde_json::json!({
@@ -563,10 +590,10 @@ fn with_undo(
     }))
 }
 
-/// Whether `after` is `before` with bytes inserted at one place.
-fn is_insertion(before: &[u8], after: &[u8]) -> bool {
+/// The bytes of `after` that make it `before` with one insertion, if it is.
+fn insertion(before: &[u8], after: &[u8]) -> Option<Range<usize>> {
     if after.len() <= before.len() {
-        return false;
+        return None;
     }
     let prefix = before.iter().zip(after).take_while(|(a, b)| a == b).count();
     let suffix = before[prefix..]
@@ -575,7 +602,7 @@ fn is_insertion(before: &[u8], after: &[u8]) -> bool {
         .zip(after[prefix..].iter().rev())
         .take_while(|(a, b)| a == b)
         .count();
-    prefix + suffix == before.len()
+    (prefix + suffix == before.len()).then(|| prefix..after.len() - suffix)
 }
 
 fn why_word(why: reporter_core::track::entry::Why) -> &'static str {
@@ -594,35 +621,32 @@ impl TrackState {
         &self,
         root: PathBuf,
         file: VaultPath,
-        before: Vec<u8>,
-        after: Vec<u8>,
-        after_revision: Revision,
+        after: Fingerprint,
+        restore: Restore,
     ) -> String {
         let mut undos = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
         undos.next += 1;
         let token = format!("u{}", undos.next);
-        undos.stack.push(Undo {
+        undos.stack.push(Arc::new(Undo {
             token: token.clone(),
             root,
             file,
-            before,
             after,
-            after_revision,
-        });
+            restore,
+        }));
         let excess = undos.stack.len().saturating_sub(UNDO_DEPTH);
         undos.stack.drain(..excess);
         token
     }
 
-    fn take_undo(&self, token: &str) -> Option<Undo> {
-        let mut undos = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
-        let at = undos.stack.iter().position(|u| u.token == token)?;
-        Some(undos.stack.remove(at))
+    fn undo_of(&self, token: &str) -> Option<Arc<Undo>> {
+        let undos = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
+        undos.stack.iter().find(|u| u.token == token).cloned()
     }
 
-    fn put_back(&self, undo: Undo) {
+    fn forget_undo(&self, token: &str) {
         let mut undos = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
-        undos.stack.push(undo);
+        undos.stack.retain(|u| u.token != token);
     }
 }
 
@@ -642,7 +666,7 @@ async fn undo(
     let _write = track.writes.lock().await;
     let track = Arc::clone(&track);
     let file = blocking(move || {
-        let entry = track.take_undo(&undo).ok_or_else(|| {
+        let entry = track.undo_of(&undo).ok_or_else(|| {
             ApiError::status(
                 StatusCode::NOT_FOUND,
                 "that entry can't be undone any more (only this session's last entries can)",
@@ -655,19 +679,23 @@ async fn undo(
             ));
         }
         let vault = books_vault(&folder);
-        let current = vault
-            .read(&entry.file)
+        // The revision is the file's as it is now: an undo of a later entry
+        // replaced the one this entry's write left.
+        let (current, revision) = vault
+            .read_pinned(&entry.file, None)
             .map_err(|e| ApiError::internal(format!("{}: {}", entry.file, e.kind())))?;
-        if current != entry.after {
-            let file = entry.file.to_string();
-            track.put_back(entry);
+        if !entry.after.content_matches(&revision.fingerprint) {
             return Err(ApiError::status(
                 StatusCode::CONFLICT,
-                format!("{file} changed since that entry was made, so it wasn't undone; remove it by hand"),
+                format!(
+                    "{} changed since that entry was made, so it wasn't undone; remove it by hand",
+                    entry.file
+                ),
             ));
         }
-        match vault.replace(&entry.file, &entry.before, &entry.after_revision) {
+        match vault.replace(&entry.file, &entry.restore.before(&current), &revision) {
             Ok(_) => {
+                track.forget_undo(&undo);
                 announce(&folder, &entry.file);
                 Ok(entry.file.to_string())
             }

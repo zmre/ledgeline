@@ -220,6 +220,61 @@ async fn a_check_off_logs_and_undo_takes_it_out() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+impl Harness {
+    /// Log `value` for the run tracker and answer its undo token.
+    async fn log_run(&self, value: &str) -> Value {
+        let (status, logged) = self
+            .call(
+                "POST",
+                "/api/track/log",
+                Some(json!({"tracker": "run", "value": value, "today": TODAY})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{logged}");
+        logged["undo"].clone()
+    }
+
+    async fn undo(&self, token: &Value) -> (StatusCode, Value) {
+        self.call("POST", "/api/track/undo", Some(json!({"undo": token})))
+            .await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn entries_undo_one_after_another() {
+    let h = harness();
+    let before = h.read("log.journal");
+    let first = h.log_run("3").await;
+    let between = h.read("log.journal");
+    let second = h.log_run("4").await;
+    let (status, body) = h.undo(&second).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.read("log.journal"), between);
+    // The first undo replaced the file: the one before it still applies.
+    let (status, body) = h.undo(&first).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.read("log.journal"), before);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_undo_that_could_not_write_can_be_tried_again() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let h = harness();
+    let before = h.read("log.journal");
+    let token = h.log_run("3").await;
+    let mode = |mode| {
+        std::fs::set_permissions(&h.root, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    };
+    mode(0o555);
+    let (status, body) = h.undo(&token).await;
+    mode(0o755);
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    let (status, body) = h.undo(&token).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.read("log.journal"), before);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn undo_refuses_when_the_file_changed_since() {
     let h = harness();
