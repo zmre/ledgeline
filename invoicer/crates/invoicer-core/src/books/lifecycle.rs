@@ -1115,7 +1115,7 @@ impl InvoiceBooks {
             )));
         };
         rebooked.previous = BookedTransaction::of(&loaded, found.tindex);
-        if books_as(&document, &found.transaction, &plan.transaction(&loaded)?) {
+        if books_as(document, &found.transaction, &plan.transaction(&loaded)?) {
             rebooked.booked = rebooked.previous.clone();
             return Ok(rebooked);
         }
