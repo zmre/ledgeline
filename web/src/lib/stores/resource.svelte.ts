@@ -70,7 +70,11 @@ export interface Resource<Q, T> {
  */
 export function createResource<Q, T>(fetcher: (serverUrl: string, query: Q) => Promise<T>): Resource<Q, T> {
     // One value, never two — see (2) above.
-    let loaded = $state<{query: Q; value: T} | null>(null);
+    //
+    // Raw, because it is only ever replaced whole. A deep `$state` would hand
+    // back proxies, so a caller's `resource.query === sent` would never be true,
+    // and every read of a large payload would go through one.
+    let loaded = $state.raw<{query: Q; value: T} | null>(null);
     let status = $state<LoadStatus>("idle");
     let error = $state<Error | null>(null);
     let seq = 0;
