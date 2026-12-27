@@ -11,10 +11,10 @@
 //! blocks that changed: after an edit to one journal, only the blocks that
 //! read it re-run hledger, and only those whose output moved are redrawn.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::Arc;
-#[cfg(feature = "hledger")]
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use ledgeline_core::vault::VaultPath;
 use reporter_core::engine::{Engine, EngineError};
@@ -472,7 +472,7 @@ pub(crate) struct ReportRender {
 /// Render `selector`'s blocks of the report at `path`, `width` px wide, or
 /// each at its own width in `widths` (by ordinal: a dashboard's blocks
 /// differ, and a picture drawn narrow and scaled up has giant text).
-/// Blocks run side by side (hledger at most four at once).
+/// Blocks run side by side, at most [`MAX_RENDER_THREADS`] at once.
 pub(crate) fn render(
     folder: &OpenFolder,
     engines: &Engines,
@@ -565,19 +565,12 @@ pub(crate) fn render_report(
         base: &base,
         sizes,
     };
-    let results: Vec<BlockResult> = std::thread::scope(|scope| {
-        let handles: Vec<_> = blocks
-            .iter()
-            .map(|&block| {
-                let job = &job;
-                scope.spawn(move || job.block(block))
-            })
-            .collect();
-        handles
+    let results: Vec<BlockResult> =
+        side_by_side(&blocks, render_threads(), |block| job.block(block))
             .into_iter()
             .zip(&blocks)
-            .map(|(handle, block)| {
-                handle.join().unwrap_or_else(|_| {
+            .map(|(result, block)| {
+                result.unwrap_or_else(|| {
                     failed(
                         block,
                         None,
@@ -586,8 +579,7 @@ pub(crate) fn render_report(
                     )
                 })
             })
-            .collect()
-    });
+            .collect();
     Ok(ReportRender {
         path: path.to_string(),
         title: title_of(path, report),
@@ -595,6 +587,46 @@ pub(crate) fn render_report(
         notice: outside_notice(&inputs),
         problems: hint_warnings.iter().map(ToString::to_string).collect(),
     })
+}
+
+/// The most blocks of one report run at once.
+const MAX_RENDER_THREADS: usize = 4;
+
+/// How many blocks of one report run at once on this computer.
+fn render_threads() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(MAX_RENDER_THREADS)
+}
+
+/// `run` over `items` on at most `threads` threads (a natively computed
+/// block works on its own copy of the journal, so a long report must not
+/// hold one per block): the results in the items' order, `None` where `run`
+/// panicked.
+fn side_by_side<T: Sync, R: Send + Sync>(
+    items: &[T],
+    threads: usize,
+    run: impl Fn(&T) -> R + Sync,
+) -> Vec<Option<R>> {
+    let next = AtomicUsize::new(0);
+    let results: Vec<OnceLock<R>> = items.iter().map(|_| OnceLock::new()).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..threads.clamp(1, items.len().max(1)) {
+            scope.spawn(|| {
+                loop {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((item, slot)) = items.get(at).zip(results.get(at)) else {
+                        break;
+                    };
+                    // The panic hook has said it; the other blocks still run.
+                    if let Ok(result) = catch_unwind(AssertUnwindSafe(|| run(item))) {
+                        let _ = slot.set(result);
+                    }
+                }
+            });
+        }
+    });
+    results.into_iter().map(OnceLock::into_inner).collect()
 }
 
 /// The journals `report` (at `path`) reads, pre-flighted: from the folder's
@@ -802,6 +834,26 @@ mod tests {
         assert!(report_path("/reports/a.md").is_ok());
         assert!(report_path("../x.md").is_err());
         assert!(report_path("books.journal").is_err());
+    }
+
+    #[test]
+    fn a_long_report_runs_a_few_blocks_at_a_time_in_order() {
+        let (running, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let items: Vec<usize> = (0..40).collect();
+        let results = side_by_side(&items, 4, |n| {
+            most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            running.fetch_sub(1, Ordering::SeqCst);
+            assert!(*n != 7, "one block panics");
+            n * 10
+        });
+        let expected: Vec<Option<usize>> =
+            items.iter().map(|n| (*n != 7).then_some(n * 10)).collect();
+        assert_eq!(results, expected);
+        let most = most.load(Ordering::SeqCst);
+        assert!((2..=4).contains(&most), "{most} at once");
+        assert!(side_by_side(&[] as &[usize], 4, |n| *n).is_empty());
+        assert!((1..=MAX_RENDER_THREADS).contains(&render_threads()));
     }
 
     #[test]
