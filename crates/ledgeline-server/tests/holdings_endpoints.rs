@@ -771,3 +771,14 @@ async fn a_coin_at_cost_converts_at_a_rate_from_a_cost() {
         body_ok(&journal, route).await;
     }
 }
+
+/// The per-unit price of a total cost is rounded, so the coin is worth a hair
+/// less than it cost. That is not a loss worth listing.
+#[tokio::test]
+async fn a_holding_still_at_its_cost_is_no_mover() {
+    let journal = ledgeline_core::parse_journal(COIN_AT_COST, "coin.journal").expect("parses");
+    let body = body_ok(&journal, "/api/holdings?asOf=2026-02-01").await;
+    assert_ne!(canon(&holding(&body, "BTC")["gain"]).0, 0, "{body}");
+    assert_eq!(body["topLosers"], serde_json::json!([]), "{body}");
+    assert_eq!(body["topGainers"], serde_json::json!([]), "{body}");
+}

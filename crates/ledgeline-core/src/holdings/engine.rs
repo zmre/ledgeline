@@ -3445,8 +3445,11 @@ fn assemble_report(
 /// `f64`-typed figure by definition. A percent means the same in any
 /// currency, so rows valued in different ones rank together.
 pub(super) fn top_movers(holdings: &[Holding]) -> (Vec<Holding>, Vec<Holding>) {
+    // A price worked out from a total cost is rounded, so a holding still at
+    // its cost can gain a billionth of a cent: that is no move.
+    const LEAST_PCT: f64 = 0.0001;
     let is_gain = |h: &Holding, positive: bool| {
-        h.gain_pct.is_some()
+        h.gain_pct.is_some_and(|pct| pct.abs() >= LEAST_PCT)
             && h.gain.is_some_and(|g| {
                 if positive {
                     g.mantissa > 0
