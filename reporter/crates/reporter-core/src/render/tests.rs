@@ -1146,6 +1146,48 @@ fn a_target_with_no_direction_gives_no_verdict() {
 }
 
 #[test]
+fn a_values_total_is_the_tables_own() {
+    // Month-end balances (`-H`): hledger's row total is the last of them.
+    let mut t = money(&[("assets:bank", &[100_000, 200_000, 50_000])]);
+    let last = || Some(cell(&[("$", 50_000, 2)]));
+    t.rows[0].total = last();
+    let says = |text: &str, t: &DataTable| render_text(text, t).alt_text;
+    let alt = says("Value of=total", &t);
+    assert!(alt.contains("$500.00"), "no totals row: {alt}");
+    let mut totals = t.rows[0].clone();
+    totals.name = "Total".to_string();
+    t.rows
+        .push(row("assets:cash", vec![cell(&[("$", 0, 2)]); 3]));
+    t.totals = Some(totals);
+    let alt = says("Value of=total", &t);
+    assert!(alt.contains("$500.00"), "the totals row's: {alt}");
+    let alt = says("Value of=total invert", &t);
+    assert!(alt.contains("$-500.00"), "{alt}");
+    // A register's amounts are running totals.
+    let r = register(&[
+        ("2026-01-05", "pay", "assets:bank", 1000, 1000),
+        ("2026-02-05", "pay", "assets:bank", 500, 1500),
+    ]);
+    let last = says("Value", &r);
+    let total = says("Value of=total", &r);
+    let amount = |alt: &str| {
+        alt.split_once(": ")
+            .unwrap()
+            .1
+            .split(' ')
+            .next()
+            .unwrap()
+            .trim_end_matches('.')
+            .to_string()
+    };
+    assert_eq!(amount(&last), amount(&total), "{last} / {total}");
+    // Changes still add up.
+    let sums = money(&[("expenses:food", &[1_000, 2_000, 500])]);
+    let alt = says("Value of=total", &sums);
+    assert!(alt.contains("$35.00"), "{alt}");
+}
+
+#[test]
 fn output_is_deterministic() {
     let t = money(&[
         ("a", &[100, -250, 300]),

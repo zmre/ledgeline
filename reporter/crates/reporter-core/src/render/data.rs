@@ -201,6 +201,10 @@ pub struct Frame {
     pub totals: Vec<Dec>,
     /// The per-point total goals (budget tables).
     pub total_goals: Vec<Option<Dec>>,
+    /// The total over the points: the totals row's own, else the series'.
+    /// Not the sum of `totals`, which for balances (`-H`, a register's
+    /// running total) is no amount at all.
+    pub total: Dec,
     /// How regular the points are.
     pub grain: Grain,
     /// The value formatter.
@@ -264,8 +268,8 @@ impl Frame {
         };
         let points = label_points(points, grain);
         let width = points.len();
-        let (mut totals, mut total_goals) = match totals_row {
-            Some(t) if t.values.len() == width => (t.values, t.goals),
+        let (mut totals, mut total_goals, mut total) = match totals_row {
+            Some(t) if t.values.len() == width => (t.values, t.goals, t.total),
             _ => (
                 (0..width)
                     .map(|i| sum(&series.iter().map(|s| s.values[i]).collect::<Vec<_>>()))
@@ -280,6 +284,7 @@ impl Frame {
                             })
                     })
                     .collect(),
+                sum(&series.iter().map(|s| s.total).collect::<Vec<_>>()),
             ),
         };
         if common.invert {
@@ -288,6 +293,7 @@ impl Frame {
             }
             totals = totals.into_iter().map(neg).collect();
             total_goals = total_goals.into_iter().map(|g| g.map(neg)).collect();
+            total = neg(total);
         }
         share_labels(&mut series);
         for (index, s) in series.iter_mut().enumerate() {
@@ -300,6 +306,7 @@ impl Frame {
             series,
             totals,
             total_goals,
+            total,
             grain,
             fmt,
         }
@@ -333,7 +340,7 @@ impl Frame {
             _ => "Total".to_string(),
         };
         Series {
-            total: sum(&self.totals),
+            total: self.total,
             values: self.totals.clone(),
             goals: self.total_goals.clone(),
             name,

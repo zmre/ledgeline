@@ -97,7 +97,7 @@ Value
 
 | Option | Values | Does |
 | --- | --- | --- |
-| `of` | `last`, `total`, `average`, `first` | Which number: the last period (default), the sum over the periods, the mean per period, or the first period. |
+| `of` | `last`, `total`, `average`, `first` | Which number: the last period (default), the total over the periods (for balances, as with `-H`, the last one), the mean per period, or the first period. |
 | `goal` | a number | A target to measure against. |
 | `better` | `up`, `down` | Which way is good. Defaults to the account's `better:` tag. |
 
