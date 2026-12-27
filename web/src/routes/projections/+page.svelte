@@ -27,8 +27,8 @@
     // in exactly three places, and nowhere else:
     //
     //   load  → `fileStore.open`   → `scenarioStore.adopt`
-    //   save  → `fileStore.save`   → `scenarioStore.adopt` of the echo, or
-    //                                `markSaved` if an edit landed meanwhile
+    //   save  → `fileStore.save`   → `scenarioStore.adopt` of the echo,
+    //                                unless an edit landed meanwhile
     //   seed  → `scenarioStore.ensureSeeded`, which declines over `dirty` work
     //
     // On the first mount after a page load (a launch, a reload, a File→Open)
@@ -337,17 +337,17 @@
 
     /**
      * After a successful write: adopt the engine's echo when nothing was edited
-     * while the request was in flight, else just mark it saved.
+     * while the request was in flight, else keep what is on screen.
      *
      * Adopting makes every layout origin and key fresh — a new rule's
      * `group-1` becomes the file's `rule:K` — so the next save claims each
      * piece by its own origin. With an edit in flight the echo would discard
-     * it, so the scenario on screen is kept and only `dirty` clears; the
-     * engine's content-checked claims keep that next save byte-faithful.
+     * it, so the scenario on screen is kept, still `dirty`: that edit is in no
+     * file yet. The engine's content-checked claims keep the next save
+     * byte-faithful.
      */
     function saved(file: ScenarioFile, revisionAtSave: number): void {
         if (scenarioStore.revision === revisionAtSave) scenarioStore.adopt(file.scenario);
-        else scenarioStore.markSaved();
     }
 
     async function saveOver(): Promise<void> {

@@ -140,6 +140,29 @@ describe("COMPONENT scenarioStore — the seed latch", () => {
         expect(scenarioStore.dirty).toBe(true);
     });
 
+    it("never seeds over a file opened while the seed was on its way", async () => {
+        const seeding = scenarioStore.ensureSeeded(FAKE_ENGINE, 8, 2);
+        scenarioStore.adopt({...scenarioStore.scenario, name: "From a file"});
+        await seeding;
+        expect(scenarioStore.scenario.name).toBe("From a file");
+        expect(scenarioStore.seedDepth).toBeNull();
+
+        const reseeding = scenarioStore.reseed(FAKE_ENGINE, 2);
+        scenarioStore.adopt({...scenarioStore.scenario, name: "Another file"});
+        await reseeding;
+        expect(scenarioStore.scenario.name).toBe("Another file");
+    });
+
+    it("adopts nothing when the seed fails, though an earlier one is still held", async () => {
+        await scenarioStore.ensureSeeded(FAKE_ENGINE, 9, 2);
+        scenarioStore.adopt({...scenarioStore.scenario, name: "From a file"});
+        vi.stubGlobal("fetch", () => Promise.resolve(new Response("no", {status: 500})));
+        await scenarioStore.ensureSeeded(FAKE_ENGINE, 10, 2);
+        expect(scenarioStore.scenario.name).toBe("From a file");
+        await scenarioStore.reseed(FAKE_ENGINE, 2);
+        expect(scenarioStore.scenario.name).toBe("From a file");
+    });
+
     it("an explicit reseed DOES replace the table, and clears the edited flag", async () => {
         await scenarioStore.ensureSeeded(FAKE_ENGINE, 6, 2);
         scenarioStore.scenario.lines[0].account = "expenses:rent";
