@@ -13,7 +13,9 @@
      as placeholders, and `Tab` walks them. Everything from the books
      (accounts, template names and values) is shown as text. -->
 <script lang="ts">
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {keysText} from "#ui/keys/chord.js";
+    import {hint} from "#ui/keys/hint.svelte.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {tick, untrack} from "svelte";
     import Combobox from "#ui/components/Combobox.svelte";
     import {asOptions, matchAccountOptions} from "#ui/ui/comboMatch.js";
@@ -281,7 +283,7 @@
                     class="btn btn-square btn-ghost btn-xs"
                     data-control
                     aria-label="Remove row {i + 1}"
-                    title="Remove the row (mod+Backspace)"
+                    title={hint("Remove the row", keysText("mod+Backspace"))}
                     onclick={() => {
                         focused = i;
                         dropRow();
@@ -336,8 +338,8 @@
         {/if}
     </div>
     <p class="text-xs text-base-content/60">
-        <kbd class="kbd kbd-xs">mod+Enter</kbd> adds a row · <kbd class="kbd kbd-xs">mod+Backspace</kbd> removes it ·
-        <kbd class="kbd kbd-xs">alt+↑</kbd><kbd class="kbd kbd-xs">alt+↓</kbd> move it. Rows are virtual unless Real; real rows must balance, or leave one amount
-        empty.
+        <kbd class="kbd kbd-xs">{keysText("mod+Enter")}</kbd> adds a row · <kbd class="kbd kbd-xs">{keysText("mod+Backspace")}</kbd> removes it ·
+        <kbd class="kbd kbd-xs">{keysText("alt+ArrowUp")}</kbd><kbd class="kbd kbd-xs">{keysText("alt+ArrowDown")}</kbd> move it. Rows are virtual unless Real; real
+        rows must balance, or leave one amount empty.
     </p>
 </div>

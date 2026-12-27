@@ -1,9 +1,9 @@
 // The block draft's builder ⇄ source round trips: a late reply never
-// overwrites a newer edit (code review 2026-12-08, finding 6).
+// overwrites a newer edit.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import * as api from "./api.js";
 import {BlockDraft} from "./editor.svelte.js";
-import type {Built, Inspected, SourceForm} from "./types.js";
+import type {Built, Inspected, SourceForm, Thumbnails} from "./types.js";
 
 vi.mock("./api.js", () => ({inspect: vi.fn(), buildSource: vi.fn(), preview: vi.fn(() => new Promise(() => {})), thumbnails: vi.fn()}));
 
@@ -117,5 +117,22 @@ describe("block draft round trips", () => {
         first.resolve(inspected("bal"));
         await vi.advanceTimersByTimeAsync(0);
         expect(draft.form?.command).toBe("is");
+    });
+});
+
+describe("the type gallery's thumbnails", () => {
+    it("are drawn from the newest source, however late older ones land", async () => {
+        const old = deferred<Thumbnails>();
+        const fresh = deferred<Thumbnails>();
+        vi.mocked(api.thumbnails).mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+        draft.source = "bal";
+        const a = draft.refreshThumbs();
+        draft.source = "is";
+        const b = draft.refreshThumbs();
+        fresh.resolve({error: null, kinds: [{kind: "Bar", svg: "fresh", html: null, warnings: []}]});
+        await b;
+        old.resolve({error: null, kinds: [{kind: "Bar", svg: "old", html: null, warnings: []}]});
+        await a;
+        expect(draft.thumbs?.kinds[0]?.svg).toBe("fresh");
     });
 });

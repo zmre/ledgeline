@@ -20,6 +20,14 @@ function divRoundHalfAway(numerator: bigint, denominator: bigint): bigint {
     return negative ? -quotient : quotient;
 }
 
+/** Whether `ma` holds anything but `base` (a commodity no price converted). */
+function holdsOther(ma: MixedAmount, base: string): boolean {
+    for (const [commodity, quantity] of ma) {
+        if (commodity !== base && quantity.m !== 0n) return true;
+    }
+    return false;
+}
+
 /**
  * `(current − prior) ÷ |prior|`, as a percentage to ONE decimal — the % change
  * column — or null when there is no change to state.
@@ -40,12 +48,15 @@ function divRoundHalfAway(numerator: bigint, denominator: bigint): bigint {
  * a report with no prior period at all (`prior` undefined: compare off, or
  * interval mode), and `base === null` (a journal with no base commodity), which
  * has no single figure to form a ratio from rather than one picked at random.
+ * And so does a line where either figure also holds a commodity other than
+ * `base`: a ratio of the convertible part alone would mislead.
  *
  * `precision`, when given, also refuses a `prior` that rounds to zero at that
  * many places. Without it, only an exact zero is refused.
  */
 export function pctChange(current: MixedAmount, prior: MixedAmount | undefined, base: string | null, precision?: number): number | null {
     if (base === null || prior === undefined) return null;
+    if (holdsOther(current, base) || holdsOther(prior, base)) return null;
     const was: Dec | undefined = prior.get(base);
     if (was === undefined || was.m === 0n) return null;
     // Opt-in: a denominator the reader sees as zero at the base

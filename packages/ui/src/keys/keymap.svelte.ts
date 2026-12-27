@@ -18,6 +18,7 @@
 import {untrack} from "svelte";
 import {fieldBindings, handleKey, helpSections, inScope, resolveBindings, type HelpSection} from "./dispatch";
 import {isAltLetter} from "./chord";
+import {imeComposing} from "./ime";
 import {isTypingTarget, type TargetLike} from "./target";
 import {keyTrace, recordKey} from "./trace";
 import {CHORD_TIMEOUT_MS, type KeyGroup, type Layer, type RegisteredLayer, type ResolvedBinding} from "./types";
@@ -156,6 +157,12 @@ export const keymap = {
         const candidates = inScope(active, event.target);
         if (isTypingTarget(event.target as TargetLike | null)) {
             disarm();
+            // Safari's composing keys, known only by their key code. Outside a
+            // field nothing composes, so there the code is not a reason to skip.
+            if (imeComposing(event) && !isAltLetter(event)) {
+                if (trace) recordKey(trace, event, "composing");
+                return;
+            }
             const decision = handleKey(fieldBindings(candidates), "", event);
             if (trace) recordKey(trace, event, "field", {layers, cached: active, fresh: decision, decision});
             if (decision.kind === "run") {

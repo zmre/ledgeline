@@ -15,6 +15,7 @@
 
 import {addOverlay} from "#ui/native/bridge.svelte.js";
 import {isNative} from "#ui/native/detect.js";
+import {imeComposing} from "./ime";
 import {FOCUSABLE} from "./target";
 
 export interface DismissibleOptions {
@@ -88,7 +89,7 @@ export function dismissible(node: HTMLElement, options: DismissibleOptions) {
         // already claimed this key. It is what lets the account combobox swallow
         // the first Escape (closing its popup) while an enclosing modal keeps the
         // second one — with no `stopPropagation`, which this codebase never uses.
-        if (event.defaultPrevented) return;
+        if (event.defaultPrevented || imeComposing(event)) return;
         if (!isTopmost()) return;
         if (event.key === "Escape") {
             event.preventDefault();
@@ -141,7 +142,11 @@ export function dismissible(node: HTMLElement, options: DismissibleOptions) {
         if (at !== -1) stack.splice(at, 1);
         unregisterNative?.();
         unregisterNative = null;
-        if (opener !== null && opener.isConnected) opener.focus();
+        // An overlay opened by the same action that closed this one (a menu's
+        // "Add…") already has the focus: leave it there.
+        const focused = document.activeElement;
+        const taken = stack.length > 0 && stack[stack.length - 1].contains(focused) && !node.contains(focused);
+        if (opener !== null && opener.isConnected && !taken) opener.focus();
         opener = null;
     }
 

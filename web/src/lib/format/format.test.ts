@@ -84,6 +84,13 @@ describe("UNIT fmtSignedAmount", () => {
         expect(fmtSignedAmount(dec(-4000n, 2), "$", new Map())).toBe("−$40.00");
         expect(fmtSignedAmount(null, "$", new Map())).toBe(EM_DASH);
     });
+
+    it("gives no sign to an amount too small to show, such as what a division leaves behind", () => {
+        expect(fmtSignedAmount(dec(-4n, 12), "$", new Map())).toBe("$0.00");
+        expect(fmtSignedAmount(dec(4n, 12), "$", new Map())).toBe("$0.00");
+        // Small, but shown.
+        expect(fmtSignedAmount(dec(-4n, 3), "$", new Map())).toBe("−$0.004");
+    });
 });
 
 describe("UNIT absDec / ZERO", () => {

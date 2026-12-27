@@ -44,16 +44,21 @@ use ledgeline_core::time::{TagNames, TimeFormat};
 use ledgeline_core::vault::{Revision, Vault, VaultPath};
 
 use super::model::{Kind, Tracker, Trackers, posting_date};
-use super::{TrackError, check_tags};
+use super::quick::{minutes_per_unit, not_the_unit};
+use super::{TrackError, check_account, check_date, check_tags};
 use crate::render::dates::Day;
 
-/// Nanoseconds in an hour, for [`TimeQty::from_dec`].
-const NANOS_PER_HOUR: i128 = 3_600_000_000_000;
+/// Nanoseconds in a second and a minute, for [`TimeQty::from_dec`].
+const NANOS_PER_SECOND: i128 = 1_000_000_000;
+const NANOS_PER_MINUTE: i128 = 60 * NANOS_PER_SECOND;
+
+/// Seconds in a day.
+const DAY_SECONDS: u32 = 86_400;
 
 /// What an entry records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
-    /// A number in the tracker's unit (hours for a duration).
+    /// A number in the tracker's unit (hours for a duration with none).
     Number(Dec),
     /// Done (a check): `1`.
     Check,
@@ -137,6 +142,20 @@ pub enum Why {
     Main,
     /// The file of the template the entry was made from.
     Template,
+}
+
+impl Why {
+    /// What it says after "in FILE, ".
+    #[must_use]
+    pub fn phrase(self) -> &'static str {
+        match self {
+            Self::FileTag => "its file: tag",
+            Self::LatestPosting => "its latest entry",
+            Self::Declaration => "its account directive",
+            Self::Main => "the main journal",
+            Self::Template => "its template",
+        }
+    }
 }
 
 /// Where an entry goes.
@@ -230,16 +249,18 @@ pub fn log(
                 .cloned()
                 .ok_or(TrackError::Changed)?;
             let new = time_entry(&old, target.format, &tracker, request)?;
-            verify_time_entry(&*vault, main, &target.file, &new, &tracker, request)?;
+            verify_time_entry(
+                &*vault,
+                main,
+                editor.journal(),
+                &target.file,
+                &new,
+                &tracker,
+                request,
+            )?;
             let written = vault
                 .replace(&target.file, new.as_bytes(), &revision)
-                .map_err(|error| match error {
-                    ledgeline_core::vault::VaultError::Changed { .. } => TrackError::Changed,
-                    other => TrackError::Write {
-                        path: target.file.to_string(),
-                        message: std::io::Error::from(other.kind()).to_string(),
-                    },
-                })?;
+                .map_err(|error| TrackError::writing(&target.file, &error))?;
             Ok(Logged {
                 account: tracker.account,
                 text: added_lines(&old, &new),
@@ -378,28 +399,11 @@ pub fn money_transaction(
     journal: &Journal,
     request: &MoneyRequest,
 ) -> Result<Transaction, TrackError> {
-    if Day::parse(&request.date).is_none() || request.date.len() != 10 {
-        return Err(TrackError::Invalid(format!(
-            "`{}` is not a date (YYYY-MM-DD)",
-            request.date
-        )));
-    }
+    check_date(&request.date)?;
     check_tags(&request.tags)?;
-    if request.note.contains([';', '\n', '\r']) || request.note.chars().any(char::is_control) {
-        return Err(TrackError::Invalid(
-            "a note can't hold `;` or a line break".to_string(),
-        ));
-    }
+    check_note(&request.note)?;
     for account in [&request.to, &request.from] {
-        if account.trim().is_empty()
-            || account.contains("  ")
-            || account.contains(['\t', ';', '(', ')', '[', ']'])
-            || account.chars().any(char::is_control)
-        {
-            return Err(TrackError::Invalid(format!(
-                "`{account}` can't be written as an account name"
-            )));
-        }
+        check_account(account).map_err(|why| TrackError::Invalid(format!("`{account}` {why}")))?;
     }
     let amount = render_amount(&amount_in(
         journal,
@@ -416,7 +420,24 @@ pub fn money_transaction(
         tag_comment(&request.tags),
         request.from
     );
-    read_back_noted(journal, &text, &request.note)
+    let txn = read_back_noted(journal, &text, &request.note)?;
+    let accounts = txn.postings.iter().map(|p| p.account.0.as_str());
+    if !accounts.eq([request.to.as_str(), request.from.as_str()]) {
+        return Err(TrackError::Invalid(format!(
+            "`{}` and `{}` would not read back as the entry's accounts; nothing was written",
+            request.to, request.from
+        )));
+    }
+    Ok(txn)
+}
+
+fn check_note(note: &str) -> Result<(), TrackError> {
+    if note.contains(';') || note.chars().any(char::is_control) {
+        return Err(TrackError::Invalid(
+            "a note can't hold `;` or a line break".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// [`read_back_one`], refused unless the header reads back as `note` (and
@@ -457,20 +478,14 @@ pub(crate) fn read_back_one(journal: &Journal, text: &str) -> Result<Transaction
 
 /// Check `request` against `tracker`'s kind before anything is planned.
 fn check_request(tracker: &Tracker, request: &LogRequest) -> Result<(), TrackError> {
-    if Day::parse(&request.date).is_none() || request.date.len() != 10 {
-        return Err(TrackError::Invalid(format!(
-            "`{}` is not a date (YYYY-MM-DD)",
-            request.date
-        )));
-    }
+    check_date(&request.date)?;
     check_tags(&request.tags)?;
-    if request.note.contains([';', '\n', '\r']) || request.note.chars().any(char::is_control) {
-        return Err(TrackError::Invalid(
-            "a note can't hold `;` or a line break".to_string(),
-        ));
-    }
+    check_note(&request.note)?;
     let kind = tracker.kind;
     match (&request.value, kind) {
+        (Value::Span { .. }, Kind::Duration) if minutes_per_unit(tracker).is_none() => {
+            Err(not_the_unit(tracker, "a start and end time"))
+        }
         (Value::Check, Kind::Check) | (Value::Span { .. }, Kind::Duration) => Ok(()),
         (Value::Check | Value::Span { .. }, _) => Err(TrackError::Invalid(format!(
             "{} is a {kind} tracker; give it a number",
@@ -637,7 +652,11 @@ pub fn entry_transaction(
     let quantity = match request.value {
         Value::Number(n) => n,
         Value::Check => one,
-        Value::Span { start, end } => span_hours(start, end)?,
+        Value::Span { start, end } => {
+            let unit_minutes = minutes_per_unit(tracker)
+                .ok_or_else(|| not_the_unit(tracker, "a start and end time"))?;
+            in_units(span_seconds(start, end)?, unit_minutes)?
+        }
     };
     let unit = tracker.unit.clone();
     let amount = render_amount(&amount_in(journal, unit.as_deref(), quantity));
@@ -735,22 +754,43 @@ fn is_symbol(commodity: &str) -> bool {
     matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_alphanumeric())
 }
 
-/// The hours from `start` to `end` (past midnight when `end` is earlier).
-fn span_hours(start: u32, end: u32) -> Result<Dec, TrackError> {
-    let seconds = if end > start {
-        end - start
-    } else {
-        end + 86_400 - start
-    };
-    if start >= 86_400 || end >= 86_400 || seconds == 0 {
+/// The seconds from `start` to `end` (past midnight when `end` is earlier).
+fn span_seconds(start: u32, end: u32) -> Result<u32, TrackError> {
+    if start >= DAY_SECONDS || end >= DAY_SECONDS || start == end {
         return Err(TrackError::Invalid(
             "a start and end are times of day, and differ".to_string(),
         ));
     }
-    let (hours, _) = Dec::new(i128::from(seconds), 0)
-        .div(Dec::new(3600, 0), 6)
-        .map_err(|_| TrackError::Invalid("that duration is too long".to_string()))?;
-    Ok(hours.normalized())
+    Ok(if end > start {
+        end - start
+    } else {
+        end + DAY_SECONDS - start
+    })
+}
+
+fn too_long() -> TrackError {
+    TrackError::Invalid("that duration is too long".to_string())
+}
+
+/// `seconds` in a unit of `unit_minutes` minutes.
+fn in_units(seconds: u32, unit_minutes: i128) -> Result<Dec, TrackError> {
+    let (number, _) = Dec::new(i128::from(seconds), 0)
+        .div(Dec::new(60 * unit_minutes, 0), 6)
+        .map_err(|_| too_long())?;
+    Ok(number.normalized())
+}
+
+/// The exact time `number` of `tracker`'s unit is. A number of hours read
+/// from minutes was rounded (`10m` is 0.166667), so one within a hundredth of
+/// a second of a whole second is that second.
+fn time_quantity(tracker: &Tracker, number: Dec) -> Result<TimeQty, TrackError> {
+    let unit_nanos = minutes_per_unit(tracker).unwrap_or(60) * NANOS_PER_MINUTE;
+    let exact = TimeQty::from_dec(number, unit_nanos).ok_or_else(too_long)?;
+    let seconds = (exact.nanos() + NANOS_PER_SECOND / 2).div_euclid(NANOS_PER_SECOND);
+    if (exact.nanos() - seconds * NANOS_PER_SECOND).abs() > NANOS_PER_SECOND / 100 {
+        return Ok(exact);
+    }
+    TimeQty::from_dec(Dec::new(seconds, 0), NANOS_PER_SECOND).ok_or_else(too_long)
 }
 
 /// The time file's new text with the entry added.
@@ -780,13 +820,15 @@ fn time_entry(
             )?)
         }
         (Format::Timedot, value) => {
-            let hours = match value {
-                Value::Number(n) => *n,
-                Value::Check => Dec::new(1, 0),
-                Value::Span { start, end } => span_hours(*start, *end)?,
+            let one_hour = Dec::new(3600, 0);
+            let seconds = |n: Dec| TimeQty::from_dec(n, NANOS_PER_SECOND).ok_or_else(too_long);
+            let quantity = match value {
+                Value::Number(n) => time_quantity(tracker, *n)?,
+                Value::Check => seconds(one_hour)?,
+                Value::Span { start, end } => {
+                    seconds(Dec::new(i128::from(span_seconds(*start, *end)?), 0))?
+                }
             };
-            let quantity = TimeQty::from_dec(hours, NANOS_PER_HOUR)
-                .ok_or_else(|| TrackError::Invalid("that duration is too long".to_string()))?;
             let names = TagNames::default();
             let words = Words::default();
             let style = DayStyle {
@@ -812,10 +854,12 @@ fn time_entry(
 }
 
 /// Re-parse the whole journal with `file` as `new` and require the
-/// tracker's hours on the entry's date to have grown by exactly the entry.
+/// tracker's hours on the entry's date to have grown by exactly the entry
+/// since `before`.
 fn verify_time_entry(
     vault: &dyn Vault,
     main: &VaultPath,
+    before: &Journal,
     file: &VaultPath,
     new: &str,
     tracker: &Tracker,
@@ -831,23 +875,21 @@ fn verify_time_entry(
             .flat_map(|p| &p.amounts)
             .fold(Dec::zero(), |sum, a| sum.add(a.quantity).unwrap_or(sum))
     };
-    let before = parse_journal_in(vault, main, &HashMap::new())
-        .map_err(|e| TrackError::Journal(e.to_string()))?;
     let overrides = HashMap::from([(file.clone(), new.to_string())]);
     let after = parse_journal_in(vault, main, &overrides)
         .map_err(|e| TrackError::Journal(e.to_string()))?;
     let expected = match request.value {
-        Value::Number(n) => n,
+        Value::Number(n) => time_quantity(tracker, n)?.hours(),
         Value::Check => Dec::new(1, 0),
         Value::Span { start, end } => {
             // A session past midnight puts only its first part on the date.
-            let first = if end > start { end } else { 86_400 };
-            span_hours(start, first)?
+            let first = span_seconds(start, end)?.min(DAY_SECONDS - start);
+            in_units(first, 60)?
         }
     };
     let grown = hours_on(&after.journal)
-        .sub(hours_on(&before.journal))
-        .map_err(|_| TrackError::Invalid("that duration is too long".to_string()))?;
+        .sub(hours_on(before))
+        .map_err(|_| too_long())?;
     // Within a second's worth of hours: timeclock keeps seconds exactly,
     // a timedot quantity is exact.
     let tolerance = Dec::new(3, 4);

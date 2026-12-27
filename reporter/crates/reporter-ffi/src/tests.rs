@@ -209,6 +209,33 @@ fn widget_files_are_written_and_then_left_alone() {
 }
 
 #[test]
+fn a_preview_is_not_followed_as_a_write() {
+    let reads = |path: &str, body: Value| {
+        only_reads(path, asks_only_a_preview(body.to_string().as_bytes()))
+    };
+    for path in ["/api/track/quick", "/api/track/entry"] {
+        assert!(reads(path, json!({"line": "3 run"})), "{path}");
+        assert!(
+            reads(path, json!({"line": "3 run", "log": false})),
+            "{path}"
+        );
+        assert!(
+            !reads(path, json!({"line": "3 run", "log": true})),
+            "{path}"
+        );
+    }
+    let rename = "/api/accounts/rename";
+    assert!(reads(rename, json!({"from": "a", "to": "b"})));
+    assert!(!reads(
+        rename,
+        json!({"from": "a", "to": "b", "apply": true})
+    ));
+    // The rest write whatever they say, and what can't be read may have.
+    assert!(!reads("/api/track/log", json!({"tracker": "run"})));
+    assert!(!only_reads("/api/track/quick", asks_only_a_preview(b"")));
+}
+
+#[test]
 fn a_pdf_is_printed_from_the_apps_scheme_and_shared() {
     let f = fixture();
     let exported = api(

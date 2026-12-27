@@ -47,6 +47,9 @@ pub mod template;
 
 use ledgeline_core::edit::EditError;
 use ledgeline_core::time::TimeError;
+use ledgeline_core::vault::{VaultError, VaultPath};
+
+use crate::render::dates::Day;
 
 pub use commodity::{
     CommodityDeclared, declare_commodity, declared_commodities, missing_commodity,
@@ -109,6 +112,19 @@ pub enum TrackError {
     },
 }
 
+impl TrackError {
+    /// Why `path` couldn't be written.
+    pub(crate) fn writing(path: &VaultPath, error: &VaultError) -> Self {
+        match error {
+            VaultError::Changed { .. } => Self::Changed,
+            other => Self::Write {
+                path: path.to_string(),
+                message: std::io::Error::from(other.kind()).to_string(),
+            },
+        }
+    }
+}
+
 impl From<EditError> for TrackError {
     fn from(error: EditError) -> Self {
         match error {
@@ -136,6 +152,37 @@ pub(crate) fn check_tags(tags: &[(String, String)]) -> Result<(), TrackError> {
         }
         ledgeline_core::time::accounts::check_tag_value(value)
             .map_err(|_| TrackError::Invalid(tag_value_message(name, value)))?;
+    }
+    Ok(())
+}
+
+/// A date as entries write it.
+pub(crate) fn check_date(date: &str) -> Result<(), TrackError> {
+    if Day::parse(date).is_none() || date.len() != 10 {
+        return Err(TrackError::Invalid(format!(
+            "`{date}` is not a date (YYYY-MM-DD)"
+        )));
+    }
+    Ok(())
+}
+
+/// Why `account` can't be written as a posting's account, if it can't. A
+/// bracket inside a name is fine (`assets:cash (joint)`); in front of it, it
+/// would make the posting virtual.
+pub(crate) fn check_account(account: &str) -> Result<(), &'static str> {
+    if account.trim().is_empty() {
+        return Err("is not an account; name one");
+    }
+    if account != account.trim()
+        || account.contains("  ")
+        || account.contains(';')
+        || account.starts_with(['(', '['])
+        || account.chars().any(char::is_control)
+    {
+        return Err("can't be written as an account name");
+    }
+    if account.chars().count() > full::MAX_TEXT_CHARS {
+        return Err("is too long for an account name");
     }
     Ok(())
 }

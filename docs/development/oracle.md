@@ -91,7 +91,11 @@ LEDGELINE_HLEDGER=$(which hledger) LEDGELINE_HLEDGER_ORACLE_CHECK=1 \
 
 The always-on suites print a summary such as `import oracle: 0 pending, 201 passing, 0 failing`. A pending case has no native engine yet and doesn't fail the test. A failing case does, and the failure lists its differences.
 
-A report case with `differs = "why"` is a known difference: Ledgeline means to answer it differently from hledger, and the summary counts it apart. It must still differ, so the suite fails once it agrees, and its golden stays hledger's answer for the live check. Each says why, and points at a case that shows the two agreeing once the books say more. The six at present are hledger's one account-type rule Ledgeline doesn't copy: once some account declares Cash, hledger stops reading Cash from other accounts' names. The `reading-base-type-*` cases declare the base type and agree.
+A report case with `differs = "why"` is a known difference: Ledgeline means to answer it differently from hledger, and the summary counts it apart. It must still differ, so the suite fails once it agrees, and its golden stays hledger's answer for the live check. Each says why. The nine at present come from three hledger rules Ledgeline doesn't copy:
+
+- **Cash by name.** Once some account declares Cash, hledger stops reading Cash from other accounts' names (six cases). The `reading-base-type-*` cases declare the base type and agree.
+- **`--related` with `type:`.** hledger matches those postings without account types, so `type:` matches none of them (two cases).
+- **`aregister -V` with `not:cur:`.** hledger's `aregister` tests the term on the amounts after valuing them, so euro postings shown in dollars pass `not:cur:€`. Ledgeline tests the amounts as written, as hledger's own `balance` and `register` do (one case; `values-reg-not-currency` shows `register`).
 
 The import suite asks two more things of the engine. When hledger warned about a case it accepted (`hledger.warnings`), the engine's `Conversion::warnings` must hold the same warnings, compared as text without hledger's `Warning: FILE:` prefix, in any order. When hledger refuses a case at a line of the rules file, the engine's refusal must name that line; `ERROR_LINE_DIFFERENCES` lists the cases where ours names a different line on purpose, each with why.
 

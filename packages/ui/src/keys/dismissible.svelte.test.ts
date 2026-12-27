@@ -9,6 +9,7 @@
 
 import {render, screen} from "@testing-library/svelte";
 import {describe, expect, it} from "vitest";
+import {dismissible} from "./dismissible";
 import DismissibleProbe from "#ui/testing/fixtures/DismissibleProbe.svelte";
 
 function escape(): void {
@@ -25,6 +26,16 @@ describe("COMPONENT dismissible", () => {
         expect(dismissed).toBe(1);
     });
 
+    it("leaves the Escape that ends a composition to the input method, however the browser reports it", () => {
+        let dismissed = 0;
+        render(DismissibleProbe, {props: {optionsOf: () => ({onDismiss: () => (dismissed += 1)})}});
+
+        document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", isComposing: true}));
+        document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", keyCode: 229}));
+
+        expect(dismissed).toBe(0);
+    });
+
     it("focuses the first focusable child when trapping", () => {
         render(DismissibleProbe, {props: {optionsOf: () => ({onDismiss: () => {}, trap: true})}});
 
@@ -35,6 +46,21 @@ describe("COMPONENT dismissible", () => {
         render(DismissibleProbe, {props: {optionsOf: () => ({onDismiss: () => {}, trap: true, initial: "button:last-child"})}});
 
         expect(document.activeElement).toBe(screen.getByText("last"));
+    });
+
+    it("leaves the focus with an overlay that opened as this one closed", () => {
+        const [opener, menu, dialog] = [document.createElement("button"), document.createElement("div"), document.createElement("div")];
+        menu.innerHTML = "<button>Add block</button>";
+        dialog.innerHTML = "<button>Cancel</button>";
+        document.body.append(opener, menu, dialog);
+        opener.focus();
+        const menuAction = dismissible(menu, {onDismiss: () => {}});
+        menu.querySelector("button")?.focus();
+        const dialogAction = dismissible(dialog, {onDismiss: () => {}, trap: true});
+        menuAction.destroy();
+        expect(document.activeElement).toBe(dialog.querySelector("button"));
+        dialogAction.destroy();
+        for (const el of [opener, menu, dialog]) el.remove();
     });
 
     it("restores focus to whatever opened it", () => {

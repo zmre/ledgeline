@@ -22,7 +22,7 @@ async function content(name = "Template code"): Promise<HTMLElement> {
 const shown = (el: HTMLElement): string[] => [...el.querySelectorAll(".cm-line")].map((l) => l.textContent ?? "");
 
 async function key(el: HTMLElement, k: string, opts: {shiftKey?: boolean} = {}): Promise<boolean> {
-    const codes: Record<string, number> = {Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37};
+    const codes: Record<string, number> = {Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, Backspace: 8};
     return fireEvent.keyDown(el, {key: k, keyCode: codes[k], ...opts});
 }
 
@@ -90,6 +90,48 @@ describe("COMPONENT CodeEditor", () => {
         await key(el, "Enter");
         expect(text).toBe("<p>\n  x\n  \n</p>");
         expect(component.caret()).toBe("<p>\n  x\n  ".length);
+    });
+
+    it("hands a CRLF template back as CRLF, and counts its caret in that text", async () => {
+        let text = "<p>\r\nx\r\n</p>";
+        const {component} = render(CodeEditor, {
+            label: "Code",
+            get value() {
+                return text;
+            },
+            set value(v: string) {
+                text = v;
+            },
+        });
+        const el = await content("Code");
+        expect(shown(el)).toEqual(["<p>", "x", "</p>"]);
+        component.focusAt("<p>\r\nx".length);
+        expect(component.caret()).toBe("<p>\r\nx".length);
+        await key(el, "Enter");
+        flushSync();
+        expect(text).toBe("<p>\r\nx\r\n  \r\n</p>");
+        component.goToLine(4);
+        expect(component.caret()).toBe("<p>\r\nx\r\n  \r\n".length);
+    });
+
+    it("keeps CRLF through a moment with no line break", async () => {
+        let text = "a\r\nb";
+        const {component} = render(CodeEditor, {
+            label: "Code",
+            get value() {
+                return text;
+            },
+            set value(v: string) {
+                text = v;
+            },
+        });
+        const el = await content("Code");
+        component.focusAt("a\r\n".length);
+        await key(el, "Backspace");
+        flushSync();
+        expect(text).toBe("ab");
+        await key(el, "Enter");
+        expect(text).toBe("a\r\nb");
     });
 
     it("lets Tab move on after Escape, so focus is never trapped", async () => {

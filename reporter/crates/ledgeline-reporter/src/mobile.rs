@@ -25,7 +25,7 @@ use crate::app::mbr::MbrGate;
 use crate::app::refresh::{self, RefreshState};
 use crate::app::storage::Storage;
 use crate::app::widget_files;
-use crate::app::{APP, AppState, router_with_gate, track};
+use crate::app::{APP, AppState, Follow, router_with_gate, track};
 
 /// How MBR's own vault tells a file that isn't downloaded
 /// ([`Served::open`]'s `mbr_probe`).
@@ -97,16 +97,18 @@ impl Served {
             vault: Arc::clone(&vault),
             mbr_probe,
         };
-        let folder = state.open_in(&target, storage).map_err(|message| {
-            let blocking = refresh::blocking(&stamp);
-            if !blocking.is_empty() {
-                vault.request_download(&blocking);
-            }
-            Refused {
-                message,
-                not_downloaded: blocking.iter().map(ToString::to_string).collect(),
-            }
-        })?;
+        let folder = state
+            .open_in(&target, storage, Follow::Nothing)
+            .map_err(|message| {
+                let blocking = refresh::blocking(&stamp);
+                if !blocking.is_empty() {
+                    vault.request_download(&blocking);
+                }
+                Refused {
+                    message,
+                    not_downloaded: blocking.iter().map(ToString::to_string).collect(),
+                }
+            })?;
         let refresh = Arc::new(RefreshState::new(&folder, stamp));
         let router = router_with_gate(
             state.clone(),

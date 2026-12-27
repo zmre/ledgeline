@@ -553,7 +553,8 @@ impl SpecIn {
             .lines
             .iter()
             .map(|line| {
-                let quantity = Dec::parse(&line.quantity, '.').map_err(|_| {
+                // Strict: a decimal comma read as a separator would be 100 times the amount.
+                let quantity = Dec::parse_strict(&line.quantity, '.').map_err(|_| {
                     AppError::BadRequest(format!("{:?} is not an amount", line.quantity))
                 })?;
                 Ok(ScheduleLine {
@@ -1729,14 +1730,18 @@ pub(crate) async fn save(
     let task_state = state.clone();
     let Json(body) = compute(move || {
         let state = task_state;
-        let plan = redacted(
-            &state,
-            write(&state, None, |loaded| {
-                let core = save_request(loaded, &request, &today)
-                    .map_err(|error| OpsError::Storage(error.to_string()))?;
-                loaded.save(&core)
-            }),
-        )?;
+        // A request that can't be built (a bad amount, a stale transaction)
+        // keeps its own status; `write` only carries an `OpsError`.
+        let mut refused = None;
+        let written = write(&state, None, |loaded| {
+            let core = save_request(loaded, &request, &today).map_err(|error| {
+                let ops = OpsError::Refused(error.to_string());
+                refused = Some(error);
+                ops
+            })?;
+            loaded.save(&core)
+        });
+        let plan = redacted(&state, refused.map_or(written, Err))?;
         let generation = generation_of(&state.snapshot().etag).to_string();
         to_bytes(&WirePlan::of(&plan, Some(generation)))
     })

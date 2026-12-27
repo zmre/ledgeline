@@ -11,6 +11,7 @@
     // then reaches the page; Tab always leaves (the chevron isn't a tab stop).
     // The optional "Add new" entry is the last option whenever the text is
     // non-empty and names no option exactly.
+    import {imeComposing} from "#ui/keys/ime.js";
     import {tick} from "svelte";
     import {matchOptions, type ComboOption} from "#ui/ui/comboMatch.js";
     import {TYPING_ATTRIBUTE} from "#ui/ui/typing.js";
@@ -159,7 +160,7 @@
     }
 
     function onKeydown(event: KeyboardEvent): void {
-        if (event.isComposing) return;
+        if (imeComposing(event)) return;
         if (passAltArrows && event.altKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) return;
         if (event.key === "Escape") {
             if (open) {

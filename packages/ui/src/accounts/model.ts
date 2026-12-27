@@ -329,11 +329,6 @@ export const WRITE_ORDER: readonly string[] = (() => {
 /** The Track tags. */
 export const TRACK_KEYS: readonly string[] = SPECIAL_TAGS.filter((spec) => spec.section === "tracking").map((spec) => spec.key);
 
-/** The money tags a section summary and the Money tab read. */
-export const MONEY_KEYS: readonly string[] = SPECIAL_TAGS.filter((spec) => spec.section === "money" || spec.section === "roles")
-    .map((spec) => spec.key)
-    .concat(CLEARING_TAG);
-
 export function specFor(key: string): SpecialTagSpec | undefined {
     return SPECIAL_TAGS.find((spec) => spec.key === key.toLowerCase());
 }
@@ -546,6 +541,12 @@ export function ordered(tags: readonly AccountTag[]): AccountTag[] {
 
 function sameTags(a: readonly AccountTag[], b: readonly AccountTag[]): boolean {
     return a.length === b.length && a.every((tag, i) => tag.name === b[i]?.name && tag.value === b[i]?.value);
+}
+
+/** Whether two readings of one account's declaration say the same thing, wherever its line is now. */
+export function sameDeclaration(a: AccountEntry | null, b: AccountEntry | null): boolean {
+    if (a === null || b === null) return a === b;
+    return a.journalId === b.journalId && a.note === b.note && sameTags(a.tags, b.tags);
 }
 
 /** Whether `form` differs from what `entry` (or an undeclared account) holds: whether a save would write anything. */

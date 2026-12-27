@@ -511,17 +511,20 @@ MBR page (gate: cookie) ─ StripVault (snapshots out, view in)              │
   the head HTML (theme meta, widget CSS and script), claims the
   `ledgeline-report` fence (MD2), keeps MBR's fold (MD3), turns MBR's page
   shortcuts off (MD9), turns per-note templates off for reports (MD8) and
-  editing and tasks off. Swapped whole on open.
+  editing and tasks off. Swapped whole on open. Its pre-flight cache
+  (`inputs`) parses a list of journals once however many requests want it,
+  and never keeps a parse that a change overtook.
 - **`StripVault`** (`app/vault.rs`): MBR's `LocalVault`; a `type: report`
   note reads with snapshots stripped and the picked view applied; markdown
   writes are refused.
 - **Routes** (`app/api.rs`): see the module table. The gate and page CSP are
-  in `app/mbr.rs`; rendering in `app/blocks.rs` (blocks run in parallel,
-  hledger at most four at once; `generation` hashes what a block shows;
+  in `app/mbr.rs`; rendering in `app/blocks.rs` (at most four blocks
+  run at once, `side_by_side`; `generation` hashes what a block shows;
   `grid` is `DataTable::to_grid_json` for Excel).
 - **Watcher** (`app/watch.rs`): the folder (hidden folders but `.mbr/`
   skipped) and the folders of outside journals. A burst drops the
-  pre-flight cache, refreshes MBR, reloads `.mbr/` templates or config,
+  pre-flight cache (unless only reports' text or snapshot images changed, and
+  no journal includes one), refreshes MBR, reloads `.mbr/` templates or config,
   and sends `changed`. A report edit reloads its page through MBR's live
   reload; a journal edit only re-renders blocks.
 - **PDF** (`app/api.rs::export_report`, `app/desktop.rs`, `app/pdf.rs`): a
@@ -691,10 +694,15 @@ detail ──▶ report::report_text ──Report::parse──▶ blocks::render
   own (`Outside::WriteThrough`); one lock orders the app's own writes.
   `autoSortJournal` (Ledgeline's, from `ui-prefs.toml`) sorts after an
   entry.
-- **Undo** keeps the file's bytes before and after an entry, in memory,
-  for the last 20 entries of this run, and only when the write was an
-  insertion (or a date sort). It puts "before" back only while the file
-  still holds "after", over the revision read (else 409: undo by hand).
+- **Undo** remembers, in memory, where each of the last 20 entries of this
+  run went and the fingerprint of the file it left, and only when the write
+  was an insertion (or a date sort, for which it keeps the file as it was).
+  It takes the entry out only while the file still has that fingerprint,
+  over the revision read (else 409: undo by hand). An undo that fails can
+  be tried again.
+- **Reads.** The list, the slots, the detail and the previews use the
+  pre-flight's parse that the blocks share, once every file it read is
+  checked to still hold the same bytes; a write parses for itself.
 - **Detail.** `track::report` builds the blocks (summary, trend, goal,
   streaks with calendar, recent entries) by D/W/M/Y as `ledgeline-report`
   fences; the server renders that text in memory through
@@ -854,7 +862,7 @@ first, as for journal proposals.
 
 | Tool | Stages with | Checks |
 | --- | --- | --- |
-| `propose_block` | `report::edit::edit_block` (replace by id, or insert after an id / at the end, optional `##` heading; a replaced block's snapshot region goes too) | `may_write`; is a report; the source passes the allowlist; the report reads back; the block runs (not run without hledger) |
+| `propose_block` | the block editor's writers, `edit::rewrite_block_edit` and `edit::insert_block_under` (replace by id, or insert after an id / at the end, optional `##` heading, its own `---` section where the editor gives one) | `may_write`; is a report; the source passes the allowlist; the report reads back; the block runs (not run without hledger) |
 | `propose_report` | frontmatter (`type`, `title`, `journal`) + body, a new file only | `may_write`; reads as a report; every block's source validates; journals resolve |
 | `propose_entries` | `track::log` per entry over an `Overlay` vault (reads from the folder, `replace` kept in memory) | Track's own read-back; a note for units with no `commodity` |
 

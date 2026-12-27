@@ -1,5 +1,4 @@
-// The app's late replies and leftover requests (code review 2026-12-08,
-// findings 12 and 28): an old render never fills the sheet, `y` never copies
+// The app's late replies and leftover requests: an old render never fills the sheet, `y` never copies
 // a closed sheet's block, and a focus or edit request waits only for its own
 // report.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
@@ -11,7 +10,10 @@ vi.mock("./api.js", async (importOriginal) => ({
     ...(await importOriginal<typeof import("./api.js")>()),
     ensureSession: vi.fn(async () => {}),
     fetchReport: vi.fn(),
+    exportPdf: vi.fn(),
+    renderAll: vi.fn(),
     renderBlock: vi.fn(),
+    setView: vi.fn(),
 }));
 
 interface Deferred<T> {
@@ -137,5 +139,63 @@ describe("requests waiting for a report", () => {
         vi.advanceTimersByTime(10_001);
         app.onFrameMessage(settled(frame), () => {});
         expect(focusPosts(post)).toEqual([]);
+    });
+});
+
+describe("a report that failed to reload", () => {
+    it("drops the error once it loads again", async () => {
+        vi.mocked(api.fetchReport).mockRejectedValueOnce(new Error("busy"));
+        await app.loadDetail();
+        expect(app.detailError).toBe("busy");
+        vi.mocked(api.fetchReport).mockImplementation(async (path) => detail(path));
+        await app.loadDetail();
+        expect(app.detailError).toBeNull();
+    });
+});
+
+describe("a view change", () => {
+    it("lands only on the report it was for", async () => {
+        const change = deferred<void>();
+        vi.mocked(api.setView).mockReturnValueOnce(change.promise);
+        vi.mocked(api.fetchReport).mockImplementation(async (path) => detail(path));
+        await app.loadDetail();
+        const shown = app.showView("slides");
+        await app.select("b.md");
+        change.resolve();
+        await shown;
+        expect(app.detail).toMatchObject({path: "b.md", view: "document"});
+    });
+
+    it("shows the view chosen last when the answers cross", async () => {
+        const first = deferred<void>();
+        const second = deferred<void>();
+        vi.mocked(api.setView).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        vi.mocked(api.fetchReport).mockImplementation(async (path) => detail(path));
+        await app.loadDetail();
+        const slides = app.showView("slides");
+        const dashboard = app.showView("dashboard");
+        second.resolve();
+        await dashboard;
+        first.resolve();
+        await slides;
+        expect(app.view).toBe("dashboard");
+    });
+});
+
+describe("exports", () => {
+    it("start once for a double click", async () => {
+        const pdf = deferred<api.ExportOutcome>();
+        vi.mocked(api.exportPdf).mockReset().mockReturnValue(pdf.promise);
+        vi.mocked(api.renderAll)
+            .mockReset()
+            .mockReturnValue(new Promise(() => {}));
+        const first = app.exportPdf();
+        void app.exportPdf();
+        pdf.resolve({cancelled: true});
+        await first;
+        expect(api.exportPdf).toHaveBeenCalledTimes(1);
+        void app.exportXlsx();
+        void app.exportXlsx();
+        expect(api.renderAll).toHaveBeenCalledTimes(1);
     });
 });

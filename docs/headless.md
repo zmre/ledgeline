@@ -124,3 +124,7 @@ Or set `LEDGELINE_TOKEN` first and open `http://127.0.0.1:5000/#token=` followed
 ## Ledgeline Invoicer
 
 [Ledgeline Invoicer](invoicer/index.md) runs the same way with `ledgeline-invoicer --server`, on port 5199 by default. See [Running the app](invoicer/cli.md#running-the-app).
+
+## Ledgeline Reporter
+
+[Ledgeline Reporter](reporter/index.md) runs without a window too, with `ledgeline-reporter --server`, on port 5180 by default. See its [command line](reporter/cli.md).

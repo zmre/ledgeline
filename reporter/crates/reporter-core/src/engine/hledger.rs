@@ -41,16 +41,6 @@ impl HledgerEngine {
         }
     }
 
-    /// The same engine with Reporter's own commands computed as of `today`
-    /// (`YYYY-MM-DD`; the CLI's `--today`).
-    #[must_use]
-    pub fn with_today(self, today: impl Into<String>) -> Self {
-        Self {
-            native: NativeEngine::fixed(today),
-            ..self
-        }
-    }
-
     /// Find hledger: the first of `candidates` that runs, then `hledger` on
     /// `$PATH` (`Hledger::resolve`, which also applies the version floor).
     ///
@@ -88,7 +78,7 @@ impl HledgerEngine {
         let key = CacheKey {
             argv: runner_args(spec, files),
             sources: inputs.sources().to_vec(),
-            today: chrono::Local::now().date_naive().to_string(),
+            today: local_today(),
         };
         if let Some(table) = self.cache.get(&key) {
             return Ok(table);

@@ -80,6 +80,7 @@
     // nothing is selected, and no rule is saved until the user picks. The save
     // order is the import's: the rule, then the card (the usual batch).
     import {flushSync, tick, untrack} from "svelte";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {addComment, cardChange, cardOps, emptyLot, formToBody, isSplit, parseAmountInput, reviewFormOf, validateForm} from "#lib/api/editMapping.js";
     import {openAutoRule} from "#lib/autoRules/openRule.js";
@@ -267,6 +268,11 @@
     let accrualFileAsk = $state(false);
     let accrualCreateFile = false;
     let accrualFailure = $state<string | null>(null);
+    /**
+     * Single mode: the transaction is in the journal but its schedule isn't.
+     * What it landed as, so that trying again writes the schedule alone.
+     */
+    let landed: {index: number | null; form: string} | null = null;
 
     const classes = $derived(journal.accountClasses);
     const current = $derived(review.current);
@@ -352,6 +358,10 @@
             // The user's edits are judged against the text they were made on,
             // not the refreshed one (which differs from the form by definition).
             if (sameCard && seededTxn !== null && isDirty(seededTxn, form)) return;
+            // A failed save rewound the run to its card. The one that was on
+            // screen left without `stash`, so its edits are kept here.
+            if (!sameCard && seededTxn !== null && review.failure?.index === card.item.txn.index && isDirty(seededTxn, form))
+                review.keepDraft(seededTxn.index, $state.snapshot(form) as ReviewForm);
             seed(card);
             // An add card starts in the description; every other card in card mode.
             if (!sameCard) void (adding ? focusDescription() : focusCard());
@@ -563,8 +573,15 @@
                 return;
             }
         }
+        const written = JSON.stringify($state.snapshot(form));
+        if (landed !== null && landed.form !== written) {
+            accrualFailure = "The transaction is already in the journal. To change it, close this card and open it again.";
+            return;
+        }
         let outcome: SingleOutcome;
-        if (!dirty) {
+        if (landed !== null) {
+            outcome = {ok: true, index: landed.index};
+        } else if (!dirty) {
             // Only the rules change (a new target account, say): nothing to write to the journal.
             outcome = {ok: true, index: txn.index};
         } else if (adding) {
@@ -579,7 +596,10 @@
         if (outcome.ok && drafts.length > 0) {
             const saved = await accrual.saveSchedules(drafts.map(draftToWire), accrualCreateFile);
             if (!saved.ok) {
-                accrualFailure = `The transaction was saved but its schedule wasn't: ${saved.failure.message}`;
+                // With only the rules to change, the journal was not written: the form can still be.
+                if (dirty) landed = {index: outcome.index, form: written};
+                lastSaved = outcome.index;
+                accrualFailure = `The transaction was saved but its schedule wasn't. Saving again writes only the schedule. ${saved.failure.message}`;
                 return;
             }
         }
@@ -840,7 +860,7 @@
     function onKeydown(event: KeyboardEvent): void {
         // A keystroke mid-animation finishes it, then acts on the new card.
         finishMotion(stack);
-        if (event.defaultPrevented || event.isComposing) return;
+        if (event.defaultPrevented || imeComposing(event)) return;
         if (event.key === "Escape" && isTypingTarget(event.target as TargetLike | null)) {
             event.preventDefault();
             void focusCard();

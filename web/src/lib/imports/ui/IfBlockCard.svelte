@@ -34,6 +34,7 @@
     // rebuild an array on every keystroke; add/remove replace the whole
     // `groups`/`assignments` array, exactly as `TransactionModal` does for
     // posting rows.
+    import {imeComposing} from "#ui/keys/ime.js";
     import AccountInput from "#ui/components/AccountInput.svelte";
     import {ASSIGNABLE_FIELDS, CONTROL_SUMMARY, describeIfBlock, type IfBlockItem} from "../model";
     import type {RulesControl} from "../types";
@@ -82,7 +83,7 @@
      * list under the cursor.
      */
     function onKeydown(event: KeyboardEvent): void {
-        if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+        if (event.key !== "Escape" || event.defaultPrevented || imeComposing(event)) return;
         event.preventDefault();
         if (confirmingRemove) confirmingRemove = false;
         else onClose();

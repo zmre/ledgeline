@@ -77,9 +77,12 @@ fn render_one_block_to_a_file_or_stdout() {
     let (code, _, stderr) = run(&["-o", "/dev/null"], &hledger);
     assert_eq!(code, 2, "several charts need --block");
     assert!(stderr.contains("--block"), "{stderr}");
-    let (code, _, stderr) = run(&["--today", "12/07/2026"], &hledger);
-    assert_eq!(code, 2);
-    assert!(stderr.contains("YYYY-MM-DD"), "{stderr}");
+    // The shape is wrong, or there is no such day.
+    for day in ["12/07/2026", "2026-13-45", "2026-02-30"] {
+        let (code, _, stderr) = run(&["--today", day], &hledger);
+        assert_eq!(code, 2, "{day}");
+        assert!(stderr.contains("YYYY-MM-DD"), "{day}: {stderr}");
+    }
 
     // A folder under a plain file can't be made, on any system (`/dev/null/x`
     // is an ordinary path on Windows).

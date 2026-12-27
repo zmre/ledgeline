@@ -56,7 +56,7 @@
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import ErrorToast from "#ui/components/ErrorToast.svelte";
     import DepthSlider from "#lib/insights/DepthSlider.svelte";
-    import {decToInput} from "#lib/api/editMapping.js";
+    import {decToInput, markFor} from "#lib/api/editMapping.js";
     import {exportBudgetXlsx} from "#lib/export/xlsx.js";
     import BudgetTable from "#lib/reports/ui/BudgetTable.svelte";
     import {rowGoals, type GoalRef, type RowGoals} from "#lib/budget/rowGoals.js";
@@ -276,7 +276,7 @@
             account: goal.account,
             // The magnitude, exactly as the engine offers it — never the signed
             // amount, so an income goal opens showing what the user typed.
-            amount: goal.entry === null ? "" : decToInput(goal.entry.value),
+            amount: goal.entry === null ? "" : decToInput(goal.entry.value, markFor(goal.entry.commodity)),
         };
     }
 

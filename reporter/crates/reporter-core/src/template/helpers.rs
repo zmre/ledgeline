@@ -49,6 +49,14 @@ fn fail(message: impl Into<String>) -> tera::Error {
     tera::Error::message(message.into())
 }
 
+/// Refuse to go on past the render's deadline.
+fn in_time() -> TeraResult<()> {
+    if super::out_of_time() {
+        return Err(fail("out of time"));
+    }
+    Ok(())
+}
+
 /// A number from a value: a number, or a numeric string (an exact
 /// `quantity`).
 fn as_number(value: &Value) -> Option<f64> {
@@ -75,7 +83,10 @@ fn numbers(list: &[Value], kwargs: &Kwargs) -> TeraResult<Vec<f64>> {
         .collect())
 }
 
+/// A list to work over. Every helper that reads one comes through here, so
+/// this is where a runaway loop around it is stopped.
 fn list(value: &Value, filter: &str) -> TeraResult<Vec<Value>> {
+    in_time()?;
     value
         .as_array()
         .map(<[Value]>::to_vec)
@@ -251,6 +262,7 @@ fn sparkline_svg(value: &Value, kwargs: Kwargs, _: &State) -> TeraResult<Value> 
 }
 
 fn range(kwargs: Kwargs, _: &State) -> TeraResult<Vec<i64>> {
+    in_time()?;
     let start = kwargs.get::<i64>("start")?.unwrap_or(0);
     let end = kwargs.must_get::<i64>("end")?;
     let step = kwargs.get::<i64>("step_by")?.unwrap_or(1);

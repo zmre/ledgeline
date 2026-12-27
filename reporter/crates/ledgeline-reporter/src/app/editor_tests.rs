@@ -1041,3 +1041,165 @@ async fn any_other_change_on_disk_is_still_a_conflict() {
             .contains("Written elsewhere.")
     );
 }
+
+// A folder of receipts with more files than the list has room for still
+// shows the folders beside them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_full_of_files_still_lists_its_subfolders() {
+    let h = harness();
+    for n in 0..600 {
+        write_file(&h, &format!("receipts/{n:03}.txt"), "");
+    }
+    let years: Vec<String> = (2001..2041).map(|y| format!("receipts/{y}")).collect();
+    for year in &years {
+        std::fs::create_dir_all(h.root.join(year)).unwrap();
+    }
+    let (_, body) = call(&h.router, "GET", "/api/editor/folders", None).await;
+    let folders = body["folders"].as_array().unwrap();
+    let missing: Vec<&String> = years
+        .iter()
+        .filter(|year| !folders.contains(&json!(year)))
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+// Match payments by is shared with Ledgeline and the Invoicer: a change made
+// there while the folder is open counts from the next render.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_payment_matching_setting_counts_at_once() {
+    use ledgeline_core::accrual::receivables::Matching;
+    use ledgeline_core::vault::VaultPath;
+    let h = harness();
+    let folder = h.state.folder().expect("open");
+    let journals = [VaultPath::new("all.journal").unwrap()];
+    let before = folder.inputs(&journals).expect("a pre-flight");
+    assert_eq!(before.aging_match(), Ok(Matching::Tagged));
+    let file = h
+        .state
+        .app_dirs()
+        .config_file(ledgeline_core::ui_prefs::GLOBAL_FILE)
+        .expect("a config dir");
+    std::fs::create_dir_all(file.parent().expect("a parent")).unwrap();
+    std::fs::write(&file, "receivableMatching = \"fifo\"\n").unwrap();
+    let after = folder.inputs(&journals).expect("a pre-flight");
+    assert_eq!(after.aging_match(), Ok(Matching::Fifo));
+    let again = folder.inputs(&journals).expect("a pre-flight");
+    assert!(Arc::ptr_eq(&after, &again), "parsed again only on a change");
+}
+
+// The builder and New report read every journal of the report, not only the
+// first: whichever order they are named in, both journals' trackers and tags
+// are offered.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_journal_of_a_report_offers_its_trackers_and_tags() {
+    let h = harness();
+    write_file(
+        &h,
+        "two/spend.journal",
+        "2026-01-01 Shop  ; trip:rome\n    expenses:food  $3\n    assets:cash\n",
+    );
+    write_file(
+        &h,
+        "two/fit.journal",
+        "account fit:run  ; track: sum, unit: mi\n\n2026-01-01 run  ; route:hill\n    (fit:run)  3 mi\n",
+    );
+    for (name, journals) in [
+        ("a", "[two/spend.journal, two/fit.journal]"),
+        ("b", "[two/fit.journal, two/spend.journal]"),
+    ] {
+        write_file(
+            &h,
+            &format!("{name}.md"),
+            &format!(
+                "---\ntype: report\njournal: {journals}\n---\n\n```ledgeline-report\nbal\n```\n"
+            ),
+        );
+        let get = |route: &str| {
+            let (router, uri) = (h.router.clone(), format!("{route}?path={name}.md"));
+            async move { call(&router, "GET", &uri, None).await.1 }
+        };
+        let trackers = get("/api/editor/trackers").await;
+        assert_eq!(
+            trackers[0]["account"],
+            json!("fit:run"),
+            "{name}: {trackers}"
+        );
+        let tags = get("/api/editor/pivots").await["tags"].clone();
+        for tag in ["trip", "route"] {
+            assert!(
+                tags.as_array().unwrap().contains(&json!(tag)),
+                "{name}: {tags}"
+            );
+        }
+        let new = get("/api/editor/new").await;
+        let starters: Vec<&str> = new["starters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["id"].as_str())
+            .collect();
+        assert!(starters.contains(&"money"), "{name}: {starters:?}");
+        assert!(starters.contains(&"trackers"), "{name}: {starters:?}");
+    }
+    let (status, made) = call(
+        &h.router,
+        "POST",
+        "/api/editor/new",
+        Some(json!({"kind": "starter", "id": "trackers", "title": "Mine",
+            "journals": ["two/spend.journal", "two/fit.journal"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let text = std::fs::read_to_string(h.root.join(made["path"].as_str().unwrap())).unwrap();
+    assert!(text.contains("fit:run"), "{text}");
+}
+
+/// A report whose blocks need no hledger, saved as `reports/native.md`.
+fn native_report(h: &Harness) {
+    write_file(
+        h,
+        "reports/native.md",
+        "---\ntype: report\njournal: ../all.journal\n---\n\n```ledgeline-report\nbalances receivable --by customer\n```\n",
+    );
+}
+
+// Refresh snapshots tells the page only when it wrote something.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_that_changes_nothing_is_not_announced() {
+    let h = harness();
+    native_report(&h);
+    let refresh = || {
+        let router = h.router.clone();
+        async move {
+            let body = json!({"path": "reports/native.md"});
+            call(&router, "POST", "/api/editor/snapshots", Some(body)).await
+        }
+    };
+    assert_eq!(refresh().await.1["changed"], json!(true));
+    // Past the watcher's own news of that write.
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let mut changes = h.state.folder().expect("open").subscribe();
+    assert_eq!(refresh().await.1["changed"], json!(false));
+    assert!(changes.try_recv().is_err(), "nothing changed, nothing said");
+}
+
+// The report changed on disk while its snapshots were made: the same answer
+// as any other editor route gives.
+#[test]
+fn a_snapshot_write_overtaken_by_an_edit_is_a_conflict() {
+    use axum::response::IntoResponse as _;
+    use reporter_core::edit::store::StoreError as EditStoreError;
+    use reporter_core::snapshot::store::StoreError;
+
+    use super::EmbedFailure;
+    let status = |failure: EmbedFailure| super::embed_error(failure).into_response().status();
+    let path = "reports/a.md".to_string();
+    assert_eq!(
+        status(EmbedFailure::Write(StoreError::Changed(path.clone()))),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        status(EmbedFailure::Open(EditStoreError::Changed(path))),
+        StatusCode::CONFLICT
+    );
+}

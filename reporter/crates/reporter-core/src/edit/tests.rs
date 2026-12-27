@@ -2,7 +2,7 @@ use proptest::prelude::*;
 
 use super::create::{
     Found, GALLERY, Preset, duplicate_text, file_name_for, gallery_copy, preset_text, starter_text,
-    starters,
+    starters, tracker_blocks,
 };
 use super::*;
 use crate::grammar::{NoArgsFiles, normalise};
@@ -151,6 +151,51 @@ fn insert_inline_and_as_a_section() {
 }
 
 #[test]
+fn insert_with_a_heading_goes_where_a_block_would() {
+    let first = id_of(DOC, 0);
+    let edited = insert_block_under(
+        DOC,
+        Some(&first),
+        Some(" Coffee "),
+        "bal expenses:coffee -M",
+        Placement::Auto,
+    )
+    .unwrap();
+    assert!(
+        edited
+            .text
+            .contains("\n\n## Coffee\n\n```ledgeline-report\nbal expenses:coffee -M\n```\n"),
+        "{}",
+        edited.text
+    );
+    assert_eq!(edited.id, Some(id_of(&edited.text, 1)));
+    // A dashboard with CRLF line ends and embedded images: a section of its
+    // own, before the images, in the report's line ends.
+    let dash = "---\ntype: report\ngrid-template: '\"a b\" / 1fr 1fr'\n---\n\n```ledgeline-report\nbal a\n```\n\n<!-- ledgeline-report:images -->\n[lr-0000abcd]: x.snapshots/lr-0000abcd.svg\n<!-- /ledgeline-report:images -->\n"
+        .replace('\n', "\r\n");
+    let edited = insert_block_under(&dash, None, Some("B"), "bal b", Placement::Auto).unwrap();
+    assert!(
+        edited.text.contains(
+            "---\r\n\r\n## B\r\n\r\n```ledgeline-report\r\nbal b\r\n```\r\n\r\n<!-- ledgeline-report:images -->"
+        ),
+        "{}",
+        edited.text
+    );
+    assert_eq!(
+        edited.text.matches('\n').count(),
+        edited.text.matches("\r\n").count()
+    );
+    // Blank is none; two lines is refused.
+    let plain = insert_block(DOC, Some(&first), "bal b", Placement::Auto).unwrap();
+    let blank = insert_block_under(DOC, Some(&first), Some("  "), "bal b", Placement::Auto);
+    assert_eq!(blank.unwrap(), plain);
+    assert_eq!(
+        insert_block_under(DOC, None, Some("a\nb"), "bal b", Placement::Auto),
+        Err(EditError::Heading)
+    );
+}
+
+#[test]
 fn delete_removes_the_block_and_an_empty_section() {
     let id = id_of(DOC, 1);
     let edited = delete_block(DOC, &id).unwrap();
@@ -266,6 +311,80 @@ fn presets_and_starters_parse_and_validate() {
         for block in &Report::parse(&text).blocks {
             block.body.data_spec(&NoArgsFiles).unwrap();
         }
+    }
+}
+
+fn found_in(journal: &str) -> Found {
+    Found::read(&ledgeline_core::parse_journal(journal, "x.journal").expect("parses"))
+}
+
+#[test]
+fn the_money_tiles_read_every_spending_and_earning_account() {
+    // Two top-level accounts of each type: the first by name isn't all.
+    let two = found_in(
+        "account cogs  ; type: X\naccount expenses  ; type: X\naccount consulting  ; type: R\naccount income  ; type: R\n\n2026-12-01 a\n    cogs  $100\n    expenses:food  $40\n    consulting  $-90\n    income:pay  $-60\n    assets:bank\n",
+    );
+    assert_eq!(two.expenses.as_deref(), Some("type:X"));
+    assert_eq!(two.income.as_deref(), Some("type:R"));
+    let text = preset_text(Preset::TwoColumns, "T", None, &two);
+    assert!(
+        text.contains("bal type:X -M -b \"this month\"\n\nValue\n  title=\"Spent this month\""),
+        "{text}"
+    );
+    assert!(text.contains("bal type:R -M -b \"this month\" --invert"));
+    assert!(
+        starter_text("money", None, &two)
+            .unwrap()
+            .contains("bal type:X -b \"this year\" --depth=2")
+    );
+    for block in &Report::parse(&text).blocks {
+        block.body.data_spec(&NoArgsFiles).unwrap();
+    }
+    // One of each keeps its name, which says more.
+    let one =
+        found_in("2026-12-01 a\n    expenses:food  $40\n    income:pay  $-60\n    assets:bank\n");
+    assert_eq!(one.expenses.as_deref(), Some("expenses"));
+    assert_eq!(one.income.as_deref(), Some("income"));
+}
+
+#[test]
+fn a_trackers_block_reads_that_account_only() {
+    let found = found_in(
+        "account fitness:run  ; track: sum\naccount fitness:running  ; track: sum\naccount mood  ; track: score\n\n2026-12-01 a\n    (fitness:run)  3 mi\n    (fitness:running)  9 mi\n    (mood)  4\n",
+    );
+    let body = |account: &str| {
+        tracker_blocks(&found)
+            .into_iter()
+            .find(|b| b.account == account)
+            .unwrap()
+            .body
+    };
+    assert!(
+        body("fitness:run").starts_with("bal '^fitness:run(:|$)' -W -b \"12 weeks ago\"\n"),
+        "{}",
+        body("fitness:run")
+    );
+    // A register's line is a running total; a score is each day's.
+    assert!(
+        body("mood").starts_with("bal '^mood(:|$)' -D -b \"12 weeks ago\"\n\nLine\n"),
+        "{}",
+        body("mood")
+    );
+    let tiles = preset_text(Preset::KpiRow, "T", None, &found);
+    assert!(
+        tiles.contains("bal '^fitness:run(:|$)' -M -b \"this month\"\n\nValue\n"),
+        "{tiles}"
+    );
+    // A score is averaged over the days that have one, never added up.
+    assert!(
+        tiles.contains(
+            "bal '^mood(:|$)' -D -b \"30 days ago\"\n\nAverage\n  title=\"Mood, last 30 days\"\n  skip-empty=yes\n"
+        ),
+        "{tiles}"
+    );
+    for block in &Report::parse(&tiles).blocks {
+        assert!(block.body.warnings.is_empty());
+        block.body.data_spec(&NoArgsFiles).unwrap();
     }
 }
 
@@ -474,7 +593,7 @@ fn source_forms_round_trip_through_bodies() {
     let read = source::read("bal expenses -M", &NoArgsFiles);
     let built = source::build(&read.form.unwrap());
     assert_eq!(built.source, "bal expenses -M");
-    let body = source::with_source("bal expenses\n\nPie\n", &built.source);
+    let body = format!("{}\n\nPie\n", built.source);
     let id = id_of(DOC, 0);
     let out = rewrite_block(DOC, &id, &body).unwrap();
     assert!(out.contains("bal expenses -M\n\nPie\n```"));

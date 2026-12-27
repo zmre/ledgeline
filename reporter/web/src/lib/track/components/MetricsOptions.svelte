@@ -5,7 +5,7 @@
      filters the cards, `Enter` opens the first match's detail, `Escape`
      (or `↓`) clears it and hands the keys to the cards. -->
 <script lang="ts">
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {onMount, untrack} from "svelte";
     import ActionButton from "#lib/components/ActionButton.svelte";
     import {SORT_LABELS, SORTS, type TrackerSort} from "../find.js";

@@ -115,6 +115,8 @@ impl Shape<'_> {
             (Some(total), _) => Some(total),
             (None, [one]) => Some(one),
             (None, []) => None,
+            // An amount and the running total after it: not to be added up.
+            (None, [.., last]) if self.table.kind.is_detail() => Some(last),
             (None, cells) => {
                 summed = Cell::amount(Mixed::new(
                     cells

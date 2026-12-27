@@ -31,7 +31,7 @@ use ledgeline_core::edit::{JournalEditor, render_amount};
 use ledgeline_core::model::{Journal, PeriodExpr, PeriodicTransaction};
 use ledgeline_core::parse::parse_journal_in;
 use ledgeline_core::periodic::{self, GoalRequest, PeriodicDoc};
-use ledgeline_core::vault::{Vault, VaultError, VaultPath};
+use ledgeline_core::vault::{Vault, VaultPath};
 
 use super::TrackError;
 use super::entry::{Outside, amount_in};
@@ -256,6 +256,24 @@ pub fn set_goal(
                 && rule.postings.iter().any(|p| p.account.0 == tracker.account)
         })
         .map(|rule| rule.source_file.clone());
+    let other = journal
+        .periodic_transactions
+        .iter()
+        .filter(|rule| GoalPeriod::of(rule) == Some(period))
+        .flat_map(|rule| &rule.postings)
+        .find(|p| p.account.0 == tracker.account)
+        .and_then(|p| p.amounts.first())
+        .filter(|a| !tracker.counts_in(&a.commodity.0));
+    if let (Some(other), Some(_)) = (other, quantity) {
+        return Err(TrackError::Invalid(format!(
+            "the {} goal for {} is written as {}, not in {}; change it in the file, or remove it \
+             first",
+            period.words(),
+            tracker.account,
+            render_amount(other),
+            tracker.unit.as_deref().unwrap_or("plain numbers"),
+        )));
+    }
     let key = match (&existing, quantity) {
         (Some(key), _) => key.clone(),
         (None, None) => {
@@ -338,13 +356,7 @@ pub fn set_goal(
     )?;
     vault
         .replace(&file, new_text.as_bytes(), &revision)
-        .map_err(|error| match error {
-            VaultError::Changed { .. } => TrackError::Changed,
-            other => TrackError::Write {
-                path: file.to_string(),
-                message: std::io::Error::from(other.kind()).to_string(),
-            },
-        })?;
+        .map_err(|error| TrackError::writing(&file, &error))?;
     Ok(GoalWritten {
         file,
         changed: true,

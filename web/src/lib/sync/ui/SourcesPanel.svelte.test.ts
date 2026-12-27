@@ -74,6 +74,15 @@ describe("COMPONENT Sources", () => {
         expect(api.deleteSource).toHaveBeenCalledWith("acme-invoices");
     });
 
+    it("leaves a source on when pausing it is refused", async () => {
+        const api = await show();
+        api.patchSource.mockRejectedValueOnce(new Error("ledgeline.toml can't be written"));
+        const toggle = within(row("acme-invoices")).getByRole<HTMLInputElement>("checkbox", {name: "Run Acme invoices with Sync now"});
+        await fireEvent.click(toggle);
+        await vi.waitFor(() => expect(row("acme-invoices").textContent).toContain("ledgeline.toml can't be written"));
+        expect(toggle.checked).toBe(true);
+    });
+
     it("says a fetcher set up on another device quietly, with Set up here and Dismiss", async () => {
         const api = await show();
         const payouts = row("example-payouts");

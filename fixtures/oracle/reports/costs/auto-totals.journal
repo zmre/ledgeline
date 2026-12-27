@@ -1,0 +1,27 @@
+; Invented: auto posting rules that take back spending written with a total
+; cost, or with a cost only the entry's two commodities give. A rule's
+; negative multiplier turns the amount and its cost around together, and an
+; amountless leg takes the other side of that cost.
+
+= expenses:food
+    (budget:food)           *-1
+
+= expenses:travel
+    budget:travel           *-0.5
+    budget:pool
+
+2026-01-05 dinner
+    expenses:food             €50.00 @@ $60.00
+    assets:cash
+
+2026-01-12 market
+    expenses:food             €40.00
+    assets:cash              $-48.00
+
+2026-02-02 train
+    expenses:travel          €100.00 @@ $120.00
+    assets:cash
+
+2026-02-09 train ticket returned
+    expenses:travel          €-20.00 @@ $24.00
+    assets:cash

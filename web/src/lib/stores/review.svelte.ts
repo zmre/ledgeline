@@ -124,6 +124,9 @@ interface Run {
 }
 
 interface PendingSave {
+    /** The run it was made in (`epoch`), and that run's engine: a save outlives a run that is closed. */
+    epoch: number;
+    serverUrl: string;
     card: number;
     edits: WireBatchEdit[];
     resolve: (result: EditResult) => void;
@@ -351,6 +354,17 @@ function withoutEdited(sets: ReadonlyMap<number, SimilarSet>, edited: ReadonlyMa
     return next;
 }
 
+/** How many of the run on screen's own saves are still to land. A closed run's are not its business. */
+function countSaving(): void {
+    if ((run?.single ?? null) === null) saving = queue.filter((save) => save.epoch === epoch).length;
+}
+
+/** Saves of a closed run that failed: there is no card left to rewind to, so the page says so. */
+function reportUnsaved(lost: number, cause: EditFailure): void {
+    const what = lost === 1 ? "1 reviewed transaction wasn't saved" : `${lost} reviewed transactions weren't saved`;
+    editing.reportFailure({kind: cause.kind, message: `${what}: ${cause.message}`});
+}
+
 /** A save failed: rewind to its card, keep every draft, cancel what was queued behind it. */
 function stop(card: number, cause: EditFailure): void {
     const cancelled = queue;
@@ -364,34 +378,53 @@ function stop(card: number, cause: EditFailure): void {
 }
 
 async function drain(): Promise<void> {
+    // Failures of a closed run's saves, told once at the end.
+    let lost = 0;
+    let why: EditFailure | null = null;
+    const report = (): void => {
+        if (why !== null) reportUnsaved(lost, why);
+    };
     while (queue.length > 0) {
         const save = queue[0] as PendingSave;
-        const target = run;
-        if (target === null) return;
-        const started = epoch;
         try {
-            const result = decodeBatchResult(await api(target.serverUrl).batchTransactions({edits: save.edits}));
-            // The run was closed or reopened while this was in flight: the
-            // write landed, but there is no run left to fold it into.
-            if (started !== epoch) return;
-            queue.shift();
-            saving = queue.length;
-            applyResult(save.card, result.edited, result.generation);
+            const result = decodeBatchResult(await api(save.serverUrl).batchTransactions({edits: save.edits}));
+            queue = queue.filter((held) => held !== save);
+            countSaving();
+            // The run may have been closed or reopened while this was in
+            // flight: then there is no run left to fold it into.
+            if (save.epoch === epoch) {
+                applyResult(save.card, result.edited, result.generation);
+                prefetch();
+            }
             save.resolve({ok: true});
-            prefetch();
         } catch (cause) {
-            if (started !== epoch) return;
-            queue.shift();
             const classified = classify(cause);
+            queue = queue.filter((held) => held !== save);
+            if (save.epoch !== epoch) {
+                lost += 1;
+                why ??= classified;
+                save.resolve({ok: false, failure: classified});
+                // Each transaction stands on its own, so the rest are still
+                // tried, unless it is the engine that is missing.
+                if (classified.kind === "network" || classified.kind === "unavailable") {
+                    const rest = queue.filter((held) => held.epoch === save.epoch);
+                    queue = queue.filter((held) => held.epoch !== save.epoch);
+                    lost += rest.length;
+                    for (const held of rest) held.resolve({ok: false, failure: classified});
+                }
+                countSaving();
+                continue;
+            }
             stop(save.card, classified);
-            saving = 0;
+            countSaving();
             save.resolve({ok: false, failure: classified});
+            report();
             if (classified.kind === "conflict") void revalidate();
             void journal.refresh({force: true});
             return;
         }
     }
-    saving = 0;
+    report();
     // The journal page catches up as after any edit; the overlay never waits for it.
     void journal.refresh({force: true});
     void revalidate();
@@ -539,7 +572,7 @@ export const review = {
     /** Open a run over `kind` as of the browser's today. Resolves once the first page is in. */
     async open(kind: QueueKind, options: RunOptions = {}): Promise<void> {
         const serverUrl = settings.serverUrl;
-        resetReview();
+        forgetRun();
         if (serverUrl === null) {
             error = "No server is configured.";
             return;
@@ -584,7 +617,7 @@ export const review = {
      */
     openStaged(kind: StagedKind, items: readonly StagedTxn[], sink: StagedSink): void {
         const serverUrl = settings.serverUrl;
-        resetReview();
+        forgetRun();
         if (serverUrl === null) {
             error = "No server is configured.";
             return;
@@ -628,7 +661,7 @@ export const review = {
      */
     async openEdit(index: number): Promise<void> {
         const serverUrl = settings.serverUrl;
-        resetReview();
+        forgetRun();
         if (serverUrl === null) {
             error = "No server is configured.";
             return;
@@ -663,7 +696,7 @@ export const review = {
      */
     openAdd(blank: QueueItem): void {
         const serverUrl = settings.serverUrl;
-        resetReview();
+        forgetRun();
         if (serverUrl === null) {
             error = "No server is configured.";
             return;
@@ -738,7 +771,7 @@ export const review = {
 
     /** Close the run (the overlay's ✕): forget it. Saves already sent still land. */
     close(): void {
-        resetReview();
+        forgetRun();
     },
 
     /** Move to card `at` (clamped; `count` is the summary). */
@@ -761,6 +794,11 @@ export const review = {
     setDraft(draft: ReviewForm | null): void {
         if (cards[cursor] === undefined) return;
         cards = cards.map((held, at) => (at === cursor ? {...held, draft} : held));
+    },
+
+    /** Keep `draft` on the card for `index`, wherever the cursor is: a failed save moved the run off it. */
+    keepDraft(index: number, draft: ReviewForm): void {
+        cards = cards.map((held) => (indexOf(held) === index && held.status === "open" ? {...held, draft} : held));
     },
 
     /**
@@ -787,6 +825,7 @@ export const review = {
         const card = cards[cursor];
         if (card === undefined || run === null) return Promise.resolve({ok: false, failure: {kind: "unknown", message: "There is no card to save."}});
         if (run.source === "staged") return Promise.resolve(saveStaged(card, ops, similar));
+        const {serverUrl} = run;
         const entries = [{txn: card.item, ops}, ...similar.filter((entry) => entry.ops.length > 0)];
         const unprintable = entries.find((entry) => entry.txn.fingerprint === null);
         if (unprintable !== undefined) {
@@ -800,8 +839,8 @@ export const review = {
         failure = null;
         cards = cards.map((held, at) => (at === cursor ? {...held, status: "saving"} : held));
         const busy = new Set(edits.slice(1).map((edit) => edit.index));
-        const result = new Promise<EditResult>((resolve) => queue.push({card: indexOf(card), edits, resolve}));
-        saving = queue.length;
+        const result = new Promise<EditResult>((resolve) => queue.push({epoch, serverUrl, card: indexOf(card), edits, resolve}));
+        countSaving();
         review.go(nextFree(cursor, busy));
         startDrain();
         return result;
@@ -919,8 +958,8 @@ async function settleSingle(card: ReviewCard, write: () => Promise<SingleOutcome
     return result;
 }
 
-/** Test seam: forget the run (vitest runs every test against one module instance). */
-export function resetReview(): void {
+/** Forget the run. Its queued saves are left to `drain`: the user already moved on from those cards as done. */
+function forgetRun(): void {
     epoch += 1;
     revalidation += 1;
     run = null;
@@ -933,8 +972,12 @@ export function resetReview(): void {
     similarCache = new Map();
     saving = 0;
     inflight.clear();
-    for (const save of queue) save.resolve({ok: false, failure: {kind: "unknown", message: "The review was closed."}});
-    queue = [];
     paging = false;
     suggestion += 1;
+}
+
+/** Test seam: forget the run and what it had still to save (vitest runs every test against one module instance). */
+export function resetReview(): void {
+    forgetRun();
+    queue = [];
 }

@@ -107,7 +107,7 @@ meditate
 ```
 
 - The tracker is the word or words that name one tracker: the full account, a commodity alias, or the end of the name (`run` for `fitness:run`).
-- The value is a number with or without its unit (`3.1`, `3.1 mi`), a duration (`45m`, `1h30m`, `9:00-10:30`), or nothing for a check.
+- The value is a number with or without its unit (`3.1`, `3.1 mi`), a duration (`45m`, `1h30m`, `9:00-10:30`), or nothing for a check. A duration is written in hours, or in minutes for a tracker with `unit: min`.
 - `name:value` words are tags on the entry.
 - A date word moves the entry: `yesterday`, a weekday (`mon`, the latest one up to today), `12-03`, or an ISO date. The date shows as a chip you can change.
 - Anything after `;` is the note, written as the transaction's description.

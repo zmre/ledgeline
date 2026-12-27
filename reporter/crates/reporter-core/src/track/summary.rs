@@ -21,7 +21,8 @@
 //! (at most the goal, with something logged, when `better: down`). A negative
 //! goal (income or a liability, written the way hledger's budgets write it)
 //! is reached by going further below zero. With none,
-//! when anything was logged. `every weekday` goals make Saturday and Sunday
+//! when anything was logged (a correction that nets to 0 isn't; a score of 0
+//! is). `every weekday` goals make Saturday and Sunday
 //! rest days: neither counted nor breaking a streak.
 //!
 //! **Streaks** count done periods back from the current one. The current
@@ -29,8 +30,8 @@
 //! yet (the renderer's Streak rule). The best streak is the longest run since
 //! the first entry.
 //!
-//! Amounts in a commodity other than the tracker's unit are left out; bare
-//! numbers always count.
+//! Entries and goals in a commodity other than the tracker's unit are left
+//! out; bare numbers always count.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -41,6 +42,7 @@ use ledgeline_core::model::{Journal, PeriodExpr, Posting, Transaction};
 use super::goals::{Goal, GoalPeriod, Goals};
 use super::model::{Kind, Tracker, posting_date};
 use crate::render::Better;
+use crate::render::data::meets;
 use crate::render::dates::Day;
 
 /// How many days the dots show.
@@ -231,7 +233,7 @@ pub struct Entry {
 struct Tally {
     sum: Dec,
     count: u32,
-    /// A level's reading at the end of the day.
+    /// A level's reading at the end of the day (`sum` is then unused).
     reading: Option<Dec>,
 }
 
@@ -273,15 +275,31 @@ fn postings<'a>(
 
 /// The quantity a posting adds, in the tracker's unit (bare numbers always).
 fn quantity(tracker: &Tracker, posting: &Posting) -> Option<Dec> {
-    let unit = tracker.unit.as_deref().unwrap_or("");
     posting
         .amounts
         .iter()
-        .filter(|a| a.commodity.0.is_empty() || unit.is_empty() || a.commodity.0 == unit)
+        .filter(|a| tracker.counts_in(&a.commodity.0))
         .try_fold(None::<Dec>, |acc, a| {
             Some(Some(acc.unwrap_or(Dec::zero()).add(a.quantity).ok()?))
         })
         .flatten()
+}
+
+/// What a posting records: the quantity it adds, or a level's reading after
+/// it, with `running` the reading before it. `None` when none of it is in
+/// the tracker's unit.
+fn recorded(tracker: &Tracker, posting: &Posting, running: &mut Dec) -> Option<Dec> {
+    let amount = quantity(tracker, posting);
+    if tracker.kind != Kind::Level {
+        return amount;
+    }
+    *running = match &posting.balance_assertion {
+        Some(assertion) => tracker
+            .counts_in(&assertion.amount.commodity.0)
+            .then_some(assertion.amount.quantity)?,
+        None => running.add(amount?).unwrap_or(*running),
+    };
+    Some(*running)
 }
 
 impl Days {
@@ -289,23 +307,18 @@ impl Days {
         let mut by_day: BTreeMap<Day, Tally> = BTreeMap::new();
         let mut running = Dec::zero();
         for (_, posting, day) in postings(journal, tracker) {
+            let Some(value) = recorded(tracker, posting, &mut running) else {
+                continue;
+            };
             let tally = by_day.entry(day).or_insert(Tally {
                 sum: Dec::zero(),
                 count: 0,
                 reading: None,
             });
-            let amount = quantity(tracker, posting);
             if tracker.kind == Kind::Level {
-                running = match &posting.balance_assertion {
-                    Some(assertion) => assertion.amount.quantity,
-                    None => running
-                        .add(amount.unwrap_or(Dec::zero()))
-                        .unwrap_or(running),
-                };
-                tally.reading = Some(running);
-            }
-            if let Some(amount) = amount {
-                tally.sum = tally.sum.add(amount).unwrap_or(tally.sum);
+                tally.reading = Some(value);
+            } else {
+                tally.sum = tally.sum.add(value).unwrap_or(tally.sum);
             }
             tally.count += 1;
         }
@@ -345,8 +358,9 @@ impl Days {
         self.by_day.keys().next().copied()
     }
 
-    fn last(&self) -> Option<Day> {
-        self.by_day.keys().next_back().copied()
+    /// The last day with an entry, up to `today`.
+    fn last(&self, today: Day) -> Option<Day> {
+        self.by_day.range(..=today).next_back().map(|(day, _)| *day)
     }
 }
 
@@ -355,31 +369,16 @@ struct Rule {
     goal: Option<Dec>,
     better: Option<Better>,
     weekdays: bool,
+    /// Any entry is done, even a 0 (a score's lowest).
+    any_entry: bool,
 }
 
 impl Rule {
     fn done(&self, value: Option<Dec>) -> bool {
         match (value, self.goal) {
             (None, _) => false,
-            (Some(value), None) => !value.is_zero(),
-            (Some(value), Some(goal)) => {
-                // A negative goal is hledger's way of writing one for income
-                // or a liability (`~ monthly  income:pay  $-4000`): the
-                // entries are negative too, and "reaching" it means going
-                // further below zero. Compare both the other way up.
-                let (value, goal) = if goal < Dec::zero() {
-                    match (value.neg(), goal.neg()) {
-                        (Ok(value), Ok(goal)) => (value, goal),
-                        _ => return false,
-                    }
-                } else {
-                    (value, goal)
-                };
-                match self.better {
-                    Some(Better::Down) => value <= goal,
-                    _ => value >= goal,
-                }
-            }
+            (Some(value), None) => self.any_entry || !value.is_zero(),
+            (Some(value), Some(goal)) => meets(value, goal, self.better),
         }
     }
 
@@ -388,26 +387,40 @@ impl Rule {
     }
 }
 
-/// The card's period and goal: the first readable goal's that applies today,
-/// else the kind's default (see the [module docs](self)).
+/// The goal in force on `today`: the first of `goals` that applies then, is
+/// in the tracker's unit and recurs every period `wanted` takes, with its
+/// amount and those of the others of its period, which hledger adds.
+pub(super) fn goal_in_force<'a>(
+    tracker: &Tracker,
+    goals: &'a Goals,
+    today: Day,
+    wanted: impl Fn(GoalPeriod) -> bool,
+) -> Option<(GoalPeriod, &'a Goal, Dec)> {
+    let (day, tomorrow) = (today.iso(), today.plus(1).iso());
+    let current: Vec<(GoalPeriod, &Goal)> = goals
+        .budgets
+        .iter()
+        .filter(|g| {
+            g.applies(&day, &tomorrow) && tracker.counts_in(g.unit.as_deref().unwrap_or(""))
+        })
+        .filter_map(|g| Some((g.recurring.filter(|p| wanted(*p))?, g)))
+        .collect();
+    let &(period, goal) = current.first()?;
+    let amount = current
+        .iter()
+        .filter(|(p, _)| *p == period)
+        .fold(Dec::zero(), |acc, (_, g)| acc.add(g.amount).unwrap_or(acc));
+    Some((period, goal, amount))
+}
+
+/// The card's period and goal: the goal in force, else the kind's default
+/// (see the [module docs](self)).
 fn plan(
     tracker: &Tracker,
     goals: &Goals,
     today: Day,
 ) -> (Option<Span>, Option<Dec>, Option<String>, bool) {
-    let (day, tomorrow) = (today.iso(), today.plus(1).iso());
-    let current: Vec<(GoalPeriod, &Goal)> = goals
-        .budgets
-        .iter()
-        .filter(|g| g.applies(&day, &tomorrow))
-        .filter_map(|g| Some((g.recurring?, g)))
-        .collect();
-    if let Some(&(period, goal)) = current.first() {
-        // Goals of the same period add up, as hledger adds them.
-        let amount = current
-            .iter()
-            .filter(|(p, _)| *p == period)
-            .fold(Dec::zero(), |acc, (_, g)| acc.add(g.amount).unwrap_or(acc));
+    if let Some((period, goal, amount)) = goal_in_force(tracker, goals, today, |_| true) {
         // The dates of a dated goal aren't part of how often it recurs.
         let words = match goal.period {
             Some(_) => goal.period_text.clone(),
@@ -455,6 +468,7 @@ fn card_on(days: &Days, tracker: &Tracker, goals: &Goals, today: Day) -> Option<
         goal,
         better: tracker.better,
         weekdays,
+        any_entry: tracker.kind == Kind::Score,
     };
     let day_rule = Rule {
         // A daily goal judges the dots; a longer one doesn't.
@@ -484,7 +498,7 @@ fn card_on(days: &Days, tracker: &Tracker, goals: &Goals, today: Day) -> Option<
             goal_period: None,
             done: false,
             today: today_value,
-            last: days.last().map(Day::iso),
+            last: days.last(today).map(Day::iso),
             streak: None,
             days: dots,
         });
@@ -503,7 +517,7 @@ fn card_on(days: &Days, tracker: &Tracker, goals: &Goals, today: Day) -> Option<
         goal_period,
         done: rule.done(value),
         today: today_value,
-        last: days.last().map(Day::iso),
+        last: days.last(today).map(Day::iso),
         streak: Some(streak(days, &rule, span, start)),
         days: dots,
     })
@@ -552,18 +566,7 @@ pub fn recent(journal: &Journal, tracker: &Tracker, limit: usize) -> Vec<Entry> 
     let all: Vec<Entry> = postings(journal, tracker)
         .into_iter()
         .map(|(txn, posting, day)| {
-            let amount = quantity(tracker, posting);
-            let value = if tracker.kind == Kind::Level {
-                running = match &posting.balance_assertion {
-                    Some(assertion) => assertion.amount.quantity,
-                    None => running
-                        .add(amount.unwrap_or(Dec::zero()))
-                        .unwrap_or(running),
-                };
-                Some(running)
-            } else {
-                amount
-            };
+            let value = recorded(tracker, posting, &mut running);
             let unit = posting
                 .amounts
                 .first()
@@ -816,6 +819,7 @@ account mood  ; track: score, unit: pts, scale: 1-5
             goal: Some(Dec::new(2000, 0)),
             better: Some(Better::Down),
             weekdays: false,
+            any_entry: true,
         };
         assert!(!down.done(None));
         assert!(down.done(Some(Dec::new(1800, 0))));
@@ -861,6 +865,82 @@ account bike  ; track: sum, unit: km
 ";
         let card = card_of(text, "bike", "2026-12-01");
         assert_eq!(card.today, Some(Dec::new(10, 0)));
+    }
+
+    #[test]
+    fn an_entry_in_another_commodity_is_not_an_entry() {
+        // A limit in ounces isn't met by a cup.
+        let text = "\
+account drinks:soda  ; track: sum, unit: oz, better: down
+~ daily
+    (drinks:soda)  8 oz
+2026-12-01
+    (drinks:soda)  1 cup
+";
+        let card = card_of(text, "drinks:soda", "2026-12-01");
+        assert_eq!((card.value, card.done), (None, false));
+        assert_eq!(card.streak.map(|s| s.best), Some(0));
+        assert_eq!(card.last, None);
+
+        let text = "\
+account mood  ; track: score, unit: pts, scale: 1-5
+2026-12-01
+    (mood)  4 pts
+2026-12-01
+    (mood)  3 stars
+";
+        let card = card_of(text, "mood", "2026-12-01");
+        assert_eq!(card.value, Some(Dec::new(4, 0)), "the mean of the pts");
+
+        let text = "\
+account body:weight  ; track: level, unit: lb
+2026-12-01
+    (body:weight)  = 181 lb
+2026-12-03
+    (body:weight)  = 82 kg
+";
+        let card = card_of(text, "body:weight", "2026-12-04");
+        assert_eq!(card.value, Some(Dec::new(181, 0)));
+        let journal = books(text);
+        let trackers = Trackers::read(&journal);
+        let entries = recent(&journal, trackers.get("body:weight").unwrap(), 10);
+        let values: Vec<_> = entries.iter().map(|e| (e.value, e.unit.as_str())).collect();
+        assert_eq!(
+            values,
+            [(None, "kg"), (Some(Dec::new(181, 0)), "lb")],
+            "listed, but not as a reading in lb"
+        );
+    }
+
+    #[test]
+    fn a_goal_in_another_commodity_is_not_the_cards() {
+        let text = "\
+account bike  ; track: sum, unit: km
+~ weekly
+    (bike)  10 mi
+~ monthly
+    (bike)  50 km
+2026-12-01
+    (bike)  12 km
+";
+        let card = card_of(text, "bike", "2026-12-01");
+        assert_eq!(card.goal, Some(Dec::new(50, 0)));
+        assert_eq!(card.goal_period.as_deref(), Some("monthly"));
+    }
+
+    #[test]
+    fn a_score_of_zero_is_an_entry_and_tomorrows_is_not_the_last() {
+        let text = "\
+account pain  ; track: score, scale: 0-10
+2026-12-01
+    (pain)  0
+2026-12-08
+    (pain)  2
+";
+        let card = card_of(text, "pain", "2026-12-02");
+        assert!(card.done);
+        assert_eq!(card.streak.map(|s| s.current), Some(1));
+        assert_eq!(card.last.as_deref(), Some("2026-12-01"));
     }
 
     #[test]

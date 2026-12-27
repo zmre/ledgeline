@@ -15,7 +15,7 @@
 
 import type {MixedAmount} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
-import {fmt} from "#lib/format/amounts.js";
+import {fmt, shownSign, styleOf} from "#lib/format/amounts.js";
 import {extras as nonBaseLines, fmtBase} from "./insights/format";
 
 export interface AmountCell {
@@ -38,7 +38,11 @@ export interface AmountCell {
 export function amountCell(ma: MixedAmount, base: string | null, styles: ReadonlyMap<string, AmountStyle>, order: readonly string[] = []): AmountCell {
     if (base !== null) {
         const qty = ma.get(base);
-        return {text: fmtBase(ma, base, styles), negative: qty !== undefined && qty.m < 0n, extras: nonBaseLines(ma, base, styles)};
+        return {
+            text: fmtBase(ma, base, styles),
+            negative: qty !== undefined && shownSign(qty, styleOf(styles, base)) < 0,
+            extras: nonBaseLines(ma, base, styles),
+        };
     }
     const rank = (commodity: string): number => {
         const at = order.indexOf(commodity);
@@ -49,7 +53,7 @@ export function amountCell(ma: MixedAmount, base: string | null, styles: Readonl
     const [commodity, qty] = sorted[0];
     return {
         text: fmt(commodity, qty, styles),
-        negative: qty.m < 0n,
+        negative: shownSign(qty, styleOf(styles, commodity)) < 0,
         extras: sorted.slice(1).map(([c, q]) => fmt(c, q, styles)),
     };
 }

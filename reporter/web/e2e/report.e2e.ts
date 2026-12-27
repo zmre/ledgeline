@@ -5,7 +5,7 @@ import {blocksRendered, browseTo, openApp, reportFrame} from "./helpers";
 
 test("the folder's reports are listed and a report's blocks render", async ({page}) => {
     await openApp(page, SERVER_URL);
-    // MERGE SEAM (shell): the list is the Browse drawer now.
+    // The list is in the Browse drawer.
     await browseTo(page, "Health");
     await expect(page.getByTestId("report-title")).toHaveText("Health");
     await blocksRendered(page);

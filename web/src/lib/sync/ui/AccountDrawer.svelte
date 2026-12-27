@@ -8,6 +8,7 @@
 <script lang="ts">
     import {untrack} from "svelte";
     import {goto} from "$app/navigation";
+    import {storedChecked} from "#ui/components/storedChecked.js";
     import DateInput from "#ui/components/DateInput.svelte";
     import {importStore} from "#lib/imports/importStore.svelte.js";
     import AccountInput from "#ui/components/AccountInput.svelte";
@@ -218,6 +219,7 @@
                     class="toggle toggle-sm"
                     checked={account.enabled}
                     disabled={busy}
+                    {@attach storedChecked(account.enabled, busy)}
                     onchange={(e) => void patch({enabled: e.currentTarget.checked})}
                 />
                 Sync this account

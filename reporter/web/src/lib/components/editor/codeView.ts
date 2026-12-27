@@ -23,7 +23,7 @@ import {
     type DecorationSet,
     type ViewUpdate,
 } from "@codemirror/view";
-import {lineEndingOf, withLineEnding, type LineEnding} from "./lineEnding";
+import {lineEndingOf, withLineEnding, type LineEnding} from "#ui/format/lineEnding.js";
 
 export interface CodeViewOptions {
     doc: string;

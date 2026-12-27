@@ -114,11 +114,10 @@ pub(crate) enum Command {
     /// Import a statement without a window: convert, preview, and (unless
     /// `--dry-run`) write the CSV and append to the journal.
     ///
-    /// The same pipeline the New Transactions screen runs — see
-    /// `ledgeline::run_cli_import` — so a scripted import and a clicked one
-    /// cannot produce different journals. The screen shows the equivalent
-    /// command line for a run you have just set up, which is where these
-    /// arguments are meant to come from.
+    /// It does what the New Transactions screen does, so a scripted import and
+    /// a clicked one write the same journal. The easy way to get these
+    /// arguments is to set the import up on that screen, which shows the
+    /// command line for it.
     Import(ledgeline::CliImport),
     /// Export the journal for another app: QIF (one file per commodity, with
     /// a report of what QIF cannot carry) or one CSV row per posting in
@@ -126,8 +125,8 @@ pub(crate) enum Command {
     /// `--force`.
     Export(ledgeline::CliExport),
     /// Bank sync without a window: connect a SimpleFIN setup token,
-    /// list and link accounts, sync now, and show the status — the same
-    /// engine the Accounts tab uses. For dogfooding.
+    /// list and link accounts, sync now, and show the status. It syncs as the
+    /// Imports → Accounts tab does.
     Sync(ledgeline::CliSync),
     /// Time the native engine on a journal, as hledger's benchmarks time
     /// `hledger balance|print|register|stats`. Read-only; for development.
@@ -1007,6 +1006,41 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         parse_journal(&text, &source_name).expect("journal parses")
+    }
+
+    /// `--help` is read by people running the program, not reading its source:
+    /// no Rust paths, rustdoc links or notes to maintainers in it.
+    #[test]
+    fn the_help_text_is_written_for_users() {
+        fn visit(command: &mut clap::Command, path: &str, found: &mut Vec<String>) {
+            let help = command.render_long_help().to_string();
+            for (marker, line) in help.lines().flat_map(|line| {
+                [
+                    "[`",
+                    "ledgeline::",
+                    "ledgeline_core::",
+                    "own docs",
+                    "`clap`",
+                    "dogfood",
+                ]
+                .into_iter()
+                .filter(move |marker| line.contains(marker))
+                .map(move |marker| (marker, line))
+            }) {
+                found.push(format!("{path}: {marker:?} in {:?}", line.trim()));
+            }
+            for sub in command.get_subcommands_mut() {
+                let path = format!("{path} {}", sub.get_name());
+                visit(sub, &path, found);
+            }
+        }
+        let mut found = Vec::new();
+        visit(
+            &mut <Cli as clap::CommandFactory>::command(),
+            "ledgeline",
+            &mut found,
+        );
+        assert!(found.is_empty(), "{}", found.join("\n"));
     }
 
     /// A unique temp directory for one test, created fresh.

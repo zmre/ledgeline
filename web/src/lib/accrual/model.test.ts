@@ -1,7 +1,8 @@
 // The accrual UI's pure helpers: the Post-through date, the
 // source posting's tags, fresh ids, and specs on the way to the wire.
 
-import {describe, expect, it} from "vitest";
+import {afterEach, describe, expect, it} from "vitest";
+import {setInputMarks} from "#lib/api/editMapping.js";
 import {
     checkState,
     commentTag,
@@ -93,6 +94,8 @@ describe("UNIT accrual model: the source posting's tags", () => {
 });
 
 describe("UNIT accrual model: ids and specs", () => {
+    afterEach(() => setInputMarks(new Map(), "$"));
+
     it("draws six-character ids starting with a letter, avoiding taken ones", () => {
         let n = 0;
         const sequence = [0, 0, 0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
@@ -142,6 +145,21 @@ describe("UNIT accrual model: ids and specs", () => {
         expect(back.lines[0]?.quantity).toBe("-12000.00");
         expect(back.party).toEqual({kind: "customer", name: "Customer X"});
         expect(back.contract).toBe("renewal");
+    });
+
+    it("keeps a served quantity's dot in decimal-comma books: it goes back to the engine", () => {
+        setInputMarks(new Map([["EUR", {decimalPoint: ","}]]), "EUR");
+        const line = {sourceAccount: "liabilities:deferred-revenue", targetAccount: "revenue:sales", party: null};
+        const spec: ScheduleSpec = {
+            id: "cx1217",
+            lines: [{...line, total: {commodity: "EUR", quantity: {m: -120000n, p: 2}}}],
+            start: "2025-12-17",
+            term: {months: 12},
+            proration: "anniversary",
+            description: "Customer X Recognized",
+            headerTags: [],
+        };
+        expect(draftToWire(specToDraft(spec, "2025-12-17", null)).lines[0]?.quantity).toBe("-1200.00");
     });
 
     it("labels terms and descriptions", () => {

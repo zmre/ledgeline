@@ -593,6 +593,59 @@ fn streak_today_not_logged_and_rest_days() {
 }
 
 #[test]
+fn a_streak_ends_at_today_whatever_the_table_holds_after_it() {
+    // `-p "this month"` has a column for every day of the month.
+    let done = |n: usize| (0..n).map(|_| 1).chain(std::iter::repeat_n(0, 31 - n));
+    let month = |n: usize| {
+        table(
+            TableKind::Periodic,
+            days("2026-12-01", 31),
+            vec![row(
+                "habits:x",
+                done(n).map(|v| cell(&[("", v, 0)])).collect(),
+            )],
+        )
+    };
+    // Done through today, the 7th.
+    let r = render_text("Streak show=both score=yes", &month(7));
+    assert!(
+        r.alt_text.contains("current streak 7 days, best 7 days"),
+        "{}",
+        r.alt_text
+    );
+    let exact = table(
+        TableKind::Periodic,
+        days("2026-12-01", 7),
+        vec![row("habits:x", vec![cell(&[("", 1, 0)]); 7])],
+    );
+    assert_eq!(
+        r.alt_text,
+        render_text("Streak show=both score=yes", &exact).alt_text,
+        "the days to come don't lower the strength either"
+    );
+    assert!(!r.svg.unwrap().contains("2026-12-08"), "no dot after today");
+    // Not done yet today: the streak stands.
+    let r = render_text("Streak", &month(6));
+    assert!(
+        r.alt_text.contains("current streak 6 days"),
+        "{}",
+        r.alt_text
+    );
+    // A table that starts after today has nothing to count.
+    let later = table(
+        TableKind::Periodic,
+        days("2026-12-20", 3),
+        vec![row("habits:x", vec![cell(&[("", 1, 0)]); 3])],
+    );
+    let r = render_text("Streak", &later);
+    assert!(
+        r.alt_text.contains("current streak 0 days"),
+        "{}",
+        r.alt_text
+    );
+}
+
+#[test]
 fn actual_vs_goal_reads_each_row_in_its_commodity() {
     let t = table(
         TableKind::Budget,
@@ -633,6 +686,118 @@ fn actual_vs_goal_reads_each_row_in_its_commodity() {
     assert!(!r.svg.unwrap().contains(r#"fill-opacity="0.55""#));
     let r = render_text("ActualVsGoal", &money(&[("x", &[1])]));
     assert!(r.warnings.iter().any(|w| w.message.contains("--budget")));
+}
+
+/// One December budget row per (account, actual, goal), in cents.
+fn budget_of(rows: &[(&str, i128, i128)]) -> DataTable {
+    let mut columns = months(12);
+    table(
+        TableKind::Budget,
+        columns.split_off(11),
+        rows.iter()
+            .map(|(name, actual, goal)| {
+                row(
+                    name,
+                    vec![Cell {
+                        goal: Some(mixed(&[("$", *goal, 2)])),
+                        ..cell(&[("$", *actual, 2)])
+                    }],
+                )
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn a_value_on_the_wrong_side_of_zero_never_meets_its_goal() {
+    let year = |v: i128| money(&[("net", &[v])]);
+    let says = |text: &str, t: &DataTable| {
+        let svg = render_text(text, t).svg.unwrap();
+        (svg.contains("goal met"), svg.contains("over goal"))
+    };
+    // A loss against a profit goal.
+    assert_eq!(says("Value goal=1000", &year(-150_000)), (false, false));
+    assert_eq!(says("Value goal=1000", &year(150_000)), (true, false));
+    // Income as hledger writes it, with its goal written the same way.
+    assert_eq!(says("Value goal=-1000", &year(-150_000)), (true, false));
+    assert_eq!(says("Value goal=-1000", &year(-50_000)), (false, false));
+    assert_eq!(says("Value goal=-1000", &year(150_000)), (false, false));
+    // Money back isn't money over a limit.
+    let limit = "Value goal=400 better=down";
+    assert_eq!(says(limit, &year(-50_000)), (false, false));
+    assert_eq!(says(limit, &year(50_000)), (false, true));
+}
+
+#[test]
+fn actual_vs_goal_keeps_the_side_of_zero() {
+    // A net refund leaves the whole goal and more.
+    let r = render_text(
+        "ActualVsGoal",
+        &budget_of(&[("expenses:travel", -50_000, 40_000)]),
+    );
+    assert!(
+        r.alt_text.contains("$-500.00 of $400.00, $900.00 left"),
+        "{}",
+        r.alt_text
+    );
+    // Income's goals are negative, as its entries are: both read as amounts.
+    let r = render_text(
+        "ActualVsGoal",
+        &budget_of(&[
+            ("income:pay", -450_000, -400_000),
+            ("income:side", -30_000, -40_000),
+            ("income:tips", 5_000, -40_000),
+        ]),
+    );
+    for want in [
+        "$4500.00 of $4000.00, $500.00 above target",
+        "$300.00 of $400.00, $100.00 to go",
+        "$50.00 of $-400.00, $140.32 behind pace",
+    ] {
+        assert!(r.alt_text.contains(want), "{want}: {}", r.alt_text);
+    }
+    // A month with no goal of its own reads the way the row's others do.
+    let mut t = budget_of(&[("income:pay", -450_000, 0)]);
+    t.columns = months(12).split_off(10);
+    let earlier = Cell {
+        goal: Some(mixed(&[("$", -400_000, 2)])),
+        ..cell(&[("$", -400_000, 2)])
+    };
+    t.rows[0].cells.insert(0, earlier);
+    let r = render_text("ActualVsGoal", &t);
+    assert!(r.alt_text.contains("above target"), "{}", r.alt_text);
+}
+
+#[test]
+fn streaks_and_calendars_keep_the_side_of_zero() {
+    let daily = |values: [i128; 7], goal: i128| {
+        table(
+            TableKind::Budget,
+            days("2026-12-01", 7),
+            vec![row(
+                "x",
+                values
+                    .iter()
+                    .map(|v| Cell {
+                        value: mixed(&[("", *v, 0)]),
+                        goal: Some(mixed(&[("", goal, 0)])),
+                    })
+                    .collect(),
+            )],
+        )
+    };
+    let says = |t: &DataTable| {
+        (
+            render_text("Streak of=goal", t).alt_text,
+            render_text("Calendar weeks=2", t).alt_text,
+        )
+    };
+    let (streak, calendar) = says(&daily([5, 5, 5, 5, -5, 5, 5], 5));
+    assert!(streak.contains("current streak 2 days"), "{streak}");
+    assert!(calendar.contains("goal met on 6"), "{calendar}");
+    let (streak, calendar) = says(&daily([-5, -5, -5, 5, -5, -5, -6], -5));
+    assert!(streak.contains("current streak 3 days"), "{streak}");
+    assert!(calendar.contains("goal met on 6"), "{calendar}");
 }
 
 #[test]
@@ -877,6 +1042,7 @@ fn hints_set_direction_and_target() {
         account: "body".to_string(),
         better: Some(Better::Down),
         target: Some(Dec::new(175, 0)),
+        kind: None,
     });
     assert_eq!(
         c.hint("body:weight").map(|h| h.account.as_str()),
@@ -893,6 +1059,213 @@ fn hints_set_direction_and_target() {
         "{}",
         r.alt_text
     );
+}
+
+#[test]
+fn a_spending_account_is_one_by_its_type_not_its_name() {
+    let t = budget_of(&[
+        ("ausgaben:essen", 45_000, 40_000),
+        ("expenses:food", 45_000, 40_000),
+        ("lohn", 45_000, 40_000),
+    ]);
+    let mut c = ctx();
+    c.hints.push(AccountHint {
+        account: "ausgaben".to_string(),
+        better: None,
+        target: None,
+        kind: Some(AccountType::Expense),
+    });
+    let body = display("ActualVsGoal");
+    let alt = render(body.displays.first(), &t, &c).alt_text;
+    assert!(
+        alt.contains("ausgaben:essen $450.00 of $400.00, $50.00 over"),
+        "{alt}"
+    );
+    // Books that declare no types are read by hledger's own names.
+    assert!(
+        alt.contains("expenses:food $450.00 of $400.00, $50.00 over"),
+        "{alt}"
+    );
+    assert!(
+        alt.contains("lohn $450.00 of $400.00, $50.00 above"),
+        "{alt}"
+    );
+}
+
+#[test]
+fn a_limit_is_kept_by_staying_under_it() {
+    // Two cups a day at most; nothing logged on the 4th; five on the 6th.
+    let t = table(
+        TableKind::Budget,
+        days("2026-12-01", 7),
+        vec![row(
+            "caffeine",
+            [2, 1, 5, 0, 2, 5, 1]
+                .iter()
+                .map(|v| Cell {
+                    value: mixed(&[("", *v, 0)]),
+                    goal: Some(mixed(&[("", 2, 0)])),
+                })
+                .collect(),
+        )],
+    );
+    let mut c = ctx();
+    c.hints.push(AccountHint {
+        account: "caffeine".to_string(),
+        better: Some(Better::Down),
+        target: None,
+        kind: None,
+    });
+    let says = |text: &str, c: &RenderContext| {
+        let body = display(text);
+        render(body.displays.first(), &t, c)
+    };
+    let streak = says("Streak of=goal show=both", &c);
+    assert!(
+        streak
+            .alt_text
+            .contains("current streak 1 day, best 2 days"),
+        "{}",
+        streak.alt_text
+    );
+    let svg = streak.svg.unwrap();
+    assert!(svg.contains("2026-12-04: rest "), "nothing logged: {svg}");
+    assert!(svg.contains("2026-12-06: missed "), "over it: {svg}");
+    let calendar = says("Calendar weeks=2", &c);
+    assert!(
+        calendar.alt_text.contains("goal met on 4"),
+        "{}",
+        calendar.alt_text
+    );
+    // With no tag, the goal is one to reach.
+    let calendar = says("Calendar weeks=2", &ctx());
+    assert!(
+        calendar.alt_text.contains("goal met on 4"),
+        "2, 5, 2 and 5: {}",
+        calendar.alt_text
+    );
+    let streak = says("Streak of=goal", &ctx());
+    assert!(
+        streak.alt_text.contains("current streak 2 days"),
+        "{}",
+        streak.alt_text
+    );
+}
+
+#[test]
+fn a_target_with_no_direction_gives_no_verdict() {
+    let t = table(
+        TableKind::Periodic,
+        months(1),
+        vec![row("health:weight", vec![cell(&[("", 179, 0)])])],
+    );
+    let with = |better: Option<Better>, text: &str| {
+        let mut c = ctx();
+        c.hints.push(AccountHint {
+            account: "health:weight".to_string(),
+            better,
+            target: Some(Dec::new(170, 0)),
+            kind: None,
+        });
+        let body = display(text);
+        render(body.displays.first(), &t, &c).svg.unwrap()
+    };
+    let plain = with(None, "Value");
+    assert!(plain.contains("105% of 170 goal"), "{plain}");
+    assert!(!plain.contains("goal met"), "{plain}");
+    assert!(with(Some(Better::Down), "Value").contains("over goal"));
+    assert!(with(Some(Better::Up), "Value").contains("goal met"));
+    // A goal typed on the block is one to reach, unless it says otherwise.
+    assert!(with(None, "Value goal=170").contains("goal met"));
+}
+
+#[test]
+fn a_values_total_is_the_tables_own() {
+    // Month-end balances (`-H`): hledger's row total is the last of them.
+    let mut t = money(&[("assets:bank", &[100_000, 200_000, 50_000])]);
+    t.rows[0].total = Some(cell(&[("$", 50_000, 2)]));
+    let says = |text: &str, t: &DataTable| render_text(text, t).alt_text;
+    let alt = says("Value of=total", &t);
+    assert!(alt.contains("$500.00"), "no totals row: {alt}");
+    let mut totals = t.rows[0].clone();
+    totals.name = "Total".to_string();
+    t.rows
+        .push(row("assets:cash", vec![cell(&[("$", 0, 2)]); 3]));
+    t.totals = Some(totals);
+    let alt = says("Value of=total", &t);
+    assert!(alt.contains("$500.00"), "the totals row's: {alt}");
+    let alt = says("Value of=total invert", &t);
+    assert!(alt.contains("$-500.00"), "{alt}");
+    // A register's amounts are running totals.
+    let r = register(&[
+        ("2026-01-05", "pay", "assets:bank", 1000, 1000),
+        ("2026-02-05", "pay", "assets:bank", 500, 1500),
+    ]);
+    let last = says("Value", &r);
+    let total = says("Value of=total", &r);
+    let amount = |alt: &str| {
+        alt.split_once(": ")
+            .unwrap()
+            .1
+            .split(' ')
+            .next()
+            .unwrap()
+            .trim_end_matches('.')
+            .to_string()
+    };
+    assert_eq!(amount(&last), amount(&total), "{last} / {total}");
+    // Changes still add up.
+    let sums = money(&[("expenses:food", &[1_000, 2_000, 500])]);
+    let alt = says("Value of=total", &sums);
+    assert!(alt.contains("$35.00"), "{alt}");
+}
+
+#[test]
+fn a_week_is_compared_with_the_one_52_weeks_before() {
+    let first = dates::Day::parse("2025-11-24").unwrap();
+    let weeks: Vec<Column> = (0..54)
+        .map(|i| {
+            let d = first.plus(7 * i);
+            Column {
+                label: d.iso(),
+                period: Some(Period {
+                    start: Some(d.iso()),
+                    end: Some(d.plus(7).iso()),
+                }),
+            }
+        })
+        .collect();
+    let cells = (0..54).map(|i| cell(&[("", 100 + i, 0)])).collect();
+    let t = table(TableKind::Periodic, weeks, vec![row("fitness:run", cells)]);
+    let r = render_text("ValueChange compare=year-ago show=abs", &t);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    assert!(r.alt_text.contains("153, +52 vs"), "{}", r.alt_text);
+}
+
+#[test]
+fn streaks_left_out_are_said() {
+    let rows = |n: usize| {
+        table(
+            TableKind::Periodic,
+            days("2026-12-01", 2),
+            (0..n)
+                .map(|i| row(&format!("habits:h{i}"), vec![cell(&[("", 1, 0)]); 2]))
+                .collect(),
+        )
+    };
+    let warned = |text: &str, n: usize| {
+        render_text(text, &rows(n))
+            .warnings
+            .iter()
+            .map(|w| w.message.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        warned("Streak", 8),
+        ["showing the first 6 of 8 rows; `limit=8` shows them all"]
+    );
+    assert!(warned("Streak", 6).is_empty());
+    assert!(warned("Streak limit=3", 8).is_empty(), "asked for");
 }
 
 #[test]

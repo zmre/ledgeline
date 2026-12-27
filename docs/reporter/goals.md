@@ -33,6 +33,8 @@ A rule's `from` and `to` say when its goal applies. To raise a goal and keep the
 
 Income and liability entries are negative in hledger, so their goals are too: `~ monthly` with `(income:freelance)  $-4000`. A negative goal is reached by going further below zero, so $-4500 reaches it and $-3000 doesn't. The ring and the streak count it that way.
 
+Charts read goals the same way, and an amount on the other side of zero from its goal is no progress toward it: a $-1500 loss doesn't meet a $1000 goal, and a refund isn't spending. So a `goal=` you type over income is negative too (`Value goal=-4000`), or add `--invert` to the source to show the income as a positive number and give it a positive goal.
+
 ## Rest days
 
 `~ every weekday` sets a goal for Monday to Friday only. Weekends have no goal, so they're rest days: a [Streak](display-types.md#streak) with `of=goal` skips them instead of counting them as missed. The Metrics card does the same.

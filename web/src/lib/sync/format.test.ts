@@ -1,4 +1,4 @@
-import {describe, expect, it} from "vitest";
+import {afterEach, describe, expect, it} from "vitest";
 import {FIXTURE_LAST_SYNC, FIXTURE_NEXT_AUTO, FIXTURE_NOW} from "./fixtures";
 import {clock, daysBetween, formatMoney, localIso, negate, shortDate, UNKNOWN_TIME, when} from "./format";
 
@@ -49,5 +49,20 @@ describe("UNIT sync format", () => {
             expect(localIso(bad)).toBe("");
         }
         expect(shortDate("9999-99-99", "2026-11-14")).not.toBe("");
+    });
+});
+
+describe("UNIT sync format across a clock change", () => {
+    const zone = process.env.TZ;
+    afterEach(() => (process.env.TZ = zone));
+
+    it("counts calendar days, not lengths of 24 hours, east of UTC too", () => {
+        // New Zealand: clocks go back on 2026-04-05 and forward on 2026-09-27.
+        process.env.TZ = "Pacific/Auckland";
+        expect(new Date(2026, 3, 5).getTimezoneOffset()).toBe(-780);
+        expect(daysBetween("2026-04-05", "2026-04-06")).toBe(1);
+        expect(daysBetween("2026-09-27", "2026-09-28")).toBe(1);
+        const noon = (day: number): number => new Date(2026, 3, day, 12).getTime() / 1000;
+        expect(when(noon(5), noon(6), "en-US")).toBe("yesterday 12:00 PM");
     });
 });

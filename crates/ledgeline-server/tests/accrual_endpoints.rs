@@ -391,6 +391,33 @@ async fn save_writes_the_source_then_the_rules() {
 }
 
 #[tokio::test]
+async fn a_schedule_amount_with_a_decimal_comma_is_refused() {
+    let dir = fixture_copy(false, false);
+    let (state, _scratch) = state_in(&dir);
+    let rules_before = read(&dir, "recognition.journal");
+    let body = json!({
+        "schedules": [{
+            "id": "nt1110",
+            "lines": [{
+                "sourceAccount": "liabilities:deferred-revenue",
+                "targetAccount": "revenue:subscriptions",
+                "commodity": "$",
+                "quantity": "-1200,00"
+            }],
+            "start": "2026-11-10",
+            "term": {"months": 12},
+            "description": "Northwind Traders Recognized"
+        }],
+        "today": TODAY
+    });
+    for route in ["/api/recognition/preview", "/api/recognition/save"] {
+        let (status, answer) = send(&state, "POST", route, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{route}: {answer}");
+    }
+    assert_eq!(read(&dir, "recognition.journal"), rules_before);
+}
+
+#[tokio::test]
 async fn a_restatement_with_a_closed_period_previews_and_applies_one_adjustment() {
     let dir = fixture_copy(false, false);
     let (state, _scratch) = state_in(&dir);

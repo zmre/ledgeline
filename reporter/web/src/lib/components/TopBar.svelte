@@ -55,7 +55,7 @@
         </ul>
     </nav>
     <div class="navbar-end min-w-0 gap-1">
-        <!-- MERGE SEAM (sync): Sync now and its status, when the books have sync. -->
+        <!-- Sync now and its status, when the books have sync. -->
         <SyncButton />
         {#if assistantStatus.enabled}
             <ActionButton

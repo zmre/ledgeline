@@ -5,7 +5,7 @@
      takes off. Deep folders show their last segments, the whole path in the
      tooltip, and nothing is wider than the drawer. -->
 <script lang="ts">
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {isNative} from "#ui/native/detect.js";

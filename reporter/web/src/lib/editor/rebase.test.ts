@@ -1,4 +1,4 @@
-// Saves after the file changed on disk (decisions 2026-12-09, item 2): the
+// Saves after the file changed on disk: the
 // predicates and the one-retry rebase, then the stores' rebase-or-conflict.
 import {ConflictError} from "#ui/api/client.js";
 import {beforeEach, describe, expect, it, vi} from "vitest";

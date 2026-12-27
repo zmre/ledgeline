@@ -10,6 +10,7 @@
     import type {AccountsEditorConfig} from "#ui/accounts/api.js";
     import type {AccountListing} from "#ui/accounts/types.js";
     import AccountsEditor from "#ui/accounts/ui/AccountsEditor.svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {goTab} from "#lib/nav.js";
     import {accountsApi, fetchAccountListing} from "#lib/track/accountsHost.js";
     import {track} from "#lib/track/store.svelte.js";
@@ -21,13 +22,19 @@
     // Dismissed suggestions last this session (Reporter keeps no per-folder settings file).
     const dismissed = new SvelteSet<string>();
 
+    /** Numbers the reads: an answer for an older one (another journal's, say) is dropped. */
+    let loadSeq = 0;
+
     async function load(): Promise<void> {
+        const seq = ++loadSeq;
         try {
             const loaded = await fetchAccountListing(track.today(), journal);
+            if (seq !== loadSeq) return;
             listing = loaded.listing;
             journal = loaded.journal;
             error = null;
         } catch (e) {
+            if (seq !== loadSeq) return;
             error = e instanceof Error ? e.message : String(e);
         }
     }
@@ -89,11 +96,14 @@
             {#each journals as j (j)}<option value={j}>{j}</option>{/each}
         </select>
     </div>
-    {#if error !== null}
-        <p class="text-error" role="alert">{error}</p>
+    {#if error !== null && listing === null}
+        <p class="text-error" role="alert">
+            {error} <button type="button" class="btn btn-xs" data-control onclick={() => void load()}>Try again</button>
+        </p>
     {:else if listing === null}
         <p class="text-base-content/60">Reading your accounts…</p>
     {:else}
+        <RefreshFailed error={error === null ? null : new Error(error)} onRetry={() => void load()} />
         <AccountsEditor {listing} {api} {config} />
     {/if}
 </section>

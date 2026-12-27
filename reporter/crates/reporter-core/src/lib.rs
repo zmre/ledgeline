@@ -35,7 +35,6 @@ pub mod edit;
 pub mod engine;
 pub mod grammar;
 pub mod health;
-// MERGE SEAM (layout): the dashboard layout editor's model.
 pub mod layout;
 pub mod native;
 pub mod redact;

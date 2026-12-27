@@ -15,6 +15,7 @@
      hosts. -->
 <script lang="ts">
     import {tick} from "svelte";
+    import {storedChecked} from "#ui/components/storedChecked.js";
     import {approveText, elsewhereText, sourceNotice} from "../device";
     import {KIND_LABELS, sourceLine, sourceReads} from "../sourceModel";
     import {syncStore} from "../syncStore.svelte";
@@ -153,6 +154,7 @@
                     class="toggle toggle-xs"
                     checked={source.enabled}
                     disabled={busy}
+                    {@attach storedChecked(source.enabled, busy)}
                     onchange={(e) => void toggle(e.currentTarget.checked)}
                     aria-label="Run {source.label} with Sync now"
                 />

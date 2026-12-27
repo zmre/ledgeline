@@ -134,7 +134,7 @@ check:
     cd invoicer/web && bun run check
     cd reporter/web && bun run check
 
-# CI's `spa` job runs the same three `bun run lint`s;
+# CI's `spa` job runs the same four `bun run lint`s;
 # it is in `pre-push` below too, so a push never finds out from CI.
 # prettier --check + eslint over the SPAs and the shared UI package
 lint:
@@ -203,13 +203,14 @@ git-journal:
 # No `build` step: the `e2e` recipe builds the SPA itself (before the binary,
 # so the same-origin CSP spec sees the real shell).
 #
-# `git-journal` is first and gates nothing: it only records, and it always
-# exits 0, so it runs even when a later check is about to fail the push.
-#
 # `timer-check` is the one step that goes beyond the PR gate: CI builds
 # Ledgeline Timer only for a release, so on a Mac this is where it is built
 # and its Rust half's tests run before a push. Elsewhere it does nothing.
-# Everything a PR is gated on that a laptop can run, plus the Timer on a Mac
+#
+# `e2e` is Ledgeline's browser suite only. Two more are left out to keep a push
+# short: `invoicer-e2e`, which CI runs on every PR, and `reporter-e2e`, which
+# nothing runs for you. Run them by hand after touching those apps.
+# What CI gates a PR on, except the Invoicer's browser tests; plus the Timer on a Mac
 pre-push: version-check spa-hash-check audit engine-check lint check test test-integration engine-test timer-check e2e
 
 # Regenerate the sample books both apps open ("Try with sample data", the
@@ -444,7 +445,7 @@ package-dmg: package-mac
 version:
     @./scripts/release.sh current
 
-# Three of the four places the version lives fail SILENTLY when they drift,
+# Most of the places the version lives fail SILENTLY when they drift,
 # which is why this is a CI job rather than a thing to remember. See
 # scripts/release.sh for what each one breaks.
 # Assert every version reference agrees (Cargo.toml, Cargo.lock, package.json)
@@ -457,7 +458,7 @@ version-check:
 version-set version:
     ./scripts/release.sh set {{version}}
 
-# Builds the three SPAs, packages the nine published crates, and proves the
+# Builds the three SPAs, packages the ten published crates, and proves the
 # real UIs — not build.rs's placeholders — are inside the .crates. Publishes
 # NOTHING.
 #
@@ -469,9 +470,9 @@ version-set version:
 # MERGE SEAM (packaging): Reporter's two crates are published from its
 # first release on.
 # This rehearses exactly what release.yml publishes: ledgeline-core,
-# ledgeline-shell, ledgeline-assistant, ledgeline, ledgeline-invoicer-core,
-# ledgeline-invoicer, ledgeline-reporter-core, ledgeline-reporter,
-# ledgeline-sync.
+# ledgeline-shell, ledgeline-assistant, ledgeline-apple-email-import,
+# ledgeline-sync, ledgeline, ledgeline-invoicer-core, ledgeline-invoicer,
+# ledgeline-reporter-core, ledgeline-reporter.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build

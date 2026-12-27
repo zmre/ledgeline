@@ -59,9 +59,9 @@ export function clock(epochSeconds: number, locale?: string): string {
     return new Intl.DateTimeFormat(locale, {hour: "numeric", minute: "2-digit"}).format(date).replace(/[\u202f\u00a0]/g, " ");
 }
 
-/** The local calendar day of an epoch, as a comparable number of days. */
+/** The local calendar day of an epoch, as a comparable number of days (counted in UTC, whose days are all 24 hours). */
 function dayNumber(date: Date): number {
-    return Math.round(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() / 86_400_000);
+    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
 }
 
 /** An ISO `YYYY-MM-DD` as a LOCAL date (never `new Date("YYYY-MM-DD")`, which is UTC midnight). */

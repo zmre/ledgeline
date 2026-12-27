@@ -4,6 +4,7 @@
 // through the server's Revision check; the watcher's `changed` event then
 // reloads the report as for any other edit.
 import {app} from "../app.svelte.js";
+import {commitField} from "../keys/commitField.js";
 import type {BlockResult} from "../types.js";
 import * as api from "./api.js";
 import {composeBody} from "./body.js";
@@ -22,10 +23,10 @@ function message(error: unknown): string {
 /** One block being edited (or a new one, `id` null, added after `after`). */
 export class BlockDraft {
     readonly path: string;
-    id: string | null;
+    id = $state<string | null>(null);
     readonly after: string | null;
     revision: string;
-    readonly original: string;
+    original: string;
     /** The block's place in the report when it opened (a conflict's Reload
      *  finds it there when its body, and so its id, changed). */
     ordinal: number | null = null;
@@ -56,6 +57,9 @@ export class BlockDraft {
      *  later edit (on either side) has started since. */
     #buildSeq = 0;
     #inspectSeq = 0;
+    /** The builder is ahead of `source`: its last change isn't written yet, or couldn't be. */
+    #unbuilt = false;
+    #building: Promise<void> = Promise.resolve();
 
     constructor(path: string, id: string | null, after: string | null, revision: string, body: string) {
         this.path = path;
@@ -75,8 +79,21 @@ export class BlockDraft {
     #loaded: string | null = null;
 
     get dirty(): boolean {
-        if (this.id === null) return true;
+        if (this.id === null || this.#unbuilt) return true;
         return this.body.trim() !== (this.#loaded ?? this.original).trim();
+    }
+
+    /** Whether the draft says anything `body` doesn't. */
+    changedFrom(body: string): boolean {
+        return this.#unbuilt || this.body !== body;
+    }
+
+    /** `body` was written while the draft moved on: go on from it. A new block is now the one added. */
+    written(saved: Saved, body: string): void {
+        this.id = saved.id ?? this.id;
+        this.revision = saved.revision ?? this.revision;
+        this.original = body;
+        this.#loaded = body;
     }
 
     /** Read `body` into the fields (the server parses it). */
@@ -95,12 +112,19 @@ export class BlockDraft {
     }
 
     /** The builder changed: the server writes the source and judges it. */
-    async applyForm(form: SourceForm): Promise<void> {
+    applyForm(form: SourceForm): Promise<void> {
         this.form = form;
+        this.#building = this.#build(form);
+        return this.#building;
+    }
+
+    async #build(form: SourceForm): Promise<void> {
         const seq = this.#startBuild();
+        this.#unbuilt = true;
         try {
             const built = await api.buildSource(form);
             if (seq !== this.#buildSeq) return;
+            this.#unbuilt = false;
             this.source = built.source;
             this.sourceError = built.error;
             this.argsFiles = [];
@@ -111,9 +135,18 @@ export class BlockDraft {
         }
     }
 
+    /** Wait until `source` says what the builder does, writing it again if
+     *  that failed. False (with `sourceError`) when it still can't be written. */
+    async settle(): Promise<boolean> {
+        await this.#building;
+        if (this.#unbuilt && this.form !== null) await this.applyForm(this.form);
+        return !this.#unbuilt;
+    }
+
     /** The raw source changed: re-read the builder's fields from it. */
     setSource(text: string): void {
         this.source = text;
+        this.#unbuilt = false;
         // A build still in flight was for an older form; its source must not
         // overwrite what was just typed.
         this.#buildSeq++;
@@ -191,12 +224,16 @@ export class BlockDraft {
     /** The type gallery's thumbnails, when the source changed since the last ones. */
     async refreshThumbs(): Promise<void> {
         if (this.#thumbSource === this.source && this.thumbs !== null) return;
-        this.#thumbSource = this.source;
+        const source = this.source;
+        this.#thumbSource = source;
+        let thumbs: Thumbnails;
         try {
-            this.thumbs = await api.thumbnails(this.path, this.id, composeBody(this.source, []));
+            thumbs = await api.thumbnails(this.path, this.id, composeBody(source, []));
         } catch (error) {
-            this.thumbs = {error: message(error), kinds: []};
+            thumbs = {error: message(error), kinds: []};
         }
+        // Drawn from an older source: a later request's are on the way.
+        if (source === this.#thumbSource) this.thumbs = thumbs;
     }
 
     showTab(tab: EditorTab): void {
@@ -249,6 +286,8 @@ export class EditorStore {
     schema = $state<Schema | null>(null);
     pivots = $state<Pivots | null>(null);
     loading = $state<string | null>(null);
+    /** A create or duplicate is under way: a second click must not make another report. */
+    #making = false;
     /** Args files writes stopped using that nothing else names: kept until
      *  the user deletes them (Delete) or keeps them (×). Never deleted by a save. */
     unusedArgs = $state<string[]>([]);
@@ -333,6 +372,12 @@ export class EditorStore {
         draft.saveError = null;
         draft.conflict = null;
         try {
+            if (!(await draft.settle())) {
+                draft.saveError = `The builder's last change couldn't be written into the block: ${draft.sourceError ?? "no answer"}`;
+                return;
+            }
+            // Discarded while the build was waited for.
+            if (this.draft !== draft) return;
             const body = draft.body;
             const {saved, revision} = await saveRebasing(
                 draft.revision,
@@ -341,9 +386,17 @@ export class EditorStore {
                 (current) => blockUnchanged(draft, current)
             );
             draft.revision = revision;
+            const done = draft.id === null ? "Added the block" : "Saved the block";
+            // Typed during the save: the drawer stays, over what was written.
+            if (this.draft === draft) commitField();
+            if (this.draft === draft && draft.changedFrom(body)) {
+                draft.written(saved, body);
+                this.afterWrite({...saved, id: null}, `${done}, without what you changed since.`);
+                return;
+            }
             draft.dispose();
-            this.draft = null;
-            this.afterWrite(saved, draft.id === null ? "Added the block." : "Saved the block.");
+            if (this.draft === draft) this.draft = null;
+            this.afterWrite(saved, `${done}.`);
         } catch (error) {
             if (error instanceof SaveConflict) draft.conflict = error.message;
             else draft.saveError = message(error);
@@ -481,8 +534,15 @@ export class EditorStore {
                 () => api.fetchSource(view.path),
                 (current) => textUnchanged(view.original, current)
             );
-            this.sourceView = null;
-            this.afterWrite({...saved, id: null}, "Saved the report.");
+            const open = this.sourceView === view;
+            const typed = open && view.text !== text;
+            if (open && !typed) this.sourceView = null;
+            if (typed) {
+                // Typed during the save: the view stays, over what was written.
+                view.original = text;
+                view.revision = saved.revision ?? view.revision;
+            }
+            this.afterWrite({...saved, id: null}, typed ? "Saved the report, without what you typed since." : "Saved the report.");
         } catch (error) {
             if (error instanceof SaveConflict) view.conflict = error.message;
             else view.error = message(error);
@@ -513,18 +573,23 @@ export class EditorStore {
 
     // ---- reports ----
 
-    /** Create a report and open it; `edit` opens its first block's editor. */
-    async create(body: Parameters<typeof api.createReport>[0], edit: boolean): Promise<void> {
+    /** Create a report and open it; `edit` opens its first block's editor, `onMade` gets its path just before it opens. */
+    async create(body: Parameters<typeof api.createReport>[0], edit: boolean, onMade?: (path: string) => void): Promise<void> {
+        if (this.#making) return;
+        this.#making = true;
         try {
             const made = await api.createReport(body);
             this.newOpen = false;
             await app.loadFolder();
             // Tagged with the new report's path: only its load opens the editor.
             if (edit) app.editAfterLoad = made.path;
+            onMade?.(made.path);
             app.open(made.path);
             app.say(`Created ${made.path}.`);
         } catch (error) {
             app.say(`The report wasn't created: ${message(error)}`, "error");
+        } finally {
+            this.#making = false;
         }
     }
 
@@ -576,7 +641,8 @@ export class EditorStore {
 
     async duplicate(): Promise<void> {
         const path = app.path;
-        if (path === null) return;
+        if (path === null || this.#making) return;
+        this.#making = true;
         try {
             const made = await api.duplicateReport(path);
             await app.loadFolder();
@@ -584,6 +650,8 @@ export class EditorStore {
             app.say(`Duplicated as ${made.path}.`);
         } catch (error) {
             app.say(`The report wasn't duplicated: ${message(error)}`, "error");
+        } finally {
+            this.#making = false;
         }
     }
 

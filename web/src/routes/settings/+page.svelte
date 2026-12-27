@@ -1,6 +1,6 @@
 <script lang="ts">
     // Settings route: an outer subnav, same shape as Imports and
-    // Reports. Seven screens live under it — "Accounts" (the chart-of-accounts
+    // Reports. The screens under it: "Accounts" (the chart-of-accounts
     // editor), "Account Aliases" (moved here from Imports; the panel and
     // its store are unchanged, only the tab that hosts it moved), "hledger
     // config" (the `hledger.conf` in force: --auto and report depths),

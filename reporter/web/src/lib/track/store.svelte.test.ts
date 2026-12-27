@@ -1,12 +1,12 @@
 // Metrics cards for one account tracked in two journals are two cards: the
-// typed value, chosen chips and busy state are each card's own (code review
-// 2026-12-08, finding 9).
+// typed value, chosen chips and busy state are each card's own.
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import * as api from "./api.js";
 import {cardKey, TrackStore} from "./store.svelte.js";
-import type {Logged, Tracker, TrackList} from "./types.js";
+import type {EntryData, Logged, Tracker, TrackList} from "./types.js";
 
-vi.mock("./api.js", () => ({
+vi.mock("./api.js", async (original) => ({
+    ...(await original<typeof api>()),
     fetchTrackers: vi.fn(),
     logEntry: vi.fn(),
     undoEntry: vi.fn(),
@@ -94,6 +94,40 @@ describe("per-card state", () => {
     });
 });
 
+describe("undo", () => {
+    beforeEach(() => {
+        vi.mocked(api.undoEntry).mockReset();
+        store.undos = [
+            {token: "u1", label: "first"},
+            {token: "u2", label: "second"},
+        ];
+    });
+
+    it("keeps an entry whose undo failed, to try again", async () => {
+        vi.mocked(api.undoEntry).mockRejectedValueOnce(new api.TrackRequestError("could not be written", 500));
+        await store.undoLast();
+        expect(store.undos.map((u) => u.token)).toEqual(["u1", "u2"]);
+        await store.undoLast();
+        expect(vi.mocked(api.undoEntry).mock.calls).toEqual([["u2"], ["u2"]]);
+        expect(store.undos.map((u) => u.token)).toEqual(["u1"]);
+    });
+
+    it("forgets an entry that can't be undone any more", async () => {
+        for (const status of [404, 409]) {
+            store.undos = [{token: "u1", label: "first"}];
+            vi.mocked(api.undoEntry).mockRejectedValueOnce(new api.TrackRequestError("no", status));
+            await store.undoLast();
+            expect(store.undos).toEqual([]);
+        }
+    });
+
+    it("takes out two entries when asked twice at once", async () => {
+        await Promise.all([store.undoLast(), store.undoLast()]);
+        expect(vi.mocked(api.undoEntry).mock.calls).toEqual([["u2"], ["u1"]]);
+        expect(store.undos).toEqual([]);
+    });
+});
+
 // Opening another folder from inside Reporter kept the last folder's
 // "trackers couldn't be read" (a /tmp folder with no journal) on Metrics.
 describe("another folder", () => {
@@ -141,5 +175,40 @@ describe("another folder", () => {
         store.onChange(["main.journal"]);
         await vi.waitFor(() => expect(store.error).toBeNull());
         expect(store.trackers).toHaveLength(2);
+    });
+});
+
+describe("what full entry suggests, when a journal changes", () => {
+    const data = (account: string): EntryData => ({accounts: [{account, unit: null, journal: "home.journal"}], templates: []}) as unknown as EntryData;
+
+    it("stays while a dialog is open, until the new list is in", async () => {
+        store.entryData = data("a:old");
+        store.quickOpen = true;
+        let answer!: (value: EntryData) => void;
+        vi.mocked(api.fetchEntryData).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+        store.onChange(["home.journal"]);
+        expect(store.entryData).toEqual(data("a:old"));
+        answer(data("a:new"));
+        await vi.waitFor(() => expect(store.entryData).toEqual(data("a:new")));
+    });
+
+    it("is read again by the next dialog when none is open", () => {
+        vi.mocked(api.fetchEntryData).mockClear();
+        store.entryData = data("a:old");
+        store.onChange(["home.journal"]);
+        expect(store.entryData).toBeNull();
+        expect(api.fetchEntryData).not.toHaveBeenCalled();
+    });
+
+    it("is the newest list when two reads cross", async () => {
+        const answers: ((value: EntryData) => void)[] = [];
+        vi.mocked(api.fetchEntryData).mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+        const first = store.loadEntryData();
+        const second = store.loadEntryData();
+        answers[1](data("a:new"));
+        await second;
+        answers[0](data("a:old"));
+        await first;
+        expect(store.entryData).toEqual(data("a:new"));
     });
 });

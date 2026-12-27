@@ -6,9 +6,10 @@
 //! (canonical) spelling ([`real_path`]). Each settled burst (250 ms quiet,
 //! reads dropped):
 //!
-//! 1. forgets the cached pre-flights, so the next render re-reads journals
-//!    (hledger's own results stay cached by each source's fingerprint: only
-//!    blocks whose files changed run again);
+//! 1. forgets the cached pre-flights, unless only reports' text or snapshot
+//!    images changed, so the next render re-reads journals (hledger's own
+//!    results stay cached by each source's fingerprint: only blocks whose
+//!    files changed run again);
 //! 2. brings MBR up to date: it runs over embedded storage, so it has no
 //!    watcher of its own ([`mbr_server::Server::refresh`]; a changed report
 //!    reloads its page through MBR's live reload, a changed `.mbr/` template

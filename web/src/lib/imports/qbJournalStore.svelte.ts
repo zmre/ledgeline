@@ -25,7 +25,6 @@ import type {ReplayReport, StagedOverride, StagedRef, StagedSink, StagedTxn} fro
 import {createStagedEdits} from "./stagedEdits.svelte";
 import {defaultAliasTargetFile, keepDeclareBody, keptTypeFor, mappingEdits} from "./qbJournalModel";
 import {createResource} from "#lib/stores/resource.svelte.js";
-import {settings} from "#lib/stores/settings.svelte.js";
 
 /**
  * How long a QuickBooks Journal COMMIT may run before the client gives up on
@@ -378,7 +377,8 @@ export const qbJournalStore = {
             mappingError = "Type an account for at least one row before mapping.";
             return false;
         }
-        await aliasStore.ensureListing(serverUrl, settings.serverNonce);
+        // Read afresh: a save is refused unless it names the file's current revision.
+        await aliasStore.reload(serverUrl);
         const listing = aliasListing.value;
         const target = listing === null ? null : defaultAliasTargetFile(listing.files);
         if (target === null) {

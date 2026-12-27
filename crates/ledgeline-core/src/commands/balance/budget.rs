@@ -111,10 +111,13 @@ pub(super) fn budget(
         &options.today,
     ))?;
     let actual_columns = actual_span.columns();
-    // A `balance:` term tests each account's actual balance from the start.
-    let window = Window::of(
+    let historical = options.accumulation == Accumulation::Historical;
+    let window = Window::of(actual_columns, historical);
+    // A `balance:` term tests each account's actual balance from the start;
+    // the goals stay the report's own.
+    let actual_window = Window::of(
         actual_columns,
-        options.accumulation == Accumulation::Historical || options.query.rows().has_balance(),
+        historical || options.query.rows().has_balance(),
     );
     let types = super::super::load::account_types(&journal);
     let journal_styles = Styles::of(&journal);
@@ -135,7 +138,7 @@ pub(super) fn budget(
         &journal,
         options,
         &renamed,
-        window.as_ref(),
+        actual_window.as_ref(),
         actual_columns,
         &types,
         valuer.as_ref(),

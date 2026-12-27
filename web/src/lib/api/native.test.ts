@@ -217,6 +217,13 @@ describe("UNIT LedgelineApi — hledger journal export", () => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue(textResponse("from: not a date", 400)));
         await expect(new LedgelineApi("http://127.0.0.1:5000").journalHledger(filter, "2026-12-11")).rejects.toBeInstanceOf(EngineRefusalError);
     });
+
+    it("keeps the engine's reason for a 500, rather than calling it unreachable", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(textResponse("the journal could not be read", 500)));
+        const failed = new LedgelineApi("http://127.0.0.1:5000").journalHledger(filter, "2026-12-11");
+        await expect(failed).rejects.toBeInstanceOf(EngineError);
+        await expect(failed).rejects.toThrow("the journal could not be read");
+    });
 });
 
 describe("UNIT LedgelineApi — error taxonomy", () => {

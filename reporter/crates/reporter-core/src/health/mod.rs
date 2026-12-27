@@ -44,7 +44,7 @@ use ledgeline_core::journals::targets_in;
 use ledgeline_core::ledger_file::{self, LEDGER_FILE, LedgerEditError, LedgerFile};
 use ledgeline_core::parse::parse_journal_in;
 use ledgeline_core::time::book::with_include;
-use ledgeline_core::vault::{Vault, VaultError, VaultPath, portability_problem};
+use ledgeline_core::vault::{Revision, Vault, VaultError, VaultPath, portability_problem};
 use thiserror::Error;
 use toml_edit::DocumentMut;
 
@@ -453,9 +453,7 @@ impl HealthBooks {
         create(DASHBOARD, &files::dashboard(setup, data, &from))?;
 
         // The books have to read, and hold every row, before they are touched.
-        let (bytes, revision) = self.vault.read_pinned(journal, None)?;
-        let text = String::from_utf8(bytes)
-            .map_err(|_| HealthError::WouldNotRead(format!("{journal} is not UTF-8")))?;
+        let (text, revision) = self.text_of(journal)?;
         let line = Self::include_line(journal, folder)?;
         let with = with_include(&text, &line);
         let before = self.parse(&HashMap::new())?.transactions.len();
@@ -543,6 +541,14 @@ impl HealthBooks {
         Ok(())
     }
 
+    /// A file to change: its text, only when it can be written back whole.
+    fn text_of(&self, path: &VaultPath) -> Result<(String, Revision), HealthError> {
+        let (bytes, revision) = self.vault.read_pinned(path, None)?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| HealthError::WouldNotRead(format!("{path} is not UTF-8")))?;
+        Ok((text, revision))
+    }
+
     fn set_up_already(&self) -> Result<Settings, HealthError> {
         self.settings()?.ok_or(HealthError::NotSetUp)
     }
@@ -610,8 +616,7 @@ impl HealthBooks {
         }
         let folder = self.at(&settings.folder)?;
         let journal = Self::within(&folder, JOURNAL)?;
-        let (bytes, revision) = self.vault.read_pinned(&journal, None)?;
-        let text = String::from_utf8_lossy(&bytes);
+        let (text, revision) = self.text_of(&journal)?;
         let missing: Vec<String> = files::declarations(&data, settings.units)
             .into_iter()
             .filter(|line| !declares(&text, line))
@@ -707,6 +712,7 @@ impl HealthBooks {
     /// Take Health out of the books: the `include`, `[health]`, the source and
     /// the files setup makes, edited or not. Anything else in the folder
     /// stays, and so does the folder then; so do entries that were imported.
+    /// What was taken out by hand already is no error.
     ///
     /// # Errors
     /// As [`Self::settings`], or why a file can't be changed.
@@ -716,15 +722,19 @@ impl HealthBooks {
         let journal = self.at(&settings.journal)?;
         // The line first: without it nothing reads the rest.
         let line = Self::include_line(&journal, &folder)?;
-        let (bytes, revision) = self.vault.read_pinned(&journal, None)?;
-        let text = String::from_utf8(bytes)
-            .map_err(|_| HealthError::WouldNotRead(format!("{journal} is not UTF-8")))?;
-        let after: String = text
-            .split_inclusive('\n')
-            .filter(|l| l.trim_end() != line)
-            .collect();
-        if after != text {
-            self.vault.replace(&journal, after.as_bytes(), &revision)?;
+        match self.text_of(&journal) {
+            Ok((text, revision)) => {
+                let after: String = text
+                    .split_inclusive('\n')
+                    .filter(|l| l.trim_end() != line)
+                    .collect();
+                if after != text {
+                    self.vault.replace(&journal, after.as_bytes(), &revision)?;
+                }
+            }
+            // Renamed or deleted since: whatever the books read now decides.
+            Err(HealthError::Vault(error)) if error.is_not_found() => {}
+            Err(error) => return Err(error),
         }
         if self
             .parse(&HashMap::new())?
@@ -736,7 +746,11 @@ impl HealthBooks {
                 self.relative(&Self::within(&folder, JOURNAL)?)
             )));
         }
-        for entry in self.vault.list_dir(&folder, None)? {
+        let entries = match self.vault.list_dir(&folder, None) {
+            Err(error) if error.is_not_found() => Vec::new(),
+            listed => listed?,
+        };
+        for entry in entries {
             let name = entry.name();
             if [JOURNAL, RULES, DASHBOARD].contains(&name) || files::is_csv_or_rules(name) {
                 self.vault.remove_file(&entry.path)?;

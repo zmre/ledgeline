@@ -35,6 +35,8 @@ ledgeline-reporter = { path = "../ledgeline-reporter", default-features = false,
 async-trait = "0.1"
 # Waiting for a foreign future on a blocking thread.
 futures = "0.3"
+# Telling a preview from a write.
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
 
@@ -45,4 +47,3 @@ uniffi = "0.33"
 
 [dev-dependencies]
 tempfile = "3"
-serde_json = { workspace = true }

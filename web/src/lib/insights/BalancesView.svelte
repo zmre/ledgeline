@@ -29,7 +29,7 @@
 <script lang="ts">
     import {PieChart, Tooltip} from "layerchart";
     import {formatAmount, toNumber, type Dec} from "#lib/domain/money.js";
-    import {DEFAULT_AMOUNT_STYLE, ZERO} from "#lib/format/amounts.js";
+    import {DEFAULT_AMOUNT_STYLE, shownSign, ZERO} from "#lib/format/amounts.js";
     import {chartColors} from "#lib/format/chartColors.svelte.js";
     import {OTHER_LABEL} from "#lib/format/palette.js";
     import {signClass} from "#lib/format/sign.js";
@@ -110,7 +110,7 @@
     // `bsterm:` defaults to current, exactly as the balance sheet defaults it,
     // so an untagged journal's figures cover everything it has.
     const tiles: Tile[] = $derived([
-        {label: "Cash on hand", value: fmt(summary.totalCash), valueClass: signClass(toNumber(summary.totalCash)), testid: "balances-cash"},
+        {label: "Cash on hand", value: fmt(summary.totalCash), valueClass: signClass(shownSign(summary.totalCash, style)), testid: "balances-cash"},
         {
             label: "Short-term liabilities",
             value: fmt(summary.totalLiabilities),
@@ -120,7 +120,7 @@
             valueClass: "",
             testid: "balances-liabilities",
         },
-        {label: "Net cash", value: fmt(summary.net), valueClass: signClass(toNumber(summary.net)), testid: "balances-net"},
+        {label: "Net cash", value: fmt(summary.net), valueClass: signClass(shownSign(summary.net, style)), testid: "balances-net"},
     ]);
 
     interface Slice {
@@ -166,7 +166,7 @@
                     <AccountBalanceRow
                         {entry}
                         formatted={fmt(entry.qty)}
-                        {negativeIsWrong}
+                        overdrawn={negativeIsWrong && shownSign(entry.qty, style) < 0}
                         dotColor={pin === null ? colorOf.get(entry.account) : undefined}
                         pinned={pin?.account === entry.account}
                         onOpen={() => openAccount(entry.account)}

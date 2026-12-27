@@ -7,15 +7,18 @@
 //! | Block | Source | Displays |
 //! | --- | --- | --- |
 //! | Summary | `bal ACCOUNT -W -b "12 weeks ago"` (a level `-H`) | Value, Average (a level: Value, ValueChange) |
-//! | Trend | the same | Bar (a level and a score: Line) |
+//! | Trend | the same | Bar (a level and a score: Line), with the goal as a line at its interval |
+//! | Goal | `bal ACCOUNT -W --budget` at the goal's interval | ActualVsGoal (only with a goal) |
+//! | Streaks | `bal ACCOUNT -D -b "26 weeks ago"` | Streak, Calendar (not for a level) |
+//! | Recent entries | `reg ACCOUNT -b …` | a table |
 //!
 //! By week or month (not a level), the Summary is the trailing 7 or 30 days
 //! (`bal ACCOUNT -b "6 days ago" -e tomorrow`, today included) rather than the
 //! calendar period so far, which on a Monday or the 1st is just today; its
 //! "Average per" moves to the Trend block, whose source has the periods.
-//! | Goal | `bal ACCOUNT -W --budget` at the goal's interval | ActualVsGoal (only with a goal) |
-//! | Streaks | `bal ACCOUNT -D -b "26 weeks ago"` | Streak, Calendar (not for a level) |
-//! | Recent entries | `reg ACCOUNT -b …` | a table |
+//!
+//! The goal is the card's ([`super::summary`]): the one in force today, with
+//! the others of its period added.
 //!
 //! The account is matched exactly (and its subaccounts, summed with
 //! `--depth`), so `fitness:run` never picks up `fitness:running`. A score
@@ -23,6 +26,8 @@
 
 use super::goals::{GoalPeriod, Goals};
 use super::model::{Kind, Tracker};
+use super::summary::goal_in_force;
+use crate::render::dates::Day;
 use ledgeline_core::model::PeriodExpr;
 
 /// The detail's D/W/M/Y switcher.
@@ -104,13 +109,15 @@ impl Interval {
         }
     }
 
-    /// The interval a goal of `period` is budgeted by (quarterly goals by month).
-    fn of_goal(period: GoalPeriod) -> Self {
+    /// The interval a goal of `period` is a line at; none for a quarterly
+    /// goal, which hledger puts whole in the quarter's first month.
+    fn of_goal(period: GoalPeriod) -> Option<Self> {
         match period {
-            GoalPeriod::Every(PeriodExpr::Daily) | GoalPeriod::Weekdays => Self::Day,
-            GoalPeriod::Every(PeriodExpr::Weekly) => Self::Week,
-            GoalPeriod::Every(PeriodExpr::Monthly | PeriodExpr::Quarterly) => Self::Month,
-            GoalPeriod::Every(PeriodExpr::Yearly) => Self::Year,
+            GoalPeriod::Every(PeriodExpr::Daily) | GoalPeriod::Weekdays => Some(Self::Day),
+            GoalPeriod::Every(PeriodExpr::Weekly) => Some(Self::Week),
+            GoalPeriod::Every(PeriodExpr::Monthly) => Some(Self::Month),
+            GoalPeriod::Every(PeriodExpr::Quarterly) => None,
+            GoalPeriod::Every(PeriodExpr::Yearly) => Some(Self::Year),
         }
     }
 }
@@ -126,7 +133,7 @@ pub struct TrackerBlock {
 
 /// `account` as an hledger query matching it and its subaccounts only,
 /// quoted for the block grammar's shell-style split.
-fn account_query(account: &str) -> String {
+pub(crate) fn account_query(account: &str) -> String {
     let escaped: String = account
         .chars()
         .flat_map(|c| {
@@ -150,9 +157,15 @@ fn title(text: &str) -> String {
     format!("title=\"{}\"", text.replace(['"', '\n', '\r'], ""))
 }
 
-/// The blocks `tracker`'s detail shows by `interval`.
+/// The blocks `tracker`'s detail shows by `interval`, with the goal in force
+/// on `today`.
 #[must_use]
-pub fn blocks(tracker: &Tracker, goals: &Goals, interval: Interval) -> Vec<TrackerBlock> {
+pub fn blocks(
+    tracker: &Tracker,
+    goals: &Goals,
+    interval: Interval,
+    today: Day,
+) -> Vec<TrackerBlock> {
     let query = account_query(&tracker.account);
     let depth = tracker.account.split(':').count();
     let level = tracker.kind == Kind::Level;
@@ -168,7 +181,9 @@ pub fn blocks(tracker: &Tracker, goals: &Goals, interval: Interval) -> Vec<Track
     let per = shown.word();
     let mut out = Vec::new();
 
-    let average = format!("Average\n  {}", title(&format!("Average per {per}")));
+    // A day a score wasn't given isn't a score of 0.
+    let skip = if score { "skip-empty=yes " } else { "" };
+    let average = format!("Average\n  {skip}{}", title(&format!("Average per {per}")));
     // By week or month, the trailing days: the period so far is only today
     // on its first day. Its average then reads with the Trend's periods.
     let trailing = if level { None } else { shown.trailing_days() };
@@ -193,11 +208,9 @@ pub fn blocks(tracker: &Tracker, goals: &Goals, interval: Interval) -> Vec<Track
         body: summary,
     });
 
-    let goal_line = goals
-        .budgets
-        .iter()
-        .find(|g| g.recurring.map(Interval::of_goal) == Some(shown))
-        .map(|g| format!(" goal-line={}", super::entry::plain(g.amount)))
+    let at_interval = |period| Interval::of_goal(period) == Some(shown);
+    let goal_line = goal_in_force(tracker, goals, today, at_interval)
+        .map(|(_, _, amount)| format!(" goal-line={}", super::entry::plain(amount)))
         .unwrap_or_default();
     let trend = if level || score {
         format!("Line\n  points {}{goal_line}", title(&format!("By {per}")))
@@ -214,15 +227,16 @@ pub fn blocks(tracker: &Tracker, goals: &Goals, interval: Interval) -> Vec<Track
         body: format!("{source}\n\n{trend}"),
     });
 
-    if !level && let Some(period) = goals.budgets.iter().find_map(|g| g.recurring) {
-        let by = Interval::of_goal(period);
+    if !level && let Some((period, ..)) = goal_in_force(tracker, goals, today, |_| true) {
+        let (flag, since) = match Interval::of_goal(period) {
+            Some(by) => (by.flag(), by.since()),
+            None => ("-Q", "4 quarters ago"),
+        };
         out.push(TrackerBlock {
             title: "Goal".to_string(),
             body: format!(
                 "bal {query} {flag} -b \"{since}\" --depth {depth} --budget\n\nActualVsGoal\n  {}",
                 title(&format!("Against the {} goal", period.words())),
-                flag = by.flag(),
-                since = by.since(),
             ),
         });
     }
@@ -253,6 +267,7 @@ pub fn report_text(
     tracker: &Tracker,
     goals: &Goals,
     interval: Interval,
+    today: Day,
     journal: Option<&str>,
 ) -> String {
     let fence = crate::report::FENCE_LANGUAGE;
@@ -274,7 +289,7 @@ pub fn report_text(
         account = tracker.account,
         per = interval.word(),
     ));
-    for block in blocks(tracker, goals, interval) {
+    for block in blocks(tracker, goals, interval, today) {
         text.push_str(&format!(
             "\n## {}\n\n```{fence}\n{}\n```\n",
             block.title, block.body
@@ -331,6 +346,10 @@ account expenses:café (x)  ; track: check
     (expenses:café (x))  1
 ";
 
+    fn today() -> Day {
+        Day::parse("2026-12-07").expect("a date")
+    }
+
     fn setup() -> (Trackers, ledgeline_core::model::Journal) {
         let vault = Arc::new(MemVault::new().with_file("main.journal", BOOKS));
         let journal = parse_journal_in(
@@ -351,6 +370,7 @@ account expenses:café (x)  ; track: check
             run,
             &goals(&journal, run),
             Interval::Week,
+            today(),
             Some("/main.journal"),
         );
         assert!(
@@ -361,7 +381,7 @@ account expenses:café (x)  ; track: check
         );
         let report = Report::parse(&text);
         assert!(report.frontmatter.is_report());
-        let titles: Vec<String> = blocks(run, &goals(&journal, run), Interval::Week)
+        let titles: Vec<String> = blocks(run, &goals(&journal, run), Interval::Week, today())
             .into_iter()
             .map(|b| b.title)
             .collect();
@@ -392,7 +412,7 @@ account expenses:café (x)  ; track: check
             (Interval::Week, 6, 7, "week"),
             (Interval::Month, 29, 30, "month"),
         ] {
-            let blocks = blocks(run, &goals(&journal, run), interval);
+            let blocks = blocks(run, &goals(&journal, run), interval, today());
             let summary = &blocks[0].body;
             assert!(
                 summary.starts_with(&format!(
@@ -411,7 +431,7 @@ account expenses:café (x)  ; track: check
         }
         // A day and a year keep the period itself.
         for interval in [Interval::Day, Interval::Year] {
-            let summary = &blocks(run, &goals(&journal, run), interval)[0].body;
+            let summary = &blocks(run, &goals(&journal, run), interval, today())[0].body;
             assert!(summary.contains("of=last title=\"This "), "{summary}");
             assert!(summary.contains("Average per"), "{summary}");
         }
@@ -421,7 +441,7 @@ account expenses:café (x)  ; track: check
     fn a_level_is_historical_and_has_no_streak_or_goal_block() {
         let (trackers, journal) = setup();
         let weight = trackers.get("body:weight").unwrap();
-        let blocks = blocks(weight, &goals(&journal, weight), Interval::Month);
+        let blocks = blocks(weight, &goals(&journal, weight), Interval::Month, today());
         let titles: Vec<&str> = blocks.iter().map(|b| b.title.as_str()).collect();
         assert_eq!(titles, ["Summary", "Trend", "Recent entries"]);
         assert!(
@@ -434,11 +454,76 @@ account expenses:café (x)  ; track: check
         assert!(blocks[1].body.contains("Line"));
     }
 
+    fn block(books: &str, account: &str, interval: Interval, title: &str) -> Option<String> {
+        let journal = ledgeline_core::parse::parse_journal(books, "main.journal").unwrap();
+        let trackers = Trackers::read(&journal);
+        let tracker = trackers.get(account).expect("a tracker");
+        blocks(tracker, &goals(&journal, tracker), interval, today())
+            .into_iter()
+            .find(|b| b.title == title)
+            .map(|b| b.body)
+    }
+
+    #[test]
+    fn a_quarterly_goal_is_measured_by_the_quarter() {
+        let books = "\
+account run  ; track: sum, unit: mi
+~ quarterly
+    (run)  300 mi
+2026-12-01
+    (run)  40 mi
+";
+        let trend = block(books, "run", Interval::Month, "Trend").expect("a trend");
+        assert!(!trend.contains("goal-line"), "{trend}");
+        let goal = block(books, "run", Interval::Month, "Goal").expect("a goal");
+        assert!(goal.contains(" -Q -b \"4 quarters ago\" "), "{goal}");
+    }
+
+    #[test]
+    fn the_goal_is_the_one_in_force_as_on_the_card() {
+        let books = "\
+account run  ; track: sum, unit: mi
+~ weekly from 2026-06-01 to 2026-11-30
+    (run)  5 mi
+~ weekly from 2026-11-30
+    (run)  10 mi
+~ weekly
+    (run)  2 mi
+~ monthly to 2026-06-01
+    (run)  30 mi
+2026-12-01
+    (run)  4 mi
+";
+        let trend = block(books, "run", Interval::Week, "Trend").expect("a trend");
+        assert!(trend.contains("goal-line=12"), "{trend}");
+        let ended = block(books, "run", Interval::Month, "Trend").expect("a trend");
+        assert!(!ended.contains("goal-line"), "{ended}");
+        let ended = "\
+account run  ; track: sum, unit: mi
+~ weekly to 2026-06-01
+    (run)  5 mi
+2026-12-01
+    (run)  4 mi
+";
+        assert_eq!(block(ended, "run", Interval::Week, "Goal"), None);
+    }
+
+    #[test]
+    fn a_scores_average_leaves_out_the_days_without_one() {
+        let books = "\
+account mood  ; track: score, scale: 1-5
+2026-12-01
+    (mood)  4
+";
+        let summary = block(books, "mood", Interval::Week, "Summary").expect("a summary");
+        assert!(summary.contains("Average\n  skip-empty=yes "), "{summary}");
+    }
+
     #[test]
     fn account_names_are_escaped_as_regexes() {
         let (trackers, journal) = setup();
         let cafe = trackers.get("expenses:café (x)").unwrap();
-        let text = report_text(cafe, &goals(&journal, cafe), Interval::Day, None);
+        let text = report_text(cafe, &goals(&journal, cafe), Interval::Day, today(), None);
         assert!(text.contains("'^expenses:café \\(x\\)(:|$)'"), "{text}");
         assert!(!text.contains("journal:"));
         let report = Report::parse(&text);

@@ -67,7 +67,7 @@ struct AppCli {
     /// window opens the most recent books' folder, or none.
     path: Option<PathBuf>,
     /// Serve headless on 127.0.0.1 (port 5180) instead of opening a window.
-    #[arg(long)]
+    #[arg(short = 's', long)]
     server: bool,
     /// The address to bind.
     #[arg(long, default_value = "127.0.0.1")]
@@ -93,7 +93,7 @@ enum Command {
     /// Run reports' blocks and write their snapshots (charts, tables,
     /// errors) into the reports.
     Embed(EmbedArgs),
-    /// Log one tracker entry (as the Track area writes it).
+    /// Log one tracker entry (as the Metrics tab writes it).
     Log(track::LogArgs),
     /// List the trackers: declared with `track:` tags, or inferred.
     Trackers(track::TrackersArgs),

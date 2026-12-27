@@ -65,7 +65,7 @@ use ledgeline_core::wire::{account_tag_map, inherited_account_tags};
 use crate::engine::{Engine, EngineError, check_cells};
 use crate::root::Inputs;
 use crate::spec::{DataSpec, HledgerSpec, NativeCommand, NativeSpec};
-use crate::table::{DataTable, Mixed, Quantity, Show, Styles};
+use crate::table::{Cell, Column, DataTable, Mixed, Quantity, Row, Show, Styles, TableKind};
 
 pub use period::Window;
 
@@ -78,9 +78,11 @@ enum Clock {
     Fixed(String),
 }
 
-/// Computes Reporter's own report commands. Stateless apart from its clock;
-/// cheap enough that it keeps no cache (every command is one pass or two
-/// over an already parsed journal).
+/// Computes Reporter's own report commands, and hledger's
+/// ([`Self::run_hledger`]). Stateless apart from its clock, with no cache:
+/// each run is a few passes over the already parsed journals, which for
+/// hledger's commands includes the reading steps hledger does (lots, costs,
+/// auto postings, checks), so its time grows with the journal.
 #[derive(Debug, Clone)]
 pub struct NativeEngine {
     clock: Clock,
@@ -223,6 +225,55 @@ impl NativeEngine {
     pub fn computes(&self, spec: &HledgerSpec) -> bool {
         spec.report_options(&self.today())
             .is_ok_and(|options| ledgeline_core::commands::supports(&options).is_ok())
+    }
+}
+
+/// A row of amounts, with nothing else set.
+fn row(name: &str, label: &str, cells: Vec<Mixed>) -> Row {
+    Row {
+        name: name.to_string(),
+        label: label.to_string(),
+        depth: None,
+        section: None,
+        detail: None,
+        fields: Vec::new(),
+        cells: cells.into_iter().map(Cell::amount).collect(),
+        total: None,
+        average: None,
+    }
+}
+
+/// Columns that are not periods, one per label.
+fn named(labels: &[impl AsRef<str>]) -> Vec<Column> {
+    labels
+        .iter()
+        .map(|label| Column {
+            label: label.as_ref().to_string(),
+            period: None,
+        })
+        .collect()
+}
+
+/// A table of `kind` with no rows yet.
+fn table(
+    ctx: &Ctx<'_>,
+    kind: TableKind,
+    header: &str,
+    fields: &[&str],
+    columns: Vec<Column>,
+) -> DataTable {
+    DataTable {
+        kind,
+        title: None,
+        row_header: header.to_string(),
+        fields: fields.iter().map(|f| (*f).to_string()).collect(),
+        columns,
+        rows: Vec::new(),
+        sections: Vec::new(),
+        totals: None,
+        show: Show::default(),
+        styles: ctx.styles.clone(),
+        converted: None,
     }
 }
 
