@@ -54,7 +54,7 @@ against the whole tree, then `just pre-push`:
 | --- | --- | --- |
 | `rustfmt (workspace)` | `cargo fmt --all -- --check`, from the **pinned** toolchain | any `.rs` file changed |
 | `alejandra` | `alejandra` | any `.nix` file changed |
-| `just pre-push` | everything CI gates on that a laptop can run (see [Continuous integration](#continuous-integration)) | every push |
+| `just pre-push` | what CI gates on, except the Invoicer's browser tests (see [Continuous integration](#continuous-integration)) | every push |
 
 `just pre-push` takes minutes, not seconds. It used to be a command you had to
 remember to type, and the failures it checks for kept reaching CI. A push
@@ -502,7 +502,7 @@ uploads kept evicting the one path that saves CI time. Pushes are now explicit:
 | `.#cargoArtifactsInvoicer` (the invoicer's release delta) | `build` (Linux), `macos` | pushes **and** PRs | Same, for the invoicer; holds only what it adds to `.#cargoArtifacts`. Not pinned. |
 | `.#cargoArtifactsReporter` (Reporter's release delta) | `build` (Linux), `macos` | pushes **and** PRs | Same, for Reporter; holds only what it adds to `.#cargoArtifactsInvoicer`. Not pinned. |
 | `.#hledger2` (our hledger 2 build) | `tests` (Linux), `build` (Linux), `macos` | pushes **and** PRs | A Haskell compile that `tests`, the baked path and the apps all need. Not pinned. |
-| `.#linuxDist`, `.#ledgelineWithSpa` | `build` (Linux) | pushes to `main` | What a Linux user substitutes (linuxDist holds both apps). Pinned. |
+| `.#linuxDist`, `.#ledgelineWithSpa` | `build` (Linux) | pushes to `main` | What a Linux user substitutes (linuxDist holds all three apps). Pinned. |
 | `.#macDistNoTimer`, `.#ledgelineWithSpa`, `.#bundledHledger`, `.#hledger2` | `macos` | pushes to `main` | What a Mac user substitutes. Pinned. `macDist` less Ledgeline Timer.app, which CI doesn't build, so a Mac user's `nix build` compiles only the Timer and the Invoicer bundle around it. |
 | `.#invoicerWithSpa` | `macos` | pushes to `main` | The Invoicer bundle copies the binary, so it isn't in `macDistNoTimer`'s closure. Not pinned. |
 | `.#reporterMacApp`, `.#reporterWithSpa` | `macos` | pushes to `main` | The same, for Reporter. |
@@ -609,7 +609,7 @@ from the default branch, so it does nothing on an unmerged branch; trigger it by
 functions) and `components` (jsdom, mounted `*.svelte.test.ts`). Neither needs an
 engine or a browser. See [`web/README.md`](https://github.com/zmre/ledgeline/blob/main/web/README.md) for which to write and why.
 
-`just pre-push` is the local version of that gate. It runs `version-check`, `spa-hash-check`, `audit`, `engine-check`, `lint`, `check`, `test`, `test-integration`, `engine-test`, `timer-check` and `e2e`, cheapest first so it fails fast. `timer-check` goes beyond the PR gate: no PR job builds Ledgeline Timer, so on a Mac it runs clippy and the tests of `invoicer-ffi`'s `timer` feature and builds the app (`apple/timer/dev.sh --no-run`). On Linux it does nothing. It takes a couple of minutes on a warm cargo cache and several on a cold one, which is less than waiting twenty minutes for a red PR to report the same failure. The pre-push hook runs it (see above). `just lint` (prettier plus eslint over `web/`, `packages/ui` and `invoicer/web`) is also gated by CI's `spa` job.
+`just pre-push` is the local version of that gate. It runs `version-check`, `spa-hash-check`, `audit`, `engine-check`, `lint`, `check`, `test`, `test-integration`, `engine-test`, `timer-check` and `e2e`, cheapest first so it fails fast. `timer-check` goes beyond the PR gate: no PR job builds Ledgeline Timer, so on a Mac it runs clippy and the tests of `invoicer-ffi`'s `timer` feature and builds the app (`apple/timer/dev.sh --no-run`). On Linux it does nothing. `e2e` is Ledgeline's browser suite only: run `just invoicer-e2e` (part of CI's `e2e` job) and `just reporter-e2e` (which nothing runs for you) by hand after touching those apps. The whole gate takes a couple of minutes on a warm cargo cache and several on a cold one, which is less than waiting twenty minutes for a red PR to report the same failure. The pre-push hook runs it (see above). `just lint` (prettier plus eslint over `web/`, `packages/ui`, `invoicer/web` and `reporter/web`) is also gated by CI's `spa` job.
 
 Two kinds of failure used to reach CI because a laptop couldn't see them:
 
