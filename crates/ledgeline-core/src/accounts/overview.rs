@@ -460,7 +460,8 @@ fn figures(
             buckets.iter().map(Dec::floating_point).collect()
         };
         if negate {
-            monthly.into_iter().map(f64::abs).collect()
+            // From zero, so an empty month is 0 and not -0.
+            monthly.into_iter().map(|value| 0.0 - value).collect()
         } else {
             monthly
         }
@@ -629,5 +630,20 @@ commodity $1,000.00
         let meditate = by_name(&all, "habits:meditate");
         assert!(meditate.virtual_only && meditate.all_ones);
         assert_eq!(meditate.type_code, None);
+    }
+
+    #[test]
+    fn a_month_of_refunds_is_a_negative_income_bar() {
+        let journal = parse_journal(
+            "2026-01-05 sale\n    assets:bank  $100\n    income:sales\n\n\
+             2026-02-05 refund\n    assets:bank  $-30\n    income:sales\n",
+            "t",
+        )
+        .expect("parses");
+        let all = overview(&journal, "2026-12-07");
+        let income = by_name(&all, "income:sales");
+        let spark = income.spark.as_ref().expect("one commodity");
+        assert_eq!(spark[..3], [100.0, -30.0, 0.0]);
+        assert!(spark[2].is_sign_positive(), "no -0 for an empty month");
     }
 }

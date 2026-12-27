@@ -1,5 +1,5 @@
 <!-- The summary's twelve-month sparkline: quiet, no axes. A line for a
-     balance, bars for a flow. -->
+     balance, bars from zero for a flow. -->
 <script lang="ts">
     let {values, kind}: {values: readonly number[]; kind: "line" | "bar"} = $props();
 
@@ -8,18 +8,20 @@
     const PAD = 2;
 
     const shape = $derived.by(() => {
-        const max = Math.max(...values);
+        const max = kind === "line" ? Math.max(...values) : Math.max(0, ...values);
         const min = kind === "line" ? Math.min(...values) : Math.min(0, ...values);
         const span = max - min || 1;
         const y = (v: number): number => H - PAD - ((v - min) / span) * (H - PAD * 2);
         if (kind === "bar") {
             const bw = (W - PAD * 2) / values.length;
+            // Bars grow from zero, so a month that nets below it hangs down.
+            const zero = y(0);
             return {
                 bars: values.map((v, i) => ({
                     x: PAD + i * bw + 1,
-                    y: y(Math.max(v, min)),
+                    y: Math.min(y(v), zero),
                     w: Math.max(1, bw - 2),
-                    h: Math.max(1, H - PAD - y(Math.max(v, min))),
+                    h: Math.max(1, Math.abs(y(v) - zero)),
                     last: i === values.length - 1,
                 })),
                 path: "",
