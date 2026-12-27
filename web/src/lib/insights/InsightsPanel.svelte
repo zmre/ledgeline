@@ -24,9 +24,9 @@
     import {untrack} from "svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
     import {choiceOffer, commodityQuery, isAsRecorded, type CommodityChoice, type CommodityQuery} from "#lib/components/commodityChoice.js";
-    import {formatAmount, toNumber} from "#lib/domain/money.js";
+    import {formatAmount} from "#lib/domain/money.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
-    import {commodityName, DEFAULT_AMOUNT_STYLE, EM_DASH, ZERO} from "#lib/format/amounts.js";
+    import {commodityName, DEFAULT_AMOUNT_STYLE, EM_DASH, shownSign, ZERO} from "#lib/format/amounts.js";
     import {signClass} from "#lib/format/sign.js";
     import {today} from "#lib/reports/periods.js";
     import {cashBalances} from "#lib/stores/cashBalances.svelte.js";
@@ -140,25 +140,27 @@
     // one number worth a scan for whichever view you left it on.
     const headline = $derived.by(() => {
         if (settings.insightsTab === "activity") {
-            if (summary === null) return {label: "Net", qty: ZERO, text: homeError !== null || summaryError !== null ? EM_DASH : "…"};
+            if (summary === null) return {label: "Net", sign: 0, text: homeError !== null || summaryError !== null ? EM_DASH : "…"};
             const qty = primary?.net ?? ZERO;
+            const style = primary?.style ?? DEFAULT_AMOUNT_STYLE;
             return {
                 label: "Net",
-                qty,
-                text: formatAmount({commodity: primary?.commodity ?? journal.dominantCommodity, qty, style: primary?.style ?? DEFAULT_AMOUNT_STYLE}),
+                sign: shownSign(qty, style),
+                text: formatAmount({commodity: primary?.commodity ?? journal.dominantCommodity, qty, style}),
             };
         }
         const balances = balancesView?.summaries[0];
         if (balances === undefined)
             return {
                 label: "Net cash",
-                qty: ZERO,
+                sign: 0,
                 text:
                     balancesView === null
                         ? "…"
                         : formatAmount({commodity: primary?.commodity ?? journal.dominantCommodity, qty: ZERO, style: DEFAULT_AMOUNT_STYLE}),
             };
-        return {label: "Net cash", qty: balances.net, text: formatAmount({commodity: balances.commodity, qty: balances.net, style: balances.style})};
+        const {commodity: held, net, style} = balances;
+        return {label: "Net cash", sign: shownSign(net, style), text: formatAmount({commodity: held, qty: net, style})};
     });
 
     // Default depth matches the reports page (defaultReportParams().depth). The
@@ -192,7 +194,7 @@
         <h2 class="text-sm font-semibold tracking-tight">Insights</h2>
         <span class="text-sm">
             <span class="mr-1 text-muted">{headline.label}</span>
-            <span class="font-semibold {signClass(toNumber(headline.qty))}">{headline.text}</span>
+            <span class="font-semibold {signClass(headline.sign)}">{headline.text}</span>
         </span>
     </div>
     <!-- `{#if settings.insightsOpen}` because daisyUI's `collapse` is CSS ONLY:

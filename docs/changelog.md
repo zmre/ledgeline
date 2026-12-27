@@ -162,6 +162,7 @@ A percentage change is left blank when either figure also holds something withou
 A settings or sync checkbox goes back to what is saved when the change is refused, instead of showing one that was not made.
 The Matches badge and the accrual tools come back by themselves after one failed request, instead of staying away until the journal changes.
 Find match is no longer offered on a clearing posting with a zero amount or a lot, which can never be matched.
+A chart axis no longer reads `$-0`, and an amount too small to show is no longer red or signed.
 
 ## 0.5.0
 

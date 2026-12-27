@@ -5,8 +5,8 @@
      per the journal's detected conventions), formatted with formatAmount — no
      float accumulation anywhere. -->
 <script lang="ts">
-    import {formatAmount, toNumber, type Dec} from "#lib/domain/money.js";
-    import {DEFAULT_AMOUNT_STYLE, ZERO} from "#lib/format/amounts.js";
+    import {formatAmount, type Dec} from "#lib/domain/money.js";
+    import {DEFAULT_AMOUNT_STYLE, shownSign, ZERO} from "#lib/format/amounts.js";
     import {signClass} from "#lib/format/sign.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import type {CommoditySummary, JournalSummary} from "#lib/journalView/types.js";
@@ -47,7 +47,7 @@
         return [
             {label: "Income", value: fmt(primary, primary.income), valueClass: "", extras: extras((n) => n.income)},
             {label: "Expenses", value: fmt(primary, primary.expenses), valueClass: "", extras: extras((n) => n.expenses)},
-            {label: "Net", value: fmt(primary, primary.net), valueClass: signClass(toNumber(primary.net)), extras: extras((n) => n.net)},
+            {label: "Net", value: fmt(primary, primary.net), valueClass: signClass(shownSign(primary.net, primary.style)), extras: extras((n) => n.net)},
         ];
     });
 </script>
