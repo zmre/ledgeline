@@ -1679,3 +1679,182 @@ async fn an_import_state_that_cannot_be_saved_is_kept_here_and_said() {
         1
     );
 }
+
+// ---------------------------------------------------------------------------
+// Rules that change how they dedup
+// ---------------------------------------------------------------------------
+
+/// A CSV of `(date, id)` rows, each described `Row <id>.`.
+fn csv_of(rows: &[(&str, &str)]) -> String {
+    rows.iter().fold(
+        "date,id,amount,description\n".to_string(),
+        |csv, (date, id)| format!("{csv}{date},{id},-10,Row {id}.\n"),
+    )
+}
+
+/// A source `inbox` watching `inbox/*.csv`, starting with `rules`.
+async fn watching(rules: &str) -> Tree {
+    let tree = Tree::new();
+    tree.write("imports/bank.csv.rules", rules);
+    tree.add(json!({
+        "kind": "csv", "label": "Inbox", "watch": "inbox/*.csv",
+        "rules": "imports/bank.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    tree
+}
+
+/// Run `inbox`; how many rows it imported.
+async fn imported(tree: &Tree) -> u64 {
+    let ran = tree.run("inbox").await;
+    assert!(ran.get("problem").is_none(), "{ran}");
+    ran["lastResult"]["imported"].as_u64().expect("a count")
+}
+
+/// How often each of `ids` is in the journal.
+fn rows(tree: &Tree, ids: &[&str]) -> Vec<usize> {
+    let journal = tree.read("sample.journal");
+    ids.iter()
+        .map(|id| count(&journal, &format!("Row {id}.")))
+        .collect()
+}
+
+/// Date to `dedup uid`, and back: each run imports only what is new, and this
+/// device keeps only the state the rules use now.
+#[tokio::test]
+async fn rules_that_change_how_they_dedup_import_nothing_twice() {
+    require_hledger!();
+    let tree = watching(DATE_RULES).await;
+    let mut lines = vec![("2026-08-01", "a"), ("2026-08-02", "b")];
+    tree.write("inbox/bank.csv", &csv_of(&lines));
+    assert_eq!(imported(&tree).await, 2);
+
+    tree.write("imports/bank.csv.rules", UID_RULES);
+    assert_eq!(
+        imported(&tree).await,
+        0,
+        "nothing new, so nothing changes over"
+    );
+    lines.push(("2026-08-02", "c"));
+    tree.write("inbox/bank.csv", &csv_of(&lines));
+    assert_eq!(imported(&tree).await, 1);
+    let kept = recorded(&tree, "inbox").expect("recorded").dedup;
+    assert_eq!((kept.seen.len(), kept.latest), (3, None));
+    // Late rows are new by id, and nothing else is.
+    lines.insert(0, ("2026-07-30", "late"));
+    tree.write("inbox/bank.csv", &csv_of(&lines));
+    assert_eq!(imported(&tree).await, 1);
+    assert_eq!(imported(&tree).await, 0);
+
+    tree.write("imports/bank.csv.rules", DATE_RULES);
+    assert_eq!(imported(&tree).await, 0);
+    lines.push(("2026-08-03", "d"));
+    tree.write("inbox/bank.csv", &csv_of(&lines));
+    assert_eq!(imported(&tree).await, 1);
+    let kept = recorded(&tree, "inbox").expect("recorded").dedup;
+    assert!(kept.seen.is_empty(), "{:?}", kept.seen);
+    assert_eq!(
+        kept.latest.map(|l| (l.date.iso(), l.count)),
+        Some(("2026-08-03".into(), 1))
+    );
+    assert_eq!(imported(&tree).await, 0);
+    assert_eq!(rows(&tree, &["a", "b", "c", "late", "d"]), [1; 5]);
+}
+
+/// Several watched files, all imported by date: once one brings a new row
+/// under `dedup uid`, the others' rows are known by id too.
+#[tokio::test]
+async fn changing_to_dedup_uid_knows_the_rows_of_every_watched_file() {
+    require_hledger!();
+    let tree = watching(DATE_RULES).await;
+    tree.write(
+        "inbox/july.csv",
+        &csv_of(&[("2026-07-01", "a"), ("2026-07-02", "b")]),
+    );
+    assert_eq!(imported(&tree).await, 2);
+    tree.write("inbox/august.csv", &csv_of(&[("2026-08-01", "c")]));
+    assert_eq!(imported(&tree).await, 1);
+
+    tree.write("imports/bank.csv.rules", UID_RULES);
+    tree.write(
+        "inbox/september.csv",
+        &csv_of(&[("2026-08-01", "c"), ("2026-09-01", "d")]),
+    );
+    assert_eq!(imported(&tree).await, 1);
+    assert_eq!(imported(&tree).await, 0);
+    assert_eq!(rows(&tree, &["a", "b", "c", "d"]), [1; 4]);
+}
+
+/// The other device's file, holding what an import there left.
+fn other_device(tree: &Tree, seen: &str, latest: Option<&str>) {
+    let other = devices::DeviceId::parse("bbbbbbbbbbbb").expect("id");
+    let mut file = devices::DeviceFile::new(other.clone(), NOW);
+    let dedup = &mut file.sources.entry("inbox".to_string()).or_default().dedup;
+    dedup.seen = devices::parse_seen(seen).value;
+    dedup.latest = latest.and_then(|text| devices::parse_latest(text).value);
+    tree.write(&devices::file_name(&other), &devices::serialize(&file));
+}
+
+/// Only this device has imported since the rules changed to ids: the other's
+/// file still has the newest date, which brings nothing back. The new row is
+/// on that very date, the closest the two can be.
+#[tokio::test]
+async fn another_devices_old_date_brings_nothing_back() {
+    require_hledger!();
+    let tree = watching(UID_RULES).await;
+    other_device(&tree, "", Some("2026-08-02\n"));
+    tree.write(
+        "inbox/bank.csv",
+        &csv_of(&[
+            ("2026-08-01", "a"),
+            ("2026-08-02", "b"),
+            ("2026-08-02", "c"),
+        ]),
+    );
+    assert_eq!(imported(&tree).await, 1);
+    assert_eq!(imported(&tree).await, 0);
+    assert_eq!(rows(&tree, &["a", "b", "c"]), [0, 0, 1]);
+}
+
+/// The other way round: the other's file still has ids. They don't decide
+/// even when the rules go by id again, since this device's date is newer.
+#[tokio::test]
+async fn another_devices_old_ids_bring_nothing_back() {
+    require_hledger!();
+    let tree = watching(DATE_RULES).await;
+    other_device(&tree, "2026-08-01 a\n2026-08-02 b\n", None);
+    tree.write(
+        "inbox/bank.csv",
+        &csv_of(&[
+            ("2026-08-01", "a"),
+            ("2026-08-02", "b"),
+            ("2026-08-02", "c"),
+        ]),
+    );
+    assert_eq!(imported(&tree).await, 1);
+    tree.write("imports/bank.csv.rules", UID_RULES);
+    assert_eq!(imported(&tree).await, 0);
+    assert_eq!(rows(&tree, &["a", "b", "c"]), [0, 0, 1]);
+}
+
+/// An id dated ahead stops the source once its rules go by date.
+#[tokio::test]
+async fn an_id_dated_ahead_stops_a_source_that_changes_to_dates() {
+    require_hledger!();
+    let tree = watching(UID_RULES).await;
+    let ahead = day(5);
+    tree.write(
+        "inbox/bank.csv",
+        &csv_of(&[("2026-08-01", "a"), (&ahead, "b")]),
+    );
+    assert_eq!(imported(&tree).await, 2);
+    tree.write("imports/bank.csv.rules", DATE_RULES);
+    let ran = tree.run("inbox").await;
+    assert!(
+        ran["problem"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains(&ahead)),
+        "{ran}"
+    );
+    assert_eq!(rows(&tree, &["a", "b"]), [1, 1]);
+}

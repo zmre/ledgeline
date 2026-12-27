@@ -4447,6 +4447,48 @@ pub fn headless_commit(
     Ok(HeadlessCommit { added, dedup })
 }
 
+/// The rows of `import`'s staged CSV that dedup by date, with the `.latest`
+/// text `latest`, counts as imported already, as `.seen` lines: what rules
+/// that changed to dedup by id start from. `None` when the native engine
+/// can't read the statement with these rules.
+#[must_use]
+pub fn headless_imported_by_date(
+    state: &dyn ImportHost,
+    import: &HeadlessImport,
+    latest: &str,
+) -> Option<String> {
+    let plan = Plan::resolve(state, &headless_request(import)).ok()?;
+    let bytes = plan.staged.aligned_bytes(plan.skip).ok()?;
+    // Whichever engine imports it: the state is the same for both.
+    let conversion = engine::convert(
+        &NativeInput {
+            data: Path::new(&plan.csv_name),
+            bytes: &bytes,
+            rules: &plan.rules,
+            converted: true,
+        },
+        &mut engine::read_from_disk,
+    )
+    .ok()?;
+    let before = dedup::State {
+        latest: Some(latest.to_string()),
+        seen: None,
+    };
+    let read: Vec<(&str, &str)> = conversion
+        .origins
+        .iter()
+        .zip(dedup::fresh(&conversion, &before))
+        .filter(|(_, fresh)| !fresh)
+        .map(|(origin, _)| {
+            (
+                origin.date.as_str(),
+                origin.key.as_deref().unwrap_or_default(),
+            )
+        })
+        .collect();
+    Some(dedup::seen_text(None, &read).unwrap_or_default())
+}
+
 /// How many columns of a preview row are carried, and how many characters of
 /// each cell. Together these bound one preview at a few kilobytes regardless of
 /// what the upload contained.

@@ -1070,7 +1070,8 @@ fn clamp_time(time: i64, now: i64) -> i64 {
 
 /// The latest date a `fetched_through` or `latest` may name: tomorrow, UTC
 /// (a local date can be a day ahead of UTC).
-fn latest_date_allowed(now: i64) -> SyncDate {
+#[must_use]
+pub fn latest_date_allowed(now: i64) -> SyncDate {
     SyncDate(now.div_euclid(DAY) + 1)
 }
 
@@ -1500,6 +1501,19 @@ fn seen_entry(text: &str) -> Option<String> {
 #[must_use]
 pub fn seen_text(seen: &BTreeSet<String>) -> String {
     seen.iter().map(|entry| format!("{entry}\n")).collect()
+}
+
+/// The newest date in `seen` and how many entries are on it: what `latest`
+/// would say of the same rows. `None` when `seen` is empty.
+#[must_use]
+pub fn newest_seen(seen: &BTreeSet<String>) -> Option<Latest> {
+    let date_of = |entry: &String| SyncDate::from_iso(entry.split_whitespace().next()?);
+    let date = seen.iter().next_back().and_then(date_of)?;
+    let on_it = seen.iter().rev().take_while(|e| date_of(e) == Some(date));
+    Some(Latest {
+        date,
+        count: u32::try_from(on_it.count()).unwrap_or(u32::MAX),
+    })
 }
 
 /// Read a `.seen.<csv>`. Blank lines are skipped silently, malformed ones with

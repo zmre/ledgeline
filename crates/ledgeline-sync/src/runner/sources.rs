@@ -19,8 +19,8 @@
 //! changed, and nothing but the journal is written into the books.
 //!
 //! Between runs the state is shared through the books' device files: the
-//! seed is every device's merged `seen`/`latest`
-//! ([`super::shared::dedup_seed`]), and what a commit leaves goes into this
+//! seed is every device's merged `seen` or `latest`, whichever is kept up to
+//! date ([`super::shared::dedup_seed`]), and what a commit leaves goes into this
 //! device's file ([`super::shared::DeviceStore::record_commit`]). A host
 //! without device files keeps it in [`SourceState::dedup`] instead.
 //!
@@ -376,16 +376,24 @@ fn dedup_by(rules: &RulesPath) -> DedupBy {
 /// its rules need that date to know which rows are new. Going on without it
 /// would import every row again, and going on with it would skip new rows
 /// without a word.
-fn imported_ahead(merged: &Merged, id: &str, by: DedupBy) -> Option<SourceProblem> {
+fn imported_ahead(merged: &Merged, id: &str, by: DedupBy, now: i64) -> Option<SourceProblem> {
     let source = merged.sources.get(id)?;
-    let date = source.latest_too_new?.iso();
-    let needed = match by {
-        DedupBy::Date => true,
-        // The ids say which rows are new, once there are any.
-        DedupBy::Uid | DedupBy::Record => source.dedup.seen.is_empty(),
-        DedupBy::Never => false,
+    let newest_seen = devices::newest_seen(&source.dedup.seen).map(|newest| newest.date);
+    let ahead = match by {
+        // By date, the ids' own dates count too, after a change from
+        // `dedup uid`.
+        DedupBy::Date => source
+            .latest_too_new
+            .max(newest_seen.filter(|date| *date > devices::latest_date_allowed(now))),
+        // The ids say which rows are new, unless they stopped being kept
+        // before then (see `dedup_seed`).
+        DedupBy::Uid | DedupBy::Record => source
+            .latest_too_new
+            .filter(|date| Some(*date) > newest_seen),
+        DedupBy::Never => None,
     };
-    needed.then(|| {
+    let date = ahead?.iso();
+    Some(
         SourceProblem::error(format!(
             "The last import from this source reached {date}, a date in the future, so its new \
              rows can't be told from the ones already imported."
@@ -394,8 +402,8 @@ fn imported_ahead(merged: &Merged, id: &str, by: DedupBy) -> Option<SourceProble
             "Nothing was imported. Syncing this source resumes by {date}. Rows dated before \
              then that arrive in the meantime are skipped even after it resumes, so add those \
              by hand."
-        ))
-    })
+        )),
+    )
 }
 
 enum Input {
@@ -823,7 +831,7 @@ async fn run_one<H: SyncHost>(
             }
             // Before the claim, so auto sync doesn't write to the books'
             // folder on every tick while it waits for the date.
-            let ahead = |merged: &Merged| imported_ahead(merged, &source.id, by);
+            let ahead = |merged: &Merged| imported_ahead(merged, &source.id, by, run.clock.now());
             if let Some(problem) = shared.as_ref().and_then(&ahead) {
                 if auto && before.problem.as_ref() == Some(&problem) {
                     return None;
@@ -895,13 +903,13 @@ async fn run_one<H: SyncHost>(
             let progress = match (run.store.as_ref(), fresh.as_ref()) {
                 (Some(store), Some(merged)) => Progress {
                     since: devices::fetch_start(merged, Unit::Source(&source.id)),
-                    overlap: by == DedupBy::Uid,
+                    by,
                     seed: super::shared::dedup_seed(merged, &source.id),
                     store: Some(store),
                 },
                 _ => Progress {
                     since: None,
-                    overlap: false,
+                    by,
                     seed: before.dedup.clone().unwrap_or_default(),
                     store: None,
                 },
@@ -1068,11 +1076,11 @@ struct Csv {
 struct Progress<'a> {
     /// The fetch start: how far any device has fetched it.
     since: Option<SyncDate>,
-    /// Whether the fetch reaches back over the recipe's `--lookback` from
-    /// `since`: only when the rules dedup by id. Dedup by date takes the
-    /// first rows on the newest imported date as the ones it has, so a late
-    /// row fetched again beside them gets one of them imported twice.
-    overlap: bool,
+    /// How the rules dedup. By id, the fetch reaches back over the recipe's
+    /// `--lookback` from `since`. Dedup by date takes the first rows on the
+    /// newest imported date as the ones it has, so a late row fetched again
+    /// beside them gets one of them imported twice.
+    by: DedupBy,
     /// hledger's import state to seed the import with.
     seed: DedupState,
     /// Where the state a commit leaves goes; `None` keeps it in
@@ -1092,7 +1100,7 @@ async fn run_ready<H: SyncHost>(
 ) -> Outcome {
     let Progress {
         since,
-        overlap,
+        by,
         seed,
         store,
     } = progress;
@@ -1135,7 +1143,7 @@ async fn run_ready<H: SyncHost>(
             let since = since
                 .and_then(|date| chrono::NaiveDate::parse_from_str(&date.iso(), "%Y-%m-%d").ok())
                 .map(|date| {
-                    if overlap {
+                    if by == DedupBy::Uid {
                         reach_back(date, recipe)
                     } else {
                         date
@@ -1214,7 +1222,7 @@ async fn run_ready<H: SyncHost>(
     // come between the journal's new rows and the record of them.
     let imported = state
         .blocking(move || {
-            let mut done = import_all(&worker, &source, &csv_dir, seed, inputs);
+            let mut done = import_all(&worker, &source, &csv_dir, seed, by, inputs);
             // Kept even when a later file failed: the commits before it
             // landed.
             if let Some(dedup) = done.dedup.take() {
@@ -1308,7 +1316,7 @@ fn reach_back(since: chrono::NaiveDate, recipe: &Recipe) -> chrono::NaiveDate {
 /// Run a recipe: the CSV, and the fetcher's warnings. `since`, the day to
 /// fetch from, replaces the recipe's own `--since` and is used as it is: it
 /// is how far any device has fetched this source, less the recipe's
-/// `--lookback` when the rules dedup by id ([`Progress::overlap`]). Without
+/// `--lookback` when the rules dedup by id ([`Progress::by`]). Without
 /// it the fetcher reads hledger's progress beside `data_file` (the seed).
 async fn fetch<H: SyncHost>(
     state: &H,
@@ -1485,6 +1493,63 @@ struct Imported {
     incomplete: bool,
 }
 
+/// Stage `csv` for import under source `id`'s stable name.
+fn stage<H: SyncHost>(state: &H, csv_name: &str, csv: &Csv) -> Result<String, super::SyncError> {
+    if csv.ours {
+        std::str::from_utf8(&csv.bytes)
+            .map_err(|_| super::SyncError::BadRequest("the CSV isn't UTF-8".into()))
+            .and_then(|text| super::import::stage_csv(state, csv_name, text))
+    } else {
+        super::import::stage_upload(state, &csv.name, &csv.bytes)
+    }
+}
+
+/// The state to start from when `rules` changed from dedup by date to ids and
+/// several files are read: the ids of every row `seed`'s date counts as
+/// imported already, whichever file it is in. hledger records only the ids in
+/// the first file with something new, so the others' rows would all be
+/// imported again. `seed` itself when nothing changed over, and with a
+/// warning when `known` can't tell.
+fn changed_over(
+    seed: DedupState,
+    by: DedupBy,
+    inputs: &[Csv],
+    known: impl Fn(&Csv, &str) -> Option<String>,
+) -> (DedupState, Option<String>) {
+    let changes = matches!(by, DedupBy::Uid | DedupBy::Record) && seed.seen.is_none();
+    let Some(latest) = seed
+        .latest
+        .as_deref()
+        .filter(|_| changes && inputs.len() > 1)
+    else {
+        return (seed, None);
+    };
+    let Some(seen) = inputs
+        .iter()
+        .map(|csv| known(csv, latest))
+        .collect::<Option<String>>()
+    else {
+        return (
+            seed,
+            Some(
+                "This source's rules now tell rows apart by id. Rows imported by date before \
+                 the change may be imported again on a later sync, so check for duplicates."
+                    .to_string(),
+            ),
+        );
+    };
+    if seen.is_empty() {
+        return (seed, None);
+    }
+    (
+        DedupState {
+            seen: Some(seen),
+            latest: None,
+        },
+        None,
+    )
+}
+
 /// Import each CSV as `<csv_dir>/<id>.csv`, in order, starting from
 /// hledger's state `seed`. The caller holds `import_writes`.
 fn import_all<H: SyncHost>(
@@ -1492,22 +1557,33 @@ fn import_all<H: SyncHost>(
     source: &SourceLink,
     csv_dir: &std::path::Path,
     seed: DedupState,
+    by: DedupBy,
     inputs: Vec<Csv>,
 ) -> Imported {
     let mut done = Imported::default();
     let csv_name = format!("{}.csv", source.id);
+    let import_of = |stage_id: String, seed: Option<DedupState>| HeadlessImport {
+        stage_id,
+        rules_id: source.rules.clone(),
+        journal_id: source.target.clone(),
+        csv_dir: csv_dir.to_path_buf(),
+        csv_name: csv_name.clone(),
+        seed,
+    };
+    let (seed, warning) = changed_over(seed, by, &inputs, |csv, latest| {
+        // A file that can't be staged has no rows to import either.
+        let Ok(stage_id) = stage(state, &csv_name, csv) else {
+            return Some(String::new());
+        };
+        super::import::imported_by_date(state, &import_of(stage_id, None), latest)
+    });
+    done.warnings.extend(warning);
     // The seed goes with the first import only: after it, the folder holds
     // what the last commit left, which the next file builds on.
     let mut seed = Some(seed);
-    for Csv { name, bytes, ours } in inputs {
-        let staged = if ours {
-            String::from_utf8(bytes)
-                .map_err(|_| super::SyncError::BadRequest("the CSV isn't UTF-8".into()))
-                .and_then(|csv| super::import::stage_csv(state, &csv_name, &csv))
-        } else {
-            super::import::stage_upload(state, &name, &bytes)
-        };
-        let stage_id = match staged {
+    for csv in inputs {
+        let name = &csv.name;
+        let stage_id = match stage(state, &csv_name, &csv) {
             Ok(id) => id,
             Err(error) => {
                 done.warnings
@@ -1516,14 +1592,7 @@ fn import_all<H: SyncHost>(
                 continue;
             }
         };
-        let import = HeadlessImport {
-            stage_id,
-            rules_id: source.rules.clone(),
-            journal_id: source.target.clone(),
-            csv_dir: csv_dir.to_path_buf(),
-            csv_name: csv_name.clone(),
-            seed: seed.take(),
-        };
+        let import = import_of(stage_id, seed.take());
         match engine::import_staged(state, &import) {
             Ok(Some(staged)) => {
                 done.added += staged.added;
