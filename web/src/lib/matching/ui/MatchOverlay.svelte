@@ -38,6 +38,7 @@
     // Card mode / field mode as in review: single keys act on the card,
     // Escape leaves a field, then closes (asking first when edits would go).
     import {onDestroy, tick, untrack} from "svelte";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -337,7 +338,7 @@
     function onKeydown(event: KeyboardEvent): void {
         finishMotion(stack);
         if (focused) return focusView?.onKeydown(event);
-        if (event.defaultPrevented || event.isComposing) return;
+        if (event.defaultPrevented || imeComposing(event)) return;
         if (event.key === "Escape" && isTypingTarget(event.target as TargetLike | null)) {
             event.preventDefault();
             void focusCard();
