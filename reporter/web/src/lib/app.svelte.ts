@@ -427,9 +427,13 @@ export class ReporterApp {
         }
     }
 
+    /** An export is under way: a second click must not start another. */
+    #exporting = false;
+
     async exportPdf(): Promise<void> {
         const path = this.path;
-        if (path === null) return;
+        if (path === null || this.#exporting) return;
+        this.#exporting = true;
         this.exportMenuOpen = false;
         this.busy = "Exporting PDF…";
         try {
@@ -438,13 +442,15 @@ export class ReporterApp {
         } catch (error) {
             this.say(error instanceof UnavailableError ? "PDF export needs the desktop app." : `The PDF wasn't exported: ${message(error)}`, "error");
         } finally {
+            this.#exporting = false;
             this.busy = null;
         }
     }
 
     async exportXlsx(exported: () => string = localTimestamp): Promise<void> {
         const path = this.path;
-        if (path === null) return;
+        if (path === null || this.#exporting) return;
+        this.#exporting = true;
         this.exportMenuOpen = false;
         this.busy = "Exporting Excel…";
         try {
@@ -464,6 +470,7 @@ export class ReporterApp {
         } catch (error) {
             this.say(`The workbook wasn't exported: ${message(error)}`, "error");
         } finally {
+            this.#exporting = false;
             this.busy = null;
         }
     }

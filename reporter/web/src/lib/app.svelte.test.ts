@@ -11,6 +11,8 @@ vi.mock("./api.js", async (importOriginal) => ({
     ...(await importOriginal<typeof import("./api.js")>()),
     ensureSession: vi.fn(async () => {}),
     fetchReport: vi.fn(),
+    exportPdf: vi.fn(),
+    renderAll: vi.fn(),
     renderBlock: vi.fn(),
     setView: vi.fn(),
 }));
@@ -178,5 +180,23 @@ describe("a view change", () => {
         first.resolve();
         await slides;
         expect(app.view).toBe("dashboard");
+    });
+});
+
+describe("exports", () => {
+    it("start once for a double click", async () => {
+        const pdf = deferred<api.ExportOutcome>();
+        vi.mocked(api.exportPdf).mockReset().mockReturnValue(pdf.promise);
+        vi.mocked(api.renderAll)
+            .mockReset()
+            .mockReturnValue(new Promise(() => {}));
+        const first = app.exportPdf();
+        void app.exportPdf();
+        pdf.resolve({cancelled: true});
+        await first;
+        expect(api.exportPdf).toHaveBeenCalledTimes(1);
+        void app.exportXlsx();
+        void app.exportXlsx();
+        expect(api.renderAll).toHaveBeenCalledTimes(1);
     });
 });
