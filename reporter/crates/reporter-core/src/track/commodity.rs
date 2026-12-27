@@ -122,6 +122,11 @@ pub(crate) fn editor_texts(editor: &mut JournalEditor) -> Vec<(VaultPath, String
 /// `unit` when the editor's journal doesn't declare it.
 pub(crate) fn missing_in_editor(editor: &mut JournalEditor, unit: Option<&str>) -> Option<String> {
     let unit = unit.filter(|u| !u.is_empty())?;
+    // The parsed journal usually answers; only a symbol-only directive needs
+    // the files' text (a big price file's too), copied to be read.
+    if declared_in(editor.journal(), std::iter::empty()).contains(unit) {
+        return None;
+    }
     let texts = editor_texts(editor);
     let declared = declared_in(editor.journal(), texts.iter().map(|(_, t)| t.as_str()));
     (!declared.contains(unit)).then(|| unit.to_string())
