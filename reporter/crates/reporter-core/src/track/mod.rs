@@ -140,6 +140,27 @@ pub(crate) fn check_tags(tags: &[(String, String)]) -> Result<(), TrackError> {
     Ok(())
 }
 
+/// Why `account` can't be written as a posting's account, if it can't. A
+/// bracket inside a name is fine (`assets:cash (joint)`); in front of it, it
+/// would make the posting virtual.
+pub(crate) fn check_account(account: &str) -> Result<(), &'static str> {
+    if account.trim().is_empty() {
+        return Err("is not an account; name one");
+    }
+    if account != account.trim()
+        || account.contains("  ")
+        || account.contains(';')
+        || account.starts_with(['(', '['])
+        || account.chars().any(char::is_control)
+    {
+        return Err("can't be written as an account name");
+    }
+    if account.chars().count() > full::MAX_TEXT_CHARS {
+        return Err("is too long for an account name");
+    }
+    Ok(())
+}
+
 fn tag_value_message(name: &str, value: &str) -> String {
     format!("`{name}:{value}` can't be written: a tag value can't hold `,`, `;` or a line break")
 }

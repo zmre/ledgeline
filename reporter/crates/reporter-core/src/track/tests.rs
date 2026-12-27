@@ -779,6 +779,42 @@ fn a_money_line_writes_a_balanced_entry_in_the_to_accounts_file() {
 }
 
 #[test]
+fn money_goes_to_accounts_with_brackets_inside_their_names() {
+    let vault = Arc::new(MemVault::with_root("/b").with_file(
+        "main.journal",
+        "account expenses:coffee [office]\naccount assets:cash (joint)\n\n2026-01-05\n    expenses:coffee [office]  $1\n    assets:cash (joint)\n",
+    ));
+    let entry = |to: &str| money::MoneyLog {
+        to: to.to_string(),
+        from: "assets:cash (joint)".to_string(),
+        ..money("cash $5 coffee", "2026-01-06")
+    };
+    let log = |to: &str| {
+        let shared: Arc<dyn Vault> = vault.clone();
+        log_money(shared, &main_path(), &entry(to), &LogOptions::default())
+    };
+    let logged = log("expenses:coffee [office]").expect("logged");
+    assert!(
+        logged
+            .text
+            .contains("    expenses:coffee [office]  $5\n    assets:cash (joint)\n"),
+        "{}",
+        logged.text
+    );
+    // A leading bracket would make the posting virtual.
+    let before = read(&vault, "main.journal");
+    for account in [
+        "(expenses:coffee)",
+        "[expenses:coffee]",
+        "(x) coffee",
+        "* x",
+    ] {
+        assert!(log(account).is_err(), "{account}");
+    }
+    assert_eq!(read(&vault, "main.journal"), before);
+}
+
+#[test]
 fn a_money_entry_is_date_ordered_and_auto_sorted() {
     let vault = Arc::new(MemVault::with_root("/b").with_file(
         "main.journal",

@@ -43,7 +43,7 @@ use super::entry::{
     read_back_one, target_fitting, write_transaction,
 };
 use super::model::{Trackers, effective_tags, posting_date};
-use super::{TrackError, check_tags};
+use super::{TrackError, check_account, check_tags};
 use crate::render::dates::Day;
 
 /// The most rows one entry holds.
@@ -197,24 +197,6 @@ fn check_balance(rows: &[Row]) -> Result<(), TrackError> {
          empty to balance it, or make the rows virtual",
         off.join(" and ")
     )))
-}
-
-/// Why `account` can't be written as a posting's account, if it can't.
-fn check_account(account: &str) -> Result<(), &'static str> {
-    if account.trim().is_empty() {
-        return Err("is not an account; give each row an account");
-    }
-    if account != account.trim()
-        || account.contains("  ")
-        || account.contains(['\t', ';', '(', ')', '[', ']'])
-        || account.chars().any(char::is_control)
-    {
-        return Err("can't be written as an account name");
-    }
-    if account.chars().count() > MAX_TEXT_CHARS {
-        return Err("is too long for an account name");
-    }
-    Ok(())
 }
 
 /// Why `commodity` can't be written, if it can't.

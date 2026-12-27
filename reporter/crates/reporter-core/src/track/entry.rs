@@ -45,7 +45,7 @@ use ledgeline_core::vault::{Revision, Vault, VaultPath};
 
 use super::model::{Kind, Tracker, Trackers, posting_date};
 use super::quick::{minutes_per_unit, not_the_unit};
-use super::{TrackError, check_tags};
+use super::{TrackError, check_account, check_tags};
 use crate::render::dates::Day;
 
 /// Nanoseconds in a second and a minute, for [`TimeQty::from_dec`].
@@ -396,15 +396,7 @@ pub fn money_transaction(
         ));
     }
     for account in [&request.to, &request.from] {
-        if account.trim().is_empty()
-            || account.contains("  ")
-            || account.contains(['\t', ';', '(', ')', '[', ']'])
-            || account.chars().any(char::is_control)
-        {
-            return Err(TrackError::Invalid(format!(
-                "`{account}` can't be written as an account name"
-            )));
-        }
+        check_account(account).map_err(|why| TrackError::Invalid(format!("`{account}` {why}")))?;
     }
     let amount = render_amount(&amount_in(
         journal,
@@ -421,7 +413,15 @@ pub fn money_transaction(
         tag_comment(&request.tags),
         request.from
     );
-    read_back_noted(journal, &text, &request.note)
+    let txn = read_back_noted(journal, &text, &request.note)?;
+    let accounts = txn.postings.iter().map(|p| p.account.0.as_str());
+    if !accounts.eq([request.to.as_str(), request.from.as_str()]) {
+        return Err(TrackError::Invalid(format!(
+            "`{}` and `{}` would not read back as the entry's accounts; nothing was written",
+            request.to, request.from
+        )));
+    }
+    Ok(txn)
 }
 
 /// [`read_back_one`], refused unless the header reads back as `note` (and
