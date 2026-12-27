@@ -249,7 +249,10 @@ struct BooksScreen: View {
         if self.model.logsWithoutUnlock(ledger) {
             self.model.lock.cover()
         } else if ledger.requiresUnlock {
-            guard await self.model.lock.authenticate(reason: "Unlock \(ledger.name)") else {
+            let unlocked = await self.model.lock.authenticate(reason: "Unlock \(ledger.name)")
+            // The answer is to books no longer on screen.
+            if Task.isCancelled { return }
+            guard unlocked else {
                 self.lockedOut = true
                 self.model.openProblem = "\(ledger.name) is locked."
                 return
@@ -264,6 +267,8 @@ struct BooksScreen: View {
                 self.session = opened
                 self.downloading = false
                 await opened.start(path: self.model.takeNextPage())
+                return
+            } catch is CancellationError {
                 return
             } catch let EngineOpenError.notDownloaded(paths) {
                 self.downloading = true

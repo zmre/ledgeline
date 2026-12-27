@@ -47,6 +47,12 @@ final class AppModel {
         let opened = try await BooksSession.open(
             ledger, store: self.store, coordinator: self.coordinator, config: self.config
         )
+        // Opening doesn't stop when its screen goes: by now other books may
+        // be on screen, or open. These are nobody's then.
+        guard !Task.isCancelled else {
+            opened.close()
+            throw CancellationError()
+        }
         self.session = opened
         UserDefaults.standard.set(ledger.id.uuidString, forKey: Self.lastBooksKey)
         return opened
