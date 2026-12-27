@@ -7,6 +7,7 @@
      `Escape` goes back to Metrics. -->
 <script lang="ts">
     import {untrack} from "svelte";
+    import {activateFocused} from "#ui/keys/activateFocused.js";
     import ActionButton from "#lib/components/ActionButton.svelte";
     import {provideActions} from "#lib/keys/registry.svelte.js";
     import {fetchDetail, setGoal} from "../api.js";
@@ -69,17 +70,17 @@
     const tracker = $derived(detail?.tracker ?? null);
     const isLevel = $derived(tracker?.kind === "level");
 
-    /** A button, link or select has the key: let it have `space`. */
-    const onControl = (): boolean => {
-        const active = document.activeElement;
-        return active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement || active instanceof HTMLSelectElement;
-    };
-
     const dialogOpen = (): boolean => saveOpen || templateAt !== null;
 
     provideActions({
         "track-back": {run: () => onBack(), enabled: () => !dialogOpen()},
-        "track-check": {run: () => void track.check(tracker), enabled: () => tracker !== null && !dialogOpen() && !onControl()},
+        "track-check": {
+            run: (keys) => {
+                if (keys === " " && activateFocused()) return;
+                void track.check(tracker);
+            },
+            enabled: () => tracker !== null && !dialogOpen(),
+        },
         "track-input": {run: () => (track.focusInput += 1), enabled: () => tracker !== null && tracker.kind !== "check" && !dialogOpen()},
         "track-day": {run: () => onInterval("D")},
         "track-week": {run: () => onInterval("W")},
