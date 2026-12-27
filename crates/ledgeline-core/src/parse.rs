@@ -3439,11 +3439,23 @@ fn parse_price_directive(
     default_year: Option<i32>,
 ) -> Result<(String, String, Amount), ParseError> {
     let malformed = || ParseError::MalformedDirective(line.to_string());
-    let rest = line
-        .fast_trim_start()
-        .strip_prefix('P')
-        .ok_or_else(malformed)?;
-    let (date, rest) = next_token(rest).ok_or_else(malformed)?;
+    let (date, commodity, rest) = split_price_line(line).ok_or_else(malformed)?;
+    // A `;` comment may follow the price, as on any directive.
+    let (price_str, _comment) = split_comment(rest);
+    let price_str = price_str.fast_trim();
+    if price_str.is_empty() {
+        return Err(malformed());
+    }
+    let price = parse_amount(price_str, amt)?;
+    Ok((normalize_date(date, default_year)?, commodity, price))
+}
+
+/// A `P` line split into its date as written, its commodity, and the rest: the
+/// price and any comment. `None` for a line that is not one.
+#[must_use]
+pub fn split_price_line(line: &str) -> Option<(&str, String, &str)> {
+    let rest = line.fast_trim_start().strip_prefix('P')?;
+    let (date, rest) = next_token(rest)?;
     // hledger allows an optional clock time after the date
     // (`P DATE [HH:MM[:SS]] COMMODITY PRICE`); only the day is retained, matching
     // hledger's date-only market prices.
@@ -3454,15 +3466,8 @@ fn parse_price_directive(
     // PARSE-9: the commodity used to be taken as a whitespace-delimited token,
     // which split a quoted symbol (`"green apples"` became `"green`) and left
     // the rest of the name in front of the price.
-    let (commodity, rest) = split_price_commodity(rest).ok_or_else(malformed)?;
-    // A `;` comment may follow the price, as on any directive.
-    let (price_str, _comment) = split_comment(rest);
-    let price_str = price_str.fast_trim();
-    if price_str.is_empty() {
-        return Err(malformed());
-    }
-    let price = parse_amount(price_str, amt)?;
-    Ok((normalize_date(date, default_year)?, commodity, price))
+    let (commodity, rest) = split_price_commodity(rest)?;
+    Some((date, commodity, rest))
 }
 
 /// The next whitespace-delimited token in `text`, plus the remainder after it.
