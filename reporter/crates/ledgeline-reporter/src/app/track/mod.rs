@@ -1800,7 +1800,7 @@ fn interval_of(text: Option<&str>) -> Result<Interval, ApiError> {
 /// The `journal:` a report saved in folder `dir` names: the journal relative
 /// to the report (Reporter's writers never write `/…`, which
 /// depends on the folder opened), or none when it is outside the folder (the
-/// default resolution finds it). MERGE SEAM (authoring)
+/// default resolution finds it).
 fn journal_entry(main: &VaultPath, dir: &VaultPath) -> Option<String> {
     (!main.is_outside())
         .then(|| reporter_core::edit::frontmatter::relative_entry(dir.as_str(), main.as_str()))

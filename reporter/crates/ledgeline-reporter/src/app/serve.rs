@@ -119,7 +119,7 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
             .await
             .map_err(|e| e.to_string())??
     };
-    // MERGE SEAM (sync): the auto sync loop.
+    // The auto sync loop.
     #[cfg(feature = "sync")]
     super::sync::spawn(&state, &tokio::runtime::Handle::current());
     let addr = format!("{host}:{port}");

@@ -629,7 +629,7 @@ the `editor` fixture).
   server with `--allow-origin http://127.0.0.1:4373`); e2e 5181–5183
   (5183: Track's books, `tests/fixtures/track`).
 
-### As built: reports authoring — MERGE SEAM (authoring)
+### As built: reports authoring
 
 ```
 New report ─┬─ GET /api/editor/folders, /api/editor/journals ─▶ ReportRoot::{standalone_journals, main_journals}
@@ -721,8 +721,6 @@ detail ──▶ report::report_text ──Report::parse──▶ blocks::render
 
 
 ### As built: Metrics
-
-<!-- MERGE SEAM (metrics) -->
 
 ```
 MetricsOptions (filter, sort, New, Undo) ─▶ track.filter / track.sort ─▶ track.shown
@@ -903,7 +901,7 @@ Settings → Assistant is the shared profiles panel. e2e:
 
 
 
-### As built: the shell (MERGE SEAM (shell))
+### As built: the shell
 
 ```
 TopBar ── tabs: /?tab=metrics (MetricsTab: Today, detail) | /?tab=reports (&report=) ── /settings?section=
@@ -941,7 +939,6 @@ MBR page = page_templates/index.html (template_folder) ─ no chrome; .mbr-grid-
   while Reveal plays; the SPA claims it, so Reveal never sees it.
 
 
-<!-- MERGE SEAM (layout) -->
 ### As built: the dashboard layout editor
 
 ```

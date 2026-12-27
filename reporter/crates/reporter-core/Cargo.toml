@@ -10,8 +10,7 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["hledger", "reports", "accounting", "markdown", "finance"]
 categories = ["finance"]
-# MERGE SEAM (packaging): on crates.io from the first Reporter release,
-# with `ledgeline-reporter`, which depends on it. An
+# On crates.io with `ledgeline-reporter`, which depends on it. An
 # explicit allowlist: `gallery/` holds the reports `edit::create`
 # `include_str!`s, and `tests/` stays out because its suites read fixtures
 # that a crates.io copy has no use for (as the invoicer's crates do).

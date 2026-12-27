@@ -70,8 +70,8 @@ impl Default for Engines {
 }
 
 impl Engines {
-    /// Run one validated block. MERGE SEAM (assistant): `pub(crate)` for
-    /// the assistant's `run_source`.
+    /// Run one validated block. `pub(crate)` for the assistant's
+    /// `run_source`.
     pub(crate) fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
         match spec {
             DataSpec::Native(_) => self.native.run(spec, inputs).map_err(|e| e.to_string()),
@@ -494,7 +494,7 @@ pub(crate) struct Sizes {
 }
 
 /// [`render`] over a report already in memory: the editor's live preview
-/// renders the text being edited, not the file. MERGE SEAM (editor)
+/// renders the text being edited, not the file.
 pub(crate) fn render_report(
     folder: &OpenFolder,
     engines: &Engines,

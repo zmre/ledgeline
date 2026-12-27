@@ -81,12 +81,11 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/editor/pivots", get(pivots))
         .route("/api/editor/snapshots", post(refresh_snapshots))
         .route("/api/editor/args/delete", post(delete_args))
-        // MERGE SEAM (authoring): the authoring routes.
         .merge(super::authoring::routes())
 }
 
 // ---- errors and shared steps ------------------------------------------------
-// MERGE SEAM (layout): `pub(super)` so the layout editor's routes (layout.rs)
+// `pub(super)` so the layout editor's routes (layout.rs)
 // share these steps.
 
 pub(super) fn store_error(error: StoreError) -> ApiError {
@@ -1001,7 +1000,7 @@ struct NewBody {
     title: Option<String>,
     folder: Option<String>,
     path: Option<String>,
-    /// MERGE SEAM (authoring): the journals the New report dialog ticked
+    /// The journals the New report dialog ticked
     /// (root-relative); written relative to the report. `[]` writes none.
     journals: Option<Vec<String>>,
     /// The file name the dialog shows (from the title, editable).

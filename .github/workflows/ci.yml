@@ -721,9 +721,8 @@ jobs:
         working-directory: invoicer/web
         run: bun run lint
 
-      # MERGE SEAM (packaging): Ledgeline Reporter's SPA and report-page
-      # widget (reporter/web), in the same bun workspace and
-      # gated the same way. Its Playwright suite (reporter/web/e2e, `just
+      # Ledgeline Reporter's SPA and report-page widget (reporter/web), in
+      # the same bun workspace and gated the same way. Its Playwright suite (reporter/web/e2e, `just
       # reporter-e2e`) is not in CI yet: it needs a `--features test-fakes`
       # build for the assistant spec, which no flake output provides.
       - name: Reporter SPA build

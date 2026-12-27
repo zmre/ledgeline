@@ -78,7 +78,6 @@ use ledgeline_core::projections::{
     projected_income_statement, projected_statements, seed_scenario, upgrade_legacy_counters,
     virtual_posting,
 };
-// MERGE SEAM: Compare vs actuals imports, kept in their own block.
 use ledgeline_core::projections::{
     ComparedStatements, backtest_warnings, compared_accounts, compared_income_statement,
     compared_statements, project_backtest,
@@ -929,7 +928,6 @@ pub(crate) struct WireProjection {
     /// The generated transactions, when the request asked with `journal`;
     /// `null` otherwise.
     journal: Option<WireForecastJournal>,
-    // MERGE SEAM: Compare vs actuals.
     /// Compare vs actuals, when the request asked with `compare`; `null`
     /// otherwise. With it, `accounts` and `journal` above are `null` and
     /// this block carries them.
@@ -1117,8 +1115,6 @@ struct AmountIn {
     /// them. Read by the journal parser under the main journal's styles.
     #[serde(default)]
     annotation: Option<String>,
-    // MERGE SEAM: added for the projection editor's quantity edits; the
-    // scenario body only, no query parameter.
     /// The quantity `annotation` was served on, once an edit has moved the
     /// amount off it: a total cost (`@@`) or lot (`{{…}}`) then moves with
     /// the quantity at the same unit price ([`annotated_on`]). Absent: the
@@ -1415,9 +1411,8 @@ pub(crate) struct RunRequest {
     /// Ask for the generated transactions. Off by default for the same reason.
     #[serde(default)]
     journal: bool,
-    // MERGE SEAM: Compare vs actuals. Keep beside `journal`; a client sends it only when
-    // true, so an older engine (`deny_unknown_fields`) still answers an
-    // unticked page.
+    // A client sends it only when true, so an older engine
+    // (`deny_unknown_fields`) still answers an unticked page.
     /// Compare vs actuals: also run the scenario as projected on the
     /// first actual day and answer `compare`. Needs `lookback >= 1`.
     #[serde(default)]
@@ -2148,7 +2143,7 @@ pub(crate) async fn run(
         request.depth,
     )?;
     let lookback = checked_lookback(request.lookback, window.count)?;
-    checked_compare(request.compare, lookback)?; // MERGE SEAM: Compare vs actuals
+    checked_compare(request.compare, lookback)?;
     // The statements' own target, so `valueIn: ""` (bare numbers) values the
     // balance sheet and cash in it too.
     let value_in = conversion.target().cloned();
@@ -2209,7 +2204,6 @@ pub(crate) async fn run(
             &conversion,
             Some(window.depth),
         )?;
-        // MERGE SEAM: Compare vs actuals reads `scenario` again below for the backtest.
         // The Accounts reading: every account per column over `lookback ++
         // buckets` (`hledger balance -M --forecast`, `-H` for balances,
         // `-E --declared` for empty accounts), as written: no valuation,
@@ -2226,7 +2220,7 @@ pub(crate) async fn run(
             // The page shows `projected_income_statement` instead.
             income_statement: false,
         };
-        // MERGE SEAM: Compare vs actuals. With `compare`, the Accounts and Journal
+        // With `compare`, the Accounts and Journal
         // readings are the comparison's, so the forward ones are not built.
         let accounts_opts = request.accounts.as_ref().map(|accounts| AccountsOpts {
             depth: window.depth,
@@ -3218,9 +3212,7 @@ fn update_scenario(
 
 // ---------------------------------------------------------------------------
 // The default scenario
-//
-// MERGE SEAM: a self-contained section (plus `set_default` at the end of the
-// file). The Compare vs actuals routes do not depend on it.
+// (its route, `set_default`, is at the end of the file)
 // ---------------------------------------------------------------------------
 
 /// The refusal for a file that is not one of Ledgeline's own scenario files:

@@ -160,7 +160,7 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **A transaction is not added twice when its recognition schedule fails to save.** Saving again now writes only the schedule.
 - **An edit or delete can no longer land on another transaction when the journal changes underneath.** If a sync or another window adds an entry while you are typing in a row or confirming a delete, Ledgeline now cancels it and says so, unless the transaction is unchanged.
 - **Insights says when the totals can't be loaded.** It showed zeros, as if there were no income or spending. It now gives the reason and a Retry.
-- **Bank sync's status no longer goes back to an older one.** Right after a change, such as removing a source, the screen could show the settings from before it.
+- **Bank sync's status no longer goes back to an older one.** Right after a change, such as unlinking an account, the screen could show the settings from before it.
 - **Mapping QuickBooks accounts works after another program changes the journal.** Every attempt was refused until the page was reloaded.
 - **A percentage change is left blank when a figure is partly unpriced.** It covered only the part that had a price.
 - **A checkbox goes back when its change is refused.** Some settings and bank sync switches kept showing a change that was not saved.
@@ -170,15 +170,14 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **A long export no longer repeats or misses transactions.** If the journal changes while more than 1,000 are being read, the export starts again.
 - **Changing servers keeps the new server's preferences.** A slow answer from the previous one could replace them.
 - **Typing Japanese, Chinese or Korean on a Mac.** The <kbd>Enter</kbd> that chooses a word no longer also picks an account, submits the field or sends the assistant's message.
-- **Invoicer: templates with Windows line endings.** Editing one in the template editor could add a blank line, and saved the whole file with LF endings. It now keeps CRLF.
 - **A mistake in your journal no longer turns editing off.** If the journal changed on disk and Ledgeline couldn't read it, editing stayed off until you restarted, even after you fixed the file. It now comes back on its own, and until then a banner names the file, the line and what is wrong.
-- **Changes to a newly included file are noticed.** When you added an `include` for a file in another folder while Ledgeline was open, or Update prices created the `prices` folder, later edits there didn't reload the journal until you restarted.
+- **Changes to a newly included file are noticed.** When you added an `include` for a file in another folder while Ledgeline was open, later edits there didn't reload the journal until you restarted.
 - **Opening another journal while the first is busy.** A reload of the first journal could put its books back on screen after you opened another, and an automatic price update already fetching could write the first journal's prices into the second one's files.
 - **Update prices no longer repeats a price it already wrote.** A price for a commodity with a space in its name (`"VANGUARD 500"`), or on a line dated `2026/12/24`, was written again on every update.
 - **Stocks without a `commodity` line get their categories.** Allocation by category looked up only commodities you had declared or tagged, so the other stocks in your books always showed as unclassified.
 - **A holding still at its cost is not a gainer or a loser.** A holding bought for a total cost (`@@`) and never priced since could be listed under Top losers, for a rounding difference of a tiny fraction of a cent.
 - **Invoicer: templates with Windows line endings.** Editing one in the template editor could add a blank line, and saved the whole file with LF endings. It now keeps CRLF, in a block added with **Override block** too.
-- **`=` rules and searches with an apostrophe.** `= desc:O'Brien` never applied, because the apostrophe was read as a quote left open. Quotes now group words where hledger reads them: around a whole term, or right after its prefix.
+- **`=` rules with an apostrophe.** `= desc:O'Brien` never applied, because the apostrophe was read as a quote left open. Quotes now group words where hledger reads them: around a whole term, or right after its prefix.
 - **Every-two-weeks goals on the P&L.** When a posting's own `date:` is the earliest date in the books, the P&L's Budget column could put a `~ every 2 weeks` goal a week off the Budget tab and hledger.
 - **Top Transactions on Insights go by posting date.** A charge whose postings are dated in the next period is listed there, as every total already counted it.
 - **Yearly subscriptions that renew around New Year** are found when one renewal falls in December and the next in January.

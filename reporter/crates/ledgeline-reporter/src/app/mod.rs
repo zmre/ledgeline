@@ -16,7 +16,7 @@
 //! server and watcher included.
 
 pub(crate) mod api;
-// MERGE SEAM (authoring): the authoring routes (journals, rename, builder, entries).
+// The authoring routes (journals, rename, builder, entries).
 pub(crate) mod authoring;
 // `snapshots: auto`: writes after the watcher's bursts.
 #[cfg(feature = "server")]
@@ -24,27 +24,27 @@ pub(crate) mod auto_snapshots;
 pub(crate) mod blocks;
 #[cfg(feature = "gui")]
 pub(crate) mod desktop;
-// MERGE SEAM (editor): the block editor's routes.
+// The block editor's routes.
 pub(crate) mod editor;
 // Opening a report in the user's own editor.
 pub(crate) mod external_editor;
 pub(crate) mod folder;
-// MERGE SEAM (layout): the dashboard layout editor's routes.
 #[cfg(feature = "gui")]
 mod gui;
 // The report viewed last in each folder: per-machine app state.
 pub(crate) mod last_report;
+// The dashboard layout editor's routes.
 pub(crate) mod layout;
 pub(crate) mod mbr;
 pub(crate) mod native;
-// MERGE SEAM (shell): Reporter's own MBR page templates.
+// Reporter's own MBR page templates.
 pub(crate) mod page_templates;
 #[cfg(feature = "gui")]
 pub(crate) mod pdf;
 pub(crate) mod prefs;
 // Reporter's own files: the cache folder, else a private temp folder.
 pub(crate) mod private_cache;
-// MERGE SEAM (samples): Open sample…
+// Open sample…
 pub(crate) mod samples;
 // Changes found without a watcher (iOS).
 #[cfg(feature = "mobile")]
@@ -53,11 +53,12 @@ pub(crate) mod refresh;
 #[cfg(feature = "server")]
 mod serve;
 pub(crate) mod served;
-// MERGE SEAM (sync): auto sync and Sync now, over `ledgeline-sync`.
+// Auto sync and Sync now, over `ledgeline-sync`.
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
-// MERGE SEAM (track): the Track area's and the accounts editor's routes.
+// Where the open folder's files are read and written.
 pub(crate) mod storage;
+// The Track area's and the accounts editor's routes.
 pub(crate) mod track;
 pub(crate) mod vault;
 // What a home-screen widget draws, written as files.
@@ -175,10 +176,10 @@ struct Shared {
     /// The watcher over the open folder (`server`).
     #[cfg(feature = "server")]
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
-    /// MERGE SEAM (assistant): the assistant's state.
+    /// The assistant's state.
     #[cfg(feature = "ai")]
     assistant: Arc<crate::ai::Assistant>,
-    /// MERGE SEAM (sync): the synced journals' hosts and the loop's wake.
+    /// The synced journals' hosts and the loop's wake.
     #[cfg(feature = "sync")]
     sync: sync::SyncState,
 }
@@ -234,7 +235,6 @@ impl AppState {
                 gui,
                 #[cfg(feature = "server")]
                 watcher: Mutex::new(None),
-                // MERGE SEAM (assistant)
                 #[cfg(feature = "ai")]
                 assistant: Arc::new(crate::ai::Assistant::from_env()),
                 #[cfg(feature = "sync")]
@@ -342,13 +342,13 @@ impl AppState {
         self.inner.native.clone()
     }
 
-    /// MERGE SEAM (assistant): the assistant's state.
+    /// The assistant's state.
     #[cfg(feature = "ai")]
     pub(crate) fn assistant(&self) -> &crate::ai::Assistant {
         &self.inner.assistant
     }
 
-    /// MERGE SEAM (sync): sync's state.
+    /// Sync's state.
     #[cfg(feature = "sync")]
     pub(crate) fn sync(&self) -> &sync::SyncState {
         &self.inner.sync
@@ -417,10 +417,10 @@ pub(crate) fn router(
 /// its link from it).
 pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<MbrGate>) -> Router {
     let api = api::token_routes();
-    // MERGE SEAM (assistant): `/api/ai/*`, behind the same token.
+    // `/api/ai/*`, behind the same token.
     #[cfg(feature = "ai")]
     let api = api.merge(crate::ai::routes());
-    // MERGE SEAM (sync): `/api/sync/*`, behind the same token.
+    // `/api/sync/*`, behind the same token.
     #[cfg(feature = "sync")]
     let api = api.merge(sync::routes());
     // The SPA's uncaught errors onto stderr (`ledgeline_shell::client_log`).
