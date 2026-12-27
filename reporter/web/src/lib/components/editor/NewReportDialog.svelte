@@ -43,6 +43,8 @@
     let selected = $state(0);
     let creating = $state(false);
     const name = $derived(editedName ?? fileNameFor(title.trim() || "New report"));
+    /** The author chose the file's name, by typing it or a title. */
+    const named = $derived(editedName !== null || title.trim() !== "");
 
     const rows = $derived<Row[]>(
         options === null
@@ -97,7 +99,7 @@
                     folder,
                     path: app.path ?? undefined,
                     journals: ticked,
-                    name: row.kind === "preset" || editedName !== null ? name : undefined,
+                    name: row.kind === "preset" || named ? name : undefined,
                 },
                 row.kind === "gallery"
             )
@@ -189,8 +191,12 @@
                 <li class="p-2 text-sm text-base-content/60">{error === null ? "Loading…" : ""}</li>
             {/each}
         </ul>
-        <p class="text-xs text-base-content/60">
-            Creates <code>{folder === "" ? "" : `${folder}/`}{name.endsWith(".md") ? name : `${name}.md`}</code>; Enter creates it.
+        <p class="text-xs text-base-content/60" data-testid="new-creates">
+            {#if named || rows[selected] === undefined || rows[selected].kind === "preset"}
+                Creates <code>{folder === "" ? "" : `${folder}/`}{name.endsWith(".md") ? name : `${name}.md`}</code>; Enter creates it.
+            {:else}
+                Creates the report under its own name{#if folder !== ""}{" "}in <code>{folder}/</code>{/if}; Enter creates it.
+            {/if}
         </p>
     </div>
     <button type="button" class="modal-backdrop" data-control aria-label="Close" onclick={() => (editor.newOpen = false)}></button>
