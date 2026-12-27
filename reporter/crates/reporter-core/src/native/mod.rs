@@ -78,9 +78,11 @@ enum Clock {
     Fixed(String),
 }
 
-/// Computes Reporter's own report commands. Stateless apart from its clock;
-/// cheap enough that it keeps no cache (every command is one pass or two
-/// over an already parsed journal).
+/// Computes Reporter's own report commands, and hledger's
+/// ([`Self::run_hledger`]). Stateless apart from its clock, with no cache:
+/// each run is a few passes over the already parsed journals, which for
+/// hledger's commands includes the reading steps hledger does (lots, costs,
+/// auto postings, checks), so its time grows with the journal.
 #[derive(Debug, Clone)]
 pub struct NativeEngine {
     clock: Clock,

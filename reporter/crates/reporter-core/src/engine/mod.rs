@@ -5,15 +5,15 @@
 //!   binary through `ledgeline_core::hledger`'s runner: argv only, scrubbed
 //!   environment, `--no-conf`, the root as working directory, a 30 s timeout,
 //!   an 8 MB output cap and at most [`MAX_CONCURRENT`] processes at once.
-//! - [`crate::NativeEngine`] computes Reporter's own report commands
-//!   in core, with no process; they are native only, so
-//!   `HledgerEngine` hands them to its own native engine. Running every
-//!   hledger command natively too is the later plan.
+//! - [`crate::NativeEngine`] computes Reporter's own report commands, and
+//!   hledger's, in core with no process. `HledgerEngine` asks its own native
+//!   engine first, and runs hledger for what that one can't answer.
 //!
-//! Results are cached ([`ResultCache`]) by the canonical argv, every source
-//! file's content fingerprint (from the pre-flight parse) and today's date,
-//! so an edit to any journal or include — or midnight, for relative periods
-//! — is a miss, and nothing else is.
+//! What hledger answers is cached ([`ResultCache`]) by the canonical argv,
+//! every source file's content fingerprint (from the pre-flight parse) and
+//! today's date, so an edit to any journal or include — or midnight, for
+//! relative periods — is a miss, and nothing else is. Native results are not
+//! cached: each run reads the already parsed journals again.
 
 #[cfg(feature = "hledger")]
 mod hledger;
