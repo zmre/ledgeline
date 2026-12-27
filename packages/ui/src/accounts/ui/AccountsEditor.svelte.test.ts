@@ -384,6 +384,92 @@ describe("COMPONENT AccountsEditor", () => {
         });
     });
 
+    describe("when the journal changes under an open sheet", () => {
+        /** The listing after an outside edit: `accounts` for the file's declarations, at a new revision. */
+        const reread = (accounts: AccountFile["accounts"]): AccountListing => ({...LISTING, files: [{...FILE, revision: "rev-2", accounts}]});
+        const kpiAdded = FILE.accounts.map((a) => (a.name === "expenses:hosting" ? {...a, tags: [...a.tags, {name: "kpi", value: "hosting"}]} : a));
+        const oneAbove = [entry(0, "assets:savings"), ...FILE.accounts.map((a) => ({...a, index: a.index + 1, line: a.line + 1}))];
+
+        const openHosting = async () => {
+            const api = fakeApi();
+            const {rerender} = render(AccountsEditor, {listing: LISTING, api, config: config()});
+            const sheet = await openRow("expenses:hosting");
+            const type = (value: string) => fireEvent.input(within(sheet).getByPlaceholderText("Hosting"), {target: {value}});
+            return {api, rerender, sheet, type};
+        };
+        const save = async (sheet: HTMLElement): Promise<void> => {
+            await fireEvent.click(within(sheet).getByTestId("accounts-save"));
+            await tick();
+        };
+
+        it("shows an outside change in a clean sheet, and keeps it on the next save", async () => {
+            const {api, rerender, sheet, type} = await openHosting();
+            await rerender({listing: reread(kpiAdded)});
+            expect(within(sheet).getByTestId("accounts-directive").textContent).toContain("kpi: hosting");
+            await type("Servers");
+            await save(sheet);
+            expect(api.calls.saveFile[0]).toMatchObject({
+                body: {revision: "rev-2", edits: [{tags: expect.arrayContaining([{name: "kpi", value: "hosting"}])}]},
+            });
+        });
+
+        it("saves edits begun before the change against the revision they began from", async () => {
+            const {api, rerender, sheet, type} = await openHosting();
+            await type("Servers");
+            await rerender({listing: reread(kpiAdded)});
+            expect((within(sheet).getByPlaceholderText("Hosting") as HTMLInputElement).value).toBe("Servers");
+            await save(sheet);
+            expect(api.calls.saveFile[0]).toMatchObject({body: {revision: "rev-1", edits: [{index: 3}]}});
+        });
+
+        it("keeps edits and follows the declaration when only its line moved", async () => {
+            const {api, rerender, sheet, type} = await openHosting();
+            await type("Servers");
+            await rerender({listing: reread(oneAbove)});
+            expect((within(sheet).getByPlaceholderText("Hosting") as HTMLInputElement).value).toBe("Servers");
+            await save(sheet);
+            expect(api.calls.saveFile[0]).toMatchObject({body: {revision: "rev-2", edits: [{index: 4}]}});
+        });
+
+        it("keeps edits to an account whose declaration was deleted, against the old revision", async () => {
+            const {api, rerender, sheet, type} = await openHosting();
+            await type("Servers");
+            await rerender({listing: {...reread(FILE.accounts.filter((a) => a.name !== "expenses:hosting")), accounts: []}});
+            expect(document.contains(sheet)).toBe(true);
+            await save(sheet);
+            expect(api.calls.saveFile[0]).toMatchObject({body: {revision: "rev-1", edits: [{index: 3}]}});
+        });
+
+        it("does not write a suggestion's edit over a parent that changed", async () => {
+            const api = fakeApi();
+            const {rerender} = render(AccountsEditor, {listing: LISTING, api, config: config()});
+            const sheet = await openRow("assets:receivable:alder-co");
+            const s4 = within(sheet)
+                .getAllByTestId("accounts-suggestion")
+                .find((s) => s.dataset.rule === "S4") as HTMLElement;
+            await fireEvent.click(within(s4).getByTestId("accounts-suggestion-apply"));
+            await rerender({listing: reread(FILE.accounts.map((a) => (a.name === "assets:receivable" ? {...a, note: "outside"} : a)))});
+            await save(sheet);
+            expect(api.calls.saveFiles[0]).toMatchObject({files: [{revision: "rev-1"}]});
+        });
+
+        it("saves twice in a row before the listing is read again", async () => {
+            const saved: AccountFile = {...FILE, revision: "rev-saved"};
+            const api = fakeApi();
+            api.saveFile = (journalId, body) => {
+                api.calls.saveFile.push({journalId, body});
+                return Promise.resolve({ok: true, value: saved});
+            };
+            mount({api});
+            const sheet = await openRow("expenses:hosting");
+            await fireEvent.input(within(sheet).getByPlaceholderText("Hosting"), {target: {value: "One"}});
+            await save(sheet);
+            await fireEvent.input(within(sheet).getByPlaceholderText("Hosting"), {target: {value: "Two"}});
+            await save(sheet);
+            expect(api.calls.saveFile[1]).toMatchObject({body: {revision: "rev-saved"}});
+        });
+    });
+
     describe("names that are types in another language", () => {
         const hinted: AccountListing = {
             ...LISTING,

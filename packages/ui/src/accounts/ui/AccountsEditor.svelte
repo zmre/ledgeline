@@ -84,7 +84,10 @@
     const declared = $derived(declarations(listing.files));
     const rows = $derived.by(() => {
         const merged = mergedRows(accountNames, listing.files, listing.accounts);
-        if (draft !== null && !merged.some((row) => row.name === draft)) merged.unshift({name: draft, entry: null, info: null});
+        // A new name, and an account being edited whose declaration went away on disk, are in no listing.
+        for (const kept of [draft, sheetDirty ? openName : null]) {
+            if (kept !== null && !merged.some((row) => row.name === kept)) merged.unshift({name: kept, entry: null, info: null});
+        }
         return merged;
     });
     const childrenOf = $derived(childrenIndex(rows));

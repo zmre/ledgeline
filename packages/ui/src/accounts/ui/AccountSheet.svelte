@@ -2,11 +2,14 @@
      and suggestions on the left, the four sections as tabs (1–4) on the
      right, and the directive preview with Save along the bottom.
 
-     The sheet owns the form. It is seeded once per (account, declaration)
-     through a PLAIN `let` latch, never a `$state` one: re-seeding must not
+     The sheet owns the form. It is seeded once per account and listing
+     through PLAIN `let` latches, never `$state` ones: re-seeding must not
      depend on itself (the self-feeding effect that once froze the old
-     panel). A save re-seeds from what the engine WROTE, because an index is
-     a parse ordinal and a declare can hand the account a new one. -->
+     panel). A new listing re-seeds a clean form; edits stay, and are saved
+     against the files they began from, so the engine refuses them when the
+     declaration has changed since. A save re-seeds from what the engine
+     WROTE, because an index is a parse ordinal and a declare can hand the
+     account a new one. -->
 <script lang="ts">
     import {tick, untrack} from "svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -20,6 +23,7 @@
         getTag,
         inheritedTag,
         isDirty,
+        sameDeclaration,
         setTag,
         targetFileFor,
         toForm,
@@ -29,6 +33,7 @@
         validateForm,
         addRow,
         combinedSave,
+        declarations,
         declarationsOf,
         withEntry,
         type AccountForm,
@@ -93,12 +98,32 @@
     let target = $state("");
     let root = $state<HTMLElement | null>(null);
 
-    // The latch: a PLAIN `let`, so seeding cannot depend on itself.
+    /** The files the form was last in step with: what a save is checked against. */
+    let files = $state.raw<readonly AccountFile[]>([]);
+    const filesDeclared = $derived(declarations(files));
+
+    // The latches: PLAIN `let`s, so seeding cannot depend on itself.
     let seededFor: string | null = null;
+    let seenFiles: readonly AccountFile[] | null = null;
     $effect(() => {
-        const key = `${row.name}#${row.entry?.journalId ?? ""}#${row.entry?.index ?? "new"}`;
-        if (key === seededFor) return;
-        seededFor = key;
+        if (row.name === seededFor && listing.files === seenFiles) return;
+        const sameAccount = row.name === seededFor;
+        seededFor = row.name;
+        seenFiles = listing.files;
+        const inStep = untrack(
+            () =>
+                sameDeclaration(base, row.entry) &&
+                [...extra.keys()].every((name) => sameDeclaration(filesDeclared.get(name) ?? null, declared.get(name) ?? null))
+        );
+        if (sameAccount && inStep) {
+            // Nothing the form was read from has changed: follow the declaration to its new line.
+            base = row.entry;
+            files = listing.files;
+            return;
+        }
+        // It has: edits stay on the files they began from.
+        if (sameAccount && untrack(() => dirty)) return;
+        files = listing.files;
         base = row.entry;
         form = toForm(row.name, row.entry);
         extra = new Map();
@@ -181,7 +206,7 @@
     });
 
     function fileOf(journalId: string): AccountFile | null {
-        return listing.files.find((file) => file.journalId === journalId) ?? null;
+        return files.find((file) => file.journalId === journalId) ?? null;
     }
 
     function fail(message: string, conflict: boolean): void {
@@ -220,7 +245,7 @@
             if (!outcome.ok) return fail(outcome.failure.message, outcome.failure.conflict);
             written = [outcome.value];
         } else {
-            const combined = combinedSave(form, base, own, extra, listing.files, declared);
+            const combined = combinedSave(form, base, own, extra, files, filesDeclared);
             if (!combined.ok) {
                 saving = false;
                 return fail(combined.message, false);
@@ -235,7 +260,7 @@
         // so an account declared twice in one file keeps its first.
         const after = named.find((entry) => base !== null && entry.journalId === base.journalId && entry.index === base.index) ?? named[0] ?? null;
         base = after;
-        seededFor = `${form.name}#${after?.journalId ?? ""}#${after?.index ?? "new"}`;
+        files = files.map((file) => written.find((next) => next.journalId === file.journalId) ?? file);
         form = toForm(form.name, after);
         extra = new Map();
         savedAt = Date.now();
