@@ -508,6 +508,95 @@ fn a_timedot_check_and_a_timeclock_session() {
     assert_eq!(plain.text, "2026-12-04\n    (projects:code)  1.5 h\n");
 }
 
+/// Books of one main file and the files it includes, and what a quick-log
+/// line writes in them.
+fn quick_in(vault: &Arc<MemVault>, line: &str) -> Result<Logged, TrackError> {
+    let log = quick::parse(line, &trackers(vault), "2026-12-07")?;
+    log_it(vault, &log.request())
+}
+
+#[test]
+fn minutes_that_are_not_a_round_part_of_an_hour_go_to_timedot_as_typed() {
+    for (typed, written) in [
+        ("10m", "10m"),
+        ("20m", "20m"),
+        ("50m", "50m"),
+        ("1h20m", "80m"),
+        ("45m", "45m"),
+        ("0.01h", "0.6m"),
+    ] {
+        let vault = vault();
+        let logged = quick_in(&vault, &format!("{typed} writing")).expect(typed);
+        assert!(
+            logged.text.ends_with(&format!(" {written}\n")),
+            "{typed}: {}",
+            logged.text
+        );
+    }
+}
+
+#[test]
+fn a_duration_is_written_in_the_unit_its_tracker_counts() {
+    let vault = Arc::new(MemVault::with_root("/books").with_file(
+        "main.journal",
+        "account focus  ; track: duration, unit: min\n\
+         account yoga  ; track: duration, unit: hours\n\
+         account chores  ; track: duration, unit: rounds\n",
+    ));
+    for (line, amount) in [
+        ("1h focus", "60 min"),
+        ("30m focus", "30 min"),
+        ("1h20m focus", "80 min"),
+        ("30 focus", "30 min"),
+        ("30 min focus", "30 min"),
+        ("9:00-10:30 focus", "90 min"),
+        ("90m yoga", "1.5 hours"),
+        ("9:00-10:30 yoga", "1.5 hours"),
+        ("3 rounds chores", "3 rounds"),
+    ] {
+        let logged = quick_in(&vault, line).expect(line);
+        assert!(
+            logged.text.ends_with(&format!(")  {amount}\n")),
+            "{line}: {}",
+            logged.text
+        );
+    }
+    let before = read(&vault, "main.journal");
+    for line in ["1h chores", "9:00-10:30 chores"] {
+        let error = quick_in(&vault, line).expect_err(line).to_string();
+        assert!(error.contains("counted in rounds"), "{line}: {error}");
+    }
+    assert_eq!(read(&vault, "main.journal"), before);
+}
+
+#[test]
+fn minutes_go_to_a_timedot_file_as_minutes() {
+    let vault = Arc::new(
+        MemVault::with_root("/books")
+            .with_file(
+                "main.journal",
+                "account focus  ; track: duration, unit: min, file: time.timedot\n\
+                 include time.timedot\n",
+            )
+            .with_file("time.timedot", "2026-12-01\n    focus  15m\n"),
+    );
+    let logged = quick_in(&vault, "30 focus").expect("minutes");
+    assert!(logged.text.ends_with(" 30m\n"), "{}", logged.text);
+}
+
+#[test]
+fn a_timeclock_session_may_run_past_midnight() {
+    for (range, ends) in [
+        ("23:30-00:30", "o 2026-12-04 00:30:00 projects:code\n"),
+        ("22:00-00:00", "o 2026-12-04 00:00:00 projects:code\n"),
+    ] {
+        let vault = vault();
+        let logged = quick_in(&vault, &format!("{range} code 2026-12-03")).expect(range);
+        assert_eq!(logged.target.format, Format::Timeclock);
+        assert!(logged.text.ends_with(ends), "{range}: {}", logged.text);
+    }
+}
+
 #[test]
 fn bad_requests_write_nothing() {
     let vault = vault();

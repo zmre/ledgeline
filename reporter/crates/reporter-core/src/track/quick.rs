@@ -419,7 +419,7 @@ fn names_unit(tracker: &Tracker, word: &str) -> bool {
 }
 
 /// `word` after a number isn't the tracker's unit.
-fn not_the_unit(tracker: &Tracker, word: &str) -> TrackError {
+pub(super) fn not_the_unit(tracker: &Tracker, word: &str) -> TrackError {
     TrackError::Invalid(match tracker.unit.as_deref() {
         Some(unit) => format!(
             "`{word}` is not {}'s unit; it is counted in {unit} (put a note after `;`)",
@@ -447,15 +447,23 @@ fn number_value(tracker: &Tracker, number: Dec, suffix: &str) -> Result<Value, T
         return Ok(Value::Number(number));
     }
     if tracker.kind == Kind::Duration
-        && let Some(hours) = duration_hours(number, suffix)
+        && let Some(per) = minutes_per_unit(tracker)
+        && let Some(minutes) = duration_minutes(number, suffix)
+        && let Ok((duration, _)) = minutes.div(Dec::new(per, 0), 6)
     {
-        return Ok(Value::Number(hours));
+        return Ok(Value::Number(duration.normalized()));
     }
     Err(not_the_unit(tracker, suffix))
 }
 
-/// `1h30m`, `45m`, `1.5h` (after the leading number) as hours.
-fn duration_hours(first: Dec, suffix: &str) -> Option<Dec> {
+/// The minutes in one of a duration tracker's unit (hours when it has none),
+/// or `None` when it counts something a time can't be turned into.
+pub(super) fn minutes_per_unit(tracker: &Tracker) -> Option<i128> {
+    tracker.unit.as_deref().map_or(Some(60), duration_unit)
+}
+
+/// `1h30m`, `45m`, `1.5h` (after the leading number) as minutes.
+fn duration_minutes(first: Dec, suffix: &str) -> Option<Dec> {
     let mut minutes = Dec::zero();
     let mut number = Some(first);
     let mut rest = suffix;
@@ -476,8 +484,7 @@ fn duration_hours(first: Dec, suffix: &str) -> Option<Dec> {
         minutes = minutes.add(n.mul(Dec::new(per, 0)).ok()?).ok()?;
         rest = &rest[unit_end..];
     }
-    let (hours, _) = minutes.div(Dec::new(60, 0), 6).ok()?;
-    Some(hours.normalized())
+    Some(minutes)
 }
 
 #[cfg(test)]

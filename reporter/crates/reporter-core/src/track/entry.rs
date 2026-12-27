@@ -44,16 +44,21 @@ use ledgeline_core::time::{TagNames, TimeFormat};
 use ledgeline_core::vault::{Revision, Vault, VaultPath};
 
 use super::model::{Kind, Tracker, Trackers, posting_date};
+use super::quick::{minutes_per_unit, not_the_unit};
 use super::{TrackError, check_tags};
 use crate::render::dates::Day;
 
-/// Nanoseconds in an hour, for [`TimeQty::from_dec`].
-const NANOS_PER_HOUR: i128 = 3_600_000_000_000;
+/// Nanoseconds in a second and a minute, for [`TimeQty::from_dec`].
+const NANOS_PER_SECOND: i128 = 1_000_000_000;
+const NANOS_PER_MINUTE: i128 = 60 * NANOS_PER_SECOND;
+
+/// Seconds in a day.
+const DAY_SECONDS: u32 = 86_400;
 
 /// What an entry records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
-    /// A number in the tracker's unit (hours for a duration).
+    /// A number in the tracker's unit (hours for a duration with none).
     Number(Dec),
     /// Done (a check): `1`.
     Check,
@@ -471,6 +476,9 @@ fn check_request(tracker: &Tracker, request: &LogRequest) -> Result<(), TrackErr
     }
     let kind = tracker.kind;
     match (&request.value, kind) {
+        (Value::Span { .. }, Kind::Duration) if minutes_per_unit(tracker).is_none() => {
+            Err(not_the_unit(tracker, "a start and end time"))
+        }
         (Value::Check, Kind::Check) | (Value::Span { .. }, Kind::Duration) => Ok(()),
         (Value::Check | Value::Span { .. }, _) => Err(TrackError::Invalid(format!(
             "{} is a {kind} tracker; give it a number",
@@ -637,7 +645,11 @@ pub fn entry_transaction(
     let quantity = match request.value {
         Value::Number(n) => n,
         Value::Check => one,
-        Value::Span { start, end } => span_hours(start, end)?,
+        Value::Span { start, end } => {
+            let unit_minutes = minutes_per_unit(tracker)
+                .ok_or_else(|| not_the_unit(tracker, "a start and end time"))?;
+            in_units(span_seconds(start, end)?, unit_minutes)?
+        }
     };
     let unit = tracker.unit.clone();
     let amount = render_amount(&amount_in(journal, unit.as_deref(), quantity));
@@ -735,22 +747,43 @@ fn is_symbol(commodity: &str) -> bool {
     matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_alphanumeric())
 }
 
-/// The hours from `start` to `end` (past midnight when `end` is earlier).
-fn span_hours(start: u32, end: u32) -> Result<Dec, TrackError> {
-    let seconds = if end > start {
-        end - start
-    } else {
-        end + 86_400 - start
-    };
-    if start >= 86_400 || end >= 86_400 || seconds == 0 {
+/// The seconds from `start` to `end` (past midnight when `end` is earlier).
+fn span_seconds(start: u32, end: u32) -> Result<u32, TrackError> {
+    if start >= DAY_SECONDS || end >= DAY_SECONDS || start == end {
         return Err(TrackError::Invalid(
             "a start and end are times of day, and differ".to_string(),
         ));
     }
-    let (hours, _) = Dec::new(i128::from(seconds), 0)
-        .div(Dec::new(3600, 0), 6)
-        .map_err(|_| TrackError::Invalid("that duration is too long".to_string()))?;
-    Ok(hours.normalized())
+    Ok(if end > start {
+        end - start
+    } else {
+        end + DAY_SECONDS - start
+    })
+}
+
+fn too_long() -> TrackError {
+    TrackError::Invalid("that duration is too long".to_string())
+}
+
+/// `seconds` in a unit of `unit_minutes` minutes.
+fn in_units(seconds: u32, unit_minutes: i128) -> Result<Dec, TrackError> {
+    let (number, _) = Dec::new(i128::from(seconds), 0)
+        .div(Dec::new(60 * unit_minutes, 0), 6)
+        .map_err(|_| too_long())?;
+    Ok(number.normalized())
+}
+
+/// The exact time `number` of `tracker`'s unit is. A number of hours read
+/// from minutes was rounded (`10m` is 0.166667), so one within a hundredth of
+/// a second of a whole second is that second.
+fn time_quantity(tracker: &Tracker, number: Dec) -> Result<TimeQty, TrackError> {
+    let unit_nanos = minutes_per_unit(tracker).unwrap_or(60) * NANOS_PER_MINUTE;
+    let exact = TimeQty::from_dec(number, unit_nanos).ok_or_else(too_long)?;
+    let seconds = (exact.nanos() + NANOS_PER_SECOND / 2).div_euclid(NANOS_PER_SECOND);
+    if (exact.nanos() - seconds * NANOS_PER_SECOND).abs() > NANOS_PER_SECOND / 100 {
+        return Ok(exact);
+    }
+    TimeQty::from_dec(Dec::new(seconds, 0), NANOS_PER_SECOND).ok_or_else(too_long)
 }
 
 /// The time file's new text with the entry added.
@@ -780,13 +813,15 @@ fn time_entry(
             )?)
         }
         (Format::Timedot, value) => {
-            let hours = match value {
-                Value::Number(n) => *n,
-                Value::Check => Dec::new(1, 0),
-                Value::Span { start, end } => span_hours(*start, *end)?,
+            let one_hour = Dec::new(3600, 0);
+            let seconds = |n: Dec| TimeQty::from_dec(n, NANOS_PER_SECOND).ok_or_else(too_long);
+            let quantity = match value {
+                Value::Number(n) => time_quantity(tracker, *n)?,
+                Value::Check => seconds(one_hour)?,
+                Value::Span { start, end } => {
+                    seconds(Dec::new(i128::from(span_seconds(*start, *end)?), 0))?
+                }
             };
-            let quantity = TimeQty::from_dec(hours, NANOS_PER_HOUR)
-                .ok_or_else(|| TrackError::Invalid("that duration is too long".to_string()))?;
             let names = TagNames::default();
             let words = Words::default();
             let style = DayStyle {
@@ -837,17 +872,17 @@ fn verify_time_entry(
     let after = parse_journal_in(vault, main, &overrides)
         .map_err(|e| TrackError::Journal(e.to_string()))?;
     let expected = match request.value {
-        Value::Number(n) => n,
+        Value::Number(n) => time_quantity(tracker, n)?.hours(),
         Value::Check => Dec::new(1, 0),
         Value::Span { start, end } => {
             // A session past midnight puts only its first part on the date.
-            let first = if end > start { end } else { 86_400 };
-            span_hours(start, first)?
+            let first = span_seconds(start, end)?.min(DAY_SECONDS - start);
+            in_units(first, 60)?
         }
     };
     let grown = hours_on(&after.journal)
         .sub(hours_on(&before.journal))
-        .map_err(|_| TrackError::Invalid("that duration is too long".to_string()))?;
+        .map_err(|_| too_long())?;
     // Within a second's worth of hours: timeclock keeps seconds exactly,
     // a timedot quantity is exact.
     let tolerance = Dec::new(3, 4);
