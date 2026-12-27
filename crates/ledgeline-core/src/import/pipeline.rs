@@ -21,6 +21,7 @@
 //! screen when something goes wrong, so they pass through a
 //! [`Redactor`](crate::redact::Redactor) that rewrites the paths we know.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -1332,6 +1333,10 @@ pub fn reported_count(stderr: &str, verb: &str) -> Option<usize> {
 /// `assets:Bank (Chase)` would match nothing, and `assets:bank` its
 /// subaccounts too, so the balance read back could be another account's.
 /// `^NAME$` is the account itself, as the assertion a commit writes checks it.
+///
+/// # Errors
+/// hledger couldn't be run, or the books have no account of that name
+/// ([`require_account`]).
 pub fn verify_balance(
     hledger: &Hledger,
     root: &Path,
@@ -1352,10 +1357,61 @@ pub fn verify_balance(
     // never computed. hledger exits non-zero here when an assertion inside the
     // combined journal fails — which is real information, not an absence — so
     // that case answers `None` ("not known"), while a query that simply matched
-    // no account answers `Some("0")`, which is that account's true balance.
-    Ok(output
-        .success()
-        .then(|| balance_from_csv(&output.stdout_lossy()).unwrap_or_else(|| "0".to_string())))
+    // no account answers `Some("0")`, which is that account's true balance
+    // once the books are known to have it.
+    if !output.success() {
+        return Ok(None);
+    }
+    if let Some(balance) = balance_from_csv(&output.stdout_lossy(), account) {
+        return Ok(Some(balance));
+    }
+    let listed = run(
+        hledger
+            .invoke(["-f", "-", "accounts"])
+            .stdin(concatenated(root, proposed).into_bytes())
+            .timeout(BALANCE_TIMEOUT),
+        "list the accounts",
+    )?;
+    if !listed.success() {
+        return Ok(None);
+    }
+    require_account(listed.stdout_lossy().lines(), account)?;
+    Ok(Some("0".to_string()))
+}
+
+/// Refuse `account` unless it is one of `known`, the accounts declared or
+/// posted to: a misspelt name has no balance, which would read as zero. The
+/// refusal suggests the account it was probably meant to be when only one
+/// ends with, or else contains, what was typed.
+///
+/// An account that holds lots is posted to as `ACCOUNT:{…}`, so it counts too.
+///
+/// # Errors
+/// [`ImportError::BadRequest`] naming the account.
+fn require_account<'a>(
+    known: impl IntoIterator<Item = &'a str>,
+    account: &str,
+) -> Result<(), ImportError> {
+    let known: BTreeSet<&str> = known
+        .into_iter()
+        .map(|name| name.split_once(":{").map_or(name, |(base, _)| base))
+        .collect();
+    if known.contains(account) {
+        return Ok(());
+    }
+    let typed = account.to_lowercase();
+    let only = |like: &dyn Fn(&str) -> bool| {
+        let mut found = known.iter().filter(|name| like(&name.to_lowercase()));
+        found.next().filter(|_| found.next().is_none())
+    };
+    let hint = only(&|name| name.ends_with(&typed))
+        .or_else(|| only(&|name| name.contains(&typed)))
+        .map(|name| format!("; did you mean {name}?"))
+        .unwrap_or_default();
+    Err(ImportError::BadRequest(format!(
+        "the books have no account {} to check the statement balance against{hint}",
+        quoted(account),
+    )))
 }
 
 /// [`verify_balance`] on whichever engine the plan runs.
@@ -1368,7 +1424,8 @@ pub fn verify_balance(
 /// hledger's non-zero exit is.
 ///
 /// # Errors
-/// The target can't be read, or hledger couldn't be run.
+/// The target can't be read, hledger couldn't be run, or the books have no
+/// account of that name ([`require_account`]).
 pub fn plan_balance(
     plan: &Plan,
     proposed: &str,
@@ -1380,7 +1437,21 @@ pub fn plan_balance(
         }
         PlanEngine::Native(_) => Ok(match native_tree(plan, proposed)? {
             Ok(journal) if tree_problem(&journal).is_none() => {
-                Some(engine::account_balance(&journal, account).unwrap_or_else(|| "0".to_string()))
+                match engine::account_balance(&journal, account) {
+                    Some(balance) => Some(balance),
+                    None => {
+                        let posted = journal.transactions.iter().flat_map(|txn| &txn.postings);
+                        let declared = journal.accounts.iter().map(|decl| &decl.name);
+                        require_account(
+                            posted
+                                .map(|posting| &posting.account)
+                                .chain(declared)
+                                .map(|name| name.0.as_str()),
+                            account,
+                        )?;
+                        Some("0".to_string())
+                    }
+                }
             }
             _ => None,
         }),
@@ -1458,19 +1529,17 @@ pub fn concatenated(root: &Path, proposed: &str) -> String {
     )
 }
 
-/// The balance out of `hledger balance -O csv` output.
+/// `account`'s balance out of `hledger balance -O csv` output. Its row by
+/// exact name: hledger's match ignores case.
 ///
 /// CSV rather than the human table so nothing here is scraping prose, and
-/// `--no-total` so the only rows are accounts. `None` when the query matched no
-/// account at all, which is a real answer — "that account does not exist in the
-/// combined journal" — and not the same as a balance of zero.
-pub fn balance_from_csv(csv: &str) -> Option<String> {
+/// `--no-total` so the only rows are accounts. `None` when it has no row: a
+/// balance of zero, or no such account.
+pub fn balance_from_csv(csv: &str, account: &str) -> Option<String> {
+    let name = format!("\"{}\",", account.replace('"', "\"\""));
     csv.lines()
-        .skip(1)
-        .filter(|line| !line.trim().is_empty())
-        .last()
-        .and_then(|line| line.rsplit_once(','))
-        .map(|(_, balance)| balance.trim().trim_matches('"').to_string())
+        .find_map(|line| line.strip_prefix(&name))
+        .map(|balance| balance.trim().trim_matches('"').to_string())
 }
 
 /// A money string split into the **commodity that surrounds it** and the
@@ -4680,5 +4749,44 @@ mod staging_tests {
             .get(&StageId::parse(&id).expect("a stage id"))
             .expect("held");
         assert_eq!(staged.upload_name(), "inbox.csv");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_statement_account_must_be_in_the_books() {
+        let known = [
+            "assets:bank:checking",
+            "assets:bank:checking:joint",
+            "assets:broker:{2026-01-02, $5}",
+            "liabilities:Visa",
+        ];
+        let said = |typed: &str| match require_account(known, typed) {
+            Ok(()) => None,
+            Err(ImportError::BadRequest(message)) => Some(message),
+            Err(_) => panic!("{typed}: another error"),
+        };
+        // The second is posted to only through its lots.
+        for there in ["assets:bank:checking", "assets:broker", "liabilities:Visa"] {
+            assert_eq!(said(there), None, "{there}");
+        }
+        for (typed, hint) in [
+            // The one that ends with it, before the two that contain it.
+            ("checking", Some("assets:bank:checking")),
+            ("visa", Some("liabilities:Visa")),
+            ("assets:bank", None),
+            ("assets:chequing", None),
+        ] {
+            let message = said(typed).expect("refused");
+            assert!(message.contains(typed), "{message}");
+            assert_eq!(
+                message.split_once("did you mean ").map(|(_, name)| name),
+                hint.map(|name| format!("{name}?")).as_deref(),
+                "{message}"
+            );
+        }
     }
 }

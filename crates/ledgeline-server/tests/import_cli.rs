@@ -819,6 +819,29 @@ fn a_refused_balance_writes_nothing_at_all() {
     );
 }
 
+/// `--balance-account` takes a full account name: part of one is refused with
+/// the name it probably meant, never used in its place.
+#[test]
+fn an_unknown_balance_account_is_refused_by_name() {
+    let tree = Tree::split_year();
+    let before = tree.snapshot();
+    let output = tree.import(
+        &[
+            &tree.standard_args()[..],
+            &["--balance", "1.00", "--balance-account", "checking"],
+        ]
+        .concat(),
+    );
+    assert!(!output.status.success(), "{}", transcript(&output));
+    let said = stderr(&output);
+    assert!(said.contains("\"checking\""), "{said}");
+    assert!(
+        said.contains("did you mean assets:bank:checking?"),
+        "{said}"
+    );
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+}
+
 /// What `assets:bank:checking` comes to once this statement is imported,
 /// measured by doing a `--dry-run` first and reading the number back out of the
 /// refusal. Keeps the fixture's arithmetic out of this file, where it would go

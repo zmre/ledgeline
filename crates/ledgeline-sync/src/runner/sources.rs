@@ -1601,7 +1601,7 @@ fn import_all<H: SyncHost>(
             Ok(None) => {}
             Err(StagedFailure::Rules(stderr)) => {
                 done.problem = Some(SourceProblem::error(format!(
-                    "hledger couldn't use the rules file {:?}: {}",
+                    "the rules file {:?} couldn't be used: {}",
                     source.rules,
                     stderr.trim()
                 )));
