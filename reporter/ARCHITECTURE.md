@@ -511,17 +511,20 @@ MBR page (gate: cookie) ─ StripVault (snapshots out, view in)              │
   the head HTML (theme meta, widget CSS and script), claims the
   `ledgeline-report` fence (MD2), keeps MBR's fold (MD3), turns MBR's page
   shortcuts off (MD9), turns per-note templates off for reports (MD8) and
-  editing and tasks off. Swapped whole on open.
+  editing and tasks off. Swapped whole on open. Its pre-flight cache
+  (`inputs`) parses a list of journals once however many requests want it,
+  and never keeps a parse that a change overtook.
 - **`StripVault`** (`app/vault.rs`): MBR's `LocalVault`; a `type: report`
   note reads with snapshots stripped and the picked view applied; markdown
   writes are refused.
 - **Routes** (`app/api.rs`): see the module table. The gate and page CSP are
-  in `app/mbr.rs`; rendering in `app/blocks.rs` (blocks run in parallel,
-  hledger at most four at once; `generation` hashes what a block shows;
+  in `app/mbr.rs`; rendering in `app/blocks.rs` (at most four blocks
+  run at once, `side_by_side`; `generation` hashes what a block shows;
   `grid` is `DataTable::to_grid_json` for Excel).
 - **Watcher** (`app/watch.rs`): the folder (hidden folders but `.mbr/`
   skipped) and the folders of outside journals. A burst drops the
-  pre-flight cache, refreshes MBR, reloads `.mbr/` templates or config,
+  pre-flight cache (unless only reports' text or snapshot images changed, and
+  no journal includes one), refreshes MBR, reloads `.mbr/` templates or config,
   and sends `changed`. A report edit reloads its page through MBR's live
   reload; a journal edit only re-renders blocks.
 - **PDF** (`app/api.rs::export_report`, `app/desktop.rs`, `app/pdf.rs`): a
