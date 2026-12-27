@@ -2,7 +2,7 @@ use proptest::prelude::*;
 
 use super::create::{
     Found, GALLERY, Preset, duplicate_text, file_name_for, gallery_copy, preset_text, starter_text,
-    starters,
+    starters, tracker_blocks,
 };
 use super::*;
 use crate::grammar::{NoArgsFiles, normalise};
@@ -266,6 +266,41 @@ fn presets_and_starters_parse_and_validate() {
         for block in &Report::parse(&text).blocks {
             block.body.data_spec(&NoArgsFiles).unwrap();
         }
+    }
+}
+
+fn found_in(journal: &str) -> Found {
+    Found::read(&ledgeline_core::parse_journal(journal, "x.journal").expect("parses"))
+}
+
+#[test]
+fn a_trackers_block_reads_that_account_only() {
+    let found = found_in(
+        "account fitness:run  ; track: sum\naccount fitness:running  ; track: sum\naccount mood  ; track: score\n\n2026-12-01 a\n    (fitness:run)  3 mi\n    (fitness:running)  9 mi\n    (mood)  4\n",
+    );
+    let body = |account: &str| {
+        tracker_blocks(&found)
+            .into_iter()
+            .find(|b| b.account == account)
+            .unwrap()
+            .body
+    };
+    assert!(
+        body("fitness:run").starts_with("bal '^fitness:run(:|$)' -W -b \"12 weeks ago\"\n"),
+        "{}",
+        body("fitness:run")
+    );
+    // A register's line is a running total; a score is each day's.
+    assert!(
+        body("mood").starts_with("bal '^mood(:|$)' -D -b \"12 weeks ago\"\n\nLine\n"),
+        "{}",
+        body("mood")
+    );
+    let tiles = preset_text(Preset::KpiRow, "T", None, &found);
+    assert!(tiles.contains("bal '^mood(:|$)' -M"), "{tiles}");
+    for block in &Report::parse(&tiles).blocks {
+        assert!(block.body.warnings.is_empty());
+        block.body.data_spec(&NoArgsFiles).unwrap();
     }
 }
 

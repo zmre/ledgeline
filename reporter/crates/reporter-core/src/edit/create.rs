@@ -23,6 +23,7 @@ use super::EditError;
 use super::frontmatter::{remove_key, set_key, yaml_scalar};
 use crate::report::strip_snapshots;
 use crate::text::shell_quote;
+use crate::track::report::account_query;
 use crate::track::{Kind, Tracker, Trackers};
 
 /// A preset layout for a new report.
@@ -264,7 +265,7 @@ fn term(word: &str) -> String {
 /// from a tracker).
 #[must_use]
 pub fn tracker_block(tracker: &Tracker) -> String {
-    let account = term(&tracker.account);
+    let account = account_query(&tracker.account);
     let title = shell_quote(&title_case(tracker.leaf()), false).into_owned();
     match tracker.kind {
         Kind::Sum => format!("bal {account} -W -b \"12 weeks ago\"\n\nBar\n  title={title}\n"),
@@ -295,7 +296,9 @@ pub fn tracker_block(tracker: &Tracker) -> String {
             )
         }
         Kind::Score => {
-            format!("reg {account} -b \"12 weeks ago\"\n\nLine\n  title={title} points\n")
+            // By day, as each entry is: hledger adds up a longer period, and
+            // a register charts its running total.
+            format!("bal {account} -D -b \"12 weeks ago\"\n\nLine\n  title={title} points\n")
         }
         Kind::Money => format!("bal {account} -M -b \"12 months ago\"\n\nBar\n  title={title}\n"),
     }
@@ -353,7 +356,7 @@ fn tiles(found: &Found) -> Vec<String> {
     for tracker in &found.trackers {
         out.push(format!(
             "bal {} -M -b \"this month\"{}\n\nValue\n  title={}\n",
-            term(&tracker.account),
+            account_query(&tracker.account),
             if tracker.kind == Kind::Level {
                 " -H"
             } else {
