@@ -141,6 +141,17 @@ describe("requests waiting for a report", () => {
     });
 });
 
+describe("a report that failed to reload", () => {
+    it("drops the error once it loads again", async () => {
+        vi.mocked(api.fetchReport).mockRejectedValueOnce(new Error("busy"));
+        await app.loadDetail();
+        expect(app.detailError).toBe("busy");
+        vi.mocked(api.fetchReport).mockImplementation(async (path) => detail(path));
+        await app.loadDetail();
+        expect(app.detailError).toBeNull();
+    });
+});
+
 describe("a view change", () => {
     it("lands only on the report it was for", async () => {
         const change = deferred<void>();

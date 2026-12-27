@@ -7,6 +7,7 @@
      undo, `N` a new tracker. Cards always log for today. -->
 <script lang="ts">
     import {untrack} from "svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {activateFocused} from "#ui/keys/activateFocused.js";
     import ActionButton from "#lib/components/ActionButton.svelte";
     import {provideActions} from "#lib/keys/registry.svelte.js";
@@ -101,12 +102,16 @@
 </script>
 
 <section class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4 pb-24" aria-label="Metrics" data-testid="track-today">
-    {#if track.error !== null}
-        <!-- MERGE SEAM (shell): the reason is in the Problems drawer. -->
-        <div class="flex flex-1 flex-col items-center justify-center p-6 text-center">
+    {#if track.error !== null && track.list !== null}
+        <RefreshFailed error={new Error(track.error)} onRetry={() => void track.load()} />
+    {/if}
+    {#if track.error !== null && track.list === null}
+        <!-- The reason is in the Problems drawer. -->
+        <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
             <p class="text-base-content/70" role="alert" data-testid="track-error">
                 The trackers couldn't be read. Problems (<kbd class="kbd kbd-xs">g p</kbd>) says why.
             </p>
+            <button type="button" class="btn btn-sm" data-control onclick={() => void track.load()}>Try again</button>
         </div>
     {:else if track.list === null}
         <p class="text-base-content/60">Loading…</p>

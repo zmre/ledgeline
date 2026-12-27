@@ -178,7 +178,10 @@ export class ReporterApp {
         try {
             await ensureSession();
             const detail = await fetchReport(path);
-            if (this.path === path) this.detail = detail;
+            if (this.path === path) {
+                this.detail = detail;
+                this.detailError = null;
+            }
             if (this.path === path && this.editAfterLoad === path) {
                 this.editAfterLoad = null;
                 this.editHook?.(detail.blocks[0]?.id ?? null);

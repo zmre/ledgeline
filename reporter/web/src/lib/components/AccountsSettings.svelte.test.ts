@@ -48,6 +48,28 @@ afterEach(() => {
 });
 
 describe("the Accounts settings", () => {
+    it("keep the accounts on screen when a refresh fails, and offer to try again", async () => {
+        vi.mocked(fetchAccountListing).mockResolvedValueOnce(listing("a.journal", "a:one"));
+        render(AccountsSettings);
+        await screen.findByTestId("accounts-editor");
+        vi.mocked(fetchAccountListing).mockRejectedValueOnce(new Error("hledger is busy"));
+        track.changes += 1;
+        expect((await screen.findByTestId("refresh-failed")).textContent).toContain("hledger is busy");
+        expect(rows()).toEqual(["a:one"]);
+        vi.mocked(fetchAccountListing).mockResolvedValueOnce(listing("a.journal", "a:two"));
+        await fireEvent.click(screen.getByText("Retry"));
+        await vi.waitFor(() => expect(rows()).toEqual(["a:two"]));
+        expect(screen.queryByTestId("refresh-failed")).toBeNull();
+    });
+
+    it("offer to try again when there is nothing to show", async () => {
+        vi.mocked(fetchAccountListing).mockRejectedValueOnce(new Error("hledger is busy")).mockResolvedValueOnce(listing("a.journal", "a:one"));
+        render(AccountsSettings);
+        expect((await screen.findByRole("alert")).textContent).toContain("hledger is busy");
+        await fireEvent.click(screen.getByText("Try again"));
+        await vi.waitFor(() => expect(rows()).toEqual(["a:one"]));
+    });
+
     it("stay on the journal chosen when an older listing lands after its own", async () => {
         vi.mocked(fetchAccountListing).mockResolvedValueOnce(listing("a.journal", "a:one"));
         render(AccountsSettings);

@@ -102,6 +102,20 @@ describe("the Metrics cards", () => {
     });
 });
 
+describe("a failed refresh", () => {
+    it("leaves the cards on screen and offers to try again", async () => {
+        render(TrackToday, {openDetail: vi.fn()});
+        vi.mocked(api.fetchTrackers).mockRejectedValueOnce(new Error("hledger is busy"));
+        await track.load();
+        flushSync();
+        expect(screen.getByTestId("tracker-card")).toBeTruthy();
+        expect(screen.getByTestId("refresh-failed").textContent).toContain("hledger is busy");
+        vi.mocked(api.fetchTrackers).mockResolvedValueOnce(track.list as NonNullable<typeof track.list>);
+        screen.getByText("Retry").click();
+        await vi.waitFor(() => expect(screen.queryByTestId("refresh-failed")).toBeNull());
+    });
+});
+
 describe("a tracker's detail", () => {
     it("Space on a focused button presses it, and logs nothing", async () => {
         vi.mocked(api.fetchDetail).mockResolvedValue({name: "run", tracker: RUN, blocks: [], entries: [], notice: null} as never);
