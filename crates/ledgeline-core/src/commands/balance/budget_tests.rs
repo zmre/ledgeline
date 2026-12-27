@@ -563,6 +563,24 @@ fn a_weekday_goal_starts_on_the_weekday_before_the_journal() {
     );
 }
 
+/// A `balance:` term reads each account's actual balance from the start, but
+/// not the goals: those stay the report's own, unless `-H` shows them all.
+#[test]
+fn a_balance_term_adds_no_goals_from_before_the_report() {
+    for interval in ["--weekly", "--monthly"] {
+        assert_eq!(
+            report(TUESDAYS, &[interval, "balance:>0"]),
+            report(TUESDAYS, &[interval]),
+            "{interval}"
+        );
+    }
+    assert_eq!(
+        report(TUESDAYS, &["balance:>0"]),
+        report(TUESDAYS, &[]),
+        "no interval"
+    );
+}
+
 #[test]
 fn a_day_of_the_year_goal_outranks_a_day_of_the_month_one() {
     let text = "\

@@ -457,8 +457,10 @@ impl Query {
     /// `tags`, most specific first; whose type is `ty`) passes this query's
     /// account, `type:` and `tag:` terms, negated ones included; every other
     /// term is ignored (hledger's `filterQueryOrNotQuery` of those terms,
-    /// then `matchesAccountExtra`). hledger's `--declared` lists the declared
-    /// accounts this accepts. An unsupported query matches nothing.
+    /// then `matchesAccountExtra`). `payee:` and `note:` count as tag terms,
+    /// as in hledger, and no account passes one. hledger's `--declared` lists
+    /// the declared accounts this accepts. An unsupported query matches
+    /// nothing.
     #[must_use]
     pub(crate) fn matches_account(
         &self,
@@ -470,7 +472,12 @@ impl Query {
             return false;
         };
         let kept = tree::filter_query_or_not(node, &|q| {
-            matches!(q, Node::Term(Term::Acct(_) | Term::Type(_) | Term::Tag(..)))
+            matches!(
+                q,
+                Node::Term(
+                    Term::Acct(_) | Term::Type(_) | Term::Tag(..) | Term::Payee(_) | Term::Note(_)
+                )
+            )
         });
         tree::account_matches(&kept, name, tags, ty)
     }

@@ -254,6 +254,23 @@ journals = ["fixtures/oracle/reports/reading/declared.journal"]
 source = "bal --declared -E --auto -M"
 
 [[case]]
+name = "reading-declared-bal-payee"
+journals = ["fixtures/oracle/reports/reading/declared.journal"]
+source = "bal --declared -E payee:shop"
+notes = "payee: is a tag query, which no account passes, so no unused account is listed"
+
+[[case]]
+name = "reading-declared-bal-note"
+journals = ["fixtures/oracle/reports/reading/declared.journal"]
+source = "bal --declared -E note:move"
+
+[[case]]
+name = "reading-dormant-bal-cumulative"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "bal --begin=2026-02 --cumulative expenses 'balance:>100'"
+notes = "expenses:books, matched by its January balance, is listed without --cumulative but not with it."
+
+[[case]]
 name = "reading-declared-bal-type"
 journals = ["fixtures/oracle/reports/reading/declared.journal"]
 source = "bal type:C"
@@ -1591,6 +1608,27 @@ name = "budget-rule-nth-weekday"
 journals = ["fixtures/oracle/reports/budget/nth-weekday.journal"]
 source = "balance --budget -M -b 2026-01 -e 2026-03"
 notes = "A goal on the second Monday of each month."
+
+[[case]]
+name = "budget-balance-term-weekly"
+journals = ["fixtures/oracle/reports/budget/tuesdays.journal"]
+source = "bal --budget --weekly 'balance:>0'"
+notes = "The first goal falls before the report; a balance: term reads actual balances from there, not goals."
+
+[[case]]
+name = "budget-balance-term-monthly"
+journals = ["fixtures/oracle/reports/budget/tuesdays.journal"]
+source = "bal --budget --monthly 'balance:>0'"
+
+[[case]]
+name = "budget-balance-term-whole"
+journals = ["fixtures/oracle/reports/budget/tuesdays.journal"]
+source = "bal --budget 'balance:>0'"
+
+[[case]]
+name = "budget-balance-term-historical"
+journals = ["fixtures/oracle/reports/budget/tuesdays.journal"]
+source = "bal --budget --weekly -H 'balance:>0'"
 
 [[case]]
 name = "budget-rule-weekdays"
