@@ -59,6 +59,59 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+describe("UNIT syncStore — a poll older than a write", () => {
+    /** An engine whose status answers are held back until the test lets each one go, in any order. */
+    function slowStatus(handlers: Record<string, () => Response>) {
+        const waiting: ((status: WireSyncStatus) => void)[] = [];
+        vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+            const path = String(input).slice(FAKE_ENGINE.length);
+            const handler = handlers[`${init?.method ?? "GET"} ${path}`];
+            if (handler !== undefined) return Promise.resolve(handler());
+            return new Promise<Response>((resolve) => waiting.push((status) => resolve(json(status))));
+        });
+        return waiting;
+    }
+    const before = (): WireSyncStatus => ({...fixtureStatus(), sources: [payoutsFetcher(), invoicesFetcher()]});
+    const after = (): WireSyncStatus => ({...fixtureStatus(), sources: [payoutsFetcher()]});
+    const ids = (): string[] => syncStore.sources.map((source) => source.id);
+
+    it("asks again after a write rather than joining it, and drops its answer", async () => {
+        const waiting = slowStatus({[`DELETE /api/sync/sources/${invoicesFetcher().id}`]: () => json({})});
+        stop = syncStore.start(FAKE_ENGINE);
+        await vi.waitFor(() => expect(waiting).toHaveLength(1));
+        const removing = syncStore.removeSource(invoicesFetcher().id);
+        await vi.waitFor(() => expect(waiting).toHaveLength(2));
+        waiting[1]?.(after());
+        await removing;
+        expect(ids()).toEqual([payoutsFetcher().id]);
+        waiting[0]?.(before());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(ids()).toEqual([payoutsFetcher().id]);
+    });
+
+    it("keeps the status a write answered with", async () => {
+        const waiting = slowStatus({"DELETE /api/sync/connections/c1": () => json(after())});
+        stop = syncStore.start(FAKE_ENGINE);
+        await vi.waitFor(() => expect(waiting).toHaveLength(1));
+        const outcome = await syncStore.disconnect("c1");
+        expect(outcome.ok).toBe(true);
+        waiting[0]?.(before());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(ids()).toEqual([payoutsFetcher().id]);
+    });
+
+    it("a new connection does not wait for the old one's request", async () => {
+        const waiting = slowStatus({});
+        const stopOld = syncStore.start(FAKE_ENGINE);
+        await vi.waitFor(() => expect(waiting).toHaveLength(1));
+        stopOld();
+        stop = syncStore.start(FAKE_ENGINE);
+        await vi.waitFor(() => expect(waiting).toHaveLength(2));
+        waiting[1]?.(after());
+        await vi.waitFor(() => expect(ids()).toEqual([payoutsFetcher().id]));
+    });
+});
+
 describe("UNIT syncStore", () => {
     it("re-reads a shown manual-downloads list after linking, which leaves the linked account out", async () => {
         const manualCalls = (calls: Call[]) => calls.filter((c) => c.url.endsWith("/api/sync/manual")).length;

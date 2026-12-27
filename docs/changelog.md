@@ -146,6 +146,22 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **`decimal-mark` says how numbers are read, as in hledger.** Under `decimal-mark ,`, a commodity written only in whole numbers (`2 AAA`) now shows any decimals with `.`, as hledger shows them. An amount Ledgeline writes into such a journal uses `,`, also in a commodity the journal hasn't used yet, so it reads back as entered.
 - **Lot subaccounts in a rules file import as hledger imports them.** An account rule that names a lot subaccount (`account1 assets:broker:{%date, %cost EUR}`) keeps that name in the preview and in the entry written, with the lot on the amount too, and a blank leg opposite an equity account takes the units (`-2 AAA`) rather than the cost, as `hledger import` does.
 - **`..` after a linked folder can no longer reach a file Ledgeline didn't check.** For `include link/../x.journal`, where `link` leads to a folder kept somewhere else, Ledgeline read the `x.journal` next to the link while hledger read the one next to the other folder. A report could then show a file from outside your folder without saying so, or hledger could run a command from a rules file that Ledgeline hadn't checked. Ledgeline and Reporter now refuse such a path in a journal, a rules file or a report's `journal:`. A link to a folder right beside it still works. See [Opening a journal](index.md#opening-a-journal).
+- **Review edits are cleared once an import has landed.** They stayed after a successful import, so pressing the button again sent them a second time, and the QuickBooks conflicts on screen were the ones from before the import.
+- **Projections keep the scenario you opened and the edits you made.** Opening a saved scenario while the starting one was still loading could replace it, and an edit made while a save was running was marked as saved, so opening another file dropped it without asking.
+- **The budget goal window shows the history of the account and period on the form.** It showed the previous ones until the new figures arrived. An amount it cannot read now says why.
+- **Closing a review no longer drops the saves still being written.** Reviewing quickly and closing straight away kept only the save in progress; the rest are now written too, and any that fail are reported. A failed save also keeps what you were typing on the next card.
+- **A transaction is not added twice when its recognition schedule fails to save.** Saving again now writes only the schedule.
+- **An edit or delete can no longer land on another transaction when the journal changes underneath.** If a sync or another window adds an entry while you are typing in a row or confirming a delete, Ledgeline now cancels it and says so, unless the transaction is unchanged.
+- **Insights says when the totals can't be loaded.** It showed zeros, as if there were no income or spending. It now gives the reason and a Retry.
+- **Bank sync's status no longer goes back to an older one.** Right after a change, such as removing a source, the screen could show the settings from before it.
+- **Mapping QuickBooks accounts works after another program changes the journal.** Every attempt was refused until the page was reloaded.
+- **A percentage change is left blank when a figure is partly unpriced.** It covered only the part that had a price.
+- **A checkbox goes back when its change is refused.** Some settings and bank sync switches kept showing a change that was not saved.
+- **The Find Matches badge and the accrual tools come back after a failed request.** They stayed away until the journal changed.
+- **Find match is no longer offered where nothing can match.** A clearing posting with a zero amount or a lot had the action too.
+- **A figure that shows as zero has no sign or colour.** A chart axis could read `$-0`, and a tiny leftover could turn `$0.00` red.
+- **A long export no longer repeats or misses transactions.** If the journal changes while more than 1,000 are being read, the export starts again.
+- **Changing servers keeps the new server's preferences.** A slow answer from the previous one could replace them.
 
 ## 0.5.0
 

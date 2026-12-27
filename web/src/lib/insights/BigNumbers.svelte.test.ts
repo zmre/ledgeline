@@ -47,9 +47,14 @@ describe("UNIT BigNumbers — the bare-number commodity", () => {
     });
 
     it("shows an empty view as plain zeros in the journal's own commodity, not as $0.00", () => {
-        render(BigNumbers, {summary: null});
+        render(BigNumbers, {summary: {...summary(), commodities: [], perCommodity: []}});
         expect(figure("Income")).toBe("0.00");
         expect(document.body.textContent).not.toContain("$");
+    });
+
+    it("shows no figure at all, not zeros, before the first answer", () => {
+        render(BigNumbers, {summary: null});
+        expect([figure("Income"), figure("Expenses"), figure("Net")]).toEqual(["…", "…", "…"]);
     });
 });
 

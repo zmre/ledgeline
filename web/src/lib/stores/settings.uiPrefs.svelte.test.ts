@@ -79,6 +79,27 @@ afterEach(() => {
 });
 
 describe("COMPONENT settings — view state on the engine", () => {
+    it("ignores a slow answer from an engine it has since left", async () => {
+        const settings = await loadWith({serverUrl: ENGINE});
+        const LATER = "http://later.test";
+        const patched: string[] = [];
+        const answer = (matchWindow: number) => Response.json({prefs: {...defaultUiPrefs(), matchWindow}, storage: "files", localKeys: [], issues: []});
+        const slow: (() => void)[] = [];
+        vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+            const {origin} = new URL(String(input));
+            if (init?.method === "PATCH") patched.push(origin);
+            return origin === LATER ? Promise.resolve(answer(20)) : new Promise<Response>((resolve) => slow.push(() => resolve(answer(5))));
+        });
+        const left = settings.loadUiPrefs(ENGINE);
+        await vi.waitFor(() => expect(slow).toHaveLength(1));
+        await settings.loadUiPrefs(LATER);
+        slow[0]?.();
+        await left;
+        expect(settings.matchWindow).toBe(20);
+        await settings.setExchangeRates(["€"]);
+        expect(patched).toEqual([LATER]);
+    });
+
     it("takes the engine's values, and never migrates over a key the ledger's own file sets", async () => {
         const fake = engine({localKeys: ["matchWindow", "columns.amount"], prefs: {matchWindow: 20, columns: {...defaultUiPrefs().columns, amount: false}}});
         const settings = await loadWith({serverUrl: ENGINE, matchWindow: 5, insightsOpen: false, columns: {amount: true, date: false}});

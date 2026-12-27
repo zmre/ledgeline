@@ -14,12 +14,13 @@
 // status and whatever the overlay or page holds are read again at the new
 // generation. Nothing is optimistic.
 
-import {LedgelineApi, type RecognitionSaveBody, type WireScheduleSpecIn} from "#lib/api/native.js";
+import {LedgelineApi, NativeApiUnavailableError, type RecognitionSaveBody, type WireScheduleSpecIn} from "#lib/api/native.js";
 import type {EditFailure} from "#lib/api/editFailure.js";
 import {editing} from "#lib/stores/editing.svelte.js";
 import {localToday} from "#lib/stores/filters.svelte.js";
 import {journal} from "#lib/stores/journal.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
+import {createRetry} from "#lib/stores/visiblePoll.js";
 import {
     decodeAccrualStatus,
     decodeClosedThrough,
@@ -63,6 +64,8 @@ let status = $state.raw<AccrualStatus | null>(null);
 let statusKey: string | null = null;
 let statusError = $state<string | null>(null);
 let inflight: {key: string; promise: Promise<void>} | null = null;
+/** Asks for the status again after a failed read. */
+const retry = createRetry();
 
 let needsLookback = $state(NEEDS_LOOKBACK_DEFAULT);
 
@@ -97,7 +100,7 @@ function viewsGeneration(): string | null {
     return settlements?.generation ?? due?.generation ?? needs?.generation ?? null;
 }
 
-async function loadStatus(serverUrl: string, key: string): Promise<void> {
+async function loadStatus(serverUrl: string, generation: string, key: string): Promise<void> {
     try {
         const next = decodeAccrualStatus(
             await api(serverUrl).accrualStatus({
@@ -121,7 +124,9 @@ async function loadStatus(serverUrl: string, key: string): Promise<void> {
         if (inflight?.key !== key) return;
         // Keep what we had: the badge is an aid, and a blip must not hide the helpers.
         statusError = message(cause);
-        statusKey = key;
+        // An engine without the route has given its answer; anything else is worth asking again.
+        if (cause instanceof NativeApiUnavailableError) statusKey = key;
+        else retry.arm(() => void accrual.sync(serverUrl, generation));
     } finally {
         if (inflight?.key === key) inflight = null;
     }
@@ -233,7 +238,8 @@ export const accrual = {
         const key = keyOf(serverUrl, generation);
         if (inflight?.key === key) return inflight.promise;
         if (statusKey === key) return Promise.resolve();
-        const promise = loadStatus(serverUrl, key);
+        retry.disarm();
+        const promise = loadStatus(serverUrl, generation, key);
         inflight = {key, promise};
         return promise;
     },
@@ -442,6 +448,7 @@ export function resetAccrual(): void {
     statusKey = null;
     statusError = null;
     inflight = null;
+    retry.disarm();
     needsLookback = NEEDS_LOOKBACK_DEFAULT;
     open = false;
     tab = "due";

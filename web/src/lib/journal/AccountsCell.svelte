@@ -24,7 +24,9 @@
     import {accountColumn} from "./accountColumn.svelte";
     import {flowChipRooms, splitChipRooms} from "./chipGeometry";
     import AccountInput from "#ui/components/AccountInput.svelte";
+    import {untrack} from "svelte";
     import {rowActions} from "./rowAction.svelte";
+    import {ENTRY_MOVED, sameEntry} from "./sameEntry";
     import {type AccountFlow, accountFlow, generatedPostings, generatingRules} from "./rowModel";
 
     let {
@@ -78,10 +80,23 @@
     // The account currently being edited (null = not editing), plus its draft value.
     let editingAccount = $state<string | null>(null);
     let draft = $state("");
+    /** The transaction the open field was opened on. */
+    let draftOf: Transaction | null = null;
+
+    // A refresh can put another transaction under this row; the draft is not its.
+    $effect(() => {
+        const now = txn;
+        untrack(() => {
+            if (editingAccount === null || draftOf === null || sameEntry(draftOf, now)) return;
+            editingAccount = null;
+            editing.reportFailure({kind: "conflict", message: ENTRY_MOVED});
+        });
+    });
 
     function startEdit(account: string): void {
         if (!canEdit) return;
         editingAccount = account;
+        draftOf = txn;
         draft = account;
     }
 

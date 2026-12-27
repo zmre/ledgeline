@@ -107,8 +107,10 @@ let blocks = $state.raw<ReadonlyMap<number, Block>>(new Map());
 let rowsError = $state<string | null>(null);
 /** Whether `rowsError` is the engine refusing the request (a search it can't read, say): asking again gets the same answer. */
 let rowsRefused = $state(false);
-/** The last failure of the summary or layout request, cleared by the next one that loads. */
+/** The last failure of the summary request, cleared by the next one that loads. */
 let summaryError = $state<string | null>(null);
+/** The last failure of the layout request, its own for the same reason: a layout arriving says nothing about the figures. */
+let layoutError = $state<string | null>(null);
 
 /** Bumped on every filter change; a response from an older epoch is dropped. */
 let epoch = 0;
@@ -151,9 +153,9 @@ async function loadLayout(target: ViewQuery, targetKey: string): Promise<void> {
         const value = decodeJournalLayout(await api(target.serverUrl).journalLayout(target.filter, target.pin, target.recognition));
         if (token !== layoutToken || targetKey !== key || !wantLayout) return;
         layout = {key: targetKey, value};
-        summaryError = null;
+        layoutError = null;
     } catch (cause) {
-        if (token === layoutToken) summaryError = messageOf(cause);
+        if (token === layoutToken) layoutError = messageOf(cause);
     }
 }
 
@@ -202,6 +204,24 @@ async function loadBlock(target: ViewQuery, block: number): Promise<void> {
     }
 }
 
+/** How many times an export starts again because the journal changed under it, before it gives up. */
+const EXPORT_ATTEMPTS = 3;
+
+/** Every row of `target`, oldest first, or null when the journal changed between two pages: an edit moves the rows after it. */
+async function readAllRows(target: ViewQuery): Promise<JournalRow[] | null> {
+    const out: JournalRow[] = [];
+    let generation: string | null = null;
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+        const page = decodeRowsPage(
+            await api(target.serverUrl).journalRows(target.filter, {offset, limit: PAGE_SIZE, order: "asc", today: localToday(), collapse: false}, target.pin)
+        );
+        generation ??= page.generation;
+        if (page.generation !== generation) return null;
+        out.push(...page.rows);
+        if (page.rows.length < PAGE_SIZE || out.length >= page.total) return out;
+    }
+}
+
 export const journalView = {
     /** The (server, generation, filter) the view is showing, or null before the first `sync`. */
     get query(): ViewQuery | null {
@@ -243,7 +263,7 @@ export const journalView = {
     },
     /** The last request failure (the rows' first), cleared by the next success of the same kind. */
     get error(): string | null {
-        return rowsError ?? summaryError;
+        return rowsError ?? summaryError ?? layoutError;
     },
     /** The last failure to load rows, or null. While it stands, the rows it was for are not coming. */
     get rowsError(): string | null {
@@ -253,7 +273,7 @@ export const journalView = {
     get rowsRefused(): boolean {
         return rowsRefused;
     },
-    /** The last failure to load the summary (or layout), or null. */
+    /** The last failure to load the summary, or null. The held summary, if any, is then an older one. */
     get summaryError(): string | null {
         return summaryError;
     },
@@ -268,6 +288,7 @@ export const journalView = {
         rowsError = null;
         rowsRefused = false;
         summaryError = null;
+        layoutError = null;
         void loadSummary(target, key);
         if (wantLayout) void loadLayout(target, key);
         const limit = total === null ? 1 : Math.ceil(total / BLOCK_SIZE);
@@ -309,6 +330,8 @@ export const journalView = {
             // The failure was the old list's; this one is being asked for now.
             rowsError = null;
             rowsRefused = false;
+            summaryError = null;
+            layoutError = null;
         }
         query = target;
         void loadSummary(target, nextKey);
@@ -366,18 +389,11 @@ export const journalView = {
     async allViewRows(): Promise<JournalRow[]> {
         const target = query;
         if (target === null) return [];
-        const out: JournalRow[] = [];
-        for (let offset = 0; ; offset += PAGE_SIZE) {
-            const page = decodeRowsPage(
-                await api(target.serverUrl).journalRows(
-                    target.filter,
-                    {offset, limit: PAGE_SIZE, order: "asc", today: localToday(), collapse: false},
-                    target.pin
-                )
-            );
-            out.push(...page.rows);
-            if (page.rows.length < PAGE_SIZE || out.length >= page.total) return out;
+        for (let attempt = 0; attempt < EXPORT_ATTEMPTS; attempt += 1) {
+            const rows = await readAllRows(target);
+            if (rows !== null) return rows;
         }
+        throw new Error("The journal kept changing while its rows were being read. Try again in a moment.");
     },
 };
 
@@ -396,6 +412,7 @@ export function resetJournalView(): void {
     rowsError = null;
     rowsRefused = false;
     summaryError = null;
+    layoutError = null;
     focusBlock = 0;
     pending.clear();
 }

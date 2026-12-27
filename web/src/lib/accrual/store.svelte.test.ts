@@ -38,6 +38,33 @@ describe("COMPONENT accrual store: the gate", () => {
         expect(statusReads(seen)).toBe(2);
     });
 
+    it("asks again after a failed read, on the next return to the window and not before", async () => {
+        const {seen} = await serveAccrual();
+        const answer = globalThis.fetch;
+        vi.stubGlobal("fetch", () => Promise.resolve(new Response("busy", {status: 503})));
+        await accrual.sync(FAKE_ENGINE, "g1");
+        expect(accrual.enabled).toBe(false);
+        vi.stubGlobal("fetch", answer);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(statusReads(seen)).toBe(0);
+        window.dispatchEvent(new Event("focus"));
+        await vi.waitFor(() => expect(accrual.enabled).toBe(true));
+        window.dispatchEvent(new Event("focus"));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(statusReads(seen)).toBe(1);
+    });
+
+    it("does not keep asking an engine without the route", async () => {
+        const {seen} = await serveAccrual();
+        const answer = globalThis.fetch;
+        vi.stubGlobal("fetch", () => Promise.resolve(new Response("not found", {status: 404})));
+        await accrual.sync(FAKE_ENGINE, "g1");
+        vi.stubGlobal("fetch", answer);
+        window.dispatchEvent(new Event("focus"));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(statusReads(seen)).toBe(0);
+    });
+
     it("stays off on {enabled: false}, and the overlay will not open", async () => {
         await serveAccrual({status: {enabled: false}});
         await accrual.sync(FAKE_ENGINE, journal.generation ?? "");

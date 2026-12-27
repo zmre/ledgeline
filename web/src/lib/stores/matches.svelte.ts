@@ -25,7 +25,7 @@
 // it too.
 
 import {decodeLinkAll, decodeMatches, decodeMatchWrite, decodeTransactionMatches} from "#lib/api/matchDecode.js";
-import {LedgelineApi, type MatchGroupBody, type MatchPairBody, type WireMatchHalf} from "#lib/api/native.js";
+import {LedgelineApi, NativeApiUnavailableError, type MatchGroupBody, type MatchPairBody, type WireMatchHalf} from "#lib/api/native.js";
 import {decodeReviewItem} from "#lib/api/reviewDecode.js";
 import type {EditFailure} from "#lib/api/editFailure.js";
 import type {TransferRow} from "#lib/journalView/types.js";
@@ -35,6 +35,7 @@ import {editing} from "./editing.svelte";
 import {localToday} from "./filters.svelte";
 import {journal} from "./journal.svelte";
 import {settings} from "./settings.svelte";
+import {createRetry} from "./visiblePoll";
 
 /** What a match write came to: done, or why not. A conflict also raised the page's banner. */
 export type MatchOutcome<T = MatchWriteResult> = {ok: true; value: T} | {ok: false; failure: EditFailure};
@@ -44,6 +45,8 @@ let pageKey: string | null = null;
 let error = $state<string | null>(null);
 let loading = $state(false);
 let inflight: {key: string; promise: Promise<void>} | null = null;
+/** Asks for the list again after a failed read. */
+const retry = createRetry();
 
 let open = $state(false);
 /** The open run's `since` scope (an import's new transactions), or null for the whole journal. */
@@ -87,10 +90,11 @@ function dropPage(): void {
     page = null;
     pageKey = null;
     inflight = null;
+    retry.disarm();
     loading = false;
 }
 
-async function load(serverUrl: string, key: string): Promise<void> {
+async function load(serverUrl: string, generation: string, key: string): Promise<void> {
     loading = true;
     try {
         const next = await fetchPage(serverUrl, scope);
@@ -102,7 +106,9 @@ async function load(serverUrl: string, key: string): Promise<void> {
         if (inflight?.key !== key) return;
         // Keep the last list: the badge is an aid, and a blip must not empty it.
         error = cause instanceof Error ? cause.message : String(cause);
-        pageKey = key;
+        // An engine without the route has given its answer; anything else is worth asking again.
+        if (cause instanceof NativeApiUnavailableError) pageKey = key;
+        else retry.arm(() => void matches.sync(serverUrl, generation));
     } finally {
         if (inflight?.key === key) {
             inflight = null;
@@ -201,7 +207,8 @@ export const matches = {
         const key = keyOf(serverUrl, generation);
         if (inflight?.key === key) return inflight.promise;
         if (pageKey === key) return Promise.resolve();
-        const promise = load(serverUrl, key);
+        retry.disarm();
+        const promise = load(serverUrl, generation, key);
         inflight = {key, promise};
         return promise;
     },
@@ -365,6 +372,7 @@ export function resetMatches(): void {
     error = null;
     loading = false;
     inflight = null;
+    retry.disarm();
     open = false;
     scope = null;
     skipped = [];

@@ -54,7 +54,9 @@
     import SwipeCard from "#ui/components/swipe/SwipeCard.svelte";
     import type {SwipeAction} from "#ui/components/swipe/swipe.js";
     import {txnModal} from "./edit/modalState.svelte";
+    import {untrack} from "svelte";
     import {rowActions} from "./rowAction.svelte";
+    import {ENTRY_MOVED, sameEntry} from "./sameEntry";
     import {formatAmount} from "#lib/domain/money.js";
     import {localToday} from "#lib/stores/filters.svelte.js";
     import {accountFlow, cardDate, csvNote, generatedPostings, txnFlowAmounts} from "./rowModel";
@@ -225,6 +227,18 @@
 
     let editingDesc = $state(false);
     let draft = $state("");
+    /** The transaction the open field was opened on. */
+    let draftOf: Transaction | null = null;
+
+    // A refresh can put another transaction under this row; the draft is not its.
+    $effect(() => {
+        const now = txn;
+        untrack(() => {
+            if (!editingDesc || draftOf === null || sameEntry(draftOf, now)) return;
+            editingDesc = false;
+            editing.reportFailure({kind: "conflict", message: ENTRY_MOVED});
+        });
+    });
 
     // Answer `e` from the keyboard. The table cannot reach this state directly:
     // the list is virtualized, so this row may not have been mounted when the key
@@ -260,6 +274,7 @@
     function startEditDesc(): void {
         if (!canEdit) return;
         draft = txn.description;
+        draftOf = txn;
         editingDesc = true;
     }
 

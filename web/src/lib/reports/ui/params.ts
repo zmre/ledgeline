@@ -67,12 +67,12 @@ export function intervalLabel(tab: ReportTab, interval: ReportInterval): string 
     return tab === "bs" && interval === "total" ? "Single date" : INTERVAL_LABELS[interval];
 }
 
-/** Whether the balance sheet is in its multi-period mode (one column per period end). */
 /** Whether `interval` is a month, quarter or year: the grains every periodic report takes (the balance sheet's columns, net worth). */
 export function isPeriodInterval(interval: ReportInterval): interval is PeriodInterval {
     return interval === "monthly" || interval === "quarterly" || interval === "yearly";
 }
 
+/** Whether the balance sheet is in its multi-period mode (one column per period end). */
 export function bsMultiPeriod(p: Pick<ReportParams, "interval">): boolean {
     return p.interval !== "total";
 }

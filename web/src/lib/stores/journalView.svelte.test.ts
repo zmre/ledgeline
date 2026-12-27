@@ -197,6 +197,38 @@ describe("UNIT journalView", () => {
         });
     });
 
+    describe("reading every row for an export", () => {
+        /** Serve 1,500 rows, and change the journal after each of the first `times` pages. */
+        function changing(times: number): URL[] {
+            const {calls, generation} = serve(1500);
+            const answer = globalThis.fetch;
+            let left = times;
+            vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+                const response = await answer(input);
+                if (new URL(String(input)).searchParams.get("order") === "asc" && left > 0) {
+                    left -= 1;
+                    generation.value = `g${times - left + 1}`;
+                }
+                return response;
+            });
+            return calls;
+        }
+
+        it("starts again when the journal changes between two pages", async () => {
+            changing(1);
+            journalView.sync(FAKE_ENGINE, "g1", ALL);
+            const rows = await journalView.allViewRows();
+            expect(rows).toHaveLength(1500);
+            expect(new Set(rows.map((row) => row.txn.description.split(":")[0]))).toEqual(new Set(["g2"]));
+        });
+
+        it("says so when the journal will not hold still", async () => {
+            changing(1000);
+            journalView.sync(FAKE_ENGINE, "g1", ALL);
+            await expect(journalView.allViewRows()).rejects.toThrow("kept changing");
+        });
+    });
+
     // The recognition mode is a different list; the expanded
     // months are a re-read of the same one.
     describe("recognition rows", () => {
@@ -393,6 +425,8 @@ describe("UNIT journalView errors", () => {
                 const rows = Array.from({length: count}, (_, i) => wireRow(txn(count - i)));
                 return Promise.resolve(new Response(JSON.stringify({generation: "g1", total: count, offset: 0, rows})));
             }
+            if (url.pathname.endsWith("/api/journal/layout"))
+                return Promise.resolve(new Response(JSON.stringify({generation: "g1", total: count, runs: [[2, false, count]]})));
             return Promise.resolve(new Response("no route", {status: 404}));
         });
         return {heal: () => (broken = false)};
@@ -412,6 +446,18 @@ describe("UNIT journalView errors", () => {
         await vi.waitFor(() => expect(journalView.rowAt(0)).not.toBeNull());
         expect(journalView.rowsError).toBeNull();
         expect(journalView.error).toBeNull();
+    });
+
+    it("keeps a failed summary's error after the layout loads, and forgets it for another filter", async () => {
+        const engine = failing("summary");
+        journalView.setWantLayout(true);
+        journalView.sync(FAKE_ENGINE, "g1", ALL);
+        await vi.waitFor(() => expect(journalView.summaryError).not.toBeNull());
+        await vi.waitFor(() => expect(journalView.layout).not.toBeNull());
+        expect(journalView.summaryError).not.toBeNull();
+        engine.heal();
+        journalView.sync(FAKE_ENGINE, "g1", {...ALL, query: "coffee"});
+        expect(journalView.summaryError).toBeNull();
     });
 
     it("keeps a failed summary's error after a block loads", async () => {

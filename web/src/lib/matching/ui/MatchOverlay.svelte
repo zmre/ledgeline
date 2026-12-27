@@ -176,12 +176,6 @@
     }
 
     /**
-     * A write's outcome: a conflict re-read everything; another failure stays
-     * on the card. Either way the descriptions typed (`kept`, as they were
-     * when the write went) stay on the card for the halves still showing:
-     * the re-read may have re-seeded it underneath (as in the review overlay).
-     */
-    /**
      * False once unmounted (as in MatchFocus): a write that lands after the
      * overlay closed must not settle its cards, or move focus into the
      * closing overlay while its outro plays.
@@ -191,6 +185,12 @@
         mounted = false;
     });
 
+    /**
+     * A write's outcome: a conflict re-read everything; another failure stays
+     * on the card. Either way the descriptions typed (`kept`, as they were
+     * when the write went) stay on the card for the halves still showing:
+     * the re-read may have re-seeded it underneath (as in the review overlay).
+     */
     function settle(outcome: MatchOutcome<unknown>, kept: Record<number, string>): boolean {
         if (!mounted) return false;
         if (outcome.ok) {

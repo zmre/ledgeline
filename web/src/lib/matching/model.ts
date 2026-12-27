@@ -20,7 +20,7 @@ export const NOMATCH_TAG = "nomatch";
 export const IGNORE_VALUE = "ignore";
 /** The account tag that makes a clearing account; a posting's tags carry it inherited. */
 export const CLEARING_TAG = "clearing";
-/** The most postings one link may name (`POST /api/matches/link` takes 2–16). */
+/** The most postings one link may name (`POST /api/matches/link` takes 2–256). */
 export const MAX_LINK_MEMBERS = 256;
 
 /** `liabilities:amex` → `amex`. */
@@ -192,8 +192,10 @@ export function importSince(journalId: string | null, imported: number, resorted
  * The written positions of `txn`'s postings the matcher could still pair (as
  * far as the transaction alone can tell): on a clearing account (a
  * posting's tags carry the account's inherited `clearing:` tag), real, with
- * no `match` tag (`match:ignore` included), one amount, no cost and no
- * assertion. The lookback does not apply: Find match looks at any date.
+ * no `match` tag (`match:ignore` included), one non-zero amount, no cost or
+ * lot, and no assertion: the engine's rule, `unmatchable` in
+ * crates/ledgeline-core/src/matching.rs, which has the last word. The
+ * lookback does not apply: Find match looks at any date.
  * What the journal row and the editor read to offer ⇄ Find match without
  * asking the engine.
  */
@@ -202,7 +204,9 @@ export function findableClearing(txn: Transaction): number[] {
         const clearing = posting.tags.some(([tag]) => tag === CLEARING_TAG);
         const tagged = posting.tags.some(([tag]) => tag === MATCH_TAG);
         const real = (posting.type ?? "regular") === "regular";
-        const plain = posting.amounts.length === 1 && posting.amounts[0]?.cost === undefined && posting.balanceAssertion === undefined;
+        const amount = posting.amounts.length === 1 ? posting.amounts[0] : undefined;
+        const plain =
+            amount !== undefined && amount.qty.m !== 0n && amount.cost === undefined && amount.lot === undefined && posting.balanceAssertion === undefined;
         return clearing && !tagged && real && plain ? [at] : [];
     });
 }

@@ -3,7 +3,7 @@
 // footer, the cutoff control with its confirm step and "Use closing date", and
 // the Retry a failed list load offers instead of a spinner that never stops.
 
-import {fireEvent, render, screen} from "@testing-library/svelte";
+import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import type {Problem} from "#lib/checks/engine.js";
 import type {HiddenProblems} from "#lib/api/journalViewDecode.js";
@@ -222,6 +222,16 @@ describe("COMPONENT ProblemsDrawer — a failed list", () => {
         expect(screen.queryByRole("status")).toBeNull();
         expect(screen.getByTestId("problems-list-error").textContent).toContain("engine unreachable");
         await fireEvent.click(screen.getByTestId("problems-retry"));
+        expect(retry).toHaveBeenCalledOnce();
+    });
+
+    it("says the findings on screen are old when a re-read failed, and retries", async () => {
+        retry.mockClear();
+        show([PENDING], {listError: "engine unreachable"});
+        const failed = screen.getByTestId("problems-refresh-failed");
+        expect(failed.textContent).toContain("Couldn't refresh: engine unreachable");
+        expect(screen.getByTestId("problem-group-count").textContent).toBe("1");
+        await fireEvent.click(within(failed).getByRole("button", {name: "Retry"}));
         expect(retry).toHaveBeenCalledOnce();
     });
 

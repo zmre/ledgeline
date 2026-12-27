@@ -4,10 +4,10 @@
 // the scenario being edited and the projection it produces; this one owns
 // everything about where a scenario came from and where it is going. Keeping
 // them apart is what makes the seams `scenarioStore` already exposes —
-// `adopt`, `markSaved`, `dirty` — the whole of the contract between them:
+// `adopt`, `revision`, `dirty` — the whole of the contract between them:
 //
 //   load  → `fileStore.open(url, id)`  → `scenarioStore.adopt(file.scenario)`
-//   save  → `fileStore.save(...)`      → `scenarioStore.markSaved()`
+//   save  → `fileStore.save(...)`      → `scenarioStore.adopt(file.scenario)`
 //
 // # The identity of a loaded scenario lives HERE
 //

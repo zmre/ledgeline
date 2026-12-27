@@ -66,6 +66,7 @@
     import {measureAccountColumn} from "./accountColumn.svelte";
     import {txnModal} from "./edit/modalState.svelte";
     import {rowActions} from "./rowAction.svelte";
+    import {ENTRY_MOVED} from "./sameEntry";
     import {buildLineLayout, lineGeometry, runLinesAt, type LineGeometry, type PositionOverride, type RowsMode} from "./lineGeometry";
     import {canGroup, legRowCount, transactionLegs} from "./legs";
     import {
@@ -330,6 +331,18 @@
     );
     /** The transaction `x` has armed for deletion, or null. */
     let armedDelete = $state<Transaction | null>(null);
+    // Its index is only good in the journal it was armed in. A refresh that
+    // changed anything disarms it: pressing `x` again is cheap, deleting the
+    // wrong transaction is not.
+    function disarmDelete(): void {
+        if (armedDelete === null) return;
+        armedDelete = null;
+        editing.reportFailure({kind: "conflict", message: ENTRY_MOVED});
+    }
+    $effect(() => {
+        void journal.generation;
+        untrack(disarmDelete);
+    });
 
     const announcement = $derived.by(() => {
         if (cursor.index === -1) return "";

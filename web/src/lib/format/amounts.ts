@@ -22,7 +22,7 @@
 // two characters — money via the domain formatter, explicitly-signed display
 // figures via this module. Unifying that is a change to the domain layer.
 
-import {dec, formatAmount, neg, type Dec} from "#lib/domain/money.js";
+import {dec, displayPlaces, formatAmount, neg, roundTo, type Dec} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 
 /** Null / absent cells render as an em-dash everywhere. */
@@ -71,9 +71,16 @@ export function fmtSignedPct(pct: number | null): string {
     return `${sign}${Math.abs(pct).toFixed(1)}%`;
 }
 
+/** The sign of `qty` as `formatAmount` shows it: 0 for an amount that prints as zeros, which is neither red nor signed. */
+export function shownSign(qty: Dec, style: AmountStyle): -1 | 0 | 1 {
+    const {m} = roundTo(qty, displayPlaces(qty, style.precision));
+    return m > 0n ? 1 : m < 0n ? -1 : 0;
+}
+
 /** Format a signed base-commodity amount: "+$1,234.56" / "−$40.00" / "—" when absent. */
 export function fmtSignedAmount(gain: Dec | null, base: string, styles: ReadonlyMap<string, AmountStyle>): string {
     if (gain === null) return EM_DASH;
-    const sign = gain.m > 0n ? "+" : gain.m < 0n ? "−" : "";
+    const shown = shownSign(gain, styleOf(styles, base));
+    const sign = shown > 0 ? "+" : shown < 0 ? "−" : "";
     return `${sign}${fmt(base, absDec(gain), styles)}`;
 }

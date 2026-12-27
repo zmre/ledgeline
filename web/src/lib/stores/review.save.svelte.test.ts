@@ -6,6 +6,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {connectFakeEngine} from "#lib/testing/fakeEngine.js";
 import {deferred, queueItemWire, queuePageWire, reviewTxnWire, serveReview, similarWire, txnFixture} from "#lib/testing/reviewFixture.js";
 import type {ReviewForm} from "#lib/review/types.js";
+import {editing} from "./editing.svelte";
 import {resetReview, review} from "./review.svelte";
 
 const TAG = {op: "setTxnTag", name: "reviewed", value: "2026-10-30"} as const;
@@ -32,6 +33,7 @@ const landed = (edits: {index: number}[], generation = "g2", marks: {unknown?: b
 
 beforeEach(async () => {
     resetReview();
+    editing.clearNotice();
     await connectFakeEngine();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -280,5 +282,82 @@ describe("UNIT review saves", () => {
 
         refetch.resolve();
         await vi.waitFor(() => expect(review.similar(2)?.generation).toBe("g2"));
+    });
+});
+
+describe("UNIT review saves — after the run is closed", () => {
+    const batches = (seen: ReturnType<typeof serveReview>) =>
+        seen.filter((r) => r.url.pathname.endsWith("/batch")).map((r) => (r.body as {edits: {index: number}[]}).edits[0]?.index);
+    const infos = (seen: ReturnType<typeof serveReview>) => seen.filter((r) => r.url.pathname.endsWith("/api/journal")).length;
+
+    it("still writes every save queued before the close, then reads the journal again", async () => {
+        const first = deferred<unknown>();
+        const seen = serveReview({
+            queue: () => page("unknowns", [1, 2, 3]),
+            batch: (body) => (body.edits[0]?.index === 1 ? first.promise : landed(body.edits, "g3")),
+        });
+        await review.open("unknowns");
+        const saves = [review.save([TAG]), review.save([TAG]), review.save([TAG])];
+        review.close();
+        expect(review.kind).toBeNull();
+        expect(review.saving).toBe(0);
+        const before = infos(seen);
+        first.resolve(landed([{index: 1}]));
+        expect(await Promise.all(saves)).toEqual([{ok: true}, {ok: true}, {ok: true}]);
+        await review.settled();
+        expect(batches(seen)).toEqual([1, 2, 3]);
+        expect(review.cards).toEqual([]);
+        expect(infos(seen)).toBeGreaterThan(before);
+        expect(editing.notice).toBeNull();
+    });
+
+    it("reports a save that fails after the close, and still tries the ones behind it", async () => {
+        const seen = serveReview({
+            queue: () => page("unknowns", [1, 2, 3]),
+            batch: (body) =>
+                body.edits[0]?.index === 2 ? landed(body.edits, "g3") : new Response(`transaction #${body.edits[0]?.index} changed`, {status: 409}),
+        });
+        await review.open("unknowns");
+        const saves = [review.save([TAG]), review.save([TAG]), review.save([TAG])];
+        review.close();
+        expect((await Promise.all(saves)).map((result) => result.ok)).toEqual([false, true, false]);
+        await review.settled();
+        expect(batches(seen)).toEqual([1, 2, 3]);
+        expect(editing.notice?.message).toBe("2 reviewed transactions weren't saved: transaction #1 changed");
+    });
+
+    it("stops asking an engine it can't reach, and counts what is left as unsaved", async () => {
+        let asked = 0;
+        serveReview({
+            queue: () => page("unknowns", [1, 2]),
+            batch: () => {
+                asked += 1;
+                return Promise.reject(new TypeError("fetch failed"));
+            },
+        });
+        await review.open("unknowns");
+        const saves = [review.save([TAG]), review.save([TAG])];
+        review.close();
+        expect((await Promise.all(saves)).map((result) => result.ok)).toEqual([false, false]);
+        await review.settled();
+        expect(asked).toBe(1);
+        expect(editing.notice?.message).toMatch(/^2 reviewed transactions weren't saved: /);
+    });
+
+    it("a run opened meanwhile counts only its own saves", async () => {
+        const first = deferred<unknown>();
+        serveReview({queue: () => page("unknowns", [1, 2, 3]), batch: (body) => (body.edits[0]?.index === 1 ? first.promise : landed(body.edits, "g3"))});
+        await review.open("unknowns");
+        void review.save([TAG]);
+        review.close();
+        await review.open("unknowns");
+        expect(review.saving).toBe(0);
+        review.go(1);
+        const own = review.save([TAG]);
+        expect(review.saving).toBe(1);
+        first.resolve(landed([{index: 1}]));
+        expect(await own).toEqual({ok: true});
+        expect(review.saving).toBe(0);
+        expect(review.cards.find((card) => card.item.txn.index === 2)?.status).toBe("saved");
     });
 });
