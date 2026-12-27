@@ -407,8 +407,3 @@ export function attentionCount(input: SuggestionInput): number {
     const s0 = input.row.entry === null && (input.row.info?.postings ?? 0) > 0 && !(input.row.info?.virtualOnly ?? false) ? 1 : 0;
     return s0 + suggestionsFor(input).length;
 }
-
-/** A type code's label, for a card's button. */
-export function typeLabel(code: TypeCode): string {
-    return TYPE_LABELS[code];
-}

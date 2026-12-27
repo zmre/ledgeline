@@ -329,11 +329,6 @@ export const WRITE_ORDER: readonly string[] = (() => {
 /** The Track tags. */
 export const TRACK_KEYS: readonly string[] = SPECIAL_TAGS.filter((spec) => spec.section === "tracking").map((spec) => spec.key);
 
-/** The money tags a section summary and the Money tab read. */
-export const MONEY_KEYS: readonly string[] = SPECIAL_TAGS.filter((spec) => spec.section === "money" || spec.section === "roles")
-    .map((spec) => spec.key)
-    .concat(CLEARING_TAG);
-
 export function specFor(key: string): SpecialTagSpec | undefined {
     return SPECIAL_TAGS.find((spec) => spec.key === key.toLowerCase());
 }

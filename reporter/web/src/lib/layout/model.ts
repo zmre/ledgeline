@@ -46,8 +46,6 @@ export type Assignment = (string | null)[];
 
 // ---- tracks -------------------------------------------------------------------
 
-export type TrackKind = "fr" | "auto" | "px" | "rem";
-
 /** A number as the server reads one: up to six digits, up to three decimals. */
 const NUMBER = String.raw`(?:\d{1,6}(?:\.\d{1,3})?|\.\d{1,3})`;
 const TRACK = new RegExp(`^(${NUMBER})(fr|px|rem)$`, "i");
@@ -61,11 +59,6 @@ export function normalizeTrack(text: string): string | null {
     const n = Number(match[1]);
     if (!Number.isFinite(n) || n <= 0 || n > 100_000) return null;
     return `${n}${match[2]}`;
-}
-
-export function trackKind(track: string): TrackKind {
-    if (track === "auto") return "auto";
-    return (/(fr|px|rem)$/.exec(track)?.[1] ?? "fr") as TrackKind;
 }
 
 const GAP_LENGTH = new RegExp(`^(?:0|${NUMBER}(?:px|rem|em|%))$`, "i");
@@ -372,11 +365,6 @@ export function cssTemplate(layout: Layout): string {
     for (const a of layout.areas) for (let r = a.row; r < a.row + a.rows; r++) for (let c = a.column; c < a.column + a.columns; c++) cells[r][c] = a.name;
     const rows = cells.map((row, r) => `"${row.join(" ")}"${layout.rows[r] === "auto" ? "" : ` ${layout.rows[r]}`}`);
     return `${rows.join(" ")} / ${layout.columns.join(" ")}`;
-}
-
-/** The order cards appear in the preview: sections in areas, then the rest (placed automatically, after the areas). */
-export function previewCards(sections: SectionInfo[], assignment: Assignment): {section: SectionInfo; area: string | null}[] {
-    return sections.map((section) => ({section, area: assignment[section.index] ?? null}));
 }
 
 /** A stable colour slot (0–7) for an area, by its first-appearance index. */
