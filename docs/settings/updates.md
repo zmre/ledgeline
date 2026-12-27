@@ -15,7 +15,7 @@ The first time you open a ledger in a version with this feature, Ledgeline asks:
 > **Check for newer versions on startup?**
 > Ledgeline asks GitHub for the latest version number. Nothing about you or your books is sent.
 
-Choose **Yes, check** or **No**. Pressing <kbd>Escape</kbd> counts as No. Ledgeline saves your answer and doesn't ask again. Ledgeline Invoicer shares the answer, so whichever app you answer in, the other one won't ask.
+Choose **Yes, check** or **No**. Pressing <kbd>Escape</kbd> counts as No. Ledgeline saves your answer and doesn't ask again. Ledgeline Invoicer shares the answer, so whichever app you answer in, the other one won't ask. Ledgeline Reporter doesn't check for updates yet. It is released with the other two, so their notice covers it, or watch the [releases page](https://github.com/zmre/ledgeline/releases).
 
 ## When a newer version is out
 

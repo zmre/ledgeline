@@ -30,9 +30,9 @@ When Ledgeline edits an entry that uses this syntax, the lines you didn't change
 ## Installing
 
 - **macOS.** The app bundles hledger 2, built for macOS 14 or later like the app itself. hledger's own macOS download needs macOS 26, so Ledgeline builds its copy from hledger's source instead.
-- **Windows.** The MSIs and the portable zip bundle hledger 2.0.
+- **Windows.** The MSIs and the portable zip bundle hledger 2.
 - **Nix.** The Nix package is built with hledger 2 and uses it.
-- **Cargo.** Ledgeline runs the `hledger` on your `PATH`, as before. Imports need 1.40 or newer. Use 2.0 if your books use lots.
+- **Cargo.** Ledgeline runs the `hledger` on your `PATH`, as before. It needs 1.40 or newer, and only for [the few imports Ledgeline doesn't read itself](imports/index.md#what-you-need-first) and the other commands it runs. Use 2.0 if your books use lots.
 
 If you set an hledger path yourself, Ledgeline keeps using it. See [hledger 1.x and lots](#hledger-1x-and-lots) for when that matters.
 

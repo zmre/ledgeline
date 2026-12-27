@@ -26,13 +26,18 @@ Reports and the journals they read often come from other people, so Reporter tre
 
 ## Getting it
 
-<!-- MERGE SEAM (docs): the packaging work adds the download names and install steps here. -->
+Reporter is released with Ledgeline, on the same [GitHub releases page](https://github.com/zmre/ledgeline/releases/latest). You don't need Ledgeline itself to use it. [Install](../index.md#install) has more on each system.
 
-Reporter is part of the Ledgeline repository and is released with it. Until the release builds include it, build it from a checkout:
+- **macOS (Apple silicon, macOS 14 or later).** Download `LedgelineReporter-<version>-arm64.dmg` and drag the app to Applications. It is signed and notarized, and bundles hledger 2.
+- **Windows.** Run `LedgelineReporter-<version>-windows-x64.msi`, or `-windows-arm64.msi` on an Arm PC. It bundles hledger 2. The [portable zip](../index.md#install) holds Reporter too, as `ledgeline-reporter.exe`.
+- **Nix.** The Ledgeline package holds all three apps. To run Reporter without installing it:
 
-```sh
-cargo run -p ledgeline-reporter -- ~/books
-```
+  ```sh
+  nix shell --accept-flake-config github:zmre/ledgeline/stable --command ledgeline-reporter ~/books
+  ```
+
+- **Cargo.** `cargo install ledgeline-reporter`, with the same Linux libraries as Ledgeline. Install hledger 2 as well. For a build with no window, add `--no-default-features --features server` and run it with `--server`. It has no PDF export.
+- **iPhone and iPad.** Build it from a checkout for now. See [Reporter on iPhone and iPad](iphone.md).
 
 Reporter runs hledger 2 for most reports. It looks for `$LEDGELINE_HLEDGER`, then an `hledger` beside its own program, then `hledger` on your `PATH`. Reporter's own [report commands](commands.md#commands-reporter-computes), the Metrics tab and [some hledger commands](commands.md#computed-without-hledger) work without hledger.
 
@@ -117,6 +122,8 @@ Every action has a key or a command palette entry. <kbd>?</kbd> lists the keys f
 - [Trackers and entries](trackers.md): tracker kinds, quick log, full entry and entry templates.
 - [Goals](goals.md): goals as hledger budget rules.
 - [Template blocks](templates.md): your own HTML displays.
+- [iPhone and iPad](iphone.md): dashboards, logging, widgets and Siri.
+- [Apple Health](apple-health.md): health data in your books, from an iPhone or iPad.
 - [Command line](cli.md): `ledgeline-reporter` and its commands.
 - [Security](security.md): what a report may run and read.
 - [Settings](settings.md): `ledgeline.toml` and `ui-prefs.toml` keys.
