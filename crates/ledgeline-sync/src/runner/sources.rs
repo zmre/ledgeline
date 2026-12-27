@@ -220,9 +220,15 @@ pub struct SourceState {
     /// A watched source's files (path, size, modified) when it last ran.
     #[serde(default)]
     pub fingerprint: Option<u64>,
+    /// The last run didn't get through everything it read (a file that
+    /// couldn't be imported, a journal that changed meanwhile): auto sync
+    /// tries again once `autoSyncEveryHours` have passed, changed or not.
+    #[serde(default)]
+    pub retry: bool,
     /// hledger's import state for this source after its last import, for a
-    /// host without device files (they keep it otherwise), and read once to
-    /// seed this device's file.
+    /// host without device files (they keep it otherwise), or until this
+    /// device's file could be written again; and read once to seed this
+    /// device's file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dedup: Option<DedupState>,
 }
@@ -675,6 +681,20 @@ pub async fn run<H: SyncHost>(
 struct Outcome {
     result: LastResult,
     problem: Option<SourceProblem>,
+    /// Something it read wasn't dealt with, though nothing stopped the run:
+    /// not recorded as done, so it is tried again.
+    incomplete: bool,
+}
+
+impl Outcome {
+    /// Nothing done, because of `problem`.
+    fn stopped(problem: SourceProblem) -> Self {
+        Self {
+            result: LastResult::default(),
+            problem: Some(problem),
+            incomplete: false,
+        }
+    }
 }
 
 /// Run one source. `None` when auto sync had nothing to do for it (not due,
@@ -719,20 +739,14 @@ async fn run_one<H: SyncHost>(
         Err(problem) if problem.code.is_state() && auto => return None,
         // Already recorded: the five-minute tick has nothing new to say.
         Err(problem) if auto && before.problem.as_ref() == Some(&*problem) => return None,
-        Err(problem) => Outcome {
-            result: LastResult::default(),
-            problem: Some(*problem),
-        },
+        Err(problem) => Outcome::stopped(*problem),
         Ok(_) if !state.editing_enabled() => {
             if auto {
                 return None;
             }
-            Outcome {
-                result: LastResult::default(),
-                problem: Some(SourceProblem::error(
-                    "This ledger is open read-only, so nothing can be imported.",
-                )),
-            }
+            Outcome::stopped(SourceProblem::error(
+                "This ledger is open read-only, so nothing can be imported.",
+            ))
         }
         Ok(ready) => {
             let root = state
@@ -765,10 +779,7 @@ async fn run_one<H: SyncHost>(
                         state,
                         source,
                         now,
-                        Outcome {
-                            result: LastResult::default(),
-                            problem: Some(SourceProblem::error(why)),
-                        },
+                        Outcome::stopped(SourceProblem::error(why)),
                     ));
                 }
             };
@@ -779,7 +790,13 @@ async fn run_one<H: SyncHost>(
             let fresh = match run.store.clone() {
                 Some(store) => {
                     let at = run.clock.now();
-                    state.blocking(move || Ok(store.merged(at))).await.ok()
+                    let worker = state.clone();
+                    let id = source.id.clone();
+                    let kept = before.dedup.clone();
+                    state
+                        .blocking(move || Ok(merged_with_kept(&worker, &store, &id, kept, at)))
+                        .await
+                        .ok()
                 }
                 None => None,
             };
@@ -813,7 +830,7 @@ async fn run_one<H: SyncHost>(
             let stamps = file_stamps(&ready, &root);
             let is_fetch = matches!(ready.input, Input::Recipe { .. });
             let outcome = run_ready(state, now, mode, ready, &before, progress, settings).await;
-            if outcome.problem.is_none() {
+            if outcome.problem.is_none() && !outcome.incomplete {
                 // A fetch ran through the local today; a watch read the files.
                 let through = is_fetch
                     .then(|| SyncDate::from_iso(&auto::local_day(now, super::local_offset(now))))
@@ -840,6 +857,27 @@ async fn run_one<H: SyncHost>(
     };
 
     Some(record(state, source, now, outcome))
+}
+
+/// Every device file merged as of `now`, with the import state of source `id`
+/// this computer kept because its device file couldn't be written then
+/// (`kept`). Saved in the device file first, if it can be now, so the other
+/// devices hear of it too.
+fn merged_with_kept<H: SyncHost>(
+    state: &H,
+    store: &DeviceStore,
+    id: &str,
+    kept: Option<DedupState>,
+    now: i64,
+) -> Merged {
+    let Some(kept) = kept else {
+        return store.merged(now);
+    };
+    if store.record_commit(id, &kept, now).is_ok() {
+        remember(state, id, |memory| memory.dedup = None);
+        return store.merged(now);
+    }
+    store.merged_with(id, &kept, now)
 }
 
 /// Note `outcome` as `source`'s last run at `now` in `sync-state.json`, and
@@ -869,7 +907,8 @@ fn record<H: SyncHost>(state: &H, source: &SourceLink, now: i64, outcome: Outcom
 /// Whether auto sync should run `ready` now. With device files (`shared`):
 /// a fetcher only when no device has run it within `autoSyncEveryHours`,
 /// and a watch only when its files differ from what the last device to run
-/// it read. Without them, this device's own memory decides.
+/// it read, or when the last run here left some of them for later. Without
+/// device files, this device's own memory decides.
 fn due(
     ready: &Ready,
     before: &SourceState,
@@ -879,10 +918,10 @@ fn due(
     settings: &SyncSettings,
 ) -> bool {
     let unit = Unit::Source(&ready.source.id);
+    let every = i64::from(settings.every_hours.max(1)) * 3_600;
+    let rested = before.last_run.is_none_or(|last| now - last >= every);
     match &ready.input {
         Input::Recipe { .. } => {
-            let every = i64::from(settings.every_hours.max(1)) * 3_600;
-            let rested = before.last_run.is_none_or(|last| now - last >= every);
             let rested = match shared {
                 Some(merged) => rested && devices::is_due(merged, unit, settings.every_hours, now),
                 None => rested,
@@ -891,7 +930,8 @@ fn due(
             rested && runs < auto::AUTO_MAX
         }
         Input::Files(files) => {
-            let changed_here = before.fingerprint != Some(fingerprint(files));
+            let changed_here =
+                before.fingerprint != Some(fingerprint(files)) || (before.retry && rested);
             match shared.and_then(|merged| merged.sources.get(&ready.source.id)) {
                 // Some device read them: run only if they changed since.
                 Some(merged) if merged.progress.last_success.is_some() => {
@@ -968,16 +1008,14 @@ async fn run_ready<H: SyncHost>(
 ) -> Outcome {
     let Progress { since, seed, store } = progress;
     let mut warnings = Vec::new();
+    let mut incomplete = false;
     let id = ready.source.id.clone();
     // This run's private folder: where its CSV is imported from, and where
     // hledger's state for it is seeded and read back. Removed on return.
     let dir = match engine::import_dir(state) {
         Ok(dir) => dir,
         Err(problem) => {
-            return Outcome {
-                result: LastResult::default(),
-                problem: Some(SourceProblem::error(problem.message)),
-            };
+            return Outcome::stopped(SourceProblem::error(problem.message));
         }
     };
     // The CSVs to import, in order.
@@ -988,12 +1026,9 @@ async fn run_ready<H: SyncHost>(
             let today = auto::utc_day(now);
             let runs = before.runs.get(&today).copied().unwrap_or(0);
             if mode == Mode::Manual && runs >= auto::MANUAL_MAX {
-                return Outcome {
-                    result: LastResult::default(),
-                    problem: Some(SourceProblem::error(format!(
-                        "This fetcher has already run {runs} times today; try again tomorrow."
-                    ))),
-                };
+                return Outcome::stopped(SourceProblem::error(format!(
+                    "This fetcher has already run {runs} times today; try again tomorrow."
+                )));
             }
             // Counted before the network, like a bank request.
             remember(state, &id, |memory| {
@@ -1003,13 +1038,10 @@ async fn run_ready<H: SyncHost>(
             // `--since=latest` reads where this source's imports reached.
             let name = format!("{id}.csv");
             if let Err(error) = seed.write_beside(dir.path(), &name) {
-                return Outcome {
-                    result: LastResult::default(),
-                    problem: Some(SourceProblem::error(format!(
-                        "The sync's private staging folder couldn't be written ({}).",
-                        error.kind()
-                    ))),
-                };
+                return Outcome::stopped(SourceProblem::error(format!(
+                    "The sync's private staging folder couldn't be written ({}).",
+                    error.kind()
+                )));
             }
             match fetch(state, path, recipe, dir.path().join(name), since).await {
                 Ok((csv, notes)) => {
@@ -1024,10 +1056,7 @@ async fn run_ready<H: SyncHost>(
                     });
                 }
                 Err(problem) => {
-                    return Outcome {
-                        result: LastResult::default(),
-                        problem: Some(problem),
-                    };
+                    return Outcome::stopped(problem);
                 }
             }
         }
@@ -1049,7 +1078,12 @@ async fn run_ready<H: SyncHost>(
                 })
                 .await;
             match read {
-                Ok((read, count, notes)) => {
+                Ok(Read {
+                    csvs: read,
+                    count,
+                    warnings: notes,
+                    unread,
+                }) => {
                     // Receipts converted to a CSV are kept like a fetch;
                     // the user's own statements already are theirs.
                     let unit = format!("{SOURCES_FOLDER}/{id}");
@@ -1058,13 +1092,11 @@ async fn run_ready<H: SyncHost>(
                     }
                     inputs = read;
                     files = count;
+                    incomplete = unread;
                     warnings.extend(notes);
                 }
                 Err(error) => {
-                    return Outcome {
-                        result: LastResult::default(),
-                        problem: Some(SourceProblem::error(error.to_string())),
-                    };
+                    return Outcome::stopped(SourceProblem::error(error.to_string()));
                 }
             }
         }
@@ -1078,58 +1110,88 @@ async fn run_ready<H: SyncHost>(
     let worker = state.clone();
     let source = ready.source.clone();
     let csv_dir = dir.path().to_path_buf();
+    let store = store.map(Arc::clone);
+    let had_kept = before.dedup.is_some();
+    // The import state is saved in the same job as the import: nothing can
+    // come between the journal's new rows and the record of them.
     let imported = state
-        .blocking(move || Ok(import_all(&worker, &source, &csv_dir, seed, inputs)))
-        .await;
-    let (imported, problem, notes, dedup) = match imported {
-        Ok(done) => done,
-        Err(error) => (
-            0,
-            Some(SourceProblem::error(error.to_string())),
-            Vec::new(),
-            None,
-        ),
-    };
-    drop(dir);
-    // Kept even when a later file failed: the commits before it landed.
-    if let Some(dedup) = dedup {
-        match store {
-            Some(store) => {
-                let store = Arc::clone(store);
-                let (source, now) = (id.clone(), now);
-                let recorded = state
-                    .blocking(move || {
-                        store
-                            .record_commit(&source, &dedup, now)
-                            .map_err(|error| super::SyncError::Internal(error.kind().to_string()))
-                    })
-                    .await;
-                match recorded {
-                    Ok(skipped) => warnings.extend(skipped),
-                    Err(error) => eprintln!(
-                        "ledgeline: the import state of source {id} couldn't be saved ({error})"
-                    ),
-                }
+        .blocking(move || {
+            let mut done = import_all(&worker, &source, &csv_dir, seed, inputs);
+            // Kept even when a later file failed: the commits before it
+            // landed.
+            if let Some(dedup) = done.dedup.take() {
+                let kept = keep_dedup(&worker, store.as_deref(), &source.id, dedup, had_kept, now);
+                done.warnings.extend(kept);
             }
-            None => remember(state, &id, |memory| {
-                memory.dedup = (!dedup.is_empty()).then_some(dedup);
-            }),
-        }
-    }
-    warnings.extend(notes);
+            Ok(done)
+        })
+        .await
+        .unwrap_or_else(|error| Imported {
+            problem: Some(SourceProblem::error(error.to_string())),
+            ..Imported::default()
+        });
+    drop(dir);
+    incomplete |= imported.incomplete;
+    let problem = imported.problem;
+    warnings.extend(imported.warnings);
     warnings.truncate(MAX_WARNINGS);
     if problem.is_none()
         && let Some(fingerprint) = fingerprint
     {
-        remember(state, &id, |memory| memory.fingerprint = Some(fingerprint));
+        remember(state, &id, |memory| {
+            memory.fingerprint = Some(fingerprint);
+            memory.retry = incomplete;
+        });
     }
     Outcome {
         result: LastResult {
-            imported,
+            imported: imported.added,
             files,
             warnings,
         },
         problem,
+        incomplete,
+    }
+}
+
+/// Keep `dedup`, hledger's import state after a commit of source `id`: in
+/// this device's file, or in `sync-state.json` without device files or when
+/// that can't be written. Answers warnings.
+fn keep_dedup<H: SyncHost>(
+    state: &H,
+    store: Option<&DeviceStore>,
+    id: &str,
+    dedup: DedupState,
+    had_kept: bool,
+    now: i64,
+) -> Vec<String> {
+    let keep_here = |dedup: DedupState| {
+        remember(state, id, |memory| {
+            memory.dedup = (!dedup.is_empty()).then_some(dedup);
+        });
+    };
+    let Some(store) = store else {
+        keep_here(dedup);
+        return Vec::new();
+    };
+    match store.record_commit(id, &dedup, now) {
+        Ok(skipped) => {
+            // What was kept here was in this import's seed, so it is in the
+            // device file now.
+            if had_kept {
+                remember(state, id, |memory| memory.dedup = None);
+            }
+            skipped
+        }
+        Err(error) => {
+            keep_here(dedup);
+            vec![format!(
+                "The record of what was imported couldn't be saved in the books' folder ({}). \
+                 This computer keeps it and tries again on the next sync; until then, another \
+                 device syncing these books may import the same rows again.",
+                error.kind()
+            )]
+        }
     }
 }
 
@@ -1168,14 +1230,13 @@ async fn fetch<H: SyncHost>(
     Ok((csv, output.warnings))
 }
 
-/// A fetch failure as a problem: a refused login is `needsLogin`.
+/// A fetch failure as a problem: a refused login is `needsLogin`. A rate
+/// limit, or a login that couldn't be used at all, says what it is: a new
+/// login wouldn't help.
 fn fetch_problem(recipe: &Recipe, error: &crate::Error) -> SourceProblem {
     let text = error.to_string();
-    let refused = matches!(error, crate::Error::Auth(_))
-        || (matches!(error, crate::Error::Http(_))
-            && (text.contains(" returned 401") || text.contains(" returned 403")));
-    match (&recipe.auth, refused) {
-        (Some(profile), true) => SourceProblem::new(
+    match (&recipe.auth, error) {
+        (Some(profile), crate::Error::LoginRefused(_)) => SourceProblem::new(
             SourceProblemCode::NeedsLogin,
             format!("The login {:?} was refused: {text}", profile.0),
         )
@@ -1184,19 +1245,34 @@ fn fetch_problem(recipe: &Recipe, error: &crate::Error) -> SourceProblem {
     }
 }
 
+/// What [`read_files`] read.
+struct Read {
+    /// The CSVs to import.
+    csvs: Vec<Csv>,
+    /// How many files were read.
+    count: usize,
+    warnings: Vec<String>,
+    /// Some file couldn't be read.
+    unread: bool,
+}
+
 /// Read a watch's files through the vault: CSVs as they are, `.eml` files
-/// turned into one receipts CSV. Answers the CSVs to import, how many files
-/// were read, and warnings.
+/// turned into one receipts CSV.
 fn read_files<H: SyncHost>(
     state: &H,
     entries: &[Entry],
     kind: SourceKind,
     currency: Option<&str>,
     id: &str,
-) -> (Vec<Csv>, usize, Vec<String>) {
+) -> Read {
     let mut warnings = Vec::new();
     let Some(location) = state.books().storage() else {
-        return (Vec::new(), 0, vec!["No journal file is open.".to_string()]);
+        return Read {
+            csvs: Vec::new(),
+            count: 0,
+            warnings: vec!["No journal file is open.".to_string()],
+            unread: true,
+        };
     };
     let vault = location.vault();
     let root = location.root_dir();
@@ -1219,21 +1295,19 @@ fn read_files<H: SyncHost>(
         }
     }
     let count = read.len();
-    match kind {
-        SourceKind::Csv => (
-            read.into_iter()
-                .map(|(path, bytes)| {
-                    let name = path.file_name().unwrap_or("statement.csv").to_string();
-                    Csv {
-                        name,
-                        bytes,
-                        ours: false,
-                    }
-                })
-                .collect(),
-            count,
-            warnings,
-        ),
+    let unread = count < entries.len();
+    let csvs = match kind {
+        SourceKind::Csv => read
+            .into_iter()
+            .map(|(path, bytes)| {
+                let name = path.file_name().unwrap_or("statement.csv").to_string();
+                Csv {
+                    name,
+                    bytes,
+                    ours: false,
+                }
+            })
+            .collect(),
         _ => {
             let messages = read
                 .into_iter()
@@ -1264,54 +1338,58 @@ fn read_files<H: SyncHost>(
                 outcome.accepted.iter().map(|accepted| &accepted.receipt),
                 false,
             );
-            if rows.is_empty() {
-                return (Vec::new(), count, warnings);
-            }
             let mut csv = Vec::new();
-            if let Err(error) = ledgeline_apple_email_import::csv::write(&rows, &mut csv) {
-                warnings.push(format!("The receipts couldn't be written as CSV: {error}"));
-                return (Vec::new(), count, warnings);
-            }
-            (
-                vec![Csv {
+            match ledgeline_apple_email_import::csv::write(&rows, &mut csv) {
+                _ if rows.is_empty() => Vec::new(),
+                Ok(()) => vec![Csv {
                     name: format!("{id}.csv"),
                     bytes: csv,
                     ours: true,
                 }],
-                count,
-                warnings,
-            )
+                Err(error) => {
+                    warnings.push(format!("The receipts couldn't be written as CSV: {error}"));
+                    Vec::new()
+                }
+            }
         }
+    };
+    Read {
+        csvs,
+        count,
+        warnings,
+        unread,
     }
 }
 
+/// What [`import_all`] did.
+#[derive(Debug, Default)]
+struct Imported {
+    /// Transactions appended.
+    added: usize,
+    /// What stopped it, if anything.
+    problem: Option<SourceProblem>,
+    warnings: Vec<String>,
+    /// hledger's state after the last commit; `None` when nothing was
+    /// committed, so there is nothing new to keep.
+    dedup: Option<DedupState>,
+    /// A CSV wasn't imported though nothing stopped the run.
+    incomplete: bool,
+}
+
 /// Import each CSV as `<csv_dir>/<id>.csv`, in order, starting from
-/// hledger's state `seed`. The caller holds `import_writes`. Answers
-/// transactions appended, the problem that stopped it (if any), warnings,
-/// and hledger's state afterwards (`None` when nothing ran, so there is
-/// nothing new to keep).
+/// hledger's state `seed`. The caller holds `import_writes`.
 fn import_all<H: SyncHost>(
     state: &H,
     source: &SourceLink,
     csv_dir: &std::path::Path,
     seed: DedupState,
     inputs: Vec<Csv>,
-) -> (
-    usize,
-    Option<SourceProblem>,
-    Vec<String>,
-    Option<DedupState>,
-) {
-    let mut added = 0;
-    let mut warnings = Vec::new();
-    if inputs.is_empty() {
-        return (0, None, warnings, None);
-    }
+) -> Imported {
+    let mut done = Imported::default();
     let csv_name = format!("{}.csv", source.id);
     // The seed goes with the first import only: after it, the folder holds
     // what the last commit left, which the next file builds on.
     let mut seed = Some(seed);
-    let mut dedup = None;
     for Csv { name, bytes, ours } in inputs {
         let staged = if ours {
             String::from_utf8(bytes)
@@ -1323,7 +1401,9 @@ fn import_all<H: SyncHost>(
         let stage_id = match staged {
             Ok(id) => id,
             Err(error) => {
-                warnings.push(format!("{name} wasn't imported: {error}"));
+                done.warnings
+                    .push(format!("{name} wasn't imported: {error}"));
+                done.incomplete = true;
                 continue;
             }
         };
@@ -1337,39 +1417,35 @@ fn import_all<H: SyncHost>(
         };
         match engine::import_staged(state, &import) {
             Ok(Some(staged)) => {
-                added += staged.added;
-                dedup = Some(staged.dedup);
+                done.added += staged.added;
+                done.dedup = Some(staged.dedup);
             }
             Ok(None) => {}
             Err(StagedFailure::Rules(stderr)) => {
-                return (
-                    added,
-                    Some(SourceProblem::error(format!(
-                        "hledger couldn't use the rules file {:?}: {}",
-                        source.rules,
-                        stderr.trim()
-                    ))),
-                    warnings,
-                    dedup,
-                );
+                done.problem = Some(SourceProblem::error(format!(
+                    "hledger couldn't use the rules file {:?}: {}",
+                    source.rules,
+                    stderr.trim()
+                )));
+                break;
             }
+            // Not on to the next file: by date, importing a newer one first
+            // would make this one's rows look old.
             Err(StagedFailure::Conflict) => {
-                warnings.push(format!(
-                    "The journal changed while {name} was being imported; it will be tried again \
-                     next time."
+                done.warnings.push(format!(
+                    "The journal changed while {name} was being imported; it, and any files \
+                     after it, will be tried again."
                 ));
+                done.incomplete = true;
+                break;
             }
             Err(StagedFailure::App(error)) => {
-                return (
-                    added,
-                    Some(SourceProblem::error(format!("{name}: {error}"))),
-                    warnings,
-                    dedup,
-                );
+                done.problem = Some(SourceProblem::error(format!("{name}: {error}")));
+                break;
             }
         }
     }
-    (added, None, warnings, dedup)
+    done
 }
 
 /// This computer's `syncDismissed` for the open ledger.

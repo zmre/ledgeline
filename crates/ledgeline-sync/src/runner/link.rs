@@ -545,7 +545,25 @@ fn is_bridge(host: &str) -> bool {
 /// # Errors
 /// A `422` problem when the token can't be used or claimed, or the keychain
 /// isn't there; `404` for an unknown `existing`.
+///
+/// It runs as a task of its own: the token works once, so it must not be
+/// spent and then lost because the request that sent it was dropped.
 pub async fn connect<H: SyncHost>(
+    state: &H,
+    setup_token: &str,
+    name: Option<&str>,
+    existing: Option<&str>,
+) -> Result<serde_json::Value, SyncReply> {
+    let (host, token) = (state.clone(), setup_token.to_string());
+    let (name, existing) = (name.map(str::to_string), existing.map(str::to_string));
+    engine::finish(tokio::spawn(async move {
+        connect_here(&host, &token, name.as_deref(), existing.as_deref()).await
+    }))
+    .await
+}
+
+/// [`connect`], in place.
+async fn connect_here<H: SyncHost>(
     state: &H,
     setup_token: &str,
     name: Option<&str>,

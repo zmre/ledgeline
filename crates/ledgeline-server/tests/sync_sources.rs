@@ -1283,3 +1283,259 @@ async fn a_second_device_leaves_a_source_the_first_already_ran() {
         "the second device had nothing to run, so wrote nothing"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Runs that didn't finish, and what they leave
+// ---------------------------------------------------------------------------
+
+/// Turn auto sync on, keeping what `ledgeline.toml` says.
+fn auto_on(tree: &Tree) {
+    let toml = tree.read("ledgeline.toml");
+    tree.write(
+        "ledgeline.toml",
+        &format!("[ui]\nautoSync = true\n\n{toml}"),
+    );
+}
+
+/// Source `id` in this device's file (the only one in these books).
+fn recorded(tree: &Tree, id: &str) -> Option<devices::SourceState> {
+    let name = device_files(tree).into_iter().next()?;
+    let mut file = devices::parse(&tree.read(&name)).expect("parses").value;
+    file.sources.remove(id)
+}
+
+/// The journal changes under an import: nothing says the run is done, so
+/// auto sync comes back to the file though it hasn't changed.
+#[tokio::test]
+async fn an_import_stopped_by_a_changed_journal_is_tried_again() {
+    require_hledger!();
+    let tree = Tree::new();
+    tree.write("imports/dates.csv.rules", DATE_RULES);
+    tree.write(
+        "inbox/one.csv",
+        "date,id,amount,description\n2026-08-01,a,-10,Conflict row\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Inbox", "watch": "inbox",
+        "rules": "imports/dates.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    auto_on(&tree);
+    tree.state.inject_sync_conflicts(1);
+    let first = tree.run("inbox").await;
+    assert_eq!(first["lastResult"]["imported"], 0, "{first}");
+    assert!(
+        first["lastResult"]["warnings"][0]
+            .as_str()
+            .is_some_and(|w| w.contains("tried again")),
+        "{first}"
+    );
+    let state = recorded(&tree, "inbox");
+    assert!(
+        state
+            .as_ref()
+            .is_none_or(|s| s.progress.last_success.is_none() && s.dedup.files.is_empty()),
+        "{state:?}"
+    );
+
+    // Not on the next tick, but once the usual wait is over.
+    let now = ledgeline_sync::runner::now_seconds();
+    tree.state.run_sync_once(now + 60).await;
+    assert_eq!(count(&tree.read("sample.journal"), "Conflict row"), 0);
+    tree.state.run_sync_once(now + 86_400 * 2).await;
+    assert_eq!(count(&tree.read("sample.journal"), "Conflict row"), 1);
+    assert!(
+        recorded(&tree, "inbox").is_some_and(|s| s.progress.last_success.is_some()),
+        "done this time"
+    );
+}
+
+/// A watched file that can't be imported doesn't stop the others, and isn't
+/// recorded as read.
+#[tokio::test]
+async fn a_file_that_cannot_be_imported_is_not_recorded_as_read() {
+    require_hledger!();
+    let tree = Tree::new();
+    tree.write("imports/uid.csv.rules", UID_RULES);
+    // A spreadsheet's signature with nothing behind it.
+    std::fs::create_dir_all(tree.path("inbox")).expect("mkdir");
+    std::fs::write(tree.path("inbox/bad.xlsx"), b"PK\x03\x04junkPK\x05\x06tail").expect("write");
+    tree.write(
+        "inbox/good.csv",
+        "date,id,amount,description\n2026-08-01,a,-10,Good row\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Inbox", "watch": "inbox/*",
+        "rules": "imports/uid.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let ran = tree.run("inbox").await;
+    assert_eq!(ran["lastResult"]["imported"], 1, "{ran}");
+    assert_eq!(count(&tree.read("sample.journal"), "Good row"), 1);
+    let state = recorded(&tree, "inbox").expect("the ids are kept");
+    assert_eq!(state.dedup.seen.len(), 1);
+    assert_eq!(state.progress.last_success, None);
+    assert!(state.dedup.files.is_empty(), "{:?}", state.dedup.files);
+}
+
+/// Today plus `days`, UTC.
+fn day(days: i64) -> String {
+    chrono::DateTime::from_timestamp(ledgeline_sync::runner::now_seconds() + days * 86_400, 0)
+        .expect("time")
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+/// An API that notes the `from` it was asked for, and holds its answer until
+/// [`Asked::go`] when `held`.
+#[derive(Clone, Default)]
+struct Asked {
+    from: Arc<std::sync::Mutex<Vec<String>>>,
+    asked: Arc<tokio::sync::Notify>,
+    go: Arc<tokio::sync::Notify>,
+    held: bool,
+}
+
+impl Asked {
+    async fn serve(&self) -> String {
+        use axum::extract::Query;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr").to_string();
+        let asked = self.clone();
+        let app = axum::Router::new().route(
+            "/list",
+            axum::routing::get(
+                move |Query(query): Query<std::collections::HashMap<String, String>>| async move {
+                    asked
+                        .from
+                        .lock()
+                        .expect("lock")
+                        .push(query.get("from").cloned().unwrap_or_default());
+                    asked.asked.notify_one();
+                    if asked.held {
+                        asked.go.notified().await;
+                    }
+                    json!({"items": [
+                        {"id": "f1", "date": day(-1), "amount": "-12.50",
+                         "description": "Asked row"}
+                    ]})
+                    .to_string()
+                },
+            ),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+        addr
+    }
+
+    fn from(&self) -> Vec<String> {
+        self.from.lock().expect("lock").clone()
+    }
+}
+
+/// Add source `asked`: a recipe asking `addr` for rows from `${since}`, with
+/// `extra` lines, imported through `rules`.
+async fn add_asked(tree: &Tree, addr: &str, rules: &str, extra: &str) {
+    tree.write("imports/asked.rules", rules);
+    tree.write(
+        "fetch/asked.largs",
+        &format!(
+            "--url=http://{addr}/list\n--param=from=${{since}}\n--records=items\n--date=date\n\
+             --columns=date,id,amount,description\n{extra}"
+        ),
+    );
+    tree.add(json!({
+        "kind": "fetcher", "label": "Asked", "recipe": "fetch/asked.largs",
+        "rules": "imports/asked.rules", "target": "sample.journal"
+    }))
+    .await;
+}
+
+/// The tab that asked for a sync is closed while it fetches: the run goes on,
+/// so the rows and the record of them both land.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_finishes_when_its_request_is_dropped() {
+    require_hledger!();
+    let tree = Tree::new();
+    let api = Asked {
+        held: true,
+        ..Asked::default()
+    };
+    let addr = api.serve().await;
+    add_asked(&tree, &addr, UID_RULES, "--since=all\n").await;
+    {
+        let request = tree.run("asked");
+        tokio::pin!(request);
+        tokio::select! {
+            _ = &mut request => panic!("answered before the API did"),
+            () = api.asked.notified() => {}
+        }
+    }
+    api.go.notify_one();
+    let done = async {
+        while recorded(&tree, "asked").is_none_or(|s| s.progress.last_success.is_none()) {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), done)
+        .await
+        .expect("the run finished on its own");
+    assert_eq!(count(&tree.read("sample.journal"), "Asked row"), 1);
+    assert_eq!(recorded(&tree, "asked").expect("kept").dedup.seen.len(), 1);
+}
+
+/// The books' folder can't take the record of an import: this computer keeps
+/// it, says so, and saves it once it can.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_import_state_that_cannot_be_saved_is_kept_here_and_said() {
+    use std::os::unix::fs::PermissionsExt;
+    require_hledger!();
+    let mut tree = Tree::new();
+    tree.write("books/bank.journal", "; the bank's rows\n");
+    let main = tree.read("sample.journal");
+    tree.write(
+        "sample.journal",
+        &format!("{main}\ninclude books/bank.journal\n"),
+    );
+    tree.state = AppState::from_journal_path(tree.path("sample.journal"))
+        .expect("opens")
+        .with_app_dirs(AppDirs::under(tree.path("app")))
+        .with_secret_store(Arc::new(MemoryStore::new()));
+    tree.write("imports/uid.csv.rules", UID_RULES);
+    tree.write(
+        "inbox/one.csv",
+        "date,id,amount,description\n2026-08-01,a,-10,Kept row\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Inbox", "watch": "inbox",
+        "rules": "imports/uid.csv.rules", "target": "books/bank.journal"
+    }))
+    .await;
+    let mode = |mode| {
+        std::fs::set_permissions(tree.dir.path(), std::fs::Permissions::from_mode(mode))
+            .expect("chmod");
+    };
+    mode(0o555);
+    let first = tree.run("inbox").await;
+    let second = tree.run("inbox").await;
+    mode(0o755);
+    assert_eq!(first["lastResult"]["imported"], 1, "{first}");
+    let warnings = first["lastResult"]["warnings"].to_string();
+    assert!(warnings.contains("couldn't be saved"), "{first}");
+    assert_eq!(second["lastResult"]["imported"], 0, "{second}");
+    assert_eq!(count(&tree.read("books/bank.journal"), "Kept row"), 1);
+    assert!(recorded(&tree, "inbox").is_none());
+
+    let third = tree.run("inbox").await;
+    assert_eq!(third["lastResult"]["imported"], 0, "{third}");
+    assert_eq!(
+        recorded(&tree, "inbox")
+            .expect("saved now")
+            .dedup
+            .seen
+            .len(),
+        1
+    );
+}

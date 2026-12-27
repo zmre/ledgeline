@@ -260,6 +260,18 @@ impl DeviceStore {
         self.read_all().merged(now)
     }
 
+    /// [`Self::merged`] with `kept` too: the import state of source `id` that
+    /// my file couldn't be written with, held to the merge's own limits.
+    #[must_use]
+    pub fn merged_with(&self, id: &str, kept: &DedupState, now: i64) -> Merged {
+        let mut mine = DeviceFile::new(self.me.clone(), now);
+        mine.sources.entry(id.to_string()).or_default().dedup =
+            dedup_from_hledger(kept.seen.as_deref(), kept.latest.as_deref()).value;
+        let mut snapshot = self.read_all();
+        snapshot.files.push(mine);
+        snapshot.merged(now)
+    }
+
     /// My own file as it is on disk: `None` when there is none yet.
     ///
     /// # Errors
