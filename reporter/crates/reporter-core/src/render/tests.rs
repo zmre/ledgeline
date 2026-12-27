@@ -1061,6 +1061,91 @@ fn hints_set_direction_and_target() {
 }
 
 #[test]
+fn a_limit_is_kept_by_staying_under_it() {
+    // Two cups a day at most; nothing logged on the 4th; five on the 6th.
+    let t = table(
+        TableKind::Budget,
+        days("2026-12-01", 7),
+        vec![row(
+            "caffeine",
+            [2, 1, 5, 0, 2, 5, 1]
+                .iter()
+                .map(|v| Cell {
+                    value: mixed(&[("", *v, 0)]),
+                    goal: Some(mixed(&[("", 2, 0)])),
+                })
+                .collect(),
+        )],
+    );
+    let mut c = ctx();
+    c.hints.push(AccountHint {
+        account: "caffeine".to_string(),
+        better: Some(Better::Down),
+        target: None,
+    });
+    let says = |text: &str, c: &RenderContext| {
+        let body = display(text);
+        render(body.displays.first(), &t, c)
+    };
+    let streak = says("Streak of=goal show=both", &c);
+    assert!(
+        streak
+            .alt_text
+            .contains("current streak 1 day, best 2 days"),
+        "{}",
+        streak.alt_text
+    );
+    let svg = streak.svg.unwrap();
+    assert!(svg.contains("2026-12-04: rest "), "nothing logged: {svg}");
+    assert!(svg.contains("2026-12-06: missed "), "over it: {svg}");
+    let calendar = says("Calendar weeks=2", &c);
+    assert!(
+        calendar.alt_text.contains("goal met on 4"),
+        "{}",
+        calendar.alt_text
+    );
+    // With no tag, the goal is one to reach.
+    let calendar = says("Calendar weeks=2", &ctx());
+    assert!(
+        calendar.alt_text.contains("goal met on 4"),
+        "2, 5, 2 and 5: {}",
+        calendar.alt_text
+    );
+    let streak = says("Streak of=goal", &ctx());
+    assert!(
+        streak.alt_text.contains("current streak 2 days"),
+        "{}",
+        streak.alt_text
+    );
+}
+
+#[test]
+fn a_target_with_no_direction_gives_no_verdict() {
+    let t = table(
+        TableKind::Periodic,
+        months(1),
+        vec![row("health:weight", vec![cell(&[("", 179, 0)])])],
+    );
+    let with = |better: Option<Better>, text: &str| {
+        let mut c = ctx();
+        c.hints.push(AccountHint {
+            account: "health:weight".to_string(),
+            better,
+            target: Some(Dec::new(170, 0)),
+        });
+        let body = display(text);
+        render(body.displays.first(), &t, &c).svg.unwrap()
+    };
+    let plain = with(None, "Value");
+    assert!(plain.contains("105% of 170 goal"), "{plain}");
+    assert!(!plain.contains("goal met"), "{plain}");
+    assert!(with(Some(Better::Down), "Value").contains("over goal"));
+    assert!(with(Some(Better::Up), "Value").contains("goal met"));
+    // A goal typed on the block is one to reach, unless it says otherwise.
+    assert!(with(None, "Value goal=170").contains("goal met"));
+}
+
+#[test]
 fn output_is_deterministic() {
     let t = money(&[
         ("a", &[100, -250, 300]),

@@ -11,9 +11,10 @@ use ledgeline_core::Dec;
 use super::super::data::{Fmt, Frame, Grain, Point, Series, meets, px};
 use super::super::dates::Day;
 use super::super::metrics;
-use super::super::options::{Common, StreakOf, StreakOptions, StreakShow};
+use super::super::options::{Better, Common, StreakOf, StreakOptions, StreakShow};
 use super::super::svg::{Anchor, Canvas, Font, Mark, n};
 use super::super::{Drawn, RenderContext, figure, theme};
+use super::tiles::direction;
 use super::{BODY, PAD, SMALL, chart_title, empty, heading};
 use crate::Warning;
 use crate::table::{DataTable, TableKind};
@@ -49,14 +50,20 @@ pub(super) fn multiplier() -> f64 {
 }
 
 /// Each period's state and its credit toward the score (1 when done;
-/// `min(actual ÷ goal, 1)` for `of=goal`). `now` is the index of the period
-/// holding today, if any.
+/// `min(actual ÷ goal, 1)` for `of=goal`, the other way up for a limit).
+/// `now` is the index of the period holding today, if any.
+///
+/// `better` says whether a goal is one to reach or, when less is better, a
+/// limit to stay within. A period with nothing in it is a rest for a limit:
+/// a table can't tell a day within it from a day nobody logged.
 pub(super) fn states(
     values: &[Dec],
     goals: &[Option<Dec>],
     of: StreakOf,
+    better: Option<Better>,
     now: Option<usize>,
 ) -> Vec<(State, f64)> {
+    let limit = better == Some(Better::Down);
     values
         .iter()
         .zip(goals)
@@ -71,11 +78,14 @@ pub(super) fn states(
                     }
                 }
                 StreakOf::Goal => match goal {
+                    Some(_) if limit && value.is_zero() => (State::Rest, 0.0),
                     Some(g) if !g.is_zero() => {
-                        if meets(*value, *g, None) {
+                        if meets(*value, *g, better) {
                             (State::Done, 1.0)
                         } else {
-                            (State::Missed, (px(*value) / px(*g)).clamp(0.0, 1.0))
+                            let share = px(*value) / px(*g);
+                            let share = if limit { share.recip() } else { share };
+                            (State::Missed, share.clamp(0.0, 1.0))
                         }
                     }
                     _ => (State::Rest, 0.0),
@@ -213,12 +223,17 @@ pub(super) fn draw(
         let mut goals = s.goals.clone();
         values.resize(points.len(), Dec::zero());
         goals.resize(points.len(), None);
-        let mut st = states(&values, &goals, of, now);
+        let better = direction(None, s, ctx);
+        let limit = of == StreakOf::Goal && better == Some(Better::Down);
+        let mut st = states(&values, &goals, of, better, now);
         // Periods past the table's end: missed (the schedule isn't known
-        // there), except today's, which is not yet.
+        // there), except today's, which is not yet, and a limit's, where
+        // nothing logged is a rest.
         for (i, entry) in st.iter_mut().enumerate().skip(virtual_from) {
             *entry = if Some(i) == now {
                 (State::NotYet, 0.0)
+            } else if limit {
+                (State::Rest, 0.0)
             } else {
                 (State::Missed, 0.0)
             };
@@ -444,6 +459,7 @@ mod tests {
             &[d(1), d(1), d(1), d(0)],
             &[None; 4],
             StreakOf::Nonzero,
+            None,
             Some(3),
         );
         assert_eq!(st[3].0, State::NotYet);
@@ -453,6 +469,7 @@ mod tests {
             &[d(1), d(1), d(1), d(1)],
             &[None; 4],
             StreakOf::Nonzero,
+            None,
             Some(3),
         );
         assert_eq!(streaks(&st), (4, 4));
@@ -461,6 +478,7 @@ mod tests {
             &[d(1), d(1), d(1), d(0)],
             &[None; 4],
             StreakOf::Nonzero,
+            None,
             None,
         );
         assert_eq!(streaks(&st), (0, 3));
@@ -473,13 +491,13 @@ mod tests {
         let values: Vec<Dec> = (0..14)
             .map(|i| if i % 7 < 5 { d(1) } else { d(0) })
             .collect();
-        let st = states(&values, &goals, StreakOf::Goal, None);
+        let st = states(&values, &goals, StreakOf::Goal, None, None);
         assert_eq!(st[5].0, State::Rest);
         assert_eq!(streaks(&st), (10, 10));
         // A miss on a scheduled day breaks it.
         let mut broken = values.clone();
         broken[8] = d(0);
-        let st = states(&broken, &goals, StreakOf::Goal, None);
+        let st = states(&broken, &goals, StreakOf::Goal, None, None);
         // Mon–Mon done (rest across the weekend), Tue missed, Wed–Fri done.
         assert_eq!(streaks(&st), (3, 6));
     }
@@ -491,9 +509,24 @@ mod tests {
             &[Some(d(4)), Some(d(1))],
             StreakOf::Goal,
             None,
+            None,
         );
         assert_eq!(st[0], (State::Missed, 0.5));
         assert_eq!(st[1], (State::Done, 1.0));
+    }
+
+    #[test]
+    fn a_limit_gives_credit_for_how_near_it_was() {
+        let st = states(
+            &[d(2), d(8), d(0)],
+            &[Some(d(4)); 3],
+            StreakOf::Goal,
+            Some(Better::Down),
+            None,
+        );
+        assert_eq!(st[0], (State::Done, 1.0));
+        assert_eq!(st[1], (State::Missed, 0.5));
+        assert_eq!(st[2].0, State::Rest);
     }
 
     #[test]

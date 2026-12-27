@@ -262,6 +262,7 @@ Streak
 ![A Streak: 24 days current, 24 best, a habit-strength ring at 93%, and a row of done and missed dots](images/lr-streak.svg)
 
 - A period is done when its value isn't zero, or with `of=goal`, when it meets its `~` goal. Periods with no goal, such as weekends under an `every weekday` goal, are rest periods: skipped, and they never break a streak.
+- On a `better: down` account the goal is a limit: a period is done at or under it and missed over it. A period with nothing logged is skipped, because it may only be one you didn't log.
 - The period holding today counts once it's done. Until then it shows as "not yet" and doesn't break the streak.
 - Periods between the last entry and today count as missed. Periods after today, such as the rest of `-p "this month"`, don't count at all.
 
@@ -286,7 +287,7 @@ Calendar
 
 ![A Calendar heatmap of 26 weeks of meditation, most days filled](images/lr-calendar.svg)
 
-The last column is the week that holds today, or the table's last day if that's later. Days after today aren't drawn. With a goal, a day that meets it is full colour and days below it are lighter in three steps; without one, the non-zero days are split into quarters by size.
+The last column is the week that holds today, or the table's last day if that's later. Days after today aren't drawn. With a goal, a day that meets it is full colour and days below it are lighter in three steps. On a `better: down` account the goal is a limit, so days within it are full colour and days over it are lighter. Without a goal, the non-zero days are split into quarters by size.
 
 | Option | Values | Does |
 | --- | --- | --- |
@@ -315,7 +316,7 @@ Template
 
 Two account tags change charts without any option:
 
-- `better: up` or `better: down` sets which way is good for ValueChange, Value goals and ActualVsGoal.
-- `target: 175` is the goal a Value tile measures against when the block has no `goal=`.
+- `better: up` or `better: down` sets which way is good for ValueChange, Value goals, ActualVsGoal, and the goals of Streak and Calendar.
+- `target: 175` is the goal a Value tile measures against when the block has no `goal=`. Without a `better:` the tile shows how far along the value is and doesn't call it met or over.
 
 Subaccounts inherit both, tag by tag. A `better=` or `goal=` option on the block wins over the tag.

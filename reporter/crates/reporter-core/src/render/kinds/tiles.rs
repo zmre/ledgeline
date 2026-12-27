@@ -110,7 +110,11 @@ fn sparkline(c: &mut Canvas, top: f64, values: &[Dec]) {
 }
 
 /// The direction to colour by: the option, else the account's tag.
-fn direction(option: Option<Better>, series: &Series, ctx: &RenderContext) -> Option<Better> {
+pub(super) fn direction(
+    option: Option<Better>,
+    series: &Series,
+    ctx: &RenderContext,
+) -> Option<Better> {
     option.or_else(|| ctx.hint(&series.name).and_then(|h| h.better))
 }
 
@@ -169,7 +173,10 @@ pub(super) fn value(
         ),
     };
     let goal = o.goal.or_else(|| ctx.hint(&s.name).and_then(|h| h.target));
-    let better = direction(o.better, &s, ctx).unwrap_or(Better::Up);
+    // A goal on the block is one to reach unless something says otherwise. A
+    // level's `target:` is as likely below as above, so it gets no verdict
+    // until the account says which way is good.
+    let better = direction(o.better, &s, ctx).or(o.goal.map(|_| Better::Up));
     // The time the number covers, under it: the period shown (`Last`,
     // `First`) or the whole span (`Total`, `Average`). None for all time.
     let covered = match o.of {
@@ -244,7 +251,7 @@ pub(super) fn value(
     let mut meter = None;
     if let (Some(g), Some(text)) = (goal, &goal_text) {
         c.text(PAD, y + 8.0, text, Anchor::Start, Font::num(BODY), "tm");
-        let (fill, state) = meter_state(value, g, better);
+        let (fill, state) = better.map_or(("c1", None), |b| meter_state(value, g, b));
         let track_w = w - 2.0 * PAD;
         let share = if px(g) == 0.0 {
             1.0

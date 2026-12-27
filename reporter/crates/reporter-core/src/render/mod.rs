@@ -39,7 +39,9 @@
 //!   Habit Tracker's habit strength: `s ← s·m + v·(1−m)` per counted period,
 //!   `m = 0.5^(1/13)` (a 13-period half-life), `v` = 1 when done, else 0;
 //!   with `of=goal`, `v = min(actual ÷ goal, 1)` (partial credit). Rest
-//!   periods and today-not-yet leave `s` unchanged.
+//!   periods and today-not-yet leave `s` unchanged. For a `better: down`
+//!   account the goal is a limit: done at or under it, and a period with
+//!   nothing logged is a rest.
 //! - **ActualVsGoal**: per account, the period holding today (else the
 //!   last); with `span=all`, every column summed (actuals all, goals where
 //!   there are any; a row with none is left out) and paced over the whole
@@ -54,8 +56,8 @@
 //!   `week-start=sunday`), `weeks=` columns ending with the week holding
 //!   today (or the table's last day, if later). Days after today aren't
 //!   drawn. With a goal a day is full colour when it meets it and lighter in
-//!   three steps below; without one, the non-zero days are split into
-//!   quartiles.
+//!   three steps below (above, for a `better: down` account's limit);
+//!   without one, the non-zero days are split into quartiles.
 
 pub mod data;
 pub mod dates;
