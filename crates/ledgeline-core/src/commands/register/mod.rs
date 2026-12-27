@@ -165,7 +165,9 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
 /// end of the period each falls in. hledger values them over a span from
 /// the journal's first date (`dates`) to `end`, so its periods start at
 /// a natural boundary (the 1st of the month for `-M`) even when `-b`
-/// doesn't.
+/// doesn't. When one `date2:` term alone bounds a report by primary
+/// dates without an interval, `end` is the journal's last day, as nothing bounds
+/// the primary dates (checked on hledger 2.0.99, 2026-12-27).
 fn valuer<'a>(
     journal: &Journal,
     options: &'a ReportOptions,
@@ -175,12 +177,18 @@ fn valuer<'a>(
     if options.valuation.is_none() {
         return Ok(None);
     }
+    let unbounded = options.interval.is_none() && !options.date2 && selects_by_date2(options);
+    let (end, last_price) = if unbounded {
+        (None, dates.last_price.as_deref())
+    } else {
+        (Some(end), None)
+    };
     let span = report_span(
         None,
-        Some(end),
+        end,
         options.interval,
         dates.range.as_ref(),
-        None,
+        last_price,
     )?;
     let periods = Periods::new(span.columns(), options.interval.is_some());
     Ok(Valuer::of(journal, options, periods))

@@ -496,3 +496,31 @@ fn a_date2_term_selects_by_secondary_dates_from_the_first_row_in_its_span() {
         ]
     );
 }
+
+/// A `date2:` term alone leaves the primary dates open, so `end` values on
+/// the journal's last day; with `--date2` it bounds the report. Checked on
+/// hledger 2.0.99, 2026-12-27.
+#[test]
+fn a_date2_term_alone_values_at_the_journals_end() {
+    let books = "\
+P 2026-01-01 EUR $1
+P 2026-05-01 EUR $5
+
+2026-01-05=2026-01-06 trip
+    expenses:a   1 EUR
+    assets:b
+
+2026-02-20=2026-06-01 later
+    expenses:a   1 EUR
+    assets:b
+";
+    let query = ["--market", "date2:2026-01", "expenses"];
+    assert_eq!(
+        rows(books, &query),
+        ["2026-01-05 | trip | expenses:a | $5 | $5"]
+    );
+    assert_eq!(
+        rows(books, &[&query[..], &["--date2"]].concat()),
+        ["2026-01-06 | trip | expenses:a | $1 | $1"]
+    );
+}
