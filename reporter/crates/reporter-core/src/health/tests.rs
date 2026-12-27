@@ -360,6 +360,86 @@ fn removing_leaves_the_books_as_they_were() {
     }
 }
 
+/// Files taken out by hand must not leave Health stuck half set up.
+#[test]
+fn removing_works_when_its_files_are_gone_already() {
+    for renamed in [false, true] {
+        let dir = tempfile::tempdir().expect("a folder");
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("main.journal"), "include 2026.journal\n").expect("written");
+        std::fs::write(
+            at("2026.journal"),
+            MAIN.replace("include prices.journal\n", ""),
+        )
+        .expect("written");
+        let books = HealthBooks::new(
+            Arc::new(LocalVault::new(
+                dir.path().canonicalize().expect("canonical"),
+            )),
+            VaultPath::new("main.journal").expect("path"),
+        );
+        let setup = Setup {
+            journal: "2026.journal".into(),
+            ..setup()
+        };
+        books.set_up(&setup, &everything()).expect("set up");
+        std::fs::remove_dir_all(at("health")).expect("removed by hand");
+        if renamed {
+            std::fs::remove_file(at("2026.journal")).expect("gone");
+            std::fs::write(at("2027.journal"), "").expect("written");
+            std::fs::write(at("main.journal"), "include 2027.journal\n").expect("written");
+        }
+        books.remove().expect("removed");
+        assert_eq!(books.settings().expect("reads"), None);
+        books
+            .set_up(
+                &Setup {
+                    journal: "main.journal".into(),
+                    ..setup
+                },
+                &everything(),
+            )
+            .expect("set up again");
+    }
+}
+
+#[test]
+fn choosing_never_rewrites_a_file_that_is_not_utf_8() {
+    let dir = tempfile::tempdir().expect("a folder");
+    std::fs::write(
+        dir.path().join("main.journal"),
+        MAIN.replace("include prices.journal\n", ""),
+    )
+    .expect("written");
+    let books = HealthBooks::new(
+        Arc::new(LocalVault::new(
+            dir.path().canonicalize().expect("canonical"),
+        )),
+        VaultPath::new("main.journal").expect("path"),
+    );
+    let few = Setup {
+        data: vec!["steps".into()],
+        ..setup()
+    };
+    let steps = [part(
+        "steps",
+        "2026-12-20",
+        "2026-12-20",
+        vec![row("steps", "2026-12-20", 5.0)],
+    )];
+    books.set_up(&few, &steps).expect("set up");
+    let file = dir.path().join("health/health.journal");
+    let mut latin = std::fs::read(&file).expect("read");
+    latin.extend_from_slice(b"; caf\xe9\n");
+    std::fs::write(&file, &latin).expect("written");
+    let error = books.choose(&["steps".into(), "sleep".into()]);
+    assert!(
+        error.is_err_and(|e| e.to_string().contains("not UTF-8")),
+        "refused"
+    );
+    assert_eq!(std::fs::read(&file).expect("read"), latin);
+}
+
 #[test]
 fn removing_takes_the_settings_file_only_when_nothing_else_is_in_it() {
     let (vault, books) = books(vault());
