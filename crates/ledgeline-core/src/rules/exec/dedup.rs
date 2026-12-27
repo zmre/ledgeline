@@ -48,8 +48,8 @@ pub fn fresh(conversion: &Conversion, before: &State) -> Vec<bool> {
 
 /// The state after importing the transactions of `conversion` marked in
 /// `imported` (what [`fresh`] answered for an import; all of them for a
-/// catch-up). `.latest` records the newest date of every transaction read;
-/// `.seen` gains the keys imported. The file the rules don't use is left as
+/// catch-up). `.latest` records the newest date of every transaction read,
+/// unless it already holds a later one; `.seen` gains the keys imported. The file the rules don't use is left as
 /// it was.
 #[must_use]
 pub fn after(conversion: &Conversion, before: &State, imported: &[bool]) -> State {
@@ -154,18 +154,21 @@ pub fn new_since_latest(latest: Option<&str>, dates: &[&str]) -> Vec<bool> {
 }
 
 /// The `.latest` file after reading transactions dated `dates`; `old`'s
-/// text, unchanged, when there are none.
+/// text, unchanged, when none of them is new. The file never moves back: an
+/// older statement, or one with fewer transactions on the last date, would
+/// otherwise make the next import add transactions again.
 #[must_use]
 pub fn latest_text(old: Option<&str>, dates: &[&str]) -> Option<String> {
     let Some(latest) = dates.iter().max() else {
         return old.map(str::to_string);
     };
-    let lines: String = dates
-        .iter()
-        .filter(|d| *d == latest)
-        .map(|d| format!("{d}\n"))
-        .collect();
-    Some(lines)
+    let count = dates.iter().filter(|d| *d == latest).count();
+    if let Some(old) = old
+        && read_latest(old).is_some_and(|kept| kept >= ((*latest).to_string(), count))
+    {
+        return Some(old.to_string());
+    }
+    Some(format!("{latest}\n").repeat(count))
 }
 
 /// The keys a `.seen` file lists.
@@ -221,6 +224,26 @@ mod tests {
         assert_eq!(
             latest_text(Some("2026-01-02\n"), &[]).as_deref(),
             Some("2026-01-02\n")
+        );
+    }
+
+    #[test]
+    fn a_file_with_nothing_new_leaves_latest_where_it_was() {
+        let old = "2026-03-01\n2026-03-01\n";
+        for dates in [
+            &["2026-01-05", "2026-01-09"][..],
+            &["2026-02-27", "2026-03-01"][..],
+            &["2026-03-01", "2026-03-01"][..],
+        ] {
+            assert_eq!(latest_text(Some(old), dates).as_deref(), Some(old));
+        }
+        assert_eq!(
+            latest_text(Some(old), &["2026-03-01"; 3]).as_deref(),
+            Some("2026-03-01\n2026-03-01\n2026-03-01\n")
+        );
+        assert_eq!(
+            latest_text(Some(old), &["2026-01-05", "2026-03-02"]).as_deref(),
+            Some("2026-03-02\n")
         );
     }
 

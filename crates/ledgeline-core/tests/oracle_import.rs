@@ -444,8 +444,10 @@ fn every_case_has_its_golden_and_canonicalises() {
     assert!(!dedups.is_empty(), "no dedup cases");
     for dedup in &dedups {
         let outcome = golden_dedup(&dedup.name);
+        // Nothing new is an answer worth checking only for what it leaves
+        // alone: the state files.
         assert!(
-            !outcome.proposed.is_empty(),
+            !outcome.proposed.is_empty() || outcome.import == outcome.catchup,
             "{}: proposes nothing",
             dedup.name
         );
