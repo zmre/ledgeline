@@ -564,6 +564,15 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
     hash
 }
 
+/// Refuse a `main` that a link swapped in at it, or above it, now leads away.
+fn resolves_to_itself(vault: &dyn Vault, main: &VaultPath) -> Result<(), EditError> {
+    match vault.canonicalize(main) {
+        Ok(resolved) if resolved == *main => Ok(()),
+        Ok(_) | Err(VaultError::OutsideRoot { .. }) => Err(EditError::ExternalChange),
+        Err(error) => Err(storage_error(error)),
+    }
+}
+
 /// A storage failure while reading or writing the journal, as an [`EditError`].
 ///
 /// [`VaultError::Changed`] is the external-change refusal; everything else keeps
@@ -793,17 +802,30 @@ impl JournalEditor {
     /// itself; [`EditError::Parse`] if it cannot be read (a symlink at it is
     /// refused) or does not parse.
     pub fn reopen(&self) -> Result<Self, EditError> {
-        match self.vault.canonicalize(&self.main) {
-            Ok(resolved) if resolved == self.main => {}
-            Ok(_) | Err(VaultError::OutsideRoot { .. }) => return Err(EditError::ExternalChange),
-            Err(error) => return Err(storage_error(error)),
-        }
+        resolves_to_itself(&*self.vault, &self.main)?;
         Self::open_parts(
             Arc::clone(&self.vault),
             self.main.clone(),
             self.main_key.clone(),
             self.source_name.clone(),
         )
+    }
+
+    /// [`reopen`](Self::reopen) for a caller whose editor is gone (a re-read
+    /// that failed discards it): the journal `source_name` was opened as, at
+    /// `main` in `vault`, refused on the same terms when `main` has become a
+    /// link since.
+    ///
+    /// # Errors
+    /// As [`reopen`](Self::reopen).
+    pub fn reopen_in(
+        vault: Arc<dyn Vault>,
+        main: VaultPath,
+        source_name: String,
+    ) -> Result<Self, EditError> {
+        resolves_to_itself(&*vault, &main)?;
+        let main_key = vault.key(&main);
+        Self::open_parts(vault, main, main_key, source_name)
     }
 
     /// Build an editor over in-memory `text` for the journal at `path`. The

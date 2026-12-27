@@ -85,6 +85,7 @@ mod projection_cache;
 mod projections_api;
 mod qb_accounts_api;
 mod qb_journal_api;
+mod reload_problem;
 mod reports_api;
 mod review_api;
 mod review_rules_api;
@@ -533,6 +534,9 @@ pub struct AppState {
     /// report editing disabled). Held behind an `Arc<Mutex<…>>` so every clone
     /// shares one editor and writers serialize on it.
     editor: Arc<Mutex<Option<JournalEditor>>>,
+    /// Why the last re-read of the journal failed, until one succeeds. The
+    /// snapshot is then still the last good one.
+    reload_problem: Arc<Mutex<Option<reload_problem::ReloadProblem>>>,
     /// Serializes rules-file WRITES. The journal editor mutex above does not
     /// cover these (they never touch the editor), and without this two `PUT`s
     /// carrying the same valid revision could both pass their pre-write check
@@ -682,6 +686,7 @@ impl AppState {
                 &book_cache,
             ))),
             editor: Arc::new(Mutex::new(None)),
+            reload_problem: Arc::default(),
             rules_writes: Arc::new(tokio::sync::Mutex::new(())),
             stages: Arc::new(stage::StageArea::new(app_dirs.temp_dir.clone())),
             qb_stages: Arc::new(qb_journal_api::QbStageArea::default()),
@@ -747,6 +752,7 @@ impl AppState {
         Self {
             inner: Arc::new(ArcSwap::from_pointee(snapshot)),
             editor: Arc::new(Mutex::new(Some(editor))),
+            reload_problem: Arc::default(),
             rules_writes: Arc::new(tokio::sync::Mutex::new(())),
             stages: Arc::new(stage::StageArea::new(app_dirs.temp_dir.clone())),
             qb_stages: Arc::new(qb_journal_api::QbStageArea::default()),
@@ -834,6 +840,7 @@ impl AppState {
                     &self.book_cache,
                 )));
                 *editor = reopened;
+                self.set_reload_problem(None);
                 // The editor we just replaced may have been half-mutated by a
                 // panic mid-edit (SEC-11). Now that it is gone, the poison flag
                 // describes state that no longer exists, so clear it.
@@ -844,11 +851,31 @@ impl AppState {
             // Unbind it rather than keeping it: a later edit against a poisoned,
             // partially-applied editor is how a bad write reaches the journal.
             // Callers treat `None` as read-only and fall back to a plain reparse.
+            // [`Self::reload`] binds a fresh one once the journal reads again.
             Err(error) => {
                 *guard = None;
+                self.set_reload_problem(Some(&error));
                 Some(Err(error))
             }
         }
+    }
+
+    /// Record why a re-read failed, or that one succeeded.
+    fn set_reload_problem(&self, error: Option<&EditError>) {
+        let problem =
+            error.map(|error| reload_problem::ReloadProblem::of(error, &self.snapshot().journal));
+        *self
+            .reload_problem
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = problem;
+    }
+
+    /// Why the last re-read of the journal failed; `None` once one succeeded.
+    fn reload_problem(&self) -> Option<reload_problem::ReloadProblem> {
+        self.reload_problem
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Rebind the editor to the journal file at `path`: open a fresh
@@ -882,15 +909,21 @@ impl AppState {
     }
 
     /// Publish `editor`'s journal and bind it as the editor.
+    ///
+    /// Takes the editor lock first, as every other publish does: a reload of
+    /// the previous journal still running would otherwise store its snapshot
+    /// over this one, and the screen would show those books while edits went to
+    /// these.
     fn bind_editor(&self, editor: JournalEditor) {
+        let mut guard = self.editor.lock().unwrap_or_else(PoisonError::into_inner);
         self.inner.store(Arc::new(Snapshot::from_journal(
             Arc::clone(editor.journal()),
             Some(location_of(&editor)),
             &self.app_dirs.hledger_conf,
             &self.book_cache,
         )));
-        let mut guard = self.editor.lock().unwrap_or_else(PoisonError::into_inner);
         *guard = Some(editor);
+        self.set_reload_problem(None);
         // The previously-bound editor is discarded wholesale, so any poison flag
         // from a panic during its lifetime no longer describes live state.
         self.editor.clear_poison();
@@ -984,6 +1017,8 @@ impl AppState {
             .into_iter()
             .chain(recognition)
             .chain(self.chosen_data())
+            // A file the last good journal may not include yet.
+            .chain(self.reload_problem().and_then(|problem| problem.source))
         {
             if !files.contains(&path) {
                 files.push(path);
@@ -1007,8 +1042,8 @@ impl AppState {
     }
 
     /// Re-read the journal from its vault and republish it: re-open the bound
-    /// editor, or — when none is bound — reparse through the vault the snapshot
-    /// came from. The one reload path, used by the file watcher on a settled
+    /// editor, or — when an earlier failure unbound it — bind a fresh one over
+    /// the vault the snapshot came from, so editing works again. The one reload path, used by the file watcher on a settled
     /// change and by [`Self::refresh`].
     ///
     /// # Errors
@@ -1022,11 +1057,21 @@ impl AppState {
                 let Some(location) = self.location() else {
                     return Ok(Refreshed::NoStorage);
                 };
-                let journal = location
-                    .reparse(&std::collections::HashMap::new())
-                    .map_err(EditError::Parse)?;
-                self.replace_journal(&Arc::new(journal));
-                Ok(Refreshed::Reloaded)
+                let reopened = JournalEditor::reopen_in(
+                    Arc::clone(location.vault()),
+                    location.main().clone(),
+                    self.snapshot().raw.source_name.clone(),
+                );
+                match reopened {
+                    Ok(editor) => {
+                        self.bind_editor(editor);
+                        Ok(Refreshed::Reloaded)
+                    }
+                    Err(error) => {
+                        self.set_reload_problem(Some(&error));
+                        Err(error)
+                    }
+                }
             }
         }
     }
@@ -2240,10 +2285,15 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
 /// which is exactly the contract the `ETag` needs: journal data must never be
 /// served from a cache without asking us first (PERF-2).
 fn serve(snapshot: &Snapshot, headers: &HeaderMap, body: &Bytes) -> Response {
+    serve_tagged(&snapshot.etag, headers, body)
+}
+
+/// [`serve`] under an `ETag` of the caller's.
+fn serve_tagged(etag: &HeaderValue, headers: &HeaderMap, body: &Bytes) -> Response {
     let builder = Response::builder()
-        .header(header::ETAG, snapshot.etag.clone())
+        .header(header::ETAG, etag.clone())
         .header(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    let response = if if_none_match_hits(headers, &snapshot.etag) {
+    let response = if if_none_match_hits(headers, etag) {
         builder.status(StatusCode::NOT_MODIFIED).body(Body::empty())
     } else {
         builder
@@ -2351,9 +2401,28 @@ async fn accounts(State(state): State<AppState>, headers: HeaderMap) -> Response
     serve(&snapshot, &headers, &snapshot.accounts)
 }
 
+/// `/api/journal`'s body with `reloadError` added, and an `ETag` of its own:
+/// the journal is still the snapshot's, so its `generation` stays. `None` only
+/// for a body that isn't an object, which [`json_bytes`] never produces here.
+fn with_reload_error(
+    snapshot: &Snapshot,
+    problem: &reload_problem::ReloadProblem,
+) -> Option<(HeaderValue, Bytes)> {
+    let open = snapshot.journal_info.strip_suffix(b"}")?;
+    let body = [open, b",\"reloadError\":", &json_bytes(problem), b"}"].concat();
+    let tag = format!("\"{}.{}\"", generation_of(&snapshot.etag), problem.serial);
+    Some((HeaderValue::from_str(&tag).ok()?, Bytes::from(body)))
+}
+
 async fn journal_info(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let snapshot = state.snapshot();
-    serve(&snapshot, &headers, &snapshot.journal_info)
+    match state
+        .reload_problem()
+        .and_then(|problem| with_reload_error(&snapshot, &problem))
+    {
+        Some((etag, body)) => serve_tagged(&etag, &headers, &body),
+        None => serve(&snapshot, &headers, &snapshot.journal_info),
+    }
 }
 
 #[cfg(test)]
@@ -2367,6 +2436,33 @@ mod tests {
             HeaderValue::from_str(value).expect("test header is valid"),
         );
         headers
+    }
+
+    /// Opening other books waits for a reload of the previous ones to finish
+    /// before it publishes, so that reload can't put them back on screen
+    /// under an editor bound to the new ones.
+    #[test]
+    fn opening_other_books_is_not_undone_by_a_reload_in_flight() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = |name: &str| dir.path().join(name);
+        for name in ["old", "new"] {
+            let text = format!("2026-01-01 {name}\n    a  $1\n    b\n");
+            std::fs::write(path(name), text).expect("write");
+        }
+        let state = AppState::from_journal_path(path("old")).expect("opens");
+
+        // A reload of the old books, holding the editor while it parses.
+        let guard = state.editor.lock().expect("lock");
+        let reloaded = state.snapshot();
+        let (opener, new) = (state.clone(), path("new"));
+        let opening = std::thread::spawn(move || opener.rebind_editor(new));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        state.inner.store(reloaded);
+        drop(guard);
+
+        opening.join().expect("no panic").expect("opens");
+        let served = state.snapshot();
+        assert_eq!(served.journal.transactions[0].description, "new");
     }
 
     /// The whole risk of a conditional GET is answering `304` for data the
