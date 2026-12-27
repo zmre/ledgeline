@@ -81,6 +81,7 @@ export class TrackStore {
     #folder: string | null | undefined = undefined;
     /** Bumped by each load and each folder change: an answer for an older one is dropped. */
     #loadSeq = 0;
+    #entrySeq = 0;
 
     /**
      * Say which folder is open. Another one forgets everything read from the
@@ -100,6 +101,7 @@ export class TrackStore {
         this.filter = "";
         this.slots = null;
         this.quickSlot = null;
+        this.#entrySeq += 1;
         this.entryData = null;
         this.chosen = {};
         this.typed = {};
@@ -169,7 +171,9 @@ export class TrackStore {
     onChange(paths: string[]): void {
         if (paths.length > 0 && !paths.some((p) => /\.(journal|j|hledger|ledger|timedot|timeclock)$/i.test(p))) return;
         this.changes += 1;
-        this.entryData = null;
+        // An open dialog suggests from the old list until the new one is in; the next one reads its own.
+        if (this.quickOpen || this.newOpen) void this.loadEntryData();
+        else this.entryData = null;
         // Read again once read, or when the last read failed (a journal may have appeared).
         if (this.list !== null || this.error !== null) void this.load();
     }
@@ -213,11 +217,14 @@ export class TrackStore {
         this.quickOpen = true;
     }
 
-    /** Full entry's templates and accounts. */
+    /** Full entry's templates and accounts. The latest read wins. */
     async loadEntryData(): Promise<EntryData | null> {
+        const seq = ++this.#entrySeq;
         try {
-            this.entryData = await fetchEntryData();
+            const data = await fetchEntryData();
+            if (seq === this.#entrySeq) this.entryData = data;
         } catch (error) {
+            if (seq !== this.#entrySeq) return this.entryData;
             app.say(`The templates didn't load: ${message(error)}`, "error");
         }
         return this.entryData;
