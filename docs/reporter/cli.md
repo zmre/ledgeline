@@ -24,7 +24,7 @@ ledgeline-reporter [PATH] [--server] [--host ADDR] [--port N]
 
 `PATH` is a folder of reports, or a journal, which opens its folder. Without one, the window opens the folder of the journal you opened most recently.
 
-`--server` runs without a window and serves the app to your browser at `http://127.0.0.1:5180`. Open the address it prints. `--host` and `--port` change where it listens.
+`--server` (or `-s`) runs without a window and serves the app to your browser at `http://127.0.0.1:5180`. Open the address it prints. `--host` and `--port` change where it listens.
 
 ## Finding the folder and journal
 

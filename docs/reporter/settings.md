@@ -17,7 +17,7 @@ Reporter reads the same two settings files as Ledgeline. [Settings files](../set
 ```toml
 [reporter]
 journal = "all.journal"            # or a list: ["all.journal", "habits.timedot"]
-journals = ["habits.timedot"]      # Track and Metrics read only these
+journals = ["habits.timedot"]      # Metrics reads only these
 aging-match = "invoice-tag"        # or "fifo", "links"
 snapshot-images = "files"          # or "inline"
 ```
@@ -25,7 +25,7 @@ snapshot-images = "files"          # or "inline"
 | Key | Values | Does |
 | --- | --- | --- |
 | `journal` | a path, or a list | The journals a report reads when it has no `journal:`. Paths are relative to the folder. It is also the default journal for Metrics and Settings → Accounts. Without it, Reporter uses the folder's only standalone journal. |
-| `journals` | a path, or a list | Narrows the journals Track and Metrics read (and Settings → Accounts offers) to these. Paths are relative to the folder and must be inside it. An entry that is missing, isn't a journal, or is outside the folder is left out, and the Problems drawer says so. If none is usable, Track reads its usual journals. Reports don't read this key. |
+| `journals` | a path, or a list | Narrows the journals the Metrics tab reads (and Settings → Accounts offers) to these. Paths are relative to the folder and must be inside it. An entry that is missing, isn't a journal, or is outside the folder is left out, and the Problems drawer says so. If none is usable, Metrics reads its usual journals. Reports don't read this key. |
 | `aging-match` | `invoice-tag`, `fifo`, `links` | How [aging and balances](commands.md#how-open-items-are-matched) match payments to invoices. Without it, Reporter uses the shared Match payments by setting (`receivableMatching`, under `[ui]` here or in `ui-prefs.toml`), which Ledgeline and the Invoicer use too; its default is `invoice-tag`. Any other value is an error on those blocks, never a silent default. |
 | `snapshot-images` | `inline` (default), `files` | Where [snapshot](snapshots.md) images go, for reports that don't say. It wins over the same key in `ui-prefs.toml`. |
 

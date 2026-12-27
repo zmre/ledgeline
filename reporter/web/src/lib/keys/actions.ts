@@ -14,8 +14,8 @@
 import {PRIORITY, type Binding, type Layer} from "#ui/keys/types.js";
 
 /** The help sheet's sections, in order. */
-// MERGE SEAM (track): "Track" and "Accounts" groups.
-export const REPORTER_KEY_GROUPS = ["Global", "Go to", "Report", "Block", "Export", "Track", "Accounts"] as const;
+// MERGE SEAM (track): "Metrics" and "Accounts" groups.
+export const REPORTER_KEY_GROUPS = ["Global", "Go to", "Report", "Block", "Export", "Metrics", "Accounts"] as const;
 export type ReporterKeyGroup = (typeof REPORTER_KEY_GROUPS)[number];
 
 /**
@@ -132,27 +132,27 @@ export const ACTIONS = [
     // MERGE SEAM (metrics): Metrics keys: hjkl by screen position, 1–9
     // in reading order, o/Enter detail, f the filter, s the sort; the
     // Today/Yesterday keys are gone (the date lives in the quick logger).
-    {id: "track-card", label: "Focus tracker card 1–9", group: "Track", scope: "track", keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9"], palette: false},
-    {id: "track-left", label: "Card to the left", group: "Track", scope: "track", keys: ["h"], palette: false},
-    {id: "track-down", label: "Card below", group: "Track", scope: "track", keys: ["j"], palette: false},
-    {id: "track-up", label: "Card above", group: "Track", scope: "track", keys: ["k"], palette: false},
-    {id: "track-right", label: "Card to the right", group: "Track", scope: "track", keys: ["l"], palette: false},
-    {id: "track-filter", label: "Filter trackers", group: "Track", scope: "track", keys: ["f"]},
-    {id: "track-sort", label: "Change the sort order", group: "Track", scope: "track", keys: ["s"]},
-    {id: "track-check", label: "Check off", group: "Track", scope: "track", keys: [" "], writes: true},
-    {id: "track-input", label: "Type a value to log", group: "Track", scope: "track", keys: ["i"]},
-    {id: "track-undo", label: "Undo the last entry", group: "Track", scope: "track", keys: ["mod+z"], writes: true},
-    {id: "track-detail", label: "Open tracker detail", group: "Track", scope: "track", keys: ["o", "Enter"]},
-    {id: "track-new", label: "New tracker", group: "Track", scope: "track", keys: ["N"]},
-    {id: "track-back", label: "Back to Metrics", group: "Track", scope: "track", keys: ["Escape"]},
-    {id: "track-day", label: "Show by day", group: "Track", scope: "track", keys: ["D"]},
-    {id: "track-week", label: "Show by week", group: "Track", scope: "track", keys: ["W"]},
-    {id: "track-month", label: "Show by month", group: "Track", scope: "track", keys: ["M"]},
-    {id: "track-year", label: "Show by year", group: "Track", scope: "track", keys: ["Y"]},
-    {id: "track-goal", label: "Set a goal", group: "Track", scope: "track", keys: ["G"]},
-    {id: "track-save-report", label: "Save as report", group: "Track", scope: "track", keys: ["S"]},
+    {id: "track-card", label: "Focus tracker card 1–9", group: "Metrics", scope: "track", keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9"], palette: false},
+    {id: "track-left", label: "Card to the left", group: "Metrics", scope: "track", keys: ["h"], palette: false},
+    {id: "track-down", label: "Card below", group: "Metrics", scope: "track", keys: ["j"], palette: false},
+    {id: "track-up", label: "Card above", group: "Metrics", scope: "track", keys: ["k"], palette: false},
+    {id: "track-right", label: "Card to the right", group: "Metrics", scope: "track", keys: ["l"], palette: false},
+    {id: "track-filter", label: "Filter trackers", group: "Metrics", scope: "track", keys: ["f"]},
+    {id: "track-sort", label: "Change the sort order", group: "Metrics", scope: "track", keys: ["s"]},
+    {id: "track-check", label: "Check off", group: "Metrics", scope: "track", keys: [" "], writes: true},
+    {id: "track-input", label: "Type a value to log", group: "Metrics", scope: "track", keys: ["i"]},
+    {id: "track-undo", label: "Undo the last entry", group: "Metrics", scope: "track", keys: ["mod+z"], writes: true},
+    {id: "track-detail", label: "Open tracker detail", group: "Metrics", scope: "track", keys: ["o", "Enter"]},
+    {id: "track-new", label: "New tracker", group: "Metrics", scope: "track", keys: ["N"]},
+    {id: "track-back", label: "Back to Metrics", group: "Metrics", scope: "track", keys: ["Escape"]},
+    {id: "track-day", label: "Show by day", group: "Metrics", scope: "track", keys: ["D"]},
+    {id: "track-week", label: "Show by week", group: "Metrics", scope: "track", keys: ["W"]},
+    {id: "track-month", label: "Show by month", group: "Metrics", scope: "track", keys: ["M"]},
+    {id: "track-year", label: "Show by year", group: "Metrics", scope: "track", keys: ["Y"]},
+    {id: "track-goal", label: "Set a goal", group: "Metrics", scope: "track", keys: ["G"]},
+    {id: "track-save-report", label: "Save as report", group: "Metrics", scope: "track", keys: ["S"]},
     // Tag one of the detail's recent entries `template:NAME`.
-    {id: "track-use-template", label: "Use an entry as a template…", group: "Track", scope: "track", keys: ["T"]},
+    {id: "track-use-template", label: "Use an entry as a template…", group: "Metrics", scope: "track", keys: ["T"]},
 ] as const satisfies readonly ActionDef[];
 
 export type ActionId = (typeof ACTIONS)[number]["id"];
