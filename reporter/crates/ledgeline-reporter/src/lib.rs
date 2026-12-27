@@ -24,7 +24,7 @@
 //! file, no hledger). `embed` also answers 3 when every report was embedded
 //! but a block failed, and 4 when a report changed on disk while it ran.
 
-// MERGE SEAM (assistant): the assistant's host.
+// The assistant's host.
 #[cfg(feature = "ai")]
 mod ai;
 #[cfg(feature = "server-core")]

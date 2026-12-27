@@ -222,7 +222,7 @@ pre-push: version-check spa-hash-check audit engine-check lint check test test-i
 sample-books:
     cargo run -q -p ledgeline-invoicer --example sample_books -- crates/ledgeline-core/src
 
-# MERGE SEAM (samples): Reporter's sample folders. Writes the
+# Reporter's sample folders. Writes the
 # generated journals under reporter/crates/reporter-core/samples/ as of
 # reporter_core::samples::REFERENCE_DATE (the reports there are hand-written);
 # a test fails until you run it after changing reporter-core/src/samples/.
@@ -234,9 +234,9 @@ reporter-samples:
 golden:
     ./scripts/gen-golden.sh
 
+# All three apps' icons and the Windows .icos, from graphics-sources/ and
+# assets/*.icon. macOS + Xcode 26 only.
 # Regenerate the derived logo/icon assets (Assets.car, ledgeline.png, favicons)
-# from graphics-sources/ and assets/Ledgeline.icon. macOS + Xcode 26 only.
-# MERGE SEAM (logo): also Invoicer's and Reporter's icons and the Windows .icos.
 icons:
     ./scripts/gen-icons.sh
 
@@ -467,8 +467,6 @@ version-set version:
 # members anyway and then rejects their version-less path dependencies.
 # Excluding them beats adding version literals for scripts/release.sh to keep
 # in step. `ledgeline-repo-journal` is a nix-only CLI, not on crates.io.
-# MERGE SEAM (packaging): Reporter's two crates are published from its
-# first release on.
 # This rehearses exactly what release.yml publishes: ledgeline-core,
 # ledgeline-shell, ledgeline-assistant, ledgeline-apple-email-import,
 # ledgeline-sync, ledgeline, ledgeline-invoicer-core, ledgeline-invoicer,

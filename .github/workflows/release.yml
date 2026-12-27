@@ -122,7 +122,7 @@ jobs:
             dmgPrefix: LedgelineInvoicer
             arch: arm64
             nixSystem: aarch64-darwin
-          # MERGE SEAM (packaging): Ledgeline Reporter. Bundles hledger, as
+          # Ledgeline Reporter. Bundles hledger, as
           # Ledgeline's does, so it signs nested code the same way.
           - app: reporter
             appName: Ledgeline Reporter

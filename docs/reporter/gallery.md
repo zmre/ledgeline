@@ -9,7 +9,14 @@ tags: [reporter]
 
 Reporter comes with sample folders: invented books with reports already written for them. They're the quickest way to see what reports can do, and the reports are meant to be copied.
 
-<!-- MERGE SEAM (docs): the samples work may add the sample folder list here. -->
+The folders are:
+
+- **A household and its side business:** a design studio's invoices, bills, sales tax and hours, the household's spending and net worth, and a standup deck.
+- **Health:** runs, lifting and weight.
+- **Habits:** daily habits in a timedot file, with streaks and a calendar.
+- **A GitHub repository:** commits, issues, pull requests, stars and lines of code.
+- **Nutrition:** meals in grams of protein, carbohydrate and fat, converted to calories.
+- **Reading:** finished books by format and author, toward a yearly goal.
 
 ## Opening a sample
 

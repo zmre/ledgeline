@@ -135,19 +135,19 @@ pub(crate) fn token_routes() -> Router<AppState> {
         .route("/api/ui-prefs", get(ui_prefs).patch(patch_ui_prefs))
         .route("/api/open", post(open))
         .route("/api/export/pdf", post(export_pdf))
-        // MERGE SEAM (export): Excel saved through the same dialog and folder as PDF.
+        // Excel saved through the same dialog and folder as PDF.
         .route(
             "/api/export/xlsx",
             post(export_xlsx).layer(DefaultBodyLimit::max(MAX_XLSX_BYTES)),
         )
         .route("/api/companion/ledgeline", post(open_in_ledgeline))
-        // MERGE SEAM (editor): the block editor and report creation.
+        // The block editor and report creation.
         .merge(super::editor::routes())
-        // MERGE SEAM (layout): the dashboard layout editor.
+        // The dashboard layout editor.
         .merge(super::layout::routes())
-        // MERGE SEAM (track): Track's routes and the accounts editor's.
+        // Track's routes and the accounts editor's.
         .merge(super::track::routes())
-        // MERGE SEAM (samples): Open sample…
+        // Open sample…
         .merge(super::samples::routes())
         // "Edit markdown" in the user's own editor: the POST starts a
         // program, so it is token-only like everything here.
@@ -303,7 +303,7 @@ async fn patch_ui_prefs(
     let body = body(payload)?;
     let patch = Patch::from_json(&prefs::SCHEMA, &body)?;
     let before = state.theme();
-    // MERGE SEAM (sync): "Keep dashboards updated" turned on syncs now.
+    // Turning on "Keep dashboards updated" syncs now.
     #[cfg(feature = "sync")]
     let woke = patch.sets_any(&[prefs::AUTO_SYNC]);
     let applied = {

@@ -71,13 +71,13 @@ pub(crate) static SCHEMA: Schema = Schema {
         SNAPSHOTS,
         SNAPSHOT_IMAGES,
         core::flag("reporter.sidebarOpen", true),
-        // MERGE SEAM (track): Ledgeline's setting, read so Track's entries
+        // Ledgeline's setting, read so Track's entries
         // keep a file date-ordered as Ledgeline's do.
         core::flag(AUTO_SORT_JOURNAL, false),
-        // MERGE SEAM (sync): Ledgeline's setting, the "Keep dashboards
+        // Ledgeline's setting, the "Keep dashboards
         // updated" toggle.
         core::flag(AUTO_SYNC, false),
-        // MERGE SEAM (metrics): the quick logger's favourites, per folder.
+        // The quick logger's favourites, per folder.
         FAVOURITES,
         // Ledgeline's and the invoicer's: how `aging` and `balances` match
         // unlinked payments when the folder's `[reporter] aging-match`

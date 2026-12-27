@@ -127,7 +127,7 @@
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample.journal" path)
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample-projection.journal" path)
           || (builtins.match ".*/crates/ledgeline-core/src/sample_books(/.*)?" path != null)
-          # MERGE SEAM (samples): Reporter's sample folders (reports and
+          # Reporter's sample folders (reports and
           # journals `include_str!`ed by reporter-core, read by its tests) and
           # the frozen money-sample journal beside its generator.
           || (builtins.match ".*/reporter/crates/reporter-core/samples(/.*)?" path != null)
@@ -141,10 +141,10 @@
           # both read by its tests (`tests/fixtures/` is kept above).
           || (builtins.match ".*/crates/ledgeline-apple-email-import/tests/golden(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-apple-email-import/examples(/.*)?" path != null)
-          # MERGE SEAM (packaging): Reporter's non-Rust compile-time inputs.
+          # Reporter's non-Rust compile-time inputs.
           # The report page template (`include_str!`ed by
-          # `page_templates.rs`); the sample folders are kept above
-          # (MERGE SEAM (samples)). Without these
+          # `page_templates.rs`); the sample folders are kept above.
+          # Without these
           # `.#tests`, `.#clippy` and every Reporter build fail to compile
           # in the sandbox, which drops everything that is not Cargo source.
           || (builtins.match ".*/crates/ledgeline-reporter/src/app/page_templates(/.*)?" path != null)
@@ -680,7 +680,7 @@
         memberSrc = ./invoicer/web;
       };
 
-      # MERGE SEAM (packaging): Ledgeline Reporter's SPA and report-page
+      # Ledgeline Reporter's SPA and report-page
       # widget (`reporter/web/build`; the SPA under `/app`, the widget under
       # `/.ledgeline-reporter/`), the same way from the same `spaNodeModules`.
       # Its `bun run build` runs both vite builds.
@@ -768,7 +768,7 @@
             };
         });
 
-      # MERGE SEAM (packaging): 3d. Ledgeline Reporter (`ledgeline-reporter`,
+      # 3d. Ledgeline Reporter (`ledgeline-reporter`,
       #     reporter/): the same three steps again. Its
       #     build.rs mirrors `reporter/web/build` into the crate's `spa/`.
       embedReporterSpa = ''
@@ -847,8 +847,7 @@
         big = ./assets/invoicer/ledgeline-invoicer.png;
         small = ./assets/invoicer/ledgeline-invoicer-small.png;
       };
-      # MERGE SEAM (packaging): Reporter's, the same pair under
-      # assets/reporter/ (the logo work; scripts/gen-icons.sh
+      # Reporter's, the same pair under assets/reporter/ (scripts/gen-icons.sh
       # from assets/LedgelineReporter.icon), and its layered icon
       # assets/reporter/Assets.car.
       reporterIcon = {
@@ -1440,7 +1439,7 @@
       # on every PR. Everything else in the bundle is checked the same way.
       invoicerMacAppNoTimer = mkInvoicerMacApp [];
 
-      # MERGE SEAM (packaging): `Ledgeline Reporter.app` (bundle
+      # `Ledgeline Reporter.app` (bundle
       # id `com.zmre.ledgeline.reporter`, also `APP.bundle_id` in
       # reporter/crates/ledgeline-reporter/src/app/mod.rs), Apple Silicon
       # only, as the others. It BUNDLES hledger as Ledgeline does: every
@@ -1477,7 +1476,7 @@
       #    It installs Ledgeline Invoicer.app and Ledgeline Reporter.app
       #    beside Ledgeline.app, each with its own `bin/` link, as `linuxDist`
       #    does on Linux: one `nix profile install` gives all three apps.
-      #    MERGE SEAM (packaging): Reporter's link resolves into its bundle,
+      #    Reporter's link resolves into its bundle,
       #    so `ledgeline-reporter` run from a terminal finds the bundled
       #    hledger beside it too.
       #
@@ -1577,7 +1576,7 @@
         Keywords=hledger;invoice;invoicing;billing;accounting;receivables;
       '';
 
-      # MERGE SEAM (packaging): Reporter's entry, the same way. No
+      # Reporter's entry, the same way. No
       # `MimeType` either: journals open in Ledgeline, and a report is a
       # Markdown file that belongs to the user's editor; a launcher still
       # passes a folder or file on the command line through `%f`.
@@ -1625,8 +1624,7 @@
       # its desktop entry. One package, so `nix profile install` gives both
       # apps; `default` and `nix run .` stay Ledgeline.
       #
-      # MERGE SEAM (packaging): and Ledgeline Reporter,
-      # the same way. Reporter needs hledger at run time and, unlike
+      # And Ledgeline Reporter, the same way. Reporter needs hledger at run time and, unlike
       # Ledgeline, reads no baked path, and a store binary has no sibling
       # hledger; so its wrapper also sets a DEFAULT $LEDGELINE_HLEDGER (this
       # flake's hledger 2, already in this closure through Ledgeline's
@@ -1821,7 +1819,7 @@
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.isLinux && hasRealSpa) {
           inherit linuxDist spaNodeModules spaBuild ledgelineWithSpa;
           inherit invoicerSpaBuild invoicerWithSpa;
-          # MERGE SEAM (packaging): Reporter's pieces (linuxDist installs it).
+          # Reporter's pieces (linuxDist installs it).
           inherit reporterSpaBuild reporterWithSpa;
           default = linuxDist;
         }
@@ -1843,7 +1841,7 @@
           inherit invoicerMacApp invoicerWithSpa invoicerSpaBuild invoicerIcns;
           # Both without Ledgeline Timer.app: what CI's `macos` job builds.
           inherit invoicerMacAppNoTimer macDistNoTimer;
-          # MERGE SEAM (packaging): Ledgeline Reporter.app
+          # Ledgeline Reporter.app
           # (`result/Applications/Ledgeline Reporter.app`), likewise.
           inherit reporterMacApp reporterWithSpa reporterSpaBuild reporterIcns;
           default = macDist;

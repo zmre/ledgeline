@@ -5660,8 +5660,9 @@ pub(crate) fn cost_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountSty
 /// [`cost_value`], except that a DISPOSAL carrying both a lot basis and a
 /// transacted price (`-5 AAPL {$50} @ $70`) is valued at its basis — hledger
 /// 2's view of a sale whose gain is written out explicitly.
-// MERGE SEAM: `edit::imbalance` values amounts through this and
-// `cost_value`, so the editor balances exactly as the parser does.
+///
+/// `edit::imbalance` values amounts through this and [`cost_value`], so the
+/// editor balances exactly as the parser does.
 pub(crate) fn basis_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountStyle), DecError> {
     match amount.lot_cost() {
         Some(lot) if amount.cost.is_some() && amount.quantity.mantissa < 0 => Ok((

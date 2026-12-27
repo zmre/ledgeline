@@ -50,7 +50,6 @@ cd "$repo_root"
 
 CARGO_TOML="Cargo.toml"
 # The SPAs' manifests, and their bun.lock workspace keys (their paths).
-# MERGE SEAM (packaging): reporter/web joined with Reporter's first release.
 PACKAGE_JSONS=("web/package.json" "invoicer/web/package.json" "reporter/web/package.json")
 BUN_LOCK_MEMBERS=("web" "invoicer/web" "reporter/web")
 BUN_LOCK="bun.lock"

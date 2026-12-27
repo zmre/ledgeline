@@ -86,7 +86,7 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
         }
     }
     perf::stamp("folder_opened");
-    // MERGE SEAM (sync): the auto sync loop.
+    // The auto sync loop.
     #[cfg(feature = "sync")]
     super::sync::spawn(&state, runtime.handle());
 
@@ -159,7 +159,6 @@ const ACTIONS: [(&str, &str, &str); 4] = [
     ("settings", "&Settings…", "settings"),
     ("export-pdf", "Export as &PDF…", "export-pdf"),
     ("export-xlsx", "Export as &Excel…", "export-xlsx"),
-    // MERGE SEAM (samples): File → Open Sample…
     ("open-sample", "Open &Sample…", "open-sample"),
 ];
 
