@@ -155,8 +155,8 @@ fn an_invoice_booked_before_due_was_always_written_is_in_step() {
         .collect();
     assert_eq!(drifted, Vec::<String>::new());
 
-    let (books, mut index) = open(&dir);
-    books.rebook(&mut index, &rebook("105")).expect("re-books");
+    let (books, index) = open(&dir);
+    books.rebook(&index, &rebook("105")).expect("re-books");
     assert_eq!(read(&dir, "books.journal"), journal);
     assert_eq!(read(&dir, INV_105), undated);
 
