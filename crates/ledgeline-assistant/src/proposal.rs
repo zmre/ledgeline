@@ -805,7 +805,7 @@ pub(crate) use ledgeline_core::accounts::rename::{under, written};
 /// posted to the account (or one below it) before, and nothing does after.
 pub(crate) fn left_unused(base: &Journal, staged: &Journal) -> Vec<String> {
     let used = |journal: &Journal, name: &str| {
-        postings_naming(journal, |account| under(account, name), &[]) > 0
+        postings_naming(journal, |account| under(account, name)) > 0
     };
     let mut names: Vec<String> = staged
         .accounts
@@ -1475,7 +1475,7 @@ pub(crate) fn apply_edits(
             .map_err(|error| attributed(edits, n, &books, error))?;
     }
     for (n, name) in &plan.retired {
-        let left = postings_naming(editor.journal(), |a| under(a, name), &[]);
+        let left = postings_naming(editor.journal(), |a| under(a, name));
         if left > 0 {
             return Err(attributed(
                 edits,

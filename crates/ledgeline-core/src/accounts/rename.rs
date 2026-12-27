@@ -41,7 +41,7 @@ use super::check_name;
 use crate::edit::{EditError, EditOp, JournalEditor, LineEdit};
 use crate::model::{Journal, Posting, Tindex, Transaction};
 use crate::vault::VaultPath;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use thiserror::Error;
@@ -64,36 +64,32 @@ pub fn written(txn: &Transaction) -> impl Iterator<Item = (usize, &Posting)> {
         .enumerate()
 }
 
-/// How many postings name an account `wanted` accepts: in transactions
-/// (leaving out those in `skip`), periodic transactions (budgets, forecasts)
-/// and auto-posting rules.
-pub fn postings_naming(books: &Journal, wanted: impl Fn(&str) -> bool, skip: &[u32]) -> usize {
+/// How many postings name an account `wanted` accepts: in transactions,
+/// periodic transactions (budgets, forecasts) and auto-posting rules.
+pub fn postings_naming(books: &Journal, wanted: impl Fn(&str) -> bool) -> usize {
     let transactions = books
         .transactions
         .iter()
-        .filter(|t| !skip.contains(&t.index.0))
-        .flat_map(|t| t.postings.iter().filter(|p| p.generated.is_none()))
-        .filter(|p| wanted(&p.account.0))
+        .flat_map(written)
+        .filter(|(_, p)| wanted(&p.account.0))
         .count();
-    transactions + rule_postings_naming(books, wanted)
+    transactions + rule_accounts(books).filter(|a| wanted(a)).count()
 }
 
-/// How many periodic (`~`) and `=` rule postings name an account `wanted`
-/// accepts: what a rename leaves as written.
-fn rule_postings_naming(books: &Journal, wanted: impl Fn(&str) -> bool) -> usize {
+/// The account of every periodic (`~`) and `=` rule posting: what a rename
+/// leaves as written.
+fn rule_accounts(books: &Journal) -> impl Iterator<Item = &str> {
     let periodic = books
         .periodic_transactions
         .iter()
         .flat_map(|t| t.postings.iter())
-        .filter(|p| wanted(&p.account.0))
-        .count();
+        .map(|p| p.account.0.as_str());
     let rules = books
         .auto_rules
         .iter()
         .flat_map(|r| r.postings.iter())
-        .filter(|p| wanted(&p.account))
-        .count();
-    periodic + rules
+        .map(|p| p.account.as_str());
+    periodic.chain(rules)
 }
 
 /// The name an `account` directive line declares, and where it sits in the
@@ -254,7 +250,24 @@ pub fn redeclare(
     (from, to): (&str, &str),
     renamed_txns: &[u32],
 ) -> Redeclaration {
-    let vacated = postings_naming(books, |a| under(a, from), renamed_txns) == 0;
+    let renamed_txns: HashSet<u32> = renamed_txns.iter().copied().collect();
+    // The accounts under `from` the renamed transactions post to, and those
+    // anything else still names.
+    let mut moved: HashSet<&str> = HashSet::new();
+    let mut still_named: HashSet<&str> = rule_accounts(books).filter(|a| under(a, from)).collect();
+    for txn in &books.transactions {
+        let accounts = if renamed_txns.contains(&txn.index.0) {
+            &mut moved
+        } else {
+            &mut still_named
+        };
+        accounts.extend(
+            written(txn)
+                .map(|(_, p)| p.account.0.as_str())
+                .filter(|a| under(a, from)),
+        );
+    }
+    let vacated = still_named.is_empty();
     let mut seen = BTreeSet::new();
     let mut out = Redeclaration::default();
     let mut carries: Vec<(String, Carry)> = Vec::new();
@@ -267,17 +280,12 @@ pub fn redeclare(
     {
         let name = &decl.name.0;
         let target = format!("{to}{}", &name[from.len()..]);
-        let moved = books
-            .transactions
-            .iter()
-            .filter(|t| renamed_txns.contains(&t.index.0))
-            .any(|t| written(t).any(|(_, p)| p.account.0 == *name));
-        if !moved && !vacated {
+        if !vacated && !moved.contains(name.as_str()) {
             continue;
         }
         let line = decl.position.line as usize;
         let key = decl.source_file.clone();
-        if postings_naming(books, |a| a == name, renamed_txns) == 0 {
+        if !still_named.contains(name.as_str()) {
             // Every declaration of the name is renamed in place, a later
             // duplicate too (it may carry `closed:` or other tags); only a
             // merge into a name declared already removes it, and carries
@@ -689,12 +697,14 @@ pub fn rename_account(
     let merge = known.iter().any(|a| under(a, to));
 
     let mut batch: Vec<(Tindex, Vec<EditOp>)> = Vec::new();
+    let mut renamed_files: Vec<&PathBuf> = Vec::new();
     let mut postings = 0;
     for txn in &books.transactions {
         let ops = posting_ops(txn, from, to);
         if !ops.is_empty() {
             postings += ops.len();
             batch.push((txn.index, ops));
+            renamed_files.push(&txn.source_file);
         }
     }
     let renamed_txns: Vec<u32> = batch.iter().map(|(index, _)| index.0).collect();
@@ -735,13 +745,8 @@ pub fn rename_account(
         }
     }
 
-    for (index, _) in &batch {
-        if let Some(path) = books
-            .transactions
-            .iter()
-            .find(|t| t.index == *index)
-            .and_then(|t| editor.source_path(&t.source_file))
-        {
+    for file in renamed_files {
+        if let Some(path) = editor.source_path(file) {
             count(path);
         }
     }
@@ -777,7 +782,7 @@ pub fn rename_account(
             .count(),
         added,
         files: counts,
-        left_behind: rule_postings_naming(&books, |a| under(a, from)),
+        left_behind: rule_accounts(&books).filter(|a| under(a, from)).count(),
         merge,
         carried: redeclaration.carried,
         dropped: redeclaration.dropped,
