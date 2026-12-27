@@ -238,6 +238,8 @@ describe("COMPONENT AccountInput commit", () => {
         const {field} = mount({onCommit: () => (committed += 1)});
 
         key(field, "Enter", {isComposing: true});
+        // Safari's composing Enter: only the key code says so.
+        key(field, "Enter", {keyCode: 229});
 
         expect(committed).toBe(0);
     });
