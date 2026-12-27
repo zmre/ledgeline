@@ -41,10 +41,9 @@
 //!   as `print` values them ([`super::value::Valuer::over`]): `end` at the
 //!   end of a span from the requested period, its open ends filled from
 //!   those transactions' dates.
-//!   One known difference: a `not:cur:` or `not:amt:` term tests the amounts
-//!   as written, as `balance` and `register` do. hledger's `aregister` tests
-//!   them valued, so euros shown in dollars pass its `not:cur:€` (checked on
-//!   2.0.99, 2026-12-27).
+//!   A `not:cur:` or `not:amt:` term tests the valued amounts, unlike in
+//!   `balance` and `register`, so euros shown in dollars pass `not:cur:€`
+//!   (checked on 2.0.99, 2026-12-27).
 //! - **Ignored:** an interval, `--depth`, `--related` (the default), and
 //!   `--drop` (only hledger's text output drops names, not its JSON).
 

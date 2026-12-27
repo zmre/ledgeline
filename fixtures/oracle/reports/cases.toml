@@ -984,7 +984,7 @@ notes = "With no account typed U, the one named like unrealised gains takes them
 name = "values-areg-not-currency"
 journals = ["fixtures/oracle/reports/values/books.journal"]
 source = "areg assets:eur -V not:cur:€"
-differs = "hledger's aregister tests not:cur: on the valued amounts, so euro postings shown in dollars pass it; Ledgeline tests the amounts as written, as hledger's own balance and register do: see values-reg-not-currency"
+notes = "aregister tests not:cur: on the valued amounts, so euro postings shown in dollars pass it, unlike in register: see values-reg-not-currency."
 
 [[case]]
 name = "values-reg-not-currency"
