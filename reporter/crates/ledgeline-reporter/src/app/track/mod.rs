@@ -1735,6 +1735,11 @@ struct DetailQuery {
     width: Option<u32>,
 }
 
+/// `today` ([`today_of`]'s) as a day.
+fn day_of(today: &str) -> Result<Day, ApiError> {
+    Day::parse(today).ok_or_else(|| ApiError::bad_request("today must be a date"))
+}
+
 fn interval_of(text: Option<&str>) -> Result<Interval, ApiError> {
     match text {
         None | Some("") => Ok(Interval::Week),
@@ -1779,10 +1784,12 @@ async fn detail(State(state): State<AppState>, Query(query): Query<DetailQuery>)
             .iter()
             .map(|entry| wire_entry(&*vault, entry))
             .collect();
+        let day = day_of(&today)?;
         let text = report_text(
             tracker,
             &tracker_goals,
             interval,
+            day,
             journal_entry(&main, &VaultPath::root()).as_deref(),
         );
         // Rendered as if saved at the root (its `journal:` is relative to it).
@@ -1798,7 +1805,7 @@ async fn detail(State(state): State<AppState>, Query(query): Query<DetailQuery>)
             &blocks::Sizes::default(),
             &Selector::All,
         )?;
-        let titles = reporter_core::track::report::blocks(tracker, &tracker_goals, interval);
+        let titles = reporter_core::track::report::blocks(tracker, &tracker_goals, interval, day);
         let rendered_blocks: Vec<serde_json::Value> = rendered
             .blocks
             .iter()
@@ -1920,6 +1927,7 @@ async fn save_report(
             tracker,
             &goals(&parsed.journal, tracker),
             interval,
+            day_of(&blocks::local_today())?,
             journal_entry(&main, &dir).as_deref(),
         );
         if dir.as_str().split('/').any(|part| part.starts_with('.')) {

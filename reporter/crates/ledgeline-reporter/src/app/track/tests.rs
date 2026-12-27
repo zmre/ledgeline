@@ -452,6 +452,32 @@ async fn save_as_report_writes_a_new_file_and_never_overwrites() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_detail_measures_a_quarterly_goal_by_the_quarter() {
+    // The blocks read the real clock.
+    let today = crate::app::blocks::local_today();
+    let h = harness_over(|root| {
+        std::fs::create_dir_all(root).expect("mkdir");
+        let text = format!(
+            "commodity 1.0 mi\naccount run  ; track: sum, unit: mi\n\n\
+             ~ quarterly\n    (run)  300 mi\n\n{today}\n    (run)  40 mi\n"
+        );
+        std::fs::write(root.join("main.journal"), text).expect("write");
+    });
+    let (status, body) = h
+        .call("GET", "/api/track/detail?tracker=run&interval=M", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let goal = body["blocks"]
+        .as_array()
+        .expect("blocks")
+        .iter()
+        .find(|b| b["title"] == "Goal")
+        .expect("a goal block")
+        .to_string();
+    assert!(goal.contains("40.0 mi of 300.0 mi"), "{goal}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_detail_lists_entries_and_the_report_text() {
     let h = harness();
     let (status, body) = h

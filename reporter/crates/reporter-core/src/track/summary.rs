@@ -403,13 +403,15 @@ impl Rule {
     }
 }
 
-/// The card's period and goal: the first readable goal's that applies today,
-/// else the kind's default (see the [module docs](self)).
-fn plan(
+/// The goal in force on `today`: the first of `goals` that applies then, is
+/// in the tracker's unit and recurs every period `wanted` takes, with its
+/// amount and those of the others of its period, which hledger adds.
+pub(super) fn goal_in_force<'a>(
     tracker: &Tracker,
-    goals: &Goals,
+    goals: &'a Goals,
     today: Day,
-) -> (Option<Span>, Option<Dec>, Option<String>, bool) {
+    wanted: impl Fn(GoalPeriod) -> bool,
+) -> Option<(GoalPeriod, &'a Goal, Dec)> {
     let (day, tomorrow) = (today.iso(), today.plus(1).iso());
     let current: Vec<(GoalPeriod, &Goal)> = goals
         .budgets
@@ -417,14 +419,24 @@ fn plan(
         .filter(|g| {
             g.applies(&day, &tomorrow) && tracker.counts_in(g.unit.as_deref().unwrap_or(""))
         })
-        .filter_map(|g| Some((g.recurring?, g)))
+        .filter_map(|g| Some((g.recurring.filter(|p| wanted(*p))?, g)))
         .collect();
-    if let Some(&(period, goal)) = current.first() {
-        // Goals of the same period add up, as hledger adds them.
-        let amount = current
-            .iter()
-            .filter(|(p, _)| *p == period)
-            .fold(Dec::zero(), |acc, (_, g)| acc.add(g.amount).unwrap_or(acc));
+    let &(period, goal) = current.first()?;
+    let amount = current
+        .iter()
+        .filter(|(p, _)| *p == period)
+        .fold(Dec::zero(), |acc, (_, g)| acc.add(g.amount).unwrap_or(acc));
+    Some((period, goal, amount))
+}
+
+/// The card's period and goal: the goal in force, else the kind's default
+/// (see the [module docs](self)).
+fn plan(
+    tracker: &Tracker,
+    goals: &Goals,
+    today: Day,
+) -> (Option<Span>, Option<Dec>, Option<String>, bool) {
+    if let Some((period, goal, amount)) = goal_in_force(tracker, goals, today, |_| true) {
         // The dates of a dated goal aren't part of how often it recurs.
         let words = match goal.period {
             Some(_) => goal.period_text.clone(),
