@@ -78,7 +78,7 @@ A few rules decide when Ledgeline asks:
 - A local server is asked as soon as its address is complete.
 - An `openai-compatible` server that isn't local is asked only once there is an API key for it, either typed in the form or already saved with the profile.
 - The OpenAI, Anthropic, Google Gemini and OpenRouter kinds are never asked, since that would be a request to a third party you didn't make. Type the service's model id.
-- A saved API key is only ever sent to the profile's own saved server. If you change the address of a profile with a saved key, the new address is asked without it. Type the key again to get suggestions from there.
+- A saved API key is only ever sent to the profile's own saved server. If you change the address of a profile with a saved key, the new address is asked without it. Type the key again to get suggestions from there. Saving the profile with a new address removes the saved key, so enter the new server's key after that.
 
 If your `ui-prefs.toml` is a symbolic link managed by a dotfiles tool, Ledgeline won't write to it. Add the profile to your dotfiles by hand instead.
 
