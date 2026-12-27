@@ -116,7 +116,7 @@ ValueChange
 
 | Option | Values | Does |
 | --- | --- | --- |
-| `compare` | `previous`, `year-ago` | Against the period before the last (default) or the same period a year earlier. |
+| `compare` | `previous`, `year-ago` | Against the period before the last (default) or the same period a year earlier (for weeks, 52 weeks earlier). |
 | `show` | `abs`, `pct`, `both` | The change as an amount, a percentage, or both (default). |
 | `better` | `up`, `down` | Which way is good. Defaults to the account's `better:` tag. |
 

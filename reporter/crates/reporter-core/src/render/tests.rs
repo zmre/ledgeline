@@ -1188,6 +1188,28 @@ fn a_values_total_is_the_tables_own() {
 }
 
 #[test]
+fn a_week_is_compared_with_the_one_52_weeks_before() {
+    let first = dates::Day::parse("2025-11-24").unwrap();
+    let weeks: Vec<Column> = (0..54)
+        .map(|i| {
+            let d = first.plus(7 * i);
+            Column {
+                label: d.iso(),
+                period: Some(Period {
+                    start: Some(d.iso()),
+                    end: Some(d.plus(7).iso()),
+                }),
+            }
+        })
+        .collect();
+    let cells = (0..54).map(|i| cell(&[("", 100 + i, 0)])).collect();
+    let t = table(TableKind::Periodic, weeks, vec![row("fitness:run", cells)]);
+    let r = render_text("ValueChange compare=year-ago show=abs", &t);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    assert!(r.alt_text.contains("153, +52 vs"), "{}", r.alt_text);
+}
+
+#[test]
 fn output_is_deterministic() {
     let t = money(&[
         ("a", &[100, -250, 300]),

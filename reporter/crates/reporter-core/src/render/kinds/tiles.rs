@@ -6,7 +6,7 @@
 
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, Series, abs, mean, px, sub, toward};
+use super::super::data::{Fmt, Frame, Grain, Series, abs, mean, px, sub, toward};
 use super::super::dates::{Day, period_text};
 use super::super::metrics;
 use super::super::options::{
@@ -341,9 +341,11 @@ pub(super) fn change(
     let before = match o.compare {
         Compare::Previous => last.checked_sub(1),
         Compare::YearAgo => {
-            let target = frame.points[last]
-                .start
-                .map(super::super::dates::Day::year_before);
+            let target = frame.points[last].start.map(|start| match frame.grain {
+                // No week starts on the same date a year on: 52 weeks back.
+                Grain::Week => start.plus(-364),
+                _ => start.year_before(),
+            });
             let found = target.and_then(|t| frame.points.iter().position(|p| p.start == Some(t)));
             if found.is_none() && frame.points.len() > 1 {
                 warnings.push(Warning::new(
