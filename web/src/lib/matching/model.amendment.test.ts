@@ -56,6 +56,18 @@ describe("UNIT findableClearing / linkIdsOf (entry points)", () => {
         expect(findableClearing(withClearing({balanceAssertion: {amount, inclusive: false, total: false}}))).toEqual([]);
     });
 
+    it("does not offer a zero amount or one with a lot, which the engine never pairs", () => {
+        const amount = DEBIT.postings[1]?.amounts[0];
+        if (amount === undefined) throw new Error("fixture");
+        const withAmount = (change: object): Transaction => ({
+            ...DEBIT,
+            postings: DEBIT.postings.map((posting, at) => (at === 1 ? {...posting, amounts: [{...amount, ...change}]} : posting)),
+        });
+        expect(findableClearing(withAmount({}))).toEqual([1]);
+        expect(findableClearing(withAmount({qty: {m: 0n, p: 2}}))).toEqual([]);
+        expect(findableClearing(withAmount({lot: {}}))).toEqual([]);
+    });
+
     it("lists a transaction's link ids once each, never `ignore`", () => {
         const linked = clearingHalf(1, "2019-02-19", "X", "assets:checking", -100, [["match", "k7f3a2"]]);
         expect(linkIdsOf(linked)).toEqual(["k7f3a2"]);

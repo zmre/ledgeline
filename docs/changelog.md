@@ -161,6 +161,7 @@ Mapping QuickBooks accounts works again after the journal was changed by another
 A percentage change is left blank when either figure also holds something without a price, instead of covering only the part in dollars.
 A settings or sync checkbox goes back to what is saved when the change is refused, instead of showing one that was not made.
 The Matches badge and the accrual tools come back by themselves after one failed request, instead of staying away until the journal changes.
+Find match is no longer offered on a clearing posting with a zero amount or a lot, which can never be matched.
 
 ## 0.5.0
 
