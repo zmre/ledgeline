@@ -152,6 +152,8 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 - **Review edits are cleared once an import has landed.** They stayed after a successful import, so pressing the button again sent them a second time, and the QuickBooks conflicts on screen were the ones from before the import.
 - **Projections keep the scenario you opened and the edits you made.** Opening a saved scenario while the starting one was still loading could replace it, and an edit made while a save was running was marked as saved, so opening another file dropped it without asking.
 - **The budget goal window shows the history of the account and period on the form.** It showed the previous ones until the new figures arrived. An amount it cannot read now says why.
+- **Closing a review no longer drops the saves still being written.** Reviewing quickly and closing straight away kept only the save in progress; the rest are now written too, and any that fail are reported. A failed save also keeps what you were typing on the next card.
+- **A transaction is not added twice when its recognition schedule fails to save.** Saving again now writes only the schedule.
 
 ## 0.5.0
 

@@ -204,6 +204,26 @@ describe("COMPONENT ReviewOverlay saving", () => {
         expect(screen.getByTestId("review-failure").textContent).toContain("Not saved");
     });
 
+    it("a failed save keeps what was being typed on the card it interrupts", async () => {
+        const hold = deferred<unknown>();
+        serveReview({queue: () => queuePageWire("unknowns", [queueItemWire(blue(1)), queueItemWire(blue(2))]), batch: () => hold.promise});
+        await mountOverlay();
+        await fireEvent.input(accountField(), {target: {value: "expenses:food:coffee"}});
+        card().focus();
+        await press("y");
+        await settle();
+        expect(review.current?.item.txn.index).toBe(2);
+        await fireEvent.input(accountField(), {target: {value: "expenses:food:snacks"}});
+        hold.resolve(new Response("the disk is full", {status: 500}));
+        await review.settled();
+        await settle();
+        expect(review.current?.item.txn.index).toBe(1);
+        expect(accountField().value).toBe("expenses:food:coffee");
+        review.go(1);
+        await settle();
+        expect(accountField().value).toBe("expenses:food:snacks");
+    });
+
     it("i marks the card reviewed:ignore and advances", async () => {
         const {batches} = serve("unknowns", [1, 2]);
         await mountOverlay();
