@@ -31,6 +31,10 @@
     let selected = $state(0);
     let error = $state<string | null>(null);
     let seq = 0;
+    /** The rows are still the ones from before the last keystroke: its search hasn't answered. */
+    let searching = false;
+    /** Enter was pressed while it hadn't: open the first hit when it does. */
+    let openFirst = false;
 
     const folder = $derived(cs.folderOnly ? folderOf(app.path) : undefined);
 
@@ -39,7 +43,8 @@
         const scope = folder;
         const mine = ++seq;
         error = null;
-        if (!needsSearch(current)) {
+        searching = needsSearch(current);
+        if (!searching) {
             rows = emptyList(app.reports, app.recents, scope);
             selected = 0;
             return;
@@ -50,13 +55,25 @@
                     if (mine !== seq) return;
                     rows = hitRows(hits, app.reports);
                     selected = 0;
+                    searching = false;
+                    if (openFirst) choose(rows[0]);
                 })
                 .catch((e: unknown) => {
-                    if (mine === seq) error = e instanceof Error ? e.message : String(e);
+                    if (mine !== seq) return;
+                    searching = false;
+                    error = e instanceof Error ? e.message : String(e);
+                })
+                .finally(() => {
+                    if (mine === seq) openFirst = false;
                 });
         }, 120);
         return () => clearTimeout(timer);
     });
+
+    function change(next: ChooserState): void {
+        cs = next;
+        openFirst = false;
+    }
 
     function choose(row: ChooserRow | undefined): void {
         if (row === undefined) return;
@@ -76,15 +93,16 @@
             selected = moveSelection(selected, -1, rows.length);
         } else if (event.key === "Enter") {
             event.preventDefault();
-            choose(rows[selected]);
+            if (searching) openFirst = true;
+            else choose(rows[selected]);
         } else if (event.key === "Tab") {
             event.preventDefault();
-            cs = {...cs, folderOnly: !cs.folderOnly};
+            change({...cs, folderOnly: !cs.folderOnly});
         } else if (event.key === "Backspace") {
             const next = backspace(cs);
             if (next !== cs) {
                 event.preventDefault();
-                cs = next;
+                change(next);
             }
         }
     }
@@ -110,7 +128,7 @@
                 aria-label="Search"
                 autofocus
                 value={cs.query}
-                oninput={(e) => (cs = {...cs, query: e.currentTarget.value})}
+                oninput={(e) => change({...cs, query: e.currentTarget.value})}
                 {onkeydown}
             />
             <span class="shrink-0 text-xs text-base-content/60">{cs.folderOnly ? "this folder" : "everywhere"} · Tab</span>
