@@ -47,3 +47,33 @@ export function pollWhileVisible(run: () => void, intervalMs: number): () => voi
         window.removeEventListener("focus", onFocus);
     };
 }
+
+/** How long a failed background read waits before it is asked again, if nobody comes back to the window first. */
+const RETRY_MS = 60_000;
+
+/** One pending retry of a background read. */
+export interface Retry {
+    /** Run `run` on the next return to the window, and every minute while it is visible, until `disarm`. */
+    arm(run: () => void): void;
+    disarm(): void;
+}
+
+/**
+ * For a read keyed on something that may not change for days, such as the
+ * journal's generation: a failure is asked again when somebody is looking,
+ * never at once, so an engine that keeps failing is not asked in a loop.
+ */
+export function createRetry(): Retry {
+    let stop: (() => void) | null = null;
+    const disarm = (): void => {
+        stop?.();
+        stop = null;
+    };
+    return {
+        arm(run) {
+            disarm();
+            stop = pollWhileVisible(run, RETRY_MS);
+        },
+        disarm,
+    };
+}

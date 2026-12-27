@@ -160,6 +160,7 @@ Bank sync's status can no longer go back to what it showed before a change you j
 Mapping QuickBooks accounts works again after the journal was changed by another program, instead of being refused each time.
 A percentage change is left blank when either figure also holds something without a price, instead of covering only the part in dollars.
 A settings or sync checkbox goes back to what is saved when the change is refused, instead of showing one that was not made.
+The Matches badge and the accrual tools come back by themselves after one failed request, instead of staying away until the journal changes.
 
 ## 0.5.0
 
