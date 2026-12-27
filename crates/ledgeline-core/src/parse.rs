@@ -1937,7 +1937,7 @@ fn directive_spec<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {
 
 /// What hledger says of a `commodity` or `D` directive, or a `format`
 /// subdirective, whose number has no decimal mark ([`lacks_decimal_mark`]).
-const NO_DECIMAL_MARK: &str = "hledger refuses a commodity format with no decimal mark; include a                                decimal point or decimal comma";
+const NO_DECIMAL_MARK: &str = "hledger refuses a commodity format with no decimal mark; include a decimal point or decimal comma";
 
 /// Whether hledger reads no decimal mark in the number of `spec`, a
 /// `commodity`/`D`/`format` amount, and so refuses it: with a
