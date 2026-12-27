@@ -1069,6 +1069,8 @@ describe("UNIT dry run rendering", () => {
         const message = skippedWarning({olderThan: "2026-02-05", count: 1});
         expect(message).toContain("2026-02-05");
         expect(message).toContain("silently");
+        // Ledgeline's own engine may have done it, with no hledger installed.
+        expect(message).not.toContain("hledger");
         expect(skippedWarning({olderThan: "2026-02-05", count: 3})).toContain("3 rows");
     });
 

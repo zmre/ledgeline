@@ -131,7 +131,7 @@ notes = "what the case is for"
 
 Add `expect = "error"` when hledger refuses the pair: the golden is then its stderr, kept for reference, and a native engine must refuse too, in its own words. Add `upstream = "hledger/test/…"` when the case comes from one of hledger's tests, and `branch = "…"` when it uses rules only an unreleased hledger branch reads. Then run `scripts/gen-import-corpus.sh`.
 
-The generator runs `hledger --no-conf --ignore-lots print -f CSV --rules RULES -O json` from the repository root, the same command line the import preview uses (`--ignore-lots` only on hledger 2). A dedup case runs in a scratch folder with the data file always named `bank.csv`, because hledger keeps its `.latest`/`.seen` state per file name: `import --catchup` on the old CSV, then `import --dry-run` and `import` on the new one.
+The generator runs `hledger --no-conf --ignore-lots print -f CSV --rules RULES -O json` from the repository root, the same command line the import preview uses (`--ignore-lots` only on hledger 2). A dedup case runs in a scratch folder with the data file always named `bank.csv`, because hledger keeps its `.latest`/`.seen` state per file name: `import --catchup` on the old CSV, then `import --dry-run` and `import` on the new one. Its optional `old_rules` names a different rules file for the catch-up, for data whose rules changed how overlap is found.
 
 **A report case.** Add an entry to `fixtures/oracle/reports/cases.toml` with the journals and the block's source line, exactly as a Reporter block would carry it, then run `scripts/gen-report-corpus.sh`:
 
@@ -187,7 +187,7 @@ fn native_import(csv: &Path, rules: &Path) -> Option<Result<Vec<CanonTransaction
 }
 ```
 
-`Err` is a refusal, which is right for an `expect = "error"` case and a failure for any other. `native_dedup` takes the old CSV, the new CSV and the rules, and returns a `DedupOutcome`: the `.latest`/`.seen` text after catching up, the proposed transactions, and the state after the import.
+`Err` is a refusal, which is right for an `expect = "error"` case and a failure for any other. `native_dedup` takes the case (the old CSV, the new CSV and the rules for each) and returns a `DedupOutcome`: the `.latest`/`.seen` text after catching up, the proposed transactions, and the state after the import.
 
 An engine that produces core `Transaction`s gets the canonical form from `CanonTransaction::from(&txn)` or `oracle::from_journal`. One that produces hledger-shaped JSON uses `oracle::from_hledger_print`.
 

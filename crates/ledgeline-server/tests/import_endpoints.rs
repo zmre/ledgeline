@@ -1397,6 +1397,45 @@ async fn the_repeat_count_in_latest_decides_which_rows_are_new() {
     );
 }
 
+/// **Rules that start using `dedup record` don't import the statement again.**
+///
+/// The first import after the change still goes by the `.latest` that is there,
+/// as hledger's does, then leaves a `.seen` naming every row and no `.latest`.
+#[tokio::test]
+async fn a_change_from_latest_to_dedup_record_imports_only_the_new_rows() {
+    let tree = Tree::with_rules();
+    let rules = tree.path("import/bank.csv.rules");
+    let mut text = std::fs::read_to_string(&rules).expect("rules");
+    text.push_str("\ndedup record\n");
+    std::fs::write(&rules, text).expect("rules saved");
+    let marker = tree.path("import/.latest.bank.csv");
+    std::fs::write(&marker, "2026-01-20\n").expect("marker");
+
+    let staged = |tree| upload(tree, "bank.csv", SAME_DAY_STATEMENT.as_bytes().to_vec());
+    let (_, body) = staged(&tree).await;
+    let id = body["stageId"].as_str().expect("a stageId").to_string();
+    let request = dry_run_body(&id, "import/bank.csv.rules");
+    let (status, preview) = post(&tree, "/api/import/dry-run", request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["count"], json!(2), "{preview}");
+    assert!(marker.is_file(), "a preview changes no state");
+
+    let mut commit = request;
+    commit["writeAssertion"] = json!(false);
+    let (status, response) = post(&tree, "/api/import/commit", commit).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response["imported"], json!(2), "{response}");
+    assert!(!marker.exists(), "nothing reads .latest any more");
+    let seen = std::fs::read_to_string(tree.path("import/.seen.bank.csv")).expect(".seen");
+    assert_eq!(seen.lines().count(), 4, "every row read: {seen}");
+
+    let (_, body) = staged(&tree).await;
+    let id = body["stageId"].as_str().expect("a stageId").to_string();
+    let request = dry_run_body(&id, "import/bank.csv.rules");
+    let (_, again) = post(&tree, "/api/import/dry-run", request).await;
+    assert_eq!(again["count"], json!(0), "{again}");
+}
+
 /// A statement whose **newest** date carries enough records that the `.latest`
 /// hledger writes for it is over a kilobyte.
 ///
@@ -2013,6 +2052,34 @@ async fn a_requested_assertion_is_verified_before_it_is_written() {
         Vec::<String>::new(),
         "a balance that does not hold refuses the WHOLE commit: no CSV, no import, no assertion"
     );
+}
+
+/// The balance checked is the named account's own on hledger too: not a
+/// subaccount's, and not nothing for a name with regular expression
+/// characters in it.
+#[tokio::test]
+async fn hledgers_statement_balance_is_the_named_accounts_own() {
+    require_hledger!();
+    let tree = Tree::bare();
+    let root = tree.path("balance.journal");
+    std::fs::write(
+        &root,
+        "2026-01-01 a\n    assets:bank  $10.00\n    equity\n\n\
+         2026-01-02 b\n    assets:bank:savings  $3.00\n    equity\n",
+    )
+    .expect("journal");
+    let proposed = "2026-01-03 c\n    assets:Co-op & Sons (#1) [a+b]  $7.00\n    equity\n";
+    let hledger = resolve_hledger();
+    for (account, balance) in [
+        ("assets:bank", "$10.00"),
+        ("assets:Co-op & Sons (#1) [a+b]", "$7.00"),
+        ("savings", "0"),
+    ] {
+        let found =
+            ledgeline_core::import::pipeline::verify_balance(&hledger, &root, proposed, account)
+                .unwrap_or_else(|_| panic!("{account}: hledger runs"));
+        assert_eq!(found.as_deref(), Some(balance), "{account}");
+    }
 }
 
 /// **The regression for fact 4 arriving in our own output.**

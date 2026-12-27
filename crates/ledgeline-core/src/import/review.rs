@@ -534,12 +534,17 @@ pub struct Printed {
     pub accounts: Vec<String>,
     /// The line its record starts on in the copy the engine read, when known.
     pub line: Option<u64>,
+    /// The line after its last record's last line, when known: a `merge` rule
+    /// makes one transaction from several records.
+    pub end: Option<u64>,
 }
 
 /// The transactions of `hledger print -O json` output, with each one's
 /// `tsourcepos` line. `None` when the JSON isn't print's shape.
 #[must_use]
 pub fn printed_from_json(json: &Value) -> Option<Vec<Printed>> {
+    let source_line =
+        |txn: &Value, at: usize| txn.get("tsourcepos")?.get(at)?.get("sourceLine")?.as_u64();
     json.as_array()?
         .iter()
         .map(|txn| {
@@ -557,9 +562,8 @@ pub fn printed_from_json(json: &Value) -> Option<Vec<Printed>> {
                             .map(str::to_string)
                     })
                     .collect::<Option<Vec<_>>>()?,
-                line: txn
-                    .get("tsourcepos")
-                    .and_then(|pos| pos.get(0)?.get("sourceLine")?.as_u64()),
+                line: source_line(txn, 0),
+                end: source_line(txn, 1),
             })
         })
         .collect()
@@ -588,6 +592,7 @@ pub fn printed_from_conversion(
                     .map(|posting| aliases.apply(&posting.account.0).ok())
                     .collect::<Option<Vec<_>>>()?,
                 line: u64::try_from(origin.line).ok(),
+                end: u64::try_from(origin.end).ok(),
             })
         })
         .collect()
@@ -619,8 +624,9 @@ pub fn printed_from_conversion(
 ///   that is no alignment rather than a guess.
 ///
 /// Either way, how many records the rules dropped is reported as
-/// `skipped_by_rules`, aligned or not: it is the data records minus the
-/// printed transactions.
+/// `skipped_by_rules`, aligned or not: it is the data records minus those the
+/// printed transactions were made from (one each, or more under a `merge`
+/// rule).
 ///
 /// The proposal is the printed set minus what `.latest` and the id match took
 /// out, in the same order, so each proposed transaction is matched to the next
@@ -645,8 +651,21 @@ pub fn align_records(
     if skip > 0 && !records.is_empty() {
         records.remove(0);
     }
+    // The padding the copy the engine read carries in front of the canonical
+    // header.
+    let pad = u64::from(skip.saturating_sub(1));
+    let made_from = |txn: &Printed| {
+        let before = |line: u64| records.partition_point(|(_, start)| start + pad < line);
+        match (txn.line, txn.end) {
+            (Some(line), Some(end)) => before(end).saturating_sub(before(line)).max(1),
+            _ => 1,
+        }
+    };
     let skipped_by_rules = printed
-        .map(|printed| records.len().saturating_sub(printed.len()))
+        .map(|printed| {
+            let used: usize = printed.iter().map(made_from).sum();
+            records.len().saturating_sub(used)
+        })
         .filter(|dropped| *dropped > 0);
     let unaligned = |header| WireRecords {
         aligned: false,
@@ -687,9 +706,7 @@ pub fn align_records(
         // hledger 1.52's ranks: which records were dropped is unknowable.
         None
     } else {
-        // hledger 2's physical lines, shifted by the padding the copy hledger
-        // read carries in front of the canonical header.
-        let pad = u64::from(skip.saturating_sub(1));
+        // hledger 2's physical lines, shifted by the padding.
         lined
             .into_iter()
             .map(|(key, line)| {
@@ -1089,6 +1106,58 @@ mod tests {
             <[String]>::to_vec,
         );
         assert!(!records.aligned);
+    }
+
+    #[test]
+    fn merged_records_are_not_skipped_ones() {
+        // `merge by %id`: three rows, one with a line break inside, make the
+        // first transaction. The rules skip row 2.
+        let canonical = "id,date\n1,a\n1,b\n1,\"c\nc\"\n2,d\n3,e\n";
+        let staged = proposal(&[("2026-01-01", "1"), ("2026-01-04", "3")]);
+        let read = |canonical: &str, skip: u32, pad: u64| {
+            let json: Vec<Value> = [(2, 6, "2026-01-01", "1"), (7, 8, "2026-01-04", "3")]
+                .map(|(line, end, date, description)| {
+                    serde_json::json!({
+                        "tdate": date,
+                        "tdescription": description,
+                        "tpostings": [{"paccount": "assets:bank"}, {"paccount": "expenses:unknown"}],
+                        "tsourcepos": [{"sourceLine": line + pad}, {"sourceLine": end + pad}],
+                    })
+                })
+                .into();
+            align_records(
+                printed_from_json(&Value::Array(json)).as_deref(),
+                canonical,
+                skip,
+                Some(&staged),
+                None,
+                <[String]>::to_vec,
+            )
+        };
+        for (skip, pad) in [(1, 0), (3, 2)] {
+            let records = read(canonical, skip, pad);
+            assert_eq!(records.skipped_by_rules, Some(1), "skip {skip}");
+            assert_eq!(rows(&records), ["1|a", "3|e"], "skip {skip}");
+        }
+
+        // The native engine's own reading, with nothing skipped.
+        let csv = "id,date,desc,amt\n1,2026-01-01,a,1\n1,2026-01-01,b,2\n2,2026-01-02,c,3\n";
+        let conversion = crate::rules::exec::convert(
+            std::path::Path::new("bank.csv"),
+            csv.as_bytes(),
+            std::path::Path::new("bank.csv.rules"),
+            &mut |_| {
+                Ok("skip 1\nfields id,date,description,amount\nmerge by %id\n\
+                    account1 assets:bank\naccount2 expenses:unknown\n"
+                    .to_string())
+            },
+        )
+        .expect("converts");
+        assert_eq!(conversion.origins.len(), 2);
+        let aliases = crate::import::engine::CliAliases::parse(&[]).expect("no aliases");
+        let printed = printed_from_conversion(&conversion, &aliases);
+        let records = align_records(printed.as_deref(), csv, 1, None, None, <[String]>::to_vec);
+        assert_eq!(records.skipped_by_rules, None);
     }
 
     #[test]

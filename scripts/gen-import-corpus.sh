@@ -25,6 +25,7 @@
 # For each [[dedup]], in a scratch folder (never the fixtures), with the data
 # file always staged as `bank.csv` (hledger keys its state on the file name):
 #   1. the old CSV:  import --catchup              -> catchup.latest / .seen
+#      (with `old_rules`, when the case names one)
 #   2. the new CSV:  import --dry-run              -> dry-run.journal
 #   3. the new CSV:  import, then print -O json     -> proposed.json
 #                    and the state files after it  -> import.latest / .seen
@@ -148,11 +149,11 @@ keep_state() {
 }
 
 dedups=0
-while IFS=$'\t' read -r _ name old new rules; do
+while IFS=$'\t' read -r _ name old new rules old_rules; do
     dest=$OUT/$name
     work=$scratch/$name
     mkdir -p "$dest" "$work"
-    cp "$rules" "$work/bank.rules"
+    cp "${old_rules:-$rules}" "$work/bank.rules"
     : >"$work/main.journal"
     run_import() {
         (cd "$work" && "$HLEDGER" --no-conf -I -f main.journal import "$@" \
@@ -161,6 +162,7 @@ while IFS=$'\t' read -r _ name old new rules; do
     cp "$old" "$work/bank.csv"
     run_import --catchup >/dev/null
     keep_state "$work" "$dest/catchup"
+    cp "$rules" "$work/bank.rules"
     cp "$new" "$work/bank.csv"
     run_import --dry-run | portable >"$dest/dry-run.journal"
     run_import >/dev/null
@@ -170,7 +172,7 @@ while IFS=$'\t' read -r _ name old new rules; do
     refuse_paths "$dest/proposed.json"
     dedups=$((dedups + 1))
     printf '%-40s dedup\n' "$name"
-done < <(awk -v table=dedup -v keys=name,old,new,rules -f scripts/oracle-manifest.awk "$MANIFEST")
+done < <(awk -v table=dedup -v keys=name,old,new,rules,old_rules -f scripts/oracle-manifest.awk "$MANIFEST")
 
 echo "$version" >"$DIR/HLEDGER_VERSION"
 for branch in "${branches[@]-}"; do

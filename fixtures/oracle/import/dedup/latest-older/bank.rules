@@ -1,0 +1,6 @@
+# An older statement, nothing new: .latest stays where it was.
+skip 1
+fields date, description, amount
+currency $
+account1 assets:bank
+account2 expenses:misc
