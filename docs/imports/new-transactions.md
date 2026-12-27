@@ -52,7 +52,7 @@ Ledgeline always checks balances against the whole journal you opened, not only 
 
 The **Statement balance** box is optional. Type the closing balance from your statement and the account it belongs to. OFX files often include the balance, and then Ledgeline fills it in for you.
 
-Ledgeline checks the balance against your journal plus the new transactions. It reports "The balance reconciles" or says how far off it is. Tick **Write it into the journal as a balance assertion** if you want hledger to re-check that balance every time it reads the file.
+Ledgeline checks the balance against your journal plus the new transactions. It reports "The balance reconciles" or says how far off it is. The account is matched by its full name, and money in its subaccounts is not counted. Tick **Write it into the journal as a balance assertion** if you want hledger to re-check that balance every time it reads the file.
 
 ## Preview before writing
 

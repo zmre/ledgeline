@@ -2054,6 +2054,34 @@ async fn a_requested_assertion_is_verified_before_it_is_written() {
     );
 }
 
+/// The balance checked is the named account's own on hledger too: not a
+/// subaccount's, and not nothing for a name with regular expression
+/// characters in it.
+#[tokio::test]
+async fn hledgers_statement_balance_is_the_named_accounts_own() {
+    require_hledger!();
+    let tree = Tree::bare();
+    let root = tree.path("balance.journal");
+    std::fs::write(
+        &root,
+        "2026-01-01 a\n    assets:bank  $10.00\n    equity\n\n\
+         2026-01-02 b\n    assets:bank:savings  $3.00\n    equity\n",
+    )
+    .expect("journal");
+    let proposed = "2026-01-03 c\n    assets:Co-op & Sons (#1) [a+b]  $7.00\n    equity\n";
+    let hledger = resolve_hledger();
+    for (account, balance) in [
+        ("assets:bank", "$10.00"),
+        ("assets:Co-op & Sons (#1) [a+b]", "$7.00"),
+        ("savings", "0"),
+    ] {
+        let found =
+            ledgeline_core::import::pipeline::verify_balance(&hledger, &root, proposed, account)
+                .unwrap_or_else(|_| panic!("{account}: hledger runs"));
+        assert_eq!(found.as_deref(), Some(balance), "{account}");
+    }
+}
+
 /// **The regression for fact 4 arriving in our own output.**
 ///
 /// The balance field's placeholder is `2945.05` and an OFX `LEDGERBAL` is a bare

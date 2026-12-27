@@ -1325,6 +1325,13 @@ pub fn reported_count(stderr: &str, verb: &str) -> Option<usize> {
 /// the property fact 3 is about, and it is strictly more faithful: `Y`,
 /// `apply account` and `commodity` scoping stay per-file exactly as they are when
 /// hledger reads the journal normally.
+///
+/// # Why the account is anchored and escaped
+///
+/// hledger reads an account argument as a case-insensitive regular expression.
+/// `assets:Bank (Chase)` would match nothing, and `assets:bank` its
+/// subaccounts too, so the balance read back could be another account's.
+/// `^NAME$` is the account itself, as the assertion a commit writes checks it.
 pub fn verify_balance(
     hledger: &Hledger,
     root: &Path,
@@ -1334,7 +1341,7 @@ pub fn verify_balance(
     let output = run(
         hledger
             .invoke(["-f", "-", "balance"])
-            .arg(account)
+            .arg(format!("^{}$", regex::escape(account)))
             .args(["--no-total", "--flat", "-O", "csv"])
             .stdin(concatenated(root, proposed).into_bytes())
             .timeout(BALANCE_TIMEOUT),
