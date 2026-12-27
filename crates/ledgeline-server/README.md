@@ -15,8 +15,9 @@ cargo install ledgeline --no-default-features --features watcher,external-tools 
 ledgeline ~/books/main.journal
 ```
 
-Imports need hledger 1.40 or newer on your `PATH`. The macOS and Windows
-installers on the releases page bundle hledger.
+Imports don't need hledger. A few CSV rules features do: for those, Ledgeline
+uses an `hledger` 1.40 or newer on your `PATH`. The macOS and Windows installers
+on the releases page bundle one.
 
 ## Links
 

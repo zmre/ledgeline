@@ -23,11 +23,11 @@ Ledgeline reads the journal itself and reproduces hledger's numbers exactly, wit
 
 ## Install
 
-**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). It needs macOS 14 or later. The app is signed and notarized. Drag it to Applications. [Ledgeline Invoicer](invoicer/index.md), the optional invoicing app, is a separate download on the same page: `LedgelineInvoicer-<version>-arm64.dmg`. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
+**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). It needs macOS 14 or later. The app is signed and notarized. Drag it to Applications. [Ledgeline Invoicer](invoicer/index.md), the optional invoicing app, and [Ledgeline Reporter](reporter/index.md), the optional app for reports and dashboards, are separate downloads on the same page: `LedgelineInvoicer-<version>-arm64.dmg` and `LedgelineReporter-<version>-arm64.dmg`. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
 
-**Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger` 2.0. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer has its own MSIs on the same page. Both apps need the Microsoft Edge WebView2 runtime, which Windows 11 includes; on Windows 10, the app links to Microsoft's installer if it's missing.
+**Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger` 2. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer and Ledgeline Reporter have their own MSIs on the same page. All three apps need the Microsoft Edge WebView2 runtime, which Windows 11 includes; on Windows 10, the app links to Microsoft's installer if it's missing.
 
-**Windows, portable.** `Ledgeline-<version>-windows-x64-portable.zip` (or `-arm64-`) installs nothing. Unzip it anywhere you can write to, a USB stick included, and run `ledgeline.exe`. The `Ledgeline` folder holds both apps and `hledger`, and its `data` subfolder holds their settings and recent files. Recent files on the same drive as the folder still open when the stick gets a different drive letter. Bank-sync and AI keys stay in each PC's Windows Credential Manager, so set them up again on a new PC. Windows marks files from a downloaded zip, so SmartScreen asks about each app the first time. To skip that, right-click the zip, choose **Properties → Unblock**, then unzip it. Delete `data` to keep settings in your Windows profile instead.
+**Windows, portable.** `Ledgeline-<version>-windows-x64-portable.zip` (or `-arm64-`) installs nothing. Unzip it anywhere you can write to, a USB stick included, and run `ledgeline.exe`. The `Ledgeline` folder holds all three apps and `hledger`, and its `data` subfolder holds their settings and recent files. Recent files on the same drive as the folder still open when the stick gets a different drive letter. Bank-sync and AI keys stay in each PC's Windows Credential Manager, so set them up again on a new PC. Windows marks files from a downloaded zip, so SmartScreen asks about each app the first time. To skip that, right-click the zip, choose **Properties → Unblock**, then unzip it. Delete `data` to keep settings in your Windows profile instead.
 
 **Nix (macOS and Linux).** Run it straight from the flake:
 
@@ -46,11 +46,11 @@ cargo install ledgeline                                                       # 
 cargo install ledgeline --no-default-features --features watcher,external-tools  # no window; serves the UI to your browser
 ```
 
-The headless build prints a `http://127.0.0.1:PORT/#token=…` address. Open it in your browser.
+The headless build prints a `http://127.0.0.1:PORT/#token=…` address. Open it in your browser. The other two apps install the same way, with `cargo install ledgeline-invoicer` and `cargo install ledgeline-reporter`.
 
-Imports need hledger 1.40 or newer. The macOS and Windows apps and the Nix package come with hledger 2.0. A Cargo install looks for `hledger` on your `PATH` and lets you point it at a binary if it can't find one. See [Imports](imports/index.md).
+Ledgeline doesn't need hledger installed, imports included. A few rules-file features and some of the assistant's reports still run hledger when it's there. The macOS and Windows apps and the Nix package come with hledger 2 (a development build, 2.0.99). A Cargo install looks for `hledger` 1.40 or newer on your `PATH`, and you can point it at a binary. See [Imports](imports/index.md#what-you-need-first).
 
-Ledgeline 0.5.0 reads every journal the way hledger 2.0 does. A journal without lots reads the same as before. See [hledger 2](hledger-2.md) for what changed.
+Since 0.5.0, Ledgeline reads every journal the way hledger 2 does. A journal without lots reads the same as before. See [hledger 2](hledger-2.md) for what changed.
 
 ## Opening a journal
 

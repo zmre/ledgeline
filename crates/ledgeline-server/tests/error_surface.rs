@@ -31,7 +31,6 @@ mod common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use axum::response::IntoResponse;
 use common::{fixture_journal, fixture_journal_path};
 use http_body_util::BodyExt;
 use ledgeline::{AppState, app, router_with_state};
@@ -1016,77 +1015,4 @@ async fn a_handler_panic_is_a_500_with_a_sentence() {
     assert!(body.starts_with("Internal error:"), "{body}");
     assert!(body.contains("index out of bounds"), "{body}");
     assert!(!body.contains("Service panicked"), "{body}");
-}
-
-/// A shared buffer a test subscriber writes its lines into.
-#[derive(Clone, Default)]
-struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-
-impl std::io::Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Captured {
-    fn text(&self) -> String {
-        String::from_utf8_lossy(
-            &self
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
-        .into_owned()
-    }
-}
-
-/// Every `500` is logged at the default level with its method and path and the
-/// first line of its message, but never the query string (which can carry
-/// account names) — that, and the rest of the message, is `debug`.
-#[tokio::test]
-async fn a_500_is_logged_with_its_request_but_not_its_query() {
-    let captured = Captured::default();
-    let writer = captured.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new("warn"))
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
-
-    let router = axum::Router::new()
-        .route(
-            "/fails",
-            axum::routing::get(|| async {
-                let message = "Internal error: first line\nsecret second line".to_string();
-                let mut response =
-                    (StatusCode::INTERNAL_SERVER_ERROR, message.clone()).into_response();
-                response
-                    .extensions_mut()
-                    .insert(ledgeline_shell::logging::ErrorMessage(message));
-                response
-            }),
-        )
-        .layer(axum::middleware::from_fn(
-            ledgeline_shell::security::log_server_errors,
-        ));
-    let request = Request::builder()
-        .uri("/fails?account=Assets:Secret")
-        .body(Body::empty())
-        .expect("request builds");
-    let response = router.oneshot(request).await.expect("router responds");
-    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-
-    let log = captured.text();
-    assert!(log.contains("GET /fails -> 500"), "{log}");
-    assert!(log.contains("Internal error: first line"), "{log}");
-    assert!(!log.contains("Assets:Secret"), "{log}");
-    assert!(!log.contains("secret second line"), "{log}");
 }

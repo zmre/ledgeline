@@ -5,8 +5,6 @@ export type View = "document" | "dashboard" | "slides";
 
 export const VIEWS: readonly View[] = ["dashboard", "document", "slides"];
 
-export const isView = (value: unknown): value is View => typeof value === "string" && (VIEWS as readonly string[]).includes(value);
-
 /** One report in the open folder (`GET /api/folder`). */
 export interface ReportSummary {
     /** Root-relative markdown path, `reports/health.md`. */

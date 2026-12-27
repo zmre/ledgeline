@@ -438,15 +438,6 @@ impl Command {
             | Self::Cashflow => Commands::COMPOUND,
         }
     }
-
-    /// Whether it is one of the four compound reports.
-    #[must_use]
-    pub const fn is_compound(self) -> bool {
-        matches!(
-            self,
-            Self::BalanceSheet | Self::BalanceSheetEquity | Self::IncomeStatement | Self::Cashflow
-        )
-    }
 }
 
 #[cfg(test)]

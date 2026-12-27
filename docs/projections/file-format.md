@@ -115,7 +115,7 @@ line **flat**. It never makes the file fail to load.
 **`opening:` belongs to an asset row and nothing else.** It carries a bare
 number in the row's own commodity, because hledger ends a tag's value at a
 comma, so `$200,000` would read back as `$200`.
-[Asset rows](asset-rows.md#the-opening-tag-restates-the-balance-and-says-so)
+[Asset rows](asset-rows.md#the-opening-tag-restates-the-balance)
 describes what the engine does with it.
 
 **`line:` links the two steps of a step change.** A step is a permanent

@@ -1692,8 +1692,8 @@
           desktop-file-validate "$out/share/applications/ledgeline-reporter.desktop"
         '';
       # --- Push gate: formatters + `just pre-push` ----------------------------
-      # Both formatters CI cares about, then everything else a laptop can check
-      # of what CI gates on (`just pre-push`), run before a push leaves the
+      # Both formatters CI cares about, then what CI gates on except the
+      # Invoicer's browser tests (`just pre-push`), run before a push leaves the
       # machine. Entering `nix develop` installs the hook into
       # `.git/hooks/pre-push`; there is nothing to run by hand.
       #
@@ -1741,9 +1741,10 @@
           # likely to be edited by someone who is not set up for Nix. Nothing in
           # CI checks Nix formatting, so this hook is the only thing that does.
           alejandra.enable = true;
-          # Everything else CI gates on that a laptop can run: audits, the
-          # spaNodeModules pin check, clippy, lint, svelte-check, both vitest
-          # passes, cargo test and Playwright (see `pre-push` in the justfile).
+          # What else CI gates on: audits, the spaNodeModules pin check, clippy,
+          # lint, svelte-check, both vitest passes, cargo test and Ledgeline's
+          # Playwright suite. Not the Invoicer's or Reporter's (see `pre-push`
+          # in the justfile).
           # Minutes, not seconds — it used to be a command to remember instead,
           # and the failures it catches kept reaching CI anyway. `git push
           # --no-verify` is the escape hatch.
@@ -1753,7 +1754,7 @@
           # that matters.
           just-pre-push = {
             enable = true;
-            name = "just pre-push (everything CI gates on)";
+            name = "just pre-push (audits, lint, tests, Ledgeline e2e)";
             entry = "${pkgs.writeShellScript "ledgeline-just-pre-push" ''
               # git exports GIT_DIR, GIT_INDEX_FILE and friends to hooks. Left
               # in place, every `git` the test suites run in a temp repo acts

@@ -43,10 +43,10 @@
         priority: PRIORITY.overlay,
         modal: true,
         bindings: [
-            {keys: "mod+Enter", label: "Full entry: add a row", group: "Track", fields: true, enabled: inForm, run: () => form?.addRow()},
-            {keys: "mod+Backspace", label: "Full entry: remove the row", group: "Track", fields: true, enabled: inForm, run: () => form?.dropRow()},
-            {keys: "alt+ArrowUp", label: "Full entry: move the row up", group: "Track", fields: true, enabled: inForm, run: () => form?.shiftRow(-1)},
-            {keys: "alt+ArrowDown", label: "Full entry: move the row down", group: "Track", fields: true, enabled: inForm, run: () => form?.shiftRow(1)},
+            {keys: "mod+Enter", label: "Full entry: add a row", group: "Metrics", fields: true, enabled: inForm, run: () => form?.addRow()},
+            {keys: "mod+Backspace", label: "Full entry: remove the row", group: "Metrics", fields: true, enabled: inForm, run: () => form?.dropRow()},
+            {keys: "alt+ArrowUp", label: "Full entry: move the row up", group: "Metrics", fields: true, enabled: inForm, run: () => form?.shiftRow(-1)},
+            {keys: "alt+ArrowDown", label: "Full entry: move the row down", group: "Metrics", fields: true, enabled: inForm, run: () => form?.shiftRow(1)},
         ],
     });
 

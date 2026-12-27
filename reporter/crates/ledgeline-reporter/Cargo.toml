@@ -110,7 +110,6 @@ test-fakes = ["ai", "ledgeline-assistant/test-fakes", "ledgeline-sync?/test-fake
 gui = [
     "server",
     "ledgeline-shell/gui",
-    "dep:wry",
     "dep:tao",
     "dep:muda",
     "dep:rfd",
@@ -164,8 +163,8 @@ async-trait = { version = "0.1", optional = true }
 # Library parts only (the workspace entry has no default features).
 ledgeline-sync = { workspace = true, optional = true }
 
-# The desktop window (`gui`). The same versions as ledgeline-shell's.
-wry = { version = "0.58", optional = true }
+# The desktop window (`gui`). The same versions as ledgeline-shell's, which
+# brings the webview (wry).
 tao = { version = "0.38", optional = true }
 muda = { version = "0.22", optional = true }
 rfd = { version = "0.18", optional = true }

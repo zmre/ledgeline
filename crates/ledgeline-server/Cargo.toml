@@ -89,7 +89,6 @@ test-fakes = ["ledgeline-assistant?/test-fakes", "ledgeline-sync/test-fakes"]
 gui = [
     "watcher",
     "ledgeline-shell/gui",
-    "dep:wry",
     "dep:tao",
     "dep:muda",
     "dep:rfd",
@@ -101,7 +100,6 @@ ledgeline-core = { workspace = true }
 # The binary's global allocator (`mimalloc` feature). Builds mimalloc's C with
 # `cc`; no system library, nothing to ship.
 mimalloc = { version = "0.1", default-features = false, optional = true }
-dunce = { workspace = true }
 # The token and Host guard, CSP, SPA embed, app dirs, recents and the GUI boot
 # pieces, shared with the invoicer. Its `gui` feature follows ours. Its
 # `http-client` is the outbound `reqwest` builder (prices, sync, assistant),
@@ -174,9 +172,8 @@ ledgeline-apple-email-import = { workspace = true }
 # Locate the per-user config directory for the "recently opened journals" store
 # (used in both the GUI and headless builds).
 dirs = "7"
-# Desktop GUI stack (gated by the `gui` feature). On macOS wry links the system
-# WKWebView; Linux needs webkitgtk (see flake.nix).
-wry = { version = "0.58", optional = true }
+# Desktop GUI stack (gated by the `gui` feature). The webview itself (wry) is
+# ledgeline-shell's; Linux needs webkitgtk for it (see flake.nix).
 tao = { version = "0.38", optional = true }
 muda = { version = "0.22", optional = true }
 rfd = { version = "0.18", optional = true }

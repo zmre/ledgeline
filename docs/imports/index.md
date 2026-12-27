@@ -29,7 +29,7 @@ Ledgeline also needs a journal file it can write to. If it was started without o
 
 ## Supported formats
 
-Ledgeline converts whatever you drop into one CSV, then hands that CSV to hledger with the rules file you choose.
+Ledgeline converts whatever you drop into one CSV, then reads that CSV with the rules file you choose.
 
 | Format | Extensions | Notes |
 | --- | --- | --- |

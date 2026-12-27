@@ -45,7 +45,7 @@ Reporter checks that none of these files has changed right before each hledger r
 
 The error names the file and line, never the text of the command.
 
-The same check guards every way Reporter runs hledger: blocks in the app, Track's goals, automatic and manual snapshots, the `query`, `render`, `embed` and `check --run` commands, and the assistant. The assistant reaches hledger's reports only through `run_source`; Ledgeline's raw `hledger` and `totals` tools, which run hledger past the allowlist and this check, aren't offered in Reporter. Its proposal checks (`hledger check` on a copy of the books, before and after) don't run hledger for books the check refuses; Ledgeline answers them itself from the books it has read.
+The same check guards every way Reporter runs hledger: blocks in the app, goals on the Metrics tab, automatic and manual snapshots, the `query`, `render`, `embed` and `check --run` commands, and the assistant. The assistant reaches hledger's reports only through `run_source`; Ledgeline's raw `hledger` and `totals` tools, which run hledger past the allowlist and this check, aren't offered in Reporter. Its proposal checks (`hledger check` on a copy of the books, before and after) don't run hledger for books the check refuses; Ledgeline answers them itself from the books it has read.
 
 ## Files outside the folder
 

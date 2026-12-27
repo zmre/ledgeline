@@ -154,9 +154,6 @@ export const setGoal = (
 export const declareCommodity = (journal: string, unit: string, near?: string): Promise<{file: string; line: string; changed: boolean}> =>
     request("POST", "/api/track/commodity", {journal, unit, near});
 
-export const saveAsTracker = (journal: string, account: string, kind: TrackerKind, unit?: string): Promise<{missingCommodity: string | null}> =>
-    request("POST", "/api/track/save-as-tracker", {journal, account, kind, unit});
-
 export interface NewTrackerInput {
     journal?: string;
     account: string;
