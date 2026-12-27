@@ -1118,6 +1118,18 @@ pub(crate) struct UpdatePlan {
     pub(crate) symbols: Vec<WirePriceSymbol>,
 }
 
+impl UpdatePlan {
+    /// Whether this plan is for the journal at `main` ([`main_key`]).
+    pub(crate) fn is_for(&self, main: &FsPath) -> bool {
+        main_key(&self.location) == main
+    }
+}
+
+/// Which journal `location` is: its main file's key.
+pub(crate) fn main_key(location: &JournalLocation) -> PathBuf {
+    location.key(location.main())
+}
+
 /// Phase 1: work out what to fetch, route every symbol to its file
 /// ([`route`]), and read each existing file it names.
 ///

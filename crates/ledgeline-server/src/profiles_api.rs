@@ -214,7 +214,8 @@ pub(crate) async fn profiles(
     Query(query): Query<ProfilesQuery>,
 ) -> Result<Response, AppError> {
     let symbols = parse_symbol_list(query.symbols.as_deref(), MAX_SYMBOLS)?;
-    let planned = plan(&state.snapshot().journal, &symbols);
+    let books = state.snapshot();
+    let planned = plan(&books.journal, &symbols);
 
     // No consent, no Yahoo: neither a request nor an earlier answer from the
     // cache, so "tags only" means exactly that.
@@ -237,7 +238,7 @@ pub(crate) async fn profiles(
     }
 
     let profiles = state.profiles();
-    let cached = profiles.cache.snapshot(&state).await?;
+    let cached = profiles.cache.snapshot(&books).await?;
     let now = unix_now();
     let wanted: BTreeSet<String> = planned
         .iter()
@@ -271,7 +272,7 @@ pub(crate) async fn profiles(
         drop(cached); // so the merge need not copy a snapshot nobody reads
         profiles
             .cache
-            .update(&state, |entries| entries.0.extend(found))
+            .update(&state, &books, |entries| entries.0.extend(found))
             .await?
     };
 

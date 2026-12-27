@@ -56,7 +56,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::AppState;
 use crate::error::AppError;
 use crate::reports_api::{
     HoldingsSeriesQuery, compute, live_report_prices, shown_stocks_series, stocks_series_request,
@@ -66,6 +65,7 @@ use crate::security::no_store_json;
 use crate::sidecar::{FETCH_CONCURRENCY, Sidecar, parse_symbol_list};
 use crate::yahoo::{FetchedPrice, YahooError};
 use crate::yahoo_history::{HistoryFeed, one_per_date};
+use crate::{AppState, Snapshot};
 
 /// One benchmark: a dividend-adjusted ETF proxy for a standard measure.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -394,12 +394,12 @@ fn parse_benchmarks(raw: Option<&str>) -> Result<Vec<&'static str>, AppError> {
 /// values, not numbers a client sends back.
 fn prepare(
     state: &AppState,
+    books: &Snapshot,
     symbols: BenchmarksQuery,
     series_query: HoldingsSeriesQuery,
 ) -> Result<Prepared, AppError> {
     let wanted = parse_benchmarks(symbols.symbols.as_deref())?;
-    let snapshot = state.snapshot();
-    let journal = &snapshot.journal;
+    let journal = &books.journal;
     // `series_query.symbols` read THIS route's `symbols` — the benchmark list
     // — so the holdings filter is swapped in from `holdings`.
     let series_query = series_query.with_symbols(symbols.holdings);
@@ -431,8 +431,10 @@ pub(crate) async fn benchmarks(
     Query(symbols): Query<BenchmarksQuery>,
     Query(series_query): Query<HoldingsSeriesQuery>,
 ) -> Result<Response, AppError> {
-    let prep_state = state.clone();
-    let Json(prepared) = compute(move || prepare(&prep_state, symbols, series_query)).await?;
+    let books = state.snapshot();
+    let (prep_state, prep_books) = (state.clone(), Arc::clone(&books));
+    let Json(prepared) =
+        compute(move || prepare(&prep_state, &prep_books, symbols, series_query)).await?;
 
     let (Some(first), Some(last)) = (prepared.points.first(), prepared.points.last()) else {
         return Ok(no_store_json(WireBenchmarks {
@@ -459,7 +461,7 @@ pub(crate) async fn benchmarks(
     let need_through = weekday_on_or_before(last.date.as_str().min(yesterday.as_str()));
 
     let cache = state.benchmark_cache();
-    let cached = cache.snapshot(&state).await?;
+    let cached = cache.snapshot(&books).await?;
     // Owned symbols: a borrowed one in a stream item trips rustc's
     // higher-ranked `Send` check on the handler's future.
     let jobs: Vec<(String, String)> = prepared
@@ -504,7 +506,9 @@ pub(crate) async fn benchmarks(
         cached
     } else {
         drop(cached); // so the merge need not copy a snapshot nobody reads
-        cache.update(&state, |cache| cache.0.extend(fresh)).await?
+        cache
+            .update(&state, &books, |cache| cache.0.extend(fresh))
+            .await?
     };
 
     let benchmarks = prepared

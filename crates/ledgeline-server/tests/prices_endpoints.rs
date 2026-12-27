@@ -85,8 +85,8 @@ struct FakeFeed {
     /// Tickers whose replies don't say their currency.
     silent: Vec<&'static str>,
     requests: Arc<AtomicUsize>,
-    /// Run with each latest-close ticker as it is fetched: a test's way to
-    /// change the journal while the button's fetch is in flight.
+    /// Run with each ticker as it is fetched: a test's way to change the
+    /// journal while a fetch is in flight.
     during_fetch: Option<Arc<FetchHook>>,
 }
 
@@ -103,7 +103,7 @@ impl FakeFeed {
         }
     }
 
-    /// Run `hook` with each ticker the button fetches, mid-fetch.
+    /// Run `hook` with each ticker fetched, mid-fetch.
     fn during_fetch(mut self, hook: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.during_fetch = Some(Arc::new(hook));
         self
@@ -184,6 +184,9 @@ impl PriceFeed for FakeFeed {
         from: &str,
     ) -> Result<Vec<FetchedPrice>, YahooError> {
         self.requests.fetch_add(1, Ordering::SeqCst);
+        if let Some(hook) = &self.during_fetch {
+            hook(ticker);
+        }
         match self.history.get(ticker) {
             Some(FakeHistory::Closes(closes)) => Ok(closes
                 .iter()
@@ -1142,6 +1145,32 @@ fn auto_feed() -> FakeFeed {
             ]),
         ),
     ])
+}
+
+/// Other books opened while the closes are being fetched never get the first
+/// books' prices, even when both hold the same security.
+#[tokio::test]
+async fn an_auto_run_writes_nothing_once_other_books_are_open() {
+    let other = TempDir::new().expect("temp dir");
+    std::fs::write(other.path().join("main.journal"), AUTO_MAIN).expect("write main");
+    std::fs::write(other.path().join("prices.journal"), AUTO_PRICES).expect("write prices");
+    let app: Arc<std::sync::OnceLock<AppState>> = Arc::default();
+    let opened = Arc::clone(&app);
+    let next = other.path().join("main.journal");
+    let tree = auto_tree(auto_feed().during_fetch(move |_| {
+        if let Some(state) = opened.get() {
+            state.rebind_editor(&next).expect("the other books open");
+        }
+    }));
+    assert!(app.set(tree.state.clone()).is_ok());
+
+    tree.state.run_auto_prices_once(friday_evening()).await;
+    assert!(tree.requests() > 0, "the run did fetch");
+    assert_eq!(
+        std::fs::read_to_string(other.path().join("prices.journal")).expect("read"),
+        AUTO_PRICES
+    );
+    assert_eq!(tree.read("prices.journal"), AUTO_PRICES);
 }
 
 /// The whole tick: each symbol's missing weeks and the latest close, one
