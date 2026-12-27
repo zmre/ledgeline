@@ -13,7 +13,7 @@
 <script lang="ts">
     import {untrack} from "svelte";
     import {registerNativeOverlay} from "#ui/native/bridge.svelte.js";
-    import {parseAmountInput} from "#lib/api/editMapping.js";
+    import {amountInputProblem, markFor, parseAmountInput} from "#lib/api/editMapping.js";
     import {canChangePeriod} from "#lib/budget/target.js";
     import {BUDGET_PERIODS, type AccountReference, type BudgetPeriod, type GoalDraft, type GoalSubmission} from "#lib/budget/types.js";
     import type {AmountStyle} from "#lib/domain/types.js";
@@ -91,7 +91,10 @@
     let account = $state(untrack(() => draft.account));
     let amount = $state(untrack(() => draft.amount));
 
-    const parsed = $derived(parseAmountInput(amount));
+    // The goal's own decimal mark; a new goal's commodity is the engine's to choose, so the journal's.
+    const mark = markFor(untrack(() => draft.goal?.entry?.commodity));
+    const parsed = $derived(parseAmountInput(amount, mark));
+    const amountProblem = $derived(amountInputProblem(amount, mark));
     const accountValid = $derived(account.trim() !== "");
     // A goal this rule already states. Not an error in the form — nothing typed
     // here is wrong — but a save the engine would refuse, so it is said here and
@@ -111,6 +114,10 @@
         onAccountChange(account.trim(), period);
     });
 
+    /** The history, once it is the one for the account and period on the form: until then the last answer is about another. */
+    const answered = $derived(reference !== null && reference.account === account.trim() && reference.interval === period ? reference : null);
+    const inverted = $derived(answered?.inverted === true);
+
     const periodLabel = $derived(BUDGET_PERIODS.find((p) => p.id === period)?.label ?? period);
 
     /**
@@ -123,7 +130,6 @@
      */
     const preview = $derived.by(() => {
         if (parsed === null || !accountValid) return null;
-        const inverted = reference?.inverted === true && reference.account === account.trim();
         const sign = inverted ? "-" : "";
         const commodity = draft.goal?.entry?.commodity ?? "";
         return `(${account.trim()})  ${commodity}${sign}${amount.trim()}`;
@@ -194,7 +200,12 @@
                 {/if}
             </label>
 
-            <ReferenceStrip view={referenceView} {reference} error={referenceError} {styles} />
+            <ReferenceStrip
+                view={referenceView === "data" && answered === null ? "loading" : referenceView}
+                reference={answered}
+                error={referenceError}
+                {styles}
+            />
 
             <label class="form-control">
                 <span class="label-text mb-1 block text-xs text-muted">
@@ -207,11 +218,11 @@
                     bind:value={amount}
                     placeholder="400"
                     aria-label="Amount"
-                    aria-invalid={amount.trim() !== "" && parsed === null}
+                    aria-invalid={amountProblem !== null}
                 />
-                {#if amount.trim() !== "" && parsed === null}
-                    <span class="mt-1 text-xs text-error-text">That isn't a number.</span>
-                {:else if reference?.inverted === true}
+                {#if amountProblem !== null}
+                    <span class="mt-1 text-xs text-error-text" data-testid="goal-amount-problem">{amountProblem}</span>
+                {:else if inverted}
                     <!-- Said out loud, because it is the one place the app writes
                          a different number than the one that was typed. -->
                     <span class="mt-1 text-xs text-muted">This is an income account, so hledger records it as a negative amount.</span>

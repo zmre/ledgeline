@@ -151,6 +151,7 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 - **Reporter: templates and args files behind a link out of the folder are refused.** A `file=` template or an `@x.args` file was read when a folder on its path was a link leading out of the folder you opened, though both must be inside it.
 - **Review edits are cleared once an import has landed.** They stayed after a successful import, so pressing the button again sent them a second time, and the QuickBooks conflicts on screen were the ones from before the import.
 - **Projections keep the scenario you opened and the edits you made.** Opening a saved scenario while the starting one was still loading could replace it, and an edit made while a save was running was marked as saved, so opening another file dropped it without asking.
+- **The budget goal window shows the history of the account and period on the form.** It showed the previous ones until the new figures arrived. An amount it cannot read now says why.
 
 ## 0.5.0
 
