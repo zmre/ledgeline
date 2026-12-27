@@ -418,7 +418,12 @@ fn refusal(result: Result<Inputs, InputsError>) -> (Option<IncludeRefusal>, Stri
     match result {
         Err(error @ InputsError::Refused { .. }) => {
             let text = error.to_string();
-            assert!(text.contains("did not run"), "{text}");
+            // Said only by a build that could have run hledger.
+            assert_eq!(
+                text.contains("did not run"),
+                cfg!(feature = "hledger"),
+                "{text}"
+            );
             match error {
                 InputsError::Refused { refusal, .. } => (refusal, text),
                 _ => unreachable!(),
