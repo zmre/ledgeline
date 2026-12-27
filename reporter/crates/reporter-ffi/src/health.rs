@@ -338,6 +338,15 @@ impl HealthBooks {
         self.work(|books| Ok(books.take_over(&writer)?.into()))
     }
 
+    /// The last day the books have a figure for: where a device that starts
+    /// writing, or starts again, picks up.
+    ///
+    /// # Errors
+    /// As [`Self::take_over`], or [`HealthError::NotDownloaded`].
+    pub fn last_day(&self) -> Result<Option<String>, HealthError> {
+        self.work(core::HealthBooks::last_day)
+    }
+
     /// Write `data` from now on.
     ///
     /// # Errors

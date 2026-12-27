@@ -162,12 +162,14 @@ final class HealthDesk {
         }
     }
 
-    /// Write from this device: again, or instead of another one.
+    /// Write from this device: again, or instead of another one. From the last
+    /// day the books have, however long nothing was written.
     func resume() async throws {
         try await self.working("Reading Health…") { books in
             let settings = try await self.inTurn(books) { [name] in try $0.takeOver(writer: name) }
             try await self.ask(for: settings.data.compactMap(HealthType.init(rawValue:)))
-            self.begin(books, settings, [])
+            let last = try await self.inBooks(books) { try $0.lastDay() }
+            self.begin(books, settings, [], through: last ?? settings.start)
             try await self.write(since: nil)
         }
     }
@@ -236,8 +238,10 @@ final class HealthDesk {
         try await self.store.requestAuthorization(toShare: [], read: types.reduce(into: []) { $0.formUnion($1.asked) })
     }
 
-    private func begin(_ books: SavedBooks, _ settings: HealthSettings, _ parts: [HealthPart]) {
-        self.here = Here(books: books.id, data: settings.data, through: LogLine.iso(.now), updated: .now)
+    private func begin(
+        _ books: SavedBooks, _ settings: HealthSettings, _ parts: [HealthPart], through: String = LogLine.iso(.now)
+    ) {
+        self.here = Here(books: books.id, data: settings.data, through: through, updated: .now)
         self.note(parts, settings)
         self.observe()
     }

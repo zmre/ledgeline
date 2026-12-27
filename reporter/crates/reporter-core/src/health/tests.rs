@@ -219,6 +219,29 @@ fn only_the_named_device_writes_until_another_takes_over() {
     assert!(books.write("iPhone A1", &steps).is_err());
 }
 
+/// A device that starts again picks up at the last day there is, however long
+/// ago that was; a line of the user's own isn't one of Reporter's days.
+#[test]
+fn the_last_day_is_the_latest_figure_of_any_year() {
+    let (vault, books) = books(vault());
+    assert!(matches!(books.last_day(), Err(HealthError::NotSetUp)));
+    books.set_up(&setup(), &everything()).expect("set up");
+    assert_eq!(books.last_day().expect("reads"), Some("2026-12-20".into()));
+
+    let of = |text: &str| {
+        let path = VaultPath::new("health/health-2026.csv").expect("a path");
+        let (_, revision) = vault.read_pinned(&path, None).expect("reads");
+        vault
+            .replace(&path, text.as_bytes(), &revision)
+            .expect("writes");
+        books.last_day().expect("reads")
+    };
+    let mine = "2026-12-24 mood,2026-12-24,mood,4,pts,\n";
+    let steps = "2026-10-01 steps,2026-10-01,steps,900,steps,\n";
+    assert_eq!(of(&format!("{steps}{mine}")), Some("2026-10-01".into()));
+    assert_eq!(of(mine), Some("2025-12-31".into()), "the year before");
+}
+
 #[test]
 fn nothing_from_health_writes_nothing() {
     let (vault, books) = books(vault());
