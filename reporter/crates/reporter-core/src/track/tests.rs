@@ -584,6 +584,89 @@ fn minutes_go_to_a_timedot_file_as_minutes() {
     assert!(logged.text.ends_with(" 30m\n"), "{}", logged.text);
 }
 
+/// Hours in a time file read as the minutes a tracker counts, everywhere the
+/// card's reading is shown, and its journal entries stay as they are.
+#[test]
+fn a_tracker_in_minutes_reads_its_time_files_in_minutes() {
+    let vault = Arc::new(
+        MemVault::with_root("/books")
+            .with_file(
+                "main.journal",
+                "account focus  ; track: duration, unit: min\n\
+                 include time.timedot\ninclude clock.timeclock\n\n\
+                 ~ daily\n    (focus)  30 min\n\n\
+                 2026-12-04 journal\n    (focus)  40 min\n",
+            )
+            .with_file(
+                "time.timedot",
+                "2026-12-05\n    focus  10m\n    focus  20m\n\n2026-12-06\n    focus  20m\n",
+            )
+            .with_file(
+                "clock.timeclock",
+                "i 2026-12-06 09:00:00 focus\no 2026-12-06 09:15:00 focus\n",
+            ),
+    );
+    let journal = parse_journal_in(&*vault, &path("main.journal"), &Default::default())
+        .expect("parses")
+        .journal;
+    let trackers = Trackers::read(&journal);
+    assert_eq!(trackers.warnings, []);
+    let tracker = trackers.get("focus").expect("a tracker");
+    let goals = goals::goals(&journal, tracker);
+    let card = summary::card(&journal, tracker, &goals, "2026-12-07").expect("a card");
+    let days: Vec<_> = card.days[3..].iter().map(|d| (d.value, d.done)).collect();
+    assert_eq!(
+        days,
+        [
+            (Some(dec("40")), true),
+            (Some(dec("30")), true),
+            (Some(dec("35")), true),
+            (None, false)
+        ]
+    );
+    assert_eq!(card.streak.map(|s| s.current), Some(3));
+
+    let entries: Vec<_> = summary::recent(&journal, tracker, 9)
+        .into_iter()
+        .map(|e| (e.date, e.value.map(entry::plain), e.unit))
+        .collect();
+    let min = |date: &str, value: &str| (date.to_string(), Some(value.to_string()), "min".into());
+    assert_eq!(
+        entries,
+        [
+            min("2026-12-06", "15"),
+            min("2026-12-06", "20"),
+            min("2026-12-05", "20"),
+            min("2026-12-05", "10"),
+            min("2026-12-04", "40"),
+        ]
+    );
+
+    let card = summary::card(&journal, tracker, &goals, "2026-12-06").expect("a card");
+    let glance = glance::glance("main.journal", &journal, tracker, &card);
+    assert_eq!(glance.value.as_deref(), Some("35 min"));
+    assert_eq!(glance.goal.map(|g| g.words).as_deref(), Some("goal met"));
+}
+
+#[test]
+fn a_tracker_in_hours_counts_a_timeclocks_hours_by_any_name() {
+    let vault = MemVault::with_root("/books")
+        .with_file(
+            "main.journal",
+            "account code  ; track: duration, unit: hours\ninclude clock.timeclock\n",
+        )
+        .with_file(
+            "clock.timeclock",
+            "i 2026-12-07 09:00:00 code\no 2026-12-07 10:30:00 code\n",
+        );
+    let journal = parsed(&vault);
+    let trackers = Trackers::read(&journal);
+    assert_eq!(trackers.warnings, []);
+    let tracker = trackers.get("code").expect("a tracker");
+    let card = summary::card(&journal, tracker, &Goals::default(), "2026-12-07");
+    assert_eq!(card.and_then(|c| c.value), Some(dec("1.5")));
+}
+
 #[test]
 fn a_timeclock_session_may_run_past_midnight() {
     for (range, ends) in [

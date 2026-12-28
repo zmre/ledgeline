@@ -18,13 +18,14 @@
 //! `tags:` (space-separated chip names), `file:`, `from:` and `scale:`
 //! (`1-5`). An unreadable value is a warning and the tag is ignored.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ledgeline_core::Dec;
 use ledgeline_core::model::{AccountName, Journal, Posting, PostingType, Transaction};
 use ledgeline_core::wire::account_tag_map;
 
 use super::TrackError;
+use super::quick::duration_unit;
 use crate::Warning;
 use crate::render::Better;
 use crate::render::hints::leading_number;
@@ -253,6 +254,8 @@ struct Seen {
     latest_commodity: Option<(String, String)>,
     /// How many amounts each (named) commodity carries.
     commodities: BTreeMap<String, usize>,
+    /// The (named) commodities of its entries outside time files.
+    outside_time_files: BTreeSet<String>,
 }
 
 impl Seen {
@@ -505,6 +508,12 @@ fn tracker(
             .keys()
             .map(String::as_str)
             .filter(|c| *c != unit && !unit_aliases.iter().any(|a| a == c))
+            // A time file's hours are read in the tracker's unit of time.
+            .filter(|c| {
+                kind != Kind::Duration
+                    || duration_unit(unit).is_none()
+                    || seen.outside_time_files.contains(*c)
+            })
             .collect();
         if !excluded.is_empty() {
             warnings.push(Warning::new(
@@ -597,6 +606,9 @@ fn seen_accounts(journal: &Journal) -> HashMap<String, Seen> {
                 )
                 .filter(|c| !c.is_empty());
             for commodity in named {
+                if !time {
+                    entry.outside_time_files.insert(commodity.clone());
+                }
                 *entry.commodities.entry(commodity.clone()).or_default() += 1;
             }
             if let Some(commodity) = commodity

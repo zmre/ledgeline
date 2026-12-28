@@ -433,7 +433,7 @@ pub(super) fn not_the_unit(tracker: &Tracker, word: &str) -> TrackError {
 }
 
 /// Minutes per unit for `h`/`m` words.
-fn duration_unit(word: &str) -> Option<i128> {
+pub(super) fn duration_unit(word: &str) -> Option<i128> {
     match word.to_ascii_lowercase().as_str() {
         "h" | "hr" | "hrs" | "hour" | "hours" => Some(60),
         "m" | "min" | "mins" | "minute" | "minutes" => Some(1),

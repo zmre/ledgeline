@@ -784,13 +784,33 @@ fn in_units(seconds: u32, unit_minutes: i128) -> Result<Dec, TrackError> {
 /// from minutes was rounded (`10m` is 0.166667), so one within a hundredth of
 /// a second of a whole second is that second.
 fn time_quantity(tracker: &Tracker, number: Dec) -> Result<TimeQty, TrackError> {
-    let unit_nanos = minutes_per_unit(tracker).unwrap_or(60) * NANOS_PER_MINUTE;
-    let exact = TimeQty::from_dec(number, unit_nanos).ok_or_else(too_long)?;
+    let unit_minutes = minutes_per_unit(tracker).unwrap_or(60);
+    to_the_second(number, unit_minutes).ok_or_else(too_long)
+}
+
+/// `number` units of `unit_minutes` minutes, or the whole second it is
+/// within a hundredth of.
+fn to_the_second(number: Dec, unit_minutes: i128) -> Option<TimeQty> {
+    let exact = TimeQty::from_dec(number, unit_minutes * NANOS_PER_MINUTE)?;
     let seconds = (exact.nanos() + NANOS_PER_SECOND / 2).div_euclid(NANOS_PER_SECOND);
     if (exact.nanos() - seconds * NANOS_PER_SECOND).abs() > NANOS_PER_SECOND / 100 {
-        return Ok(exact);
+        return Some(exact);
     }
-    TimeQty::from_dec(Dec::new(seconds, 0), NANOS_PER_SECOND).ok_or_else(too_long)
+    TimeQty::from_dec(Dec::new(seconds, 0), NANOS_PER_SECOND)
+}
+
+/// The `hours` a time file holds, in `tracker`'s unit of time; none when it
+/// isn't a duration with one.
+pub(super) fn hours_in_unit(tracker: &Tracker, hours: Dec) -> Option<Dec> {
+    tracker
+        .unit
+        .as_deref()
+        .filter(|_| tracker.kind == Kind::Duration)?;
+    match minutes_per_unit(tracker)? {
+        60 => Some(hours),
+        // The parser rounds hours (`20m` is 0.3333333333).
+        _ => to_the_second(hours, 60).map(TimeQty::minutes),
+    }
 }
 
 /// The time file's new text with the entry added.

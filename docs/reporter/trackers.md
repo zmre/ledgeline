@@ -51,6 +51,8 @@ You can set all of these in Settings → Accounts (<kbd>g</kbd> <kbd>a</kbd>), w
 | `score` | `(mood)  4 pts`, refused outside `scale:` | the mean per period |
 | `money` | `expenses:coffee  $4.50` with the `from:` account as the other leg | the usual money reports |
 
+hledger reads every entry in a timedot or timeclock file as hours. For a `duration` tracker with `unit: min`, the card, its goal and streak, the recent entries and widgets turn those hours into minutes. Reports run hledger, so they, and the charts in the tracker's detail, show the hours: keep a tracker in minutes in a journal file if you want to chart it against its goal.
+
 Parentheses make a posting *virtual*: hledger records it without needing a balancing posting. That's how a run or a weigh-in can be a one-line entry.
 
 An account without a `track:` tag still shows in Metrics when every posting to it is virtual. Reporter infers the kind: balance assertions or assignments make a level; timedot or timeclock postings make a duration, or a check when every posting is 1; postings that are always `1` make a check; anything else is a sum. An account with any real posting is money, and shows only when you tag it. `track: none` stops the guess.

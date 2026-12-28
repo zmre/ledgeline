@@ -34,7 +34,8 @@
 //! no goal of the card's length is done when anything was logged.
 //!
 //! Entries and goals in a commodity other than the tracker's unit are left
-//! out; bare numbers always count.
+//! out; bare numbers always count. A time file holds hours, so a duration
+//! tracker in minutes reads its entries there as minutes.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -42,6 +43,7 @@ use std::path::PathBuf;
 use ledgeline_core::Dec;
 use ledgeline_core::model::{Journal, PeriodExpr, Posting, Transaction};
 
+use super::entry::hours_in_unit;
 use super::goals::{Goal, GoalPeriod, Goals};
 use super::model::{Kind, Tracker, posting_date};
 use crate::render::Better;
@@ -269,24 +271,38 @@ fn counts(tracker: &Tracker, posting: &Posting) -> bool {
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
 }
 
+/// One of a tracker's postings.
+struct Posted<'a> {
+    txn: &'a Transaction,
+    posting: &'a Posting,
+    day: Day,
+    /// A time file's hours in the tracker's unit of time.
+    time: Option<Dec>,
+}
+
 /// The entries in `journal` that belong to `tracker`, in date order (file
 /// order within a date).
-fn postings<'a>(
-    journal: &'a Journal,
-    tracker: &'a Tracker,
-) -> Vec<(&'a Transaction, &'a Posting, Day)> {
-    let mut out: Vec<(&Transaction, &Posting, Day)> = journal
-        .transactions
-        .iter()
-        .chain(&journal.time_transactions)
-        .flat_map(|txn| {
+fn postings<'a>(journal: &'a Journal, tracker: &'a Tracker) -> Vec<Posted<'a>> {
+    let written = journal.transactions.iter().map(|txn| (txn, false));
+    let timed = journal.time_transactions.iter().map(|txn| (txn, true));
+    let mut out: Vec<Posted<'_>> = written
+        .chain(timed)
+        .flat_map(|(txn, timed)| {
             txn.postings
                 .iter()
                 .filter(|p| counts(tracker, p))
-                .filter_map(move |p| Some((txn, p, Day::parse(posting_date(txn, p))?)))
+                .filter_map(move |posting| {
+                    let hours = posting.amounts.first().filter(|_| timed);
+                    Some(Posted {
+                        txn,
+                        posting,
+                        day: Day::parse(posting_date(txn, posting))?,
+                        time: hours.and_then(|h| hours_in_unit(tracker, h.quantity)),
+                    })
+                })
         })
         .collect();
-    out.sort_by_key(|(_, _, day)| *day);
+    out.sort_by_key(|posted| posted.day);
     out
 }
 
@@ -305,8 +321,9 @@ fn quantity(tracker: &Tracker, posting: &Posting) -> Option<Dec> {
 /// What a posting records: the quantity it adds, or a level's reading after
 /// it, with `running` the reading before it. `None` when none of it is in
 /// the tracker's unit.
-fn recorded(tracker: &Tracker, posting: &Posting, running: &mut Dec) -> Option<Dec> {
-    let amount = quantity(tracker, posting);
+fn recorded(tracker: &Tracker, posted: &Posted<'_>, running: &mut Dec) -> Option<Dec> {
+    let posting = posted.posting;
+    let amount = posted.time.or_else(|| quantity(tracker, posting));
     if tracker.kind != Kind::Level {
         return amount;
     }
@@ -323,11 +340,11 @@ impl Days {
     fn read(journal: &Journal, tracker: &Tracker) -> Self {
         let mut by_day: BTreeMap<Day, Tally> = BTreeMap::new();
         let mut running = Dec::zero();
-        for (_, posting, day) in postings(journal, tracker) {
-            let Some(value) = recorded(tracker, posting, &mut running) else {
+        for posted in postings(journal, tracker) {
+            let Some(value) = recorded(tracker, &posted, &mut running) else {
                 continue;
             };
-            let tally = by_day.entry(day).or_insert(Tally {
+            let tally = by_day.entry(posted.day).or_insert(Tally {
                 sum: Dec::zero(),
                 count: 0,
                 reading: None,
@@ -625,12 +642,17 @@ pub fn recent(journal: &Journal, tracker: &Tracker, limit: usize) -> Vec<Entry> 
     let mut running = Dec::zero();
     let all: Vec<Entry> = postings(journal, tracker)
         .into_iter()
-        .map(|(txn, posting, day)| {
-            let value = recorded(tracker, posting, &mut running);
-            let unit = posting
-                .amounts
-                .first()
-                .map(|a| a.commodity.0.clone())
+        .map(|posted| {
+            let value = recorded(tracker, &posted, &mut running);
+            let Posted {
+                txn,
+                posting,
+                day,
+                time,
+            } = posted;
+            let unit = time
+                .and(tracker.unit.clone())
+                .or_else(|| posting.amounts.first().map(|a| a.commodity.0.clone()))
                 .or_else(|| {
                     posting
                         .balance_assertion
