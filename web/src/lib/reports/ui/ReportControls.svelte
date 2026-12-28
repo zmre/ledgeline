@@ -27,6 +27,7 @@
         unconvertedLabel,
         type CommodityTab,
         type ReportParams,
+        type ReportTab,
     } from "./params";
 
     let {
@@ -35,6 +36,7 @@
         commodities = null,
         commoditiesRefusal = null,
         onCommodities,
+        onDepth,
     }: {
         params: ReportParams;
         maxDepth: number;
@@ -44,6 +46,8 @@
         commoditiesRefusal?: string | null;
         /** Hears each Commodities choice, after `params` holds it. */
         onCommodities?: (tab: CommodityTab, choice: CommodityChoice) => void;
+        /** Hears the user move the depth slider, and nothing else that changes the depth. */
+        onDepth?: (tab: ReportTab) => void;
     } = $props();
 
     // Unfolded below `sm` when the Commodities key opens its panel.
@@ -52,6 +56,13 @@
     function chooseCommodities(tab: CommodityTab, choice: CommodityChoice): void {
         params.commodities = {...params.commodities, [tab]: choice};
         onCommodities?.(tab, choice);
+    }
+
+    function chooseDepth(value: number): void {
+        // The P&L's slider edits its own depth, the max meaning unlimited.
+        if (params.tab === "is") params.isDepth = isDepthFromSlider(value, maxDepth);
+        else params.depth = value;
+        onDepth?.(params.tab);
     }
 
     const config = $derived(TAB_CONTROLS[params.tab]);
@@ -131,15 +142,7 @@
              and the browser clamps the input's value to that max without updating the bound
              state; remounting once the real max arrives re-applies the bound depth. -->
         {#key maxDepth}
-            <!-- The P&L's slider edits its own depth, the max meaning unlimited. -->
-            {#if params.tab === "is"}
-                <DepthSlider
-                    bind:depth={() => isDepthShown(params, maxDepth), (value) => (params.isDepth = isDepthFromSlider(value, maxDepth))}
-                    max={maxDepth}
-                />
-            {:else}
-                <DepthSlider bind:depth={params.depth} max={maxDepth} />
-            {/if}
+            <DepthSlider bind:depth={() => (params.tab === "is" ? isDepthShown(params, maxDepth) : params.depth), chooseDepth} max={maxDepth} />
         {/key}
     {/if}
     {#if config.budget}
