@@ -62,10 +62,10 @@ the actual periods with the scenario as it would have projected them; see
 [Comparing with actuals](compare.md).
 
 **Export .xlsx**, beside the tabs, downloads the reading you're looking at as an
-Excel workbook. In the statements and Accounts, every projected column's heading
-says **(projected)**, so nobody reading the file can mistake a forecast for an
-actual. The
-Runway workbook starts from the real opening balance. The Journal downloads in
+Excel workbook. Every projected period is labelled **(projected)**, so nobody
+reading the file can mistake a forecast for an actual. The Runway workbook lists
+the periods the chart shows: the actual ones, the real opening balance the
+projection starts from, then the projected ones. The Journal downloads in
 the same accountant-ready layout as the Journal tab's own export, holding exactly
 the transactions your search lists.
 

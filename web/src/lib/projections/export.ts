@@ -13,6 +13,7 @@
 // live here so the screen and the workbook can never disagree about which
 // transactions match or what a posting came from.
 
+import type {MixedAmount} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import {
     buildBalanceSheetWorkbook,
@@ -23,6 +24,7 @@ import {
     buildRunwayCompareWorkbook,
     buildRunwayWorkbook,
     downloadWorkbook,
+    type RunwayRow,
 } from "#lib/export/xlsx.js";
 import {accountsCompareRows, balanceSheetCompareRows, cashFlowCompareRows, incomeStatementCompareRows} from "./compareExport";
 import type {ProjectionTab} from "./params";
@@ -159,18 +161,7 @@ export function projectionExport(tab: ProjectionTab, projection: Projection, con
 
     switch (tab) {
         case "cash":
-            return finish(context.runwaySentence, () =>
-                buildRunwayWorkbook(
-                    {
-                        buckets: projection.buckets,
-                        opening: projection.cash.opening,
-                        closing: projection.cash.values,
-                        openingLabel: "Opening balance (actual)",
-                    },
-                    meta(context.runwaySentence),
-                    context.base
-                )
-            );
+            return finish(context.runwaySentence, () => buildRunwayWorkbook(runwayRows(projection), meta(context.runwaySentence), context.base));
         case "bs":
             return finish(window, () =>
                 buildBalanceSheetWorkbook({...projection.balanceSheet, columns: markProjected(projection.balanceSheet.columns, actuals)}, meta(window))
@@ -195,6 +186,14 @@ export function projectionExport(tab: ProjectionTab, projection: Projection, con
         case "journal":
             return projection.journal === null ? null : journalExport(projection.journal, context, title, "", finish);
     }
+}
+
+/** The runway chart's columns as rows, under its labels: the actual periods, the opening balance, then the projected ones. */
+function runwayRows(projection: Projection): RunwayRow[] {
+    const {history, opening, values} = projection.cash;
+    const labels = markProjected(projection.balanceSheet.columns, projection.projectedFrom).map((column) => column.label);
+    const row = (cash: MixedAmount, at: number): RunwayRow => ({label: labels[at] ?? "", cash});
+    return [...history.map(row), {label: "Opening balance (actual)", cash: opening, bold: true}, ...values.map((cash, i) => row(cash, history.length + i))];
 }
 
 /** The Journal reading's download: the listed generated transactions, `note` added to the period line. */

@@ -835,27 +835,29 @@ export async function buildBudgetWorkbook(report: BudgetReport, meta: WorkbookMe
     addBudget(ws, report);
     return workbook;
 }
+
+/** One line of the runway: a period's closing cash, or the opening balance (`bold`). */
+export interface RunwayRow {
+    label: string;
+    cash: MixedAmount;
+    bold?: boolean;
+}
+
 /**
- * The Projections runway as a workbook: the cash the
- * scenario leaves at the end of each FORECAST period, after the real opening
- * balance it starts from. The runway sentence the page shows above the chart
- * travels in the title row's params, where a reader of the file looks first.
+ * The Projections runway as a workbook: the cash at the end of each period the
+ * chart shows, and the real opening balance the projected ones start from. The
+ * runway sentence the page shows above the chart travels in the title row's
+ * params, where a reader of the file looks first.
  */
-export async function buildRunwayWorkbook(
-    runway: {buckets: readonly string[]; opening: MixedAmount; closing: readonly MixedAmount[]; openingLabel: string},
-    meta: WorkbookMeta,
-    base: string | null
-): Promise<Workbook> {
+export async function buildRunwayWorkbook(rows: readonly RunwayRow[], meta: WorkbookMeta, base: string | null): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
     const ws = workbook.addWorksheet(sheetName(meta.sheet ?? meta.title));
     addTitleRows(ws, meta, ["Period", base === null ? "Cash" : `Cash (${base})`]);
     ws.views = [{state: "frozen", ySplit: 4}];
-    labelCell(ws, 5, runway.openingLabel, 0, true);
-    setAmount(ws.getCell(5, 2), runway.opening);
-    runway.buckets.forEach((label, i) => {
-        labelCell(ws, 6 + i, label, 0);
-        setAmount(ws.getCell(6 + i, 2), runway.closing[i] ?? new Map());
+    rows.forEach((row, i) => {
+        labelCell(ws, 5 + i, row.label, 0, row.bold);
+        setAmount(ws.getCell(5 + i, 2), row.cash);
     });
     return workbook;
 }
