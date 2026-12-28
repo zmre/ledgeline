@@ -467,6 +467,10 @@ A rule edited here is saved in this form:
   `(account)` postings, `*N CUR`, `%account`, posting comments, or an
   unsupported query. It is still applied and saved byte for byte. Edit it in
   the file.
+- A rule you edit must balance, so **Done** waits until you choose the account
+  it is balanced against. `hledger --auto` refuses the file as soon as an
+  unbalanced rule fires. A hand-written rule that doesn't balance stays as it
+  is until you edit it, and doesn't stop you saving other changes.
 - If the projection file has its own `decimal-mark ,`, Ledgeline won't save a
   rule whose numbers the file would misread, and says so. Edit that rule in the
   file.

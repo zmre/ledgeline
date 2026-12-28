@@ -418,6 +418,38 @@ describe("COMPONENT EntryDialog — an automatic posting", () => {
         expect(rule?.form?.postings[0].percent).toEqual({m: 4n, p: 0});
     });
 
+    it("asks for the balancing account, and holds Done until there is one", async () => {
+        mount();
+        await open("auto:0");
+        const counter = within(dialog()).getByLabelText("Counter-account for this rule");
+        await fireEvent.input(counter, {target: {value: ""}});
+        await fireEvent.blur(counter);
+        await settle();
+        expect(within(dialog()).getByTestId("auto-rule-needs-counter").textContent).toContain("refuses the scenario");
+        expect(within(dialog()).getByTestId("entry-dialog-problems").textContent).toContain("balanced against");
+        expect(done().disabled).toBe(true);
+        await fireEvent.input(counter, {target: {value: "assets:checking"}});
+        await fireEvent.blur(counter);
+        await settle();
+        expect(within(dialog()).queryByTestId("auto-rule-needs-counter")).toBeNull();
+        expect(done().disabled).toBe(false);
+    });
+
+    it("can still turn off, untouched, a hand-written rule that has nothing to balance it", async () => {
+        scenarioStore.adopt({
+            ...FILE,
+            autoRules: FILE.autoRules.map((rule) => (rule.key === "auto:0" && rule.form !== null ? {...rule, form: {...rule.form, counter: null}} : rule)),
+        });
+        mount();
+        await open("auto:0");
+        await fireEvent.click(within(dialog()).getByLabelText("Enabled"));
+        await settle();
+        await fireEvent.click(done());
+        await settle(20);
+        expect(scenarioStore.scenario.layout.find((item) => item.key === "auto:0")?.disabled).toBe(true);
+        expect(scenarioStore.scenario.autoRules.find((rule) => rule.key === "auto:0")?.edited).not.toBe(true);
+    });
+
     it("a rule the form cannot state is shown as its text, locked, and can still be turned off", async () => {
         mount();
         await open("auto:1");

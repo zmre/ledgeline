@@ -68,8 +68,8 @@
     const commodityOf = (posting: AutoRuleFormPosting, at: number): string => posting.amount?.commodity ?? pendingCommodity[at] ?? commodity;
 
     const preview = $derived(rulePreview(form, sample, styles));
-    /** A journal rule is applied to recorded transactions, where an unbalanced one stops hledger reading the journal at all. */
-    const needsCounter = $derived(scope === "journal" && ruleFormNeedsCounter(form));
+    /** hledger stops reading at the first transaction an unbalanced rule fires on. */
+    const needsCounter = $derived(ruleFormNeedsCounter(form));
 
     const written = (): string => JSON.stringify(ruleFormToWire(form));
     /** The form as the host last had it. */
@@ -311,7 +311,7 @@
     {#if needsCounter}
         <p class="text-warning" data-testid="auto-rule-needs-counter">
             Choose the account this rule is balanced against. A posting with nothing to balance it leaves every matched transaction unbalanced, and hledger then
-            refuses the whole journal under <code>--auto</code>.
+            refuses the {scope === "journal" ? "whole journal" : "scenario"} under <code>--auto</code>.
         </p>
     {/if}
     {#if preview !== null}
