@@ -82,12 +82,12 @@ use axum::{Extension, Json, Router};
 use ledgeline_core::edit::JournalEditor;
 use ledgeline_core::parse::{ParsedJournal, parse_journal_in};
 use ledgeline_core::vault::{Fingerprint, Vault, VaultError, VaultPath};
-use ledgeline_core::{Dec, DecError};
 use ledgeline_shell::security::no_store_json;
 use reporter_core::render::dates::Day;
 use reporter_core::report::{Frontmatter, Report};
 use reporter_core::track::goals::goals;
 use reporter_core::track::money::{self, MoneyError, MoneyLog};
+use reporter_core::track::number::Marks;
 use reporter_core::track::report::{Interval, report_text};
 use reporter_core::track::{
     EntryAt, FullEntry, GoalPeriod, Kind, LogOptions, LogRequest, Logged, Outside, Row, TagIndex,
@@ -1331,8 +1331,9 @@ struct EntryBody {
     log: bool,
 }
 
-/// The body as a [`FullEntry`], numbers read and blanks dropped.
-fn full_entry_of(request: &EntryBody, today: &str) -> Result<FullEntry, ApiError> {
+/// The body as a [`FullEntry`], numbers read by the books' `marks` and
+/// blanks dropped.
+fn full_entry_of(request: &EntryBody, today: &str, marks: &Marks) -> Result<FullEntry, ApiError> {
     let date = quick::date(request.date.as_deref().unwrap_or("today"), today).ok_or_else(|| {
         ApiError::bad_request(format!(
             "`{}` is not a date (yesterday, mon, 12-03)",
@@ -1344,22 +1345,24 @@ fn full_entry_of(request: &EntryBody, today: &str) -> Result<FullEntry, ApiError
         .iter()
         .enumerate()
         .map(|(at, row)| {
+            let commodity = row
+                .commodity
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty());
             let amount = match row.amount.as_deref().map(str::trim) {
                 None | Some("") => None,
                 Some(text) => Some(
-                    parse_amount(text)
+                    marks
+                        .of_commodity(commodity)
+                        .read(text)
                         .map_err(|why| ApiError::bad_request(format!("row {}: {why}", at + 1)))?,
                 ),
             };
             Ok(Row {
                 account: row.account.trim().to_string(),
                 amount,
-                commodity: row
-                    .commodity
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|c| !c.is_empty())
-                    .map(str::to_string),
+                commodity: commodity.map(str::to_string),
                 level: row.level,
                 real: row.real,
                 comment: row.comment.trim().to_string(),
@@ -1408,13 +1411,14 @@ async fn full_entry(
     let track = Arc::clone(&track);
     let answer = blocking(move || {
         let main = pick_journal(&folder, request.journal.as_deref())?;
-        let entry = full_entry_of(&request, &today)?;
         let template = request.template.as_deref().filter(|t| !t.trim().is_empty());
         let vault = books_vault(&folder);
-        let (target, txn) = {
+        let (entry, target, txn) = {
             let editor = JournalEditor::open_in(Arc::clone(&vault), main.clone())
                 .map_err(TrackError::from)?;
-            reporter_core::track::plan_full(&editor, &entry, template)?
+            let entry = full_entry_of(&request, &today, &Marks::of(editor.journal()))?;
+            let (target, txn) = reporter_core::track::plan_full(&editor, &entry, template)?;
+            (entry, target, txn)
         };
         let preview = serde_json::json!({
             "journal": main.as_str(),
@@ -1520,22 +1524,6 @@ fn parse_period(text: &str) -> Result<GoalPeriod, ApiError> {
     })
 }
 
-/// A typed amount, with `.` as its decimal mark; else why not. `2,5` is
-/// refused, not read as 25: only a comma between thousands is clear.
-fn parse_amount(text: &str) -> Result<Dec, String> {
-    let text = text.trim();
-    Dec::parse_strict(text, '.').map_err(|error| match error {
-        DecError::AmbiguousNumber { .. } => {
-            let instead = match text.matches([',', '.', ' ', '_', '\'']).count() {
-                1 => text.replace([',', ' ', '_', '\''], "."),
-                _ => "it like 1234.50".to_string(),
-            };
-            format!("`{text}` could be two different numbers; write {instead}")
-        }
-        _ => format!("`{text}` is not a number"),
-    })
-}
-
 async fn set_goal(
     State(state): State<AppState>,
     Extension(track): Extension<Arc<TrackState>>,
@@ -1549,7 +1537,11 @@ async fn set_goal(
         let period = parse_period(&request.period)?;
         let amount = match request.amount.as_deref().map(str::trim) {
             None | Some("") => None,
-            Some(text) => Some(parse_amount(text).map_err(ApiError::bad_request)?),
+            Some(text) => {
+                let trackers = Trackers::read(&read_books(&folder, &main)?.journal);
+                let mark = trackers.find(&request.tracker)?.mark;
+                Some(mark.read(text).map_err(ApiError::bad_request)?)
+            }
         };
         let written = reporter_core::track::set_goal(
             books_vault(&folder),
@@ -1658,6 +1650,8 @@ async fn new_tracker(
         let main = pick_journal(&folder, request.journal.as_deref())?;
         let kind = parse_kind(&request.kind)?;
         let account = request.account.trim();
+        let vault = books_vault(&folder);
+        let existing = Trackers::read(&parse(&*vault, &main)?.journal);
         // Checked before anything is written, so a bad goal writes nothing.
         let goal = request
             .goal
@@ -1666,7 +1660,11 @@ async fn new_tracker(
             .map(|g| {
                 Ok::<_, ApiError>((
                     parse_period(&g.period)?,
-                    parse_amount(&g.amount).map_err(ApiError::bad_request)?,
+                    existing
+                        .marks
+                        .of_commodity(request.unit.as_deref().map(str::trim))
+                        .read(&g.amount)
+                        .map_err(ApiError::bad_request)?,
                 ))
             })
             .transpose()?;
@@ -1675,8 +1673,6 @@ async fn new_tracker(
                 "a level has a target, not a per-period goal; set `target:` in Accounts",
             ));
         }
-        let vault = books_vault(&folder);
-        let existing = Trackers::read(&parse(&*vault, &main)?.journal);
         if existing
             .get(account)
             .is_some_and(|t| matches!(t.source, reporter_core::track::Source::Declared))

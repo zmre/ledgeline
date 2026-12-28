@@ -64,6 +64,52 @@ fn trackers_lists_kind_unit_and_source() {
 }
 
 #[test]
+fn log_takes_the_decimal_mark_the_books_write() {
+    let dir = tempfile::tempdir().expect("scratch folder");
+    let main = dir.path().join("main.journal");
+    let books = "commodity 1.000,00 €\n\naccount bike  ; track: sum, unit: km\n";
+    std::fs::write(&main, books).expect("written");
+    let log = |value: &str| {
+        run(reporter(dir.path()).args([
+            "log",
+            "bike",
+            value,
+            "--declare-commodity",
+            "--today",
+            "2026-12-07",
+        ]))
+    };
+    for value in ["3,1", "3.1", "1.250,5 km"] {
+        let (code, _, stderr) = log(value);
+        assert_eq!(code, 0, "{value}: {stderr}");
+    }
+    let after = read(dir.path(), "main.journal");
+    assert_eq!(
+        after,
+        books.replace("€\n", "€\ncommodity 1,0 km\n")
+            + "\n2026-12-07\n    (bike)  3,1 km\n\n2026-12-07\n    (bike)  3,1 km\n\n\
+               2026-12-07\n    (bike)  1250,5 km\n"
+    );
+    let (code, _, stderr) = log("1,2,3");
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains("write it like 1234,50"), "{stderr}");
+    assert_eq!(read(dir.path(), "main.journal"), after);
+
+    if let Ok(hledger) = std::env::var("LEDGELINE_HLEDGER")
+        && !hledger.is_empty()
+    {
+        let output = Command::new(hledger)
+            .current_dir(dir.path())
+            .args(["--no-conf", "-f", "main.journal", "bal", "-N", "bike"])
+            .env_remove("LEDGER_FILE")
+            .output()
+            .expect("hledger runs");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("1256,7 km"), "{stdout}");
+    }
+}
+
+#[test]
 fn log_writes_each_kind_where_it_belongs() {
     let dir = copy_books();
     let log = |args: &[&str]| {

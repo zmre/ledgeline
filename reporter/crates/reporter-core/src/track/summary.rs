@@ -28,10 +28,14 @@
 //! **Streaks** count done periods back from the current one. The current
 //! period counts when it is done and doesn't break the streak when it isn't
 //! yet (the renderer's Streak rule). The best streak is the longest run since
-//! the first entry.
+//! the first entry. Each past period (and each past day's dot) is judged by
+//! the goal it had, as `hledger bal --budget` gives it, so raising a goal with
+//! `from` and `to` dates keeps the streak earned under the old one. One with
+//! no goal of the card's length is done when anything was logged.
 //!
 //! Entries and goals in a commodity other than the tracker's unit are left
-//! out; bare numbers always count.
+//! out; bare numbers always count. A time file holds hours, so a duration
+//! tracker in minutes reads its entries there as minutes.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -39,11 +43,12 @@ use std::path::PathBuf;
 use ledgeline_core::Dec;
 use ledgeline_core::model::{Journal, PeriodExpr, Posting, Transaction};
 
+use super::entry::hours_in_unit;
 use super::goals::{Goal, GoalPeriod, Goals};
 use super::model::{Kind, Tracker, posting_date};
 use crate::render::Better;
 use crate::render::data::meets;
-use crate::render::dates::Day;
+use crate::render::dates::{Day, days_in_month};
 
 /// How many days the dots show.
 pub const DOTS: usize = 7;
@@ -144,6 +149,20 @@ impl Span {
     /// The first day of the period before the one starting at `start`.
     fn previous(self, start: Day) -> Day {
         self.start(start.plus(-1))
+    }
+
+    /// The day in the period starting at `start` that `day` is in its own:
+    /// the same weekday, or the same day of the same month in the quarter or
+    /// year (a shorter month's last).
+    fn same_day(self, day: Day, start: Day) -> Day {
+        if matches!(self, Self::Day | Self::Week) {
+            return start.plus(day.0 - self.start(day).0);
+        }
+        let (_, month, date) = day.ymd();
+        let (_, first_month, _) = self.start(day).ymd();
+        let (year, start_month, _) = start.ymd();
+        let month = start_month + month - first_month;
+        Day::from_ymd(year, month, date.min(days_in_month(year, month)))
     }
 }
 
@@ -252,24 +271,38 @@ fn counts(tracker: &Tracker, posting: &Posting) -> bool {
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
 }
 
+/// One of a tracker's postings.
+struct Posted<'a> {
+    txn: &'a Transaction,
+    posting: &'a Posting,
+    day: Day,
+    /// A time file's hours in the tracker's unit of time.
+    time: Option<Dec>,
+}
+
 /// The entries in `journal` that belong to `tracker`, in date order (file
 /// order within a date).
-fn postings<'a>(
-    journal: &'a Journal,
-    tracker: &'a Tracker,
-) -> Vec<(&'a Transaction, &'a Posting, Day)> {
-    let mut out: Vec<(&Transaction, &Posting, Day)> = journal
-        .transactions
-        .iter()
-        .chain(&journal.time_transactions)
-        .flat_map(|txn| {
+fn postings<'a>(journal: &'a Journal, tracker: &'a Tracker) -> Vec<Posted<'a>> {
+    let written = journal.transactions.iter().map(|txn| (txn, false));
+    let timed = journal.time_transactions.iter().map(|txn| (txn, true));
+    let mut out: Vec<Posted<'_>> = written
+        .chain(timed)
+        .flat_map(|(txn, timed)| {
             txn.postings
                 .iter()
                 .filter(|p| counts(tracker, p))
-                .filter_map(move |p| Some((txn, p, Day::parse(posting_date(txn, p))?)))
+                .filter_map(move |posting| {
+                    let hours = posting.amounts.first().filter(|_| timed);
+                    Some(Posted {
+                        txn,
+                        posting,
+                        day: Day::parse(posting_date(txn, posting))?,
+                        time: hours.and_then(|h| hours_in_unit(tracker, h.quantity)),
+                    })
+                })
         })
         .collect();
-    out.sort_by_key(|(_, _, day)| *day);
+    out.sort_by_key(|posted| posted.day);
     out
 }
 
@@ -288,8 +321,9 @@ fn quantity(tracker: &Tracker, posting: &Posting) -> Option<Dec> {
 /// What a posting records: the quantity it adds, or a level's reading after
 /// it, with `running` the reading before it. `None` when none of it is in
 /// the tracker's unit.
-fn recorded(tracker: &Tracker, posting: &Posting, running: &mut Dec) -> Option<Dec> {
-    let amount = quantity(tracker, posting);
+fn recorded(tracker: &Tracker, posted: &Posted<'_>, running: &mut Dec) -> Option<Dec> {
+    let posting = posted.posting;
+    let amount = posted.time.or_else(|| quantity(tracker, posting));
     if tracker.kind != Kind::Level {
         return amount;
     }
@@ -306,11 +340,11 @@ impl Days {
     fn read(journal: &Journal, tracker: &Tracker) -> Self {
         let mut by_day: BTreeMap<Day, Tally> = BTreeMap::new();
         let mut running = Dec::zero();
-        for (_, posting, day) in postings(journal, tracker) {
-            let Some(value) = recorded(tracker, posting, &mut running) else {
+        for posted in postings(journal, tracker) {
+            let Some(value) = recorded(tracker, &posted, &mut running) else {
                 continue;
             };
-            let tally = by_day.entry(day).or_insert(Tally {
+            let tally = by_day.entry(posted.day).or_insert(Tally {
                 sum: Dec::zero(),
                 count: 0,
                 reading: None,
@@ -365,6 +399,7 @@ impl Days {
 }
 
 /// What makes a period done.
+#[derive(Clone, Copy)]
 struct Rule {
     goal: Option<Dec>,
     better: Option<Better>,
@@ -382,9 +417,32 @@ impl Rule {
         }
     }
 
+    /// The rule for the past `span` starting at `start`: the goal it had.
+    fn of_past(tracker: &Tracker, goals: &Goals, span: Span, start: Day) -> Self {
+        let goal = first_goal(tracker, goals, |goal, period| {
+            Span::of(period) == span && falls_in(goal, span, start)
+        });
+        Self {
+            goal: goal.map(|(.., amount)| amount),
+            better: tracker.better,
+            weekdays: goal.is_some_and(|(period, ..)| period == GoalPeriod::Weekdays),
+            any_entry: tracker.kind == Kind::Score,
+        }
+    }
+
     fn rest(&self, span: Span, day: Day) -> bool {
         self.weekdays && span == Span::Day && day.weekday() >= 5
     }
+}
+
+/// Whether `goal`, which recurs every `span`, falls in the period starting at
+/// `start`. hledger places a goal on the day its `from` is in each period
+/// (the first day, with no `from`), up to its `to`.
+fn falls_in(goal: &Goal, span: Span, start: Day) -> bool {
+    let date = |text: &Option<String>| text.as_deref().and_then(Day::parse);
+    let from = date(&goal.from);
+    let day = from.map_or(start, |from| span.same_day(from, start));
+    from.is_none_or(|from| from <= day) && date(&goal.to).is_none_or(|to| day < to)
 }
 
 /// The goal in force on `today`: the first of `goals` that applies then, is
@@ -397,13 +455,23 @@ pub(super) fn goal_in_force<'a>(
     wanted: impl Fn(GoalPeriod) -> bool,
 ) -> Option<(GoalPeriod, &'a Goal, Dec)> {
     let (day, tomorrow) = (today.iso(), today.plus(1).iso());
+    first_goal(tracker, goals, |goal, period| {
+        goal.applies(&day, &tomorrow) && wanted(period)
+    })
+}
+
+/// The first of `goals` in the tracker's unit that `wanted` takes, with its
+/// amount and those of the others it takes of its period.
+fn first_goal<'a>(
+    tracker: &Tracker,
+    goals: &'a Goals,
+    wanted: impl Fn(&Goal, GoalPeriod) -> bool,
+) -> Option<(GoalPeriod, &'a Goal, Dec)> {
     let current: Vec<(GoalPeriod, &Goal)> = goals
         .budgets
         .iter()
-        .filter(|g| {
-            g.applies(&day, &tomorrow) && tracker.counts_in(g.unit.as_deref().unwrap_or(""))
-        })
-        .filter_map(|g| Some((g.recurring.filter(|p| wanted(*p))?, g)))
+        .filter(|g| tracker.counts_in(g.unit.as_deref().unwrap_or("")))
+        .filter_map(|g| Some((g.recurring.filter(|p| wanted(g, *p))?, g)))
         .collect();
     let &(period, goal) = current.first()?;
     let amount = current
@@ -470,21 +538,22 @@ fn card_on(days: &Days, tracker: &Tracker, goals: &Goals, today: Day) -> Option<
         weekdays,
         any_entry: tracker.kind == Kind::Score,
     };
-    let day_rule = Rule {
-        // A daily goal judges the dots; a longer one doesn't.
-        goal: (span == Some(Span::Day)).then_some(goal).flatten(),
-        ..rule
-    };
     let dots = (0..DOTS)
         .rev()
         .map(|back| {
             let day = today.plus(-i64::try_from(back).unwrap_or(0));
             let value = days.value(day, day.plus(1));
+            // A daily goal judges the dots; a longer one doesn't.
+            let rule = match span {
+                Some(Span::Day) if day == today => rule,
+                Some(Span::Day) => Rule::of_past(tracker, goals, Span::Day, day),
+                _ => Rule { goal: None, ..rule },
+            };
             DayDot {
                 date: day.iso(),
                 value,
-                done: day_rule.done(value) || (tracker.kind == Kind::Level && value.is_some()),
-                rest: day_rule.rest(Span::Day, day),
+                done: rule.done(value) || (tracker.kind == Kind::Level && value.is_some()),
+                rest: rule.rest(Span::Day, day),
             }
         })
         .collect();
@@ -518,13 +587,20 @@ fn card_on(days: &Days, tracker: &Tracker, goals: &Goals, today: Day) -> Option<
         done: rule.done(value),
         today: today_value,
         last: days.last(today).map(Day::iso),
-        streak: Some(streak(days, &rule, span, start)),
+        streak: Some(streak(days, span, start, |period| {
+            if period == start {
+                rule
+            } else {
+                Rule::of_past(tracker, goals, span, period)
+            }
+        })),
         days: dots,
     })
 }
 
-/// Done periods back from the one starting at `current`, and the best run.
-fn streak(days: &Days, rule: &Rule, span: Span, current: Day) -> Streak {
+/// Done periods back from the one starting at `current`, and the best run,
+/// each judged by `rule_of` its start.
+fn streak(days: &Days, span: Span, current: Day, rule_of: impl Fn(Day) -> Rule) -> Streak {
     let Some(first) = days.first().map(|d| span.start(d)) else {
         return Streak {
             current: 0,
@@ -537,6 +613,7 @@ fn streak(days: &Days, rule: &Rule, span: Span, current: Day) -> Streak {
     let mut start = current;
     while start >= first && periods.len() < MAX_PERIODS {
         let end = span.next(start);
+        let rule = rule_of(start);
         periods.push((rule.done(days.value(start, end)), rule.rest(span, start)));
         start = span.previous(start);
     }
@@ -565,12 +642,17 @@ pub fn recent(journal: &Journal, tracker: &Tracker, limit: usize) -> Vec<Entry> 
     let mut running = Dec::zero();
     let all: Vec<Entry> = postings(journal, tracker)
         .into_iter()
-        .map(|(txn, posting, day)| {
-            let value = recorded(tracker, posting, &mut running);
-            let unit = posting
-                .amounts
-                .first()
-                .map(|a| a.commodity.0.clone())
+        .map(|posted| {
+            let value = recorded(tracker, &posted, &mut running);
+            let Posted {
+                txn,
+                posting,
+                day,
+                time,
+            } = posted;
+            let unit = time
+                .and(tracker.unit.clone())
+                .or_else(|| posting.amounts.first().map(|a| a.commodity.0.clone()))
                 .or_else(|| {
                     posting
                         .balance_assertion
@@ -702,6 +784,149 @@ account fitness:run  ; track: sum
         );
         assert_eq!(goal("2026-11-26"), (Some(Dec::new(5, 0)), weekly));
         assert_eq!(goal("2026-05-20"), (None, None), "before either starts");
+    }
+
+    /// `text`'s streak for `fitness:run` on Sunday 2026-12-27.
+    fn run_streak(text: &str) -> (usize, usize) {
+        let card = card_of(text, "fitness:run", "2026-12-27");
+        card.streak.map(|s| (s.current, s.best)).expect("a streak")
+    }
+
+    /// Weeks of 6, 6, 6, 11, 11 and 11, the last one this week.
+    const SIX_WEEKS: &str = "
+2026-11-17 run
+    (fitness:run)  6
+2026-11-24 run
+    (fitness:run)  6
+2026-12-01 run
+    (fitness:run)  6
+2026-12-08 run
+    (fitness:run)  11
+2026-12-15 run
+    (fitness:run)  11
+2026-12-22 run
+    (fitness:run)  11
+";
+
+    #[test]
+    fn a_streak_judges_each_week_by_the_goal_it_had() {
+        let with = |goals: &str| {
+            run_streak(&format!(
+                "account fitness:run  ; track: sum\n\n{goals}\n{SIX_WEEKS}"
+            ))
+        };
+        let raised = "~ weekly from 2026-06-01 to 2026-12-07\n    (fitness:run)  5\n\n\
+                      ~ weekly from 2026-12-07\n    (fitness:run)  10\n";
+        assert_eq!(with(raised), (6, 6), "every week met its own goal");
+        let missed = raised.replace("  5\n", "  7\n");
+        assert_eq!(with(&missed), (3, 3), "the first three missed theirs");
+        // One goal with no dates is every week's.
+        assert_eq!(with("~ weekly\n    (fitness:run)  10\n"), (3, 3));
+        // Before the first goal, and between two, anything logged counts.
+        let later = "~ weekly from 2026-12-07\n    (fitness:run)  10\n";
+        assert_eq!(with(later), (6, 6));
+        let ended = "~ weekly from 2026-06-01 to 2026-11-23\n    (fitness:run)  7\n\n\
+                     ~ weekly from 2026-12-14\n    (fitness:run)  10\n";
+        assert_eq!(with(ended), (5, 5));
+        // A goal that has ended still judges the weeks it was for.
+        let over = "~ weekly from 2026-06-01 to 2026-11-30\n    (fitness:run)  7\n";
+        assert_eq!(with(over), (4, 4));
+        // hledger adds both goals in the week they meet: 5 + 10, not reached.
+        let midweek = "~ weekly from 2026-06-01 to 2026-12-09\n    (fitness:run)  5\n\n\
+                       ~ weekly from 2026-12-09\n    (fitness:run)  10\n";
+        assert_eq!(with(midweek), (2, 3));
+    }
+
+    #[test]
+    fn a_goal_falls_on_its_first_days_place_in_each_period() {
+        // As `hledger bal --budget` places them (hledger 2.0.99).
+        let goal = |from: &str, to: Option<&str>| Goal {
+            period_text: String::new(),
+            period: None,
+            recurring: None,
+            from: Some(from.to_string()),
+            to: to.map(str::to_string),
+            description: String::new(),
+            amount: Dec::new(1, 0),
+            unit: None,
+            source_file: PathBuf::new(),
+        };
+        let months = |goal: &Goal, span: Span, starts: &[&str]| -> Vec<bool> {
+            starts
+                .iter()
+                .map(|start| falls_in(goal, span, Day::parse(start).expect("a date")))
+                .collect()
+        };
+        assert_eq!(
+            months(
+                &goal("2026-09-15", Some("2026-12-10")),
+                Span::Month,
+                &["2026-08-01", "2026-09-01", "2026-11-01", "2026-12-01"]
+            ),
+            [false, true, true, false]
+        );
+        // The 31st is the last day of a shorter month.
+        assert_eq!(
+            months(
+                &goal("2026-01-31", Some("2026-04-30")),
+                Span::Month,
+                &["2026-02-01", "2026-03-01", "2026-04-01"]
+            ),
+            [true, true, false]
+        );
+        assert_eq!(
+            months(
+                &goal("2026-02-15", Some("2026-08-15")),
+                Span::Quarter,
+                &["2026-01-01", "2026-04-01", "2026-07-01"]
+            ),
+            [true, true, false]
+        );
+        assert_eq!(
+            months(
+                &goal("2024-02-29", Some("2027-02-28")),
+                Span::Year,
+                &["2023-01-01", "2024-01-01", "2026-01-01", "2027-01-01"]
+            ),
+            [false, true, true, false]
+        );
+    }
+
+    #[test]
+    fn a_days_dot_is_judged_by_that_days_goal() {
+        let text = "\
+account reading:pages  ; track: sum
+~ daily from 2026-06-01 to 2026-12-03
+    (reading:pages)  10
+~ daily from 2026-12-03
+    (reading:pages)  20
+2026-12-01
+    (reading:pages)  12
+2026-12-02
+    (reading:pages)  9
+2026-12-03
+    (reading:pages)  12
+2026-12-04
+    (reading:pages)  20
+";
+        let card = card_of(text, "reading:pages", "2026-12-04");
+        let done: Vec<bool> = card.days.iter().map(|d| d.done).collect();
+        assert_eq!(done, [false, false, false, true, false, false, true]);
+        assert_eq!(card.streak.map(|s| (s.current, s.best)), Some((1, 1)));
+
+        // Weekends rest only from the day the goal is for weekdays.
+        let text = "\
+account habits:floss  ; track: check
+~ daily from 2026-06-01 to 2026-12-07
+    (habits:floss)  1
+~ every weekday from 2026-12-07
+    (habits:floss)  1
+";
+        let card = card_of(text, "habits:floss", "2026-12-14");
+        let rest: Vec<bool> = card.days.iter().map(|d| d.rest).collect();
+        assert_eq!(rest, [false, false, false, false, true, true, false]);
+        let card = card_of(text, "habits:floss", "2026-12-08");
+        assert!(card.days.iter().all(|d| !d.rest), "{:?}", card.days);
     }
 
     #[test]

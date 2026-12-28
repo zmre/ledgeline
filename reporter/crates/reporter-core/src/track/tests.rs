@@ -584,6 +584,236 @@ fn minutes_go_to_a_timedot_file_as_minutes() {
     assert!(logged.text.ends_with(" 30m\n"), "{}", logged.text);
 }
 
+/// Hours in a time file read as the minutes a tracker counts, everywhere the
+/// card's reading is shown, and its journal entries stay as they are.
+#[test]
+fn a_tracker_in_minutes_reads_its_time_files_in_minutes() {
+    let vault = Arc::new(
+        MemVault::with_root("/books")
+            .with_file(
+                "main.journal",
+                "account focus  ; track: duration, unit: min\n\
+                 include time.timedot\ninclude clock.timeclock\n\n\
+                 ~ daily\n    (focus)  30 min\n\n\
+                 2026-12-04 journal\n    (focus)  40 min\n",
+            )
+            .with_file(
+                "time.timedot",
+                "2026-12-05\n    focus  10m\n    focus  20m\n\n2026-12-06\n    focus  20m\n",
+            )
+            .with_file(
+                "clock.timeclock",
+                "i 2026-12-06 09:00:00 focus\no 2026-12-06 09:15:00 focus\n",
+            ),
+    );
+    let journal = parse_journal_in(&*vault, &path("main.journal"), &Default::default())
+        .expect("parses")
+        .journal;
+    let trackers = Trackers::read(&journal);
+    assert_eq!(trackers.warnings, []);
+    let tracker = trackers.get("focus").expect("a tracker");
+    let goals = goals::goals(&journal, tracker);
+    let card = summary::card(&journal, tracker, &goals, "2026-12-07").expect("a card");
+    let days: Vec<_> = card.days[3..].iter().map(|d| (d.value, d.done)).collect();
+    assert_eq!(
+        days,
+        [
+            (Some(dec("40")), true),
+            (Some(dec("30")), true),
+            (Some(dec("35")), true),
+            (None, false)
+        ]
+    );
+    assert_eq!(card.streak.map(|s| s.current), Some(3));
+
+    let entries: Vec<_> = summary::recent(&journal, tracker, 9)
+        .into_iter()
+        .map(|e| (e.date, e.value.map(entry::plain), e.unit))
+        .collect();
+    let min = |date: &str, value: &str| (date.to_string(), Some(value.to_string()), "min".into());
+    assert_eq!(
+        entries,
+        [
+            min("2026-12-06", "15"),
+            min("2026-12-06", "20"),
+            min("2026-12-05", "20"),
+            min("2026-12-05", "10"),
+            min("2026-12-04", "40"),
+        ]
+    );
+
+    let card = summary::card(&journal, tracker, &goals, "2026-12-06").expect("a card");
+    let glance = glance::glance("main.journal", &journal, tracker, &card);
+    assert_eq!(glance.value.as_deref(), Some("35 min"));
+    assert_eq!(glance.goal.map(|g| g.words).as_deref(), Some("goal met"));
+}
+
+#[test]
+fn a_tracker_in_hours_counts_a_timeclocks_hours_by_any_name() {
+    let vault = MemVault::with_root("/books")
+        .with_file(
+            "main.journal",
+            "account code  ; track: duration, unit: hours\ninclude clock.timeclock\n",
+        )
+        .with_file(
+            "clock.timeclock",
+            "i 2026-12-07 09:00:00 code\no 2026-12-07 10:30:00 code\n",
+        );
+    let journal = parsed(&vault);
+    let trackers = Trackers::read(&journal);
+    assert_eq!(trackers.warnings, []);
+    let tracker = trackers.get("code").expect("a tracker");
+    let card = summary::card(&journal, tracker, &Goals::default(), "2026-12-07");
+    assert_eq!(card.and_then(|c| c.value), Some(dec("1.5")));
+}
+
+/// Books that write decimals with a comma: euros by their directive, km and
+/// kg by what the other amounts do.
+const COMMA_BOOKS: &str = "\
+commodity 1.000,00 €
+account bike       ; track: sum, unit: km
+account weight     ; track: level, unit: kg
+account writing    ; track: duration
+account expenses:kaffee  ; type: X
+account assets:bar       ; type: C
+account budget:fun       ; track: money, from: assets:bar, unit: €
+
+2026-12-01 Bäckerei
+    expenses:kaffee   3,20 €
+    assets:bar
+";
+
+fn logged_in(books: &str, line: &str) -> Result<String, String> {
+    let vault = Arc::new(MemVault::with_root("/books").with_file("main.journal", books));
+    match quick_in(&vault, line) {
+        Ok(logged) => Ok(logged.text),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[test]
+fn a_comma_is_a_decimal_mark_in_books_that_write_one() {
+    for (line, text) in [
+        ("bike 3,1", "2026-12-07\n    (bike)  3,1 km\n"),
+        ("bike 3,1km", "2026-12-07\n    (bike)  3,1 km\n"),
+        ("bike 0,75 km", "2026-12-07\n    (bike)  0,75 km\n"),
+        ("bike -2,5", "2026-12-07\n    (bike)  -2,5 km\n"),
+        ("weight 81,250", "2026-12-07\n    (weight)  = 81,250 kg\n"),
+        // An iPhone sends `.` whatever its region.
+        ("bike 3.1", "2026-12-07\n    (bike)  3,1 km\n"),
+        ("weight 81.250", "2026-12-07\n    (weight)  = 81,250 kg\n"),
+        ("bike 1.234,5", "2026-12-07\n    (bike)  1234,5 km\n"),
+        ("bike 1,234.5", "2026-12-07\n    (bike)  1234,5 km\n"),
+        ("bike 1.234.567", "2026-12-07\n    (bike)  1234567 km\n"),
+        ("writing 1,5h", "2026-12-07\n    (writing)  1,5\n"),
+        ("writing 1h7,5m", "2026-12-07\n    (writing)  1,125\n"),
+        (
+            "fun 4,50",
+            "2026-12-07\n    budget:fun  4,50 €\n    assets:bar\n",
+        ),
+    ] {
+        assert_eq!(logged_in(COMMA_BOOKS, line).as_deref(), Ok(text), "{line}");
+    }
+    for (line, says) in [
+        ("bike 1,2,3", "write it like 1234,50"),
+        ("bike 12.34,5", "write it like 1234,50"),
+        ("bike 3,1 mi", "counted in km"),
+    ] {
+        let error = logged_in(COMMA_BOOKS, line).expect_err(line);
+        assert!(error.contains(says), "{line}: {error}");
+    }
+}
+
+#[test]
+fn the_mark_is_the_units_own_before_the_books() {
+    let bike = |books: &str, line: &str| {
+        logged_in(
+            &format!("account bike  ; track: sum, unit: km\n{books}"),
+            line,
+        )
+    };
+    let entry = |amount: &str| Ok(format!("2026-12-07\n    (bike)  {amount}\n"));
+    let refused = |result: Result<String, String>| {
+        let error = result.expect_err("refused");
+        assert!(error.contains("write 3.1"), "{error}");
+    };
+    let euros = "commodity 1.000,00 €\n";
+    // The unit's own directive, either way.
+    assert_eq!(bike("commodity 1,0 km\n", "bike 3,1"), entry("3,1 km"));
+    refused(bike(&format!("{euros}commodity 1.0 km\n"), "bike 3,1"));
+    // A `decimal-mark` directive, whatever the unit's amounts look like.
+    let directive = "decimal-mark ,\n2026-12-01\n    (bike)  2 km\n2026-12-02\n    (bike)  4 km\n";
+    assert_eq!(bike(directive, "bike 3,1"), entry("3,1 km"));
+    assert_eq!(bike(directive, "bike 3.1"), entry("3,1 km"));
+    // Else how its amounts are written; whole numbers say nothing.
+    let seen = |amount: &str| {
+        format!("{euros}2026-12-01\n    (bike)  {amount}\n2026-12-02\n    (bike)  4 km\n")
+    };
+    assert_eq!(bike(&seen("2,5 km"), "bike 3,1"), entry("3,1 km"));
+    assert_eq!(bike(&seen("2 km"), "bike 3,1"), entry("3,1 km"));
+    refused(bike(&seen("2.5 km"), "bike 3,1"));
+    // Books that write both say nothing about a unit of their own.
+    refused(bike(&format!("{euros}commodity $1,000.00\n"), "bike 3,1"));
+    refused(bike("", "bike 3,1"));
+    // A comma between thousands is clear in books that write a point.
+    assert_eq!(bike("", "bike 1,234.5"), entry("1234.5 km"));
+}
+
+/// Included files with a `decimal-mark` each can't both be read as the
+/// journal's last one says: better no entry than `31 km`.
+#[test]
+fn an_entry_that_would_read_as_another_number_is_not_written() {
+    let vault = Arc::new(
+        MemVault::with_root("/books")
+            .with_file(
+                "main.journal",
+                "account bike  ; track: sum, unit: km\n\
+                 include log.journal\ninclude euro.journal\n",
+            )
+            .with_file(
+                "log.journal",
+                "decimal-mark .\n\n2026-12-01\n    (bike)  2.5 km\n",
+            )
+            .with_file("euro.journal", "decimal-mark ,\n"),
+    );
+    let before = read(&vault, "log.journal");
+    let error = quick_in(&vault, "bike 3.1").expect_err("refused");
+    assert!(error.to_string().contains("reads back as 31 km"), "{error}");
+    assert_eq!(read(&vault, "log.journal"), before);
+}
+
+#[test]
+fn a_unit_is_declared_and_a_goal_written_with_the_books_comma() {
+    let vault = Arc::new(MemVault::with_root("/books").with_file("main.journal", COMMA_BOOKS));
+    let shared = || -> Arc<dyn Vault> { vault.clone() };
+    let declared = declare_commodity(
+        shared(),
+        &main_path(),
+        "km",
+        Some("bike"),
+        Outside::WriteThrough,
+    )
+    .expect("declared");
+    assert_eq!(declared.line, "commodity 1,0 km");
+    let weekly = GoalPeriod::Every(PeriodExpr::Weekly);
+    for quantity in ["12.5", "13.5"] {
+        set_goal(
+            shared(),
+            &main_path(),
+            "bike",
+            weekly,
+            Some(dec(quantity)),
+            Outside::WriteThrough,
+        )
+        .expect("a goal");
+    }
+    assert!(
+        read(&vault, "main.journal").contains("~ weekly\n    (bike)  13,5 km\n"),
+        "{}",
+        read(&vault, "main.journal")
+    );
+}
+
 #[test]
 fn a_timeclock_session_may_run_past_midnight() {
     for (range, ends) in [

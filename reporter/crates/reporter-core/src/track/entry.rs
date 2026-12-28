@@ -44,6 +44,7 @@ use ledgeline_core::time::{TagNames, TimeFormat};
 use ledgeline_core::vault::{Revision, Vault, VaultPath};
 
 use super::model::{Kind, Tracker, Trackers, posting_date};
+use super::number::Marks;
 use super::quick::{minutes_per_unit, not_the_unit};
 use super::{TrackError, check_account, check_date, check_tags};
 use crate::render::dates::Day;
@@ -701,12 +702,11 @@ pub(crate) fn tag_comment(tags: &[(String, String)]) -> String {
 
 /// `quantity` of `unit` (none: a bare number), styled as `journal` writes
 /// that commodity (its declared style, else the style of an amount already
-/// in it, else a symbol on the left and a word on the right), with the
-/// places as given.
+/// in it, else a symbol on the left and a word on the right) and with the
+/// decimal mark it is read with ([`super::number`]), with the places as given.
 pub(crate) fn amount_in(journal: &Journal, unit: Option<&str>, quantity: Dec) -> Amount {
     let commodity = Commodity(unit.unwrap_or_default().to_string());
-    let styles = JournalStyles::of(journal);
-    let style = styles
+    let style = JournalStyles::of(journal)
         .declared_style(&commodity)
         .cloned()
         .or_else(|| seen_style(journal, &commodity))
@@ -717,7 +717,7 @@ pub(crate) fn amount_in(journal: &Journal, unit: Option<&str>, quantity: Dec) ->
                 CommoditySide::Right
             },
             spaced: !commodity.0.is_empty() && !is_symbol(&commodity.0),
-            decimal_mark: Some(styles.decimal_mark_for(&commodity)),
+            decimal_mark: None,
             digit_groups: None,
             precision: quantity.places,
         });
@@ -727,6 +727,10 @@ pub(crate) fn amount_in(journal: &Journal, unit: Option<&str>, quantity: Dec) ->
         quantity,
         style: AmountStyle {
             precision: quantity.places,
+            // Not always the style's: a commodity written only in whole
+            // numbers has a point, and `2.5 km` reads as 25 under
+            // `decimal-mark ,`.
+            decimal_mark: Some(Marks::of(journal).of_commodity(unit).char()),
             ..style
         },
         cost: None,
@@ -784,13 +788,33 @@ fn in_units(seconds: u32, unit_minutes: i128) -> Result<Dec, TrackError> {
 /// from minutes was rounded (`10m` is 0.166667), so one within a hundredth of
 /// a second of a whole second is that second.
 fn time_quantity(tracker: &Tracker, number: Dec) -> Result<TimeQty, TrackError> {
-    let unit_nanos = minutes_per_unit(tracker).unwrap_or(60) * NANOS_PER_MINUTE;
-    let exact = TimeQty::from_dec(number, unit_nanos).ok_or_else(too_long)?;
+    let unit_minutes = minutes_per_unit(tracker).unwrap_or(60);
+    to_the_second(number, unit_minutes).ok_or_else(too_long)
+}
+
+/// `number` units of `unit_minutes` minutes, or the whole second it is
+/// within a hundredth of.
+fn to_the_second(number: Dec, unit_minutes: i128) -> Option<TimeQty> {
+    let exact = TimeQty::from_dec(number, unit_minutes * NANOS_PER_MINUTE)?;
     let seconds = (exact.nanos() + NANOS_PER_SECOND / 2).div_euclid(NANOS_PER_SECOND);
     if (exact.nanos() - seconds * NANOS_PER_SECOND).abs() > NANOS_PER_SECOND / 100 {
-        return Ok(exact);
+        return Some(exact);
     }
-    TimeQty::from_dec(Dec::new(seconds, 0), NANOS_PER_SECOND).ok_or_else(too_long)
+    TimeQty::from_dec(Dec::new(seconds, 0), NANOS_PER_SECOND)
+}
+
+/// The `hours` a time file holds, in `tracker`'s unit of time; none when it
+/// isn't a duration with one.
+pub(super) fn hours_in_unit(tracker: &Tracker, hours: Dec) -> Option<Dec> {
+    tracker
+        .unit
+        .as_deref()
+        .filter(|_| tracker.kind == Kind::Duration)?;
+    match minutes_per_unit(tracker)? {
+        60 => Some(hours),
+        // The parser rounds hours (`20m` is 0.3333333333).
+        _ => to_the_second(hours, 60).map(TimeQty::minutes),
+    }
 }
 
 /// The time file's new text with the entry added.

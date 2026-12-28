@@ -17,6 +17,9 @@ use std::sync::Arc;
 use ledgeline_core::Dec;
 use ledgeline_core::model::PeriodExpr;
 use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
+use reporter_core::render::dates::Day;
+use reporter_core::track::goals::goals;
+use reporter_core::track::summary::card;
 use reporter_core::track::{
     EntryAt, FullEntry, GoalPeriod, LogOptions, LogRequest, Outside, Row, Templates, Trackers,
     Value, declare_commodity, log, log_full, mark_template, missing_commodity, set_goal,
@@ -293,6 +296,72 @@ fn goals_are_hledger_budgets() {
         "{monthly}"
     );
     run(&hledger, dir.path(), &["check"]);
+}
+
+/// A streak judges each week by the budget hledger gives that week, with
+/// goals that start, meet in the middle of a week (hledger adds them there),
+/// and follow each other.
+#[test]
+fn a_streak_counts_the_weeks_hledgers_budget_says_were_met() {
+    let Some(hledger) = hledger() else { return };
+    let dir = tempfile::tempdir().expect("scratch folder");
+    let rules = "account run  ; track: sum\n\n\
+                 ~ weekly from 2026-06-01 to 2026-08-19\n    (run)  5\n\n\
+                 ~ weekly from 2026-08-19 to 2026-10-05\n    (run)  10\n\n\
+                 ~ weekly from 2026-10-05\n    (run)  8\n\n";
+    let first = Day::parse("2026-06-01").expect("a date");
+    let runs: Vec<String> = [6, 6, 4, 5, 9, 10, 14, 16, 8]
+        .iter()
+        .cycle()
+        .take(28)
+        .zip((2..).step_by(7))
+        .map(|(miles, day)| format!("{}\n    (run)  {miles}\n", first.plus(day).iso()))
+        .collect();
+    let books = |weeks: usize| format!("{rules}{}", runs[..weeks].concat());
+    std::fs::write(dir.path().join("main.journal"), books(runs.len())).expect("written");
+    let budget = run(
+        &hledger,
+        dir.path(),
+        &[
+            "bal",
+            "--budget",
+            "-W",
+            "-O",
+            "csv",
+            "-b",
+            "2026-06-01",
+            "-e",
+            "2026-12-14",
+        ],
+    );
+    let cells: Vec<u32> = budget
+        .lines()
+        .nth(1)
+        .expect("the account's row")
+        .split(',')
+        .skip(1)
+        .map(|cell| cell.trim_matches('"').parse().expect("a number"))
+        .collect();
+    let met: Vec<bool> = cells.chunks(2).map(|week| week[0] >= week[1]).collect();
+    assert_eq!(met.len(), runs.len(), "{budget}");
+    assert!(
+        budget.contains("\"15\""),
+        "a week with both goals: {budget}"
+    );
+
+    for weeks in 1..=met.len() {
+        // On the Monday after, before that week's run.
+        let monday = first.plus(i64::try_from(weeks).expect("small") * 7).iso();
+        let journal =
+            ledgeline_core::parse::parse_journal(&books(weeks), "main.journal").expect("parses");
+        let trackers = Trackers::read(&journal);
+        let tracker = trackers.get("run").expect("a tracker");
+        let streak = card(&journal, tracker, &goals(&journal, tracker), &monday)
+            .and_then(|card| card.streak)
+            .expect("a streak");
+        let run = met[..weeks].iter().rev().take_while(|met| **met).count();
+        assert_eq!(streak.current, run, "{monday}: {budget}");
+    }
 }
 
 /// A full entry's rows: virtual sums, a level, real rows balanced
