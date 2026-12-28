@@ -91,7 +91,7 @@
         }
         return merged;
     });
-    const childrenOf = $derived(childrenIndex(rows));
+    const childrenOf = $derived(childrenIndex(rows, declared));
 
     function factsOf(row: AccountRow): RowFacts {
         const form = toForm(row.name, row.entry);

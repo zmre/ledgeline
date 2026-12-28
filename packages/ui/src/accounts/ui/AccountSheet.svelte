@@ -40,7 +40,7 @@
         type AccountRow,
         type FormProblem,
     } from "../model";
-    import {dismissKey, suggestionsFor, type Suggestion} from "../suggestions";
+    import {dismissKey, suggestionsFor, type ChildrenIndex, type Suggestion} from "../suggestions";
     import type {AccountEntry, AccountFile, AccountListing} from "../types";
     import AdvancedTab from "./AdvancedTab.svelte";
     import BasicsTab from "./BasicsTab.svelte";
@@ -69,7 +69,7 @@
         row: AccountRow;
         listing: AccountListing;
         declared: ReadonlyMap<string, AccountEntry>;
-        childrenOf: (parent: string | null) => readonly AccountRow[];
+        childrenOf: ChildrenIndex;
         api: AccountsApi;
         config: AccountsEditorConfig;
         onClose: () => void;

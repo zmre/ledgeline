@@ -90,7 +90,7 @@ const INFOS: AccountInfo[] = [
 
 const ROWS = mergedRows([], FILES, INFOS);
 const DECLARED = declarations(FILES);
-const CHILDREN = childrenIndex(ROWS);
+const CHILDREN = childrenIndex(ROWS, DECLARED);
 
 function input(name: string, over: Partial<SuggestionInput> = {}): SuggestionInput {
     const row = ROWS.find((r) => r.name === name) as AccountRow;
@@ -137,7 +137,7 @@ describe("money rules", () => {
             allSuggestions({
                 row,
                 form: toForm(row.name, row.entry),
-                childrenOf: childrenIndex(rows),
+                childrenOf: childrenIndex(rows, declared),
                 declared,
                 app: "ledgeline",
                 bankLinked: false,
@@ -153,6 +153,61 @@ describe("money rules", () => {
 
     it("S9 makes a net-zero transfers account a clearing account", () => {
         expect(rules("equity:transfers")).toContain("S9 clearing:");
+    });
+});
+
+// S8 counts each parent's children once for all of them; this counts them again for every account, as the rule reads.
+describe("S8 over many siblings", () => {
+    const KEYS = ["issection", "bsgroup", "bsterm", "cfsection", "kpi"];
+    function expected(rows: readonly AccountRow[], row: AccountRow): string | null {
+        const others = rows.filter(
+            (other) => other !== row && other.entry !== null && other.entry.tags.some((tag) => tag.name === "type" && tag.value === "X")
+        );
+        for (const key of KEYS) {
+            if (others.length === 0 || row.entry?.tags.some((tag) => tag.name === key)) continue;
+            const counts = new Map<string, string[]>();
+            for (const other of others) {
+                const value = other.entry?.tags.find((tag) => tag.name === key)?.value;
+                if (value !== undefined) counts.set(value, [...(counts.get(value) ?? []), other.name]);
+            }
+            const best = [...counts].sort((a, b) => b[1].length - a[1].length)[0];
+            if (best === undefined || best[1].length * 2 < others.length) continue;
+            const who = others.length === 1 ? `${best[1][0]}, your` : `${best[1].length} of your ${others.length} other`;
+            return `${key}:${best[0]} ${who}`;
+        }
+        return null;
+    }
+
+    it("finds what counting for each account finds, ties and all", () => {
+        // A fixed sequence, so a failure is the same every run.
+        let seed = 7;
+        const pick = (n: number): number => {
+            seed = (seed * 48271) % 2147483647;
+            return seed % n;
+        };
+        let found = 0;
+        for (let book = 0; book < 300; book += 1) {
+            const accounts = Array.from({length: 1 + pick(7)}, (_, n) => {
+                const tags: Record<string, string> = pick(5) === 0 ? {} : {type: pick(6) === 0 ? "A" : "X"};
+                for (const key of KEYS.slice(0, 4)) if (pick(2) === 0) tags[key] = ["one", "two"][pick(2)] as string;
+                return decl(`stuff:a${n}`, tags);
+            });
+            const files = [{...(FILES[0] as AccountFile), accounts}];
+            const rows = mergedRows([], files, []).filter((row) => row.name !== "stuff");
+            const declared = declarations(files);
+            const childrenOf = childrenIndex(rows, declared);
+            for (const row of rows.filter((r) => r.entry?.tags.some((tag) => tag.name === "type" && tag.value === "X"))) {
+                const form = toForm(row.name, row.entry);
+                const s8 = allSuggestions({row, form, childrenOf, declared, app: "ledgeline", bankLinked: false, dismissed: []}).find((s) => s.rule === "S8");
+                const want = expected(rows, row);
+                if (want === null) expect(s8).toBeUndefined();
+                else {
+                    found += 1;
+                    expect(`${s8?.tag}:${s8?.value} ${s8?.reason}`.startsWith(want), `${want} / ${s8?.reason}`).toBe(true);
+                }
+            }
+        }
+        expect(found).toBeGreaterThan(100);
     });
 });
 
@@ -217,7 +272,16 @@ describe("names that are types in another language", () => {
     const declared = declarations(files);
     const at = (name: string, over: Partial<SuggestionInput> = {}): SuggestionInput => {
         const row = rows.find((r) => r.name === name) as AccountRow;
-        return {row, form: toForm(name, row.entry), childrenOf: childrenIndex(rows), declared, app: "ledgeline", bankLinked: false, dismissed: [], ...over};
+        return {
+            row,
+            form: toForm(name, row.entry),
+            childrenOf: childrenIndex(rows, declared),
+            declared,
+            app: "ledgeline",
+            bankLinked: false,
+            dismissed: [],
+            ...over,
+        };
     };
     const cards = (name: string) => allSuggestions(at(name));
 

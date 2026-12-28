@@ -47,24 +47,92 @@ export interface SuggestionInput {
     readonly row: AccountRow;
     /** The form as edited so far: a value the user already set is not suggested again. */
     readonly form: AccountForm;
-    /** The rows directly under `parent` (null: the top level). Built once per listing by {@link childrenIndex}. */
-    readonly childrenOf: (parent: string | null) => readonly AccountRow[];
+    readonly childrenOf: ChildrenIndex;
     readonly declared: ReadonlyMap<string, AccountEntry>;
     readonly app: AccountsApp;
     readonly bankLinked: boolean;
     readonly dismissed: readonly string[];
 }
 
-/** Rows by parent, for {@link SuggestionInput.childrenOf}. */
-export function childrenIndex(rows: readonly AccountRow[]): (parent: string | null) => readonly AccountRow[] {
-    const index = new Map<string | null, AccountRow[]>();
-    for (const row of rows) {
-        const parent = parentOf(row.name);
-        const list = index.get(parent);
-        if (list === undefined) index.set(parent, [row]);
-        else list.push(row);
+/** The declared accounts directly under one parent that share a main type: what S8 compares an account with. */
+interface DeclaredSiblings {
+    /** Each one's place in the listing and its tags. */
+    readonly accounts: ReadonlyMap<string, {readonly at: number; readonly tags: AccountEntry["tags"]}>;
+    /** Per {@link S8_KEYS} key, the accounts that set each value, in listing order. */
+    readonly byKey: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
+}
+
+/** A listing's rows by parent, built once per listing by {@link childrenIndex}. */
+export interface ChildrenIndex {
+    /** The rows directly under `parent` (null: the top level). */
+    readonly of: (parent: string | null) => readonly AccountRow[];
+    /** Of those, the declared ones whose type is `main`; worked out once per parent, since every row under it asks. */
+    readonly declaredOf: (parent: string | null, main: MainType) => DeclaredSiblings | null;
+}
+
+export function childrenIndex(rows: readonly AccountRow[], declared: ReadonlyMap<string, AccountEntry>): ChildrenIndex {
+    const index = groupBy(rows, (row) => parentOf(row.name));
+    const of = (parent: string | null): readonly AccountRow[] => index.get(parent) ?? [];
+    const siblings = new Map<string | null, ReadonlyMap<MainType, DeclaredSiblings>>();
+    return {
+        of,
+        declaredOf: (parent, main) => {
+            const byMain = siblings.get(parent) ?? declaredSiblings(of(parent), declared);
+            siblings.set(parent, byMain);
+            return byMain.get(main) ?? null;
+        },
+    };
+}
+
+/** `Map.groupBy`, which the oldest WebKit the apps run on lacks. */
+function groupBy<T, K>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> {
+    const groups = new Map<K, T[]>();
+    for (const item of items) {
+        const key = keyOf(item);
+        const group = groups.get(key);
+        if (group === undefined) groups.set(key, [item]);
+        else group.push(item);
     }
-    return (parent) => index.get(parent) ?? [];
+    return groups;
+}
+
+/** The value of `key` among `tags`, "" when it isn't set. */
+function valueOf(tags: AccountEntry["tags"], key: string): string {
+    return tags.find((tag) => tag.name.toLowerCase() === key)?.value.trim() ?? "";
+}
+
+function declaredSiblings(rows: readonly AccountRow[], declared: ReadonlyMap<string, AccountEntry>): ReadonlyMap<MainType, DeclaredSiblings> {
+    const typed = rows.flatMap(({name, entry, info}) => {
+        if (entry === null) return [];
+        const type = effectiveType({name, tags: entry.tags, note: ""}, info, declared).code;
+        return type === null ? [] : [{name, tags: entry.tags, main: mainOf(type)}];
+    });
+    const sharing = (group: typeof typed, key: string): ReadonlyMap<string, readonly string[]> => {
+        const values = groupBy(group, ({tags}) => valueOf(tags, key));
+        values.delete("");
+        return new Map([...values].map(([value, accounts]) => [value, accounts.map(({name}) => name)]));
+    };
+    return new Map(
+        [...groupBy(typed, ({main}) => main)].map(([main, group]) => [
+            main,
+            {
+                accounts: new Map(group.map(({name, tags}, at) => [name, {at, tags}])),
+                byKey: new Map(S8_KEYS.map(({key}) => [key, sharing(group, key)])),
+            },
+        ])
+    );
+}
+
+/** The value of `key` most of `siblings` other than `name` share (on a tie, the one listed first), how many do, and the first of them. */
+function mostShared(siblings: DeclaredSiblings, key: string, name: string): {value: string; count: number; first: string} | null {
+    const own = siblings.accounts.get(name);
+    const ownValue = own === undefined ? "" : valueOf(own.tags, key);
+    const at = (other: string): number => siblings.accounts.get(other)?.at ?? 0;
+    const others = [...(siblings.byKey.get(key) ?? [])].flatMap(([value, sharing]) => {
+        const first = sharing[0] === name ? sharing[1] : sharing[0];
+        return first === undefined ? [] : [{value, count: sharing.length - (value === ownValue ? 1 : 0), first}];
+    });
+    return others.sort((a, b) => b.count - a.count || at(a.first) - at(b.first))[0] ?? null;
 }
 
 /** The most cards a sheet shows. */
@@ -267,7 +335,7 @@ function moneyRules(input: SuggestionInput): Suggestion[] {
         const parent = ancestorNamed(row.name, role);
         if (parent === null && !tagged) return;
         const target = parent ?? row.name;
-        const siblings = parent === null ? 0 : input.childrenOf(parent).length;
+        const siblings = parent === null ? 0 : input.childrenOf.of(parent).length;
         const cover = parent !== null && siblings > 1 ? ` Setting it on the parent covers all ${siblings} ${people} accounts.` : "";
         out.push(
             card(
@@ -296,28 +364,16 @@ function moneyRules(input: SuggestionInput): Suggestion[] {
     // S8: most declared siblings of the same type share a statement tag it lacks.
     const parent = parentOf(row.name);
     if (main !== null) {
-        const siblings = input.childrenOf(parent).filter((other) => {
-            if (other.name === row.name || other.entry === null) return false;
-            const theirs = effectiveType({name: other.name, tags: other.entry.tags, note: ""}, other.info, declared).code;
-            return theirs !== null && mainOf(theirs) === main;
-        });
+        const siblings = input.childrenOf.declaredOf(parent, main);
+        const others = siblings === null ? 0 : siblings.accounts.size - (siblings.accounts.has(row.name) ? 1 : 0);
         for (const {key, why} of S8_KEYS) {
-            if (siblings.length === 0 || has(form, key, declared)) continue;
+            if (siblings === null || others === 0 || has(form, key, declared)) continue;
             if (key === "kpi" && !KPI_BY_MAIN[main].length) continue;
-            const counts = new Map<string, string[]>();
-            for (const sibling of siblings) {
-                const value = sibling.entry?.tags.find((tag) => tag.name.toLowerCase() === key)?.value.trim();
-                if (value === undefined || value === "") continue;
-                counts.set(value, [...(counts.get(value) ?? []), sibling.name]);
-            }
-            const best = [...counts].sort((a, b) => b[1].length - a[1].length)[0];
-            if (best === undefined || best[1].length * 2 < siblings.length) continue;
-            const [value, sharing] = best;
+            const best = mostShared(siblings, key, row.name);
+            if (best === null || best.count * 2 < others) continue;
+            const {value, count, first} = best;
             const [one, many] = MAIN_NOUN[main];
-            const who =
-                siblings.length === 1
-                    ? `${sharing[0]}, your other declared ${one}, uses`
-                    : `${sharing.length} of your ${siblings.length} other declared ${many} here use`;
+            const who = others === 1 ? `${first}, your other declared ${one}, uses` : `${count} of your ${others} other declared ${many} here use`;
             out.push(card("S8", key, value, `Match its siblings: ${key}: ${value}`, `${who} ${key}: ${value}. Match it ${why}.`));
             break;
         }
