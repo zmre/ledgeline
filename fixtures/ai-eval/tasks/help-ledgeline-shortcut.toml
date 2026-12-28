@@ -1,5 +1,5 @@
 id = "help-ledgeline-shortcut"
-title = "Ledgeline feature: the assistant panel's shortcut (docs/assistant.md)"
+title = "Ledgeline feature: the assistant panel's shortcut (docs/assistant/index.md)"
 tier = "help"
 books = "household.journal"
 messages = ["In Ledgeline, which keyboard shortcut shows or hides the assistant chat panel?"]

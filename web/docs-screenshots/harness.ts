@@ -186,11 +186,18 @@ const draw = (a: Annotation, r: Rect): Drawn => {
     }
 };
 
+/** Where each page's marks were drawn, for `shot` to check nothing has moved since. */
+const marked = new WeakMap<Page, ReadonlyArray<Readonly<{target: Locator; box: Rect}>>>();
+
 /**
  * Draws `specs` over the page and returns the union of what was drawn, so a
- * `shot` clip can be widened to keep every mark in frame.
+ * `shot` clip can be widened to keep every mark in frame. The marks sit at
+ * viewport coordinates: settle the page and bring every target into view
+ * first, then measure.
  */
 export const annotate = async (page: Page, specs: ReadonlyArray<Annotation>): Promise<Rect> => {
+    await settle(page);
+    for (const a of specs) await boxOf(a.target);
     const drawn: Drawn[] = [];
     for (const a of specs) drawn.push(draw(a, await boxOf(a.target)));
     const markup = [
@@ -211,12 +218,16 @@ export const annotate = async (page: Page, specs: ReadonlyArray<Annotation>): Pr
         },
         [OVERLAY_ID, markup] as const
     );
+    const boxes: {target: Locator; box: Rect}[] = [];
+    for (const {target} of specs) if ("boundingBox" in target) boxes.push({target, box: await boxOf(target)});
+    marked.set(page, boxes);
     return union(drawn.map((d) => d.bounds));
 };
 
 /** Removes the overlay `annotate` drew. */
 export const clear = async (page: Page): Promise<void> => {
     await page.evaluate((id) => document.getElementById(id)?.remove(), OVERLAY_ID);
+    marked.delete(page);
 };
 
 // ---------------------------------------------------------------------------
@@ -259,6 +270,14 @@ export const shot = async (page: Page, section: string, name: string, opts: Shot
         const x = Math.max(0, Math.floor(r.x));
         const y = Math.max(0, Math.floor(r.y));
         clip = {x, y, width: Math.min(vp.width, Math.ceil(r.x + r.width)) - x, height: Math.min(vp.height, Math.ceil(r.y + r.height)) - y};
+    }
+    if ((await page.locator(`#${OVERLAY_ID}`).count()) > 0) {
+        for (const {target, box} of marked.get(page) ?? []) {
+            const now = await target.boundingBox();
+            if (now === null || Math.abs(now.x - box.x) > 1 || Math.abs(now.y - box.y) > 1) {
+                throw new Error(`${name}: the page moved after annotate(), so a mark is off its target; bring the whole clip into view first: ${target}`);
+            }
+        }
     }
     await page.screenshot({path, clip, animations: "disabled", caret: "hide", scale: "device"});
     return path;

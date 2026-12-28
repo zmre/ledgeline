@@ -36,6 +36,9 @@ export const DOCS_ENGINES = {
     accrual: 5218,
     crypto: 5219,
     lots: 5220,
+    portfolio: 5221,
+    currencies: 5222,
+    assistant: 5223,
 } as const;
 export type DocsJournal = keyof typeof DOCS_ENGINES;
 
@@ -51,6 +54,9 @@ const JOURNAL_FILE: Readonly<Record<DocsJournal, string>> = {
     accrual: "books.journal",
     crypto: "crypto.journal",
     lots: "books.journal",
+    portfolio: "sample.journal",
+    currencies: "books.journal",
+    assistant: "sample.journal",
 };
 
 /**
@@ -63,12 +69,28 @@ const FEED_FAKE: Partial<Record<DocsJournal, string>> = {
     syncBroken: "../fixtures/feeds/fake-bridge-broken",
 };
 
+/**
+ * The assistant's engine: a scripted model (`test-fakes` build), a config
+ * folder of its own for saved reports and undo records, and the fake bridge's
+ * in-memory key store, so nothing reads the developer's keychain.
+ */
+const ASSISTANT_ENV = {
+    LEDGELINE_AI_FAKE: "docs-screenshots/assistant-script.json",
+    LEDGELINE_CONFIG_DIR: "../target/docs-screenshots/assistant-config",
+    LEDGELINE_FEED_FAKE: "../fixtures/feeds/fake-bridge",
+};
+
 const BIN = process.env.LEDGELINE_BIN ?? "../target/debug/ledgeline";
 
 const engine = (set: DocsJournal) => ({
-    command: `bun docs-screenshots/stage.ts ${set} && exec ${BIN} --server ../target/docs-screenshots/${set}/${JOURNAL_FILE[set]} --port ${DOCS_ENGINES[set]}`,
+    command: `bun docs-screenshots/stage.ts ${set} && ${set === "assistant" ? `rm -rf ${ASSISTANT_ENV.LEDGELINE_CONFIG_DIR} && mkdir -p ${ASSISTANT_ENV.LEDGELINE_CONFIG_DIR} && ` : ""}exec ${BIN} --server ../target/docs-screenshots/${set}/${JOURNAL_FILE[set]} --port ${DOCS_ENGINES[set]}`,
     // UI view state stays in the browser, where the shots seed it.
-    env: {LEDGELINE_TOKEN: DOCS_TOKEN, LEDGELINE_UI_PREFS_IN_BROWSER: "1", ...(FEED_FAKE[set] ? {LEDGELINE_FEED_FAKE: FEED_FAKE[set]} : {})},
+    env: {
+        LEDGELINE_TOKEN: DOCS_TOKEN,
+        LEDGELINE_UI_PREFS_IN_BROWSER: "1",
+        ...(FEED_FAKE[set] ? {LEDGELINE_FEED_FAKE: FEED_FAKE[set]} : {}),
+        ...(set === "assistant" ? ASSISTANT_ENV : {}),
+    },
     url: `http://127.0.0.1:${DOCS_ENGINES[set]}/`,
     reuseExistingServer: false,
 });

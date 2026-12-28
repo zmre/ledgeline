@@ -126,6 +126,31 @@ demo-video:
     cd web && bunx playwright test -c playwright.demo.config.ts
     scripts/demo-video.sh
 
+# The Invoicer's and Reporter's demo videos, the same way: web/demo-video/invoicer.demo.ts
+# and reporter.demo.ts, into docs/invoicer/images and docs/reporter/images.
+# Record Ledgeline Invoicer's demo video
+demo-video-invoicer:
+    cd invoicer/web && bun run build
+    cargo build -p ledgeline-invoicer
+    cd web && bunx playwright test -c playwright.demo-invoicer.config.ts
+    scripts/demo-video.sh invoicer
+
+# Record Ledgeline Reporter's demo video
+demo-video-reporter:
+    cd reporter/web && bun run build
+    cargo build -p ledgeline-reporter
+    cd web && bunx playwright test -c playwright.demo-reporter.config.ts
+    scripts/demo-video.sh reporter
+
+# The Mobile page's pictures and video (docs/mobile/images), from the iOS
+# simulator. macOS + Xcode only. Dated to the day it runs.
+# Build the three iOS apps and retake docs/mobile/images
+ios-docs-shots:
+    ./apple/ios/build.sh --app ledgeline build
+    ./apple/ios/build.sh --app invoicer build
+    ./apple/ios/build.sh --app reporter build
+    scripts/ios-docs-shots.sh
+
 # Typecheck + svelte-check (web/, packages/ui, invoicer/web and reporter/web: svelte-check
 # reports only on its own directory, so each is checked in its own right)
 check:

@@ -103,6 +103,9 @@ Rust side is `ledgeline_ffi::located` and `mobile::locate`; the contract is in
 `crates/ledgeline-ffi/README.md`. Both apps pass the picks: they're stored on
 the shared entry.
 
+[Mobile apps](../mobile/index.md#building-and-installing) has the steps for installing
+the apps on your own device with your own team. This page is for working on them.
+
 You need macOS with Xcode 26, the Nix dev shell (it includes the iOS Rust
 targets), and `bun`.
 
