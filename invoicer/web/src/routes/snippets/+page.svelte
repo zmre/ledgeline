@@ -21,6 +21,7 @@
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import {unsavedGuard} from "#lib/unsavedGuard.svelte.js";
     import {routeParam} from "#lib/customers.js";
@@ -55,6 +56,8 @@
 
     let list = $state<SnippetEntry[] | null>(null);
     let loadError = $state<string | null>(null);
+    /** A live reload that failed while an older answer stays on screen. */
+    let refreshError = $state<Error | null>(null);
     let chosen = $state<string | null>(null);
     const entry = $derived<SnippetEntry | null>(list?.find((s) => s.path === chosen) ?? null);
 
@@ -106,6 +109,7 @@
      */
     async function load(keep: string | null = chosen, sent?: string): Promise<void> {
         loadError = null;
+        refreshError = null;
         try {
             const next = await fetchSnippets();
             const typed = sent === undefined || JSON.stringify(form) === sent ? null : {...form};
@@ -131,6 +135,7 @@
         if (saving) return;
         try {
             const next = await fetchSnippets();
+            refreshError = null;
             const theirs = next.find((s) => s.path === chosen);
             if (!dirty || theirs === undefined) {
                 list = next;
@@ -141,7 +146,7 @@
             list = next;
             if (theirs.hash !== hash && theirs.hash !== lastSaved) conflict = theirs.hash;
         } catch (e) {
-            console.warn("snippets:", e);
+            refreshError = new Error(errorText(e));
         }
     }
 
@@ -308,6 +313,7 @@
         </form>
     {/if}
 
+    <RefreshFailed error={refreshError} onRetry={() => void refresh()} testid="snippets-refresh-failed" />
     {#if loadError !== null}
         <div role="alert" class="alert alert-soft alert-error" data-testid="snippets-load-error">
             <span>{loadError}</span>

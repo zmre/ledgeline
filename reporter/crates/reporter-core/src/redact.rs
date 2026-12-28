@@ -3,12 +3,9 @@
 //! path, and a report's error callout can end up in a snapshot committed to a
 //! repository.
 //!
-//! MERGE SEAM (redact): `ledgeline-server`'s `redact::Redactor` is the same idea,
-//! but it is `pub(crate)` and built from the server's `AppState`. This is its
-//! path-only core (longest first, whole path components only), with no
-//! filesystem access: the caller hands in the spellings it knows. When the
-//! assistant extraction moves shared code into core, the two should become
-//! one.
+//! `ledgeline_core::redact::Redactor` is the same idea, but it is built from the
+//! open journal. This one is path-only (longest first, whole path components
+//! only), with no filesystem access: the caller hands in the spellings it knows.
 
 use std::path::Path;
 

@@ -101,8 +101,8 @@ features = ["keychain"]
 optional = true
 
 [target.'cfg(target_os = "linux")'.dependencies.zbus-secret-service-keyring-store]
-version = "1.0.1"
-features = ["rt-async-io-crypto-rust"]
+version = "2.0"
+features = ["crypto-rust"]
 optional = true
 
 [target.'cfg(windows)'.dependencies.windows-native-keyring-store]

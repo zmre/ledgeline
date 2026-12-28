@@ -3,7 +3,7 @@ import {adoptInjectedToken} from "#ui/api/client.js";
 import {createHandleError, installGlobalErrorReporting} from "#ui/errors/report.js";
 
 // Runs once, before anything renders: the desktop window's injected access
-// token is moved off `window` (security finding 2, defence in depth), so a
+// token is moved off `window` (defence in depth), so a
 // script in a same-origin report frame can't read `window.parent`'s copy
 // later. `apiToken` keeps answering with it.
 //

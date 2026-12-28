@@ -26,20 +26,14 @@
 //!   commodity merge, at the larger precision.
 
 use crate::model::{Amount, Journal, Posting};
-use crate::report_options::{CostMode, ReportOptions};
+use crate::report_options::CostMode;
 
 use super::CommandError;
 use super::balance::amounts::overflow;
 
-/// With `-B` (and no `--lots`), each lot posting of `journal` split across
+/// What `-B` (with no `--lots`) does first: each lot posting of `journal` split across
 /// several lots given its amounts at cost, each lot's part at its basis.
-pub(super) fn convert_split_postings(
-    journal: &mut Journal,
-    options: &ReportOptions,
-) -> Result<(), CommandError> {
-    if options.cost != Some(CostMode::Cost) || options.lots {
-        return Ok(());
-    }
+pub(super) fn convert_split_postings(journal: &mut Journal) -> Result<(), CommandError> {
     let split = journal
         .transactions
         .iter_mut()

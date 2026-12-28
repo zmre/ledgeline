@@ -3193,6 +3193,7 @@ fn editing_rules_through_forms_rewrites_only_their_blocks() {
     let added = render(
         &AutoRuleForm {
             match_account: "expenses:rent".to_string(),
+            match_anywhere: false,
             extra_query: String::new(),
             postings: vec![FormPosting {
                 account: "expenses:rent-tax".to_string(),
@@ -3216,7 +3217,7 @@ fn editing_rules_through_forms_rewrites_only_their_blocks() {
     let want = before
         .replace(
             "= revenue:sales tag:_generated-transaction\n    expenses:people-costs:sales-commission  *-0.035\n    assets:mercury:checking\n",
-            "= ^revenue:sales(:|$) tag:_generated-transaction\n    expenses:people-costs:sales-commission  *-0.04\n    assets:mercury:checking                 *0.04\n",
+            "= revenue:sales tag:_generated-transaction\n    expenses:people-costs:sales-commission  *-0.04\n    assets:mercury:checking                 *0.04\n",
         )
         .replace("=revenue:other\n    (liabilities:tax)  *0.05\n\n", "")
         + "\n"

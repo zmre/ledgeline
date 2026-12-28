@@ -35,7 +35,7 @@ fn options(flag_words: &[&str], query: &[&str]) -> Result<ReportOptions, Options
 
 fn printed(files: &[&Journal], flag_words: &[&str], query: &[&str]) -> Vec<json::Transaction> {
     let options = options(flag_words, query).expect("options");
-    print(files, &options).unwrap_or_else(|e| panic!("{e}"))
+    over(print, files, &options).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn descriptions(transactions: &[json::Transaction]) -> Vec<&str> {
@@ -109,7 +109,7 @@ fn each_file_keeps_its_own_aliases_rules_and_assertions() {
 #[test]
 fn a_failing_balance_assertion_refuses_the_report() {
     let b = journal("b.journal", &B.replace("= $5", "= $6"));
-    let error = print(&[&b], &options(&[], &[]).expect("options")).expect_err("refused");
+    let error = over(print, &[&b], &options(&[], &[]).expect("options")).expect_err("refused");
     assert!(
         matches!(&error, CommandError::Invalid(message) if message.contains("$6")),
         "{error}"
@@ -124,7 +124,7 @@ fn what_hledger_refuses_on_every_read_refuses_the_report() {
         "assert none  assets:bank\n\n2024-01-01 x\n  assets:bank  $1\n  b\n",
     ] {
         let a = journal("a.journal", text);
-        let error = print(&[&a], &options(&[], &[]).expect("options")).expect_err(text);
+        let error = over(print, &[&a], &options(&[], &[]).expect("options")).expect_err(text);
         assert!(matches!(error, CommandError::Invalid(_)), "{text}: {error}");
     }
 }
@@ -147,7 +147,7 @@ fn csv_data_that_was_not_read_refuses_the_report() {
             account: None,
             message: "why it wasn't".to_string(),
         });
-        let error = print(&[&a], &options(&[], &[]).expect("options")).expect_err("refused");
+        let error = over(print, &[&a], &options(&[], &[]).expect("options")).expect_err("refused");
         assert_eq!(error.unsupported().is_some(), unsupported, "{error}");
         assert!(
             error.to_string().contains("a.journal:1: why it wasn't"),
@@ -196,10 +196,10 @@ fn an_explicit_forecast_period_may_start_before_the_last_entry() {
     // Forecast transactions count toward balance assertions: February's
     // rent makes a's `= $100` on March 1st fail, and hledger refuses.
     let a = journal("a.journal", A);
-    let error = print(&[&a], &forecast).expect_err("refused");
+    let error = over(print, &[&a], &forecast).expect_err("refused");
     assert!(matches!(error, CommandError::Invalid(_)), "{error}");
     let a = journal("a.journal", &A.replace("  = $100", ""));
-    let all = print(&[&a], &forecast).expect("printed");
+    let all = over(print, &[&a], &forecast).expect("printed");
     let dates: Vec<&str> = all.iter().map(|t| t.date.as_str()).collect();
     assert_eq!(dates, ["2026-02-01", "2026-03-01"]);
 }
@@ -216,7 +216,7 @@ fn alias_options_follow_the_files_own_aliases_in_order() {
         &[],
     )
     .expect("options");
-    let loaded = load(&[&a], &options).expect("loaded");
+    let loaded = load(&[&a], &LoadOptions::of(&options)).expect("loaded");
     let names: Vec<&str> = loaded.transactions[0]
         .postings
         .iter()
@@ -663,4 +663,311 @@ fn lots_shows_each_lot_then_the_carrier_of_the_balance_assertion() {
         accounts(&printed(&[&books], &[], &["desc:sell"])[0])[0],
         "assets:broker"
     );
+}
+
+/// A `@@` total is given as written, negated on a negative amount, whatever
+/// sign it was written with (`hledger print -O json`, 2.0.99, 2026-12-27).
+#[test]
+fn print_gives_a_total_cost_the_sign_hledger_does() {
+    let books = journal(
+        "costs.journal",
+        "\
+2026-01-01 bought at a negative total
+    assets:e   10 EUR @@ $-11
+    assets:u  $11
+
+2026-01-02 sold at a negative total
+    assets:e  -10 EUR @@ $-11
+    assets:u  $-11
+
+2026-01-03 sold
+    assets:e  -10 EUR @@ $11
+    assets:u  $11
+",
+    );
+    let totals: Vec<f64> = printed(&[&books], &[], &[])
+        .iter()
+        .filter_map(|txn| txn.postings[0].amount[0].cost.as_deref())
+        .map(|cost| cost.amount.quantity.floating_point())
+        .collect();
+    assert_eq!(totals, [-11.0, 11.0, -11.0]);
+}
+
+/// hledger works out tags and account types in each `-f` file, before
+/// joining them: a file's declarations give no tags to another's postings,
+/// and an account's type is the one the last file to find any gives it.
+#[test]
+fn each_file_s_declarations_give_tags_and_types_to_itself() {
+    let declares = journal(
+        "declares.journal",
+        "account pantry  ; type: X, need: yes\n\
+         account assets:wallet  ; type: C\n\
+         commodity 1. mi  ; unit: distance\n\
+         \n\
+         2026-01-01 mine\n    pantry  $1\n    assets:wallet\n\
+         \n\
+         2026-01-02 my ride\n    trips  1 mi\n    trips:log\n",
+    );
+    let uses = journal(
+        "uses.journal",
+        "account pantry  ; shop: local\n\
+         \n\
+         2026-01-03 theirs\n    pantry  $2\n    assets:wallet\n\
+         \n\
+         2026-01-04 their ride\n    trips  2 mi\n    trips:log\n",
+    );
+    let shown = |files: &[&Journal], query: &str| -> Vec<String> {
+        printed(files, &[], &[query])
+            .into_iter()
+            .map(|txn| txn.description)
+            .collect()
+    };
+    let either: [[&Journal; 2]; 2] = [[&declares, &uses], [&uses, &declares]];
+    for files in &either {
+        assert_eq!(shown(files, "tag:need"), ["mine"]);
+        assert_eq!(shown(files, "tag:shop"), ["theirs"]);
+        assert_eq!(shown(files, "tag:unit"), ["my ride"]);
+        // `uses` finds no type for `pantry`, so the other's stands.
+        assert_eq!(shown(files, "type:X"), ["mine", "theirs"]);
+    }
+    // `uses` reads `assets:wallet` as an asset by its name.
+    assert_eq!(shown(&either[0], "type:C"), Vec::<String>::new());
+    assert_eq!(shown(&either[1], "type:C"), ["mine", "theirs"]);
+
+    let theirs = &printed(&either[0], &[], &["desc:theirs"])[0];
+    assert_eq!(
+        theirs.postings[0].tags,
+        [("shop".to_string(), "local".to_string())]
+    );
+}
+
+/// An account declared in both files is one declaration with both files'
+/// tags, for `--declared` and the account an unrealised gain goes to: of two
+/// types, the one hledger takes of a repeated directive's.
+#[test]
+fn an_account_declared_in_both_files_joins_its_declarations() {
+    let equity = journal("equity.journal", "account e:gain  ; type: E, k: 1\n");
+    let gains = journal("gains.journal", "account e:gain  ; type: U, j: 2\n");
+    let options = options(&[], &[]).expect("options");
+    for files in [[&equity, &gains], [&gains, &equity]] {
+        let joined = load(&files, &LoadOptions::of(&options)).expect("loaded");
+        assert_eq!(joined.accounts.len(), 1);
+        let tags = &joined.accounts[0].tags;
+        let first_type = tags.iter().find(|(name, _)| name == "type");
+        assert_eq!(first_type.map(|(_, value)| value.as_str()), Some("U"));
+        for name in ["k", "j"] {
+            assert!(tags.iter().any(|(tag, _)| tag == name), "{name}");
+        }
+    }
+}
+
+/// A file that declares an account's type doesn't find that type in other
+/// accounts' names, so it leaves theirs to the other file.
+#[test]
+fn a_type_one_file_declares_is_not_found_in_its_other_names() {
+    let cash = journal(
+        "cash.journal",
+        "account assets:wallet  ; type: C\n\n2026-01-01 one\n    assets:wallet  $1\n    x\n",
+    );
+    let shares = journal(
+        "shares.journal",
+        "account assets:shares  ; type: A\n\n2026-01-02 two\n    assets:wallet  $2\n    x\n",
+    );
+    for files in [[&cash, &shares], [&shares, &cash]] {
+        assert_eq!(printed(&files, &[], &["type:C"]).len(), 2);
+    }
+}
+
+/// A generated posting takes its own file's tags, and its account's type
+/// from whichever file finds one: the file whose rule makes it doesn't.
+#[test]
+fn a_rule_s_postings_get_their_file_s_tags_and_the_other_s_type() {
+    let declares = journal(
+        "declares.journal",
+        "account assets:envelope  ; type: C, kind: saved\n",
+    );
+    let rule = journal(
+        "rule.journal",
+        "= expenses:food\n    (assets:envelope)  *-1\n\
+         \n\
+         2026-01-01 lunch\n    expenses:food  $4\n    equity:x\n",
+    );
+    let shown = |query: &str| printed(&[&declares, &rule], &["--auto"], &[query]).len();
+    assert_eq!(shown("type:C"), 1);
+    assert_eq!(shown("tag:kind"), 0);
+}
+
+/// Books where every option [`load`] reads changes something: lots, rules of
+/// both kinds, an inferred cost, a written one, conversion postings, an
+/// `assert`ed balance.
+const EVERYTHING: &str = "\
+commodity AAA  ; lots: FIFO
+account equity:conversion  ; type: V
+
+= expenses:food
+    (budget:food)  *-1
+
+~ monthly from 2026-02
+    expenses:rent  $500
+    assets:bank
+
+2026-01-01 open
+    assets:bank  $5000
+    equity:opening
+
+2026-01-02 buy
+    assets:shares  10 AAA {$10}
+    assets:bank  $-100
+
+2026-01-03 buy more
+    assets:shares  10 AAA {$20}
+    assets:bank  $-200
+
+2026-01-04 sell
+    assets:shares  -15 AAA {} @ $30
+    assets:bank  $450
+    revenues:gains
+
+2026-01-05 groceries
+    expenses:food  $40
+    assets:bank
+
+2026-01-06 change
+    assets:euros  90 EUR
+    assets:bank  $-100
+
+2026-01-07 more change
+    assets:pounds  80 GBP
+    equity:conversion  -80 GBP
+    equity:conversion  $100
+    assets:bank  $-100
+
+2026-01-08 at a price
+    assets:yen  1000 JPY @@ $7
+    assets:bank  $-7
+";
+
+/// Reports share the journal [`Loads`] read for the first of them. Whatever
+/// the options, and in whatever order they come, each gets the answer it gets
+/// alone.
+#[test]
+fn a_shared_journal_gives_every_report_its_own_answer() {
+    let words: [&[&str]; 20] = [
+        &[],
+        &["--cost"],
+        &["--auto"],
+        &["--forecast"],
+        &["--forecast=2026-03-01..2026-05-01"],
+        &["--forecast", "--end=2026-04-01"],
+        &["--forecast", "--begin=2026-03-01"],
+        &["--begin=2026-01-03"],
+        &["--infer-costs"],
+        &["--infer-equity"],
+        &["--infer-equity", "--cost"],
+        &["--infer-costs", "--infer-equity"],
+        &["--lots"],
+        &["--lots", "--cost"],
+        &["--alias=assets=things"],
+        &["--alias=assets=things", "--alias=expenses=costs"],
+        &["--auto", "--forecast"],
+        &["--auto", "--cost"],
+        &["--market"],
+        &["--monthly"],
+    ];
+    let every = journal("every.journal", EVERYTHING);
+    let plain = journal("plain.journal", B);
+    let timed = journal(
+        "timed.journal",
+        "2026-01-01 a\n    x  1\n    y\n\n2026-01-02 b\n    x  $1\n    y\n",
+    );
+    for files in [
+        vec![&every],
+        vec![&plain],
+        vec![&timed],
+        vec![&every, &plain],
+        vec![&plain, &every],
+    ] {
+        let shared = Loads::default();
+        let mut differ = std::collections::BTreeSet::new();
+        for round in 0..2 {
+            for flag_words in words {
+                for command in [
+                    Command::Print,
+                    Command::Balance,
+                    Command::BalanceSheetEquity,
+                ] {
+                    let options = ReportOptions {
+                        command,
+                        ..options(flag_words, &[]).expect("options")
+                    };
+                    let alone = run(&files, &options);
+                    assert!(alone.is_ok(), "{command:?} {flag_words:?}: {alone:?}");
+                    assert_eq!(
+                        shared.run(&files, &options),
+                        alone,
+                        "{command:?} {flag_words:?}, round {round}"
+                    );
+                    differ.insert(format!("{alone:?}"));
+                }
+            }
+        }
+        if files[0] == &every {
+            assert!(
+                differ.len() > 25,
+                "the options change the answers: {}",
+                differ.len()
+            );
+        }
+    }
+}
+
+/// A refusal is each report's own too: the same books refuse one and not
+/// another.
+#[test]
+fn a_shared_refusal_stays_with_the_options_it_is_for() {
+    // The `=` rule breaks the assertion.
+    let books = journal(
+        "books.journal",
+        "= a\n    b  *1\n\n2026-01-01 x\n    a  $1\n    b  $-1  = $-1\n    c  $0\n",
+    );
+    let shared = Loads::default();
+    for (flag_words, refused) in [
+        (&[] as &[&str], false),
+        (&["--auto"], true),
+        (&["--alias=/(/=x"], true),
+        (&[], false),
+        (&["--auto"], true),
+    ] {
+        let options = options(flag_words, &[]).expect("options");
+        assert_eq!(
+            shared.run(&[&books], &options).map_err(|e| e.to_string()),
+            run(&[&books], &options).map_err(|e| e.to_string()),
+            "{flag_words:?}"
+        );
+        assert_eq!(
+            shared.run(&[&books], &options).is_err(),
+            refused,
+            "{flag_words:?}"
+        );
+    }
+}
+
+/// Plain books are read as they were parsed, with no copy made.
+#[test]
+fn books_that_nothing_changes_are_not_copied() {
+    let books = journal(
+        "books.journal",
+        "= x\n    (y)  *1\n\n~ monthly\n    x  $1\n    y\n\n2026-01-01 a\n    x  $1\n    z\n",
+    );
+    let borrowed = |words: &[&str]| {
+        let options = LoadOptions::of(&options(words, &[]).expect("options"));
+        matches!(
+            load(&[&books], &options).expect("loaded"),
+            std::borrow::Cow::Borrowed(_)
+        )
+    };
+    assert!(borrowed(&[]));
+    assert!(borrowed(&["--cost"]));
+    assert!(!borrowed(&["--auto"]));
+    assert!(!borrowed(&["--forecast"]));
 }

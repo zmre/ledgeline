@@ -15,6 +15,7 @@
 
 use std::ops::Range;
 
+use super::eol_of;
 use crate::report::{Region, RegionKind, Report, line_span};
 use crate::snapshot::closed_fence;
 
@@ -79,7 +80,7 @@ pub fn rebase_text(base: &str, draft: &str, current: &str) -> Option<String> {
         return Some(draft.to_string());
     }
     let span = |report: &Report, region: &Region| report.text[region.span.clone()].to_string();
-    let eol = if draft.contains("\r\n") { "\r\n" } else { "\n" };
+    let eol = eol_of(draft);
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
 
     // Block regions the draft kept as they were.

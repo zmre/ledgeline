@@ -54,13 +54,6 @@ impl ImportError {
         }
     }
 
-    /// The same class with `edit` applied to the sentence (a redactor, say).
-    #[must_use]
-    pub fn map_message(self, edit: impl FnOnce(&str) -> String) -> Self {
-        let message = edit(&self.to_string());
-        self.with_message(message)
-    }
-
     /// `otherwise`, unless `error` is a not-downloaded file: then the
     /// [`ImportError::NotDownloaded`] that tells the client to retry.
     #[must_use]

@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::Dec;
+use crate::commands::over;
 use crate::report_options::{FlagUse, flags, interpret};
 
 const TODAY: &str = "2026-12-20";
@@ -454,7 +455,7 @@ fn flags_hledger_refuses_for_these_commands_are_invalid() {
             _ => options.transpose = true,
         }
         assert_eq!(
-            compound(&[&journal], &options),
+            over(compound, &[&journal], &options),
             Err(CommandError::Invalid(said.to_string()))
         );
     }

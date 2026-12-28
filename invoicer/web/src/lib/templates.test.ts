@@ -89,6 +89,14 @@ describe("UNIT templates", () => {
         expect(insertBlock("x", "head").body).toBe(`x\n${blockScaffold("head")}`);
     });
 
+    it("inserts a block with the line endings the template has", () => {
+        const scaffold = "{% block footer %}\r\n{{ super() }}\r\n{% endblock footer %}\r\n";
+        const mid = insertBlock("ab\r\ncd", "footer", 1);
+        expect(mid.body).toBe(`ab\r\n${scaffold}cd`);
+        expect(mid.body.slice(mid.caret)).toBe("{% endblock footer %}\r\ncd");
+        expect(insertBlock("ab\r\ncd", "footer").body).toBe(`ab\r\ncd\r\n${scaffold}`);
+    });
+
     it("reads the blocks a body defines, at the top level, outside comments and raw", () => {
         const body = `{# invoicer: name="x" #}
 {% extends "_invoice_base.v1.html" %}

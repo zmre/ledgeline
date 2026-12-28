@@ -249,11 +249,7 @@ export interface Preview {
     template: string | null;
 }
 
-/** `YYYY-MM-DD` of `now` in the local zone (never via UTC: see eslint.config.js). */
-export function localToday(now: Date = new Date()): string {
-    const pad = (n: number): string => String(n).padStart(2, "0");
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
+export {localToday} from "#ui/format/localToday.js";
 
 /**
  * The URL MBR serves a note at: the path without its extension, each segment

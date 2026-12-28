@@ -327,7 +327,7 @@ connection = {{ c1 = {{ last_success = 5, fetched_through = 2026-12-14T00:00:00Z
 
 [source.s]
 last_success = 2026-12-14T15:00:00Z
-seen = ["2026-12-01 ok", 7, "no-date", "2026-13-01 bad month", "2026-12-01 ", "2026-12-01 a\u0007b"]
+seen = ["2026-12-01 ok", 7, "no-date", "2026-13-01 bad month", "2026-12-01 ", "2026-12-01 a\nb"]
 latest = {{ date = 2026-12-01, count = 0 }}
 files = [
   {{ path = "ok.csv", size = 1, modified = 2026-12-01T00:00:00Z }},
@@ -961,6 +961,34 @@ fn parse_seen_skips_blank_and_malformed_lines() {
     assert!(parsed.warnings[0].contains("line 4"));
 }
 
+/// Every id hledger keeps is kept here too: one that were dropped would have
+/// its row imported again on the next sync. Only a line break can't be in one,
+/// since it would start another `.seen` line.
+#[test]
+fn seen_keeps_every_id_hledger_does() {
+    let long = format!("2026-01-01 {}", "x".repeat(5_000));
+    let text = format!("2026-01-01 with\ta tab\n2026-01-02   a  b \n{long}\n");
+    let parsed = parse_seen(&text);
+    assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+    let mut file = DeviceFile::new(DeviceId::parse(A).expect("id"), now());
+    file.sources.entry("s".into()).or_default().dedup.seen = parsed.value;
+    let back = parse(&serialize(&file)).expect("parses");
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!(
+        back.value.sources["s"].dedup.seen,
+        BTreeSet::from([
+            "2026-01-01 with\ta tab".to_string(),
+            "2026-01-02 a  b".to_string(),
+            long,
+        ])
+    );
+
+    let injected = serialize(&file).replace("a tab", "a\\n2026-01-09 b");
+    let back = parse(&injected).expect("parses");
+    assert_eq!(back.value.sources["s"].dedup.seen.len(), 2);
+    assert_eq!(back.warnings.len(), 1, "{:?}", back.warnings);
+}
+
 #[test]
 fn latest_text_round_trips() {
     let text = latest_text(date("2026-01-01"), 3);
@@ -1081,7 +1109,7 @@ mod properties {
                     0..=(MAX_EPOCH / DAY),
                     "[a-zA-Z0-9 \"\\\\#'=.é-]{0,20}[a-z0-9]",
                 )
-                    .prop_map(|(days, id)| format!("{} {id}", SyncDate::from_days(days))),
+                    .prop_map(|(days, id)| format!("{} {}", SyncDate::from_days(days), id.trim())),
                 0..6,
             ),
             proptest::option::of((0..=(MAX_EPOCH / DAY), 1..=u32::MAX)),
@@ -1273,7 +1301,7 @@ files = [{{ path = "hostile.csv", size = 1, modified = 2026-12-01T00:00:00Z }}]
 }
 
 #[test]
-fn a_latest_after_tomorrow_is_dropped() {
+fn a_latest_after_tomorrow_is_kept_apart() {
     let with_latest = |device: &str, day: &str| {
         let mut file = DeviceFile::new(id(device), now());
         file.sources.entry("s".into()).or_default().dedup.latest = Some(Latest {
@@ -1289,10 +1317,16 @@ fn a_latest_after_tomorrow_is_dropped() {
         merged.sources["s"].dedup.latest.map(|l| l.date),
         Some(date("2026-12-13"))
     );
+    assert_eq!(
+        merged.sources["s"].latest_too_new,
+        Some(date("9999-12-31")),
+        "too new is not the same as none"
+    );
     assert_eq!(merged.warnings.len(), 1, "{:?}", merged.warnings);
     assert!(merged.warnings[0].contains("bbbbbbbbbbbb"));
     // Tomorrow (UTC) is still allowed: a local date can be ahead.
     let tomorrow = with_latest(A, "2026-12-15");
+    assert_eq!(merge([&tomorrow], now()).sources["s"].latest_too_new, None);
     assert_eq!(
         merge([&tomorrow], now()).sources["s"]
             .dedup

@@ -188,6 +188,12 @@ export function devMockApi(): SyncApi {
             status = {...status, sources: status.sources.map((s) => (s.id === id ? allowed : s))};
             return clone(allowed);
         },
+        async useSourceIds(id) {
+            const byId: WireSourceStatus = {...source(id)};
+            delete byId.idOffer;
+            status = {...status, sources: status.sources.map((s) => (s.id === id ? byId : s))};
+            return clone(byId);
+        },
         async dismiss({kind, id, dismissed}) {
             if (kind === "source") status = {...status, sources: status.sources.map((s) => (s.id === id ? {...s, dismissed} : s))};
             else status = {...status, connections: status.connections.map((c) => (c.id === id ? {...c, dismissed} : c))};

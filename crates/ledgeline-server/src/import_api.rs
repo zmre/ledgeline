@@ -1989,11 +1989,9 @@ fn run_sort(state: &AppState, request: &WireSortRequest) -> Result<WireSorted, A
 #[derive(clap::Args, Debug, Clone)]
 pub struct CliImport {
     /// The statement to import: CSV/TSV, OFX/QFX/QBO, a spreadsheet, a
-    /// QuickBooks Online "Journal" report export, or a QIF/QMTF file. Which
-    /// one is decided by the file's own bytes and name
-    /// ([`ledgeline_core::book_import::detect_and_parse`]) — the exact same
-    /// check the screen's upload makes — not by `--output`/`--rules` being
-    /// present or absent.
+    /// QuickBooks Online "Journal" report export, or a QIF/QMTF file. Ledgeline
+    /// tells which from the file's contents and name, as the New Transactions
+    /// screen does.
     #[arg(short = 'i', long)]
     input: PathBuf,
 
@@ -2008,18 +2006,17 @@ pub struct CliImport {
     /// directory, and is also the file `hledger` keys its de-duplication state
     /// to, so re-importing the same statement later needs the same `--output`.
     ///
-    /// **Required** for a CSV/OFX/spreadsheet `--input`; **refused** for a
-    /// QuickBooks Journal export, which never produces an intermediate CSV
-    /// at all. `Option` rather than a plain required path because which rule
-    /// applies is decided by the file's *content*, which `clap` cannot see
-    /// while parsing arguments — see `cli_import`'s own docs.
+    /// Required for a CSV, OFX or spreadsheet `--input`. Refused for a
+    /// QuickBooks Journal export, which is imported without a CSV.
+    // An `Option` rather than a required path: which rule applies depends on
+    // the file's content, which clap can't see while parsing. `cli_import`
+    // decides.
     #[arg(short = 'o', long)]
     output: Option<PathBuf>,
 
     /// The hledger CSV rules file to import with.
     ///
-    /// **Required**/**refused** on exactly the same terms as `--output` — see
-    /// that field's own docs.
+    /// Required and refused for the same files as `--output`.
     #[arg(short = 'r', long)]
     rules: Option<PathBuf>,
 
@@ -2463,7 +2460,7 @@ fn cli_import_csv(
     let (count, status, balance) = match run_dry_run(state, &request)? {
         WireDryRun::Failed(failed) => {
             return Err(AppError::BadRequest(format!(
-                "the import preview failed and nothing was written. hledger said:\n{}",
+                "the import preview failed and nothing was written:\n{}",
                 crate::error::tool_output_tail(&failed.failed.stderr)
             )));
         }
@@ -3359,10 +3356,15 @@ mod tests {
     #[test]
     fn the_balance_is_read_from_csv_output() {
         let csv = "\"account\",\"balance\"\n\"assets:bank:checking\",\"$2945.05\"\n";
-        assert_eq!(balance_from_csv(csv).as_deref(), Some("$2945.05"));
+        let balance = |csv: &str| balance_from_csv(csv, "assets:bank:checking");
+        assert_eq!(balance(csv).as_deref(), Some("$2945.05"));
+        // hledger's match ignores case, so another account's row may come back.
+        assert_eq!(balance(&csv.replace("assets", "Assets")), None);
+        let two = "\"account\",\"balance\"\n\"assets:bank:checking\",\"$1.00, 3 AAPL\"\n";
+        assert_eq!(balance(two).as_deref(), Some("$1.00, 3 AAPL"));
         // A query that matched nothing is a real answer, not a zero.
-        assert_eq!(balance_from_csv("\"account\",\"balance\"\n"), None);
-        assert_eq!(balance_from_csv(""), None);
+        assert_eq!(balance("\"account\",\"balance\"\n"), None);
+        assert_eq!(balance(""), None);
     }
 
     /// Exact-decimal reconciliation, including the shapes a bank actually
@@ -3974,6 +3976,8 @@ mod tests {
                 .invoke(["-f", "-", "balance"])
                 .arg("assets:bank")
                 .args(["--no-total", "--flat", "-O", "csv"]),
+            // `verify_balance` again — whether the account exists at all.
+            hledger.invoke(["-f", "-", "accounts"]),
             // `check_assertion` — the same pipe, one commodity later.
             hledger.invoke(["-f", "-", "check"]),
         ];
@@ -4008,7 +4012,7 @@ mod tests {
     fn the_lint_covers_every_builder() {
         /// How many `.invoke(` call sites `every_import_invocation_disables_config_files`
         /// mirrors. Bump this **and add the builder to that test** together.
-        const MIRRORED: usize = 4;
+        const MIRRORED: usize = 5;
 
         // The builders live in this module and in the core pipeline it wraps.
         let sources = [

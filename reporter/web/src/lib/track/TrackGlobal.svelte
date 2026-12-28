@@ -19,7 +19,7 @@
     import {track} from "./store.svelte.js";
 
     const folderOpen = (): boolean => app.folder?.open === true;
-    const noOverlay = (): boolean => !app.chooserOpen && !app.settingsOpen && !track.quickOpen && !track.newOpen && track.commodity === null;
+    const noOverlay = (): boolean => !app.chooserOpen && !track.quickOpen && !track.newOpen && track.commodity === null;
 
     /** The quick logger; in the iOS app, the app's own log sheet. */
     const quick = (slot: number | null): void => {

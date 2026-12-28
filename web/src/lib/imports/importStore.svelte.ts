@@ -678,6 +678,16 @@ export const importStore = {
     },
 
     /**
+     * One tick of the panel's rules poll: `checkRules`, except while the
+     * review overlay is open (`reviewOpen`). The overlay's rows are the dry
+     * run's, so neither a re-run nor the cards moving may happen under it;
+     * closing it re-runs the dry run, and the next tick catches the cards up.
+     */
+    async pollRules(reviewOpen: boolean): Promise<boolean> {
+        return reviewOpen ? false : this.checkRules();
+    },
+
+    /**
      * Has a rules file under the screen changed? One cheap question to the
      * engine (no hledger) covers both things a rules edit makes stale:
      *
@@ -697,16 +707,6 @@ export const importStore = {
      * ignored (the next tick asks again). Resolves true when it refreshed
      * either.
      */
-    /**
-     * One tick of the panel's rules poll: `checkRules`, except while the
-     * review overlay is open (`reviewOpen`). The overlay's rows are the dry
-     * run's, so neither a re-run nor the cards moving may happen under it;
-     * closing it re-runs the dry run, and the next tick catches the cards up.
-     */
-    async pollRules(reviewOpen: boolean): Promise<boolean> {
-        return reviewOpen ? false : this.checkRules();
-    },
-
     async checkRules(): Promise<boolean> {
         const url = settings.serverUrl;
         const file = stagedFile();

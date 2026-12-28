@@ -37,7 +37,7 @@ use reporter_core::redact::Redactor;
 
 use super::Common;
 use crate::app::Shared;
-use crate::app::folder::OpenFolder;
+use crate::app::folder::{OpenFolder, Wrote};
 
 /// What Reporter answers the link wizard's writes with: it has no wizard,
 /// and no setting of sync's but the one toggle.
@@ -282,7 +282,7 @@ impl ImportHost for BooksHost {
             return Err(error.into());
         }
         self.publish(slot);
-        self.0.folder.announce_written(&written);
+        self.0.folder.announce_written(&written, Wrote::Anything);
         Ok(())
     }
 
@@ -316,7 +316,7 @@ impl ImportHost for BooksHost {
             Ok(reopened) => {
                 *slot = Some(reopened);
                 self.publish(&slot);
-                self.0.folder.announce_written(&changed);
+                self.0.folder.announce_written(&changed, Wrote::Anything);
                 Some(Ok(()))
             }
             Err(error) => {

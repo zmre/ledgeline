@@ -11,8 +11,8 @@
 // Each test makes sure of the profile through the API first, so any of them
 // can run alone.
 //
-// A release binary ($LEDGELINE_REPORTER_BIN) has no test fakes and ignores
-// LEDGELINE_AI_FAKE, so the spec skips there.
+// A release binary has no test fakes and ignores LEDGELINE_AI_FAKE, so the
+// spec skips there. CI sets REQUIRE_SCRIPTED_MODEL=1, which makes that a failure.
 
 import {existsSync, readFileSync} from "node:fs";
 import {expect, test, type APIRequestContext, type Locator, type Page} from "@playwright/test";
@@ -27,8 +27,6 @@ const PROFILE = {id: "scripted-local", name: "Scripted local", url: "http://127.
 
 const auth = {Authorization: `Bearer ${API_TOKEN}`};
 
-test.skip(process.env.LEDGELINE_REPORTER_BIN !== undefined, "a release binary has no scripted model (needs --features test-fakes)");
-
 interface AiConfig {
     profiles: {id: string; access: string; capabilities: unknown}[];
     active: string | null;
@@ -40,7 +38,7 @@ async function aiConfig(request: APIRequestContext): Promise<AiConfig> {
     return (await response.json()) as AiConfig;
 }
 
-/** The scripted profile exists, may propose and is the one in use. Skips on a server with no script. */
+/** The scripted profile exists, may propose and is the one in use. With no script: skips, or fails under REQUIRE_SCRIPTED_MODEL. */
 async function ensureProfile(request: APIRequestContext): Promise<void> {
     let config = await aiConfig(request);
     const existing = config.profiles.find((p) => p.id === PROFILE.id);
@@ -55,7 +53,9 @@ async function ensureProfile(request: APIRequestContext): Promise<void> {
         config = await aiConfig(request);
     }
     const profile = config.profiles.find((p) => p.id === PROFILE.id);
-    test.skip(profile?.capabilities === null, "this server has no scripted model: build it with `cargo build -p ledgeline-reporter --features test-fakes`");
+    const missing = "this server has no scripted model: build it with `cargo build -p ledgeline-reporter --features test-fakes`";
+    if (process.env.REQUIRE_SCRIPTED_MODEL) expect(profile?.capabilities, missing).toBeTruthy();
+    test.skip(profile?.capabilities === null, missing);
 }
 
 /** Open the app and the assistant panel with the keyboard (once the server says it's on). */
@@ -197,7 +197,7 @@ test("propose_report: a new report file, approved, and in the folder's list", as
     expect(written).toContain("bal expenses:food -M");
 
     // The folder's list has it (re-read after the write), and Open report shows it.
-    // MERGE SEAM (shell): the list is the Browse drawer now.
+    // The list is in the Browse drawer.
     await page.getByTestId("reports-bar").locator('[data-action="browse"]').click();
     await expect(page.getByTestId("browse-list")).toContainText("Coffee");
     await page.getByTestId("browse-drawer").getByRole("button", {name: "Close"}).first().click();
@@ -210,7 +210,7 @@ test("Settings lists the profile the assistant uses", async ({page, request}) =>
     await ensureProfile(request);
     await openApp(page, AI_SERVER_URL);
     await page.keyboard.press("ControlOrMeta+,");
-    // MERGE SEAM (shell): Settings is a page; the assistant has its own section.
+    // Settings is a page; the assistant has its own section.
     await page.getByTestId("settings-tab-assistant").click();
     const settings = page.getByTestId("settings-assistant");
     await expect(settings).toBeVisible();

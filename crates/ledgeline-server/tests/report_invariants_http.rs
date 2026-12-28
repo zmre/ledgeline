@@ -1,4 +1,4 @@
-//! Cross-endpoint reconciliation over the wire (CLEANUP.md RPT-5).
+//! Cross-endpoint reconciliation over the wire.
 //!
 //! The bulk of the invariant suite lives at the core level
 //! (`ledgeline-core/tests/report_invariants.rs`), where `depth`, `interval` and
@@ -322,7 +322,7 @@ async fn served_monthly_buckets_sum_to_the_served_yearly_bucket() {
     }
 }
 
-/// PINNED, DELIBERATE DIVERGENCE (CLEANUP.md "INFO"), as served.
+/// PINNED, DELIBERATE DIVERGENCE, as served.
 ///
 /// `hledger bal -M -e 2026-02-16` WIDENS its final bucket to 2026-02-28;
 /// `/api/reports/cashflow?end=2026-02-16` truncates it at `end`. The gap is the

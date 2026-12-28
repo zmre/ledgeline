@@ -670,7 +670,7 @@ export function actionBlocker(action: ImportAction, draft: DestinationDraft): st
 export function skippedWarning(skipped: SkippedRows | null): string | null {
     if (skipped === null || skipped.count === 0) return null;
     const rows = `${skipped.count} row${skipped.count === 1 ? "" : "s"}`;
-    return `${rows} dated on or before ${skipped.olderThan} ${skipped.count === 1 ? "is" : "are"} NOT in this import. hledger keeps the newest imported date beside your CSV and silently drops anything older, so ${skipped.count === 1 ? "that row" : "those rows"} will not appear in your journal.`;
+    return `${rows} dated on or before ${skipped.olderThan} ${skipped.count === 1 ? "is" : "are"} NOT in this import. The newest date already imported is kept beside your CSV and anything older is silently left out, so ${skipped.count === 1 ? "that row" : "those rows"} will not appear in your journal.`;
 }
 
 /** How the balance reconciliation reads: a verdict, a sentence, and the tone to show it in. */
@@ -764,7 +764,7 @@ export function unavailableNotes(run: {readonly idMatchingUnavailable: string | 
     const notes: string[] = [];
     if (run.idMatchingUnavailable !== null) {
         notes.push(
-            `These rows carry an id, but Ledgeline could not read hledger's proposal to check which of them your journal already holds, so writing is blocked to avoid duplicates. ${run.idMatchingUnavailable}`
+            `These rows carry an id, but Ledgeline could not read the proposed entries to check which of them your journal already holds, so writing is blocked to avoid duplicates. ${run.idMatchingUnavailable}`
         );
     }
     if (run.reviewUnavailable !== null) {

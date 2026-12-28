@@ -36,7 +36,7 @@
     let {
         entry,
         formatted,
-        negativeIsWrong,
+        overdrawn,
         dotColor,
         pinned = false,
         onOpen,
@@ -44,8 +44,8 @@
         entry: BalanceRow;
         /** The already-formatted amount; formatting needs the commodity and style the list owns. */
         formatted: string;
-        /** True in the Cash list, where a negative balance means overdrawn. False for liabilities, where it is normal. */
-        negativeIsWrong: boolean;
+        /** Shown below zero where that is wrong: in the Cash list, never among the liabilities, where it is normal. */
+        overdrawn: boolean;
         /** Pie-slice colour for this account, when it has one. */
         dotColor?: string;
         /** This is the pinned account, whose line the chart beside the list draws. */
@@ -90,8 +90,6 @@
             },
         };
     }
-
-    const negative = $derived(entry.qty.m < 0n);
 </script>
 
 <li>
@@ -131,6 +129,6 @@
                 {/if}
             </span>
         </span>
-        <span class="shrink-0 font-mono text-sm tabular-nums {negative && negativeIsWrong ? 'font-semibold text-error-text' : ''}">{formatted}</span>
+        <span class="shrink-0 font-mono text-sm tabular-nums {overdrawn ? 'font-semibold text-error-text' : ''}">{formatted}</span>
     </button>
 </li>

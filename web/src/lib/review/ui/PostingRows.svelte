@@ -37,6 +37,7 @@
     import type {AccountClasses} from "#lib/domain/accountClass.js";
     import type {Transaction} from "#lib/domain/types.js";
     import AmountCell from "#lib/journal/AmountCell.svelte";
+    import {imeComposing} from "#ui/keys/ime.js";
     import AccountInput from "#ui/components/AccountInput.svelte";
     import {generatedPostings, isGeneratedPosting, lotGeneratedPostings} from "#lib/journal/rowModel.js";
     import {formatKeys} from "#ui/keys/chord.js";
@@ -90,7 +91,7 @@
         .join("");
 
     function onTargetKeydown(event: KeyboardEvent, row: number): void {
-        if (event.key !== "Tab" || event.shiftKey || event.isComposing || row !== chips.target || chips.chips.length === 0) return;
+        if (event.key !== "Tab" || event.shiftKey || imeComposing(event) || row !== chips.target || chips.chips.length === 0) return;
         if (onTabChip(postings[row]?.account ?? "")) event.preventDefault();
     }
 

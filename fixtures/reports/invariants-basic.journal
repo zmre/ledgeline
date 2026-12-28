@@ -1,4 +1,4 @@
-; Cross-report invariant fixture (CLEANUP.md RPT-5) — the cases
+; Cross-report invariant fixture — the cases
 ; `fixtures/sample.journal` deliberately cannot cover.
 ;
 ;  1. SINGLE COMMODITY, NO COSTS. No `@`/`@@` annotations and no `P` directives,

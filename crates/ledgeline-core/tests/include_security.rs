@@ -1,4 +1,4 @@
-//! Regression tests for the `include` guards (CLEANUP.md SEC-4 and SEC-6).
+//! Regression tests for the `include` guards.
 //!
 //! SEC-4: an `include` cycle recursed forever and overflowed the stack, which is
 //! a `SIGABRT` — not a catchable panic. Because the live-reload watcher reparses
@@ -84,7 +84,7 @@ const TXN: &str = "2026-01-01 txn\n    expenses:a   $1.00\n    assets:b\n";
 
 #[test]
 fn self_include_is_rejected_instead_of_overflowing_the_stack() {
-    // The CLEANUP.md repro verbatim: one file that includes itself. Before the
+    // One file that includes itself. Before the
     // fix this recursed until `fatal runtime error: stack overflow, aborting`.
     //
     // DIVERGENCE: hledger 1.52 accepts this, silently ignoring the self-include
@@ -333,7 +333,7 @@ fn assert_concealed(err: &str) {
 
 #[test]
 fn an_absolute_include_out_of_the_folder_is_followed_without_echoing_the_file() {
-    // CLEANUP.md's `include /etc/passwd`, made hermetic. hledger follows an
+    // An `include /etc/passwd`, made hermetic. hledger follows an
     // absolute include anywhere, and so does the desktop (#157); what SEC-6
     // closed stays closed: the target's text never reaches the error.
     let dir = scratch("abs_escape");
@@ -348,7 +348,7 @@ fn an_absolute_include_out_of_the_folder_is_followed_without_echoing_the_file() 
 
 #[test]
 fn a_dotdot_include_out_of_the_folder_is_followed_without_echoing_the_file() {
-    // CLEANUP.md's `include ../../../etc/hosts`, made hermetic.
+    // An `include ../../../etc/hosts`, made hermetic.
     let dir = scratch("dotdot_escape");
     let secret = out_of_tree_secret(&dir, "dotdot");
     let relative = format!(

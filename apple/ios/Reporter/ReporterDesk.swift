@@ -27,6 +27,9 @@ struct ReporterDeskView: View {
             .onChange(of: self.access, initial: true) { _, access in
                 self.desk.access = access
             }
+            .onChange(of: self.model.openProblem, initial: true) { _, problem in
+                self.desk.openProblem = problem
+            }
             // The open books, however they came to be open.
             .task(id: self.model.session.map(ObjectIdentifier.init)) { await self.attach() }
             .onChange(of: self.scenePhase) { _, phase in

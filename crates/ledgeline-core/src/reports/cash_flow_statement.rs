@@ -490,7 +490,7 @@ pub fn cash_flow_statement_converted(
     admit(&converters.tally, conversion, prices, &date_refs)?;
     let mut report = sums.finish_with(tags, opts, Some(&mut converters))?;
     report.base = conversion.target().cloned();
-    report.meta = merged_meta(&converters.cash.meta(), &converters.flows.meta());
+    report.meta = converters.cash.meta().merged(converters.flows.meta());
     Ok(Converted {
         report,
         commodities: converters.tally.commodities(prices, &date_refs)?,
@@ -507,17 +507,6 @@ fn valuation_dates(buckets: &[BucketSpan]) -> Vec<String> {
     dates.sort_unstable();
     dates.dedup();
     dates
-}
-
-/// Two converters' meta as one: every commodity either left as it was, and
-/// every cost-implied price either used.
-fn merged_meta(a: &ReportMeta, b: &ReportMeta) -> ReportMeta {
-    let unpriced: BTreeSet<Commodity> = a.unpriced.iter().chain(&b.unpriced).cloned().collect();
-    let from_costs: BTreeSet<_> = a.from_costs.iter().chain(&b.from_costs).cloned().collect();
-    ReportMeta {
-        unpriced: unpriced.into_iter().collect(),
-        from_costs: from_costs.into_iter().collect(),
-    }
 }
 
 /// What a converted statement reads its postings through.

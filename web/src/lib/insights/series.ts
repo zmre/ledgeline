@@ -67,8 +67,8 @@ function compactParts(abs: number): {mantissa: string; suffix: string} {
  * formatChartValue; only axis ticks use this.
  */
 export function formatCompactChartValue(value: number, commodity: string, style: AmountStyle): string {
-    const negative = value < 0;
     const {mantissa, suffix} = compactParts(Math.abs(value));
+    const negative = value < 0 && Number(mantissa) !== 0;
     const point = style.decimalPoint === "." ? mantissa : mantissa.replace(".", style.decimalPoint);
     const num = (negative ? "-" : "") + point + suffix;
     if (commodity === "") return num;

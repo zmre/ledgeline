@@ -293,6 +293,18 @@ async fn put_profile_route(
     let Json(answer) = compute(state.blocking_slots(), move || {
         let current = super::load_config(&state)?;
         let first = current.profiles.is_empty();
+        // Before the new address is saved: a kept key is for the server it
+        // was saved with, and must not be sent to another one.
+        let moved = current
+            .profiles
+            .get(&profile.id)
+            .is_some_and(|saved| !same_server(saved, profile.kind, &profile.url));
+        if moved {
+            state
+                .secrets()
+                .delete(&profile.id.secret_item())
+                .map_err(|error| AppError::Conflict(error.to_string()))?;
+        }
         super::edit_global(&state, |text| {
             let text = config::upsert_profile(text, &profile).map_err(bad)?;
             // The first profile becomes the default, so it just works.
@@ -499,11 +511,11 @@ impl std::fmt::Debug for DiscoverBody {
     }
 }
 
-/// Whether a saved profile's key may go to `endpoint`: the same kind and
-/// the same origin (scheme, host, port). A kept key never travels to a
+/// Whether a saved profile's key may go to `url`, spoken to as `kind`: the
+/// same kind and the same origin (scheme, host, port). A kept key never travels to a
 /// server it wasn't saved for.
-fn same_server(saved: &Profile, endpoint: &Endpoint) -> bool {
-    saved.kind == endpoint.kind && saved.url.origin() == endpoint.url.origin()
+fn same_server(saved: &Profile, kind: ProviderKind, url: &reqwest::Url) -> bool {
+    saved.kind == kind && saved.url.origin() == url.origin()
 }
 
 /// `POST /api/ai/discover`: what an unsaved profile's server serves, checked
@@ -543,7 +555,7 @@ async fn discover_route(
                     .ok_or_else(|| AppError::NotFound(format!("no profile \"{}\"", id.as_str())))?;
                 let key = reader.secrets().get(&id.secret_item()).ok().flatten();
                 Ok(match key {
-                    Some(key) if same_server(saved, &target) => (Some(key), false),
+                    Some(key) if same_server(saved, target.kind, &target.url) => (Some(key), false),
                     Some(_) => (None, true),
                     None => (None, false),
                 })

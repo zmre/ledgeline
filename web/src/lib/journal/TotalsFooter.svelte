@@ -1,7 +1,7 @@
 <script lang="ts">
     // Journal footer: filtered transaction count and active period label
     // on the left; the right-aligned "Visible Journal Total" on the right — the
-    // primary commodity's net (income − expenses) of the filtered view, from the
+    // most used commodity's net (income − expenses) of the filtered view, from the
     // engine's journal summary (`visibleNet`, crates/ledgeline-core/src/view/
     // series.rs). Expenses read negative, revenue positive, and equal refunds
     // offset, so filtering by e.g. a store shows the net spent there.

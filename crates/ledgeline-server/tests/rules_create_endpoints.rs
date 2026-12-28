@@ -1032,4 +1032,6 @@ async fn a_dropped_apple_receipt_drafts_the_bundled_rules_and_saves_them() {
         written.contains("if %category In-App Purchase"),
         "{written}"
     );
+    // The space that keeps a code apart from its amount (`EUR 9.99`).
+    assert!(written.contains("\ncurrency %currency \n"), "{written}");
 }

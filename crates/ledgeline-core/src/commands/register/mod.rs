@@ -52,9 +52,12 @@
 //! - **`--invert`** negates every amount before anything is added, `-H`'s
 //!   starting total included.
 
+use std::borrow::Cow;
+
 use crate::Dec;
 use crate::hledger::json;
 use crate::model::{Journal, Posting, PostingType, Status, Transaction};
+use crate::query::Query;
 use crate::report_options::{
     Accumulation, Calculation, DataRange, DateSpan, JournalDates, ReportOptions, report_span,
 };
@@ -63,30 +66,29 @@ use crate::reports::mixed_amount::MixedAmount;
 use super::CommandError;
 use super::balance::amounts::{self, Precisions, Styles};
 use super::balance::{Pivot, clip, posting_date};
+use super::load::LazyTypes;
 use super::value::{Periods, Valuer};
 
-/// `hledger register` over `files` (one per `-f`, in order): one row per
-/// line of hledger's `reg -O json`.
+/// `hledger register` over `journal`, as [`super::load`] read it for
+/// `options`: one row per line of hledger's `reg -O json`.
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for an option this engine doesn't compute
-/// for `register` yet (see [`refuse_options`]); otherwise what
-/// [`super::load`] refuses.
+/// for `register` yet (see [`refuse_options`]).
 pub fn register(
-    files: &[&Journal],
+    journal: &Journal,
     options: &ReportOptions,
 ) -> Result<Vec<json::RegisterRow>, CommandError> {
     refuse_options(options)?;
-    let journal = super::load(files, options)?;
-    let dates = both_dates(&journal, &options.today);
+    let dates = both_dates(journal, &options.today);
     let span = options.span(&dates)?;
     let columns = span.columns();
     let (Some(first), Some(last)) = (columns.first(), columns.last()) else {
         return Ok(Vec::new());
     };
-    let matcher = Matcher::new(&journal, options);
-    let valuer = valuer(&journal, options, &dates, &last.end)?;
-    let lines = select(&journal, &matcher, &last.end, valuer.as_ref())?;
+    let matcher = Matcher::new(journal, options);
+    let valuer = valuer(journal, options, &dates, &last.end)?;
+    let lines = select(journal, &matcher, &last.end, valuer.as_ref())?;
     // A prefix, not a filter: the rows are in date order, which needn't be
     // the order of the dates the span selects by.
     let (before, during) = lines.split_at(
@@ -117,7 +119,7 @@ pub fn register(
         historical,
         before.iter().map(|l| &l.amount),
     )?;
-    let styles = Styles::of(&journal);
+    let styles = Styles::of(journal);
     // A `balance:` term tests the running balance from the start, `-H` or
     // not.
     let row_query = options.query.rows();
@@ -162,7 +164,9 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
 /// end of the period each falls in. hledger values them over a span from
 /// the journal's first date (`dates`) to `end`, so its periods start at
 /// a natural boundary (the 1st of the month for `-M`) even when `-b`
-/// doesn't.
+/// doesn't. When one `date2:` term alone bounds a report by primary
+/// dates without an interval, `end` is the journal's last day, as nothing bounds
+/// the primary dates (checked on hledger 2.0.99, 2026-12-27).
 fn valuer<'a>(
     journal: &Journal,
     options: &'a ReportOptions,
@@ -172,12 +176,18 @@ fn valuer<'a>(
     if options.valuation.is_none() {
         return Ok(None);
     }
+    let unbounded = options.interval.is_none() && !options.date2 && selects_by_date2(options);
+    let (end, last_price) = if unbounded {
+        (None, dates.last_price.as_deref())
+    } else {
+        (Some(end), None)
+    };
     let span = report_span(
         None,
-        Some(end),
+        end,
         options.interval,
         dates.range.as_ref(),
-        None,
+        last_price,
     )?;
     let periods = Periods::new(span.columns(), options.interval.is_some());
     Ok(Valuer::of(journal, options, periods))
@@ -305,10 +315,8 @@ pub(super) struct Tags<'a> {
 
 impl<'a> Tags<'a> {
     pub(super) fn new(journal: &'a Journal) -> Self {
-        Self {
-            account: crate::wire::account_tag_map(&journal.accounts),
-            commodity: crate::wire::commodity_tag_map(&journal.commodity_tags),
-        }
+        let (account, commodity) = crate::wire::inherited_tag_maps(journal);
+        Self { account, commodity }
     }
 
     /// The tags a query sees on `posting` beyond its transaction's.
@@ -326,8 +334,10 @@ impl<'a> Tags<'a> {
 /// postings, with the journal's tags and account types at hand.
 pub(super) struct Matcher<'a> {
     pub(super) options: &'a ReportOptions,
+    /// The query [`Self::selects`] tests: the report's.
+    pub(super) query: Cow<'a, Query>,
     pub(super) tags: Tags<'a>,
-    types: crate::lots::config::Config,
+    types: LazyTypes<'a>,
     /// `--pivot`, if the report has one.
     pub(super) pivot: Option<Pivot<'a>>,
     /// The commodities' display styles, read only for a `find:` query.
@@ -338,8 +348,9 @@ impl<'a> Matcher<'a> {
     pub(super) fn new(journal: &'a Journal, options: &'a ReportOptions) -> Self {
         Self {
             options,
+            query: Cow::Borrowed(&options.query),
             tags: Tags::new(journal),
-            types: super::load::account_types(journal),
+            types: LazyTypes::of(journal),
             pivot: Pivot::of(journal, options),
             styles: options
                 .query
@@ -374,7 +385,6 @@ impl<'a> Matcher<'a> {
         txn: &Transaction,
         posting: &Posting,
     ) -> Result<(String, bool), CommandError> {
-        let options = self.options;
         let flags = self.flags_keep(txn, posting);
         let tags = self.tags.for_query(posting);
         let tags_of = |p: &Posting| self.tags.for_query(p);
@@ -392,7 +402,7 @@ impl<'a> Matcher<'a> {
         Ok(match &self.pivot {
             None => {
                 let matched = flags
-                    && options
+                    && self
                         .query
                         .matches_as(txn, posting, &tags, &[&posting.account.0], &sight);
                 (posting.account.0.clone(), matched)
@@ -400,7 +410,7 @@ impl<'a> Matcher<'a> {
             Some(pivot) => {
                 let pivoted = pivot.name(txn, posting, &tags_of);
                 let matched = flags
-                    && options.query.matches_as(
+                    && self.query.matches_as(
                         txn,
                         posting,
                         &tags,

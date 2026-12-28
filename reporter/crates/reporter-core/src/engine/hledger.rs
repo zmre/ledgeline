@@ -27,6 +27,8 @@ pub struct HledgerEngine {
     limiter: Limiter,
     cache: ResultCache,
     native: NativeEngine,
+    /// The day every run counts from, when it isn't the real one.
+    today: Option<String>,
 }
 
 impl HledgerEngine {
@@ -38,15 +40,18 @@ impl HledgerEngine {
             limiter: Limiter::new(MAX_CONCURRENT),
             cache: ResultCache::default(),
             native: NativeEngine::new(local_today),
+            today: None,
         }
     }
 
-    /// The same engine with Reporter's own commands computed as of `today`
-    /// (`YYYY-MM-DD`; the CLI's `--today`).
+    /// This engine with `today` (`YYYY-MM-DD`) as today, on hledger and
+    /// natively. A block's own `--today` still wins.
     #[must_use]
     pub fn with_today(self, today: impl Into<String>) -> Self {
+        let today = today.into();
         Self {
-            native: NativeEngine::fixed(today),
+            native: NativeEngine::fixed(today.clone()),
+            today: Some(today),
             ..self
         }
     }
@@ -86,9 +91,9 @@ impl HledgerEngine {
     ) -> Result<DataTable, EngineError> {
         let files = inputs.local_files().ok_or(EngineError::NoLocalFiles)?;
         let key = CacheKey {
-            argv: runner_args(spec, files),
+            argv: runner_args(spec, files, self.today.as_deref()),
             sources: inputs.sources().to_vec(),
-            today: chrono::Local::now().date_naive().to_string(),
+            today: self.today.clone().unwrap_or_else(local_today),
         };
         if let Some(table) = self.cache.get(&key) {
             return Ok(table);
@@ -189,11 +194,19 @@ fn local_today() -> String {
 /// The spec's argv without `--no-conf`: the runner puts that first on every
 /// invocation itself, and `DataSpec::hledger_argv` writes it too so the
 /// command a user copies is complete. Everything else
-/// (`--pager=n --color=n -O json`, one `-f` per journal) is the spec's.
-fn runner_args(spec: &HledgerSpec, files: &[PathBuf]) -> Vec<OsString> {
-    spec.hledger_argv(files)
+/// (`--pager=n --color=n -O json`, one `-f` per journal) is the spec's, but
+/// for `today`: right after the command, since hledger takes the last
+/// `--today` and the spec may have its own.
+fn runner_args(spec: &HledgerSpec, files: &[PathBuf], today: Option<&str>) -> Vec<OsString> {
+    let mut words = spec
+        .hledger_argv(files)
         .into_iter()
-        .filter(|word| word != NO_CONF)
+        .filter(|word| word != NO_CONF);
+    words
+        .next()
+        .into_iter()
+        .chain(today.map(|day| OsString::from(format!("--today={day}"))))
+        .chain(words)
         .collect()
 }
 

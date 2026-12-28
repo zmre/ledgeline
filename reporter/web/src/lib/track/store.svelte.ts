@@ -1,15 +1,15 @@
 // The Track area's state: the trackers with their
 // cards, the focused card, the filter and sort, chosen tag chips, the undo
-// stack, the quick logger's slots, full entry's templates and accounts (plan
-// 59), and the overlays (quick log, new tracker, the commodity question). Components read it; the actions they provide
+// stack, the quick logger's slots, full entry's templates and accounts, and the overlays (quick log, new tracker, the commodity question). Components read it; the actions they provide
 // call it. Any change on disk reloads it. Cards always log for today: the
 // date lives in the quick logger.
 
+import {keysText} from "#ui/keys/chord.js";
 import {tick} from "svelte";
 import {app} from "#lib/app.svelte.js";
-import {localToday} from "#lib/dates.js";
+import {localToday} from "#ui/format/localToday.js";
 import {problems, type Problem} from "#lib/problems.svelte.js";
-import {declareCommodity, fetchEntryData, fetchSlots, fetchTrackers, logEntry, undoEntry, type LogInput} from "./api.js";
+import {declareCommodity, fetchEntryData, fetchSlots, fetchTrackers, logEntry, TrackRequestError, undoEntry, type LogInput} from "./api.js";
 import {filterTrackers, nextSort, sortTrackers, type TrackerSort} from "./find.js";
 import {chosenTags} from "./format.js";
 import type {EntryData, Logged, Slot, Tracker, TrackList} from "./types.js";
@@ -64,6 +64,7 @@ export class TrackStore {
     /** The value typed per card ({@link cardKey}). */
     typed = $state<Record<string, string>>({});
     undos = $state<Undoable[]>([]);
+    private undoing: Promise<void> = Promise.resolve();
     quickOpen = $state(false);
     newOpen = $state(false);
     commodity = $state<CommodityQuestion | null>(null);
@@ -81,6 +82,7 @@ export class TrackStore {
     #folder: string | null | undefined = undefined;
     /** Bumped by each load and each folder change: an answer for an older one is dropped. */
     #loadSeq = 0;
+    #entrySeq = 0;
 
     /**
      * Say which folder is open. Another one forgets everything read from the
@@ -100,6 +102,7 @@ export class TrackStore {
         this.filter = "";
         this.slots = null;
         this.quickSlot = null;
+        this.#entrySeq += 1;
         this.entryData = null;
         this.chosen = {};
         this.typed = {};
@@ -154,7 +157,7 @@ export class TrackStore {
         }
     }
 
-    // MERGE SEAM (metrics): the trackers' problems drawer entries: the
+    // The trackers' problems drawer entries: the
     // load error and the list's warnings (a bad tag value, an unreadable
     // journal), together, so one publisher owns the "trackers" source. On
     // merge, the shell's `problems.set("trackers", …)` folds into this.
@@ -169,7 +172,9 @@ export class TrackStore {
     onChange(paths: string[]): void {
         if (paths.length > 0 && !paths.some((p) => /\.(journal|j|hledger|ledger|timedot|timeclock)$/i.test(p))) return;
         this.changes += 1;
-        this.entryData = null;
+        // An open dialog suggests from the old list until the new one is in; the next one reads its own.
+        if (this.quickOpen || this.newOpen) void this.loadEntryData();
+        else this.entryData = null;
         // Read again once read, or when the last read failed (a journal may have appeared).
         if (this.list !== null || this.error !== null) void this.load();
     }
@@ -213,11 +218,14 @@ export class TrackStore {
         this.quickOpen = true;
     }
 
-    /** Full entry's templates and accounts. */
+    /** Full entry's templates and accounts. The latest read wins. */
     async loadEntryData(): Promise<EntryData | null> {
+        const seq = ++this.#entrySeq;
         try {
-            this.entryData = await fetchEntryData();
+            const data = await fetchEntryData();
+            if (seq === this.#entrySeq) this.entryData = data;
         } catch (error) {
+            if (seq !== this.#entrySeq) return this.entryData;
             app.say(`The templates didn't load: ${message(error)}`, "error");
         }
         return this.entryData;
@@ -287,22 +295,34 @@ export class TrackStore {
     afterLog(journal: string, logged: Logged, what: string): void {
         const label = `${logged.account} ${what} (${logged.date})`;
         if (logged.undo !== null) this.undos = [...this.undos, {token: logged.undo, label}].slice(-MAX_UNDO);
-        app.say(`Logged ${label} in ${logged.file}. ${logged.undo !== null ? "Undo: ⌘Z." : ""}`.trim());
+        app.say(`Logged ${label} in ${logged.file}. ${logged.undo !== null ? `Undo: ${keysText("mod+z")}.` : ""}`.trim());
         if (logged.undeclaredCommodity !== null) this.commodity = {journal, unit: logged.undeclaredCommodity, near: logged.account};
     }
 
-    async undoLast(): Promise<void> {
+    /** Undo the last entry. One at a time, so ⌘Z twice takes out two. */
+    undoLast(): Promise<void> {
+        this.undoing = this.undoing.then(() => this.undoOne());
+        return this.undoing;
+    }
+
+    private async undoOne(): Promise<void> {
         const last = this.undos.at(-1);
         if (last === undefined) {
             app.say("Nothing to undo.");
             return;
         }
-        this.undos = this.undos.slice(0, -1);
+        const forget = (): void => {
+            this.undos = this.undos.filter(({token}) => token !== last.token);
+        };
         try {
             await undoEntry(last.token);
+            forget();
             app.say(`Undid ${last.label}.`);
             await this.load();
         } catch (error) {
+            // Kept to try again, unless the server no longer has it or the
+            // file changed since (that one is undone by hand).
+            if (error instanceof TrackRequestError && (error.status === 404 || error.conflict)) forget();
             app.say(message(error), "error");
         }
     }

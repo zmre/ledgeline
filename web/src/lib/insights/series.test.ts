@@ -33,6 +33,9 @@ describe("UNIT formatCompactChartValue", () => {
     it("zero and sub-thousand amounts render plainly, no suffix", () => {
         expect(formatCompactChartValue(0, "$", USD_STYLE)).toBe("$0");
         expect(formatCompactChartValue(500, "$", USD_STYLE)).toBe("$500");
+        // Rounds to zero, so it has no sign.
+        expect(formatCompactChartValue(-0.4, "$", USD_STYLE)).toBe("$0");
+        expect(formatCompactChartValue(-0.6, "$", USD_STYLE)).toBe("$-1");
         expect(formatCompactChartValue(999, "$", USD_STYLE)).toBe("$999");
         expect(formatCompactChartValue(1000, "$", USD_STYLE)).toBe("$1.0K");
     });

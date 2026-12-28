@@ -560,3 +560,53 @@ fn tree_mode_comes_from_the_flags_or_shortened_names() {
         );
     }
 }
+
+/// The last of `-H`, `--cumulative` and `--change` wins, over the balance
+/// sheets' own default.
+#[test]
+fn a_table_says_whether_its_columns_are_balances() {
+    let balances = |source: &str| {
+        let words = shlex::split(source).expect("splits");
+        let DataSpec::Hledger(spec) = DataSpec::from_words(&words).expect("valid") else {
+            panic!("{source} is an hledger command")
+        };
+        Show::of_spec(&spec).balances
+    };
+    for source in [
+        "bal -M -H",
+        "bal -M --cumulative",
+        "bs -M",
+        "bse -M",
+        "is -M -H",
+    ] {
+        assert!(balances(source), "{source}");
+    }
+    for source in [
+        "bal -M",
+        "is -M",
+        "cf -M",
+        "bs -M --change",
+        "bal -H --change",
+    ] {
+        assert!(!balances(source), "{source}");
+    }
+}
+
+/// The last calculation flag wins, in the shape of hledger's answer too: a
+/// budget report only when that is `--budget` (hledger 2.0.99, 2026-12-27).
+#[test]
+fn a_calculation_after_budget_is_no_budget_report() {
+    let kind = |source: &str, golden: &str| {
+        let words = shlex::split(source).expect("splits");
+        let DataSpec::Hledger(spec) = DataSpec::from_words(&words).expect("valid") else {
+            panic!("{source} is an hledger command")
+        };
+        DataTable::from_hledger_json(&spec, &bytes("v2", golden)).map(|table| table.kind)
+    };
+    for other in ["--count", "--sum", "--gain", "--valuechange"] {
+        let source = format!("bal -M --budget {other}");
+        assert_eq!(kind(&source, "bal_count"), Ok(TableKind::Periodic));
+        let source = format!("bal -M {other} --budget");
+        assert_eq!(kind(&source, "bal_budget"), Ok(TableKind::Budget));
+    }
+}

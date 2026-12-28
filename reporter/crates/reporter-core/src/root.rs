@@ -64,11 +64,13 @@
 //! parse read comes back with its content fingerprint ([`Inputs::sources`]),
 //! which is what the engine's cache keys on.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use ledgeline_core::accrual::receivables::Matching;
+use ledgeline_core::commands::{Answer, CommandError, Loads, load};
 use ledgeline_core::dirscan::list_books_files;
 use ledgeline_core::journals::files_outside;
 use ledgeline_core::ledger_file::{self, LEDGER_FILE, LedgerFile};
@@ -85,9 +87,11 @@ pub struct TrackJournals {
     pub warnings: Vec<String>,
 }
 
+use ledgeline_core::model::Journal;
 use ledgeline_core::parse::{
     IncludeRefusal, ParseError, ParsedJournal, admit_named_journal, parse_journal_in,
 };
+use ledgeline_core::report_options::ReportOptions;
 use ledgeline_core::vault::{
     LinkedOut, LocalVault, Vault, VaultError, VaultPath, canonicalize_existing_prefix,
     network_or_device,
@@ -312,6 +316,16 @@ pub struct Inputs {
     redactor: Redactor,
     parsed: Arc<[ParsedJournal]>,
     aging_match: Result<Matching, String>,
+    read: Arc<ReadOnce>,
+}
+
+/// What the blocks over one [`Inputs`] read of its journals, worked out once.
+#[derive(Debug, Default)]
+struct ReadOnce {
+    /// For hledger's commands.
+    hledger: Loads,
+    /// For Reporter's own: `None` where that is the one journal as parsed.
+    joined: OnceLock<Option<Journal>>,
 }
 
 impl Inputs {
@@ -367,6 +381,37 @@ impl Inputs {
     #[must_use]
     pub fn parsed(&self) -> &[ParsedJournal] {
         &self.parsed
+    }
+
+    /// The answer to an hledger command with `options` over the journals.
+    ///
+    /// # Errors
+    /// As [`ledgeline_core::commands::run`].
+    pub(crate) fn run(&self, options: &ReportOptions) -> Result<Answer, CommandError> {
+        let files: Vec<&Journal> = self.parsed.iter().map(|p| &p.journal).collect();
+        self.read.hledger.run(&files, options)
+    }
+
+    /// The journals as the one Reporter's own commands read ([`load::join`]):
+    /// each file's transactions, declarations and prices in order, every
+    /// file's declarations counting for all of them. An entry balanced by two
+    /// commodities has the cost hledger infers for it on every read. `None`
+    /// for no journals (pre-flight never makes that).
+    pub(crate) fn joined(&self) -> Option<&Journal> {
+        let joined = self.read.joined.get_or_init(|| {
+            let mut files = self.parsed.iter().map(|p| Cow::Borrowed(&p.journal));
+            let first = files.next()?;
+            let joined = files.fold(first, |all, next| {
+                Cow::Owned(load::join(all.into_owned(), next.into_owned()))
+            });
+            match ledgeline_core::implied_costs::apply_cow(joined) {
+                Cow::Borrowed(_) => None,
+                Cow::Owned(journal) => Some(journal),
+            }
+        });
+        joined
+            .as_ref()
+            .or_else(|| self.parsed.first().map(|p| &p.journal))
     }
 
     /// Pre-flight the files again as they are now: what a caller does right
@@ -690,6 +735,7 @@ impl ReportRoot {
             redactor,
             parsed: parsed.into(),
             aging_match: self.aging_match_setting(),
+            read: Arc::default(),
         })
     }
 

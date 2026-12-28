@@ -20,7 +20,8 @@
 //!   `(X)` is `-X`, two negatives cancel (`--X`, `-(X)`), and a lone sign is
 //!   an empty value. A value with an operator is an amount expression.
 //! - **Currency**: `currencyN`, else `currency`, gives a commodity to an
-//!   amount (or plain-number expression's result) that has none: a bare symbol goes on the left with no space; a
+//!   amount (or plain-number expression's result) that has none: a bare
+//!   symbol goes on the left, with a space only when the value ends in one; a
 //!   dummy amount (`1 USD`) shows the side and spacing.
 //! - **Accounts**: an assigned but empty `accountN` drops the posting; an
 //!   unassigned one with an amount or balance is `expenses:unknown`, or
@@ -126,7 +127,11 @@ pub fn entry(
     let p1_virtual = values
         .get("account1")?
         .is_some_and(|a| a.trim().starts_with('('));
-    for n in 1..=MAX_POSTINGS {
+    // The unnumbered amount fields can make postings 1 and 2; any other needs
+    // a field with its number.
+    let mut numbers = values.field_numbers();
+    numbers.extend([1, 2]);
+    for n in numbers.range(1..=MAX_POSTINGS).copied() {
         if let Some(line) = posting(program, mark, values, n, p1_virtual)? {
             text.push_str(&line);
         }
@@ -576,12 +581,14 @@ fn split_cost(raw: &str) -> (&str, Option<&str>) {
     (raw.trim(), None)
 }
 
-/// A currency rule's value: a bare symbol (left, no space), or a dummy
-/// amount whose symbol, side and spacing are used.
+/// A currency rule's value: a bare symbol, which goes on the left (with a
+/// space when the value ends in one), or a dummy amount whose symbol, side and
+/// spacing are used.
 fn currency_spec(
     raw: &str,
     decimal_mark: Option<char>,
 ) -> Result<(Commodity, CommoditySide, bool), String> {
+    let spaced = raw.ends_with([' ', '\t']);
     let raw = raw.trim();
     // A quoted symbol may hold digits (`"XY 1"`); it is still a symbol.
     if let Some(symbol) = raw
@@ -589,14 +596,14 @@ fn currency_spec(
         .and_then(|r| r.strip_suffix('"'))
         .filter(|symbol| !symbol.contains('"'))
     {
-        return Ok((Commodity(symbol.to_string()), CommoditySide::Left, false));
+        return Ok((Commodity(symbol.to_string()), CommoditySide::Left, spaced));
     }
     if raw.chars().any(|c| c.is_ascii_digit()) {
         let (amount, _) = crate::parse::read_standalone_amount(raw, decimal_mark)
             .map_err(|_| format!("could not read the currency \"{raw}\""))?;
         return Ok((amount.commodity, amount.style.side, amount.style.spaced));
     }
-    Ok((Commodity(raw.to_string()), CommoditySide::Left, false))
+    Ok((Commodity(raw.to_string()), CommoditySide::Left, spaced))
 }
 
 /// `value` with the currency rule's commodity, when it has none of its own.
@@ -766,6 +773,14 @@ mod tests {
             ("XY 1".into(), CommoditySide::Left, false)
         );
         assert_eq!(symbol("1 EUR"), ("EUR".into(), CommoditySide::Right, true));
+        // hledger puts the value straight in front of the amount, so a space
+        // after the symbol is kept.
+        assert_eq!(symbol("EUR "), ("EUR".into(), CommoditySide::Left, true));
+        assert_eq!(symbol(" EUR"), ("EUR".into(), CommoditySide::Left, false));
+        assert_eq!(
+            symbol("\"XY 1\" "),
+            ("XY 1".into(), CommoditySide::Left, true)
+        );
     }
 
     #[test]

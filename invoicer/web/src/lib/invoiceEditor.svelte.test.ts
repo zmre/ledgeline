@@ -129,6 +129,32 @@ describe("InvoiceEditor", () => {
         editor.dispose();
     });
 
+    it("says when the changed file can't be read again, until it can", async () => {
+        const editor = await opened();
+        onDisk = state("r2", "Edited elsewhere");
+        vi.mocked(fetch).mockResolvedValueOnce(respond({status: 500, body: {error: "the server stopped"}}));
+        await editor.diskChanged([onDisk.path]);
+        expect(editor.refreshError?.message).toBe("The server stopped");
+        expect(editor.form?.table?.rows[0][0]).toBe("Senior architect hours");
+        await editor.diskChanged([]);
+        expect(editor.refreshError).toBeNull();
+        expect(editor.form?.table?.rows[0][0]).toBe("Edited elsewhere");
+        editor.dispose();
+    });
+
+    it("says when the preview can't be drawn again, and keeps the older one", async () => {
+        const editor = await opened();
+        await editor.preview();
+        const shown = editor.previewUrl;
+        vi.mocked(fetch).mockResolvedValueOnce(respond({status: 500, body: {error: "the server stopped"}}));
+        await editor.preview();
+        expect(editor.previewError?.message).toBe("The server stopped");
+        expect(editor.previewUrl).toBe(shown);
+        await editor.preview();
+        expect(editor.previewError).toBeNull();
+        editor.dispose();
+    });
+
     it("raises a conflict over unsaved edits; Reload theirs drops mine", async () => {
         const editor = await opened();
         rename(editor, "Mine");

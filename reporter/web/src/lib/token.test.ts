@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {adoptInjectedToken, apiToken} from "#ui/api/client.js";
 
-// Security finding 2 (defence in depth): the SPA takes the injected token off
+// Defence in depth: the SPA takes the injected token off
 // `window` at start, so a same-origin report frame can't read it from
 // `window.parent` afterwards.
 describe("adoptInjectedToken", () => {

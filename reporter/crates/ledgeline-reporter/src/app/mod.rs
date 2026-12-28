@@ -6,6 +6,7 @@
 //! | --- | --- |
 //! | `/api/*` | the API ([`api`]): the token; the render routes also the page cookie |
 //! | `/api/sync/*` | Sync now and its status ([`sync`]; the token) |
+//! | `/api/update*` | the check for a newer release ([`update`]; the token) |
 //! | `/app/*` | the SPA (`reporter/web`, SvelteKit base `/app`) |
 //! | `/.ledgeline-reporter/widget.{js,css}` | the widget report pages load |
 //! | `/.ledgeline-reporter/export/*` | one-time PDF export links ([`mbr`]) |
@@ -16,7 +17,7 @@
 //! server and watcher included.
 
 pub(crate) mod api;
-// MERGE SEAM (authoring): the authoring routes (journals, rename, builder, entries).
+// The authoring routes (journals, rename, builder, entries).
 pub(crate) mod authoring;
 // `snapshots: auto`: writes after the watcher's bursts.
 #[cfg(feature = "server")]
@@ -24,27 +25,27 @@ pub(crate) mod auto_snapshots;
 pub(crate) mod blocks;
 #[cfg(feature = "gui")]
 pub(crate) mod desktop;
-// MERGE SEAM (editor): the block editor's routes.
+// The block editor's routes.
 pub(crate) mod editor;
 // Opening a report in the user's own editor.
 pub(crate) mod external_editor;
 pub(crate) mod folder;
-// MERGE SEAM (layout): the dashboard layout editor's routes.
 #[cfg(feature = "gui")]
 mod gui;
 // The report viewed last in each folder: per-machine app state.
 pub(crate) mod last_report;
+// The dashboard layout editor's routes.
 pub(crate) mod layout;
 pub(crate) mod mbr;
 pub(crate) mod native;
-// MERGE SEAM (shell): Reporter's own MBR page templates.
+// Reporter's own MBR page templates.
 pub(crate) mod page_templates;
 #[cfg(feature = "gui")]
 pub(crate) mod pdf;
 pub(crate) mod prefs;
 // Reporter's own files: the cache folder, else a private temp folder.
 pub(crate) mod private_cache;
-// MERGE SEAM (samples): Open sample…
+// Open sample…
 pub(crate) mod samples;
 // Changes found without a watcher (iOS).
 #[cfg(feature = "mobile")]
@@ -53,12 +54,15 @@ pub(crate) mod refresh;
 #[cfg(feature = "server")]
 mod serve;
 pub(crate) mod served;
-// MERGE SEAM (sync): auto sync and Sync now, over `ledgeline-sync`.
+// Auto sync and Sync now, over `ledgeline-sync`.
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
-// MERGE SEAM (track): the Track area's and the accounts editor's routes.
+// Where the open folder's files are read and written.
 pub(crate) mod storage;
+// The Track area's and the accounts editor's routes.
 pub(crate) mod track;
+// The opt-in check for a newer release.
+pub(crate) mod update;
 pub(crate) mod vault;
 // What a home-screen widget draws, written as files.
 #[cfg(feature = "server")]
@@ -69,7 +73,7 @@ pub(crate) mod widget_files;
 use std::sync::Mutex;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use arc_swap::ArcSwapOption;
+use arc_swap::{ArcSwap, ArcSwapOption};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -78,6 +82,7 @@ use ledgeline_core::ui_prefs::UiPrefsSession;
 #[cfg(feature = "server")]
 use ledgeline_shell::security::AccessToken;
 use ledgeline_shell::security::{self, Security};
+use ledgeline_shell::update_check::UpdateChecker;
 use ledgeline_shell::{AppDirs, AppIdentity, spa};
 use rust_embed::RustEmbed;
 
@@ -166,6 +171,9 @@ struct Shared {
     last_reports: last_report::LastReports,
     native: Option<Arc<dyn Native>>,
     engines: Arc<Engines>,
+    /// The update check's last result: unavailable unless the boot gives it
+    /// a checker ([`AppState::with_update_checker`]).
+    update: ArcSwap<UpdateChecker>,
     theme: ThemeName,
     /// Reporter's MBR page templates, written at startup;
     /// `None` when they couldn't be, and MBR's own (with chrome) are used.
@@ -175,12 +183,24 @@ struct Shared {
     /// The watcher over the open folder (`server`).
     #[cfg(feature = "server")]
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
-    /// MERGE SEAM (assistant): the assistant's state.
+    /// The assistant's state.
     #[cfg(feature = "ai")]
     assistant: Arc<crate::ai::Assistant>,
-    /// MERGE SEAM (sync): the synced journals' hosts and the loop's wake.
+    /// The synced journals' hosts and the loop's wake.
     #[cfg(feature = "sync")]
     sync: sync::SyncState,
+}
+
+/// Whether an opened folder is kept up to date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Follow {
+    /// Pre-flight every report's journals at once, and watch the folder.
+    Changes,
+    /// Neither. A host's first page would wait for every report's journals,
+    /// and it says itself when to look; `export --pdf` prints one report and
+    /// ends.
+    #[cfg_attr(not(any(feature = "mobile", feature = "gui")), allow(dead_code))]
+    Nothing,
 }
 
 impl AppState {
@@ -217,12 +237,14 @@ impl AppState {
                 last_reports,
                 native,
                 engines: Arc::new(Engines::default()),
+                update: ArcSwap::from_pointee(UpdateChecker::unavailable(env!(
+                    "CARGO_PKG_VERSION"
+                ))),
                 theme: Arc::new(RwLock::new("default".to_string())),
                 page_templates,
                 gui,
                 #[cfg(feature = "server")]
                 watcher: Mutex::new(None),
-                // MERGE SEAM (assistant)
                 #[cfg(feature = "ai")]
                 assistant: Arc::new(crate::ai::Assistant::from_env()),
                 #[cfg(feature = "sync")]
@@ -231,6 +253,19 @@ impl AppState {
         };
         state.set_theme(prefs::theme(&state));
         state
+    }
+
+    /// This state with `checker` for the update check: the window and
+    /// `--server` pass [`UpdateChecker::for_this_install`]; tests a fake.
+    #[cfg(any(feature = "server", test))]
+    pub(crate) fn with_update_checker(self, checker: UpdateChecker) -> Self {
+        self.inner.update.store(Arc::new(checker));
+        self
+    }
+
+    /// The update check's state.
+    pub(crate) fn update(&self) -> Arc<UpdateChecker> {
+        self.inner.update.load_full()
     }
 
     /// The folder open now, if any: a stable view for one request.
@@ -244,7 +279,8 @@ impl AppState {
     /// # Errors
     /// Why MBR can't start over the folder.
     pub(crate) fn open(&self, target: &Target) -> Result<Arc<OpenFolder>, String> {
-        let folder = self.open_in(target, Storage::Disk(target.root.clone()))?;
+        let storage = Storage::Disk(target.root.clone());
+        let folder = self.open_in(target, storage, Follow::Changes)?;
         if let Some(journal) = target.journal.as_deref()
             && !self.ui_prefs().is_browser()
         {
@@ -254,9 +290,8 @@ impl AppState {
     }
 
     /// [`Self::open`] with the folder's files in `storage`, whose root is
-    /// `target`'s. A host's books are not read ahead (its first page would
-    /// wait for every report's journals) and not watched (it says when to
-    /// look).
+    /// `target`'s; read ahead (in the background) and watched only with
+    /// [`Follow::Changes`].
     ///
     /// # Errors
     /// Why MBR can't start over the folder.
@@ -264,8 +299,8 @@ impl AppState {
         &self,
         target: &Target,
         storage: Storage,
+        follow: Follow,
     ) -> Result<Arc<OpenFolder>, String> {
-        let on_disk = matches!(storage, Storage::Disk(_));
         let folder = Arc::new(OpenFolder::open_in(
             target,
             storage,
@@ -273,10 +308,12 @@ impl AppState {
             Arc::clone(&self.inner.theme),
             self.inner.page_templates.clone(),
         )?);
-        folder.set_receivable_matching(prefs::receivable_matching(self));
-        if on_disk {
-            folder.warm();
-        }
+        // Through a weak reference: the state holds the folder.
+        let weak = Arc::downgrade(&self.inner);
+        folder.follow_receivable_matching(Box::new(move || {
+            weak.upgrade()
+                .map(|inner| prefs::receivable_matching(&Self { inner }))
+        }));
         #[cfg(feature = "server")]
         {
             let mut watcher = self
@@ -287,12 +324,14 @@ impl AppState {
             // The old watcher first: it holds the old folder.
             *watcher = None;
             self.inner.folder.store(Some(Arc::clone(&folder)));
-            if on_disk {
+            if follow == Follow::Changes {
                 *watcher = watch::spawn(Arc::clone(&folder), self.auto_context())
                     .inspect_err(|error| {
                         eprintln!("{}: live updates are off: {error}", APP.log_prefix);
                     })
                     .ok();
+                drop(watcher);
+                self.read_ahead(&folder);
             }
         }
         #[cfg(not(feature = "server"))]
@@ -302,6 +341,58 @@ impl AppState {
         self.inner.sync.forget();
         eprintln!("{}: opened {}", APP.log_prefix, folder.root().display());
         Ok(folder)
+    }
+
+    /// Pre-flight `folder`'s journals behind the window that is opening, then
+    /// watch what they read from outside it too. The page asks for its own
+    /// journals meanwhile and waits for those alone. Must run inside the
+    /// tokio runtime.
+    #[cfg(feature = "server")]
+    fn read_ahead(&self, folder: &Arc<OpenFolder>) {
+        let weak = Arc::downgrade(&self.inner);
+        let folder = Arc::clone(folder);
+        let runtime = tokio::runtime::Handle::current();
+        let read = move || {
+            let still_open = || {
+                weak.upgrade().filter(|inner| {
+                    inner
+                        .folder
+                        .load_full()
+                        .is_some_and(|open| Arc::ptr_eq(&open, &folder))
+                })
+            };
+            folder.warm(|| still_open().is_some());
+            let Some(inner) = still_open() else {
+                return;
+            };
+            if let Some(watcher) = inner
+                .watcher
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_mut()
+                .filter(|_| still_open().is_some())
+            {
+                watch::follow_outside(watcher, &folder);
+            }
+            drop(inner);
+            // What changed out there before it was watched.
+            let vault = folder.report_root().vault();
+            let missed: Vec<std::path::PathBuf> = folder
+                .rewritten_sources()
+                .iter()
+                .map(|path| vault.key(path))
+                .collect();
+            if !missed.is_empty() {
+                runtime.block_on(folder.apply_changes(&missed));
+            }
+        };
+        let thread = std::thread::Builder::new().name("reporter-read-ahead".to_string());
+        if let Err(error) = thread.spawn(read) {
+            eprintln!(
+                "{}: the journals aren't read ahead: {error}",
+                APP.log_prefix
+            );
+        }
     }
 
     /// Reporter's MBR page templates folder, when it was written.
@@ -326,13 +417,13 @@ impl AppState {
         self.inner.native.clone()
     }
 
-    /// MERGE SEAM (assistant): the assistant's state.
+    /// The assistant's state.
     #[cfg(feature = "ai")]
     pub(crate) fn assistant(&self) -> &crate::ai::Assistant {
         &self.inner.assistant
     }
 
-    /// MERGE SEAM (sync): sync's state.
+    /// Sync's state.
     #[cfg(feature = "sync")]
     pub(crate) fn sync(&self) -> &sync::SyncState {
         &self.inner.sync
@@ -401,10 +492,10 @@ pub(crate) fn router(
 /// its link from it).
 pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<MbrGate>) -> Router {
     let api = api::token_routes();
-    // MERGE SEAM (assistant): `/api/ai/*`, behind the same token.
+    // `/api/ai/*`, behind the same token.
     #[cfg(feature = "ai")]
     let api = api.merge(crate::ai::routes());
-    // MERGE SEAM (sync): `/api/sync/*`, behind the same token.
+    // `/api/sync/*`, behind the same token.
     #[cfg(feature = "sync")]
     let api = api.merge(sync::routes());
     // The SPA's uncaught errors onto stderr (`ledgeline_shell::client_log`).
@@ -466,6 +557,9 @@ fn widget_asset(name: &str, content_type: &'static str) -> Response {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod timing;
 
 #[cfg(test)]
 mod identity_tests {

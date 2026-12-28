@@ -19,7 +19,7 @@ describe("frame messages", () => {
         expect(frameMessage({lr: 1, type: "expand", id: "x".repeat(500)})).toBeNull();
     });
 
-    // Code review 2026-12-08, finding 29: a mark it can't use is dropped;
+    // A mark it can't use is dropped;
     // the block still expands. Labels up to 1000 characters are kept.
     it("expand a block without a mark it can't use", () => {
         expect(frameMessage({lr: 1, type: "expand", id: "x", mark: "bad"})).toEqual({lr: 1, type: "expand", id: "x"});

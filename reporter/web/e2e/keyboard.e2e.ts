@@ -78,7 +78,7 @@ test("? lists the actions and the palette runs one", async ({page}) => {
     const palette = page.getByTestId("palette");
     await expect(palette).toBeVisible();
     await expect(palette.getByRole("textbox")).toBeFocused();
-    // MERGE SEAM (shell): Settings is a page.
+    // Settings is a page.
     await page.keyboard.type("settings");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("settings")).toBeVisible();

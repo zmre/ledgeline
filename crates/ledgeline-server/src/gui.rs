@@ -41,7 +41,6 @@ use muda::{
     IsMenuItem, MenuEvent, MenuItem,
     accelerator::{Accelerator, Code},
 };
-use notify::RecommendedWatcher;
 #[cfg(target_os = "linux")]
 use tao::{
     event::ElementState,
@@ -310,7 +309,7 @@ struct GuiContext {
     /// The access token, handed to the WebView by [`token_init_script`].
     token: AccessToken,
     state: AppState,
-    watcher: Option<RecommendedWatcher>,
+    watcher: Option<crate::JournalWatcher>,
     /// Canonical path of the journal currently open (excluded from the recents
     /// submenu, and updated on each File→Open / Open Recent). Empty while a
     /// first run has none.
@@ -448,11 +447,9 @@ fn startup_open_error(path: &Path, error: &AppError) -> String {
 /// File → Open in Ledgeline Reporter: the open journal in Reporter, off the
 /// loop (macOS waits for Launch Services' hand-off), an error in a dialog.
 fn open_in_reporter(journal: PathBuf) {
+    const TITLE: &str = "Open in Ledgeline Reporter";
     if journal.as_os_str().is_empty() {
-        shell::show_error(
-            "Open in Ledgeline Reporter",
-            "Open a journal first.".to_string(),
-        );
+        shell::show_error(TITLE, "Open a journal first.".to_string());
         return;
     }
     let spawned = std::thread::Builder::new()
@@ -460,10 +457,13 @@ fn open_in_reporter(journal: PathBuf) {
         .spawn(move || {
             if let Err(message) = shell::companion::open(&shell::companion::REPORTER, &journal) {
                 eprintln!("ledgeline: {message}");
+                shell::show_error(TITLE, message);
             }
         });
     if let Err(error) = spawned {
-        eprintln!("ledgeline: couldn't open Ledgeline Reporter: {error}");
+        let message = format!("Couldn't open Ledgeline Reporter: {error}");
+        eprintln!("ledgeline: {message}");
+        shell::show_error(TITLE, message);
     }
 }
 
@@ -593,7 +593,7 @@ fn run_event_loop(
     // dead across the `FnMut` boundary.
     let url = ctx.url;
     let state = ctx.state;
-    let watcher: RefCell<Option<RecommendedWatcher>> = RefCell::new(ctx.watcher);
+    let watcher: RefCell<Option<crate::JournalWatcher>> = RefCell::new(ctx.watcher);
     // Canonical path of the open journal (excluded from the recents submenu),
     // refreshed on every open.
     let current: RefCell<PathBuf> = RefCell::new(ctx.current);

@@ -39,7 +39,7 @@ use reporter_core::{Block, DataSpec, Inputs, RenderContext, Report, ThemeMode, r
 use serde_json::{Value, json};
 
 use crate::render::is_iso_date;
-use crate::session::{Session, find_root, outside_notice, source_line};
+use crate::session::{Session, find_root, local_today, outside_notice, source_line};
 use crate::{BLOCKS_FAILED, CHANGED_ON_DISK, EmbedArgs, ImageMode, PROBLEMS, out, usage};
 
 /// How one report went.
@@ -119,7 +119,7 @@ fn embed_all(args: &EmbedArgs, run: &mut Run) -> Result<(), String> {
     let today = match &args.today {
         Some(day) if is_iso_date(day) => day.clone(),
         Some(day) => return Err(format!("--today {day}: expected YYYY-MM-DD")),
-        None => chrono::Local::now().date_naive().to_string(),
+        None => local_today(),
     };
     let root_arg = match &args.root {
         Some(root) => match std::fs::canonicalize(root) {
@@ -145,11 +145,12 @@ fn embed_all(args: &EmbedArgs, run: &mut Run) -> Result<(), String> {
             find_root(&file.parent().map(Path::to_path_buf).unwrap_or_default())
         });
         let session = sessions.entry(dir.clone()).or_insert_with(|| {
-            if args.inside_only {
+            let session = if args.inside_only {
                 Session::inside_only(dir)
             } else {
                 Session::new(dir)
-            }
+            };
+            session.with_today(args.today.as_deref())
         });
         let Some(path) = session.vault_path(file) else {
             return Err(format!("{} is not inside --root", file.display()));

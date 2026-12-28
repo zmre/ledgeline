@@ -29,7 +29,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
 #[cfg(feature = "watcher")]
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError, Weak, mpsc};
 #[cfg(feature = "watcher")]
 use std::time::Duration;
 
@@ -114,11 +114,10 @@ pub(crate) enum Command {
     /// Import a statement without a window: convert, preview, and (unless
     /// `--dry-run`) write the CSV and append to the journal.
     ///
-    /// The same pipeline the New Transactions screen runs — see
-    /// `ledgeline::run_cli_import` — so a scripted import and a clicked one
-    /// cannot produce different journals. The screen shows the equivalent
-    /// command line for a run you have just set up, which is where these
-    /// arguments are meant to come from.
+    /// It does what the New Transactions screen does, so a scripted import and
+    /// a clicked one write the same journal. The easy way to get these
+    /// arguments is to set the import up on that screen, which shows the
+    /// command line for it.
     Import(ledgeline::CliImport),
     /// Export the journal for another app: QIF (one file per commodity, with
     /// a report of what QIF cannot carry) or one CSV row per posting in
@@ -126,8 +125,8 @@ pub(crate) enum Command {
     /// `--force`.
     Export(ledgeline::CliExport),
     /// Bank sync without a window: connect a SimpleFIN setup token,
-    /// list and link accounts, sync now, and show the status — the same
-    /// engine the Accounts tab uses. For dogfooding.
+    /// list and link accounts, sync now, and show the status. It syncs as the
+    /// Imports → Accounts tab does.
     Sync(ledgeline::CliSync),
     /// Time the native engine on a journal, as hledger's benchmarks time
     /// `hledger balance|print|register|stats`. Read-only; for development.
@@ -672,6 +671,10 @@ fn stamp_sources(sources: &[PathBuf]) -> Vec<FileStamp> {
 
 /// Coalesce watch events and reload at most once per settled change (PERF-4).
 ///
+/// Each reload also starts watching the folder of any source it brought in.
+/// `watcher` is weak: this thread must not be what keeps the watcher, whose
+/// drop is what ends it.
+///
 /// Runs on its own thread for the life of the watcher. It blocks for the next
 /// event, then keeps draining until [`WATCH_DEBOUNCE`] passes with nothing new —
 /// so a burst of events from one save collapses into one wake-up. It then
@@ -681,8 +684,17 @@ fn stamp_sources(sources: &[PathBuf]) -> Vec<FileStamp> {
 ///
 /// Before the fix this was one full reparse + snapshot rebuild PER EVENT.
 #[cfg(feature = "watcher")]
-fn watch_loop(events: &mpsc::Receiver<()>, target: &Path, state: &AppState) {
-    let mut last = stamp_sources(&current_sources(state, target));
+fn watch_loop(
+    events: &mpsc::Receiver<()>,
+    target: &Path,
+    state: &AppState,
+    watcher: &Weak<Mutex<RecommendedWatcher>>,
+    mut watched_dirs: Vec<PathBuf>,
+) {
+    // Nothing to compare the first event with: a stamp taken here could already
+    // hold a save made since the journal was read, and so miss it.
+    // `reload_journal` checks the files against what was read.
+    let mut last: Option<Vec<FileStamp>> = None;
     while events.recv().is_ok() {
         // Drain the rest of the burst: keep extending the window until the
         // filesystem has been quiet for a full debounce interval.
@@ -690,16 +702,29 @@ fn watch_loop(events: &mpsc::Receiver<()>, target: &Path, state: &AppState) {
 
         let sources = current_sources(state, target);
         let current = stamp_sources(&sources);
-        if current == last {
+        if last.as_ref() == Some(&current) {
             continue;
         }
         reload_journal(target, state);
+        let Some(watcher) = watcher.upgrade() else {
+            break;
+        };
+        watch_new_dirs(
+            &mut watcher.lock().unwrap_or_else(PoisonError::into_inner),
+            &mut watched_dirs,
+            &current_sources(state, target),
+        );
+        drop(watcher);
         // Re-stamp AFTER the reload: reloading can change the source set (an
         // `include` added or removed), and a save that lands during the reload
         // must still be seen as a change by the next round.
-        last = stamp_sources(&current_sources(state, target));
+        last = Some(stamp_sources(&current_sources(state, target)));
     }
 }
+
+/// A running watcher; dropping it stops the watching.
+#[cfg(feature = "watcher")]
+pub(crate) type JournalWatcher = Arc<Mutex<RecommendedWatcher>>;
 
 /// Watch every file the journal depends on — the main file plus each `include`d
 /// file — and hot-swap on any edit to one of them.
@@ -708,7 +733,8 @@ fn watch_loop(events: &mpsc::Receiver<()>, target: &Path, state: &AppState) {
 /// directly, which survives the atomic rename-into-place most editors use on save
 /// (a direct single-file watch would lose the inode). Events are filtered against
 /// the journal's *current* source-file set, re-read on each event so that adding
-/// or removing an `include` is honored without recreating the watcher. The
+/// or removing an `include` is honored without recreating the watcher, and the
+/// folder of a newly included file is watched from the reload that read it. The
 /// returned watcher must be kept alive for as long as watching is desired.
 ///
 /// The notify callback does no work beyond filtering: it hands matching events
@@ -717,7 +743,7 @@ fn watch_loop(events: &mpsc::Receiver<()>, target: &Path, state: &AppState) {
 /// meant a full reparse and snapshot rebuild per raw filesystem event, and also
 /// blocked the notify thread for seconds at a time on a large journal.
 #[cfg(feature = "watcher")]
-pub(crate) fn spawn_watcher(path: &Path, state: AppState) -> Result<RecommendedWatcher, AppError> {
+pub(crate) fn spawn_watcher(path: &Path, state: AppState) -> Result<JournalWatcher, AppError> {
     // A file watcher watches real directories, so it is keyed by the vault's
     // local paths; a journal with none (a sandboxed or in-memory vault) has
     // nothing to watch, and its host polls `AppState::refresh` instead.
@@ -763,10 +789,33 @@ pub(crate) fn spawn_watcher(path: &Path, state: AppState) -> Result<RecommendedW
         .watch(&main_dir, RecursiveMode::NonRecursive)
         .map_err(AppError::Watch)?;
     let mut watched_dirs: Vec<PathBuf> = vec![main_dir];
-    for dir in current_sources(&state, &target)
-        .iter()
-        .map(|s| watch_dir(s))
-    {
+    watch_new_dirs(
+        &mut watcher,
+        &mut watched_dirs,
+        &current_sources(&state, &target),
+    );
+    let watcher = Arc::new(Mutex::new(watcher));
+    let handle = Arc::downgrade(&watcher);
+
+    // Detached: it ends when the returned watcher is dropped, which drops the
+    // callback holding the sender and closes the channel.
+    std::thread::Builder::new()
+        .name("ledgeline-watch".to_string())
+        .spawn(move || watch_loop(&receiver, &target, &state, &handle, watched_dirs))
+        .map_err(|error| AppError::Watch(notify::Error::io(error)))?;
+    Ok(watcher)
+}
+
+/// Watch the folder of each of `sources` that `watched_dirs` doesn't have yet.
+/// Best-effort: one that can't be watched is reported and tried again after
+/// the next reload.
+#[cfg(feature = "watcher")]
+fn watch_new_dirs(
+    watcher: &mut RecommendedWatcher,
+    watched_dirs: &mut Vec<PathBuf>,
+    sources: &[PathBuf],
+) {
+    for dir in sources.iter().map(|source| watch_dir(source)) {
         if watched_dirs.contains(&dir) {
             continue;
         }
@@ -775,14 +824,6 @@ pub(crate) fn spawn_watcher(path: &Path, state: AppState) -> Result<RecommendedW
             Err(error) => eprintln!("ledgeline: not watching {}: {error}", dir.display()),
         }
     }
-
-    // Detached: it ends when the returned watcher is dropped, which drops the
-    // callback holding the sender and closes the channel.
-    std::thread::Builder::new()
-        .name("ledgeline-watch".to_string())
-        .spawn(move || watch_loop(&receiver, &target, &state))
-        .map_err(|error| AppError::Watch(notify::Error::io(error)))?;
-    Ok(watcher)
 }
 
 /// The directory to watch for a source file: its parent, or `.` when it has none.
@@ -1009,6 +1050,41 @@ mod tests {
         parse_journal(&text, &source_name).expect("journal parses")
     }
 
+    /// `--help` is read by people running the program, not reading its source:
+    /// no Rust paths, rustdoc links or notes to maintainers in it.
+    #[test]
+    fn the_help_text_is_written_for_users() {
+        fn visit(command: &mut clap::Command, path: &str, found: &mut Vec<String>) {
+            let help = command.render_long_help().to_string();
+            for (marker, line) in help.lines().flat_map(|line| {
+                [
+                    "[`",
+                    "ledgeline::",
+                    "ledgeline_core::",
+                    "own docs",
+                    "`clap`",
+                    "dogfood",
+                ]
+                .into_iter()
+                .filter(move |marker| line.contains(marker))
+                .map(move |marker| (marker, line))
+            }) {
+                found.push(format!("{path}: {marker:?} in {:?}", line.trim()));
+            }
+            for sub in command.get_subcommands_mut() {
+                let path = format!("{path} {}", sub.get_name());
+                visit(sub, &path, found);
+            }
+        }
+        let mut found = Vec::new();
+        visit(
+            &mut <Cli as clap::CommandFactory>::command(),
+            "ledgeline",
+            &mut found,
+        );
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+
     /// A unique temp directory for one test, created fresh.
     /// A scratch directory that cleans itself up and cannot collide.
     ///
@@ -1230,5 +1306,61 @@ mod tests {
         let before = stamp_sources(&sources);
         std::fs::write(&target, "2024-01-01 y\n    expenses:a  $1\n    assets:b\n").unwrap();
         assert_ne!(before, stamp_sources(&sources));
+    }
+
+    /// A save after the journal was read, but before the watching thread first
+    /// ran, is still loaded.
+    #[test]
+    fn a_save_before_the_watch_loop_starts_is_loaded() {
+        let dir = temp_dir("early_save");
+        let main = dir.path().join("main.journal");
+        let opening = "2024-01-01 x\n    expenses:a  $1\n    assets:b\n";
+        std::fs::write(&main, opening).unwrap();
+        std::fs::write(dir.path().join("extra.journal"), "").unwrap();
+        let state = AppState::from_journal_path(&main).unwrap();
+        assert_eq!(state.source_files().len(), 1);
+
+        std::fs::write(&main, format!("include extra.journal\n{opening}")).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        sender.send(()).unwrap();
+        drop(sender);
+        // Returns once the event is handled: nothing holds the watcher.
+        watch_loop(&receiver, &main, &state, &Weak::new(), Vec::new());
+        assert_eq!(state.source_files().len(), 2);
+    }
+
+    /// A folder nothing was read from at startup is watched once a reload
+    /// reads a file in it.
+    #[test]
+    fn a_file_included_later_from_another_folder_reloads_when_saved() {
+        let dir = temp_dir("late_include");
+        let main = dir.path().join("main.journal");
+        let opening = "2024-01-01 x\n    expenses:a  $1\n    assets:b\n";
+        std::fs::write(&main, opening).unwrap();
+        let state = AppState::from_journal_path(&main).unwrap();
+        let _watcher = spawn_watcher(&main, state.clone()).unwrap();
+        let reads = |files: usize| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(20);
+            while std::time::Instant::now() < deadline {
+                if state.source_files().len() == files {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            false
+        };
+
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let extra = sub.join("extra.journal");
+        std::fs::write(&extra, "").unwrap();
+        std::fs::write(sub.join("more.journal"), "").unwrap();
+        std::fs::write(&main, format!("include sub/extra.journal\n{opening}")).unwrap();
+        assert!(reads(2), "the include is read");
+
+        // Past the debounce and the re-stamp of the reload above.
+        std::thread::sleep(WATCH_DEBOUNCE * 4);
+        std::fs::write(&extra, "include more.journal\n").unwrap();
+        assert!(reads(3), "a save there reloads");
     }
 }

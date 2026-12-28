@@ -228,14 +228,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
 
     /// The listener's report, with the state it found: a start, stop or
     /// switch from anywhere (the Invoicer, the CLI, another device), or a
-    /// quieter change: the slots, the totals, the settings alone.
+    /// quieter change: the slots, the totals, the settings alone. By the time
+    /// it is heard here, a start or stop of our own may have been shown, so
+    /// what is shown is read afresh.
     private func changedElsewhere(_ change: TimerChange?, _ state: TimerState) {
         Log.app.info("changed elsewhere: \(change?.text ?? "the books or settings")")
         // ui-prefs.toml is watched too: the Invoicer giving the Timer its
         // books, a hand edit of the key. One read; the keys are registered
         // again only if they changed.
         if let fresh = core?.settings(), fresh != settings { applySettings(fresh) }
-        show(state)
+        show(core?.state() ?? state)
         if let change, settings?.toast == true {
             toast.show(change.text, on: statusScreen)
         }
@@ -415,7 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
 
     func openInvoicer() {
         panel.close()
-        Places.openInvoicer(books: state?.books ?? settings?.books)
+        Places.openInvoicer(books: state?.books ?? settings?.books) { [weak self] in self?.showError($0) }
     }
 
     func openSettings() {

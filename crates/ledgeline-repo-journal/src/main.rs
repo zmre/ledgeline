@@ -26,7 +26,7 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::error::{Error, Result};
 use crate::git::Git;
-use crate::github::Gh;
+use crate::github::{Gh, Traffic};
 use crate::model::{Entry, ItemKind, Rank, Social, TrafficKind, sort_entries};
 use crate::state::State;
 
@@ -379,13 +379,20 @@ fn build_plan(args: &SyncArgs) -> Result<Plan> {
 
         for kind in TrafficKind::ALL {
             match gh.traffic(kind.endpoint())? {
-                Some(days) => entries.extend(sync::traffic_entries(
+                Traffic::Days(days) => entries.extend(sync::traffic_entries(
                     kind,
                     &days,
                     &state.traffic_days,
                     now.date_naive(),
                 )),
-                None => {
+                Traffic::RateLimited => {
+                    eprintln!(
+                        "ledgeline-repo-journal: GitHub's rate limit is used up; skipping traffic ({}). \
+                         GitHub keeps 14 days of it, so run again before then",
+                        kind.endpoint()
+                    );
+                }
+                Traffic::NoAccess => {
                     eprintln!(
                         "ledgeline-repo-journal: no push access to {owner_repo}; skipping traffic ({})",
                         kind.endpoint()

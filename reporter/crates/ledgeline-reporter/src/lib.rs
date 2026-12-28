@@ -24,7 +24,7 @@
 //! file, no hledger). `embed` also answers 3 when every report was embedded
 //! but a block failed, and 4 when a report changed on disk while it ran.
 
-// MERGE SEAM (assistant): the assistant's host.
+// The assistant's host.
 #[cfg(feature = "ai")]
 mod ai;
 #[cfg(feature = "server-core")]
@@ -67,7 +67,7 @@ struct AppCli {
     /// window opens the most recent books' folder, or none.
     path: Option<PathBuf>,
     /// Serve headless on 127.0.0.1 (port 5180) instead of opening a window.
-    #[arg(long)]
+    #[arg(short = 's', long)]
     server: bool,
     /// The address to bind.
     #[arg(long, default_value = "127.0.0.1")]
@@ -93,7 +93,7 @@ enum Command {
     /// Run reports' blocks and write their snapshots (charts, tables,
     /// errors) into the reports.
     Embed(EmbedArgs),
-    /// Log one tracker entry (as the Track area writes it).
+    /// Log one tracker entry (as the Metrics tab writes it).
     Log(track::LogArgs),
     /// List the trackers: declared with `track:` tags, or inferred.
     Trackers(track::TrackersArgs),
@@ -157,7 +157,9 @@ struct RenderArgs {
     /// The width to lay out for, in pixels.
     #[arg(long, default_value_t = 640)]
     width: u32,
-    /// Today's date for streaks, pace and calendars (default: the local date).
+    /// The day to take as today, as YYYY-MM-DD (default: the local date): for
+    /// relative periods such as `thismonth`, ages, streaks, pace and
+    /// calendars. A block's own `--today` still wins for its numbers.
     #[arg(long)]
     today: Option<String>,
     /// Colour with the theme's CSS variables (for inlining in a page)
@@ -186,7 +188,9 @@ struct EmbedArgs {
     /// `ledgeline.toml [reporter] snapshot-images`, then inline).
     #[arg(long, value_enum)]
     images: Option<ImageMode>,
-    /// Today's date for streaks, pace and calendars (default: the local date).
+    /// The day to take as today, as YYYY-MM-DD (default: the local date): for
+    /// relative periods such as `thismonth`, ages, streaks, pace and
+    /// calendars. A block's own `--today` still wins for its numbers.
     #[arg(long)]
     today: Option<String>,
     /// The folder the reports belong to (as for `query`).

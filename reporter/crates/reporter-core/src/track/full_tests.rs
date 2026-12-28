@@ -199,6 +199,37 @@ fn a_lift_has_a_level_row_and_a_row_comment_and_goes_to_the_file_tag() {
 }
 
 #[test]
+fn an_accounts_name_may_have_brackets_inside() {
+    let vault = vault();
+    let real = |account: &str, amount: Option<&str>| Row {
+        real: true,
+        ..row(account, amount, Some("$"))
+    };
+    let entry = FullEntry {
+        rows: vec![
+            real("expenses:books (used)", Some("5")),
+            Row {
+                commodity: None,
+                ..real("assets:cash [joint]", None)
+            },
+            row("reading:list (2026)", Some("1"), None),
+        ],
+        ..book()
+    };
+    let logged = log_it(&vault, &entry, None).expect("logged");
+    assert!(
+        logged.text.contains("(reading:list (2026))"),
+        "{}",
+        logged.text
+    );
+    let entry = FullEntry {
+        rows: vec![row("(reading:list)", Some("1"), None)],
+        ..book()
+    };
+    assert!(invalid(log_it(&vault, &entry, None)).contains("(reading:list)"));
+}
+
+#[test]
 fn real_rows_must_balance_and_the_logger_says_why() {
     let vault = vault();
     let real = |account: &str, amount: Option<&str>| Row {

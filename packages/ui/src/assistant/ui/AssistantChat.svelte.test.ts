@@ -90,6 +90,8 @@ describe("COMPONENT AssistantChat", () => {
         const input = screen.getByTestId("chat-input") as HTMLTextAreaElement;
         await fireEvent.input(input, {target: {value: "line one"}});
         await fireEvent.keyDown(input, {key: "Enter", shiftKey: true});
+        // The Enter that picks a word in an input method: Safari marks it only with the key code.
+        await fireEvent.keyDown(input, {key: "Enter", keyCode: 229});
         expect(send).not.toHaveBeenCalled();
         await fireEvent.keyDown(input, {key: "Enter"});
         await vi.waitFor(() => expect(send).toHaveBeenCalledWith("s1", "line one", []));

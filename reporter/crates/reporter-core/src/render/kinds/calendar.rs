@@ -1,6 +1,7 @@
 //! `Calendar`: a GitHub / Loop style day heatmap. One column per week,
 //! weekdays down (Monday first unless `week-start=sunday`), `weeks=`
-//! columns ending with the week holding today. One hue, lighter to darker
+//! columns ending with the week holding today (or a later day with
+//! something on it). One hue, lighter to darker
 //! (dataviz: sequential), the empty track for a day with nothing; a legend
 //! from "Less" to "More" (or to the goal).
 
@@ -8,12 +9,13 @@ use std::collections::BTreeMap;
 
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, Grain, abs};
+use super::super::data::{Fmt, Frame, Grain, abs, meets, toward};
 use super::super::dates::{Day, WEEKDAYS, month_name};
 use super::super::metrics;
-use super::super::options::{CalendarOptions, Common};
+use super::super::options::{Better, CalendarOptions, Common};
 use super::super::svg::{Anchor, Canvas, Font, Mark};
 use super::super::{Drawn, RenderContext, figure};
+use super::tiles::direction;
 use super::{PAD, SMALL, chart_title, empty, heading};
 use crate::Warning;
 use crate::table::DataTable;
@@ -36,19 +38,30 @@ pub(super) fn week_start(day: Day, sunday_first: bool) -> Day {
     day.plus(-i64::from(offset))
 }
 
-/// A day's level, 0–4. With a goal: 4 when met, else thirds of the way.
+/// A day's level, 0–4. With a goal: 4 when met, else thirds of the way
+/// there, or, for a limit (less is better), of the way back to it.
 /// Without: the quartile among the window's non-zero days (`cuts` are the
 /// 25th, 50th and 75th percentile values); a day at or past the 75th is
 /// full, so a done/not-done habit shows every done day full.
-pub(super) fn level(value: Dec, goal: Option<Dec>, cuts: &[Dec; 3]) -> usize {
-    let v = abs(value);
-    if v.is_zero() {
+pub(super) fn level(
+    value: Dec,
+    goal: Option<Dec>,
+    better: Option<Better>,
+    cuts: &[Dec; 3],
+) -> usize {
+    if value.is_zero() {
         return 0;
     }
-    match goal.map(abs).filter(|g| !g.is_zero()) {
+    match goal.filter(|g| !g.is_zero()) {
         Some(g) => {
+            let met = meets(value, g, better);
+            let (value, g) = (toward(value, g), toward(g, g));
+            let (v, g) = match better {
+                Some(Better::Down) => (g, value),
+                _ => (value, g),
+            };
             let times = |x: Dec, k: i128| x.mul(Dec::new(k, 0)).unwrap_or(x);
-            if v >= g {
+            if met {
                 4
             } else if times(v, 3) >= times(g, 2) {
                 3
@@ -58,8 +71,8 @@ pub(super) fn level(value: Dec, goal: Option<Dec>, cuts: &[Dec; 3]) -> usize {
                 1
             }
         }
-        None if v >= cuts[2] => 4,
-        None => 1 + cuts.iter().filter(|c| v > **c).count(),
+        None if abs(value) >= cuts[2] => 4,
+        None => 1 + cuts.iter().filter(|c| abs(value) > **c).count(),
     }
 }
 
@@ -86,7 +99,7 @@ pub(super) fn draw(
     ctx: &RenderContext,
     warnings: &mut Vec<Warning>,
 ) -> Drawn {
-    let frame = Frame::build(table, common, warnings);
+    let mut frame = Frame::build(table, common, warnings);
     if frame.is_empty() {
         return empty(ctx, common.title.as_deref(), "Calendar", "No data");
     }
@@ -105,6 +118,7 @@ pub(super) fn draw(
             )
         };
     }
+    frame.drop_empty_ahead(ctx.today());
     let days: BTreeMap<Day, (Dec, Option<Dec>)> = frame
         .points
         .iter()
@@ -114,6 +128,7 @@ pub(super) fn draw(
     let Some((&last_day, _)) = days.iter().next_back() else {
         return empty(ctx, common.title.as_deref(), "Calendar", "No data");
     };
+    let better = direction(None, &frame.total_series(), ctx);
     let today = ctx.today();
     let end = today.map_or(last_day, |t| t.max(last_day));
     let weeks = o.weeks;
@@ -177,7 +192,7 @@ pub(super) fn draw(
             counted += 1;
             let (value, goal) = days.get(&day).copied().unwrap_or((Dec::zero(), None));
             let goal = o.goal.or(goal);
-            let lvl = level(value, goal, &cuts);
+            let lvl = level(value, goal, better, &cuts);
             if !value.is_zero() {
                 active += 1;
             }
@@ -229,6 +244,7 @@ pub(super) fn draw(
                 .then(|| "goal".to_string())
         });
     let (lo, hi) = match &goal_word {
+        Some(g) if better == Some(Better::Down) => ("Over".to_string(), g.clone()),
         Some(g) => ("0".to_string(), g.clone()),
         None => ("Less".to_string(), "More".to_string()),
     };
@@ -310,16 +326,19 @@ mod tests {
     #[test]
     fn levels_with_and_without_goal() {
         let none = [d(1), d(2), d(3)];
-        assert_eq!(level(d(0), None, &none), 0);
-        assert_eq!(level(d(1), None, &none), 1);
-        assert_eq!(level(d(3), None, &none), 4);
+        assert_eq!(level(d(0), None, None, &none), 0);
+        assert_eq!(level(d(1), None, None, &none), 1);
+        assert_eq!(level(d(3), None, None, &none), 4);
         // A check habit: every done day is the same, and full.
-        assert_eq!(level(d(1), None, &[d(1), d(1), d(1)]), 4);
-        assert_eq!(level(d(4), None, &none), 4);
-        assert_eq!(level(d(3), Some(d(3)), &none), 4);
-        assert_eq!(level(d(2), Some(d(3)), &none), 3);
-        assert_eq!(level(d(1), Some(d(3)), &none), 2);
-        assert_eq!(level(Dec::new(5, 1), Some(d(3)), &none), 1);
+        assert_eq!(level(d(1), None, None, &[d(1), d(1), d(1)]), 4);
+        assert_eq!(level(d(4), None, None, &none), 4);
+        assert_eq!(level(d(3), Some(d(3)), None, &none), 4);
+        assert_eq!(level(d(2), Some(d(3)), None, &none), 3);
+        assert_eq!(level(d(1), Some(d(3)), None, &none), 2);
+        assert_eq!(level(Dec::new(5, 1), Some(d(3)), None, &none), 1);
+        // A limit: full within it, lighter the further past it.
+        let limit = |v: i128| level(d(v), Some(d(2)), Some(Better::Down), &none);
+        assert_eq!([0, 1, 2, 3, 5, 9].map(limit), [0, 4, 4, 3, 2, 1]);
     }
 
     #[test]

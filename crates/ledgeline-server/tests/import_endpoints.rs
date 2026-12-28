@@ -1397,6 +1397,89 @@ async fn the_repeat_count_in_latest_decides_which_rows_are_new() {
     );
 }
 
+/// **Rules that start using `dedup record` don't import the statement again.**
+///
+/// The first import after the change still goes by the `.latest` that is there,
+/// as hledger's does, then leaves a `.seen` naming every row and no `.latest`.
+#[tokio::test]
+async fn a_change_from_latest_to_dedup_record_imports_only_the_new_rows() {
+    let tree = Tree::with_rules();
+    let rules = tree.path("import/bank.csv.rules");
+    let mut text = std::fs::read_to_string(&rules).expect("rules");
+    text.push_str("\ndedup record\n");
+    std::fs::write(&rules, text).expect("rules saved");
+    let marker = tree.path("import/.latest.bank.csv");
+    std::fs::write(&marker, "2026-01-20\n").expect("marker");
+
+    let staged = |tree| upload(tree, "bank.csv", SAME_DAY_STATEMENT.as_bytes().to_vec());
+    let (_, body) = staged(&tree).await;
+    let id = body["stageId"].as_str().expect("a stageId").to_string();
+    let request = dry_run_body(&id, "import/bank.csv.rules");
+    let (status, preview) = post(&tree, "/api/import/dry-run", request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["count"], json!(2), "{preview}");
+    assert!(marker.is_file(), "a preview changes no state");
+
+    let mut commit = request;
+    commit["writeAssertion"] = json!(false);
+    let (status, response) = post(&tree, "/api/import/commit", commit).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response["imported"], json!(2), "{response}");
+    assert!(!marker.exists(), "nothing reads .latest any more");
+    let seen = std::fs::read_to_string(tree.path("import/.seen.bank.csv")).expect(".seen");
+    assert_eq!(seen.lines().count(), 4, "every row read: {seen}");
+
+    let (_, body) = staged(&tree).await;
+    let id = body["stageId"].as_str().expect("a stageId").to_string();
+    let request = dry_run_body(&id, "import/bank.csv.rules");
+    let (_, again) = post(&tree, "/api/import/dry-run", request).await;
+    assert_eq!(again["count"], json!(0), "{again}");
+}
+
+/// **A line in the import state that hledger can't read stops the import**, as
+/// it stops hledger's: passing it over would import its row again. The message
+/// names the file and the line, and the file stays as it was.
+#[tokio::test]
+async fn a_broken_line_in_the_import_state_stops_the_import() {
+    for (dedup, file, text, line) in [
+        (
+            "dedup record",
+            ".seen.bank.csv",
+            "2026-01-15 a1\nhello\n",
+            "line 2",
+        ),
+        ("dedup date", ".latest.bank.csv", "2026-01-1\n", "line 1"),
+    ] {
+        let tree = Tree::with_rules();
+        let rules = tree.path("import/bank.csv.rules");
+        let mut rules_text = std::fs::read_to_string(&rules).expect("rules");
+        rules_text.push_str(&format!("\n{dedup}\n"));
+        std::fs::write(&rules, rules_text).expect("rules saved");
+        std::fs::write(tree.path(&format!("import/{file}")), text).expect("state");
+        let before = tree.snapshot();
+
+        let (_, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+        let id = staged["stageId"].as_str().expect("a stageId").to_string();
+        let request = dry_run_body(&id, "import/bank.csv.rules");
+        let (status, body) = post(&tree, "/api/import/dry-run", request.clone()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        let message = as_text(&body);
+        assert!(message.contains(file), "{message}");
+        assert!(message.contains(line), "{message}");
+        assert_no_absolute_path(&tree, &message, "a refused dry-run");
+
+        let mut commit = request;
+        commit["writeAssertion"] = json!(false);
+        let (status, body) = post(&tree, "/api/import/commit", commit).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(
+            changed(&before, &tree.snapshot()),
+            Vec::<String>::new(),
+            "nothing is written"
+        );
+    }
+}
+
 /// A statement whose **newest** date carries enough records that the `.latest`
 /// hledger writes for it is over a kilobyte.
 ///
@@ -2013,6 +2096,128 @@ async fn a_requested_assertion_is_verified_before_it_is_written() {
         Vec::<String>::new(),
         "a balance that does not hold refuses the WHOLE commit: no CSV, no import, no assertion"
     );
+}
+
+/// The balance checked is the named account's own on hledger too: not a
+/// subaccount's, and not nothing for a name with regular expression
+/// characters in it.
+#[tokio::test]
+async fn hledgers_statement_balance_is_the_named_accounts_own() {
+    require_hledger!();
+    let tree = Tree::bare();
+    let root = tree.path("balance.journal");
+    std::fs::write(
+        &root,
+        "2026-01-01 a\n    assets:bank  $10.00\n    equity\n\n\
+         2026-01-02 b\n    assets:bank:savings  $3.00\n    equity\n",
+    )
+    .expect("journal");
+    let proposed = "2026-01-03 c\n    assets:Co-op & Sons (#1) [a+b]  $7.00\n    equity\n";
+    let hledger = resolve_hledger();
+    for (account, balance) in [
+        ("assets:bank", "$10.00"),
+        ("assets:Co-op & Sons (#1) [a+b]", "$7.00"),
+    ] {
+        let found =
+            ledgeline_core::import::pipeline::verify_balance(&hledger, &root, proposed, account)
+                .unwrap_or_else(|_| panic!("{account}: hledger runs"));
+        assert_eq!(found.as_deref(), Some(balance), "{account}");
+    }
+}
+
+/// Refuse `account` in a dry run and an asserting commit alike, writing
+/// nothing, and return what was said.
+async fn refused_balance_account(tree: &Tree, account: &str) -> String {
+    let before = tree.snapshot();
+    let (_, staged) = upload(tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let mut body = dry_run_body(id, "import/bank.csv.rules");
+    body["balance"] = json!("$2143.55");
+    body["balanceAccount"] = json!(account);
+    let (status, preview) = post(tree, "/api/import/dry-run", body.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{account}: {preview}");
+    body["writeAssertion"] = json!(true);
+    let (status, commit) = post(tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{account}: {commit}");
+    assert_eq!(as_text(&preview), as_text(&commit));
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+    as_text(&commit)
+}
+
+/// The computed balance a dry run reports for `account`.
+async fn computed_balance(tree: &Tree, account: &str) -> Value {
+    let (_, staged) = upload(tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let mut body = dry_run_body(id, "import/bank.csv.rules");
+    body["balance"] = json!("$1.00");
+    body["balanceAccount"] = json!(account);
+    let (status, response) = post(tree, "/api/import/dry-run", body).await;
+    assert_eq!(status, StatusCode::OK, "{account}: {response}");
+    response["balance"]["computed"].clone()
+}
+
+/// An account the books don't have is refused by name, not read as a zero
+/// balance, on whichever engine answers.
+async fn unknown_balance_accounts_are_refused(tree: &Tree) {
+    let mut journal = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    journal.push_str(
+        "\naccount assets:unused\n\n\
+         2026-01-02 in\n    assets:spent  $5\n    equity:opening\n\n\
+         2026-01-03 out\n    assets:spent  $-5\n    equity:opening\n",
+    );
+    std::fs::write(tree.path("main.journal"), journal).expect("journal");
+
+    for (typed, hint) in [
+        ("checking", "did you mean assets:bank:checking?"),
+        ("Assets:Bank:Checking", "did you mean assets:bank:checking?"),
+        ("assets:bank", "did you mean assets:bank:checking?"),
+    ] {
+        let said = refused_balance_account(tree, typed).await;
+        assert!(
+            said.contains(typed) && said.contains(hint),
+            "{typed}: {said}"
+        );
+    }
+    // Nothing like it, or more than one: no guess.
+    for typed in ["assets:nowhere", "assets"] {
+        let said = refused_balance_account(tree, typed).await;
+        assert!(
+            said.contains(typed) && !said.contains("did you mean"),
+            "{said}"
+        );
+    }
+    // Declared and never posted to, posted to and back at zero, and posted to
+    // only by this import: all in the books.
+    assert_eq!(
+        computed_balance(tree, "assets:unused").await,
+        json!("$0.00")
+    );
+    assert_eq!(computed_balance(tree, "assets:spent").await, json!("$0.00"));
+    let added = computed_balance(tree, "income:salary").await;
+    assert_eq!(added, json!("$-3000.00"));
+}
+
+#[tokio::test]
+async fn an_unknown_statement_account_is_refused_by_name() {
+    unknown_balance_accounts_are_refused(&Tree::with_rules()).await;
+}
+
+#[tokio::test]
+async fn an_unknown_statement_account_is_refused_by_name_on_hledger() {
+    require_hledger!();
+    let config = TempDir::new().expect("config folder");
+    prefer_hledger(config.path());
+    let mut tree = Tree::with_rules();
+    tree.state = tree.state.with_app_dirs(ledgeline::AppDirs {
+        config_dir: Some(config.path().to_path_buf()),
+        hledger_conf: ledgeline_core::hledger_conf::UserConfDirs::default(),
+        ..ledgeline::AppDirs::from_env()
+    });
+    assert_eq!(
+        ledgeline_core::import::ImportHost::engine_preference(&tree.state),
+        ledgeline_core::import::engine::EnginePreference::Hledger
+    );
+    unknown_balance_accounts_are_refused(&tree).await;
 }
 
 /// **The regression for fact 4 arriving in our own output.**
@@ -3418,9 +3623,8 @@ fn child_dir() -> PathBuf {
         .expect("a child test must be given its scratch directory")
 }
 
-#[cfg(unix)]
 /// Send imports to hledger (the hidden `engine` preference) in the global
-/// config folder `dir`, for a child test whose stub hledger does the work.
+/// config folder `dir`.
 fn prefer_hledger(dir: &Path) {
     std::fs::write(
         dir.join(ledgeline_core::ui_prefs::GLOBAL_FILE),

@@ -13,8 +13,8 @@ use ledgeline_core::feeds::watch;
 use ledgeline_sync::runner::auto::Mode;
 use ledgeline_sync::runner::slug;
 use ledgeline_sync::runner::sources::{
-    SourceStatus, approval_key, approved_list, dismissed_key, dismissed_list, load_recipe,
-    state_key,
+    SourceStatus, approval_key, approved_list, commented_out_ids, dismissed_key, dismissed_list,
+    load_recipe, state_key,
 };
 use serde::Deserialize;
 
@@ -24,6 +24,7 @@ use super::{
 use crate::AppState;
 use crate::edit_api::json_body;
 use crate::error::AppError;
+use crate::rules_api::{read_document, replace_document};
 
 /// The rules file for Apple receipt CSVs, as the crate ships it.
 const APPLE_RULES: &str = ledgeline_apple_email_import::EXAMPLE_RULES;
@@ -456,6 +457,72 @@ pub(crate) async fn approve_route(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct UseIdsBody {
+    /// The rules file the user was asked about (`idOffer.revision`).
+    revision: String,
+}
+
+/// `POST /api/sync/sources/{id}/use-ids` `{revision}`: turn on the `dedup uid`
+/// line that is commented out in a fetcher's rules file, as its status offers
+/// to (`idOffer`). Changes that line and nothing else. Refused (409) when the
+/// rules file is no longer the one at `revision`, or a sync is running: one
+/// that began by date must not finish by id. Answers the source's status.
+pub(crate) async fn use_ids_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    payload: Result<Json<UseIdsBody>, JsonRejection>,
+) -> Result<Response, SyncReply> {
+    writable(&state)?;
+    let body = json_body(payload)?;
+    let guard = state.clone();
+    let _no_sync = guard.sync().run_lock().try_lock().map_err(|_| {
+        AppError::Conflict(
+            "A sync is running, so nothing was changed. Try again when it's done.".to_string(),
+        )
+    })?;
+    let _write = guard.rules_writes().lock().await;
+    let answer = blocking(move || {
+        let (config, _) = read_config(&state)?;
+        let source = config
+            .source(&id)
+            .ok_or_else(|| AppError::NotFound(format!("no sync source {id:?}")))?;
+        if source.kind != SourceKind::Fetcher {
+            return Err(AppError::BadRequest(
+                "only a fetcher's rules are changed to go by id here".to_string(),
+            ));
+        }
+        let location = state
+            .snapshot()
+            .storage()
+            .ok_or_else(|| AppError::BadRequest("No journal file is open.".to_string()))?;
+        let discovery =
+            ledgeline_core::rules::discover_in(Arc::clone(location.vault()), location.main());
+        let found = discovery.resolve(&source.rules).ok_or_else(|| {
+            AppError::NotFound(format!("no rules file {:?} in these books", source.rules))
+        })?;
+        let (text, fingerprint) = read_document(found, &source.rules)?;
+        if fingerprint.token() != body.revision {
+            return Err(AppError::Conflict(format!(
+                "{:?} changed after this was offered, so nothing was written. Look at it, then \
+                 try again.",
+                source.rules
+            )));
+        }
+        let by_id = commented_out_ids(found.path(), &text).ok_or_else(|| {
+            AppError::Conflict(format!(
+                "{:?} has no commented-out `dedup uid` line to turn on.",
+                source.rules
+            ))
+        })?;
+        replace_document(found, &source.rules, &by_id.text, fingerprint)?;
+        one_status(&state, &id)
+    })
+    .await?;
+    Ok(Json(answer).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct DismissBody {
     kind: String,
     id: String,
@@ -517,5 +584,6 @@ pub(crate) fn routes() -> axum::Router<AppState> {
         )
         .route("/api/sync/sources/{id}/run", post(run_route))
         .route("/api/sync/sources/{id}/approve", post(approve_route))
+        .route("/api/sync/sources/{id}/use-ids", post(use_ids_route))
         .route("/api/sync/dismiss", post(dismiss_route))
 }

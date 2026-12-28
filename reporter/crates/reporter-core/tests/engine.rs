@@ -154,6 +154,44 @@ fn reporter_commands_run_natively_without_hledger() {
     }
 }
 
+/// With a day set, both engines read a relative period from it, and a
+/// block's own `--today` still wins.
+#[test]
+fn both_engines_count_from_the_day_they_are_given() {
+    let Some(hledger) = real_hledger() else {
+        eprintln!("skipped; set LEDGELINE_HLEDGER to an hledger binary to run it");
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a scratch folder");
+    std::fs::write(
+        dir.path().join("spring.journal"),
+        "2026-03-02 x\n    (garden)  $5.00\n\n2026-05-04 y\n    (garden)  $7.00\n",
+    )
+    .expect("journal");
+    let engine = HledgerEngine::resolve([hledger])
+        .expect("hledger resolves")
+        .with_today("2026-03-10");
+    let root = ReportRoot::local(dir.path());
+    let inputs = root.preflight(&[vp("spring.journal")]).expect("pre-flight");
+    for (source, amount) in [
+        ("bal -p thismonth", "$5.00"),
+        ("bal -p thismonth --today 2026-05-20", "$7.00"),
+    ] {
+        let DataSpec::Hledger(spec) = spec(source) else {
+            panic!("{source} is an hledger command");
+        };
+        let theirs = engine.run_on_hledger(&spec, &inputs).expect(source);
+        let ours = engine.run(&DataSpec::Hledger(spec), &inputs).expect(source);
+        for table in [&theirs, &ours] {
+            let text = table.to_markdown();
+            assert!(
+                text.contains(&format!("| garden | {amount} |")),
+                "{source}: {text}"
+            );
+        }
+    }
+}
+
 #[cfg(unix)]
 mod fake {
     use std::os::unix::fs::PermissionsExt;

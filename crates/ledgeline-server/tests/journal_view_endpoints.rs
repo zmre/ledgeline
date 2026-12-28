@@ -677,6 +677,33 @@ async fn rows_with_a_query_keep_what_hledger_print_shows() {
     );
 }
 
+/// A `date:` term in the search hides rows like the date range does: the first
+/// row opens at the balance before it. `hledger -I reg -H assets:bank cur:EUR
+/// date:2026-01-12..` and its `date2:` twin both read 150 EUR after the
+/// purchase, and so does the same date as a range.
+#[tokio::test]
+async fn rows_with_a_date_term_open_at_the_balance_before_it() {
+    let state = running_state();
+    let pinned = format!("{ALL_ROWS}&balance=assets%3Abank&balanceCommodity=EUR");
+    for dates in [
+        "&from=2026-01-12",
+        "&q=date%3A2026-01-12..",
+        "&q=date2%3A2026-01-12..",
+        "&q=desc%3Aeuro%20date%3A2026-01-12..",
+    ] {
+        let body = json(&state, &format!("{pinned}{dates}")).await;
+        assert!(
+            !tindexes(&body).contains(&5),
+            "{dates}: the deposit is hidden"
+        );
+        assert_eq!(
+            qty(&row_of(&body, 8)["running"]["balance"]),
+            ("15000".into(), 2),
+            "{dates}"
+        );
+    }
+}
+
 /// A query the engine can't read is a `400` that says why, on every route
 /// that reads the filter.
 #[tokio::test]

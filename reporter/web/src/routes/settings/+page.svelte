@@ -1,6 +1,7 @@
 <!-- Settings (`mod+,`): a page, as Ledgeline's is, with its
      sections as tabs in the URL (`?section=`): General (theme and text size,
-     "Keep dashboards updated" or, in the iOS app, Apple Health; the external editor),
+     "Keep dashboards updated" or, in the iOS app, Apple Health; the external
+     editor; the update check),
      Accounts (the accounts editor and its journal; `g a`) and Assistant. Done
      or Escape goes back to the tab you came from. -->
 <script lang="ts">
@@ -8,6 +9,7 @@
     import KeepUpdated from "#lib/components/KeepUpdated.svelte";
     import HealthSettings from "#lib/components/HealthSettings.svelte";
     import EditorSettings from "#lib/components/EditorSettings.svelte";
+    import UpdatesSettings from "#lib/components/UpdatesSettings.svelte";
     import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
@@ -82,10 +84,11 @@
                     onTheme={(id) => (uiPrefs.theme = id)}
                     onScale={(s) => (uiPrefs.uiScale = s)}
                 />
-                <!-- MERGE SEAM (sync): Ledgeline's automatic sync, the one sync setting here.
+                <!-- Ledgeline's automatic sync, the one sync setting here.
                      The iOS app doesn't sync. -->
                 {#if isNative()}<HealthSettings />{:else}<KeepUpdated />{/if}
                 <EditorSettings />
+                <UpdatesSettings />
             {:else if section === "accounts"}
                 {#if accountsShown}
                     <AccountsSettings />
@@ -93,7 +96,7 @@
                     <p class="text-base-content/70">Open a folder with your journals to edit its accounts.</p>
                 {/if}
             {:else}
-                <!-- MERGE SEAM (assistant): the assistant's profiles, shared with Ledgeline. -->
+                <!-- The assistant's profiles, shared with Ledgeline. -->
                 <AssistantSettingsPanel status={assistantStatus} />
             {/if}
         </ErrorBoundary>

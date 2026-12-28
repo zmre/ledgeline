@@ -401,8 +401,8 @@ pub const RECEIVABLE_MATCHING: Spec = Spec {
 };
 
 /// Whether to check GitHub for a newer release on startup:
-/// `"ask"` until the user answers the consent dialog. Common to Ledgeline and
-/// Ledgeline Invoicer, which share [`GLOBAL_FILE`], so one answer covers both.
+/// `"ask"` until the user answers the consent dialog. Common to every app,
+/// which share [`GLOBAL_FILE`], so one answer covers them all.
 /// Never read from [`LEDGER_FILE`] ([`FORBIDDEN_LEDGER_KEYS`]).
 pub const CHECK_FOR_UPDATES: Spec = Spec {
     key: "checkForUpdates",

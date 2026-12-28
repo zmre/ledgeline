@@ -6,9 +6,10 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use axum::Router;
+use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::vault::VaultPath;
 use ledgeline_shell::events::{self, Changed};
 use mbr_core::Config as MbrConfig;
@@ -20,7 +21,7 @@ use tokio::sync::broadcast;
 
 use super::APP;
 use super::storage::Storage;
-use super::vault::{StripVault, Views};
+use super::vault::{StripVault, Views, is_markdown};
 
 /// The fence language Reporter renders itself (MD2).
 pub(crate) const FENCE_LANGUAGE: &str = reporter_core::report::FENCE_LANGUAGE;
@@ -30,7 +31,6 @@ pub(crate) const MBR_DIR: &str = ".mbr";
 
 /// Folders whose changes are never a report's or a journal's: build output
 /// and dependencies (MBR's `watcher_ignore_dirs`, plus the scan's skips).
-#[cfg(any(feature = "server", feature = "mobile"))]
 pub(crate) const IGNORED_DIRS: &[&str] = &["target", "node_modules", "build", "dist", "result"];
 
 /// The note type report pages have.
@@ -43,6 +43,44 @@ const RAW_HTML_FLOOR: RawHtmlPolicy = RawHtmlPolicy::Sanitize;
 /// The theme the pages are told to use (a `ui-prefs` theme id), shared by
 /// every folder this process opens: the customiser reads it on each rebuild.
 pub(crate) type ThemeName = Arc<RwLock<String>>;
+
+/// One pre-flight, run or running: requests for the same journals wait for it
+/// instead of parsing them again. Forgetting it (a change on disk) takes it
+/// out of the folder's map, so a parse of the old text that is still running
+/// is never what a later request gets.
+type PreFlight = OnceLock<Result<Arc<Inputs>, InputsError>>;
+
+/// Reads the shared `receivableMatching` preference; `None` once the app is
+/// closing.
+pub(crate) type ReadMatching = Box<dyn Fn() -> Option<Matching> + Send + Sync>;
+
+/// How payments are matched when the folder doesn't say.
+#[derive(Default)]
+struct SharedMatching {
+    read: Option<ReadMatching>,
+    /// What the cached pre-flights were made with.
+    used: Matching,
+}
+
+/// A file the app wrote and announced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Told {
+    /// What it held then ([`content`]).
+    held: Option<String>,
+    /// Whether the folder's journals, and which includes which, have been
+    /// forgotten since anything but entries changed in it.
+    scanned: bool,
+}
+
+/// What an app's own write changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wrote<'a> {
+    /// Only entries, in a file that held `before`: which journals the folder
+    /// has, and which includes which, are as they were then.
+    Entries { before: &'a [u8] },
+    /// Anything.
+    Anything,
+}
 
 /// An open folder.
 pub(crate) struct OpenFolder {
@@ -57,8 +95,14 @@ pub(crate) struct OpenFolder {
     views: Arc<Views>,
     changes: broadcast::Sender<Changed>,
     /// Pre-flighted journals by the journal list asked for; emptied on every
-    /// change the watcher reports.
-    inputs: Mutex<HashMap<Vec<VaultPath>, Arc<Inputs>>>,
+    /// change the journals may read ([`Self::apply_changes`]).
+    inputs: Mutex<HashMap<Vec<VaultPath>, Arc<PreFlight>>>,
+    /// The files the app wrote and told its listeners of, by real path, each
+    /// with what it held then ([`content`]): what the watcher then reports
+    /// is no news ([`Self::told_of`]).
+    told: Mutex<HashMap<PathBuf, Told>>,
+    /// The shared preference the pre-flights read, and what it said last.
+    matching: Mutex<SharedMatching>,
     /// The folder the last export was saved in (PDF and Excel
     /// both start there, else in the books folder). Memory only.
     export_dir: Mutex<Option<PathBuf>>,
@@ -183,6 +227,8 @@ impl OpenFolder {
             views,
             changes: events::channel(),
             inputs: Mutex::new(HashMap::new()),
+            told: Mutex::new(HashMap::new()),
+            matching: Mutex::default(),
             export_dir: Mutex::new(None),
             served: super::served::ServedTexts::default(),
             #[cfg(feature = "server")]
@@ -277,16 +323,40 @@ impl OpenFolder {
         self.changes.subscribe()
     }
 
-    /// React to files `changed` on disk (absolute paths): forget the cached
-    /// pre-flights (and the folder's journals, when a journal or a folder
-    /// changed), bring MBR up to date (it has no watcher of its own: a
-    /// changed report reloads its page through MBR's live reload, a changed
-    /// `.mbr/` template or config is reloaded), then tell every listener.
-    /// The watcher calls it for each settled burst; the editor's routes call
-    /// it for their own writes, so those never wait on the watcher.
+    /// React to files `changed` on disk (absolute paths), as the watcher
+    /// finds them. Those the app wrote itself were reacted to then
+    /// ([`Self::wrote`], [`Self::announce_written`]), so for them only MBR
+    /// looks at the folder again: nothing is read or drawn twice.
     pub(crate) async fn apply_changes(&self, changed: &[PathBuf]) {
-        self.forget_inputs();
-        if changed.iter().any(|path| may_change_journals(path)) {
+        let told: Vec<Option<Told>> = changed.iter().map(|path| self.told_of(path)).collect();
+        let news: Vec<PathBuf> = changed
+            .iter()
+            .zip(&told)
+            .filter(|(_, told)| told.is_none())
+            .map(|(path, _)| path.clone())
+            .collect();
+        let new_journals = changed.iter().zip(&told).any(|(path, told)| {
+            may_change_journals(path) && !told.as_ref().is_some_and(|told| told.scanned)
+        });
+        self.react(&news, new_journals).await;
+        for (path, told) in changed.iter().zip(told) {
+            if let Some(told) = told {
+                self.scanned(path, &told);
+            }
+        }
+    }
+
+    /// React to `news`, the changed files nothing has reacted to yet: forget
+    /// the cached pre-flights, unless only reports' text or snapshot images
+    /// changed (and the folder's journals, when there may be `new_journals`
+    /// or includes), bring MBR up to date (it has no watcher of its own:
+    /// a changed report reloads its page through MBR's live reload, a changed
+    /// `.mbr/` template or config is reloaded), then tell every listener.
+    async fn react(&self, news: &[PathBuf], new_journals: bool) {
+        if !news.is_empty() && self.may_change_inputs(news) {
+            self.forget_inputs();
+        }
+        if new_journals {
             self.report_root.forget_journals();
         }
         let root = self.root();
@@ -298,14 +368,14 @@ impl OpenFolder {
             p.strip_prefix(root)
                 .is_ok_and(|rel| rel.starts_with(MBR_DIR))
         };
-        if changed
+        if news
             .iter()
             .filter(in_mbr)
             .any(|p| p.extension().is_some_and(|e| e == "html"))
         {
             server.reload_templates();
         }
-        if let Some(config) = changed
+        if let Some(config) = news
             .iter()
             .filter(in_mbr)
             .find(|p| p.file_name().is_some_and(|n| n == "config.toml"))
@@ -320,7 +390,7 @@ impl OpenFolder {
         // MBR's live reload reloads a page whose markdown changed; with the
         // embedded vault it has no watcher of its own, so it hears it here
         // (a frontmatter-only edit, e.g. a new layout, needs the reload).
-        for path in changed.iter().filter(|p| !in_mbr(p)) {
+        for path in news.iter().filter(|p| !in_mbr(p)) {
             let is_markdown = path.extension().is_some_and(|e| {
                 e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown")
             });
@@ -332,7 +402,7 @@ impl OpenFolder {
                 });
             }
         }
-        let mut paths: Vec<String> = changed
+        let mut paths: Vec<String> = news
             .iter()
             .filter(|p| !in_mbr(p))
             .map(|p| self.shown(p))
@@ -357,10 +427,74 @@ impl OpenFolder {
         }
     }
 
-    /// [`Self::apply_changes`] for files inside the folder (root-relative).
+    /// React to the app's own write of files inside the folder
+    /// (root-relative) now, not when the watcher settles.
     pub(crate) async fn wrote(&self, paths: &[&VaultPath]) {
         let changed: Vec<PathBuf> = paths.iter().map(|p| self.root.join(p.as_str())).collect();
-        self.apply_changes(&changed).await;
+        self.tell(&changed, Wrote::Anything);
+        let new_journals = changed.iter().any(|path| may_change_journals(path));
+        self.react(&changed, new_journals).await;
+    }
+
+    /// Remember what `files` (absolute paths), about to be announced, hold.
+    /// Read before the announcement: a later change is then news, whoever
+    /// makes it.
+    fn tell(&self, files: &[PathBuf], wrote: Wrote) {
+        let told: Vec<(PathBuf, Option<String>)> = files
+            .iter()
+            .map(|file| {
+                let real = real_path(file);
+                let held = content(&real);
+                (real, held)
+            })
+            .collect();
+        let before = match wrote {
+            Wrote::Entries { before } => Some(token(before)),
+            Wrote::Anything => None,
+        };
+        let mut known = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+        for (real, held) in told {
+            // Only entries since the last scan: nothing to scan again for.
+            let scanned = before.is_some()
+                && known
+                    .get(&real)
+                    .is_some_and(|told| told.scanned && told.held == before);
+            known.insert(real, Told { held, scanned });
+        }
+    }
+
+    /// The journals were forgotten with `file` as `told` says, unless it was
+    /// written again since.
+    fn scanned(&self, file: &Path, told: &Told) {
+        if let Some(now) = self
+            .told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(&real_path(file))
+            && now.held == told.held
+        {
+            now.scanned = true;
+        }
+    }
+
+    /// What the app wrote to `file` and announced, while it still holds that.
+    /// Once it doesn't, what it holds next is news, even the same again.
+    fn told_of(&self, file: &Path) -> Option<Told> {
+        let real = real_path(file);
+        let told = self
+            .told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&real)
+            .cloned()?;
+        if content(&real) == told.held {
+            return Some(told);
+        }
+        self.told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&real);
+        None
     }
 
     /// Tell the open report that the app itself just wrote `files`, at once
@@ -368,7 +502,10 @@ impl OpenFolder {
     /// forgotten and the SPA hears `changed` with the files (root-relative;
     /// a file outside the folder by its name). Track's entries and sync's
     /// imports both publish this way.
-    pub(crate) fn announce_written(&self, files: &[VaultPath]) {
+    pub(crate) fn announce_written(&self, files: &[VaultPath], wrote: Wrote) {
+        let vault = self.report_root.vault();
+        let local: Vec<PathBuf> = files.iter().filter_map(|f| vault.local_path(f)).collect();
+        self.tell(&local, wrote);
         self.forget_inputs();
         let mut names: Vec<String> = files
             .iter()
@@ -395,57 +532,120 @@ impl OpenFolder {
 
     /// Match payments as the shared `receivableMatching` preference says
     /// when the folder doesn't say (see `ReportRoot::set_receivable_matching`).
-    pub(crate) fn set_receivable_matching(
-        &self,
-        matching: ledgeline_core::accrual::receivables::Matching,
-    ) {
-        self.report_root.set_receivable_matching(matching);
+    /// `read` is asked before each pre-flight: Ledgeline and the Invoicer
+    /// change the preference too.
+    pub(crate) fn follow_receivable_matching(&self, read: ReadMatching) {
+        self.matching
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .read = Some(read);
+    }
+
+    /// Take the preference as it is now, dropping the pre-flights made with
+    /// another.
+    fn refresh_receivable_matching(&self) {
+        let mut matching = self.matching.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = matching.read.as_ref().and_then(|read| read());
+        if let Some(now) = now.filter(|now| *now != matching.used) {
+            matching.used = now;
+            self.report_root.set_receivable_matching(now);
+            self.forget_inputs();
+        }
     }
 
     /// `journals` pre-flighted, from the cache when nothing changed since.
+    /// Asked for by several requests at once, they are parsed once.
     ///
     /// # Errors
-    /// The pre-flight's refusal.
+    /// The pre-flight's refusal (never cached: the next request tries again).
     pub(crate) fn inputs(&self, journals: &[VaultPath]) -> Result<Arc<Inputs>, InputsError> {
-        let key = journals.to_vec();
-        if let Some(inputs) = self
-            .inputs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&key)
-        {
-            return Ok(Arc::clone(inputs));
+        self.refresh_receivable_matching();
+        let pre_flight = Arc::clone(
+            self.inputs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(journals.to_vec())
+                .or_default(),
+        );
+        let result = pre_flight
+            .get_or_init(|| self.report_root.preflight(journals).map(Arc::new))
+            .clone();
+        if result.is_err() {
+            let mut cached = self.inputs.lock().unwrap_or_else(PoisonError::into_inner);
+            if cached
+                .get(journals)
+                .is_some_and(|now| Arc::ptr_eq(now, &pre_flight))
+            {
+                cached.remove(journals);
+            }
         }
-        let inputs = Arc::new(self.report_root.preflight(journals)?);
-        self.inputs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key, Arc::clone(&inputs));
-        Ok(inputs)
+        result
     }
 
-    /// The cached pre-flight that parsed `journal`, and where it is in it.
-    pub(crate) fn preflighted(&self, journal: &VaultPath) -> Option<(Arc<Inputs>, usize)> {
+    /// The pre-flights done so far.
+    fn pre_flighted(&self) -> Vec<Arc<Inputs>> {
         self.inputs
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .values()
-            .find_map(|inputs| {
-                let at = inputs.journals().iter().position(|j| j == journal)?;
-                Some((Arc::clone(inputs), at))
-            })
+            .filter_map(|pre_flight| pre_flight.get()?.as_ref().ok().map(Arc::clone))
+            .collect()
     }
 
-    /// Pre-flight the journals of every report in the folder, once, at open:
-    /// the first renders are faster, and the watcher learns which folders
-    /// outside this one the journals read from (a file outside that a later
-    /// edit starts including is watched from the next open). Problems are
-    /// left for the renders to report.
-    pub(crate) fn warm(&self) {
+    /// The cached pre-flight that parsed `journal`, and where it is in it.
+    pub(crate) fn preflighted(&self, journal: &VaultPath) -> Option<(Arc<Inputs>, usize)> {
+        self.pre_flighted().into_iter().find_map(|inputs| {
+            let at = inputs.journals().iter().position(|j| j == journal)?;
+            Some((inputs, at))
+        })
+    }
+
+    /// Whether the files `changed` (absolute paths) may change what a
+    /// pre-flight read. A report's text and its snapshot images don't, so
+    /// saving a report leaves its journals parsed; a journal can include any
+    /// file, though, so a note or an image one of them read does.
+    fn may_change_inputs(&self, changed: &[PathBuf]) -> bool {
+        if !changed.iter().all(|path| is_report_output(path)) {
+            return true;
+        }
+        let cached: Vec<Arc<PreFlight>> = self
+            .inputs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .map(Arc::clone)
+            .collect();
+        let vault = self.report_root.vault();
+        let reads_one = |inputs: &Arc<Inputs>| {
+            inputs.sources().iter().any(|source| {
+                is_report_output(&vault.key(&source.path))
+                    || vault
+                        .local_path(&source.path)
+                        .is_some_and(|file| is_report_output(&real_path(&file)))
+            })
+        };
+        cached.iter().any(|pre_flight| match pre_flight.get() {
+            // Still running: it can't say yet what it reads.
+            None => true,
+            Some(result) => result.as_ref().is_ok_and(reads_one),
+        })
+    }
+
+    /// Pre-flight the journals of every report in the folder, once, after it
+    /// opens: the first renders are faster, and the watcher learns which
+    /// folders outside this one the journals read from (a file outside that a
+    /// later edit starts including is watched from the next open). Problems
+    /// are left for the renders to report. Stops when `wanted` says the folder
+    /// is no longer open.
+    #[cfg(feature = "server")]
+    pub(crate) fn warm(&self, wanted: impl Fn() -> bool) {
         let root = &self.report_root;
         let (paths, _) = root.report_paths();
         let mut seen: Vec<Vec<VaultPath>> = Vec::new();
         for path in paths {
+            if !wanted() {
+                return;
+            }
             let Ok(report) = root.load(&path) else {
                 continue;
             };
@@ -470,10 +670,8 @@ impl OpenFolder {
     /// Every file the cached pre-flights read (journals and their includes).
     #[cfg(feature = "mobile")]
     pub(crate) fn sources(&self) -> std::collections::BTreeSet<VaultPath> {
-        self.inputs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
+        self.pre_flighted()
+            .iter()
             .flat_map(|inputs| inputs.sources())
             .map(|source| source.path.clone())
             .collect()
@@ -482,15 +680,13 @@ impl OpenFolder {
     /// Of [`Self::sources`], those whose contents are no longer what the
     /// pre-flights read. A file that can't be read now is left for the next
     /// render to report.
-    #[cfg(feature = "mobile")]
+    #[cfg(any(feature = "mobile", feature = "server"))]
     pub(crate) fn rewritten_sources(&self) -> Vec<VaultPath> {
-        let read: Vec<reporter_core::root::SourceStamp> = {
-            let inputs = self.inputs.lock().unwrap_or_else(PoisonError::into_inner);
-            inputs
-                .values()
-                .flat_map(|inputs| inputs.sources().iter().cloned())
-                .collect()
-        };
+        let read: Vec<reporter_core::root::SourceStamp> = self
+            .pre_flighted()
+            .iter()
+            .flat_map(|inputs| inputs.sources().iter().cloned())
+            .collect();
         let vault = self.report_root.vault();
         let mut rewritten: Vec<VaultPath> = read
             .into_iter()
@@ -515,9 +711,9 @@ impl OpenFolder {
     pub(crate) fn outside_sources(&self) -> Vec<PathBuf> {
         let root = real_path(&self.root);
         let vault = self.report_root.vault();
-        let inputs = self.inputs.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut out: Vec<PathBuf> = inputs
-            .values()
+        let mut out: Vec<PathBuf> = self
+            .pre_flighted()
+            .iter()
             .flat_map(|i| i.sources().iter())
             .filter_map(|source| vault.local_path(&source.path))
             .map(|local| real_path(&local))
@@ -529,9 +725,20 @@ impl OpenFolder {
     }
 }
 
+/// What tells one content of `file` from another; `None` when it can't be
+/// read (gone, or a folder).
+fn content(file: &Path) -> Option<String> {
+    let bytes = std::fs::read(file).ok()?;
+    Some(token(&bytes))
+}
+
+/// `bytes` as [`content`] says them.
+fn token(bytes: &[u8]) -> String {
+    ledgeline_core::edit::Fingerprint::of_bytes(bytes).token()
+}
+
 /// `path` with every symlink resolved: canonical when it exists, else its
 /// folder canonical and its name kept (a file just deleted), else as given.
-#[cfg(feature = "server")]
 pub(crate) fn real_path(path: &Path) -> PathBuf {
     if let Ok(real) = std::fs::canonicalize(path) {
         return real;
@@ -541,6 +748,17 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
             .map_or_else(|_| path.to_path_buf(), |parent| parent.join(name)),
         _ => path.to_path_buf(),
     }
+}
+
+/// Whether `path` is by its name a report's text or a snapshot image.
+fn is_report_output(path: &Path) -> bool {
+    let image = path.extension().is_some_and(|e| e == "svg")
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with(reporter_core::snapshot::FOLDER_SUFFIX));
+    image || path.to_str().is_some_and(is_markdown)
 }
 
 /// Whether a change at `path` can change which journals the folder has: a
@@ -778,5 +996,348 @@ mod export_dir_tests {
         assert_eq!(folder.export_dir(), out);
         std::fs::remove_dir(&out).expect("rmdir");
         assert_eq!(folder.export_dir(), target.root, "a folder that's gone");
+    }
+}
+
+#[cfg(test)]
+mod inputs_tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use ledgeline_core::vault::{Entry, LocalVault, Revision, Vault, VaultError};
+
+    use super::*;
+
+    /// A disk vault that runs `on_read` after each read of a journal, with
+    /// the bytes already in hand: a change landing while a pre-flight runs.
+    struct Hooked {
+        disk: LocalVault,
+        on_read: Box<dyn Fn() + Send + Sync>,
+    }
+
+    impl std::fmt::Debug for Hooked {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("Hooked")
+        }
+    }
+
+    impl Vault for Hooked {
+        fn root(&self) -> &Path {
+            self.disk.root()
+        }
+        fn stat(&self, path: &VaultPath) -> Result<Option<Entry>, VaultError> {
+            self.disk.stat(path)
+        }
+        fn list_dir(&self, dir: &VaultPath, cap: Option<usize>) -> Result<Vec<Entry>, VaultError> {
+            self.disk.list_dir(dir, cap)
+        }
+        fn canonicalize(&self, path: &VaultPath) -> Result<VaultPath, VaultError> {
+            self.disk.canonicalize(path)
+        }
+        fn read_prefix(&self, path: &VaultPath, max_len: u64) -> Result<Vec<u8>, VaultError> {
+            self.disk.read_prefix(path, max_len)
+        }
+        fn read_pinned(
+            &self,
+            path: &VaultPath,
+            max_len: Option<u64>,
+        ) -> Result<(Vec<u8>, Revision), VaultError> {
+            let read = self.disk.read_pinned(path, max_len);
+            if path.as_str().ends_with(".journal") {
+                (self.on_read)();
+            }
+            read
+        }
+        fn replace(
+            &self,
+            path: &VaultPath,
+            bytes: &[u8],
+            expected: &Revision,
+        ) -> Result<Revision, VaultError> {
+            self.disk.replace(path, bytes, expected)
+        }
+        fn write_atomic(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+            self.disk.write_atomic(path, bytes)
+        }
+        fn create_new(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+            self.disk.create_new(path, bytes)
+        }
+        fn create_dir_all(&self, path: &VaultPath) -> Result<(), VaultError> {
+            self.disk.create_dir_all(path)
+        }
+        fn remove_file(&self, path: &VaultPath) -> Result<(), VaultError> {
+            self.disk.remove_file(path)
+        }
+        fn key(&self, path: &VaultPath) -> PathBuf {
+            self.disk.key(path)
+        }
+        fn vault_path(&self, key: &Path) -> Result<VaultPath, VaultError> {
+            self.disk.vault_path(key)
+        }
+        fn local_path(&self, path: &VaultPath) -> Option<PathBuf> {
+            self.disk.local_path(path)
+        }
+    }
+
+    const BEFORE: &str = "2026-01-01 before\n    expenses:food  $1\n    assets:cash\n";
+    const AFTER: &str = "2026-01-01 after\n    expenses:food  $2\n    assets:cash\n";
+
+    /// A folder with one journal, opened over a [`Hooked`] vault.
+    fn hooked_storage(target: &Target, on_read: Box<dyn Fn() + Send + Sync>) -> Storage {
+        Storage::Host {
+            vault: Arc::new(Hooked {
+                disk: LocalVault::new(&target.root),
+                on_read,
+            }),
+            mbr_probe: None,
+        }
+    }
+
+    fn hooked(on_read: Box<dyn Fn() + Send + Sync>) -> (tempfile::TempDir, Arc<OpenFolder>) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.journal"), BEFORE).expect("write");
+        let target = Target::of(dir.path()).expect("target");
+        let storage = hooked_storage(&target, on_read);
+        let theme = Arc::new(RwLock::new("default".to_string()));
+        let folder = OpenFolder::open_in(&target, storage, false, theme, None).expect("opens");
+        (dir, Arc::new(folder))
+    }
+
+    fn journal() -> Vec<VaultPath> {
+        vec![VaultPath::new("a.journal").expect("a path")]
+    }
+
+    fn description(inputs: &Inputs) -> &str {
+        inputs.parsed()[0].journal.transactions[0]
+            .description
+            .as_str()
+    }
+
+    // A journal saved while its pre-flight runs: the parse of the old text
+    // must not be what the next request gets.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_change_during_a_pre_flight_is_not_lost() {
+        let opened: Arc<Mutex<Option<Arc<OpenFolder>>>> = Arc::default();
+        let hook = Arc::clone(&opened);
+        let (_dir, folder) = hooked(Box::new(move || {
+            // Once: the change lands during the first pre-flight.
+            if let Some(folder) = hook.lock().expect("lock").take() {
+                std::fs::write(folder.root().join("a.journal"), AFTER).expect("write");
+                folder.forget_inputs();
+            }
+        }));
+        *opened.lock().expect("lock") = Some(Arc::clone(&folder));
+        folder.inputs(&journal()).expect("a pre-flight");
+        let next = folder.inputs(&journal()).expect("a pre-flight");
+        assert_eq!(description(&next), "after");
+    }
+
+    // The page asks for a report's details and its blocks at once: one parse
+    // answers both.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn requests_at_once_share_one_pre_flight() {
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&reads);
+        let (_dir, folder) = hooked(Box::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }));
+        folder.inputs(&journal()).expect("a pre-flight");
+        let once = reads.swap(0, Ordering::SeqCst);
+        folder.forget_inputs();
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    start.wait();
+                    folder.inputs(&journal()).expect("a pre-flight");
+                });
+            }
+        });
+        assert_eq!(reads.load(Ordering::SeqCst), once);
+    }
+
+    // A refusal is not remembered: the file may be there the next time.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_pre_flight_is_tried_again() {
+        let (dir, folder) = hooked(Box::new(|| {}));
+        let file = dir.path().join("a.journal");
+        std::fs::remove_file(&file).expect("rm");
+        assert!(folder.inputs(&journal()).is_err());
+        std::fs::write(&file, AFTER).expect("write");
+        let inputs = folder.inputs(&journal()).expect("a pre-flight");
+        assert_eq!(description(&inputs), "after");
+    }
+
+    // Saving a report's text or its snapshot images leaves the journals
+    // parsed; anything a journal may read drops them.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_changes_the_journals_may_read_drop_the_pre_flights() {
+        let (dir, folder) = hooked(Box::new(|| {}));
+        std::fs::write(dir.path().join("in.md"), "; a journal in a note\n").expect("write");
+        std::fs::write(dir.path().join("b.journal"), "include in.md\n").expect("write");
+        let root = folder.root().to_path_buf();
+        let kept = async |changed: &[&str], journal: &str| {
+            let journals = vec![VaultPath::new(journal).expect("a path")];
+            let before = folder.inputs(&journals).expect("a pre-flight");
+            let changed: Vec<PathBuf> = changed.iter().map(|name| root.join(name)).collect();
+            folder.apply_changes(&changed).await;
+            Arc::ptr_eq(&before, &folder.inputs(&journals).expect("a pre-flight"))
+        };
+        assert!(kept(&["report.md"], "a.journal").await);
+        assert!(kept(&["report.md", "report.snapshots/lr-1.svg"], "a.journal").await);
+        for changed in ["a.journal", "ledgeline.toml", "new.csv", "a-folder"] {
+            assert!(!kept(&[changed], "a.journal").await, "{changed}");
+        }
+        assert!(!kept(&["report.md", "a.journal"], "a.journal").await);
+        assert!(
+            !kept(&["in.md"], "b.journal").await,
+            "a note that is a journal"
+        );
+    }
+
+    // What the app wrote and announced, the watcher then reports: one redraw,
+    // not two. Whatever the file holds after that is news again, even what it
+    // held before.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_apps_own_write_is_announced_once() {
+        let (dir, folder) = hooked(Box::new(|| {}));
+        let file = folder.root().join("a.journal");
+        let changed = std::slice::from_ref(&file);
+        let mut events = folder.subscribe();
+        let mut heard = || {
+            std::iter::from_fn(|| events.try_recv().ok())
+                .map(|event| event.paths)
+                .collect::<Vec<_>>()
+        };
+        std::fs::write(&file, AFTER).expect("write");
+        folder.announce_written(
+            &journal(),
+            Wrote::Entries {
+                before: BEFORE.as_bytes(),
+            },
+        );
+        assert_eq!(heard(), [["a.journal"]]);
+        let read = folder.inputs(&journal()).expect("a pre-flight");
+        assert_eq!(description(&read), "after");
+        folder.apply_changes(changed).await;
+        assert!(heard().is_empty());
+        assert!(Arc::ptr_eq(
+            &read,
+            &folder.inputs(&journal()).expect("a pre-flight")
+        ));
+        // A file of someone else's in the same burst is still news.
+        let other = dir.path().join("b.journal");
+        std::fs::write(&other, BEFORE).expect("write");
+        let other = real_path(&other);
+        folder.apply_changes(&[file.clone(), other]).await;
+        assert_eq!(heard(), [["b.journal"]]);
+        for text in [BEFORE, AFTER] {
+            std::fs::write(&file, text).expect("write");
+            folder.apply_changes(changed).await;
+            assert_eq!(heard(), [["a.journal"]], "{text}");
+            let read = folder.inputs(&journal()).expect("a pre-flight");
+            assert!(text.contains(description(&read)));
+        }
+    }
+
+    // An entry can't change which journals the folder has, so only the first
+    // one after another program's edit scans the folder again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn entries_dont_scan_the_folder_again() {
+        let (_dir, folder) = hooked(Box::new(|| {}));
+        let file = folder.root().join("a.journal");
+        let changed = std::slice::from_ref(&file);
+        let scan = || folder.report_root().standalone_journals();
+        let write = |before: &str, after: &str| {
+            std::fs::write(&file, after).expect("write");
+            folder.announce_written(
+                &journal(),
+                Wrote::Entries {
+                    before: before.as_bytes(),
+                },
+            );
+        };
+        let entry = |n: usize| {
+            format!(
+                "{BEFORE}{}",
+                "\n2026-01-02 more\n    a  1\n    b\n".repeat(n)
+            )
+        };
+        let first = scan();
+        write(BEFORE, &entry(1));
+        folder.apply_changes(changed).await;
+        let second = scan();
+        assert!(!Arc::ptr_eq(&first, &second), "not known to be scanned yet");
+        for n in 2..4 {
+            write(&entry(n - 1), &entry(n));
+            folder.apply_changes(changed).await;
+            assert!(Arc::ptr_eq(&second, &scan()), "entry {n}");
+        }
+        // Edited elsewhere just before the next entry, and the watcher hears
+        // of both at once: the edit may have added an include.
+        std::fs::write(folder.root().join("b.journal"), BEFORE).expect("write");
+        let edited = format!("include b.journal\n{}", entry(3));
+        write(
+            &edited,
+            &format!("{edited}\n2026-01-03 last\n    a  1\n    b\n"),
+        );
+        folder.apply_changes(changed).await;
+        assert_eq!(*scan(), *journal());
+        // Something else of the app's own, then an entry on top of it.
+        let after = std::fs::read_to_string(&file).expect("read");
+        let known = scan();
+        let goal = format!("{after}\naccount c\n");
+        std::fs::write(&file, &goal).expect("write");
+        folder.announce_written(&journal(), Wrote::Anything);
+        write(
+            &goal,
+            &format!("{goal}\n2026-01-04 on top\n    a  1\n    b\n"),
+        );
+        folder.apply_changes(changed).await;
+        assert!(!Arc::ptr_eq(&known, &scan()));
+    }
+
+    // Big books take seconds to read: the window doesn't wait for them.
+    #[cfg(feature = "server")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_folder_opens_before_its_journals_are_read() {
+        use crate::app::{AppState, Follow};
+        use std::sync::atomic::AtomicBool;
+        use std::time::{Duration, Instant};
+
+        const LONG: Duration = Duration::from_secs(20);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let books = dir.path().join("books");
+        std::fs::create_dir(&books).expect("mkdir");
+        std::fs::write(books.join("a.journal"), BEFORE).expect("write");
+        std::fs::write(
+            books.join("r.md"),
+            "---\ntype: report\njournal: a.journal\n---\n\n```ledgeline-report\nbal\n```\n",
+        )
+        .expect("write");
+        let target = Target::of(&books).expect("target");
+        let opened = Arc::new(AtomicBool::new(false));
+        let gate = Arc::clone(&opened);
+        let storage = hooked_storage(
+            &target,
+            Box::new(move || {
+                let started = Instant::now();
+                while !gate.load(Ordering::SeqCst) && started.elapsed() < LONG {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }),
+        );
+        let state = AppState::new(ledgeline_shell::AppDirs::under(dir.path()), None, false);
+        let started = Instant::now();
+        let folder = state
+            .open_in(&target, storage, Follow::Changes)
+            .expect("opens");
+        assert!(started.elapsed() < LONG, "it waited for the journals");
+        assert!(folder.preflighted(&journal()[0]).is_none());
+        opened.store(true, Ordering::SeqCst);
+        while folder.preflighted(&journal()[0]).is_none() {
+            assert!(started.elapsed() < LONG * 2, "they are never read");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 }

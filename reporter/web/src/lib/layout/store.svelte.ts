@@ -5,6 +5,8 @@
 import {app} from "../app.svelte.js";
 import {copyText} from "../editor/editor.svelte.js";
 import {SaveConflict, saveRebasing} from "../editor/rebase.js";
+import type {Saved} from "../editor/types.js";
+import {commitField} from "../keys/commitField.js";
 import * as api from "./api.js";
 import {
     addArea,
@@ -26,8 +28,6 @@ import {
 } from "./model.js";
 
 const COMPACT_DELAY_MS = 150;
-/** How long after "create a dashboard" the new report may take to open its editor. */
-const AFTER_CREATE_MS = 15_000;
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -36,7 +36,7 @@ function message(error: unknown): string {
 export type LayoutMode = "canvas" | "raw";
 
 /** Whether the layout on disk is still what the editor opened: the
- *  template, the gap and the sections (decisions 2026-12-09). */
+ *  template, the gap and the sections. */
 export function layoutUnchanged(started: api.LayoutSource, current: api.LayoutSource): boolean {
     return current.template === started.template && current.gap === started.gap && JSON.stringify(current.sections) === JSON.stringify(started.sections);
 }
@@ -45,7 +45,7 @@ export class LayoutDraft {
     readonly path: string;
     revision: string;
     /** What the editor opened, for a save after the file changed on disk. */
-    readonly started: api.LayoutSource;
+    started: api.LayoutSource;
     readonly sections: SectionInfo[];
     /** Why the file's template can't be drawn (the raw field shows then). */
     readonly undrawable: string | null;
@@ -65,11 +65,15 @@ export class LayoutDraft {
     /** The layout changed on disk since the editor opened: Reload or Copy my text. */
     conflict = $state<string | null>(null);
     confirmDiscard = $state(false);
+    /** Leaving changed text for the canvas waits for the author's yes. */
+    confirmCanvas = $state(false);
     /** "Edit as text" is waiting on the server's compaction. */
     switching = $state(false);
-    readonly #original: {layout: Layout; assignment: Assignment; raw: string; gap: string};
+    #original: {layout: Layout; assignment: Assignment; raw: string; gap: string};
     #compactTimer: ReturnType<typeof setTimeout> | undefined;
     #compactSeq = 0;
+    /** The text as the raw fields first showed it. */
+    #shownText: {template: string; gap: string};
 
     constructor(source: api.LayoutSource) {
         this.path = source.path;
@@ -85,6 +89,7 @@ export class LayoutDraft {
         this.rawTemplate = source.template ?? "";
         this.rawGap = source.gap ?? "";
         this.compact = source.compact;
+        this.#shownText = {template: this.rawTemplate, gap: this.rawGap};
         this.#original = {layout, assignment: [...this.assignment], raw: this.rawTemplate, gap: this.rawGap};
     }
 
@@ -98,6 +103,24 @@ export class LayoutDraft {
     get dirty(): boolean {
         if (this.mode === "raw") return this.rawTemplate.trim() !== this.#original.raw.trim() || this.rawGap.trim() !== this.#original.gap.trim();
         return !sameLayout(this.layout, this.#original.layout) || this.assignment.some((a, i) => a !== this.#original.assignment[i]);
+    }
+
+    /** Everything the author can change, as one string: whether a save still says it all. */
+    get state(): string {
+        return JSON.stringify([this.layout, this.assignment, this.rawTemplate, this.rawGap]);
+    }
+
+    /** `raw` or the canvas was written while the draft moved on: go on from it. */
+    async written(saved: Saved, content: {raw: {template: string; gap: string}} | {layout: Layout; assignment: Assignment}): Promise<void> {
+        this.revision = saved.revision ?? this.revision;
+        if ("raw" in content) {
+            this.#original = {...this.#original, raw: content.raw.template, gap: content.raw.gap};
+            this.#shownText = content.raw;
+        } else this.#original = {...this.#original, layout: content.layout, assignment: content.assignment};
+        // The template as the server wrote it, for a save after the file
+        // changes again. Without it such a save is a conflict, never a loss.
+        const now = await api.fetchLayout(this.path).catch(() => null);
+        if (now?.revision === this.revision) this.started = now;
     }
 
     /** Ask the server for the compact template (debounced; the latest answer wins). */
@@ -181,10 +204,20 @@ export class LayoutDraft {
         return at === null ? null : (this.sections[at] ?? null);
     }
 
-    /** Leave the raw text for a fresh canvas (the file keeps its template until Save). */
-    drawInstead(): void {
+    /**
+     * Leave the raw text for the canvas as it was, or a fresh one when the
+     * file's template can't be drawn. Text changes don't carry over, so
+     * with any the first call only asks. The file keeps its template until Save.
+     */
+    requestCanvas(): void {
+        const changed = this.rawTemplate !== this.#shownText.template || this.rawGap !== this.#shownText.gap;
+        if (changed && !this.confirmCanvas) {
+            this.confirmCanvas = true;
+            return;
+        }
+        this.confirmCanvas = false;
         this.mode = "canvas";
-        this.status = "A new 12 × 12 canvas: draw the areas.";
+        this.status = this.undrawable === null ? "The canvas, as it was before the text." : "A new 12 × 12 canvas: draw the areas.";
     }
 
     /**
@@ -221,6 +254,7 @@ export class LayoutDraft {
             }
             this.rawTemplate = template ?? this.rawTemplate;
             this.rawGap = this.layout.gap ?? "";
+            this.#shownText = {template: this.rawTemplate, gap: this.rawGap};
             this.mode = "raw";
         } finally {
             this.switching = false;
@@ -236,7 +270,7 @@ export class LayoutDraft {
 export class LayoutStore {
     draft = $state<LayoutDraft | null>(null);
     loading = $state(false);
-    #afterCreate: {from: string | null; until: number} | null = null;
+    #afterCreate: string | null = null;
 
     get open(): boolean {
         return this.draft !== null || this.loading;
@@ -248,7 +282,9 @@ export class LayoutStore {
         if (path === null || this.open) return;
         this.loading = true;
         try {
-            this.draft = new LayoutDraft(await api.fetchLayout(path));
+            const source = await api.fetchLayout(path);
+            // Another report is shown now: its layout isn't this one.
+            if (app.path === path) this.draft = new LayoutDraft(source);
         } catch (error) {
             app.say(`The layout didn't open: ${message(error)}`, "error");
         } finally {
@@ -256,18 +292,16 @@ export class LayoutStore {
         }
     }
 
-    // MERGE SEAM (layout): the new-report dialog calls this before it creates a
-    // dashboard preset; the next report that loads opens in the editor.
-    openAfterCreate(): void {
-        this.#afterCreate = {from: app.path, until: Date.now() + AFTER_CREATE_MS};
+    /** The dashboard just created at `path` opens in the editor once it has loaded. */
+    openAfterCreate(path: string): void {
+        this.#afterCreate = path;
     }
 
-    /** A report finished loading: open the editor if a dashboard was just created. */
+    /** A report finished loading: open the editor if it is the dashboard just created. */
     onLoaded(path: string): void {
-        const pending = this.#afterCreate;
-        if (pending === null || path === pending.from) return;
+        if (path !== this.#afterCreate) return;
         this.#afterCreate = null;
-        if (Date.now() <= pending.until) void this.openEditor();
+        void this.openEditor();
     }
 
     /** Save. A 409 re-reads the layout: unchanged on disk, the save goes
@@ -284,7 +318,8 @@ export class LayoutStore {
             const template = draft.rawTemplate;
             const layout = $state.snapshot(draft.layout);
             const assignment = $state.snapshot(draft.assignment);
-            const {revision} = await saveRebasing(
+            const sent = draft.state;
+            const {saved, revision} = await saveRebasing(
                 draft.revision,
                 (revision) =>
                     raw ? api.saveRawLayout(draft.path, revision, template, gap === "" ? null : gap) : api.saveLayout(draft.path, revision, layout, assignment),
@@ -292,8 +327,16 @@ export class LayoutStore {
                 (current) => layoutUnchanged(draft.started, current)
             );
             draft.revision = revision;
+            // Changed during the save: the editor stays, over what was written.
+            if (this.draft === draft) commitField();
+            if (this.draft === draft && draft.state !== sent) {
+                await draft.written(saved, raw ? {raw: {template, gap}} : {layout, assignment});
+                app.say("Saved the layout, without what you changed since.");
+                await app.loadDetail();
+                return;
+            }
             draft.dispose();
-            this.draft = null;
+            if (this.draft === draft) this.draft = null;
             app.say("Saved the layout.");
             await app.loadDetail();
             if (app.path === draft.path && app.view !== "dashboard") await app.showView("dashboard");

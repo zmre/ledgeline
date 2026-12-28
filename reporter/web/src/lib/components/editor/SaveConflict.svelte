@@ -1,4 +1,4 @@
-<!-- A save that met a real change on disk (decisions 2026-12-09): the part
+<!-- A save that met a real change on disk: the part
      being edited changed since the editor opened. Reload drops the user's
      edits and opens the file as it is now; Copy my text puts the draft on
      the clipboard first. The panel takes the focus (on Copy, the safe one)

@@ -12,41 +12,73 @@ use super::tree::{
 use crate::decimal::Dec;
 use crate::model::Status;
 
-/// Split a query into terms on whitespace, honouring single and double
-/// quotes anywhere in a term (`'desc:team lunch'`, `desc:"team lunch"`). The
-/// quotes themselves are dropped.
-pub(crate) fn tokens(raw: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let mut quote: Option<char> = None;
-    let mut started = false;
-    for c in raw.chars() {
-        match quote {
-            Some(q) if c == q => quote = None,
-            Some(_) => current.push(c),
-            None if c == '\'' || c == '"' => {
-                quote = Some(c);
-                started = true;
-            }
-            None if c.is_whitespace() => {
-                if started {
-                    out.push(std::mem::take(&mut current));
-                    started = false;
-                }
-            }
-            None => {
-                current.push(c);
-                started = true;
-            }
+/// One word of a query.
+pub(crate) struct Word<'q> {
+    /// As written, quotes and all.
+    pub(crate) written: &'q str,
+    /// As hledger reads it: its quotes dropped.
+    pub(crate) read: String,
+    /// It starts with a quote (after its prefix) that nothing closes, which
+    /// hledger reads as part of the word.
+    pub(crate) unclosed: bool,
+}
+
+/// A query's words, as hledger splits them (its `words''`), and the text it
+/// leaves unread.
+///
+/// Words are separated by spaces. Single or double quotes group words only
+/// around a whole term or right after its prefix (`'desc:team lunch'`,
+/// `desc:"team lunch"`, `not:'team lunch'`); anywhere else a quote is a
+/// character like any other (`desc:O'Brien`), and so is one nothing closes.
+/// Text right after a closing quote ends the query: hledger drops it and
+/// everything after it.
+pub(crate) fn words(raw: &str) -> (Vec<Word<'_>>, &str) {
+    let mut words = Vec::new();
+    let mut rest = raw.trim();
+    while !rest.is_empty() {
+        let (word, after) = first_word(rest);
+        words.push(word);
+        rest = after.trim_start_matches(is_space);
+        if rest.len() == after.len() {
+            break;
         }
     }
-    if quote.is_some() {
-        return Err("a quote in the query is never closed".to_string());
+    (words, rest)
+}
+
+/// The words of a query, as hledger reads each ([`words`]).
+pub(crate) fn tokens(raw: &str) -> Vec<String> {
+    words(raw).0.into_iter().map(|word| word.read).collect()
+}
+
+/// The word `text` starts with, and the text after it.
+fn first_word(text: &str) -> (Word<'_>, &str) {
+    let negated = text.strip_prefix("not:").unwrap_or(text);
+    let value = PREFIXES
+        .iter()
+        .find_map(|prefix| negated.strip_prefix(prefix))
+        .unwrap_or(negated);
+    let quote = value.chars().next().filter(|c| matches!(c, '\'' | '"'));
+    if let Some(quote) = quote
+        && let Some(close) = value[1..].find(quote)
+    {
+        let prefix = &text[..text.len() - value.len()];
+        let (written, after) = text.split_at(prefix.len() + close + 2);
+        let word = Word {
+            written,
+            read: format!("{prefix}{}", strip_quotes(&value[1..=close])),
+            unclosed: false,
+        };
+        return (word, after);
     }
-    if started {
-        out.push(current);
-    }
-    Ok(out)
+    let end = text.find([' ', '\n', '\r']).unwrap_or(text.len());
+    let (written, after) = text.split_at(end);
+    let word = Word {
+        written,
+        read: written.to_string(),
+        unclosed: quote.is_some(),
+    };
+    (word, after)
 }
 
 /// How many following terms [`with_quote_hint`] tries joining back on.

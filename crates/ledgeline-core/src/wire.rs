@@ -192,16 +192,23 @@ pub fn journal_to_transactions(journal: &Journal) -> Vec<WireTransaction> {
 /// serves, the same tags, costs and postings, built without a JSON round trip.
 #[must_use]
 pub fn journal_to_print(journal: &Journal) -> Vec<crate::hledger::json::Transaction> {
+    transactions_to_print(journal, &journal.transactions)
+}
+
+/// [`journal_to_print`] of `transactions`, read from (or made from) those of
+/// `journal`, whose declarations they inherit tags by.
+pub(crate) fn transactions_to_print(
+    journal: &Journal,
+    transactions: &[Transaction],
+) -> Vec<crate::hledger::json::Transaction> {
     use crate::hledger::json;
-    let account_tags = account_tag_map(&journal.accounts);
-    let commodity_tags = commodity_tag_map(&journal.commodity_tags);
+    let (account_tags, commodity_tags) = inherited_tag_maps(journal);
     let status = |status: Status| match status {
         Status::Unmarked => json::Status::Unmarked,
         Status::Pending => json::Status::Pending,
         Status::Cleared => json::Status::Cleared,
     };
-    journal
-        .transactions
+    transactions
         .iter()
         .map(|txn| json::Transaction {
             index: u64::from(txn.index.0),
@@ -245,8 +252,8 @@ pub fn journal_to_print(journal: &Journal) -> Vec<crate::hledger::json::Transact
         .collect()
 }
 
-/// One amount as [`journal_to_print`] gives it; a `@@` total carries the
-/// sign of the amount it annotates, as in hledger's JSON ([`cost_to_wire`]).
+/// One amount as [`journal_to_print`] gives it; a `@@` total is negated on a
+/// negative amount, as in hledger's JSON ([`cost_to_wire`]).
 fn amount_to_json(amount: &Amount) -> crate::hledger::json::Amount {
     use crate::hledger::json;
     let plain = |amount: &Amount| json::Amount {
@@ -258,12 +265,7 @@ fn amount_to_json(amount: &Amount) -> crate::hledger::json::Amount {
     json::Amount {
         cost: amount.cost.as_deref().map(|cost| {
             let mut total = plain(&cost.amount);
-            if cost.kind == CostKind::Total
-                && (amount.quantity.mantissa < 0) != (cost.amount.quantity.mantissa < 0)
-                && cost.amount.quantity.mantissa != 0
-            {
-                total.quantity.mantissa = -total.quantity.mantissa;
-            }
+            total.quantity = amount.json_cost_quantity(cost);
             Box::new(json::Cost {
                 kind: cost.kind,
                 amount: total,
@@ -458,6 +460,46 @@ pub(crate) fn commodity_tag_map(
         .collect()
 }
 
+/// Declared tags, by account name or commodity symbol.
+type DeclaredTags<'a> = HashMap<&'a str, &'a [(String, String)]>;
+
+/// The account and commodity tags `journal`'s postings inherit from its
+/// declarations, for [`posting_tags`] and [`posting_tags_for_query`]: none
+/// when each posting already holds its own file's
+/// ([`Journal::joined_types`]).
+pub(crate) fn inherited_tag_maps(journal: &Journal) -> (DeclaredTags<'_>, DeclaredTags<'_>) {
+    if journal.joined_types.is_some() {
+        return (HashMap::new(), HashMap::new());
+    }
+    (
+        account_tag_map(&journal.accounts),
+        commodity_tag_map(&journal.commodity_tags),
+    )
+}
+
+/// Each of `journal`'s postings given the tags its declarations add
+/// ([`posting_tags`]) as its own, for a journal about to join others. A
+/// balance assertion's carrier inherits none.
+pub(crate) fn settle_inherited_tags(journal: &mut Journal) {
+    let account_tags = account_tag_map(&journal.accounts);
+    let commodity_tags = commodity_tag_map(&journal.commodity_tags);
+    if account_tags
+        .values()
+        .chain(commodity_tags.values())
+        .all(|tags| tags.is_empty())
+    {
+        return;
+    }
+    for posting in journal
+        .transactions
+        .iter_mut()
+        .flat_map(|txn| &mut txn.postings)
+        .filter(|posting| !crate::lots::is_assertion_carrier(posting))
+    {
+        posting.tags = posting_tags(posting, &account_tags, &commodity_tags);
+    }
+}
+
 /// Every tag a query sees on a posting, in hledger's order: its own, its
 /// account's (and ancestors'), the hidden ones lot tracking adds, then its
 /// commodities'. Its transaction's tags are not included.
@@ -482,10 +524,11 @@ pub fn inherited_account_tags(
     account: &AccountName,
     account_tags: &HashMap<&str, &[(String, String)]>,
 ) -> Vec<(String, String)> {
-    account
-        .self_and_ancestors()
-        .iter()
-        .filter_map(|name| account_tags.get(name.as_str()).copied())
+    if account_tags.is_empty() {
+        return Vec::new();
+    }
+    crate::lots::config::self_and_ancestors(&account.0)
+        .filter_map(|name| account_tags.get(name).copied())
         .flat_map(|declared| declared.iter().cloned())
         .collect()
 }
@@ -554,11 +597,14 @@ fn posting_tags_with(
     }
     tags.extend(hidden);
 
-    let mut seen: HashSet<(String, String)> = HashSet::new();
-    let mut result: Vec<(String, String)> = tags
-        .into_iter()
-        .filter(|pair| seen.insert(pair.clone()))
-        .collect();
+    // A posting has a handful of tags, so a list is searched faster than a
+    // set is built.
+    let mut result: Vec<(String, String)> = Vec::with_capacity(tags.len());
+    for pair in tags {
+        if !result.contains(&pair) {
+            result.push(pair);
+        }
+    }
     if !inherits {
         return result;
     }
@@ -570,7 +616,7 @@ fn posting_tags_with(
             continue;
         };
         for pair in declared.iter() {
-            if seen.insert(pair.clone()) {
+            if !result.contains(pair) {
                 result.push(pair.clone());
             }
         }

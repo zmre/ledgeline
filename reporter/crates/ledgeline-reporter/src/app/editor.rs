@@ -28,7 +28,7 @@
 //! using that nothing else in the folder names (`unused`), and the user
 //! deletes them, or not, with `args/delete`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::extract::rejection::JsonRejection;
@@ -50,13 +50,13 @@ use reporter_core::edit::{self, Direction, EditError, Edited, Placement};
 use reporter_core::grammar::{hashed_id, normalise};
 use reporter_core::report::{SnapshotImages, SnapshotMode};
 use reporter_core::snapshot::{self, Outcome, Request, resolve_images};
-use reporter_core::track::TagIndex;
-use reporter_core::{BlockBody, DataTable, RenderContext, Report, ThemeMode, render_block};
+use reporter_core::track::{Source, TagIndex, Tracker};
+use reporter_core::{BlockBody, DataTable, Inputs, RenderContext, Report, ThemeMode, render_block};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::api::{ApiError, ApiResult, blocking, body, open_folder};
-use super::blocks::{self, Engines, Selector, local_today, render_report};
+use super::blocks::{self, Engines, Selector, WIDTH_RANGE, local_today, render_report};
 use super::folder::OpenFolder;
 use super::{AppState, prefs};
 
@@ -81,12 +81,11 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/editor/pivots", get(pivots))
         .route("/api/editor/snapshots", post(refresh_snapshots))
         .route("/api/editor/args/delete", post(delete_args))
-        // MERGE SEAM (authoring): the authoring routes.
         .merge(super::authoring::routes())
 }
 
 // ---- errors and shared steps ------------------------------------------------
-// MERGE SEAM (layout): `pub(super)` so the layout editor's routes (layout.rs)
+// `pub(super)` so the layout editor's routes (layout.rs)
 // share these steps.
 
 pub(super) fn store_error(error: StoreError) -> ApiError {
@@ -100,6 +99,44 @@ pub(super) fn store_error(error: StoreError) -> ApiError {
         StoreError::Refused(_) => ApiError::status(StatusCode::FORBIDDEN, error.to_string()),
         StoreError::Io { .. } => ApiError::internal(error.to_string()),
         StoreError::Edit(_) | StoreError::BadPath(..) => ApiError::bad_request(error.to_string()),
+    }
+}
+
+/// Why a report's snapshots weren't written.
+#[derive(Debug)]
+pub(super) enum EmbedFailure {
+    /// The report couldn't be opened.
+    Open(StoreError),
+    /// Its snapshot markers are malformed.
+    Markers(snapshot::EmbedError),
+    /// The new text or its images couldn't be written.
+    Write(snapshot::store::StoreError),
+}
+
+impl std::fmt::Display for EmbedFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Open(error) => error.fmt(f),
+            Self::Markers(error) => error.fmt(f),
+            Self::Write(error) => error.fmt(f),
+        }
+    }
+}
+
+fn embed_error(failure: EmbedFailure) -> ApiError {
+    use snapshot::store::StoreError as SnapshotError;
+    match failure {
+        EmbedFailure::Open(error) => store_error(error),
+        EmbedFailure::Write(SnapshotError::Changed(_)) => {
+            ApiError::status(StatusCode::CONFLICT, failure.to_string())
+        }
+        EmbedFailure::Write(SnapshotError::Refused(_)) => {
+            ApiError::status(StatusCode::FORBIDDEN, failure.to_string())
+        }
+        EmbedFailure::Write(SnapshotError::Io { .. }) => ApiError::internal(failure.to_string()),
+        EmbedFailure::Markers(_) | EmbedFailure::Write(SnapshotError::InTheWay { .. }) => {
+            ApiError::bad_request(failure.to_string())
+        }
     }
 }
 
@@ -410,25 +447,16 @@ fn table_for(
         .map_err(|e| e.to_string())?;
     let table = engines.run(&spec, &inputs)?;
     let (hints, _) = inputs.account_hints();
-    let mut ctx = RenderContext {
+    let ctx = RenderContext {
         width: width
             .unwrap_or(reporter_core::render::DEFAULT_WIDTH)
-            .clamp(160, 2400),
+            .clamp(WIDTH_RANGE.0, WIDTH_RANGE.1),
+        templates: root.block_templates(path, &block.body),
         theme,
         today: Some(local_today()),
         hints,
         ..RenderContext::new(block.id.clone())
     };
-    for display in &block.body.displays {
-        if display.kind.is_some_and(|k| k.id == KindId::Template)
-            && let Some(file) = display.option("file")
-        {
-            ctx.templates.insert(
-                file.to_string(),
-                root.template_source(path, file).map_err(|e| e.to_string()),
-            );
-        }
-    }
     Ok((table, ctx))
 }
 
@@ -528,9 +556,9 @@ async fn save_block(
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
-    let prefs = snapshot_prefs(&state);
     let written = (Arc::clone(&folder), path.clone());
     let answer = blocking(move || {
+        let prefs = snapshot_prefs(&state);
         let opened = opened(&folder, &path, &revision)?;
         let had_snapshot = Report::parse(&opened.text).snapshot(&id).is_some();
         let edited = edit::rewrite_block_edit(&opened.text, &id, &text).map_err(edit_error)?;
@@ -613,7 +641,7 @@ fn refresh_snapshot(
 /// Run block `only` (or every block) and embed the snapshots, as the CLI's
 /// `embed` does; the report's new revision goes into `saved`. `images`: the
 /// UI pref's image mode, used when the report and the folder don't say.
-/// Whether the report changed.
+/// Whether the report or an image file of it changed.
 pub(super) fn embed_blocks(
     folder: &OpenFolder,
     engines: &Engines,
@@ -621,9 +649,9 @@ pub(super) fn embed_blocks(
     only: Option<&str>,
     images: Option<SnapshotImages>,
     saved: &mut Saved,
-) -> Result<bool, String> {
+) -> Result<bool, EmbedFailure> {
     let root = folder.report_root();
-    let opened = store::open(root, path).map_err(|e| e.to_string())?;
+    let opened = store::open(root, path).map_err(EmbedFailure::Open)?;
     let report = Report::parse(&opened.text);
     let mut outcomes = BTreeMap::new();
     for block in report
@@ -660,16 +688,16 @@ pub(super) fn embed_blocks(
             now: &now,
         },
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(EmbedFailure::Markers)?;
     let mut changes = snapshot::Changes::default();
     snapshot::write(root, path, &opened.revision, &embedded, false, &mut changes)
-        .map_err(|e| e.to_string())?;
+        .map_err(EmbedFailure::Write)?;
     if embedded.changed {
         saved.revision = store::open(root, path)
             .ok()
             .map(|o| served_revision(folder, path, o));
     }
-    Ok(embedded.changed)
+    Ok(!changes.is_empty())
 }
 
 #[derive(Deserialize)]
@@ -685,21 +713,22 @@ async fn refresh_snapshots(
     let folder = open_folder(&state)?;
     let path = blocks::report_path(&path)?;
     let engines = state.engines();
-    let images = snapshot_prefs(&state).images;
     let written = (Arc::clone(&folder), path.clone());
-    let answer = blocking(move || {
+    let (changed, answer) = blocking(move || {
+        let images = snapshot_prefs(&state).images;
         let mut saved = Saved::default();
         let changed = embed_blocks(&folder, &engines, &path, None, images, &mut saved)
-            .map_err(ApiError::bad_request)?;
-        Ok(no_store_json(json!({
+            .map_err(embed_error)?;
+        let answer = no_store_json(json!({
             "path": path.to_string(),
             "changed": changed,
             "revision": saved.revision.as_ref().map(ledgeline_core::vault::Revision::token),
-        })))
+        }));
+        Ok((changed, answer))
     })
-    .await;
-    announce(&written, answer.is_ok()).await;
-    answer
+    .await?;
+    announce(&written, changed).await;
+    Ok(answer)
 }
 
 #[derive(Deserialize)]
@@ -848,6 +877,34 @@ fn books(folder: &OpenFolder, context: Option<&VaultPath>) -> (Found, Option<Vau
     (found, first)
 }
 
+/// What the journals of `inputs` hold between them.
+fn found_in(inputs: &Inputs) -> Found {
+    let mut all = Found::default();
+    let mut trackers: BTreeMap<String, Tracker> = BTreeMap::new();
+    let mut repos = BTreeSet::new();
+    for parsed in inputs.parsed() {
+        let found = Found::read(&parsed.journal);
+        all.expenses = all.expenses.or(found.expenses);
+        all.income = all.income.or(found.income);
+        all.money |= found.money;
+        repos.extend(found.repos);
+        for tracker in found.trackers {
+            // An account in two journals: what a `track:` tag says beats what
+            // its postings suggest, then the journal that uses it more.
+            let rank = |t: &Tracker| (!matches!(t.source, Source::Inferred(_)), t.usage.postings);
+            match trackers.get(&tracker.account) {
+                Some(kept) if rank(kept) >= rank(&tracker) => {}
+                _ => {
+                    trackers.insert(tracker.account.clone(), tracker);
+                }
+            }
+        }
+    }
+    all.trackers = trackers.into_values().collect();
+    all.repos = repos.into_iter().collect();
+    all
+}
+
 /// hledger's own `--pivot` fields, offered before the books' tags.
 const PIVOT_FIELDS: &[&str] = &[
     "payee",
@@ -887,13 +944,10 @@ pub(super) fn books_and_tags(
         })
         .unwrap_or_default();
     let parsed = folder.inputs(&journals).ok();
-    let journal = parsed
-        .as_ref()
-        .and_then(|inputs| inputs.parsed().first().map(|p| &p.journal));
-    let found = journal.map(Found::read).unwrap_or_default();
+    let found = parsed.as_deref().map(found_in).unwrap_or_default();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    if let Some(journal) = journal {
-        for (_, tags) in TagIndex::build(journal).accounts() {
+    for journal in parsed.iter().flat_map(|inputs| inputs.parsed()) {
+        for (_, tags) in TagIndex::build(&journal.journal).accounts() {
             for name in &tags.names {
                 *counts.entry(name.name.clone()).or_default() += name.count;
             }
@@ -946,7 +1000,7 @@ struct NewBody {
     title: Option<String>,
     folder: Option<String>,
     path: Option<String>,
-    /// MERGE SEAM (authoring): the journals the New report dialog ticked
+    /// The journals the New report dialog ticked
     /// (root-relative); written relative to the report. `[]` writes none.
     journals: Option<Vec<String>>,
     /// The file name the dialog shows (from the title, editable).
@@ -1014,7 +1068,7 @@ async fn new_report(
                 let found = folder
                     .inputs(paths)
                     .ok()
-                    .and_then(|inputs| inputs.parsed().first().map(|p| Found::read(&p.journal)))
+                    .map(|inputs| found_in(&inputs))
                     .unwrap_or_default();
                 (found, None)
             }

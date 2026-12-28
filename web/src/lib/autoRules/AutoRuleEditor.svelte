@@ -3,7 +3,8 @@
      "When a posting to MATCH ACCOUNT is projected, add these postings below
      it": each a percentage of the matched amount or a fixed amount, plus a
      counter-account that takes the balance. The engine turns the form into
-     the `=` block (`auto_form::render`): an anchored, forecast-only query, the
+     the `=` block (`auto_form::render`): a forecast-only query on the account
+     (anchored to it, unless the rule was written to match the name anywhere), the
      counter as the opposite multiplier, and every sign inferred from the
      accounts' types — so the user types POSITIVE figures meaning "this account
      grows by". The one-line preview under the form says what that comes to.
@@ -19,12 +20,14 @@
 
      Edits mutate `form` in place (it is the host's `$state`), and `onChange`
      fires on COMMIT — a change event, an account chosen — never per keystroke,
-     the same rhythm as the projections table's own cells. -->
+     the same rhythm as the projections table's own cells, and never for passing
+     through a field unchanged. -->
 <script lang="ts">
     import {decToInput, parseAmountInput} from "#lib/api/editMapping.js";
     import type {AmountStyle} from "#lib/domain/types.js";
+    import {untrack} from "svelte";
     import AccountInput from "#ui/components/AccountInput.svelte";
-    import {blankPosting, ruleFormNeedsCounter, rulePreview, type AutoRuleForm, type AutoRuleFormPosting, type RuleAmount} from "./ruleForm";
+    import {blankPosting, ruleFormNeedsCounter, rulePreview, ruleFormToWire, type AutoRuleForm, type AutoRuleFormPosting, type RuleAmount} from "./ruleForm";
 
     let {
         form,
@@ -68,6 +71,29 @@
     /** A journal rule is applied to recorded transactions, where an unbalanced one stops hledger reading the journal at all. */
     const needsCounter = $derived(scope === "journal" && ruleFormNeedsCounter(form));
 
+    const written = (): string => JSON.stringify(ruleFormToWire(form));
+    /** The form as the host last had it. */
+    let told = "";
+    $effect.pre(() => {
+        void form;
+        told = untrack(written);
+    });
+
+    function changed(): void {
+        told = written();
+        onChange();
+    }
+
+    /** An account field also commits when it is only left: that is no edit, and must not have the rule rewritten. */
+    function accountCommitted(): void {
+        if (written() !== told) changed();
+    }
+
+    function matchSubtreeOnly(): void {
+        form.matchAnywhere = false;
+        changed();
+    }
+
     function setKind(posting: AutoRuleFormPosting, at: number, kind: "percent" | "fixed"): void {
         if (posting.kind === kind) return;
         posting.kind = kind;
@@ -75,7 +101,7 @@
         posting.percent = null;
         posting.amount = null;
         delete invalid[at];
-        onChange();
+        changed();
     }
 
     function setNumber(posting: AutoRuleFormPosting, at: number, text: string): void {
@@ -90,7 +116,7 @@
         } else {
             posting.amount = parsed === null ? null : {commodity: commodityOf(posting, at), quantity: parsed, precision: parsed.p};
         }
-        onChange();
+        changed();
     }
 
     function setCommodity(posting: AutoRuleFormPosting, at: number, text: string): void {
@@ -99,19 +125,19 @@
             return;
         }
         posting.amount.commodity = text.trim();
-        onChange();
+        changed();
     }
 
     function addPosting(): void {
         form.postings.push(blankPosting());
-        onChange();
+        changed();
     }
 
     function dropPosting(at: number): void {
         form.postings.splice(at, 1);
         invalid = {};
         pendingCommodity = {};
-        onChange();
+        changed();
     }
 
     function numberText(posting: AutoRuleFormPosting, at: number): string {
@@ -123,7 +149,7 @@
 
 <div class="flex flex-col gap-2 text-xs" data-testid="auto-rule-editor">
     <div class="flex flex-wrap items-center gap-2">
-        <span class="text-muted">When a posting to</span>
+        <span class="text-muted">When a posting to {form.matchAnywhere ? "an account with" : ""}</span>
         <div class="w-64">
             <AccountInput
                 bind:value={form.matchAccount}
@@ -131,10 +157,20 @@
                 size="xs"
                 label="Matched account for {name}"
                 placeholder="account"
-                onCommit={onChange}
+                onCommit={accountCommitted}
             />
         </div>
-        <span class="text-muted">or one of its subaccounts is {scope === "journal" ? "posted" : "projected"}</span>
+        <span class="text-muted">{form.matchAnywhere ? "in its name" : "or one of its subaccounts"} is {scope === "journal" ? "posted" : "projected"}</span>
+        {#if form.matchAnywhere}
+            <button
+                type="button"
+                class="btn btn-ghost btn-xs"
+                title="The rule's query is a plain word, which hledger looks for anywhere in an account's name: revenue:sales also matches revenue:sales-tax."
+                onclick={matchSubtreeOnly}
+            >
+                Match only this account and its subaccounts
+            </button>
+        {/if}
         {#if scope === "journal"}
             <label
                 class="flex items-center gap-1 text-muted"
@@ -145,7 +181,7 @@
                     class="checkbox checkbox-xs"
                     bind:checked={form.forecastOnly}
                     aria-label="Forecast transactions only for {name}"
-                    onchange={onChange}
+                    onchange={changed}
                 />
                 forecasts only
             </label>
@@ -172,7 +208,7 @@
                 placeholder="desc:acme amt:>1000"
                 bind:value={form.extraQuery}
                 aria-label="Extra query terms for {name}"
-                onchange={onChange}
+                onchange={changed}
             />
         </label>
     {/if}
@@ -196,7 +232,7 @@
                             size="xs"
                             label="Account for posting {at + 1} of {name}"
                             placeholder="account"
-                            onCommit={onChange}
+                            onCommit={accountCommitted}
                         />
                     </td>
                     <td>
@@ -267,10 +303,10 @@
                 size="xs"
                 label="Counter-account for {name}"
                 placeholder="none"
-                onCommit={onChange}
+                onCommit={accountCommitted}
             />
         </div>
-        <input type="text" class="input w-56 input-xs" placeholder="comment" bind:value={form.comment} aria-label="Comment for {name}" onchange={onChange} />
+        <input type="text" class="input w-56 input-xs" placeholder="comment" bind:value={form.comment} aria-label="Comment for {name}" onchange={changed} />
     </div>
     {#if needsCounter}
         <p class="text-warning" data-testid="auto-rule-needs-counter">

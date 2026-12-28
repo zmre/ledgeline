@@ -6,6 +6,7 @@
 //! commodity and number without trailing zeros, `0` for none.
 
 use super::*;
+use crate::commands::over;
 use crate::report_options::{Command, FlagUse, flags, interpret};
 
 const TODAY: &str = "2026-12-20";
@@ -36,7 +37,11 @@ pub(crate) fn journal(text: &str) -> Journal {
 }
 
 fn run(text: &str, words: &[&str]) -> Result<Vec<json::RegisterRow>, CommandError> {
-    register(&[&journal(text)], &options(Command::Register, words))
+    over(
+        register,
+        &[&journal(text)],
+        &options(Command::Register, words),
+    )
 }
 
 pub(crate) fn rows(text: &str, words: &[&str]) -> Vec<String> {
@@ -494,5 +499,33 @@ fn a_date2_term_selects_by_secondary_dates_from_the_first_row_in_its_span() {
             "2026-01-10 | late | assets:b | $-1 | $-1",
             "2026-01-20 | plain | assets:b | $-2 | $-3",
         ]
+    );
+}
+
+/// A `date2:` term alone leaves the primary dates open, so `end` values on
+/// the journal's last day; with `--date2` it bounds the report. Checked on
+/// hledger 2.0.99, 2026-12-27.
+#[test]
+fn a_date2_term_alone_values_at_the_journals_end() {
+    let books = "\
+P 2026-01-01 EUR $1
+P 2026-05-01 EUR $5
+
+2026-01-05=2026-01-06 trip
+    expenses:a   1 EUR
+    assets:b
+
+2026-02-20=2026-06-01 later
+    expenses:a   1 EUR
+    assets:b
+";
+    let query = ["--market", "date2:2026-01", "expenses"];
+    assert_eq!(
+        rows(books, &query),
+        ["2026-01-05 | trip | expenses:a | $5 | $5"]
+    );
+    assert_eq!(
+        rows(books, &[&query[..], &["--date2"]].concat()),
+        ["2026-01-06 | trip | expenses:a | $1 | $1"]
     );
 }

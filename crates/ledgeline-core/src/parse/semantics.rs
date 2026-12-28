@@ -76,7 +76,7 @@
 //!
 //! `print` (text) would show amounts as written; `print -O json`, the wire
 //! Ledgeline serves, shows them canonical, and so does the model.
-// MERGE SEAM: a re-rendered posting writes the canonical symbol
+// A re-rendered posting writes the canonical symbol
 // (`USD 5`), not the alias it was written with (`$5`). hledger 2 reads both
 // the same; hledger 1.x does not. The writer would need the written symbol,
 // which the model does not keep.

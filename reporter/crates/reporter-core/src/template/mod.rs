@@ -24,9 +24,12 @@
 //!   nothing and fail when the template is added.
 //! - **Bounded.** Output stops at [`MAX_OUTPUT_BYTES`]; the render runs on
 //!   its own thread and is abandoned after [`RENDER_TIME_LIMIT`] (the writer
-//!   also refuses every write after the deadline, so a runaway loop that
-//!   prints stops at once); `for` loops may nest at most [`MAX_LOOP_DEPTH`]
-//!   deep; `range()` is capped at [`MAX_RANGE`] items.
+//!   and the helpers also refuse to go on after the deadline, so a runaway
+//!   loop that prints or calls one stops at once); `for` loops may nest at
+//!   most [`MAX_LOOP_DEPTH`] deep, and `{% component %}` is refused, as its
+//!   loops would nest inside the caller's; so is `{% set_global %}`, with
+//!   which a loop could double a string on every pass; `range()` is capped
+//!   at [`MAX_RANGE`] items.
 //! - **Sanitised.** Whatever the template prints goes through an ammonia
 //!   allowlist ([`sanitize_html`]): text and table markup and inline SVG
 //!   basics, `class`, and a `style` whose properties are allowlisted and
@@ -121,6 +124,14 @@ pub enum TemplateError {
     /// `for` loops nest too deep.
     #[error("template `{0}` nests `for` loops more than {MAX_LOOP_DEPTH} deep")]
     TooDeep(String),
+    /// It defines a component.
+    #[error("template `{0}` defines a component; a template block can't have one")]
+    Component(String),
+    /// It uses `set_global`.
+    #[error(
+        "template `{0}` uses `set_global`, which a template block can't; `set` works, and `sum` or `avg` adds up a list"
+    )]
+    SetGlobal(String),
     /// Over [`MAX_OUTPUT_BYTES`].
     #[error("template `{0}` printed more than {kb} KB", kb = MAX_OUTPUT_BYTES / 1024)]
     TooLarge(String),
@@ -176,7 +187,8 @@ pub struct TemplateInput<'a> {
 ///
 /// # Errors
 /// [`TemplateError::Syntax`], [`TemplateError::Render`],
-/// [`TemplateError::TooDeep`], [`TemplateError::TooLarge`],
+/// [`TemplateError::TooDeep`], [`TemplateError::Component`],
+/// [`TemplateError::SetGlobal`], [`TemplateError::TooLarge`],
 /// [`TemplateError::TooSlow`].
 pub fn render_template(
     name: &str,
@@ -186,6 +198,12 @@ pub fn render_template(
     let shown = name.escape_debug().to_string();
     if loop_depth(source) > MAX_LOOP_DEPTH {
         return Err(TemplateError::TooDeep(shown));
+    }
+    if tags(source).any(|tag| tag == "component") {
+        return Err(TemplateError::Component(shown));
+    }
+    if tags(source).any(|tag| tag == "set_global") {
+        return Err(TemplateError::SetGlobal(shown));
     }
     let mut tera = tera::Tera::new();
     helpers::register(&mut tera, input.table);
@@ -199,7 +217,7 @@ pub fn render_template(
             path: shown.clone(),
             message: tera_message(&e),
         })?;
-    let raw = run_bounded(tera, ctx).map_err(|stop| match stop {
+    let raw = run_bounded(tera, ctx, RENDER_TIME_LIMIT).map_err(|stop| match stop {
         Stop::TooLarge => TemplateError::TooLarge(shown.clone()),
         Stop::TooSlow => TemplateError::TooSlow(shown.clone()),
         Stop::Failed(message) => TemplateError::Render {
@@ -245,21 +263,24 @@ fn tera_message(error: &tera::Error) -> String {
     message
 }
 
-/// How deep `{% for %}` tags nest, read from the tags alone (comments and
-/// raw blocks are counted too, which can only over-count: a refusal, never
-/// a pass).
+/// The name of every `{% tag %}` (those in comments and raw blocks too,
+/// which can only over-count: a refusal, never a pass).
+fn tags(source: &str) -> impl Iterator<Item = &str> {
+    source.split("{%").skip(1).map(|rest| {
+        let tag = rest.trim_start_matches(['-', '+', ' ', '\t', '\r', '\n']);
+        let end = tag
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(tag.len());
+        &tag[..end]
+    })
+}
+
+/// How deep `{% for %}` tags nest, read from the [`tags`] alone.
 fn loop_depth(source: &str) -> usize {
     let mut depth = 0usize;
     let mut deepest = 0usize;
-    let mut rest = source;
-    while let Some(at) = rest.find("{%") {
-        rest = &rest[at + 2..];
-        let tag = rest.trim_start_matches(['-', '+', ' ', '\t', '\r', '\n']);
-        let word: String = tag
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect();
-        match word.as_str() {
+    for tag in tags(source) {
+        match tag {
             "for" => {
                 depth += 1;
                 deepest = deepest.max(depth);
@@ -340,19 +361,30 @@ impl Drop for Running {
     }
 }
 
-/// Render on a worker thread, waiting at most [`RENDER_TIME_LIMIT`].
-fn run_bounded(tera: tera::Tera, ctx: tera::Context) -> Result<String, Stop> {
+thread_local! {
+    /// When the render on this thread must stop, for the helpers.
+    static DEADLINE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether the render on this thread is past its deadline.
+fn out_of_time() -> bool {
+    DEADLINE.get().is_some_and(|at| Instant::now() > at)
+}
+
+/// Render on a worker thread, waiting at most `limit`.
+fn run_bounded(tera: tera::Tera, ctx: tera::Context, limit: Duration) -> Result<String, Stop> {
     let Some(running) = Running::take() else {
         return Err(Stop::Failed(
             "another template is still rendering; try again in a moment".to_string(),
         ));
     };
-    let deadline = Instant::now() + RENDER_TIME_LIMIT;
+    let deadline = Instant::now() + limit;
     let (send, receive) = mpsc::channel();
     let worker = std::thread::Builder::new()
         .name("lr-template".to_string())
         .spawn(move || {
             let _running = running;
+            DEADLINE.set(Some(deadline));
             let mut writer = Bounded {
                 out: Vec::new(),
                 deadline,
@@ -364,6 +396,7 @@ fn run_bounded(tera: tera::Tera, ctx: tera::Context) -> Result<String, Stop> {
                     .map_err(|_| Stop::Failed("it printed something that isn't text".into())),
                 (Err(_), Some(true)) => Err(Stop::TooLarge),
                 (Err(_), Some(false)) => Err(Stop::TooSlow),
+                (Err(_), None) if out_of_time() => Err(Stop::TooSlow),
                 (Err(e), None) => Err(Stop::Failed(tera_message(&e))),
             };
             // The receiver may have given up; nothing to do then.
@@ -372,9 +405,10 @@ fn run_bounded(tera: tera::Tera, ctx: tera::Context) -> Result<String, Stop> {
     if worker.is_err() {
         return Err(Stop::Failed("no thread to render it on".to_string()));
     }
-    match receive.recv_timeout(RENDER_TIME_LIMIT + Duration::from_millis(250)) {
+    match receive.recv_timeout(limit + Duration::from_millis(250)) {
         Ok(outcome) => outcome,
-        // Abandoned: the worker's next write fails, and it ends on its own.
+        // Abandoned: the worker's next write or helper fails, and it ends on
+        // its own.
         Err(_) => Err(Stop::TooSlow),
     }
 }

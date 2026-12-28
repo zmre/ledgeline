@@ -22,6 +22,7 @@ use ledgeline_shell::gui::{
 };
 use ledgeline_shell::recents;
 use ledgeline_shell::security::token_init_script;
+use ledgeline_shell::update_check::UpdateChecker;
 use muda::accelerator::{Accelerator, Code};
 use muda::{IsMenuItem, MenuEvent, MenuItem};
 #[cfg(target_os = "linux")]
@@ -74,7 +75,8 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
         UserEvent::Native,
         desktop::capabilities(true),
     ));
-    let state = AppState::new(app_dirs, Some(native), true);
+    let state = AppState::new(app_dirs, Some(native), true)
+        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
     let start = args
         .path
         .clone()
@@ -86,9 +88,12 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
         }
     }
     perf::stamp("folder_opened");
-    // MERGE SEAM (sync): the auto sync loop.
+    // The auto sync loop.
     #[cfg(feature = "sync")]
     super::sync::spawn(&state, runtime.handle());
+    // One check for a newer release, only when the user said yes
+    // (`checkForUpdates = "on"`) and this isn't a nix install.
+    let _update_check = runtime.spawn(super::update::run_at_startup(state.clone()));
 
     let host = args.host.clone();
     let port = args.port.unwrap_or(0);
@@ -159,11 +164,15 @@ const ACTIONS: [(&str, &str, &str); 4] = [
     ("settings", "&Settings…", "settings"),
     ("export-pdf", "Export as &PDF…", "export-pdf"),
     ("export-xlsx", "Export as &Excel…", "export-xlsx"),
-    // MERGE SEAM (samples): File → Open Sample…
     ("open-sample", "Open &Sample…", "open-sample"),
 ];
 
-/// The script that runs SPA action `action` (one of [`ACTIONS`]' names,
+/// File → New, the shell's own item (⌘N, as in the page): the New report
+/// dialog.
+const NEW_LABEL: &str = "&New Report…";
+const NEW_ACTION: &str = "new-report";
+
+/// The script that runs SPA action `action` (one of [`ACTIONS`]' names or [`NEW_ACTION`],
 /// never anything a request named).
 fn action_script(action: &str) -> String {
     format!(
@@ -228,7 +237,7 @@ fn build_menu() -> (AppMenu, Vec<MenuItem>) {
         &APP,
         &MenuSpec {
             version: env!("CARGO_PKG_VERSION"),
-            new_label: "&New Window",
+            new_label: NEW_LABEL,
             open_label: "&Open Folder…",
             app_menu_items: &app_menu,
             after_recent: &file,
@@ -321,10 +330,8 @@ fn run_event_loop(
 
         let perform = |shortcut: Shortcut| -> bool {
             match shortcut {
-                // A second window is not built yet: New brings this one to
-                // the front of the app.
                 Shortcut::New => {
-                    let _ = webview.load_url(&home);
+                    let _ = webview.evaluate_script(&action_script(NEW_ACTION));
                 }
                 Shortcut::Open => spawn_folder_picker(picker_proxy.clone()),
                 Shortcut::Reload => {
@@ -412,13 +419,13 @@ fn run_event_loop(
 
 #[cfg(test)]
 mod tests {
-    use super::{ACTIONS, action_script};
+    use super::{ACTIONS, NEW_ACTION, action_script};
 
     /// The menu's items name SPA actions with plain ids: no quote or
     /// backslash can reach the script.
     #[test]
     fn menu_actions_are_plain_ids() {
-        for (id, _, action) in ACTIONS {
+        for (id, _, action) in ACTIONS.into_iter().chain([("new-report", "", NEW_ACTION)]) {
             assert!(
                 action.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
                 "{action}"

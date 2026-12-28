@@ -200,9 +200,10 @@ impl ReporterApp {
         headers: Vec<Header>,
         body: Vec<u8>,
     ) -> Result<Arc<LedgelineResponse>, MobileError> {
+        let previews = asks_only_a_preview(&body);
         let request = transport::build_request(&method, &url, &headers, body)?;
         let navigation = transport::is_document_navigation(&request);
-        let writes = !request.method().is_safe() && !only_reads(request.uri().path());
+        let writes = !request.method().is_safe() && !only_reads(request.uri().path(), previews);
         let router = self.served.router();
         let runtime = self.runtime.handle().clone();
         let served = Arc::clone(&self.served);
@@ -364,9 +365,22 @@ fn journal_path(main: &str) -> Result<VaultPath, MobileError> {
 }
 
 /// Whether a `POST` to `path` only reads: the render routes, which every open
-/// report calls. Following each with a refresh would redraw in a circle.
-fn only_reads(path: &str) -> bool {
-    path.starts_with("/api/blocks/") || path == "/api/client-log" || path == "/api/session"
+/// report calls, and the previews of an entry (one for each pause in typing
+/// it) or an account's new name. Following each with a refresh would redraw
+/// in a circle, or read the whole folder again while someone types.
+fn only_reads(path: &str, previews: bool) -> bool {
+    match path {
+        "/api/client-log" | "/api/session" => true,
+        "/api/track/quick" | "/api/track/entry" | "/api/accounts/rename" => previews,
+        _ => path.starts_with("/api/blocks/"),
+    }
+}
+
+/// Whether a request's JSON `body` says neither to log nor to apply: those
+/// routes only write when told to.
+fn asks_only_a_preview(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .is_ok_and(|body| body["log"] != true && body["apply"] != true)
 }
 
 /// MBR's probe for not-downloaded files, on Apple platforms (where dataless

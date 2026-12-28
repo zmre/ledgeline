@@ -4,6 +4,7 @@
      field has the keys, `Enter` saves, `Escape` cancels. Entries in time
      files can't be templates. The name is checked again by the server. -->
 <script lang="ts">
+    import {inView} from "#lib/keys/inView.js";
     import {onMount, tick, untrack} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -80,7 +81,7 @@
         </p>
         <ul class="menu max-h-56 w-full flex-nowrap overflow-auto p-0" role="listbox" aria-label="Entries">
             {#each entries as e, i (i)}
-                <li role="option" aria-selected={i === selected}>
+                <li role="option" aria-selected={i === selected} use:inView={i === selected}>
                     <button type="button" data-control class:menu-active={i === selected} disabled={noTemplate(e) !== null} onclick={() => (selected = i)}>
                         <span class="tabular-nums">{e.date}</span>
                         <span class="tabular-nums">{withUnit(e.value, e.unit)}</span>

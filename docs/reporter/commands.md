@@ -111,7 +111,7 @@ Aging and balances work out which payment settled which invoice. By default (`ag
 2. else the payment's own `invoice:` tag naming the invoice number (for payables, `bill:` first, then `invoice:`);
 3. else first in, first out, per account, commodity and party.
 
-The party is the `customer:` or `vendor:` tag on the posting or the transaction, else the payee. Set `aging-match = "fifo"` in `ledgeline.toml` to ignore links and numbers and match first in, first out. See [Settings](settings.md).
+The party is the `customer:` or `vendor:` tag on the posting or the transaction, else the payee. Set `aging-match = "fifo"` in `ledgeline.toml` to ignore links and numbers and match first in, first out. Without it, the app and the [command line](cli.md) both use the shared Match payments by setting. See [Settings](settings.md).
 
 A few rules follow QuickBooks:
 

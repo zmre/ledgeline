@@ -39,13 +39,21 @@ impl DataTable {
     pub fn from_hledger_json(spec: &HledgerSpec, json: &[u8]) -> Result<Self, TableError> {
         let has = |long: &str| spec.flags.iter().any(|f| f.flag.long == long);
         let show = Show::of_spec(spec);
+        // The last calculation flag wins, in the shape of hledger's answer too.
+        let budget = spec
+            .flags
+            .iter()
+            .rev()
+            .map(|f| f.flag.long)
+            .find(|long| matches!(*long, "sum" | "budget" | "count" | "valuechange" | "gain"))
+            == Some("budget");
         let table = match spec.command {
             HledgerCommand::Balance => {
                 let object = json
                     .iter()
                     .find(|b| !b.is_ascii_whitespace())
                     .is_some_and(|b| *b == b'{');
-                match (object, has("budget")) {
+                match (object, budget) {
                     (false, _) => Self::from_balance(&decode(json, "balance")?, show),
                     (true, false) => Self::from_periodic(&decode(json, "periodic balance")?, show),
                     (true, true) => Self::from_budget(&decode(json, "budget")?, show),
@@ -362,8 +370,9 @@ impl DataTable {
 }
 
 impl Show {
-    /// What `spec`'s flags ask hledger to show: `-T`, `-A`, not `-N`, and
-    /// the LAST of `-t`/`-l` (as on hledger's command line).
+    /// What `spec`'s flags ask hledger to show: `-T`, `-A`, not `-N`, the
+    /// LAST of `-t`/`-l` (as on hledger's command line), and whether the
+    /// columns are balances.
     #[must_use]
     pub fn of_spec(spec: &HledgerSpec) -> Self {
         let has = |long: &str| spec.flags.iter().any(|f| f.flag.long == long);
@@ -378,6 +387,7 @@ impl Show {
             row_average: has("average"),
             grand_total: !has("no-total"),
             tree,
+            balances: spec.shows_balances(),
         }
     }
 }
@@ -525,6 +535,7 @@ fn detail_table(
             row_average: false,
             grand_total: false,
             tree: false,
+            balances: false,
         },
         styles,
         converted: None,

@@ -60,6 +60,13 @@ export function fakeSyncApi(status: WireSyncStatus = fixtureStatus()): FakeSyncA
             delete allowed.problem;
             return allowed;
         }),
+        useSourceIds: vi.fn<SyncApi["useSourceIds"]>(async (id) => {
+            const found = status.sources.find((s) => s.id === id);
+            if (found === undefined) throw new Error(`no source ${id}`);
+            const byId = {...found};
+            delete byId.idOffer;
+            return byId;
+        }),
         dismiss: vi.fn<SyncApi["dismiss"]>(async () => undefined),
     };
 }

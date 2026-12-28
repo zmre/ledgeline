@@ -1,4 +1,4 @@
-// Track's client: what goes over the wire (decisions 2026-12-09, item 3).
+// Track's client: what goes over the wire.
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {markTemplate} from "./api.js";
 

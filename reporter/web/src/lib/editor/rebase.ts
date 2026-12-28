@@ -1,4 +1,4 @@
-// Saves after the file changed on disk (decisions 2026-12-09, item 2).
+// Saves after the file changed on disk.
 //
 // The server already takes a save whose file changed only in snapshot
 // regions. Any other change answers 409; then the editor re-reads the file

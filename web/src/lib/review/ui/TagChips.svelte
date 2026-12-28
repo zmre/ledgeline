@@ -5,6 +5,7 @@
     // empty input takes the last chip off. Only what `parseTag` accepts — what
     // the engine can write surgically — can become a chip.
     import {tick} from "svelte";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {TYPING_ATTRIBUTE} from "#ui/keys/target.js";
     import {remToPx} from "#ui/theme/scale.js";
     import {popupPosition, portal, liveViewport} from "#ui/ui/anchoredPopup.js";
@@ -69,7 +70,7 @@
     }
 
     function onKeydown(event: KeyboardEvent): void {
-        if (event.isComposing) return;
+        if (imeComposing(event)) return;
         const live = open && matches.length > 0;
         if (event.key === "Escape") {
             if (open) {

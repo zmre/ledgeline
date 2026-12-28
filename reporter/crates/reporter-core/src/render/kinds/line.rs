@@ -30,7 +30,7 @@ pub(super) fn draw(
     ctx: &RenderContext,
     warnings: &mut Vec<Warning>,
 ) -> Drawn {
-    let frame = Frame::build(table, common, warnings);
+    let mut frame = Frame::build(table, common, warnings);
     if frame.is_empty() || frame.series.is_empty() {
         return empty(ctx, common.title.as_deref(), "Line", "No data");
     }
@@ -55,6 +55,13 @@ pub(super) fn draw(
             figure: Err("A line needs two or more points, and there is only one.".to_string()),
             ..empty(ctx, common.title.as_deref(), "Line", message)
         };
+    }
+    // In the year's first month there is only one to draw, which is no line:
+    // then the periods to come stay.
+    let mut so_far = frame.clone();
+    so_far.drop_empty_ahead(ctx.today());
+    if so_far.points.len() >= 2 {
+        frame = so_far;
     }
     let mut series = chart_series(&frame, common);
     if o.cumulative {

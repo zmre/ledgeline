@@ -466,6 +466,9 @@ describe("UNIT reports/ui/balanceSheetRows — amountCell", () => {
 
     it("flags a negative base figure for the caller to paint", () => {
         expect(amountCell(usd(-53115, 2), "$", STYLES)).toMatchObject({text: "$-531.15", negative: true});
+        // Too small to show: a zero, so not red.
+        expect(amountCell(usd(-4, 12), "$", STYLES)).toMatchObject({text: "$0.00", negative: false});
+        expect(amountCell(usd(-4, 12), null, STYLES)).toMatchObject({text: "$0.00", negative: false});
     });
 
     it("shows a real formatted zero when the amount has no base part", () => {

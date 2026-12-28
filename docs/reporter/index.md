@@ -26,13 +26,18 @@ Reports and the journals they read often come from other people, so Reporter tre
 
 ## Getting it
 
-<!-- MERGE SEAM (docs): the packaging work adds the download names and install steps here. -->
+Reporter is released with Ledgeline, on the same [GitHub releases page](https://github.com/zmre/ledgeline/releases/latest). You don't need Ledgeline itself to use it. [Install](../index.md#install) has more on each system.
 
-Reporter is part of the Ledgeline repository and is released with it. Until the release builds include it, build it from a checkout:
+- **macOS (Apple silicon, macOS 14 or later).** Download `LedgelineReporter-<version>-arm64.dmg` and drag the app to Applications. It is signed and notarized, and bundles hledger 2.
+- **Windows.** Run `LedgelineReporter-<version>-windows-x64.msi`, or `-windows-arm64.msi` on an Arm PC. It bundles hledger 2. The [portable zip](../index.md#install) holds Reporter too, as `ledgeline-reporter.exe`.
+- **Nix.** The Ledgeline package holds all three apps. To run Reporter without installing it:
 
-```sh
-cargo run -p ledgeline-reporter -- ~/books
-```
+  ```sh
+  nix shell --accept-flake-config github:zmre/ledgeline/stable --command ledgeline-reporter ~/books
+  ```
+
+- **Cargo.** `cargo install ledgeline-reporter`, with the same Linux libraries as Ledgeline. Install hledger 2 as well. For a build with no window, add `--no-default-features --features server` and run it with `--server`. It has no PDF export.
+- **iPhone and iPad.** Build it from a checkout for now. See [Reporter on iPhone and iPad](iphone.md).
 
 Reporter runs hledger 2 for most reports. It looks for `$LEDGELINE_HLEDGER`, then an `hledger` beside its own program, then `hledger` on your `PATH`. Reporter's own [report commands](commands.md#commands-reporter-computes), the Metrics tab and [some hledger commands](commands.md#computed-without-hledger) work without hledger.
 
@@ -51,7 +56,7 @@ Each report says which journals it reads in its `journal:` frontmatter. A report
 2. the folder's only standalone journal;
 3. nothing, and the report asks you to choose.
 
-When you give a report several journals, hledger reads each with its own `-f`. Directives in one file, such as aliases, account declarations and auto postings, don't apply to the others. If your files depend on each other, make one journal that `include`s the rest and point the report at that.
+When you give a report several journals, hledger reads each with its own `-f`. Directives in one file, such as aliases, account and commodity tags, and auto postings, don't apply to the others: `tag:kind` finds only the postings of the file that declares the tag. Account types are the exception. A type declared in one file counts for the others' postings to that account too, unless a later file finds another type for it in its own declarations or in the account's name. Reporter's own commands, such as `aging` and `trial-balance`, use the declarations of all the files together. If your files depend on each other, make one journal that `include`s the rest and point the report at that.
 
 A journal may include files outside the folder, and a report may name one with `../` or `~/`. Reporter reads them the way Ledgeline does, with the same refusals for hidden files, system folders and network paths, and it lists the outside files it read. It never writes outside the folder on its own. See [Security](security.md#files-outside-the-folder).
 
@@ -69,7 +74,7 @@ A folder with no reports opens on Metrics. <kbd>g</kbd> <kbd>r</kbd> and <kbd>g<
 
 **Problems** (<kbd>g</kbd> <kbd>p</kbd>) lists what needs attention, grouped by reports, journals and trackers: a report with no journal, a block that doesn't validate, a tracker tag Reporter can't read, two entry templates with the same name. Where there is a fix, such as **Choose…** for a missing journal or **Make relative** for a `/`-rooted journal path, the entry has a button for it.
 
-**Settings** (<kbd>⌘,</kbd>) has three sections. General holds the theme, the text size and the [per-folder setting](settings.md) that reopens the last report. Accounts is the accounts editor Ledgeline uses, where you set tracker tags. Assistant holds the assistant's profiles, shared with Ledgeline.
+**Settings** (<kbd>⌘,</kbd>) has three sections. General holds the theme, the text size and the [per-folder setting](settings.md) that reopens the last report, and turns the [check for a newer version](../settings/updates.md) on or off. Accounts is the accounts editor Ledgeline uses, where you set tracker tags. Assistant holds the assistant's profiles, shared with Ledgeline.
 
 **Hide the bars** (<kbd>⌘.</kbd>, or the chevron right of Settings) hides the options bars under the top bar and the quick log button, which leaves more room for a dashboard on a screen nobody is driving. The same key brings them back.
 
@@ -117,6 +122,8 @@ Every action has a key or a command palette entry. <kbd>?</kbd> lists the keys f
 - [Trackers and entries](trackers.md): tracker kinds, quick log, full entry and entry templates.
 - [Goals](goals.md): goals as hledger budget rules.
 - [Template blocks](templates.md): your own HTML displays.
+- [iPhone and iPad](iphone.md): dashboards, logging, widgets and Siri.
+- [Apple Health](apple-health.md): health data in your books, from an iPhone or iPad.
 - [Command line](cli.md): `ledgeline-reporter` and its commands.
 - [Security](security.md): what a report may run and read.
 - [Settings](settings.md): `ledgeline.toml` and `ui-prefs.toml` keys.

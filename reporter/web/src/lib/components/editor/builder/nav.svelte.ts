@@ -36,11 +36,15 @@ class BuilderNav {
     /** The books for the report at `path`, once per report. */
     async loadBooks(path: string): Promise<void> {
         if (this.#booksFor === path && this.books !== null) return;
+        // Another report's books mustn't be offered while this one's load, nor land after them.
+        if (this.#booksFor !== path) this.books = null;
         this.#booksFor = path;
         this.booksError = null;
         try {
-            this.books = await fetchBooks(path);
+            const books = await fetchBooks(path);
+            if (this.#booksFor === path) this.books = books;
         } catch (error) {
+            if (this.#booksFor !== path) return;
             this.books = null;
             this.booksError = error instanceof Error ? error.message : String(error);
         }

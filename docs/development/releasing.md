@@ -96,8 +96,8 @@ an MSI with WiX. Those runners have no Nix, so the leg differs from the Mac legs
   `.#invoicerSpaBuild` and `.#reporterSpaBuild` with Nix and hands them over
   as an artifact, so the MSIs embed the same bytes as the DMGs. The leg checks
   that no binary embeds build.rs's placeholder.
-- **It uses rustup, not the flake's toolchain.** `rust-toolchain.toml` says `stable`,
-  so a Windows build can be a newer stable than the flake's pinned one.
+- **It uses rustup, not the flake's toolchain.** Both read the exact version in
+  `rust-toolchain.toml`, so every platform is built with the same Rust.
 - **It builds hledger itself.** The bundled hledger is a commit on hledger's
   `main`, which has no Windows release to download.
   `.github/workflows/hledger-windows.yml` builds `hledger.exe` from
@@ -219,7 +219,7 @@ Once the GitHub Release is published, the workflow's `stable-tag` job moves the 
 The run takes roughly 15–25 minutes when the Cachix layer is warm. Most of that
 is waiting on Apple for two notarization round trips (the app, then the DMG).
 
-Publishing the GitHub Release notifies users. Both apps' [update
+Publishing the GitHub Release notifies users. Ledgeline's and the Invoicer's [update
 check](../settings/updates.md) reads `releases/latest` on the next launch of
 every opted-in install, so the release must be complete when it appears.
 Drafts and pre-releases are invisible to the check. If in doubt, publish as a
@@ -246,7 +246,7 @@ scripts/release.sh notes 0.5.0          # the exact body the release will publis
 | Location                                                                                                              | Kept in step by            | What a stale value does                                                                                                                                                             |
 |-----------------------------------------------------------------------------------------------------------------------|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `Cargo.toml` `[workspace.package] version`                                                                            | **source of truth**        | —                                                                                                                                                                                   |
-| `Cargo.toml` `[workspace.dependencies]` `version`s of `ledgeline-core`, `-shell`, `-assistant`, `-invoicer-core`, `-reporter-core` | `release.sh set` | Nothing locally, because `path` wins inside the workspace. Breaks `cargo publish`, at the end of a release                                                                          |
+| `Cargo.toml` `[workspace.dependencies]` `version`s of `ledgeline-core`, `-shell`, `-assistant`, `-apple-email-import`, `-sync`, `-invoicer-core`, `-reporter-core` | `release.sh set` | Nothing locally, because `path` wins inside the workspace. Breaks `cargo publish`, at the end of a release                                                                          |
 | `Cargo.lock`                                                                                                          | `cargo update --workspace` | Fails `--locked` builds in CI                                                                                                                                                       |
 | `web/package.json`, `invoicer/web/package.json`, `reporter/web/package.json` and their `bun.lock` entries              | `release.sh set`           | Nothing at all. It had already drifted to `0.0.1` against a `0.1.0` workspace before this script existed                                                                            |
 | `docs/changelog.md` `## X.Y.Z` section                                                                                | you (`/release-notes`)     | `check` fails; the release has no notes                                                                                                                                             |
@@ -392,14 +392,15 @@ cargo install ledgeline-sync
 
 | Crate                     | Directory                          | What it is                                   |
 |---------------------------|------------------------------------|----------------------------------------------|
-| `ledgeline-core`          | `crates/ledgeline-core/`           | The engine both apps use                     |
-| `ledgeline-shell`         | `crates/ledgeline-shell/`          | The desktop/server shell both apps use       |
-| `ledgeline-assistant`     | `crates/ledgeline-assistant/`      | The assistant Ledgeline hosts                |
+| `ledgeline-core`          | `crates/ledgeline-core/`           | The engine all three apps use                |
+| `ledgeline-shell`         | `crates/ledgeline-shell/`          | The desktop/server shell all three apps use  |
+| `ledgeline-assistant`     | `crates/ledgeline-assistant/`      | The assistant Ledgeline and Reporter host    |
 | `ledgeline`               | `crates/ledgeline-server/`         | Ledgeline (the binary)                       |
 | `ledgeline-invoicer-core` | `invoicer/crates/invoicer-core/`   | The invoicer's documents and booking engine  |
 | `ledgeline-invoicer`      | `invoicer/crates/ledgeline-invoicer/` | Ledgeline Invoicer (the binary)           |
 | `ledgeline-reporter-core` | `reporter/crates/reporter-core/`   | Reporter's report model, grammar and engines |
 | `ledgeline-reporter`      | `reporter/crates/ledgeline-reporter/` | Ledgeline Reporter (the binary)           |
+| `ledgeline-apple-email-import` | `crates/ledgeline-apple-email-import/` | Apple receipt emails to CSV, and the CLI of that name |
 | `ledgeline-sync`          | `crates/ledgeline-sync/`           | Bank sync and imports engine, and the `ledgeline-fetcher` CLI |
 
 Package and directory names differ on purpose: cargo does not tie them
@@ -436,21 +437,18 @@ claiming names outside the project. A new crate whose name does not start with
 
 ### Recovering a half-finished publish
 
-Rerunning the failed `publish` job can't finish it. The script tries the
-crates that already went up first, and cargo stops at "already exists". Finish
-from a checkout of the tag instead: stage the SPAs exactly as
-`scripts/publish-crates.sh` does, then `cargo publish` only the crates still
-missing, with `--allow-dirty` (the staged `spa/` folders are git-ignored by
-design):
+Rerun the failed `publish` job. `scripts/publish-crates.sh` asks crates.io which
+crates already have this version, leaves those out and publishes the rest, so it
+can be run as often as it takes. If crates.io doesn't answer, it stops without
+uploading anything.
+
+To finish by hand instead, run the same script from a clean checkout of the tag,
+with a token in `CARGO_REGISTRY_TOKEN`. It stages the SPAs and the assistant's
+docs first, which a bare `cargo publish` would miss:
 
 ```sh
 git worktree add ../ledgeline-vX.Y.Z vX.Y.Z && cd ../ledgeline-vX.Y.Z
-# stage .#spaBuild → crates/ledgeline-server/spa and
-# .#invoicerSpaBuild → invoicer/crates/ledgeline-invoicer/spa and
-# .#reporterSpaBuild → reporter/crates/ledgeline-reporter/spa, and check
-# no index.html says "SPA not built"
-cargo publish --dry-run -p <missing> … --allow-dirty
-cargo publish -p <missing> … --allow-dirty
+./scripts/publish-crates.sh
 ```
 
 ### What makes the crate publishable
@@ -470,13 +468,13 @@ These details are easy to undo by accident:
   publishing. A placeholder packages exactly like the real thing, with the same
   filename, the same manifest, and no warning. The result would be a published
   version, which yanking cannot remove, whose entire UI is an error page.
-- **`ledgeline-core` and `ledgeline-shell` carry a `version` in the workspace
-  dependency table.** `cargo publish` rejects a path dependency without one.
+- **Every library crate carries a `version` in the workspace dependency
+  table.** `cargo publish` rejects a path dependency without one.
 
 Rehearse the whole thing locally without publishing anything:
 
 ```sh
-just package-crates   # builds both SPAs, packages the six crates, counts each crate's spa/ files
+just package-crates   # builds the three SPAs, packages the ten crates, counts each crate's spa/ files
 ```
 
 ## Bumping the bundled hledger

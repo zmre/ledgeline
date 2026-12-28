@@ -22,7 +22,7 @@ A fast, local, privacy-centric desktop app for [hledger](https://hledger.org) / 
   <a href="https://zmre.github.io/ledgeline/"><img src="docs/images/demo.webp" alt="A transaction typed into the plain-text journal appears in Ledgeline; then, from the keyboard only: search, reports, holdings, reviewing uncategorized transactions, and the budget" width="960"></a>
 </p>
 
-This repository also ships [Ledgeline Invoicer](#invoicer), a separate app that keeps invoices as plain-text notes beside your books and records them in the same hledger journal.
+This repository also ships two companion apps. [Ledgeline Invoicer](#invoicer) keeps invoices as plain-text notes beside your books and records them in the same hledger journal. [Ledgeline Reporter](#reporter) turns markdown notes with hledger queries in them into reports and dashboards.
 
 ## Why
 
@@ -100,7 +100,7 @@ Most of these reports reproduce what you can do with hledger in the terminal. Su
 
 ### The [Imports](https://zmre.github.io/ledgeline/imports/) tab
 
-Imports are where Ledgeline differs most from hledger. Ledgeline calls hledger for most imports, but it adds a few things.
+Imports are where Ledgeline differs most from hledger. Ledgeline reads your hledger rules files itself, so imports work without hledger installed, and it adds a few things.
 
 For example, in hledger, you can't import a binary file even if you have a script that can transform it from, say, Excel to CSV.  hledger also doesn't work with QuickBooks exports or QFX format (both XML), which I find superior to CSV since they have transaction IDs that make for better duplicate checks. hledger also makes simple assumptions about dates that can cause problems.
 
@@ -122,6 +122,12 @@ It has a bill table that does its own discounts, subtotals, tax and deposits; PD
 
 You don't need the invoicer to use Ledgeline. [Install](#install) covers getting it.
 
+## Reporter
+
+[Ledgeline Reporter](https://zmre.github.io/ledgeline/reporter/) is a companion app for reports and dashboards. A report is a markdown note with blocks of hledger arguments in it, and Reporter draws each block as a table, chart, number or calendar. View a report as a document, a dashboard or slides, and [export](https://zmre.github.io/ledgeline/reporter/export/) it to PDF or Excel. Its Metrics tab logs anything you track, such as runs, habits or reading, as hledger entries with [goals and streaks](https://zmre.github.io/ledgeline/reporter/trackers/). A [command line](https://zmre.github.io/ledgeline/reporter/cli/) runs the same reports from scripts.
+
+You don't need Ledgeline to use Reporter, or Reporter to use Ledgeline.
+
 ## Documentation
 
 The user manual is published at **<https://zmre.github.io/ledgeline/>**. The same pages are in [`docs/`](docs/index.md) in this repository, so you can also read them on GitHub.
@@ -135,13 +141,13 @@ The [install section of the manual](https://zmre.github.io/ledgeline/) has detai
 
 **macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). It needs macOS 14 or later. The app is signed and notarized and bundles its own `hledger` 2 (a build of hledger's development branch, 2.0.99). Drag it to Applications. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
 
-The invoicer has its own download on the same release page, `LedgelineInvoicer-<version>-arm64.dmg`. It runs on Apple silicon only, is signed and notarized too, and doesn't need hledger because it reads and writes the journal itself.
+The invoicer has its own download on the same release page, `LedgelineInvoicer-<version>-arm64.dmg`. It runs on Apple silicon only, is signed and notarized too, and doesn't need hledger because it reads and writes the journal itself. Reporter's is `LedgelineReporter-<version>-arm64.dmg`, also signed and notarized, with `hledger` 2 bundled.
 
-**Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger` 2 (2.0.99, as on macOS). The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer has its own MSIs on the same page.
+**Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger` 2 (2.0.99, as on macOS). The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer and Ledgeline Reporter have their own MSIs on the same page.
 
-**Windows, portable.** `Ledgeline-<version>-windows-x64-portable.zip` (or `-arm64-`) installs nothing. Unzip it anywhere you can write to, a USB stick included, and run `ledgeline.exe`. The `Ledgeline` folder holds both apps and `hledger`, and its `data` subfolder holds their settings and recent files. Recent files on the same drive as the folder still open when the stick gets a different drive letter. Bank-sync and AI keys stay in each PC's Windows Credential Manager, so set them up again on a new PC. Windows marks files from a downloaded zip, so SmartScreen asks about each app the first time. To skip that, right-click the zip, choose **Properties → Unblock**, then unzip it. Delete `data` to keep settings in your Windows profile instead.
+**Windows, portable.** `Ledgeline-<version>-windows-x64-portable.zip` (or `-arm64-`) installs nothing. Unzip it anywhere you can write to, a USB stick included, and run `ledgeline.exe`. The `Ledgeline` folder holds all three apps and `hledger`, and its `data` subfolder holds their settings and recent files. Recent files on the same drive as the folder still open when the stick gets a different drive letter. Bank-sync and AI keys stay in each PC's Windows Credential Manager, so set them up again on a new PC. Windows marks files from a downloaded zip, so SmartScreen asks about each app the first time. To skip that, right-click the zip, choose **Properties → Unblock**, then unzip it. Delete `data` to keep settings in your Windows profile instead.
 
-**Nix (macOS and Linux).** Point at the flake (details below). The default package holds both apps, so this installs Ledgeline and the invoicer:
+**Nix (macOS and Linux).** Point at the flake (details below). The default package holds all three apps, so this installs Ledgeline, the invoicer and Reporter:
 
 ```sh
 nix profile install --accept-flake-config github:zmre/ledgeline/stable
@@ -149,16 +155,18 @@ nix profile install --accept-flake-config github:zmre/ledgeline/stable
 
 `github:zmre/ledgeline/stable` tracks the newest release. Drop `/stable` to follow `main` instead, or pin one release with `/v0.5.0`.
 
-**Cargo (Linux, Intel Macs, anywhere Rust builds).** Both apps are on crates.io, [`ledgeline`](https://crates.io/crates/ledgeline) and [`ledgeline-invoicer`](https://crates.io/crates/ledgeline-invoicer):
+**Cargo (Linux, Intel Macs, anywhere Rust builds).** All three apps are on crates.io, [`ledgeline`](https://crates.io/crates/ledgeline), [`ledgeline-invoicer`](https://crates.io/crates/ledgeline-invoicer) and [`ledgeline-reporter`](https://crates.io/crates/ledgeline-reporter):
 
 ```sh
 cargo install ledgeline                                                          # desktop window; on Linux needs webkitgtk-4.1, gtk3, libsoup-3 and libxdo
 cargo install ledgeline --no-default-features --features watcher,external-tools  # no window; serves the UI to your browser
 cargo install ledgeline-invoicer                                                 # the invoicer's desktop window; same Linux libraries
 cargo install ledgeline-invoicer --no-default-features --features server         # the invoicer with no window (no PDF export); run it with --server
+cargo install ledgeline-reporter                                                 # Reporter's desktop window; same Linux libraries
+cargo install ledgeline-reporter --no-default-features --features server         # Reporter with no window (no PDF export); run it with --server
 ```
 
-On Windows, `cargo install` needs [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the "Desktop development with C++" workload (it supplies `link.exe`); the MSIs above need nothing. The headless builds print an address to open in your browser. Imports need hledger 1.40 or newer on your `PATH` (or point Ledgeline at one in settings). The invoicer never needs hledger.
+On Windows, `cargo install` needs [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the "Desktop development with C++" workload (it supplies `link.exe`); the MSIs above need nothing. The headless builds print an address to open in your browser. Ledgeline and its imports work without hledger, except for a [few rules-file features](https://zmre.github.io/ledgeline/imports/#what-you-need-first), which use hledger 1.40 or newer from your `PATH`. The invoicer never needs hledger. Reporter needs hledger 2 for the reports it doesn't compute itself.
 
 If there's demand, I can add Homebrew support and possibly other Linux repositories (for example, the AUR).
 
@@ -168,10 +176,11 @@ If there's demand, I can add Homebrew support and possibly other Linux repositor
 nix run --accept-flake-config github:zmre/ledgeline/stable -- ~/finance/2026.journal   # opens the desktop window on the specified journal (or don't specify and you can open from inside the app)
 ```
 
-`nix run` starts Ledgeline only. To run the invoicer without installing it:
+`nix run` starts Ledgeline only. To run the invoicer or Reporter without installing it:
 
 ```sh
 nix shell --accept-flake-config github:zmre/ledgeline/stable --command ledgeline-invoicer ~/books/books.journal
+nix shell --accept-flake-config github:zmre/ledgeline/stable --command ledgeline-reporter ~/books
 ```
 
 `--accept-flake-config` opts you into our [binary cache](#nix-binary-cache-skip-the-build) so this
@@ -179,7 +188,7 @@ downloads prebuilt binaries instead of compiling. Drop it if you'd rather build 
 
 ### Linux notes
 
-The default package puts `ledgeline` and `ledgeline-invoicer` in `bin/`, with a desktop entry and icons for each. Both apps use the same window code, so the notes below apply to both.
+The default package puts `ledgeline`, `ledgeline-invoicer` and `ledgeline-reporter` in `bin/`, with a desktop entry and icons for each. All three apps use the same window code, so the notes below apply to each.
 
 The window opens with **no title bar and no menu bar**. The app draws its own header, and an in-window GTK menu bar is out of place under a tiling Wayland
 compositor. Press <kbd>F10</kbd> to show both (and again to hide them). You need the menu bar to open a file with the mouse. Otherwise, use <kbd>Ctrl</kbd>+<kbd>O</kbd> to pick a ledger file to open.
@@ -226,8 +235,8 @@ CI pushes the Linux and macOS `ledgeline` binaries, the macOS distributable (`.#
 direnv allow          # or: nix develop path:.
 just --list           # available tasks
 just engine-test      # cargo test over the workspace
-just check            # SPA type-check + unit tests
-just pre-push         # everything CI gates on; the git pre-push hook runs it
+just check            # type-check the three web apps and packages/ui
+just pre-push         # what CI gates on, minus the Invoicer's browser tests; the git pre-push hook runs it
 just docs             # live preview of the manual
 cd web && bun run build && cd .. && cargo build --release && ./target/release/ledgeline ~/.../Ledger/main.journal
 ```
@@ -240,16 +249,19 @@ The [development section of the manual](https://zmre.github.io/ledgeline/develop
 - **[Imports internals](https://zmre.github.io/ledgeline/development/imports-internals/)**: the CSV rules-file editor, including its format-preserving model, what it will and won't edit, and the guards on its write path.
 - **[Docs site](https://zmre.github.io/ledgeline/development/docs-site/)**: how this manual is built with mbr and published.
 - **[Invoicer code layout](https://zmre.github.io/ledgeline/development/invoicer/)**: the invoicer's crates, its SPA and the shared `packages/ui`.
+- **[Reporter code layout](https://zmre.github.io/ledgeline/development/reporter/)**: Reporter's crates, its SPA and its report engines.
 
 ## Architecture
 
 Ledgeline has three layers:
 
 - **`ledgeline-core`**: the product. Journal storage behind a `Vault` trait, parsing, safe in-place edits, and every report and view (exact decimals throughout). No platform code, no HTTP.
-- **`ledgeline-server`**: a tokio/axum API over core, with immutable journal snapshots and injected app directories. Cargo features add the desktop window (`gui`), a file watcher (`watcher`) and the `hledger` subprocess (`external-tools`).
-- **Hosts**: the desktop app opens the native OS webview (via wry, part of the tauri project) on a loopback port and shows the embedded Svelte app; `--server` runs the same API headless; `ledgeline-ffi` runs the router in-process for a future iOS app.
+- **`ledgeline`** (in `crates/ledgeline-server`): a tokio/axum API over core, with immutable journal snapshots and injected app directories. Cargo features add the desktop window (`gui`), a file watcher (`watcher`) and the `hledger` subprocess (`external-tools`).
+- **Hosts**: the desktop app opens the native OS webview (via wry, part of the tauri project) on a loopback port and shows the embedded Svelte app; `--server` runs the same API headless; `ledgeline-ffi` runs the router in-process for the iOS app.
 
 The invoicer adds two crates under `invoicer/crates/`. `invoicer-core` holds the invoice model, booking into the journal (through `ledgeline-core`) and payment reconciliation. `ledgeline-invoicer` is its command line and desktop app. It boots through `ledgeline-shell`, the same window, token and CSP code Ledgeline uses, and uses [mbr](https://github.com/zmre/mbr-markdown-browser/) to render the invoice and note pages and to export PDFs. See [Invoicer code layout](https://zmre.github.io/ledgeline/development/invoicer/).
+
+Reporter adds two more under `reporter/crates/`. `reporter-core` holds the report format, the trackers and the engines that answer a report's queries, its own and hledger. `ledgeline-reporter` is its command line and desktop app, built on `ledgeline-shell` and mbr like the invoicer. See [Reporter code layout](https://zmre.github.io/ledgeline/development/reporter/).
 
 The Svelte app only presents what the API computes. All assets are built into the single binary. See [Architecture](https://zmre.github.io/ledgeline/development/architecture/) in the manual for the details.
 

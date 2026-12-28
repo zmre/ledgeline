@@ -172,31 +172,41 @@ pub fn tracked_commodities(journal: &Journal) -> Vec<(crate::model::Commodity, &
 /// The journal with hledger 2's lot tracking applied (see the module docs).
 #[must_use]
 pub fn apply_journal(journal: &Journal) -> Journal {
-    apply(journal, false)
+    apply_cow(std::borrow::Cow::Borrowed(journal), false).into_owned()
 }
 
-/// [`apply_journal`] as hledger 2 reads with `--infer-costs`: once an
-/// entry is balanced (and its lot postings classified), a posting its
-/// equity conversion postings stand for that has no cost gets the one they
-/// record ([`conversion::infer_costs_from_equity`]), before lot
-/// calculation, so an acquisition written that way gets its basis.
+/// [`apply_journal`] over a borrowed or owned journal, which is given back as
+/// it is when lot tracking changes nothing. With `infer_costs`, as hledger 2
+/// reads with `--infer-costs`: once an entry is balanced (and its lot
+/// postings classified), a posting its equity conversion postings stand for
+/// that has no cost gets the one they record
+/// ([`conversion::infer_costs_from_equity`]), before lot calculation, so an
+/// acquisition written that way gets its basis.
 #[must_use]
-pub fn apply_journal_inferring_costs(journal: &Journal) -> Journal {
-    apply(journal, true)
-}
-
-fn apply(journal: &Journal, infer_costs: bool) -> Journal {
+pub fn apply_cow(
+    journal: std::borrow::Cow<'_, Journal>,
+    infer_costs: bool,
+) -> std::borrow::Cow<'_, Journal> {
     // The cheap checks first: most journals use no lots, and a `Config`
     // (account types, commodity styles) costs a pass over every posting.
-    let lots = config::has_lot_features(journal);
-    if already_applied(journal) || !(lots || config::may_have_conversion_postings(journal)) {
-        return journal.clone();
+    let lots = config::has_lot_features(&journal);
+    if already_applied(&journal) || !(lots || config::may_have_conversion_postings(&journal)) {
+        return journal;
     }
+    if lots {
+        return std::borrow::Cow::Owned(tracked(&journal, infer_costs));
+    }
+    let entries = conversion_entries(&Config::new(&journal), &journal.transactions, infer_costs);
+    match converted_journal(&journal, entries) {
+        Some(converted) => std::borrow::Cow::Owned(converted),
+        None => journal,
+    }
+}
+
+/// [`apply_cow`] of a journal that uses lots.
+fn tracked(journal: &Journal, infer_costs: bool) -> Journal {
     let cfg = Config::new(journal);
     let converted = conversion_entries(&cfg, &journal.transactions, infer_costs);
-    if !lots {
-        return converted_journal(journal, converted).unwrap_or_else(|| journal.clone());
-    }
     let mut out = journal.clone();
     for (index, postings) in converted {
         out.transactions[index].postings = postings;
@@ -1274,7 +1284,7 @@ mod tests {
                 .iter()
                 .any(|finding| finding.kind == FindingKind::Lots)
         );
-        let read = apply_journal_inferring_costs(&raw);
+        let read = apply_cow(std::borrow::Cow::Borrowed(&raw), true);
         assert!(
             read.findings
                 .iter()

@@ -1,4 +1,4 @@
-//! Golden-byte tests for the NATIVE `/api/*` wire (CLEANUP.md DRY-3).
+//! Golden-byte tests for the NATIVE `/api/*` wire.
 //!
 //! # What this guards
 //!

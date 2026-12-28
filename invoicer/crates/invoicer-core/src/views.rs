@@ -63,6 +63,15 @@ pub fn open_on(states: Option<&BookStates>, doc: &IndexedDoc, today: &str) -> bo
     )
 }
 
+/// Whether `doc` is sent and still unpaid at the end of `today`, whatever its
+/// own date ([`BookStates::is_unpaid_on`]): what tells an open invoice from a
+/// paid one. An invoice dated later is unpaid, though not owed yet
+/// ([`open_on`]).
+#[must_use]
+pub fn unpaid_on(states: Option<&BookStates>, doc: &IndexedDoc, today: &str) -> bool {
+    states.map_or_else(|| is_open(&doc.header), |s| s.is_unpaid_on(doc, today))
+}
+
 /// Whether `doc` is overdue on `today`: open (as [`open_on`]) and due
 /// before it.
 #[must_use]
@@ -223,7 +232,7 @@ impl ListQuery {
         if self.overdue && !overdue_in(states, doc, today) {
             return false;
         }
-        if self.paid && (header.status != Some(Status::Sent) || open()) {
+        if self.paid && (header.status != Some(Status::Sent) || unpaid_on(states, doc, today)) {
             return false;
         }
         let date = header.date.as_deref();
@@ -387,7 +396,7 @@ fn entry<'a>(
         header: &doc.header,
         total: doc.summary.as_ref().map(|s| s.total_text.as_str()),
         commodity: doc.summary.as_ref().map(|s| s.commodity.as_str()),
-        open: open_on(states, doc, today),
+        open: unpaid_on(states, doc, today),
         overdue: overdue_in(states, doc, today),
         problems: counts,
     }
@@ -653,7 +662,7 @@ pub fn show<'a>(
         path: &doc.path,
         title: &doc.title,
         header,
-        open: open_on(Some(session.book_states()), doc, today),
+        open: unpaid_on(Some(session.book_states()), doc, today),
         overdue: overdue_in(Some(session.book_states()), doc, today),
         company_changed: company::differs(session.index(), session.vault(), &invoice),
         frontmatter: invoice.frontmatter().fields.clone(),
@@ -1597,6 +1606,43 @@ mod tests {
         });
         assert!(overdue.contains(&"106".to_string()), "{overdue:?}");
         assert!(!overdue.contains(&"105".to_string()), "{overdue:?}");
+    }
+
+    /// An invoice sent ahead of its date is unpaid on every screen: it isn't
+    /// owed yet, so the open filter (the dashboard's rule) leaves it out, but
+    /// nobody has paid it either.
+    #[test]
+    fn an_invoice_dated_after_today_is_not_paid() {
+        let session = session("accrual");
+        let problems = problems(&session);
+        let on = |today: &str, query: &ListQuery| -> Vec<(String, bool)> {
+            list(
+                session.index(),
+                Some(session.book_states()),
+                &problems,
+                query,
+                today,
+            )
+            .iter()
+            .map(|e| {
+                let number = e.header.number.as_ref().map(ToString::to_string);
+                (number.unwrap_or_default(), e.open)
+            })
+            .collect()
+        };
+        let of = |status| ListQuery::default().with_status(status);
+        // 106 is dated 2026-08-01 and unpaid.
+        let before = "2026-07-31";
+        let sent = on(before, &of(ListStatus::Sent));
+        assert!(sent.contains(&("106".to_string(), true)), "{sent:?}");
+        assert_eq!(on(before, &of(ListStatus::Paid)), []);
+        assert_eq!(on(before, &of(ListStatus::Open)), []);
+        assert_eq!(on(before, &of(ListStatus::Overdue)), []);
+        let doc = session.find("106").expect("106");
+        let detail = show(&session, doc, &problems, before).expect("reads");
+        assert!(detail.open && !detail.overdue);
+        let paid = on("2026-11-17", &of(ListStatus::Paid));
+        assert!(paid.contains(&("101".to_string(), false)), "{paid:?}");
     }
 
     #[test]

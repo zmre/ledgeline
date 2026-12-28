@@ -1,0 +1,7 @@
+# One data file whose rules change how overlap is found.
+skip 1
+fields id, date, description, amount
+currency $
+account1 assets:bank
+account2 expenses:misc
+dedup date

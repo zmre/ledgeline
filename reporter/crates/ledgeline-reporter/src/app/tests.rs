@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::Router;
 use axum::body::Body;
@@ -11,6 +12,7 @@ use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt as _;
 use ledgeline_shell::AppDirs;
 use ledgeline_shell::security::{AccessToken, Security};
+use ledgeline_shell::update_check::{Channel, Fetch, Release, UpdateChecker, parse_version};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
@@ -48,10 +50,15 @@ struct Harness {
 
 /// A state and router over a scratch copy of `fixture`, opened.
 fn harness(fixture: &str) -> Harness {
+    harness_of(fixture, |dirs| AppState::new(dirs, None, false))
+}
+
+/// [`harness`] around the state `make` builds over its scratch folders.
+fn harness_of(fixture: &str, make: impl FnOnce(AppDirs) -> AppState) -> Harness {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path().join(fixture);
     copy_dir(&fixtures().join(fixture), &root);
-    let state = AppState::new(AppDirs::under(dir.path()), None, false);
+    let state = make(AppDirs::under(dir.path()));
     state
         .open(&Target::of(&root).expect("a folder"))
         .expect("opens");
@@ -184,6 +191,9 @@ async fn the_last_report_is_app_state_not_the_folders() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _, _) = send(&h.router, put("reports/gone.md")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "only the folder's reports");
+    std::fs::write(h.root.join("note.md"), "# A plain note\n").expect("write");
+    let (status, _, _) = send(&h.router, put("note.md")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a note is not a report");
     assert_eq!(last(&h).await.1, json!({"path": "reports/money.md"}));
     let data_dir = h.state.app_dirs().data_dir.clone().expect("data dir");
     assert!(data_dir.join(super::last_report::FILE).is_file());
@@ -506,7 +516,7 @@ async fn a_folders_own_mbr_scripts_are_never_served() {
     assert_eq!(body, mbr_core::assets::BOOTSTRAP_JS);
 }
 
-// MERGE SEAM (shell): Reporter's own page template.
+// Reporter's own page template.
 #[tokio::test(flavor = "multi_thread")]
 async fn report_pages_have_no_mbr_chrome() {
     let h = harness("books");
@@ -695,7 +705,6 @@ async fn mbr_search_and_pages_match_the_folder_listing() {
     assert!(html.contains("<section"), "sections are the grid's items");
 }
 
-// MERGE SEAM (samples): Open sample…
 #[tokio::test]
 async fn open_sample_writes_the_folder_under_the_cache_and_opens_it() {
     let h = harness("books");
@@ -763,6 +772,130 @@ fn global_prefs(state: &AppState, text: &str) {
 #[cfg(unix)]
 fn toml_string(text: &str) -> String {
     serde_json::to_string(text).expect("a string")
+}
+
+/// A harness whose update checker answers `0.5.0` in place of GitHub, and how
+/// often it was asked.
+fn update_harness(
+    channel: Channel,
+    session: ledgeline_core::ui_prefs::UiPrefsSession,
+) -> (Harness, Arc<AtomicUsize>) {
+    let fetches = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&fetches);
+    let fetch: Fetch = Arc::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {
+            Ok(Release {
+                tag: "0.5.0".into(),
+                version: parse_version("0.5.0"),
+                url: "https://github.com/zmre/ledgeline/releases/tag/v0.5.0".into(),
+            })
+        })
+    });
+    let h = harness_of("books", |dirs| {
+        AppState::with_ui_prefs(dirs, None, false, session)
+            .with_update_checker(UpdateChecker::with_fetch("0.4.0", channel, Some(fetch)))
+    });
+    (h, fetches)
+}
+
+async fn get_json(router: &Router, uri: &str) -> Value {
+    let (status, body) = json_of(router, request("GET", uri, None, true)).await;
+    assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+    body
+}
+
+async fn check_for_update(router: &Router, manual: bool) -> (StatusCode, Value) {
+    let body = Some(json!({ "manual": manual }));
+    json_of(router, request("POST", "/api/update/check", body, true)).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_update_check_runs_only_when_the_user_said_yes() {
+    let (h, fetches) = update_harness(Channel::Packaged, Default::default());
+    let version = get_json(&h.router, "/api/version").await;
+    assert_eq!(version["updateCheck"], "available");
+    assert_eq!(get_json(&h.router, "/api/update").await["state"], "idle");
+
+    let (status, body) = check_for_update(&h.router, false).await;
+    assert_eq!(status, StatusCode::CONFLICT, "not answered yet: {body}");
+    assert_eq!(body["code"], "conflict");
+    super::update::run_at_startup(h.state.clone()).await;
+    assert_eq!(fetches.load(Ordering::SeqCst), 0, "GitHub isn't asked");
+
+    // Settings' Check now is a yes to one request.
+    let (status, body) = check_for_update(&h.router, true).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({"current": "0.4.0", "state": "available", "latest": "0.5.0",
+               "url": "https://github.com/zmre/ledgeline/releases/tag/v0.5.0",
+               "skipped": false, "cargo": false})
+    );
+    assert_eq!(fetches.load(Ordering::SeqCst), 1);
+
+    // The answer given in Ledgeline or the Invoicer, in the shared file.
+    global_prefs(
+        &h.state,
+        "checkForUpdates = \"on\"\nskippedUpdateVersion = \"0.5.0\"\n",
+    );
+    super::update::run_at_startup(h.state.clone()).await;
+    assert_eq!(fetches.load(Ordering::SeqCst), 2);
+    assert_eq!(get_json(&h.router, "/api/update").await["skipped"], true);
+
+    // And the one given here is saved there.
+    let (status, body) = json_of(
+        &h.router,
+        request(
+            "PATCH",
+            "/api/ui-prefs",
+            Some(json!({"checkForUpdates": "off"})),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["prefs"]["checkForUpdates"], "off");
+    let saved = h.state.app_dirs().config_file("ui-prefs.toml");
+    let saved = std::fs::read_to_string(saved.expect("a config dir")).expect("read");
+    assert!(saved.contains("checkForUpdates = \"off\""), "{saved}");
+}
+
+/// A folder travels with its `ledgeline.toml`: it can't make this app ask
+/// GitHub anything.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_folder_cannot_turn_the_update_check_on() {
+    let (h, fetches) = update_harness(Channel::Packaged, Default::default());
+    std::fs::write(
+        h.root.join("ledgeline.toml"),
+        "[ui]\ncheckForUpdates = \"on\"\n",
+    )
+    .expect("write");
+    super::update::run_at_startup(h.state.clone()).await;
+    assert_eq!(fetches.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nix_and_browser_prefs_never_check_for_updates() {
+    let browser = ledgeline_core::ui_prefs::UiPrefsSession::browser();
+    for (h, fetches) in [
+        update_harness(Channel::Nix, Default::default()),
+        update_harness(Channel::Packaged, browser),
+    ] {
+        global_prefs(&h.state, "checkForUpdates = \"on\"\n");
+        let version = get_json(&h.router, "/api/version").await;
+        assert_eq!(version["updateCheck"], "unavailable");
+        let status = get_json(&h.router, "/api/update").await;
+        assert_eq!(status["state"], "unavailable");
+        let (status, _) = check_for_update(&h.router, true).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        super::update::run_at_startup(h.state.clone()).await;
+        assert_eq!(fetches.load(Ordering::SeqCst), 0);
+    }
+    // What a state is without the desktop's boot: the iOS app's.
+    let h = harness("books");
+    let status = get_json(&h.router, "/api/update").await;
+    assert_eq!(status["state"], "unavailable");
 }
 
 async fn editor_status(router: &Router) -> Value {

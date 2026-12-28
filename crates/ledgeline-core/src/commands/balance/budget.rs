@@ -71,7 +71,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::hledger::json;
-use crate::lots::config::{Config, self_and_ancestors};
+use crate::lots::config::{NamedTypes, self_and_ancestors};
 use crate::model::{
     Journal, PeriodKind, PeriodicTransaction, Posting, PostingType, Status, Transaction,
 };
@@ -92,32 +92,35 @@ use super::{clip, declared_accounts, posting_date};
 /// report still has a cell, dated before any other.
 const NO_PERIOD: &str = "0000-01-01";
 
-/// `hledger balance --budget[=pattern]` over `files` (one per `-f`, in
-/// order): an [`Answer::Budget`], whatever the interval.
+/// `hledger balance --budget[=pattern]` over `journal`, as
+/// [`super::super::load`] read it for `options`: an [`Answer::Budget`],
+/// whatever the interval.
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for a rule this engine can't place exactly
-/// (see the module docs); otherwise what [`super::super::load`] refuses.
+/// (see the module docs).
 pub(super) fn budget(
-    files: &[&Journal],
+    journal: &Journal,
     options: &ReportOptions,
     pattern: Option<&str>,
 ) -> Result<Answer, CommandError> {
-    let mut journal = super::super::load(files, options)?;
     refuse_rules(&journal.periodic_transactions)?;
     let actual_span = options.span(&JournalDates::of_journal(
-        &journal,
+        journal,
         options.date2,
         &options.today,
     ))?;
     let actual_columns = actual_span.columns();
-    // A `balance:` term tests each account's actual balance from the start.
-    let window = Window::of(
+    let historical = options.accumulation == Accumulation::Historical;
+    let window = Window::of(actual_columns, historical);
+    // A `balance:` term tests each account's actual balance from the start;
+    // the goals stay the report's own.
+    let actual_window = Window::of(
         actual_columns,
-        options.accumulation == Accumulation::Historical || options.query.rows().has_balance(),
+        historical || options.query.rows().has_balance(),
     );
-    let types = super::super::load::account_types(&journal);
-    let journal_styles = Styles::of(&journal);
+    let types = super::super::load::account_types(journal);
+    let journal_styles = Styles::of(journal);
     let shape = Shape {
         tree: options.layout == Layout::Tree,
         empty: options.empty,
@@ -130,12 +133,12 @@ pub(super) fn budget(
     let renamed = |account: &str| rename(account, &budgeted, options.empty);
     // Both sides are valued at the actual report's period ends, as hledger
     // values each side's postings over the actual report's span.
-    let valuer = super::valuer(&journal, options, actual_columns);
+    let valuer = super::valuer(journal, options, actual_columns);
     let actual_postings = count(
-        &journal,
+        journal,
         options,
         &renamed,
-        window.as_ref(),
+        actual_window.as_ref(),
         actual_columns,
         &types,
         valuer.as_ref(),
@@ -164,7 +167,7 @@ pub(super) fn budget(
         actual_columns,
         options,
         &shape,
-        &journal,
+        journal,
         valuer.as_ref(),
     )?;
 
@@ -174,17 +177,20 @@ pub(super) fn budget(
         .iter()
         .filter(|rule| rule.header().2.to_lowercase().contains(&pattern))
         .collect();
-    let goals = goal_transactions(&journal, &goal_rules, window.as_ref())?;
-    // From here on the journal is hledger's budget journal: the same one
-    // with the goal transactions in place of its own.
-    journal.transactions = goals;
-    check_goal_assertions(&journal)?;
+    let goals = goal_transactions(journal, &goal_rules, window.as_ref())?;
+    // hledger's budget journal: the same one with the goal transactions in
+    // place of its own.
+    let budget = Journal {
+        transactions: goals,
+        ..journal.without_transactions()
+    };
+    check_goal_assertions(&budget)?;
     let styles = Looks {
         journal: journal_styles,
-        goals: Styles::of(&journal),
+        goals: Styles::of(&budget),
     };
     let goal_span = options.span(&JournalDates::of_journal(
-        &journal,
+        &budget,
         options.date2,
         &options.today,
     ))?;
@@ -199,7 +205,7 @@ pub(super) fn budget(
     };
     let same_name = |account: &str| account.to_string();
     let goal_postings = count(
-        &journal,
+        &budget,
         &goal_options,
         &same_name,
         window.as_ref(),
@@ -213,7 +219,7 @@ pub(super) fn budget(
         goal_columns,
         &goal_options,
         &shape,
-        &journal,
+        &budget,
         valuer.as_ref(),
     )?;
 
@@ -470,14 +476,13 @@ fn count(
     rename: &dyn Fn(&str) -> String,
     window: Option<&Window>,
     columns: &[DateSpan],
-    types: &Config,
+    types: &NamedTypes,
     valuer: Option<&Valuer<'_>>,
 ) -> Result<Vec<Counted>, CommandError> {
     let Some(window) = window.filter(|_| !columns.is_empty()) else {
         return Ok(Vec::new());
     };
-    let account_tags = crate::wire::account_tag_map(&journal.accounts);
-    let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
+    let (account_tags, commodity_tags) = crate::wire::inherited_tag_maps(journal);
     let tags_of = |posting: &Posting| {
         crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
     };

@@ -252,7 +252,7 @@ Tick **Use for these books only** beside either one to keep it for the books you
 - **The running time counts**: what the running time counts in the light, in the timer button's tooltip, in the window title and in the menu bar timer. **That account's time today** (the default) carries on from where it was when you come back to an account. **All of today's time** counts every account, and **This stretch only** counts from the last start. See [Tracking time](../time/tracking.md#the-light-in-the-sidebar).
 - **Menu bar timer**, in the macOS app only: **Open the menu bar timer** opens [Ledgeline Timer](../time/menu-bar-timer.md), which keeps the tracker in the menu bar. If you quit the Timer, this brings it back. **Open it when the Invoicer starts** starts the Timer each time the Invoicer opens, unless it's already running. It's off until you tick it, or open the Timer while the tracker's question is still unanswered. The Timer's own settings, such as its keys and starting at login, are in the Timer. The text here names its activation key as you set it there.
 
-**Updates**, at the foot of the tab, turns the check for a newer version on or off and has **Check now**. The answer is shared with Ledgeline. See [Checking for updates](../settings/updates.md).
+**Updates**, at the foot of the tab, turns the check for a newer version on or off and has **Check now**. The answer is shared with Ledgeline and Reporter. See [Checking for updates](../settings/updates.md).
 
 ## Coming later
 
@@ -314,12 +314,12 @@ If `default-template` names a template that isn't in your books, or one that isn
 
 When an account isn't set, the invoicer finds one for you. Set it when your books have more than one candidate, or when you want another account.
 
-| Setting              | On the page        | When unset                                                                            | What it is                                                                               |
-|----------------------|--------------------|---------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------|
-| `receivable-account` | Receivable account | the books' one receivable account; with more than one, booking asks you to set this   | Where accrual books record what customers owe.                                           |
-| `revenue-account`    | Revenue account    | the books' one revenue account                                                        | Where a row books when neither the row, its catalog item nor the customer says.          |
-| `deposit-account`    | Deposit account    | the one account declared `kpi: deferred-revenue`, else `liabilities:deferred-revenue` | Where deposit invoices book. See [Deposits](booking.md#deposits).                        |
-| `discount-account`   | Discount account   | none: discounts are shared over the rows they apply to                                | An account for every discount with a blank books cell, such as a contra-revenue account. |
+| Setting              | On the page        | When unset                                                                            | What it is                                                                                                                                             |
+|----------------------|--------------------|---------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `receivable-account` | Receivable account | the books' one receivable account; with more than one, booking asks you to set this   | Where accrual books record what customers owe. It has to be a receivable in your books: [declared as one](../settings/accounts.md), or named like one. |
+| `revenue-account`    | Revenue account    | the books' one revenue account                                                        | Where a row books when neither the row, its catalog item nor the customer says.                                                                        |
+| `deposit-account`    | Deposit account    | the one account declared `kpi: deferred-revenue`, else `liabilities:deferred-revenue` | Where deposit invoices book. See [Deposits](booking.md#deposits).                                                                                      |
+| `discount-account`   | Discount account   | none: discounts are shared over the rows they apply to                                | An account for every discount with a blank books cell, such as a contra-revenue account.                                                               |
 
 The app recognizes accounts by their declared type or `kpi:` tag first and by name only as a fallback, as Ledgeline does. See [Declaring accounts](../settings/accounts.md).
 

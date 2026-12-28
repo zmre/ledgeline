@@ -12,7 +12,7 @@ use ledgeline_core::model::{AmountStyle, CommoditySide};
 use ledgeline_core::view::wire::plain_decimal;
 
 use super::dates::{Day, month_name};
-use super::options::{ColorChoice, Common, NumberFormat};
+use super::options::{Better, ColorChoice, Common, NumberFormat};
 use super::scale::decimals_for;
 use super::theme;
 use crate::Warning;
@@ -45,6 +45,49 @@ pub fn neg(a: Dec) -> Dec {
 #[must_use]
 pub fn abs(a: Dec) -> Dec {
     a.abs().unwrap_or(a)
+}
+
+/// `value`, read the way up `goal` is. A negative goal is hledger's way of
+/// writing one for income or a liability (`~ monthly  income:pay  $-4000`):
+/// its entries are negative too, and reaching it means going further below
+/// zero, so everything measured against it is turned over (`goal` itself
+/// included). Never the magnitude: a value on the other side of zero from
+/// its goal is no way toward it.
+#[must_use]
+pub fn toward(value: Dec, goal: Dec) -> Dec {
+    if goal < Dec::zero() {
+        neg(value)
+    } else {
+        value
+    }
+}
+
+/// Whether `value` meets `goal`: at or past it, or, when less is better, at
+/// or under it (see [`toward`]).
+#[must_use]
+pub fn meets(value: Dec, goal: Dec, better: Option<Better>) -> bool {
+    let (value, goal) = (toward(value, goal), toward(goal, goal));
+    match better {
+        Some(Better::Down) => value <= goal,
+        _ => value >= goal,
+    }
+}
+
+/// `part ÷ whole × 100`, exact (to six places); `None` for a zero whole.
+#[must_use]
+pub fn percentage(part: Dec, whole: Dec) -> Option<Dec> {
+    if whole.is_zero() {
+        return None;
+    }
+    let (ratio, _) = part.div(whole, 8).ok()?;
+    ratio.mul(Dec::new(100, 0)).ok()
+}
+
+/// [`percentage`], rounded to `places` decimals.
+#[must_use]
+pub fn percent(part: Dec, whole: Dec, places: u32) -> Option<Dec> {
+    let pct = percentage(part, whole)?;
+    Some(pct.rounded(places).unwrap_or(pct).normalized())
 }
 
 /// The sum of `values`.
@@ -175,8 +218,15 @@ pub struct Frame {
     pub totals: Vec<Dec>,
     /// The per-point total goals (budget tables).
     pub total_goals: Vec<Option<Dec>>,
+    /// The total over the points: the totals row's own, else the series'.
+    /// Not the sum of `totals`, which for balances (`-H`, a register's
+    /// running total) is no amount at all.
+    pub total: Dec,
     /// How regular the points are.
     pub grain: Grain,
+    /// Whether the values are balances and not each period's change
+    /// ([`Show::balances`](crate::table::Show::balances)).
+    pub balances: bool,
     /// The value formatter.
     pub fmt: Fmt,
 }
@@ -238,8 +288,8 @@ impl Frame {
         };
         let points = label_points(points, grain);
         let width = points.len();
-        let (mut totals, mut total_goals) = match totals_row {
-            Some(t) if t.values.len() == width => (t.values, t.goals),
+        let (mut totals, mut total_goals, mut total) = match totals_row {
+            Some(t) if t.values.len() == width => (t.values, t.goals, t.total),
             _ => (
                 (0..width)
                     .map(|i| sum(&series.iter().map(|s| s.values[i]).collect::<Vec<_>>()))
@@ -254,6 +304,7 @@ impl Frame {
                             })
                     })
                     .collect(),
+                sum(&series.iter().map(|s| s.total).collect::<Vec<_>>()),
             ),
         };
         if common.invert {
@@ -262,6 +313,7 @@ impl Frame {
             }
             totals = totals.into_iter().map(neg).collect();
             total_goals = total_goals.into_iter().map(|g| g.map(neg)).collect();
+            total = neg(total);
         }
         share_labels(&mut series);
         for (index, s) in series.iter_mut().enumerate() {
@@ -274,9 +326,49 @@ impl Frame {
             series,
             totals,
             total_goals,
+            total,
             grain,
+            balances: table.show.balances,
             fmt,
         }
+    }
+
+    /// Leave out the periods at the end that start after `today` and hold
+    /// nothing: `-p "this year"` has a column for every month, and the last
+    /// one isn't the latest until it comes. A period with a forecast in it
+    /// stays, and so does every period before it.
+    ///
+    /// A table of balances keeps them all, as a zero there is what is left
+    /// (a loan the forecast pays off); so do dated readings, and a table
+    /// none of whose periods has begun or holds anything.
+    pub fn drop_empty_ahead(&mut self, today: Option<Day>) {
+        let Some(today) = today.filter(|_| !self.balances && self.grain != Grain::Dated) else {
+            return;
+        };
+        let last = (0..self.points.len()).rev().find(|&i| {
+            self.points[i].start.is_none_or(|start| start <= today)
+                || !self.totals[i].is_zero()
+                || self.series.iter().any(|s| !s.values[i].is_zero())
+        });
+        let Some(keep) = last.map(|i| i + 1) else {
+            return;
+        };
+        self.points.truncate(keep);
+        self.totals.truncate(keep);
+        self.total_goals.truncate(keep);
+        for s in &mut self.series {
+            s.values.truncate(keep);
+            s.goals.truncate(keep);
+        }
+    }
+
+    /// The first day and the day after the last, as far as they are known.
+    #[must_use]
+    pub fn span(&self) -> (Option<Day>, Option<Day>) {
+        (
+            self.points.first().and_then(|p| p.start),
+            self.points.last().and_then(|p| p.end),
+        )
     }
 
     /// Whether there is nothing to draw.
@@ -307,7 +399,7 @@ impl Frame {
             _ => "Total".to_string(),
         };
         Series {
-            total: sum(&self.totals),
+            total: self.total,
             values: self.totals.clone(),
             goals: self.total_goals.clone(),
             name,

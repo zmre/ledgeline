@@ -8,6 +8,10 @@ fn health() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/books/reports/health.md")
 }
 
+/// Settings folders that aren't there, so no test reads this machine's
+/// `ui-prefs.toml`.
+const NO_SETTINGS: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/no-settings");
+
 fn run(args: &[&str], hledger: &str) -> (i32, String, String) {
     let Output {
         status,
@@ -18,6 +22,7 @@ fn run(args: &[&str], hledger: &str) -> (i32, String, String) {
         .arg(health())
         .args(args)
         .env("LEDGELINE_HLEDGER", hledger)
+        .env("LEDGELINE_CONFIG_DIR", NO_SETTINGS)
         .output()
         .expect("the binary runs");
     (
@@ -77,9 +82,12 @@ fn render_one_block_to_a_file_or_stdout() {
     let (code, _, stderr) = run(&["-o", "/dev/null"], &hledger);
     assert_eq!(code, 2, "several charts need --block");
     assert!(stderr.contains("--block"), "{stderr}");
-    let (code, _, stderr) = run(&["--today", "12/07/2026"], &hledger);
-    assert_eq!(code, 2);
-    assert!(stderr.contains("YYYY-MM-DD"), "{stderr}");
+    // The shape is wrong, or there is no such day.
+    for day in ["12/07/2026", "2026-13-45", "2026-02-30"] {
+        let (code, _, stderr) = run(&["--today", day], &hledger);
+        assert_eq!(code, 2, "{day}");
+        assert!(stderr.contains("YYYY-MM-DD"), "{day}: {stderr}");
+    }
 
     // A folder under a plain file can't be made, on any system (`/dev/null/x`
     // is an ordinary path on Windows).

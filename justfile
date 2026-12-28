@@ -134,7 +134,7 @@ check:
     cd invoicer/web && bun run check
     cd reporter/web && bun run check
 
-# CI's `spa` job runs the same three `bun run lint`s;
+# CI's `spa` job runs the same four `bun run lint`s;
 # it is in `pre-push` below too, so a push never finds out from CI.
 # prettier --check + eslint over the SPAs and the shared UI package
 lint:
@@ -203,13 +203,14 @@ git-journal:
 # No `build` step: the `e2e` recipe builds the SPA itself (before the binary,
 # so the same-origin CSP spec sees the real shell).
 #
-# `git-journal` is first and gates nothing: it only records, and it always
-# exits 0, so it runs even when a later check is about to fail the push.
-#
 # `timer-check` is the one step that goes beyond the PR gate: CI builds
 # Ledgeline Timer only for a release, so on a Mac this is where it is built
 # and its Rust half's tests run before a push. Elsewhere it does nothing.
-# Everything a PR is gated on that a laptop can run, plus the Timer on a Mac
+#
+# `e2e` is Ledgeline's browser suite only. Two more are left out to keep a push
+# short, `invoicer-e2e` and `reporter-e2e`: CI runs both on every PR. Run them
+# by hand after touching those apps.
+# What CI gates a PR on, except the other two apps' browser tests; plus the Timer on a Mac
 pre-push: version-check spa-hash-check audit engine-check lint check test test-integration engine-test timer-check e2e
 
 # Regenerate the sample books both apps open ("Try with sample data", the
@@ -221,7 +222,7 @@ pre-push: version-check spa-hash-check audit engine-check lint check test test-i
 sample-books:
     cargo run -q -p ledgeline-invoicer --example sample_books -- crates/ledgeline-core/src
 
-# MERGE SEAM (samples): Reporter's sample folders. Writes the
+# Reporter's sample folders. Writes the
 # generated journals under reporter/crates/reporter-core/samples/ as of
 # reporter_core::samples::REFERENCE_DATE (the reports there are hand-written);
 # a test fails until you run it after changing reporter-core/src/samples/.
@@ -233,9 +234,9 @@ reporter-samples:
 golden:
     ./scripts/gen-golden.sh
 
+# All three apps' icons and the Windows .icos, from graphics-sources/ and
+# assets/*.icon. macOS + Xcode 26 only.
 # Regenerate the derived logo/icon assets (Assets.car, ledgeline.png, favicons)
-# from graphics-sources/ and assets/Ledgeline.icon. macOS + Xcode 26 only.
-# MERGE SEAM (logo): also Invoicer's and Reporter's icons and the Windows .icos.
 icons:
     ./scripts/gen-icons.sh
 
@@ -334,7 +335,7 @@ snapshot-api:
 # The native /api/* wire has no schema codegen: 28 Rust `Wire*` structs are
 # mirrored by hand in web/src/lib/api/nativeDecode.ts. Renaming a Rust field
 # used to compile, typecheck and pass every test on both sides while the SPA
-# quietly rendered $0.00 (CLEANUP.md DRY-3). These committed bodies close that:
+# quietly rendered $0.00. These committed bodies close that:
 # native_wire_golden.rs replays each URI and compares BYTES, and
 # nativeDecode.test.ts decodes these same files, so a rename fails on BOTH sides.
 # Regenerate ONLY when the wire contract changed on purpose, and review the diff.
@@ -444,7 +445,7 @@ package-dmg: package-mac
 version:
     @./scripts/release.sh current
 
-# Three of the four places the version lives fail SILENTLY when they drift,
+# Most of the places the version lives fail SILENTLY when they drift,
 # which is why this is a CI job rather than a thing to remember. See
 # scripts/release.sh for what each one breaks.
 # Assert every version reference agrees (Cargo.toml, Cargo.lock, package.json)
@@ -457,7 +458,7 @@ version-check:
 version-set version:
     ./scripts/release.sh set {{version}}
 
-# Builds the three SPAs, packages the nine published crates, and proves the
+# Builds the three SPAs, packages the ten published crates, and proves the
 # real UIs — not build.rs's placeholders — are inside the .crates. Publishes
 # NOTHING.
 #
@@ -466,12 +467,10 @@ version-set version:
 # members anyway and then rejects their version-less path dependencies.
 # Excluding them beats adding version literals for scripts/release.sh to keep
 # in step. `ledgeline-repo-journal` is a nix-only CLI, not on crates.io.
-# MERGE SEAM (packaging): Reporter's two crates are published from its
-# first release on.
 # This rehearses exactly what release.yml publishes: ledgeline-core,
-# ledgeline-shell, ledgeline-assistant, ledgeline, ledgeline-invoicer-core,
-# ledgeline-invoicer, ledgeline-reporter-core, ledgeline-reporter,
-# ledgeline-sync.
+# ledgeline-shell, ledgeline-assistant, ledgeline-apple-email-import,
+# ledgeline-sync, ledgeline, ledgeline-invoicer-core, ledgeline-invoicer,
+# ledgeline-reporter-core, ledgeline-reporter.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build
@@ -600,6 +599,11 @@ bench-save name="baseline":
 # comparison partway. Lenient skips the missing one and compares the rest.
 bench-compare name="baseline":
     LEDGELINE_BENCH_SIZES=5000,50000,200000 cargo bench -p ledgeline-core -- --baseline-lenient {{name}}
+
+# How long Reporter takes over large books: open a folder, draw a 20-block page,
+# save an entry. Release build; see docs/development/perf-baseline.md §10.
+reporter-timing sizes="50000,200000":
+    LEDGELINE_BENCH_SIZES={{sizes}} cargo test --release -p ledgeline-reporter --lib timing::large_books -- --ignored --nocapture
 
 # The invoicer's benches (table engine, and the document engine on the
 # invoicer/ARCHITECTURE.md §5.6 corpus of 5,000 invoices), then the gate: any

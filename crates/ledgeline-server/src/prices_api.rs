@@ -95,12 +95,15 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::response::Response;
 use futures::stream::{self, StreamExt};
+use ledgeline_core::accounts::service::validate_journal_id;
 use ledgeline_core::decimal::MAX_PARSE_PLACES;
 use ledgeline_core::edit::{EditError, render_amount, render_commodity, write_files_pinned};
 use ledgeline_core::holdings::{
     CurrencyCodes, HoldingsScope, QuoteCurrency, ScopeMode, compute_holdings, quote_currency,
 };
+use ledgeline_core::import::quoted;
 use ledgeline_core::model::{Amount, AmountStyle, Commodity, CommodityAlias, Journal};
+use ledgeline_core::parse::split_price_line;
 use ledgeline_core::reports::PriceDb;
 use ledgeline_core::time::book::{Coverage, coverage, relative_to};
 use ledgeline_core::vault::{Revision, VaultPath};
@@ -128,14 +131,6 @@ use crate::yahoo::{ChartReply, FetchedPrice, Instrument, YahooError};
 /// that a typical portfolio (a few dozen symbols at most) still finishes in
 /// one or two round trips' worth of wall-clock time.
 const FETCH_CONCURRENCY: usize = 5;
-
-/// Longest accepted `journalId`, in bytes, and how many components it may
-/// have. The same numbers `budget_api`, `import_api`, `rules_api` and
-/// `alias_api` use, for the same reason: a handle longer than the platform's
-/// own limit cannot name a file that exists.
-const MAX_ID_BYTES: usize = 1024;
-/// See [`MAX_ID_BYTES`].
-const MAX_ID_COMPONENTS: usize = 9;
 
 /// How many `-N` suffixes [`route`] tries for a new prices file whose name is
 /// taken before giving up on it.
@@ -1118,6 +1113,18 @@ pub(crate) struct UpdatePlan {
     pub(crate) symbols: Vec<WirePriceSymbol>,
 }
 
+impl UpdatePlan {
+    /// Whether this plan is for the journal at `main` ([`main_key`]).
+    pub(crate) fn is_for(&self, main: &FsPath) -> bool {
+        main_key(&self.location) == main
+    }
+}
+
+/// Which journal `location` is: its main file's key.
+pub(crate) fn main_key(location: &JournalLocation) -> PathBuf {
+    location.key(location.main())
+}
+
 /// Phase 1: work out what to fetch, route every symbol to its file
 /// ([`route`]), and read each existing file it names.
 ///
@@ -1999,15 +2006,9 @@ fn insert_price_lines<'a>(text: &str, lines: impl Iterator<Item = (&'a str, &'a 
         .split_inclusive('\n')
         .map(|segment| {
             let content = segment.trim_end_matches(['\r', '\n']);
-            let date = if in_comment {
-                in_comment = content.trim_end() != "end comment";
-                None
-            } else if content.trim_end() == "comment" {
-                in_comment = true;
-                None
-            } else {
-                price_line_date(content)
-            };
+            let date = (!comment_block(content, &mut in_comment))
+                .then(|| price_line_date(content))
+                .flatten();
             (segment.to_string(), date)
         })
         .collect();
@@ -2032,18 +2033,42 @@ fn insert_price_lines<'a>(text: &str, lines: impl Iterator<Item = (&'a str, &'a 
     segments.into_iter().map(|(segment, _)| segment).collect()
 }
 
+/// Whether `line` is part of a `comment` … `end comment` block, its first and
+/// last lines included. `inside` carries the answer from line to line.
+fn comment_block(line: &str, inside: &mut bool) -> bool {
+    let was_inside = *inside;
+    let end = if was_inside { "end comment" } else { "comment" };
+    if line.trim_end() == end {
+        *inside = !was_inside;
+    }
+    was_inside || *inside
+}
+
+/// The date of a live `P` directive line, as written.
+fn price_date_token(line: &str) -> Option<&str> {
+    line.strip_prefix('P')
+        .filter(|rest| rest.starts_with([' ', '\t']))?
+        .split_whitespace()
+        .next()
+}
+
+/// Whether `line` is a live `P` directive dated `date` (ISO). A date already
+/// in that form, as nearly every line of a prices file has, is only compared.
+fn is_price_line_on(line: &str, date: &str) -> bool {
+    price_date_token(line).is_some_and(|token| {
+        token == date
+            || (token.split('-').map(str::len).ne([4, 2, 2])
+                && price_line_date(line).as_deref() == Some(date))
+    })
+}
+
 /// The date of a live `P` directive line, as ISO `YYYY-MM-DD`, or `None` for
 /// any other line. A directive starts at column 0 — an indented `P` is a
 /// posting's content, not a price — and hledger accepts `/` and `.` as date
 /// separators and unpadded months and days, so those are normalised for the
 /// comparison (the line itself is never rewritten).
 fn price_line_date(line: &str) -> Option<String> {
-    let rest = line.strip_prefix('P')?;
-    if !rest.starts_with([' ', '\t']) {
-        return None;
-    }
-    let token = rest.split_whitespace().next()?;
-    let mut parts = token.split(['-', '/', '.']);
+    let mut parts = price_date_token(line)?.split(['-', '/', '.']);
     let (year, month, day) = (parts.next()?, parts.next()?, parts.next()?);
     if parts.next().is_some() {
         return None;
@@ -2060,12 +2085,8 @@ fn price_line_date(line: &str) -> Option<String> {
     ))
 }
 
-/// Does `text` already have a `P DATE [TIME] SYMBOL ...` line for this exact
-/// date and symbol? Line-based, mirroring the bash scripts' own dedup — a
-/// false negative here just means a harmless duplicate `P` line (hledger keeps
-/// the last-declared one for a tied date; see `PriceDb`'s own doc comment), so
-/// this does not need to be parser-exact, only good enough to avoid the common
-/// case of running the update twice in a row.
+/// Does `text` already have a live `P DATE [TIME] SYMBOL ...` line for this
+/// date and symbol, in any form the parser reads ([`split_price_line`])?
 ///
 /// With a `target`, only a line priced in that commodity counts: an exchange
 /// rate's commodity can be priced in two currencies on one date (`P $ ₹83`
@@ -2082,24 +2103,15 @@ fn line_exists(
     target: Option<&str>,
     aliases: &[CommodityAlias],
 ) -> bool {
+    let mut in_comment = false;
     text.lines().any(|line| {
-        let Some(rest) = line.trim_start().strip_prefix('P') else {
-            return false;
-        };
-        let mut tokens = rest.split_whitespace();
-        if tokens.next() != Some(date) {
-            return false;
-        }
-        // An optional `HH:MM[:SS]` clock token sits between the date and the
-        // commodity (`parse_price_directive` accepts the same form).
-        let next = tokens.next();
-        let commodity_token = if next.is_some_and(|token| token.contains(':')) {
-            tokens.next()
-        } else {
-            next
-        };
-        commodity_token.is_some_and(|token| canonical(token.trim_matches('"'), aliases) == symbol)
-            && target.is_none_or(|target| priced_in(tokens, target, aliases))
+        !comment_block(line, &mut in_comment)
+            && is_price_line_on(line, date)
+            && split_price_line(line).is_some_and(|(_, commodity, price)| {
+                canonical(&commodity, aliases) == symbol
+                    && target
+                        .is_none_or(|target| priced_in(price.split_whitespace(), target, aliases))
+            })
     })
 }
 
@@ -2139,41 +2151,6 @@ fn priced_in<'a>(
 /// Mirrors `budget_api::journal_path` exactly.
 fn journal_path(location: &JournalLocation, journal: &Journal, id: &str) -> Option<VaultPath> {
     location.source_path(journal, id)
-}
-
-/// Layer 1: shape, before any filesystem call. Mirrors
-/// `budget_api::validate_journal_id` exactly — duplicated rather than shared,
-/// the existing convention across this route-family of modules.
-fn validate_journal_id(id: &str) -> Result<(), AppError> {
-    let refuse = |why: &str| {
-        Err(AppError::BadRequest(format!(
-            "{} is not a journal id: {why}",
-            quoted(id)
-        )))
-    };
-    if id.is_empty() {
-        return refuse("it is empty");
-    }
-    if id.len() > MAX_ID_BYTES {
-        return refuse("it is longer than any path this system can hold");
-    }
-    if id.starts_with('/') || id.contains('\\') || id.contains(':') {
-        return refuse("it must be a relative path with forward slashes");
-    }
-    if id.chars().any(char::is_control) {
-        return refuse("it contains a control character");
-    }
-    let components: Vec<&str> = id.split('/').collect();
-    if components.len() > MAX_ID_COMPONENTS {
-        return refuse("it has more path components than the journal scan produces");
-    }
-    if components
-        .iter()
-        .any(|part| part.is_empty() || *part == "." || *part == "..")
-    {
-        return refuse("every component must be a plain file or directory name");
-    }
-    Ok(())
 }
 
 /// Read one journal file, reporting only what the caller already knows, with
@@ -2227,18 +2204,6 @@ fn stale(id: &str) -> AppError {
         "{} changed on disk while prices were being fetched, so nothing was written. Try again.",
         quoted(id)
     ))
-}
-
-/// A caller-supplied handle, escaped and clipped for an error body.
-fn quoted(value: &str) -> String {
-    const MAX_CHARS: usize = 120;
-    let clipped: String = value.chars().take(MAX_CHARS).collect();
-    let ellipsis = if clipped.chars().count() < value.chars().count() {
-        "…"
-    } else {
-        ""
-    };
-    format!("{clipped:?}{ellipsis}")
 }
 
 // ===========================================================================
@@ -2833,6 +2798,7 @@ mod tests {
             default_commodity: None,
             decimal_mark: None,
             leading_comment: None,
+            joined_types: None,
         };
         let tally = price_counts(&journal);
         assert_eq!(tally.get(FsPath::new("/j/a.journal")), Some(&2));
@@ -2954,6 +2920,32 @@ mod tests {
         let text = "P 2026-06-30 12:00:00 AAPL $228.00\n";
         assert!(line_exists(text, "2026-06-30", "AAPL", None, &[]));
         assert!(line_exists(text, "2026-06-30", "AAPL", Some("$"), &[]));
+    }
+
+    /// The forms hledger reads beside the plain one: a quoted name with a
+    /// space, and a date with slashes or no padding.
+    #[test]
+    fn line_exists_reads_quoted_names_and_other_date_forms() {
+        let text = "P 2026-06-30 \"Green Fund\" $12.00\nP 2026/06/30 AAPL $228.00\nP 2026.7.1 VTI $268.90\n";
+        assert!(line_exists(text, "2026-06-30", "Green Fund", None, &[]));
+        assert!(line_exists(
+            text,
+            "2026-06-30",
+            "Green Fund",
+            Some("$"),
+            &[]
+        ));
+        assert!(!line_exists(text, "2026-06-30", "Green", None, &[]));
+        assert!(line_exists(text, "2026-06-30", "AAPL", None, &[]));
+        assert!(line_exists(text, "2026-07-01", "VTI", None, &[]));
+    }
+
+    /// A price that is commented out is not on record.
+    #[test]
+    fn line_exists_skips_a_comment_block() {
+        let text = "comment\nP 2026-06-30 AAPL $228.00\nend comment\nP 2026-06-30 VTI $268.90\n";
+        assert!(!line_exists(text, "2026-06-30", "AAPL", None, &[]));
+        assert!(line_exists(text, "2026-06-30", "VTI", None, &[]));
     }
 
     #[test]

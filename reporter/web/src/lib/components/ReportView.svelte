@@ -53,7 +53,7 @@
         },
         "export-pdf": {run: () => void app.exportPdf(), enabled: () => shown() && app.capabilities.pdf},
         "export-xlsx": {run: () => void app.exportXlsx(), enabled: shown},
-        // MERGE SEAM (shell): Back to the report's own view, or the document.
+        // Back to the report's own view, or the document.
         "leave-slides": {
             run: () => {
                 const own = app.detail?.defaultView ?? "document";
@@ -61,7 +61,7 @@
             },
             enabled: () => shown() && app.view === "slides",
         },
-        // MERGE SEAM (app fixes): the widget plays the deck (`slide-advance:`).
+        // The widget plays the deck (`slide-advance:`).
         "slides-play": {run: () => app.slides("toggle"), enabled: () => shown() && app.view === "slides"},
     });
 

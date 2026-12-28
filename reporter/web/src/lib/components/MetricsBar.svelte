@@ -27,9 +27,7 @@
         {/if}
     </nav>
     <!-- eslint-enable svelte/no-navigation-without-resolve -->
-    <!-- MERGE SEAM (shell): Metrics' filter field, New tracker and sorting go
-         here, passed in as `children` by MetricsTab or written in
-         place. -->
+    <!-- Metrics' filter field, New tracker and sorting (MetricsTab's `children`). -->
     <div class="flex flex-wrap items-center gap-1" data-testid="metrics-options">
         {@render children?.()}
     </div>

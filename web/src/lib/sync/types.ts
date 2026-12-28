@@ -365,6 +365,15 @@ export interface WireSourceStatus {
     dismissed?: boolean;
     /** Running on another device right now. */
     syncingElsewhere?: WireElsewhere;
+    /** A fetcher whose rules go by date and have a `dedup uid` line commented out. */
+    idOffer?: WireIdOffer;
+}
+
+export interface WireIdOffer {
+    /** The line as it would be, e.g. `dedup uid %id`. */
+    line: string;
+    /** The rules file as it was read; sent back so one that changed since is refused. */
+    revision: string;
 }
 
 /** `POST /api/sync/sources`. The id is the server's (a slug of the label). */
@@ -387,6 +396,11 @@ export type SourceFileKind = "largs" | "rules" | "csv" | "eml";
 /** `POST /api/sync/sources/{id}/approve`: allow a fetcher on this device, as it was shown. */
 export interface WireSourceApprove {
     fingerprint: string;
+}
+
+/** `POST /api/sync/sources/{id}/use-ids`: turn on the line `idOffer` names. */
+export interface WireSourceUseIds {
+    revision: string;
 }
 
 /** `POST /api/sync/dismiss`: hide (or bring back) a "Not set up on this device" notice, on this device only. */

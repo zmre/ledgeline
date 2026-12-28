@@ -415,6 +415,11 @@ export function invoicesFetcher(): WireSourceStatus {
     };
 }
 
+/** A fetcher whose rules go by date, with the id line commented out as the bundled recipes have it. */
+export function byDateFetcher(): WireSourceStatus {
+    return {...invoicesFetcher(), idOffer: {line: "dedup uid %id", revision: "fedcba9876543210"}};
+}
+
 /** A fetcher whose keychain profile is on another device (shared books): a normal state. */
 export function payoutsFetcher(): WireSourceStatus {
     return {

@@ -67,9 +67,10 @@
 //! exactly those bytes, the splice touches one block ([`auto_edit`]), the
 //! whole journal is re-parsed with the result and its rules must read back
 //! as [`auto_edit::expected_raws`] says, and one pinned `replace` is the last
-//! thing that can have an effect. A form is rendered with the forecast-only
-//! tag only when it asks for it: a main-journal rule usually applies to every
-//! transaction.
+//! thing that can have an effect. A form equal to the one the rule was opened
+//! as changes nothing, whatever the rule's spelling. A form is rendered with
+//! the forecast-only tag only when it asks for it: a main-journal rule usually
+//! applies to every transaction.
 
 use std::collections::HashMap;
 
@@ -77,12 +78,14 @@ use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::response::Response;
+use ledgeline_core::accounts::service::validate_journal_id;
 use ledgeline_core::auto::{self, RuleProblem};
 use ledgeline_core::auto_balance::unbalanced_group;
 use ledgeline_core::auto_edit::{self, RuleEdit, RuleEditError};
 use ledgeline_core::auto_form::{form_from_rule, render};
 use ledgeline_core::edit::Fingerprint;
 use ledgeline_core::hledger_conf;
+use ledgeline_core::import::quoted;
 use ledgeline_core::model::{AutoPostingRule, Journal, PostingType};
 use ledgeline_core::parse::JournalStyles;
 use ledgeline_core::reports::{AccountTypes, account_decls, declared_types};
@@ -91,7 +94,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::auto_wire::{AutoRuleFormIn, WireAutoRuleForm, form_from_wire, rule_from_text};
-use crate::budget_api::{quoted, read_journal, stale, unresolved, validate_journal_id};
+use crate::budget_api::{read_journal, stale, unresolved};
 use crate::edit_api::json_body;
 use crate::error::{AppError, editing_disabled};
 use crate::location::JournalLocation;
@@ -434,39 +437,75 @@ fn save_rule(state: &AppState, request: &SaveRule) -> Result<WireAutoRules, AppE
     let mine = rules_of(&current, &key);
     let before: Vec<String> = mine.iter().map(|rule| rule.raw.clone()).collect();
     let types = AccountTypes::from_declared(declared_types(&account_decls(&current)));
-    // A form's amounts are written as this journal reads them: `*0,1` under
-    // `decimal-mark ,`, where `*0.1` would read as 100%.
-    let styles = JournalStyles::of(&current);
-    let edit = match &request.change {
-        ChangeIn::Add { rule } => RuleEdit::Append {
-            text: block_text(rule, &types, &styles)?,
-        },
+    let spans = auto_edit::block_spans(&text, mine.iter().copied());
+    // The file's rules changed as asked, a form's amounts written in `styles`.
+    let rewrite = |styles: &JournalStyles<'_>| -> Result<(RuleEdit, String), AppError> {
+        let edit = match &request.change {
+            ChangeIn::Add { rule } => RuleEdit::Append {
+                text: block_text(rule, &types, styles)?,
+            },
+            ChangeIn::Replace { block, rule, .. } => RuleEdit::Replace {
+                block: *block,
+                text: block_text(rule, &types, styles)?,
+            },
+            ChangeIn::Remove { block, .. } => RuleEdit::Remove { block: *block },
+        };
+        let new_text = auto_edit::apply(&text, &spans, &edit).map_err(|_| stale(id))?;
+        Ok((edit, new_text))
+    };
+    // Where the rule stands among the file's own afterwards, and the form it
+    // was asked for as.
+    let (at, form) = match &request.change {
+        ChangeIn::Add { rule } => (Some(before.len()), rule.form.as_ref()),
         ChangeIn::Replace { block, was, rule } => {
             seen(&before, *block, was, id)?;
-            RuleEdit::Replace {
-                block: *block,
-                text: block_text(rule, &types, &styles)?,
-            }
+            (Some(*block), rule.form.as_ref())
         }
         ChangeIn::Remove { block, was } => {
             seen(&before, *block, was, id)?;
-            RuleEdit::Remove { block: *block }
+            (None, None)
         }
     };
-    let spans = auto_edit::block_spans(&text, mine.iter().copied());
-    let new_text = auto_edit::apply(&text, &spans, &edit).map_err(|_| stale(id))?;
+    let form = form.map(form_from_wire).transpose()?;
+    let replaced = at.and_then(|at| mine.get(at).copied());
+    if let (Some(form), Some(rule)) = (&form, replaced)
+        && form_from_rule(rule, &types).as_ref() == Some(form)
+    {
+        // Saved as it was opened: the rule keeps its own spelling.
+        return Ok(listing(state));
+    }
+
+    // A form's amounts are written as the journal reads them where the rule
+    // stands: `*0,1` below a `decimal-mark ,`, where `*0.1` would read as
+    // 100%, and `*0.1` above it, where `*0,1` would.
+    let (mut edit, mut new_text) =
+        rewrite(&replaced.map_or_else(|| JournalStyles::of(&current), JournalStyles::at_rule))?;
     if new_text == text {
         // A no-op writes nothing: byte-identical content still bumps mtime.
         return Ok(listing(state));
     }
+    let mut reparsed = reparse(&location, &path, &new_text, id)?;
+    // Only now is it known what is in force at the end of an included file.
+    let written = at.and_then(|at| rules_of(&reparsed, &key).get(at).copied());
+    if let Some(rule) = written {
+        let (again, again_text) = rewrite(&JournalStyles::at_rule(rule))?;
+        if again_text != new_text {
+            (edit, new_text) = (again, again_text);
+            reparsed = reparse(&location, &path, &new_text, id)?;
+        }
+    }
 
-    let reparsed = reparse(&location, &path, &new_text, id)?;
-    let after: Vec<String> = rules_of(&reparsed, &key)
-        .iter()
-        .map(|rule| rule.raw.clone())
-        .collect();
+    let after = rules_of(&reparsed, &key);
     let wanted = auto_edit::expected_raws(&before, &edit).map_err(|_| stale(id))?;
-    if after != wanted {
+    let as_asked = form.is_none()
+        || at
+            .and_then(|at| after.get(at).copied())
+            .is_some_and(|rule| {
+                form_from_rule(rule, &types)
+                    .and_then(|back| render(&back, &types, &JournalStyles::at_rule(rule)).ok())
+                    .is_some_and(|text| text == rule.raw)
+            });
+    if !as_asked || !after.iter().map(|rule| &rule.raw).eq(&wanted) {
         return Err(AppError::Internal(format!(
             "the rules written to {} did not read back as the ones requested, so nothing was \
              changed",

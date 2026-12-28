@@ -723,7 +723,8 @@ fn goal_entries<'r>(
 /// The earliest transaction or posting date in `txns` (hledger's
 /// `journalStartDate`): where hledger's budget span starts when the report
 /// starts later ([`goal_entries`]).
-fn first_date(txns: &[Transaction]) -> Option<&str> {
+#[must_use]
+pub fn first_date(txns: &[Transaction]) -> Option<&str> {
     txns.iter()
         .flat_map(|txn| {
             std::iter::once(txn.date.as_str()).chain(

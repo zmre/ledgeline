@@ -39,9 +39,9 @@
 
 use super::check_name;
 use crate::edit::{EditError, EditOp, JournalEditor, LineEdit};
-use crate::model::{Journal, Posting, Tindex, Transaction};
+use crate::model::{AccountDeclaration, Journal, Posting, Tindex, Transaction};
 use crate::vault::VaultPath;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use thiserror::Error;
@@ -64,36 +64,32 @@ pub fn written(txn: &Transaction) -> impl Iterator<Item = (usize, &Posting)> {
         .enumerate()
 }
 
-/// How many postings name an account `wanted` accepts: in transactions
-/// (leaving out those in `skip`), periodic transactions (budgets, forecasts)
-/// and auto-posting rules.
-pub fn postings_naming(books: &Journal, wanted: impl Fn(&str) -> bool, skip: &[u32]) -> usize {
+/// How many postings name an account `wanted` accepts: in transactions,
+/// periodic transactions (budgets, forecasts) and auto-posting rules.
+pub fn postings_naming(books: &Journal, wanted: impl Fn(&str) -> bool) -> usize {
     let transactions = books
         .transactions
         .iter()
-        .filter(|t| !skip.contains(&t.index.0))
-        .flat_map(|t| t.postings.iter().filter(|p| p.generated.is_none()))
-        .filter(|p| wanted(&p.account.0))
+        .flat_map(written)
+        .filter(|(_, p)| wanted(&p.account.0))
         .count();
-    transactions + rule_postings_naming(books, wanted)
+    transactions + rule_accounts(books).filter(|a| wanted(a)).count()
 }
 
-/// How many periodic (`~`) and `=` rule postings name an account `wanted`
-/// accepts: what a rename leaves as written.
-fn rule_postings_naming(books: &Journal, wanted: impl Fn(&str) -> bool) -> usize {
+/// The account of every periodic (`~`) and `=` rule posting: what a rename
+/// leaves as written.
+fn rule_accounts(books: &Journal) -> impl Iterator<Item = &str> {
     let periodic = books
         .periodic_transactions
         .iter()
         .flat_map(|t| t.postings.iter())
-        .filter(|p| wanted(&p.account.0))
-        .count();
+        .map(|p| p.account.0.as_str());
     let rules = books
         .auto_rules
         .iter()
         .flat_map(|r| r.postings.iter())
-        .filter(|p| wanted(&p.account))
-        .count();
-    periodic + rules
+        .map(|p| p.account.as_str());
+    periodic.chain(rules)
 }
 
 /// The name an `account` directive line declares, and where it sits in the
@@ -239,6 +235,44 @@ fn same_tag_value(name: &str, a: &str, b: &str) -> bool {
     a == b
 }
 
+/// Whether a merge leaves `decl` in its file: it has a subdirective under it
+/// (`alias NAME`, `note …`) the editor won't delete.
+fn keeps_declaration(decl: &AccountDeclaration) -> bool {
+    decl.subdirectives
+        .iter()
+        .any(|l| !l.starts_with([';', '#']))
+}
+
+/// The accounts under `from` whose own declaration the rename takes away,
+/// renamed or merged, of those `emptied` accepts. Renaming `a:b` up to `a`
+/// frees the name `a:b` for `a:b:b`, which so doesn't merge into it.
+fn leaving<'a>(
+    books: &'a Journal,
+    declared: &BTreeSet<String>,
+    (from, to): (&str, &str),
+    emptied: impl Fn(&str) -> bool,
+) -> HashSet<&'a str> {
+    let mut under_from: Vec<&AccountDeclaration> = books
+        .accounts
+        .iter()
+        .filter(|d| under(&d.name.0, from) && emptied(&d.name.0))
+        .collect();
+    // A new name that is itself under `from` is shorter than the old one, so
+    // shortest first settles each before the names that would take it.
+    under_from.sort_by_key(|d| d.name.0.len());
+    under_from
+        .into_iter()
+        .fold(HashSet::new(), |mut leaving, decl| {
+            let name = decl.name.0.as_str();
+            let merges = renamed(name, from, to)
+                .is_some_and(|to| declared.contains(&to) && !leaving.contains(to.as_str()));
+            if !(merges && decl.directives().any(keeps_declaration)) {
+                leaving.insert(name);
+            }
+            leaving
+        })
+}
+
 /// The declarations a rename from `from` to `to` changes, once the
 /// transactions in `renamed` have had their postings moved. A declared account
 /// the rename empties is renamed in place (or, when its new name is in
@@ -254,7 +288,28 @@ pub fn redeclare(
     (from, to): (&str, &str),
     renamed_txns: &[u32],
 ) -> Redeclaration {
-    let vacated = postings_naming(books, |a| under(a, from), renamed_txns) == 0;
+    let renamed_txns: HashSet<u32> = renamed_txns.iter().copied().collect();
+    // The accounts under `from` the renamed transactions post to, and those
+    // anything else still names.
+    let mut moved: HashSet<&str> = HashSet::new();
+    let mut still_named: HashSet<&str> = rule_accounts(books).filter(|a| under(a, from)).collect();
+    for txn in &books.transactions {
+        let accounts = if renamed_txns.contains(&txn.index.0) {
+            &mut moved
+        } else {
+            &mut still_named
+        };
+        accounts.extend(
+            written(txn)
+                .map(|(_, p)| p.account.0.as_str())
+                .filter(|a| under(a, from)),
+        );
+    }
+    let vacated = still_named.is_empty();
+    let leaving = leaving(books, declared, (from, to), |name| {
+        !still_named.contains(name) && (vacated || moved.contains(name))
+    });
+    let taken = |target: &str| declared.contains(target) && !leaving.contains(target);
     let mut seen = BTreeSet::new();
     let mut out = Redeclaration::default();
     let mut carries: Vec<(String, Carry)> = Vec::new();
@@ -263,37 +318,29 @@ pub fn redeclare(
         .accounts
         .iter()
         .filter(|d| under(&d.name.0, from))
-        .flat_map(crate::model::AccountDeclaration::directives)
+        .flat_map(AccountDeclaration::directives)
     {
         let name = &decl.name.0;
         let target = format!("{to}{}", &name[from.len()..]);
-        let moved = books
-            .transactions
-            .iter()
-            .filter(|t| renamed_txns.contains(&t.index.0))
-            .any(|t| written(t).any(|(_, p)| p.account.0 == *name));
-        if !moved && !vacated {
+        if !vacated && !moved.contains(name.as_str()) {
             continue;
         }
         let line = decl.position.line as usize;
         let key = decl.source_file.clone();
-        if postings_naming(books, |a| a == name, renamed_txns) == 0 {
+        if !still_named.contains(name.as_str()) {
             // Every declaration of the name is renamed in place, a later
             // duplicate too (it may carry `closed:` or other tags); only a
             // merge into a name declared already removes it, and carries
             // what it said onto the target's declaration.
             seen.insert(target.clone());
-            if declared.contains(&target) {
+            if taken(&target) {
                 // An `alias NAME` line under the directive keeps it: deleting
                 // it would leave the alias to whoever reads the file next, so
                 // the declaration stays (its alias still names it) and the
                 // rename says so. So does any other subdirective the editor
                 // won't delete (`note …`). What else it says still moves.
                 let alias = decl.subdirectives.iter().any(|l| is_alias_subdirective(l));
-                let keep = decl
-                    .subdirectives
-                    .iter()
-                    .any(|l| !l.starts_with([';', '#']));
+                let keep = keeps_declaration(decl);
                 carry(
                     books,
                     decl,
@@ -326,7 +373,7 @@ pub fn redeclare(
                     to: target,
                 });
             }
-        } else if !declared.contains(&target) && seen.insert(target.clone()) {
+        } else if !taken(&target) && seen.insert(target.clone()) {
             let kind = decl
                 .tags
                 .iter()
@@ -689,12 +736,14 @@ pub fn rename_account(
     let merge = known.iter().any(|a| under(a, to));
 
     let mut batch: Vec<(Tindex, Vec<EditOp>)> = Vec::new();
+    let mut renamed_files: Vec<&PathBuf> = Vec::new();
     let mut postings = 0;
     for txn in &books.transactions {
         let ops = posting_ops(txn, from, to);
         if !ops.is_empty() {
             postings += ops.len();
             batch.push((txn.index, ops));
+            renamed_files.push(&txn.source_file);
         }
     }
     let renamed_txns: Vec<u32> = batch.iter().map(|(index, _)| index.0).collect();
@@ -735,13 +784,8 @@ pub fn rename_account(
         }
     }
 
-    for (index, _) in &batch {
-        if let Some(path) = books
-            .transactions
-            .iter()
-            .find(|t| t.index == *index)
-            .and_then(|t| editor.source_path(&t.source_file))
-        {
+    for file in renamed_files {
+        if let Some(path) = editor.source_path(file) {
             count(path);
         }
     }
@@ -777,7 +821,7 @@ pub fn rename_account(
             .count(),
         added,
         files: counts,
-        left_behind: rule_postings_naming(&books, |a| under(a, from)),
+        left_behind: rule_accounts(&books).filter(|a| under(a, from)).count(),
         merge,
         carried: redeclaration.carried,
         dropped: redeclaration.dropped,
@@ -1075,6 +1119,38 @@ mod tests {
         assert!(after.contains("account expenses:b  ; type: X\n"));
         assert!(after.contains("account expenses:b  ; closed: 2026-06-30\n"));
         assert!(!after.contains("expenses:a"));
+    }
+
+    #[test]
+    fn a_rename_up_a_level_keeps_every_declaration() {
+        // `a:b:b` becomes `a:b`, whose own declaration has moved to `a`: that
+        // is no merge, so nothing is removed, carried or refused.
+        let mut books = editor_over(&[(
+            "main.journal",
+            "account a:b  ; type: A\naccount a:b:b  ; type: L\n\n\
+             2026-01-01 x\n    a:b:b  $1\n    a:b  $-1\n",
+        )]);
+        let summary = rename_account(&mut books.editor, "a:b", "a").expect("renames");
+        assert_eq!(summary.declarations, 2);
+        assert!(summary.carried.is_empty(), "{:?}", summary.carried);
+        assert_eq!(
+            text(&mut books.editor, &books.dir, "main.journal"),
+            "account a  ; type: A\naccount a:b  ; type: L\n\n\
+             2026-01-01 x\n    a:b  $1\n    a  $-1\n"
+        );
+
+        // A budget line still names `a:b:b`, so it stays declared and the
+        // name its postings moved to is declared again.
+        let mut books = editor_over(&[(
+            "main.journal",
+            "account a:b\naccount a:b:b\n\n~ monthly\n    a:b:b  $5\n    e\n\n\
+             2026-01-01 x\n    a:b:b  $1\n    a:b  $-1\n",
+        )]);
+        rename_account(&mut books.editor, "a:b", "a").expect("renames");
+        let after = text(&mut books.editor, &books.dir, "main.journal");
+        for line in ["account a\n", "account a:b\n", "account a:b:b\n"] {
+            assert_eq!(after.matches(line).count(), 1, "{line}: {after}");
+        }
     }
 
     #[test]

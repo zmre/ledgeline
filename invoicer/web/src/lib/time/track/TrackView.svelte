@@ -32,6 +32,7 @@
     import {durationText} from "../duration.js";
     import {clockOf, dayCardRows, dayHeading, elapsedText, rememberedOf, slotAria, slotName, slotSeconds, slotTitle, type CardRow} from "./format.js";
     import type {MenuBarTimer} from "./menuBar.svelte.js";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {failureText, PIN_COUNT, type Tracker} from "./tracker.svelte.js";
 
     let {
@@ -64,6 +65,8 @@
     let card = $state(false);
     let cardRows = $state<CardRow[]>([]);
     let cardLoading = $state(false);
+    /** The card's lines couldn't be read: it has none, or older ones. */
+    let cardError = $state<Error | null>(null);
     let editingPerson = $state(false);
     let personDraft = $state("");
 
@@ -161,8 +164,9 @@
         try {
             const lines = await tracker.dayLines();
             cardRows = dayCardRows(lines, slots, running === null ? null : {account: running.account, label: running.label, seconds: tracker.elapsed});
+            cardError = null;
         } catch (error) {
-            console.warn("time card:", error);
+            cardError = new Error(failureText(error));
         } finally {
             cardLoading = false;
         }
@@ -256,6 +260,7 @@
         {/if}
 
         {#if card}
+            <RefreshFailed error={cardError} onRetry={() => void loadCard()} testid="time-card-failed" />
             <DayCard date={shown.today} rows={cardRows} person={shown.person} loading={cardLoading} onClose={() => (card = false)} />
         {/if}
 

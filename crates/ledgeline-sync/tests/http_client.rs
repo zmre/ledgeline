@@ -193,13 +193,33 @@ async fn plain_403_fails_at_once_with_status_and_body() {
         .await
         .expect_err("403");
     let msg = err.to_string();
-    assert!(matches!(err, Error::Http(_)), "{msg}");
+    assert!(matches!(err, Error::LoginRefused(_)), "{msg}");
     assert!(
         msg.contains("403") && msg.contains("Resource not accessible"),
         "{msg}"
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert!(clock.sleeps().is_empty());
+}
+
+/// A rate limit that outlasts the retries is no reason to replace a login.
+#[tokio::test]
+async fn a_rate_limits_403_is_not_a_refused_login() {
+    let (app, _) = flaky(99, || {
+        (
+            StatusCode::FORBIDDEN,
+            [("retry-after", "3600")],
+            "slow down",
+        )
+            .into_response()
+    });
+    let base = serve(app).await;
+    let clock = Arc::new(FakeClock::default());
+    let err = client(&clock)
+        .send(get_req(&base, "r"))
+        .await
+        .expect_err("limited");
+    assert!(matches!(err, Error::Http(_)), "{err}");
 }
 
 #[tokio::test]

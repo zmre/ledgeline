@@ -7,6 +7,11 @@
 #   scripts/publish-crates.sh --dry-run   package and verify-build all ten
 #   scripts/publish-crates.sh             ...and upload them
 #
+# Safe to run again after a failed upload: a crate whose version is already on
+# crates.io is left out, since cargo refuses the whole command over one that
+# "already exists". A dry run always takes all ten and asks the registry nothing
+# about them.
+#
 # Used by release.yml for both: the `crates-dry-run` job (every run, dry or
 # tagged) and the `publish` job (tags only, after the GitHub Release). One
 # script, so the rehearsal is the same command as the real thing.
@@ -58,6 +63,44 @@ case "${1:-}" in
   *) echo "usage: $0 [--dry-run]" >&2; exit 2 ;;
 esac
 
+crates="ledgeline-core ledgeline-shell ledgeline-assistant
+  ledgeline-apple-email-import ledgeline-sync ledgeline
+  ledgeline-invoicer-core ledgeline-invoicer
+  ledgeline-reporter-core ledgeline-reporter"
+
+# on_registry <crate> <version>: whether crates.io has it. The sparse index has
+# one JSON line per version; a crate never published is a 404. Any other answer
+# stops the script rather than guess.
+on_registry() {
+  local crate=$1 version=$2 body status
+  body=$(mktemp)
+  status=$(curl -sS -o "$body" -w '%{http_code}' \
+    "https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate") || status=000
+  case "$status" in
+    200) if grep -qF "\"vers\":\"$version\"" "$body"; then rm -f "$body"; return 0; fi ;;
+    404) ;;
+    *) rm -f "$body"
+       echo "error: crates.io's index answered $status for $crate; not publishing." >&2
+       exit 1 ;;
+  esac
+  rm -f "$body"
+  return 1
+}
+
+version=$(./scripts/release.sh current)
+packages=
+for crate in $crates; do
+  if [ -z "$mode" ] && on_registry "$crate" "$version"; then
+    echo "$crate $version is already on crates.io; leaving it out."
+  else
+    packages="$packages -p $crate"
+  fi
+done
+if [ -z "$packages" ]; then
+  echo "Every crate is already on crates.io at $version. Nothing to publish."
+  exit 0
+fi
+
 # stage <nix attr> <crate spa dir>: build one SPA and stage it into a crate.
 stage() {
   local attr=$1 spa=$2 index=$2/index.html
@@ -82,7 +125,6 @@ stage() {
 
 stage spaBuild crates/ledgeline-server/spa
 stage invoicerSpaBuild invoicer/crates/ledgeline-invoicer/spa
-# MERGE SEAM (packaging): Reporter.
 stage reporterSpaBuild reporter/crates/ledgeline-reporter/spa
 
 # `docs-embed/`, the user docs the AI assistant searches offline, is
@@ -104,10 +146,6 @@ rm -rf "$docs"
 [ -f "$docs/index.md" ] || { echo "error: $docs/index.md is missing" >&2; exit 1; }
 echo "Staged docs ($(find "$docs" -type f | wc -l | tr -d ' ') files)."
 
-echo "==> cargo publish $mode"
-# shellcheck disable=SC2086 # $mode is empty or one word
-nix develop path:. --command cargo publish $mode \
-  -p ledgeline-core -p ledgeline-shell -p ledgeline-assistant \
-  -p ledgeline-apple-email-import -p ledgeline-sync -p ledgeline \
-  -p ledgeline-invoicer-core -p ledgeline-invoicer \
-  -p ledgeline-reporter-core -p ledgeline-reporter --allow-dirty
+echo "==> cargo publish $mode$packages"
+# shellcheck disable=SC2086 # $mode is empty or one word; $packages is a list
+nix develop path:. --command cargo publish $mode $packages --allow-dirty

@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use ledgeline_shell::AppDirs;
 use ledgeline_shell::security::{self, ProcessToken, SecurityPlan};
+use ledgeline_shell::update_check::UpdateChecker;
 
 use super::folder::Target;
 use super::native::Native;
@@ -112,16 +113,21 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
         app_dirs,
         extra_origins,
     } = setup;
-    let state = AppState::new(app_dirs, native, false);
+    let state = AppState::new(app_dirs, native, false)
+        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
     let opened = {
         let state = state.clone();
         tokio::task::spawn_blocking(move || state.open(&target))
             .await
             .map_err(|e| e.to_string())??
     };
-    // MERGE SEAM (sync): the auto sync loop.
+    // The auto sync loop.
     #[cfg(feature = "sync")]
     super::sync::spawn(&state, &tokio::runtime::Handle::current());
+    // One check for a newer release, only when the user said yes
+    // (`checkForUpdates = "on"`) and this isn't a nix install. Unavailable
+    // with browser-kept prefs (e2e).
+    tokio::spawn(super::update::run_at_startup(state.clone()));
     let addr = format!("{host}:{port}");
     let listener = tokio::net::TcpListener::bind(&addr)
         .await

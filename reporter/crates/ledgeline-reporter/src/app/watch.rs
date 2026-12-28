@@ -1,14 +1,16 @@
 //! The watcher: the folder, recursively, plus
 //! the real folder of every journal or include that really lives outside it
 //! (`../` and absolute includes, and the target of a symlinked journal or
-//! include wherever the link sits), as the pre-flights at open found them
-//! ([`OpenFolder::outside_sources`]). Paths are compared by their real
+//! include wherever the link sits), as the pre-flights just after it opens
+//! find them ([`follow_outside`]). Paths are compared by their real
 //! (canonical) spelling ([`real_path`]). Each settled burst (250 ms quiet,
-//! reads dropped):
+//! reads dropped), less what the app wrote itself and has already told its
+//! listeners of (only step 4 still counts it):
 //!
-//! 1. forgets the cached pre-flights, so the next render re-reads journals
-//!    (hledger's own results stay cached by each source's fingerprint: only
-//!    blocks whose files changed run again);
+//! 1. forgets the cached pre-flights, unless only reports' text or snapshot
+//!    images changed, so the next render re-reads journals (hledger's own
+//!    results stay cached by each source's fingerprint: only blocks whose
+//!    files changed run again);
 //! 2. brings MBR up to date: it runs over embedded storage, so it has no
 //!    watcher of its own ([`mbr_server::Server::refresh`]; a changed report
 //!    reloads its page through MBR's live reload, a changed `.mbr/` template
@@ -76,6 +78,22 @@ pub(crate) fn spawn(
             Err(error) => eprintln!("{}: watch error: {error}", APP.log_prefix),
         })?;
     watcher.watch(&root, RecursiveMode::Recursive)?;
+    std::thread::Builder::new()
+        .name("reporter-watch".to_string())
+        .spawn(move || {
+            while let Ok(first) = receiver.recv() {
+                let changed = collect_burst(first, &receiver, DEBOUNCE, MAX_BURST);
+                runtime.block_on(apply(&folder, &changed));
+                auto_snapshots::after_change(&runtime, &folder, &auto, &changed);
+            }
+        })
+        .map_err(notify::Error::io)?;
+    Ok(watcher)
+}
+
+/// Watch the folders outside `folder` its journals read from too, once the
+/// pre-flights have found them.
+pub(crate) fn follow_outside(watcher: &mut RecommendedWatcher, folder: &OpenFolder) {
     let outside: BTreeSet<PathBuf> = folder
         .outside_sources()
         .iter()
@@ -90,17 +108,6 @@ pub(crate) fn spawn(
             );
         }
     }
-    std::thread::Builder::new()
-        .name("reporter-watch".to_string())
-        .spawn(move || {
-            while let Ok(first) = receiver.recv() {
-                let changed = collect_burst(first, &receiver, DEBOUNCE, MAX_BURST);
-                runtime.block_on(apply(&folder, &changed));
-                auto_snapshots::after_change(&runtime, &folder, &auto, &changed);
-            }
-        })
-        .map_err(notify::Error::io)?;
-    Ok(watcher)
 }
 
 /// One burst: `first` and whatever follows it until the channel is quiet

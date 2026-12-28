@@ -104,6 +104,15 @@ fn keys(line: &str) -> Option<(&str, &str)> {
     is_day(day).then_some((day, metric))
 }
 
+/// The last day `text` has one of Reporter's figures for.
+pub(super) fn last_day(text: &str) -> Option<&str> {
+    text.lines()
+        .filter_map(keys)
+        .filter(|(_, name)| metric(name).is_some())
+        .map(|(day, _)| day)
+        .max()
+}
+
 /// What is checked before anything is written, and the years touched.
 pub(super) fn years(parts: &[Part]) -> Result<Vec<String>, HealthError> {
     let mut years = Vec::new();

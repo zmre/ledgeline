@@ -6,7 +6,8 @@
 //! Words, in any order:
 //!
 //! - **one amount**: a number with its commodity, attached or next
-//!   (`$5`, `-$5`, `$-5`, `5$`, `€4.50`, `4.50 EUR`, `4.50EUR`, `1,200.00`).
+//!   (`$5`, `-$5`, `$-5`, `5$`, `€4.50`, `4.50 EUR`, `4.50EUR`, `1,200.00`,
+//!   and `4,50 EUR` when the books write EUR so: [`super::number`]).
 //!   A symbol (anything not a letter or digit: `$`, `€`, `US$`) is always a
 //!   commodity; a word (`EUR`) only when the journal already has that
 //!   commodity, so `5 coffee` never makes `coffee` a currency. A bare number
@@ -45,6 +46,7 @@ use ledgeline_core::model::{Journal, PostingType};
 use ledgeline_core::reports::{AccountType, AccountTypes, account_decls};
 
 use super::model::{Kind, Trackers};
+use super::number::leading;
 use super::quick::date_word;
 use crate::render::dates::Day;
 
@@ -205,11 +207,11 @@ fn exact_account(text: &str, accounts: &[String]) -> Option<String> {
 enum Word {
     Date(String),
     Tag(String, String),
-    /// A number and the commodity written with it, if any.
-    Amount(Dec, Option<String>),
+    /// A number as typed and the commodity written with it.
+    Amount(String, String),
     /// A number with nothing attached (it may take the next word as its
     /// commodity).
-    Number(Dec),
+    Number(String),
     Text(String),
 }
 
@@ -249,53 +251,21 @@ fn commodity_named(text: &str, known: &BTreeSet<String>) -> Option<String> {
     known.iter().find(|k| k.eq_ignore_ascii_case(text)).cloned()
 }
 
-/// A plain number: `5`, `-5`, `4.50`, `.5`, `1,200.50` (commas group
-/// thousands).
-fn plain_number(text: &str) -> Option<Dec> {
-    let (negative, digits) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text.strip_prefix('+').unwrap_or(text)),
-    };
-    if digits.is_empty() || !digits.chars().any(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    if !digits
-        .chars()
-        .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
-    {
-        return None;
-    }
-    let whole = digits.split('.').next().unwrap_or_default();
-    if whole.contains(',') {
-        // Groups of three after the first.
-        let mut groups = whole.split(',');
-        let first = groups.next().unwrap_or_default();
-        if first.is_empty() || first.len() > 3 || !groups.all(|g| g.len() == 3) {
-            return None;
-        }
-    }
-    if digits.split('.').skip(1).any(|part| part.contains(',')) {
-        return None;
-    }
-    let cleaned: String = digits.chars().filter(|c| *c != ',').collect();
-    let number = Dec::parse(&cleaned, '.').ok()?;
-    if negative {
-        number.neg().ok()
-    } else {
-        Some(number)
-    }
+/// Whether `text` is a number, sign, digits and marks only.
+fn is_number(text: &str) -> bool {
+    leading(text).is_some_and(|(_, rest)| rest.is_empty())
 }
 
 /// A word as an amount: a number with a commodity before or after it
 /// (`$5`, `-$5`, `$-5`, `5$`, `5EUR`), or a bare number.
 fn amount_word(word: &str, known: &BTreeSet<String>) -> Option<Word> {
-    if let Some(number) = plain_number(word) {
-        return Some(Word::Number(number));
+    if is_number(word) {
+        return Some(Word::Number(word.to_string()));
     }
     // A sign before the commodity: `-$5`.
     let (sign, rest) = match word.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, word),
+        Some(rest) => ("-", rest),
+        None => ("", word),
     };
     let first_digit = rest.find(|c: char| c.is_ascii_digit() || c == '.' || c == '-')?;
     let last_digit = rest.rfind(|c: char| c.is_ascii_digit())?;
@@ -309,12 +279,10 @@ fn amount_word(word: &str, known: &BTreeSet<String>) -> Option<Word> {
         (true, false) => commodity_named(after, known)?,
         _ => return None,
     };
-    let quantity = plain_number(number)?;
-    if sign && quantity.mantissa < 0 {
+    if !is_number(number) || (!sign.is_empty() && number.starts_with('-')) {
         return None;
     }
-    let quantity = if sign { quantity.neg().ok()? } else { quantity };
-    Some(Word::Amount(quantity, Some(commodity)))
+    Some(Word::Amount(format!("{sign}{number}"), commodity))
 }
 
 fn classify(word: &str, today: Day, known: &BTreeSet<String>, accounts: &[String]) -> Word {
@@ -355,7 +323,7 @@ pub fn looks_like_money(line: &str, journal: &Journal) -> bool {
         .iter()
         .enumerate()
         .any(|(at, word)| match amount_word(word, &known) {
-            Some(Word::Amount(_, Some(_))) => true,
+            Some(Word::Amount(..)) => true,
             Some(Word::Number(_)) => words
                 .get(at + 1)
                 .is_some_and(|next| commodity_named(next, &known).is_some()),
@@ -402,7 +370,7 @@ pub fn parse(
         .map(|w| classify(w, today_day, &known, &accounts))
         .collect();
 
-    let mut amount: Option<(Dec, Option<String>)> = None;
+    let mut amount: Option<(String, Option<String>)> = None;
     let mut date: Option<String> = None;
     let mut tags = Vec::new();
     // Runs of adjacent text words, in order.
@@ -424,7 +392,7 @@ pub fn parse(
             }
             Word::Tag(name, value) => tags.push((name.clone(), value.clone())),
             Word::Amount(n, c) => {
-                if amount.replace((*n, c.clone())).is_some() {
+                if amount.replace((n.clone(), Some(c.clone()))).is_some() {
                     return Err(invalid("two amounts; give one"));
                 }
             }
@@ -434,7 +402,7 @@ pub fn parse(
                     Some(Word::Text(t)) => commodity_named(t, &known),
                     _ => None,
                 };
-                if amount.replace((*n, next.clone())).is_some() {
+                if amount.replace((n.clone(), next.clone())).is_some() {
                     return Err(invalid("two amounts; give one"));
                 }
                 if next.is_some() {
@@ -445,11 +413,8 @@ pub fn parse(
         runs.push(Vec::new());
         at += 1;
     }
-    let (quantity, written) =
+    let (typed, written) =
         amount.ok_or_else(|| invalid("how much? write it with its currency: $5"))?;
-    if quantity.mantissa == 0 {
-        return Err(invalid("an entry of 0 records nothing"));
-    }
 
     // Account words: the longest adjacent run naming one account exactly,
     // else each word on its own.
@@ -514,6 +479,11 @@ pub fn parse(
             .or_else(|| latest_commodity(journal, &from))
             .ok_or_else(|| invalid("which currency? write it with the amount: $5"))?,
     };
+    let mark = trackers.marks.of_commodity(Some(&commodity));
+    let quantity = mark.read(&typed).map_err(MoneyError::Invalid)?;
+    if quantity.is_zero() {
+        return Err(invalid("an entry of 0 records nothing"));
+    }
     let default_date = match fixed.date {
         Some(text) => Day::parse(text)
             .filter(|_| text.len() == 10)
@@ -833,6 +803,31 @@ account assets:cashback    ; type: A
             let error = read(line).expect_err(line).to_string();
             assert!(error.contains(says), "{line}: {error}");
         }
+    }
+
+    #[test]
+    fn an_amount_is_read_with_its_currencys_decimal_mark() {
+        // BOOKS writes dollars with a point and EUR with a comma.
+        let amount = |line: &str| read(line).map(|log| (plain_text(log.amount), log.commodity));
+        let is = |quantity: &str, commodity: &str| Ok((quantity.to_string(), commodity.into()));
+        assert_eq!(amount("cash 4,50 EUR coffee"), is("4.50", "EUR"));
+        assert_eq!(amount("cash 4,50EUR coffee"), is("4.50", "EUR"));
+        assert_eq!(amount("cash EUR-4,50 coffee"), is("-4.50", "EUR"));
+        assert_eq!(amount("cash 4.50 EUR coffee"), is("4.50", "EUR"));
+        assert_eq!(amount("cash 1.234,50 EUR coffee"), is("1234.50", "EUR"));
+        assert_eq!(amount("cash 1,234.50 EUR coffee"), is("1234.50", "EUR"));
+        // A bare number takes the account's latest currency, and its mark.
+        assert_eq!(amount("checking 3,20 groceries"), is("3.20", "EUR"));
+        for line in ["cash $4,50 coffee", "cash 4,50 coffee"] {
+            let error = read(line).expect_err(line).to_string();
+            assert!(error.contains("write 4.50"), "{line}: {error}");
+        }
+        assert_eq!(amount("cash $1,234 coffee"), is("1234", "$"));
+        assert!(looks_like_money("cash $4,50 zebra", &journal()));
+    }
+
+    fn plain_text(value: Dec) -> String {
+        super::super::entry::plain(value)
     }
 
     #[test]

@@ -803,11 +803,11 @@ fn splice(data: &Data, ctx: &mut Ctx) -> Result<(), Problem> {
     let mut own = Ctx::new(&vault, &main, PathBuf::new(), None);
     own.alias_rules.clone_from(&ctx.alias_rules);
     // The journal's `type: G` accounts say how a lot sale balances.
-    let gains = ctx.declared_gain_accounts();
+    own.gain_accounts = Arc::clone(&ctx.gain_accounts);
     own.accounts = ctx
         .accounts
         .iter()
-        .filter(|declared| gains.contains(&declared.name.0))
+        .filter(|declared| ctx.gain_accounts.contains(&declared.name.0))
         .cloned()
         .collect();
     let invalid = |error: &ExecError| explained(error, &data.file);

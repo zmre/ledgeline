@@ -34,11 +34,14 @@
 //!   or meets its `~` goal (`of=goal`, where periods with no goal are rest
 //!   periods: skipped, never breaking a streak). The period holding today
 //!   counts when done and is skipped when not ("not yet"). Periods between
-//!   the table's last column and today are missed. `score=yes` is Loop
+//!   the table's last column and today are missed; periods after today are
+//!   left out. `score=yes` is Loop
 //!   Habit Tracker's habit strength: `s ← s·m + v·(1−m)` per counted period,
 //!   `m = 0.5^(1/13)` (a 13-period half-life), `v` = 1 when done, else 0;
 //!   with `of=goal`, `v = min(actual ÷ goal, 1)` (partial credit). Rest
-//!   periods and today-not-yet leave `s` unchanged.
+//!   periods and today-not-yet leave `s` unchanged. For a `better: down`
+//!   account the goal is a limit: done at or under it, and a period with
+//!   nothing logged is a rest.
 //! - **ActualVsGoal**: per account, the period holding today (else the
 //!   last); with `span=all`, every column summed (actuals all, goals where
 //!   there are any; a row with none is left out) and paced over the whole
@@ -49,12 +52,15 @@
 //!   or under pace, warning ahead of pace, bad over the goal; `better=up`
 //!   (earning, training) is good when on or ahead of pace and info (calm,
 //!   never red) when behind.
+//! - **Value, ValueChange, Average, Top `by=last`, Line and Calendar** leave
+//!   out the periods at the table's end that start after today and hold
+//!   nothing ([`data::Frame::drop_empty_ahead`]). Bar and the totals keep
+//!   every period.
 //! - **Calendar**: one column per week (Monday first unless
 //!   `week-start=sunday`), `weeks=` columns ending with the week holding
-//!   today (or the table's last day, if later). Days after today aren't
-//!   drawn. With a goal a day is full colour when it meets it and lighter in
-//!   three steps below; without one, the non-zero days are split into
-//!   quartiles.
+//!   today, or the last day after it with something on it. With a goal a day is full colour when it meets it and lighter in
+//!   three steps below (above, for a `better: down` account's limit);
+//!   without one, the non-zero days are split into quartiles.
 
 pub mod data;
 pub mod dates;
@@ -74,6 +80,7 @@ pub mod theme;
 use std::collections::BTreeMap;
 
 use ledgeline_core::Dec;
+use ledgeline_core::reports::AccountType;
 
 use crate::Warning;
 use crate::blocks::{KindId, TABLE};
@@ -96,8 +103,8 @@ pub enum ThemeMode {
     Snapshot,
 }
 
-/// What an account's tags say about it (`better:`, `target:`), from the
-/// journal's `account` directives. Subaccounts inherit.
+/// What an account's tags say about it (`better:`, `target:`, `type:`), from
+/// the journal's `account` directives. Subaccounts inherit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountHint {
     /// The account the tags are on.
@@ -106,6 +113,8 @@ pub struct AccountHint {
     pub better: Option<Better>,
     /// `target: N` (a level's goal).
     pub target: Option<Dec>,
+    /// Its type, as the reports read it.
+    pub kind: Option<AccountType>,
 }
 
 /// Everything a render needs besides the table and the options.
@@ -122,7 +131,7 @@ pub struct RenderContext {
     /// Today, `YYYY-MM-DD` (streaks, pace, calendars). `None`: the table's
     /// last day stands in.
     pub today: Option<String>,
-    /// Account tags (`better:`, `target:`).
+    /// Account tags (`better:`, `target:`, `type:`).
     pub hints: Vec<AccountHint>,
     /// Template blocks' sources by `file=` as written: the
     /// text, or why it couldn't be read. The caller reads them (through

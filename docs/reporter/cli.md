@@ -24,7 +24,7 @@ ledgeline-reporter [PATH] [--server] [--host ADDR] [--port N]
 
 `PATH` is a folder of reports, or a journal, which opens its folder. Without one, the window opens the folder of the journal you opened most recently.
 
-`--server` runs without a window and serves the app to your browser at `http://127.0.0.1:5180`. Open the address it prints. `--host` and `--port` change where it listens.
+`--server` (or `-s`) runs without a window and serves the app to your browser at `http://127.0.0.1:5180`. Open the address it prints. `--host` and `--port` change where it listens.
 
 ## Finding the folder and journal
 
@@ -33,6 +33,8 @@ Commands that take a report file work out the folder it belongs to: the nearest 
 Reports find their journals as the app does: `journal:` in the frontmatter, else `[reporter] journal` in `ledgeline.toml`, else the folder's only standalone journal. `log` and `trackers` take `--journal` too.
 
 The commands that run hledger find it as the app does: `$LEDGELINE_HLEDGER`, an `hledger` beside the program, then `PATH`. Blocks that use [Reporter's own commands](commands.md#commands-reporter-computes) need no hledger.
+
+`aging` and `balances` blocks match payments to invoices by `aging-match` in the folder's `ledgeline.toml`, else by your own Match payments by setting, as in the app. A CI server doesn't have your settings, so set [`aging-match`](settings.md#ledgelinetoml) for reports that run there. Otherwise `embed --check` can call a snapshot stale that is up to date on your computer.
 
 ## query
 
@@ -56,7 +58,7 @@ Checks every report under the folder without writing anything: frontmatter, bloc
 ledgeline-reporter render FILE.md [--block ID] [-o OUT.svg | --dir DIR] [--width N] [--today DATE] [--live] [--root DIR]
 ```
 
-Writes each block's chart as SVG: one file with `-o`, or `ID.svg` for every chart into `--dir`. Tables have no chart and are skipped with a note. `--width` is the layout width in pixels (default 640). `--today` pins the date that streaks, pace and calendars count from. By default the SVGs carry their own light and dark colours, like snapshots; `--live` writes the theme's CSS variables instead, for inlining in a page that defines them.
+Writes each block's chart as SVG: one file with `-o`, or `ID.svg` for every chart into `--dir`. Tables have no chart and are skipped with a note. `--width` is the layout width in pixels (default 640). `--today` sets the day the report counts as today: relative periods such as `thismonth`, how old open items are, streaks, pace and calendars all use it. A block's own `--today` still wins for that block's numbers. By default the SVGs carry their own light and dark colours, like snapshots; `--live` writes the theme's CSS variables instead, for inlining in a page that defines them.
 
 `render` reads [template blocks](templates.md) as `embed` and the app do. A template is HTML, not a chart, so it writes no SVG and says so with a note; a template that can't be read or rendered warns why and falls back to the table.
 
@@ -70,6 +72,7 @@ Runs every block and writes [snapshots](snapshots.md) into the reports. A failed
 
 - `--check` writes nothing and exits 1 if any report would change.
 - `--prune` also removes orphan `NAME.snapshots/` folders beside the reports, deleting only `lr-*.svg` files.
+- `--today` works as it does for [`render`](#render), so you can make a day's snapshots again later.
 - `--images` beats the frontmatter's `snapshot-images:` and `ledgeline.toml`.
 - `--inside-only` refuses a report whose journals, or anything they include, are outside the folder or behind a link that leads out of it. Those files aren't opened, and the report isn't written. [The folder](#finding-the-folder-and-journal) depends on where the report is; add `--root` to set it yourself.
 - `--json` prints the outcome as JSON on stdout, for a program that runs `embed`. Messages still go to stderr.
@@ -130,7 +133,7 @@ ledgeline-reporter log TRACKER VALUE [--date DATE] [--tag NAME:VALUE]… [--note
 Writes one tracker entry, the way the Metrics tab writes it, for scripts and importers.
 
 - `TRACKER` is the account, a commodity alias, or the end of its name when only one tracker ends that way (`run` for `fitness:run`).
-- `VALUE` is a number (`3.1`, `"3.1 mi"`), a duration (`45m`, `1h30m`, `9:00-10:30`), or `done` for a check.
+- `VALUE` is a number (`3.1`, `"3.1 mi"`), a duration (`45m`, `1h30m`, `9:00-10:30`), or `done` for a check. Books that write decimals with a comma take `3,1` too, by the rule in [Quick log](trackers.md#quick-log).
 - `--date` takes an ISO date, `today`, `yesterday` or a weekday. The default is today.
 - `--sort` puts the file back in date order afterwards. `log` doesn't read Ledgeline's settings, so this stands in for **Keep in date order**.
 - When the unit has no `commodity` directive, `log` says so on stderr; `--declare-commodity` adds one.

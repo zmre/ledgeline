@@ -178,7 +178,7 @@ pub fn embed(
         return Err(EmbedError::Markers(report.snapshots.warnings.clone()));
     }
     let text = report.text.as_str();
-    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let eol = crate::edit::eol_of(text);
     let old_defs = image_definitions(text, report.snapshots.images());
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     let mut warnings = Vec::new();
@@ -361,7 +361,7 @@ fn region(
             if hidden {
                 lines.push(DATA_BEGIN.to_string());
             }
-            // MERGE SEAM (render fixes): a `Table group=` display's markdown
+            // A `Table group=` display's markdown
             // is grouped as its HTML is.
             let grouped = crate::render::grouped_table(&block.body, table);
             let table = grouped.as_ref().unwrap_or(table);

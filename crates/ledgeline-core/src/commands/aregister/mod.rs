@@ -13,8 +13,9 @@
 //! - **Transactions** are those with a posting to the account (among the
 //!   postings `-C`/`-P`/`-U`, `-R` and the positive `status:` and `real:`
 //!   terms keep, when given; negated ones don't narrow it). Positive `cur:` and
-//!   `amt:` terms then keep only matching amounts in every posting, and drop
-//!   postings left with none. A transaction shows when the query, the flags
+//!   `amt:` terms then keep only matching amounts, as written, in every posting,
+//!   and drop postings left with none; the rest of the query reads the
+//!   amounts as shown (valued, at cost with `-B`, without their costs). A transaction shows when the query, the flags
 //!   and the date terms select one of its postings, each term by its own
 //!   kind of date ([`dates_select`]: `-b`/`-e`/`-p` with `--date2` by both).
 //! - **Its row:** the date is the earliest of its selected postings to the
@@ -40,13 +41,17 @@
 //!   as `print` values them ([`super::value::Valuer::over`]): `end` at the
 //!   end of a span from the requested period, its open ends filled from
 //!   those transactions' dates.
+//!   A `not:cur:` or `not:amt:` term tests the valued amounts, unlike in
+//!   `balance` and `register`, so euros shown in dollars pass `not:cur:€`
+//!   (checked on 2.0.99, 2026-12-27).
 //! - **Ignored:** an interval, `--depth`, `--related` (the default), and
 //!   `--drop` (only hledger's text output drops names, not its JSON).
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 
 use crate::hledger::json;
-use crate::model::{Journal, Posting, PostingType, Transaction};
+use crate::model::{Amount, Journal, Posting, PostingType, Transaction};
 use crate::report_options::{Accumulation, Calculation, ReportOptions};
 use crate::reports::mixed_amount::MixedAmount;
 
@@ -56,23 +61,24 @@ use super::balance::posting_date;
 use super::register::{Matcher, Running, Tags, json_amount, json_posting, json_status};
 use super::value::Valuer;
 
-/// `hledger aregister` over `files` (one per `-f`, in order): one row per
-/// line of hledger's `areg -O json`.
+/// `hledger aregister` over `journal`, as [`super::load`] read it for
+/// `options`: one row per line of hledger's `areg -O json`.
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for an option this engine doesn't compute
 /// for `aregister` yet (see [`refuse_options`]); [`CommandError::Invalid`]
 /// with no account pattern, or one that matches no account, as hledger
-/// refuses; otherwise what [`super::load`] refuses.
+/// refuses.
 pub fn aregister(
-    files: &[&Journal],
+    journal: &Journal,
     options: &ReportOptions,
 ) -> Result<Vec<json::AregisterRow>, CommandError> {
     refuse_options(options)?;
-    let journal = super::load(files, options)?;
-    let matcher = Matcher::new(&journal, options);
-    let named = named_postings(&journal, &matcher)?;
-    let account = chosen_account(&journal, &named, options.account.as_deref())?;
+    let mut matcher = Matcher::new(journal, options);
+    // `cur:` and `amt:` only pick amounts; the rest reads them as shown.
+    matcher.query = Cow::Owned(options.query.without_amount_terms());
+    let named = named_postings(journal, &matcher)?;
+    let account = chosen_account(journal, &named, options.account.as_deref())?;
     let in_account = |names: &Names| names.iter().any(|name| is_within(name, &account));
     let account_txns: Vec<_> = journal
         .transactions
@@ -86,7 +92,7 @@ pub fn aregister(
             })
         })
         .collect();
-    let valuer = Valuer::over(&journal, options, account_txns.iter().map(|(txn, _)| *txn))?;
+    let valuer = Valuer::over(journal, options, account_txns.iter().map(|(txn, _)| *txn))?;
     let mut items = Vec::new();
     let mut prior = Prior::default();
     let cutoff = prior_cutoff(options);
@@ -103,7 +109,7 @@ pub fn aregister(
     } else {
         Running::starting(options.average, MixedAmount::new(), 0)?
     };
-    let styles = Styles::of(&journal);
+    let styles = Styles::of(journal);
     let show_empty = options.empty || options.average;
     // The query's `change:` and `balance:` terms pick the rows shown, each
     // by its change to the account and the account's balance after it,
@@ -305,7 +311,7 @@ fn prior_cutoff(options: &ReportOptions) -> Option<(bool, String)> {
 
 /// A transaction's postings that survive the `cur:`/`amt:` filter (their
 /// kept amounts valued by `valuer`, if there is one), each judged against
-/// the query (its kept amounts in place of its own), the flags and the
+/// the query (its amounts as shown in place of its own), the flags and the
 /// date terms, and against `cutoff` ([`prior_cutoff`]) for `-H`.
 fn kept_postings<'j>(
     txn: &'j Transaction,
@@ -315,7 +321,7 @@ fn kept_postings<'j>(
     cutoff: Option<&(bool, String)>,
 ) -> Result<Vec<Kept<'j>>, CommandError> {
     let options = matcher.options;
-    let filters = options.query.filters_amounts();
+    let reads_amounts = matcher.query.reads_amounts();
     let mut kept = Vec::new();
     for (posting, names) in postings {
         let Some((raw, precisions)) = matcher.kept_amount(posting)? else {
@@ -333,18 +339,10 @@ fn kept_postings<'j>(
         } else {
             raw.clone()
         };
-        let filtered;
-        let judged: &Posting = if filters {
-            filtered = Posting {
-                amounts: posting
-                    .amounts
-                    .iter()
-                    .filter(|a| options.query.keeps_amount(a))
-                    .cloned()
-                    .collect(),
-                ..(*posting).clone()
-            };
-            &filtered
+        let shown_posting;
+        let judged: &Posting = if reads_amounts {
+            shown_posting = with_amounts(posting, &raw, &precisions);
+            &shown_posting
         } else {
             posting
         };
@@ -364,6 +362,27 @@ fn kept_postings<'j>(
         });
     }
     Ok(kept)
+}
+
+/// `posting` holding `amounts`, without costs, as the query reads it.
+fn with_amounts(posting: &Posting, amounts: &MixedAmount, precisions: &Precisions) -> Posting {
+    let amounts = amounts.iter().map(|(commodity, quantity)| Amount {
+        commodity: commodity.clone(),
+        quantity: *quantity,
+        style: amounts::plain_style(
+            precisions
+                .get(commodity)
+                .unwrap_or(0)
+                .max(quantity.normalized().places),
+        ),
+        cost: None,
+        lot: None,
+        commodity_as_written: None,
+    });
+    Posting {
+        amounts: amounts.collect(),
+        ..posting.clone()
+    }
 }
 
 /// The account's postings before the period, which `-H` starts from: how

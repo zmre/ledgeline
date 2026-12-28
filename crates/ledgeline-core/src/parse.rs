@@ -110,7 +110,7 @@ use crate::model::{
     AutoAmount, AutoPosting, AutoPostingRule, BalanceAssertion, Commodity, CommodityAlias,
     CommoditySide, Cost, CostKind, DataFile, DigitGroups, FindingKind, Journal, Lot, LotNotation,
     ParseFinding, PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Posting, PostingType,
-    SourcePos, Status, Tindex, Transaction,
+    ReadUnder, SourcePos, Status, Tindex, Transaction,
 };
 use crate::time::{TimeFormat, timeclock, timedot};
 use crate::vault::{LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
@@ -346,6 +346,13 @@ impl AccountNaming<'_> {
     }
 }
 
+/// Whether `decl` gives its account `type: G`.
+fn declares_gain(decl: &AccountDeclaration) -> bool {
+    decl.tags.iter().any(|(name, value)| {
+        name == "type" && matches!(value.trim().to_lowercase().as_str(), "g" | "gain" | "gains")
+    })
+}
+
 /// Mutable accumulators shared across the top-level file and any `include`d
 /// files, so transaction indices and declarations continue seamlessly.
 struct Ctx<'v> {
@@ -374,6 +381,10 @@ struct Ctx<'v> {
     /// Account name → its index in [`Self::accounts`], so a repeated
     /// `account` directive merges into the first ([`Self::declare`]).
     account_index: HashMap<String, usize>,
+    /// The accounts declared `type: G` so far, in the order of
+    /// [`Self::accounts`], which hledger 2 sets aside when balancing a
+    /// disposal ([`balance_postings`]). Every transaction reads it.
+    gain_accounts: Arc<[String]>,
     aliases: Vec<AliasDirective>,
     /// Indices into [`Self::aliases`] of the aliases in force **right here**.
     ///
@@ -462,6 +473,7 @@ impl<'v> Ctx<'v> {
             commodity_tags: Vec::new(),
             accounts: Vec::new(),
             account_index: HashMap::new(),
+            gain_accounts: Arc::default(),
             aliases: Vec::new(),
             alias_scope: Vec::new(),
             alias_rules: Vec::new(),
@@ -530,6 +542,7 @@ impl<'v> Ctx<'v> {
             default_commodity: self.default_commodity.map(|(commodity, _style)| commodity),
             decimal_mark: self.default_decimal_mark,
             leading_comment: self.leading_comment,
+            joined_types: None,
         };
         semantics::finish(&mut journal, &declared)?;
         // After `finish`, so an assignment reads canonical commodities.
@@ -549,6 +562,7 @@ impl<'v> Ctx<'v> {
     /// declaration's tags match). [`settle_repeated_type`] then picks the
     /// type, once every directive is in.
     fn declare(&mut self, decl: AccountDeclaration) {
+        let gain = declares_gain(&decl);
         if let Some(&at) = self.account_index.get(&decl.name.0) {
             let first = &mut self.accounts[at];
             first.tags.extend(decl.tags.iter().cloned());
@@ -559,21 +573,14 @@ impl<'v> Ctx<'v> {
                 .insert(decl.name.0.clone(), self.accounts.len());
             self.accounts.push(decl);
         }
-    }
-
-    /// The accounts declared `type: G` so far, which hledger 2 sets aside
-    /// when balancing a disposal ([`balance_postings`]).
-    fn declared_gain_accounts(&self) -> Vec<String> {
-        self.accounts
-            .iter()
-            .filter(|decl| {
-                decl.tags.iter().any(|(name, value)| {
-                    name == "type"
-                        && matches!(value.trim().to_lowercase().as_str(), "g" | "gain" | "gains")
-                })
-            })
-            .map(|decl| decl.name.0.clone())
-            .collect()
+        if gain {
+            self.gain_accounts = self
+                .accounts
+                .iter()
+                .filter(|decl| declares_gain(decl))
+                .map(|decl| decl.name.0.clone())
+                .collect();
+        }
     }
 
     /// The context an amount on the current line is read in.
@@ -915,7 +922,20 @@ pub struct JournalStyles<'a> {
 }
 
 impl<'a> JournalStyles<'a> {
-    /// The styles an amount written into `journal` itself is read with.
+    /// The styles an amount written where `rule` stands is read with: only the
+    /// directives above it count.
+    #[must_use]
+    pub fn at_rule(rule: &'a AutoPostingRule) -> Self {
+        let under = &rule.read_under;
+        Self {
+            declared: &under.commodity_styles,
+            decimal_mark: under.decimal_mark,
+            default_commodity: under.default_commodity.as_ref(),
+        }
+    }
+
+    /// The styles an amount written at the end of `journal` itself is read
+    /// with.
     #[must_use]
     pub fn of(journal: &'a Journal) -> Self {
         Self {
@@ -1149,7 +1169,7 @@ fn parse_journal_source(
         }
         if first.is_ascii_digit() {
             ctx.tindex += 1;
-            let gain_accounts = ctx.declared_gain_accounts();
+            let gain_accounts = Arc::clone(&ctx.gain_accounts);
             let (mut txn, next) = parse_transaction(
                 &lines,
                 i,
@@ -1513,7 +1533,7 @@ fn parse_journal_source(
             // too). Where a rule applies is the caller's business — see
             // `AutoPostingRule`.
             "=" => {
-                let (rule, next) = parse_auto_rule(
+                let (mut rule, next) = parse_auto_rule(
                     &lines,
                     i,
                     ctx.amount_ctx(),
@@ -1521,6 +1541,22 @@ fn parse_journal_source(
                     &source_file,
                     &ctx.naming(),
                 )?;
+                // Styles are only ever added, so as many as the last rule's are
+                // the same ones, shared.
+                let commodity_styles = ctx
+                    .auto_rules
+                    .last()
+                    .map(|last| &last.read_under.commodity_styles)
+                    .filter(|styles| styles.len() == ctx.commodity_styles.len())
+                    .map_or_else(|| ctx.commodity_styles.as_slice().into(), Arc::clone);
+                rule.read_under = ReadUnder {
+                    commodity_styles,
+                    decimal_mark: ctx.default_decimal_mark,
+                    default_commodity: ctx
+                        .default_commodity
+                        .as_ref()
+                        .map(|(commodity, _)| commodity.clone()),
+                };
                 ctx.auto_rules.push(rule);
                 ctx.place_notes(&source_file, line_no, None);
                 i = next;
@@ -1752,6 +1788,27 @@ fn settle_repeated_type(mut decl: AccountDeclaration) -> AccountDeclaration {
     decl
 }
 
+/// `later`, another file's declaration of the account `first` declares,
+/// added to it: its tags after the first's, except that the `type:` tag
+/// hledger takes of the two comes first ([`hledger_type_rank`]), as in
+/// [`settle_repeated_type`].
+pub(crate) fn join_declarations(first: &mut AccountDeclaration, later: AccountDeclaration) {
+    let own_type = |decl: &AccountDeclaration| {
+        decl.tags
+            .iter()
+            .find(|(key, _)| key == "type")
+            .map(|tag| (hledger_type_rank(&tag.1), tag.clone()))
+    };
+    if let Some((rank, tag)) = own_type(&later)
+        && rank > own_type(first).and_then(|(rank, _)| rank)
+    {
+        first.tags.insert(0, tag);
+    }
+    first.tags.extend(later.tags.iter().cloned());
+    first.aliases.extend(later.aliases.iter().cloned());
+    first.repeats.push(later);
+}
+
 fn parse_account_directive(
     line: &str,
     line_no: u32,
@@ -1937,7 +1994,7 @@ fn directive_spec<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {
 
 /// What hledger says of a `commodity` or `D` directive, or a `format`
 /// subdirective, whose number has no decimal mark ([`lacks_decimal_mark`]).
-const NO_DECIMAL_MARK: &str = "hledger refuses a commodity format with no decimal mark; include a                                decimal point or decimal comma";
+const NO_DECIMAL_MARK: &str = "hledger refuses a commodity format with no decimal mark; include a decimal point or decimal comma";
 
 /// Whether hledger reads no decimal mark in the number of `spec`, a
 /// `commodity`/`D`/`format` amount, and so refuses it: with a
@@ -3439,11 +3496,23 @@ fn parse_price_directive(
     default_year: Option<i32>,
 ) -> Result<(String, String, Amount), ParseError> {
     let malformed = || ParseError::MalformedDirective(line.to_string());
-    let rest = line
-        .fast_trim_start()
-        .strip_prefix('P')
-        .ok_or_else(malformed)?;
-    let (date, rest) = next_token(rest).ok_or_else(malformed)?;
+    let (date, commodity, rest) = split_price_line(line).ok_or_else(malformed)?;
+    // A `;` comment may follow the price, as on any directive.
+    let (price_str, _comment) = split_comment(rest);
+    let price_str = price_str.fast_trim();
+    if price_str.is_empty() {
+        return Err(malformed());
+    }
+    let price = parse_amount(price_str, amt)?;
+    Ok((normalize_date(date, default_year)?, commodity, price))
+}
+
+/// A `P` line split into its date as written, its commodity, and the rest: the
+/// price and any comment. `None` for a line that is not one.
+#[must_use]
+pub fn split_price_line(line: &str) -> Option<(&str, String, &str)> {
+    let rest = line.fast_trim_start().strip_prefix('P')?;
+    let (date, rest) = next_token(rest)?;
     // hledger allows an optional clock time after the date
     // (`P DATE [HH:MM[:SS]] COMMODITY PRICE`); only the day is retained, matching
     // hledger's date-only market prices.
@@ -3454,15 +3523,8 @@ fn parse_price_directive(
     // PARSE-9: the commodity used to be taken as a whitespace-delimited token,
     // which split a quoted symbol (`"green apples"` became `"green`) and left
     // the rest of the name in front of the price.
-    let (commodity, rest) = split_price_commodity(rest).ok_or_else(malformed)?;
-    // A `;` comment may follow the price, as on any directive.
-    let (price_str, _comment) = split_comment(rest);
-    let price_str = price_str.fast_trim();
-    if price_str.is_empty() {
-        return Err(malformed());
-    }
-    let price = parse_amount(price_str, amt)?;
-    Ok((normalize_date(date, default_year)?, commodity, price))
+    let (commodity, rest) = split_price_commodity(rest)?;
+    Some((date, commodity, rest))
 }
 
 /// The next whitespace-delimited token in `text`, plus the remainder after it.
@@ -3816,6 +3878,7 @@ fn parse_auto_rule(
                 },
             ),
             source_file: source_file.to_path_buf(),
+            read_under: ReadUnder::default(),
         },
         j,
     ))
@@ -5655,8 +5718,9 @@ pub(crate) fn cost_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountSty
 /// [`cost_value`], except that a DISPOSAL carrying both a lot basis and a
 /// transacted price (`-5 AAPL {$50} @ $70`) is valued at its basis — hledger
 /// 2's view of a sale whose gain is written out explicitly.
-// MERGE SEAM: `edit::imbalance` values amounts through this and
-// `cost_value`, so the editor balances exactly as the parser does.
+///
+/// `edit::imbalance` values amounts through this and [`cost_value`], so the
+/// editor balances exactly as the parser does.
 pub(crate) fn basis_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountStyle), DecError> {
     match amount.lot_cost() {
         Some(lot) if amount.cost.is_some() && amount.quantity.mantissa < 0 => Ok((

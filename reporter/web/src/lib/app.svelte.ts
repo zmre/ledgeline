@@ -54,11 +54,8 @@ export class ReporterApp {
     expandError = $state<string | null>(null);
     chooserOpen = $state(false);
     paletteOpen = $state(false);
-    /** MERGE SEAM (samples): the Open sample… dialog. */
+    /** The Open sample… dialog. */
     sampleOpen = $state(false);
-    // MERGE SEAM (shell): Settings is a page now; this stays false
-    // and is kept only for the overlay checks that still read it.
-    settingsOpen = $state(false);
     exportMenuOpen = $state(false);
     /** The Reports bar's Blocks menu (Layout, Add block, Edit each block). */
     blocksMenuOpen = $state(false);
@@ -69,7 +66,7 @@ export class ReporterApp {
     busy = $state<string | null>(null);
     /** The frame's window, once its widget said `ready`. */
     frame: HTMLIFrameElement | null = null;
-    // MERGE SEAM (editor): the block editor's hooks (lib/editor). It opens a
+    // The block editor's hooks (lib/editor). It opens a
     // block's editor for the widget's Edit button; a block to focus once the
     // page reloads after a write; open the first block's editor once a new
     // report (a gallery copy) has loaded.
@@ -83,7 +80,7 @@ export class ReporterApp {
      *  {@link FOCUS_AFTER_RELOAD_MS} (a later reload must not steal focus). */
     #focusAfterReload: {path: string | null; id: string} | null = null;
     #focusAfterReloadTimer: ReturnType<typeof setTimeout> | undefined;
-    // MERGE SEAM (authoring): whether the last input was the keyboard:
+    // Whether the last input was the keyboard:
     // a block the SPA focuses shows its ring only then.
     navigatingByKeys = false;
     /** The report just created whose first block's editor opens once it
@@ -178,7 +175,10 @@ export class ReporterApp {
         try {
             await ensureSession();
             const detail = await fetchReport(path);
-            if (this.path === path) this.detail = detail;
+            if (this.path === path) {
+                this.detail = detail;
+                this.detailError = null;
+            }
             if (this.path === path && this.editAfterLoad === path) {
                 this.editAfterLoad = null;
                 this.editHook?.(detail.blocks[0]?.id ?? null);
@@ -246,7 +246,7 @@ export class ReporterApp {
                 break;
             }
             case "key":
-                this.navigatingByKeys = true; // MERGE SEAM (authoring)
+                this.navigatingByKeys = true;
                 handleKey(keyEventFrom(msg));
                 // A dialog the key opened (help, palette, chooser, settings)
                 // takes the keys from here: focus leaves the frame, or Escape
@@ -317,11 +317,16 @@ export class ReporterApp {
         return this.detail?.view ?? this.current?.view ?? "document";
     }
 
+    /** Numbers the view changes: only the latest one, on the report still shown, redraws it. */
+    #viewSeq = 0;
+
     async showView(view: View): Promise<void> {
         const path = this.path;
         if (path === null) return;
+        const seq = ++this.#viewSeq;
         try {
             await setView(path, view === this.detail?.defaultView ? null : view);
+            if (seq !== this.#viewSeq || this.path !== path) return;
             if (this.detail !== null) this.detail = {...this.detail, view};
             this.frameNonce += 1;
         } catch (error) {
@@ -354,7 +359,7 @@ export class ReporterApp {
         // report) the sheet still shows: a closed or re-aimed sheet drops it.
         const current = (): boolean => seq === this.#expandSeq && this.expand?.id === id && this.path === path;
         try {
-            // MERGE SEAM (authoring): the sheet fills the window.
+            // The sheet fills the window.
             const result = await renderBlock(path, id, Math.max(640, Math.round(window.innerWidth - 64)));
             if (current()) this.expanded = result;
         } catch (error) {
@@ -375,8 +380,7 @@ export class ReporterApp {
         return this.blockInfo(this.focusedBlock);
     }
 
-    async copyCommand(): Promise<void> {
-        const block = this.commandBlock;
+    async copyCommand(block = this.commandBlock): Promise<void> {
         if (block === null) return;
         if (block.native || block.command === null) {
             this.say("This block is computed by Reporter: there is no hledger command to copy.");
@@ -404,7 +408,7 @@ export class ReporterApp {
         }
     }
 
-    // MERGE SEAM (samples): Open sample… writes a sample folder as of today
+    // Open sample… writes a sample folder as of today
     // and opens it on its own first report.
     async openSample(id: string, opens: string): Promise<void> {
         this.sampleOpen = false;
@@ -420,9 +424,13 @@ export class ReporterApp {
         }
     }
 
+    /** An export is under way: a second click must not start another. */
+    #exporting = false;
+
     async exportPdf(): Promise<void> {
         const path = this.path;
-        if (path === null) return;
+        if (path === null || this.#exporting) return;
+        this.#exporting = true;
         this.exportMenuOpen = false;
         this.busy = "Exporting PDF…";
         try {
@@ -431,13 +439,15 @@ export class ReporterApp {
         } catch (error) {
             this.say(error instanceof UnavailableError ? "PDF export needs the desktop app." : `The PDF wasn't exported: ${message(error)}`, "error");
         } finally {
+            this.#exporting = false;
             this.busy = null;
         }
     }
 
     async exportXlsx(exported: () => string = localTimestamp): Promise<void> {
         const path = this.path;
-        if (path === null) return;
+        if (path === null || this.#exporting) return;
+        this.#exporting = true;
         this.exportMenuOpen = false;
         this.busy = "Exporting Excel…";
         try {
@@ -445,7 +455,7 @@ export class ReporterApp {
             const sheets = blockSheets(rendered.blocks);
             const {buildTablesWorkbook, exportTablesXlsx} = await import("#ui/export/xlsx.js");
             const cover = coverSheet(rendered, this.detail?.journals ?? [], exported());
-            // MERGE SEAM (authoring): the desktop saves it where PDF goes
+            // The desktop saves it where PDF goes
             // (the last export folder, else the books folder), not Downloads.
             if (this.capabilities.dialogs || this.capabilities.share) {
                 const workbook = await buildTablesWorkbook(cover, sheets);
@@ -457,6 +467,7 @@ export class ReporterApp {
         } catch (error) {
             this.say(`The workbook wasn't exported: ${message(error)}`, "error");
         } finally {
+            this.#exporting = false;
             this.busy = null;
         }
     }

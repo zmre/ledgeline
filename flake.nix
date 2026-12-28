@@ -127,7 +127,7 @@
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample.journal" path)
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample-projection.journal" path)
           || (builtins.match ".*/crates/ledgeline-core/src/sample_books(/.*)?" path != null)
-          # MERGE SEAM (samples): Reporter's sample folders (reports and
+          # Reporter's sample folders (reports and
           # journals `include_str!`ed by reporter-core, read by its tests) and
           # the frozen money-sample journal beside its generator.
           || (builtins.match ".*/reporter/crates/reporter-core/samples(/.*)?" path != null)
@@ -141,10 +141,10 @@
           # both read by its tests (`tests/fixtures/` is kept above).
           || (builtins.match ".*/crates/ledgeline-apple-email-import/tests/golden(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-apple-email-import/examples(/.*)?" path != null)
-          # MERGE SEAM (packaging): Reporter's non-Rust compile-time inputs.
+          # Reporter's non-Rust compile-time inputs.
           # The report page template (`include_str!`ed by
-          # `page_templates.rs`); the sample folders are kept above
-          # (MERGE SEAM (samples)). Without these
+          # `page_templates.rs`); the sample folders are kept above.
+          # Without these
           # `.#tests`, `.#clippy` and every Reporter build fail to compile
           # in the sandbox, which drops everything that is not Cargo source.
           || (builtins.match ".*/crates/ledgeline-reporter/src/app/page_templates(/.*)?" path != null)
@@ -475,7 +475,8 @@
         // {
           LEDGELINE_HLEDGER = "${hledger2}/bin/hledger";
           cargoArtifacts = cargoArtifactsCi;
-          cargoTestExtraArgs = mobileFeature;
+          # `--no-fail-fast`: one red test binary shouldn't hide the next.
+          cargoTestExtraArgs = "--no-fail-fast ${mobileFeature}";
         }
         // lib.optionalAttrs hasRealSpa {
           preBuild = embedRealSpa + embedInvoicerSpa;
@@ -680,7 +681,7 @@
         memberSrc = ./invoicer/web;
       };
 
-      # MERGE SEAM (packaging): Ledgeline Reporter's SPA and report-page
+      # Ledgeline Reporter's SPA and report-page
       # widget (`reporter/web/build`; the SPA under `/app`, the widget under
       # `/.ledgeline-reporter/`), the same way from the same `spaNodeModules`.
       # Its `bun run build` runs both vite builds.
@@ -768,7 +769,7 @@
             };
         });
 
-      # MERGE SEAM (packaging): 3d. Ledgeline Reporter (`ledgeline-reporter`,
+      # 3d. Ledgeline Reporter (`ledgeline-reporter`,
       #     reporter/): the same three steps again. Its
       #     build.rs mirrors `reporter/web/build` into the crate's `spa/`.
       embedReporterSpa = ''
@@ -808,7 +809,8 @@
       # `app/blocks.rs`), so baking one in would change nothing. The bundle
       # ships hledger beside it (`reporterMacApp`), and `linuxDist` sets a
       # default $LEDGELINE_HLEDGER in its wrapper.
-      reporterWithSpa = craneLib.buildPackage (commonArgs
+      reporterArgs =
+        commonArgs
         // {
           pname = "ledgeline-reporter";
           cargoArtifacts = cargoArtifactsReporter;
@@ -821,6 +823,17 @@
               description = "Ledgeline Reporter — reports and trackers over hledger journals (desktop app and CLI)";
               mainProgram = "ledgeline-reporter";
             };
+        };
+      reporterWithSpa = craneLib.buildPackage reporterArgs;
+
+      # `reporterWithSpa` with the test fakes on (LEDGELINE_AI_FAKE, the
+      # scripted model reporter/web/e2e/assistant.e2e.ts needs), for CI's `e2e`
+      # job. Never shipped. `test-fakes` turns on features of workspace crates
+      # only, so Reporter's dependency layer is reused as it is.
+      reporterForE2e = craneLib.buildPackage (reporterArgs
+        // {
+          pname = "ledgeline-reporter-e2e";
+          cargoExtraArgs = "${reporterOnly} --features test-fakes";
         });
 
       # 4. Icon: assets/ledgeline.png (1024²) → a multi-resolution
@@ -847,8 +860,7 @@
         big = ./assets/invoicer/ledgeline-invoicer.png;
         small = ./assets/invoicer/ledgeline-invoicer-small.png;
       };
-      # MERGE SEAM (packaging): Reporter's, the same pair under
-      # assets/reporter/ (the logo work; scripts/gen-icons.sh
+      # Reporter's, the same pair under assets/reporter/ (scripts/gen-icons.sh
       # from assets/LedgelineReporter.icon), and its layered icon
       # assets/reporter/Assets.car.
       reporterIcon = {
@@ -1440,7 +1452,7 @@
       # on every PR. Everything else in the bundle is checked the same way.
       invoicerMacAppNoTimer = mkInvoicerMacApp [];
 
-      # MERGE SEAM (packaging): `Ledgeline Reporter.app` (bundle
+      # `Ledgeline Reporter.app` (bundle
       # id `com.zmre.ledgeline.reporter`, also `APP.bundle_id` in
       # reporter/crates/ledgeline-reporter/src/app/mod.rs), Apple Silicon
       # only, as the others. It BUNDLES hledger as Ledgeline does: every
@@ -1477,7 +1489,7 @@
       #    It installs Ledgeline Invoicer.app and Ledgeline Reporter.app
       #    beside Ledgeline.app, each with its own `bin/` link, as `linuxDist`
       #    does on Linux: one `nix profile install` gives all three apps.
-      #    MERGE SEAM (packaging): Reporter's link resolves into its bundle,
+      #    Reporter's link resolves into its bundle,
       #    so `ledgeline-reporter` run from a terminal finds the bundled
       #    hledger beside it too.
       #
@@ -1577,7 +1589,7 @@
         Keywords=hledger;invoice;invoicing;billing;accounting;receivables;
       '';
 
-      # MERGE SEAM (packaging): Reporter's entry, the same way. No
+      # Reporter's entry, the same way. No
       # `MimeType` either: journals open in Ledgeline, and a report is a
       # Markdown file that belongs to the user's editor; a launcher still
       # passes a folder or file on the command line through `%f`.
@@ -1625,8 +1637,7 @@
       # its desktop entry. One package, so `nix profile install` gives both
       # apps; `default` and `nix run .` stay Ledgeline.
       #
-      # MERGE SEAM (packaging): and Ledgeline Reporter,
-      # the same way. Reporter needs hledger at run time and, unlike
+      # And Ledgeline Reporter, the same way. Reporter needs hledger at run time and, unlike
       # Ledgeline, reads no baked path, and a store binary has no sibling
       # hledger; so its wrapper also sets a DEFAULT $LEDGELINE_HLEDGER (this
       # flake's hledger 2, already in this closure through Ledgeline's
@@ -1692,8 +1703,8 @@
           desktop-file-validate "$out/share/applications/ledgeline-reporter.desktop"
         '';
       # --- Push gate: formatters + `just pre-push` ----------------------------
-      # Both formatters CI cares about, then everything else a laptop can check
-      # of what CI gates on (`just pre-push`), run before a push leaves the
+      # Both formatters CI cares about, then what CI gates on except the
+      # Invoicer's browser tests (`just pre-push`), run before a push leaves the
       # machine. Entering `nix develop` installs the hook into
       # `.git/hooks/pre-push`; there is nothing to run by hand.
       #
@@ -1741,9 +1752,10 @@
           # likely to be edited by someone who is not set up for Nix. Nothing in
           # CI checks Nix formatting, so this hook is the only thing that does.
           alejandra.enable = true;
-          # Everything else CI gates on that a laptop can run: audits, the
-          # spaNodeModules pin check, clippy, lint, svelte-check, both vitest
-          # passes, cargo test and Playwright (see `pre-push` in the justfile).
+          # What else CI gates on: audits, the spaNodeModules pin check, clippy,
+          # lint, svelte-check, both vitest passes, cargo test and Ledgeline's
+          # Playwright suite. Not the Invoicer's or Reporter's (see `pre-push`
+          # in the justfile).
           # Minutes, not seconds — it used to be a command to remember instead,
           # and the failures it catches kept reaching CI anyway. `git push
           # --no-verify` is the escape hatch.
@@ -1753,7 +1765,7 @@
           # that matters.
           just-pre-push = {
             enable = true;
-            name = "just pre-push (everything CI gates on)";
+            name = "just pre-push (audits, lint, tests, Ledgeline e2e)";
             entry = "${pkgs.writeShellScript "ledgeline-just-pre-push" ''
               # git exports GIT_DIR, GIT_INDEX_FILE and friends to hooks. Left
               # in place, every `git` the test suites run in a temp repo acts
@@ -1820,8 +1832,8 @@
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.isLinux && hasRealSpa) {
           inherit linuxDist spaNodeModules spaBuild ledgelineWithSpa;
           inherit invoicerSpaBuild invoicerWithSpa;
-          # MERGE SEAM (packaging): Reporter's pieces (linuxDist installs it).
-          inherit reporterSpaBuild reporterWithSpa;
+          # Reporter's pieces (linuxDist installs it).
+          inherit reporterSpaBuild reporterWithSpa reporterForE2e;
           default = linuxDist;
         }
         # macOS-only: the app bundle, the combined `macDist` install, and the
@@ -1842,9 +1854,9 @@
           inherit invoicerMacApp invoicerWithSpa invoicerSpaBuild invoicerIcns;
           # Both without Ledgeline Timer.app: what CI's `macos` job builds.
           inherit invoicerMacAppNoTimer macDistNoTimer;
-          # MERGE SEAM (packaging): Ledgeline Reporter.app
+          # Ledgeline Reporter.app
           # (`result/Applications/Ledgeline Reporter.app`), likewise.
-          inherit reporterMacApp reporterWithSpa reporterSpaBuild reporterIcns;
+          inherit reporterMacApp reporterWithSpa reporterForE2e reporterSpaBuild reporterIcns;
           default = macDist;
         }
         # Ledgeline Timer.app alone (`result/Ledgeline Timer.app`) and its Rust

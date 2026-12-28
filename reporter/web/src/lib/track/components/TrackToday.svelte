@@ -7,6 +7,8 @@
      undo, `N` a new tracker. Cards always log for today. -->
 <script lang="ts">
     import {untrack} from "svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
+    import {activateFocused} from "#ui/keys/activateFocused.js";
     import ActionButton from "#lib/components/ActionButton.svelte";
     import {provideActions} from "#lib/keys/registry.svelte.js";
     import {neighbour, readingOrder, type Direction} from "../spatial.js";
@@ -47,11 +49,6 @@
         return () => observer.disconnect();
     });
 
-    /** A button, link or select has the key: let it have `space` and `Enter`. */
-    const onControl = (): boolean => {
-        const active = document.activeElement;
-        return active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement || active instanceof HTMLSelectElement;
-    };
     const hasCards = (): boolean => track.shown.length > 0;
     const focusedShown = () => track.shown.find((t) => cardKey(t) === track.focused) ?? null;
 
@@ -78,15 +75,22 @@
         "track-right": {run: () => move("right"), enabled: hasCards},
         "track-filter": {run: () => (track.filterFocus += 1)},
         "track-sort": {run: () => track.cycleSort()},
-        "track-check": {run: () => void track.check(focusedShown()), enabled: () => focusedShown() !== null && !onControl()},
+        "track-check": {
+            run: (keys) => {
+                if (keys === " " && activateFocused()) return;
+                void track.check(focusedShown());
+            },
+            enabled: () => focusedShown() !== null,
+        },
         "track-input": {run: () => (track.focusInput += 1), enabled: () => focusedShown() !== null && focusedShown()?.kind !== "check"},
         "track-undo": {run: () => void track.undoLast(), enabled: () => track.undos.length > 0},
         "track-detail": {
-            run: () => {
+            run: (keys) => {
+                if (keys === "Enter" && activateFocused()) return;
                 const t = focusedShown();
                 if (t !== null) openDetail(t.journal, t.account);
             },
-            enabled: () => focusedShown() !== null && !onControl(),
+            enabled: () => focusedShown() !== null,
         },
         "track-new": {run: () => (track.newOpen = true)},
     });
@@ -98,12 +102,16 @@
 </script>
 
 <section class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4 pb-24" aria-label="Metrics" data-testid="track-today">
-    {#if track.error !== null}
-        <!-- MERGE SEAM (shell): the reason is in the Problems drawer. -->
-        <div class="flex flex-1 flex-col items-center justify-center p-6 text-center">
+    {#if track.error !== null && track.list !== null}
+        <RefreshFailed error={new Error(track.error)} onRetry={() => void track.load()} />
+    {/if}
+    {#if track.error !== null && track.list === null}
+        <!-- The reason is in the Problems drawer. -->
+        <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
             <p class="text-base-content/70" role="alert" data-testid="track-error">
                 The trackers couldn't be read. Problems (<kbd class="kbd kbd-xs">g p</kbd>) says why.
             </p>
+            <button type="button" class="btn btn-sm" data-control onclick={() => void track.load()}>Try again</button>
         </div>
     {:else if track.list === null}
         <p class="text-base-content/60">Loading…</p>

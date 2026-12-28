@@ -556,43 +556,36 @@ fn write_inferred_costs(txn: Transaction, costs: ImpliedCosts) -> Transaction {
 // The balance a statement is reconciled against
 // ---------------------------------------------------------------------------
 
-/// What `hledger balance ACCOUNT --flat --no-total` reports on its last row
-/// for `journal`: the accounts the query `account` matches (a
-/// case-insensitive regular expression, as hledger reads a query term),
-/// each with its own balance, zero balances hidden, in name order; the last
-/// one's balance. `None` when no account has a balance, which the caller
-/// reads as zero.
+/// The balance of `account` itself in `journal`, subaccounts left out: what a
+/// balance assertion on it checks, and what `hledger balance '^ACCOUNT$'
+/// --flat --no-total` reports. The name is taken literally, never as a query,
+/// so `assets:Bank (Chase)` is that account and `checking` is not
+/// `assets:checking`. `None` when it has no balance, which the caller reads as
+/// zero.
 #[must_use]
 pub fn account_balance(journal: &Journal, account: &str) -> Option<String> {
-    let query = crate::query::Query::from_terms(&[account]);
-    if query.unsupported().is_some() {
-        return None;
-    }
-    let mut totals: std::collections::BTreeMap<&str, Vec<Amount>> =
-        std::collections::BTreeMap::new();
-    for (_, posting) in query.matching_postings(journal) {
-        let total = totals.entry(posting.account.0.as_str()).or_default();
-        for amount in &posting.amounts {
-            match total.iter_mut().find(|t| t.commodity == amount.commodity) {
-                Some(sum) => {
-                    sum.quantity = sum.quantity.add(amount.quantity).ok()?;
-                }
-                None => total.push(Amount {
-                    cost: None,
-                    lot: None,
-                    ..amount.clone()
-                }),
+    let mut amounts: Vec<Amount> = Vec::new();
+    let postings = journal.transactions.iter().flat_map(|txn| &txn.postings);
+    for amount in postings
+        .filter(|posting| posting.account.0 == account)
+        .flat_map(|posting| &posting.amounts)
+    {
+        match amounts.iter_mut().find(|t| t.commodity == amount.commodity) {
+            Some(sum) => {
+                sum.quantity = sum.quantity.add(amount.quantity).ok()?;
             }
+            None => amounts.push(Amount {
+                cost: None,
+                lot: None,
+                ..amount.clone()
+            }),
         }
     }
-    let (_, amounts) = totals
-        .into_iter()
-        .map(|(name, mut amounts)| {
-            amounts.retain(|amount| !amount.quantity.is_zero());
-            amounts.sort_by(|a, b| a.commodity.0.cmp(&b.commodity.0));
-            (name, amounts)
-        })
-        .rfind(|(_, amounts)| !amounts.is_empty())?;
+    amounts.retain(|amount| !amount.quantity.is_zero());
+    if amounts.is_empty() {
+        return None;
+    }
+    amounts.sort_by(|a, b| a.commodity.0.cmp(&b.commodity.0));
     Some(
         amounts
             .iter()
@@ -1178,17 +1171,26 @@ mod tests {
     }
 
     #[test]
-    fn the_balance_is_hledgers_last_flat_row() {
+    fn the_balance_is_the_named_accounts_own() {
         let journal = crate::parse_journal(
             "2026-01-01 a\n    assets:bank:checking  $10.00\n    equity\n\n\
-             2026-01-02 b\n    assets:bank:checking:sub  $1\n    assets:bank:other  $-1\n",
+             2026-01-02 b\n    assets:bank:checking:sub  $1\n    assets:bank:other  $-1\n\n\
+             2026-01-03 c\n    assets:Bank (Chase)  $7\n    equity\n",
             "j",
         )
         .expect("parses");
-        assert_eq!(
-            account_balance(&journal, "assets:bank:checking").as_deref(),
-            Some("$1.00")
-        );
-        assert_eq!(account_balance(&journal, "nothing"), None);
+        for (account, balance) in [
+            ("assets:bank:checking", Some("$10.00")),
+            ("assets:Bank (Chase)", Some("$7.00")),
+            // Part of a name, or a parent with nothing of its own, is not it.
+            ("checking", None),
+            ("assets:bank", None),
+        ] {
+            assert_eq!(
+                account_balance(&journal, account).as_deref(),
+                balance,
+                "{account}"
+            );
+        }
     }
 }

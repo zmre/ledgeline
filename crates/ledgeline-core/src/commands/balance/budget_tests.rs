@@ -12,6 +12,7 @@ use super::super::super::Answer;
 use super::super::balance;
 use crate::Dec;
 use crate::commands::CommandError;
+use crate::commands::over;
 use crate::hledger::json;
 use crate::report_options::{Command, FlagUse, flags, interpret};
 
@@ -53,7 +54,7 @@ fn run_files(texts: &[&str], words: &[&str]) -> Result<Answer, CommandError> {
         .collect();
     let options = interpret(Command::Balance, &flags, &query, TODAY).expect("options");
     let files: Vec<_> = journals.iter().collect();
-    balance(&files, &options)
+    over(balance, &files, &options)
 }
 
 fn report(text: &str, words: &[&str]) -> Vec<String> {
@@ -560,6 +561,24 @@ fn a_weekday_goal_starts_on_the_weekday_before_the_journal() {
             "expenses:coffee: [] / [] | $8p0 / $25p0  T=$8p0 / $25p0  A=$4p0 / $12.5p0",
             "TOTAL: [] / [] | $8p0 / $25p0  T=$8p0 / $25p0  A=$4p0 / $12.5p0",
         ]
+    );
+}
+
+/// A `balance:` term reads each account's actual balance from the start, but
+/// not the goals: those stay the report's own, unless `-H` shows them all.
+#[test]
+fn a_balance_term_adds_no_goals_from_before_the_report() {
+    for interval in ["--weekly", "--monthly"] {
+        assert_eq!(
+            report(TUESDAYS, &[interval, "balance:>0"]),
+            report(TUESDAYS, &[interval]),
+            "{interval}"
+        );
+    }
+    assert_eq!(
+        report(TUESDAYS, &["balance:>0"]),
+        report(TUESDAYS, &[]),
+        "no interval"
     );
 }
 

@@ -93,7 +93,7 @@ test("n adds a tracker's block as its own section; alt+↑ moves it; mod+Backspa
     await expect(page.getByTestId("notice")).toContainText("Added the block");
     let text = file("reports/dashboard.md");
     expect(text.match(/^---$/gm)?.length).toBe(4); // frontmatter (2) and two rules
-    expect(text).toContain('bal fitness:run -W -b "12 weeks ago"');
+    expect(text).toContain(`bal '^fitness:run(:|$)' -W -b "12 weeks ago"`);
 
     // The new block has the focus after the page reloads; it moves up past
     // the Bar block's section.
@@ -229,7 +229,7 @@ test("one ring: j/k selects a block without a second ring on its chart, and the 
     expect(await tab.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
 });
 
-// Decisions 2026-12-09 (item 2): saves after the file changed on disk. Each
+// Saves after the file changed on disk. Each
 // spec writes its own report and journal (so the fixture's listing is
 // unchanged for the specs above, and each report starts its own
 // `snapshots: auto` window).

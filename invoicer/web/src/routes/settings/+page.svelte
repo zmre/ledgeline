@@ -28,6 +28,7 @@
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import AppearancePanel from "#ui/theme/AppearancePanel.svelte";
     import ErrorBoundary from "#ui/errors/ErrorBoundary.svelte";
@@ -306,7 +307,7 @@
                 {#if updates.available}
                     <section class="flex max-w-3xl flex-col gap-3" aria-labelledby="settings-updates-title" data-testid="settings-updates">
                         <h2 id="settings-updates-title" class="text-base font-semibold">Updates</h2>
-                        <p class="text-sm text-base-content/70">Shared with Ledgeline: one answer covers both apps.</p>
+                        <p class="text-sm text-base-content/70">Shared with Ledgeline and Reporter: one answer covers all three apps.</p>
                         <UpdateSettings checker={updates} />
                     </section>
                 {/if}
@@ -334,6 +335,7 @@
                 {:else if editor.page === null}
                     <span class="loading loading-md loading-spinner" aria-label="Loading the settings"></span>
                 {:else}
+                    <RefreshFailed error={editor.refreshError} onRetry={() => void editor.refresh()} testid="settings-refresh-failed" />
                     {#if editor.conflict !== null}
                         <ConflictNotice
                             theirs={null}

@@ -74,6 +74,7 @@ export const AUTO_RULES_LISTING = {
             revision: "rev-rules",
             form: {
                 matchAccount: "revenue:sales",
+                matchAnywhere: false,
                 extraQuery: "",
                 postings: [{account: "liabilities:tax:sales", kind: "percent", percent: {mantissa: "10", places: 0}, amount: null}],
                 counter: "assets:checking",

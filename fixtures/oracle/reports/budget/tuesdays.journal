@@ -1,0 +1,11 @@
+; Invented: a goal on Tuesdays, whose first falls in the week before the
+; journal's first date, and so before a report with no start of its own.
+
+~ every tuesday
+    (expenses:coffee)   $5
+
+2026-03-04 coffee
+    (expenses:coffee)   $4
+
+2026-03-19 coffee
+    (expenses:coffee)   $4

@@ -3,8 +3,8 @@
 // report as it is now. A block added, removed or a source edit that changed
 // the count means the page is out of date: it reloads, once for each text
 // (if MBR hasn't caught up yet, a second reload would only loop). The "already
-// reloaded" marker must outlive the reload: sessionStorage, else window.name
-// (decisions 2026-12-09), else this page's memory.
+// reloaded" marker must outlive the reload: sessionStorage, else window.name,
+// else this page's memory.
 
 import type {RenderAll} from "../src/lib/types";
 

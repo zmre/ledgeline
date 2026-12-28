@@ -21,6 +21,7 @@
 //! screen when something goes wrong, so they pass through a
 //! [`Redactor`](crate::redact::Redactor) that rewrites the paths we know.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -42,7 +43,7 @@ use crate::model::Status;
 use crate::qb_journal::{self, ImportSource, QbJournal};
 use crate::redact::Redactor;
 use crate::reimport::{self, RowClassification};
-use crate::rules::exec::{Conversion, ExecError, dedup};
+use crate::rules::exec::{Conversion, Dedup, ExecError, dedup};
 use crate::rules::{self, RulesDoc, RulesPath};
 use crate::sort;
 use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
@@ -1325,6 +1326,17 @@ pub fn reported_count(stderr: &str, verb: &str) -> Option<usize> {
 /// the property fact 3 is about, and it is strictly more faithful: `Y`,
 /// `apply account` and `commodity` scoping stay per-file exactly as they are when
 /// hledger reads the journal normally.
+///
+/// # Why the account is anchored and escaped
+///
+/// hledger reads an account argument as a case-insensitive regular expression.
+/// `assets:Bank (Chase)` would match nothing, and `assets:bank` its
+/// subaccounts too, so the balance read back could be another account's.
+/// `^NAME$` is the account itself, as the assertion a commit writes checks it.
+///
+/// # Errors
+/// hledger couldn't be run, or the books have no account of that name
+/// ([`require_account`]).
 pub fn verify_balance(
     hledger: &Hledger,
     root: &Path,
@@ -1334,7 +1346,7 @@ pub fn verify_balance(
     let output = run(
         hledger
             .invoke(["-f", "-", "balance"])
-            .arg(account)
+            .arg(format!("^{}$", regex::escape(account)))
             .args(["--no-total", "--flat", "-O", "csv"])
             .stdin(concatenated(root, proposed).into_bytes())
             .timeout(BALANCE_TIMEOUT),
@@ -1345,10 +1357,61 @@ pub fn verify_balance(
     // never computed. hledger exits non-zero here when an assertion inside the
     // combined journal fails — which is real information, not an absence — so
     // that case answers `None` ("not known"), while a query that simply matched
-    // no account answers `Some("0")`, which is that account's true balance.
-    Ok(output
-        .success()
-        .then(|| balance_from_csv(&output.stdout_lossy()).unwrap_or_else(|| "0".to_string())))
+    // no account answers `Some("0")`, which is that account's true balance
+    // once the books are known to have it.
+    if !output.success() {
+        return Ok(None);
+    }
+    if let Some(balance) = balance_from_csv(&output.stdout_lossy(), account) {
+        return Ok(Some(balance));
+    }
+    let listed = run(
+        hledger
+            .invoke(["-f", "-", "accounts"])
+            .stdin(concatenated(root, proposed).into_bytes())
+            .timeout(BALANCE_TIMEOUT),
+        "list the accounts",
+    )?;
+    if !listed.success() {
+        return Ok(None);
+    }
+    require_account(listed.stdout_lossy().lines(), account)?;
+    Ok(Some("0".to_string()))
+}
+
+/// Refuse `account` unless it is one of `known`, the accounts declared or
+/// posted to: a misspelt name has no balance, which would read as zero. The
+/// refusal suggests the account it was probably meant to be when only one
+/// ends with, or else contains, what was typed.
+///
+/// An account that holds lots is posted to as `ACCOUNT:{…}`, so it counts too.
+///
+/// # Errors
+/// [`ImportError::BadRequest`] naming the account.
+fn require_account<'a>(
+    known: impl IntoIterator<Item = &'a str>,
+    account: &str,
+) -> Result<(), ImportError> {
+    let known: BTreeSet<&str> = known
+        .into_iter()
+        .map(|name| name.split_once(":{").map_or(name, |(base, _)| base))
+        .collect();
+    if known.contains(account) {
+        return Ok(());
+    }
+    let typed = account.to_lowercase();
+    let only = |like: &dyn Fn(&str) -> bool| {
+        let mut found = known.iter().filter(|name| like(&name.to_lowercase()));
+        found.next().filter(|_| found.next().is_none())
+    };
+    let hint = only(&|name| name.ends_with(&typed))
+        .or_else(|| only(&|name| name.contains(&typed)))
+        .map(|name| format!("; did you mean {name}?"))
+        .unwrap_or_default();
+    Err(ImportError::BadRequest(format!(
+        "the books have no account {} to check the statement balance against{hint}",
+        quoted(account),
+    )))
 }
 
 /// [`verify_balance`] on whichever engine the plan runs.
@@ -1361,7 +1424,8 @@ pub fn verify_balance(
 /// hledger's non-zero exit is.
 ///
 /// # Errors
-/// The target can't be read, or hledger couldn't be run.
+/// The target can't be read, hledger couldn't be run, or the books have no
+/// account of that name ([`require_account`]).
 pub fn plan_balance(
     plan: &Plan,
     proposed: &str,
@@ -1373,7 +1437,21 @@ pub fn plan_balance(
         }
         PlanEngine::Native(_) => Ok(match native_tree(plan, proposed)? {
             Ok(journal) if tree_problem(&journal).is_none() => {
-                Some(engine::account_balance(&journal, account).unwrap_or_else(|| "0".to_string()))
+                match engine::account_balance(&journal, account) {
+                    Some(balance) => Some(balance),
+                    None => {
+                        let posted = journal.transactions.iter().flat_map(|txn| &txn.postings);
+                        let declared = journal.accounts.iter().map(|decl| &decl.name);
+                        require_account(
+                            posted
+                                .map(|posting| &posting.account)
+                                .chain(declared)
+                                .map(|name| name.0.as_str()),
+                            account,
+                        )?;
+                        Some("0".to_string())
+                    }
+                }
             }
             _ => None,
         }),
@@ -1451,19 +1529,17 @@ pub fn concatenated(root: &Path, proposed: &str) -> String {
     )
 }
 
-/// The balance out of `hledger balance -O csv` output.
+/// `account`'s balance out of `hledger balance -O csv` output. Its row by
+/// exact name: hledger's match ignores case.
 ///
 /// CSV rather than the human table so nothing here is scraping prose, and
-/// `--no-total` so the only rows are accounts. `None` when the query matched no
-/// account at all, which is a real answer — "that account does not exist in the
-/// combined journal" — and not the same as a balance of zero.
-pub fn balance_from_csv(csv: &str) -> Option<String> {
+/// `--no-total` so the only rows are accounts. `None` when it has no row: a
+/// balance of zero, or no such account.
+pub fn balance_from_csv(csv: &str, account: &str) -> Option<String> {
+    let name = format!("\"{}\",", account.replace('"', "\"\""));
     csv.lines()
-        .skip(1)
-        .filter(|line| !line.trim().is_empty())
-        .last()
-        .and_then(|line| line.rsplit_once(','))
-        .map(|(_, balance)| balance.trim().trim_matches('"').to_string())
+        .find_map(|line| line.strip_prefix(&name))
+        .map(|balance| balance.trim().trim_matches('"').to_string())
 }
 
 /// A money string split into the **commodity that surrounds it** and the
@@ -2153,7 +2229,7 @@ pub fn propose(plan: &Plan, against: Run, aliases: &[String]) -> Result<Proposed
             };
             let before = match against {
                 Run::Bare => dedup::State::default(),
-                Run::WithState | Run::AtDestination => native_state(plan)?,
+                Run::WithState | Run::AtDestination => native_state(plan, conversion.dedup)?,
             };
             native_proposal(plan, native, conversion, &before, aliases)
         }
@@ -2239,18 +2315,20 @@ pub fn propose_with_rules(plan: &Plan, rules_text: &str) -> Result<Proposed, Imp
         plan,
         native,
         &conversion,
-        &native_state(plan)?,
+        &native_state(plan, conversion.dedup)?,
         &plan.aliases.merged,
     )
 }
 
-/// The import state beside the destination, as the native engine reads it.
+/// The import state beside the destination, as the native engine reads it for
+/// rules that go by `by`.
 ///
 /// # Errors
 /// A state file is there but can't be used: the same refusal
 /// [`refuse_unusable_dedup_state`] gives, since going ahead without it would
-/// treat every row as new.
-pub fn native_state(plan: &Plan) -> Result<dedup::State, ImportError> {
+/// treat every row as new. The file `by` goes by has a line that isn't one of
+/// its entries: hledger refuses that too.
+pub fn native_state(plan: &Plan, by: Dedup) -> Result<dedup::State, ImportError> {
     let (vault, dir) = plan.latest_dir();
     let read = |state: stage::Latest, file: String| match state {
         stage::Latest::Absent => Ok(None),
@@ -2259,7 +2337,7 @@ pub fn native_state(plan: &Plan) -> Result<dedup::State, ImportError> {
             .map_err(|_| unusable_state(&file, "is not text", &plan.csv_name)),
         stage::Latest::Unusable(reason) => Err(unusable_state(&file, reason, &plan.csv_name)),
     };
-    Ok(dedup::State {
+    let state = dedup::State {
         latest: read(
             stage::latest_state(vault, &dir, &plan.csv_name),
             stage::latest_name(&plan.csv_name),
@@ -2268,7 +2346,26 @@ pub fn native_state(plan: &Plan) -> Result<dedup::State, ImportError> {
             stage::seen_state(vault, &dir, &plan.csv_name),
             stage::seen_name(&plan.csv_name),
         )?,
-    })
+    };
+    dedup::check(by, &state).map_err(|bad| broken_state(&bad, &plan.csv_name))?;
+    Ok(state)
+}
+
+/// The `409` for a line of an import state file that can't be read.
+fn broken_state(bad: &dedup::BadLine, csv: &str) -> ImportError {
+    let (file, entry) = match bad.file {
+        dedup::StateFile::Latest => (stage::latest_name(csv), "a date"),
+        dedup::StateFile::Seen => (stage::seen_name(csv), "a date, a space and an id"),
+    };
+    ImportError::Conflict(format!(
+        "{} records which rows of {} have already been imported, and line {} of it isn't {entry}: \
+         {}. Going ahead could import a row again, so nothing was done. Correct or delete that \
+         line, or move the file aside to start this statement's de-duplication over.",
+        quoted(&file),
+        quoted(csv),
+        bad.line,
+        quoted(&bad.text),
+    ))
 }
 
 /// The `409` for an import state file that is there but can't be used.
@@ -2314,20 +2411,37 @@ pub fn catch_up(plan: &Plan) -> Result<Option<String>, ImportError> {
                 Ok(conversion) => conversion,
                 Err(error) => return Ok(Some(error.to_string())),
             };
-            let before = match native_state(plan) {
+            let before = match native_state(plan, conversion.dedup) {
                 Ok(before) => before,
                 Err(error) => return Ok(Some(error.to_string())),
             };
-            let after = dedup::after(conversion, &before, &vec![true; conversion.origins.len()]);
+            let after = dedup::after(conversion, &before);
             let (vault, dir) = plan.latest_dir();
-            for (file, was, now) in [
+            let mut files = [
                 (
                     stage::latest_name(&plan.csv_name),
                     &before.latest,
                     &after.latest,
                 ),
                 (stage::seen_name(&plan.csv_name), &before.seen, &after.seen),
-            ] {
+            ];
+            // The file written first, then the one the rules no longer use
+            // removed, so an interruption never leaves neither.
+            files.sort_by_key(|(_, _, now)| now.is_none());
+            for (file, was, now) in files {
+                if now.is_none() && was.is_some() {
+                    // The file just written is the one these rules read, so
+                    // one that can't be removed doesn't undo the import.
+                    if let Ok(path) = dir.child(&file)
+                        && let Err(error) = vault.remove_file(&path)
+                    {
+                        eprintln!(
+                            "ledgeline: {file} is no longer used and could not be removed: {}",
+                            error.kind()
+                        );
+                    }
+                    continue;
+                }
                 let Some(now) = now.as_ref().filter(|now| Some(*now) != was.as_ref()) else {
                     continue;
                 };
@@ -2905,8 +3019,8 @@ impl IdOutcome {
             None => Ok(()),
             Some(reason) => Err(ImportError::BadRequest(format!(
                 "nothing was imported into {}: the rows carry an id: tag, but Ledgeline could \
-                 not read hledger's proposal to check which of them the journal already holds, \
-                 so importing could duplicate them. The proposal could not be read: {}",
+                 not read the proposed entries to check which of them the journal already holds, \
+                 so importing could duplicate them. They could not be read: {}",
                 quoted(journal_id),
                 redactor.apply(reason),
             ))),
@@ -3257,13 +3371,11 @@ pub fn refuse_unusable_dedup_state(
     let dir = destination.parent().unwrap_or_default();
     match stage::latest_state(vault, &dir, csv_name) {
         stage::Latest::Absent | stage::Latest::Present(_) => Ok(()),
-        stage::Latest::Unusable(reason) => Err(ImportError::Conflict(format!(
-            "{} records which rows of {} hledger has already imported, and it {reason}. Going \
-             ahead without it would treat every row as new, so nothing was done. Inspect that \
-             file, or move it aside to start this statement's de-duplication over.",
-            quoted(&stage::latest_name(csv_name)),
-            quoted(handle),
-        ))),
+        stage::Latest::Unusable(reason) => Err(unusable_state(
+            &stage::latest_name(csv_name),
+            reason,
+            handle,
+        )),
     }
 }
 
@@ -3346,6 +3458,13 @@ pub fn run_commit(
     }
     if !request.journal_edits.is_empty() {
         preflight_journal_edits(state, &request.journal_edits)?;
+    }
+
+    // A broken import state stops the import here, before the CSV is written.
+    if let PlanEngine::Native(native) = &plan.engine
+        && let Ok(conversion) = &native.conversion
+    {
+        native_state(&plan, conversion.dedup)?;
     }
 
     // Sequencing rule 2: the CSV goes to its FINAL destination first, so the
@@ -3745,22 +3864,23 @@ pub fn catchup_failed(
     current: &Revision,
     complaint: &str,
 ) -> ImportError {
+    let said = plan.engine.said();
     match plan
         .location
         .vault()
         .replace(&plan.target_path, before, current)
     {
         Ok(_) => ImportError::Internal(format!(
-            "the import was undone because hledger could not record which rows it had already \
-             taken. {} is exactly as it was; {} was saved. hledger said:\n{complaint}",
+            "the import was undone because the rows it took could not be recorded as imported. \
+             {} is exactly as it was; {} was saved; {said}:\n{complaint}",
             quoted(&request.journal_id),
             quoted(&request.csv_path),
         )),
         Err(error) => ImportError::Internal(format!(
-            "hledger could not record which rows it had already taken, and {} could not be put \
+            "the rows this import took could not be recorded as imported, and {} could not be put \
              back ({}). The entries ARE in the journal and the de-duplication marker was NOT \
              updated, so importing {} again would add them a second time — check the end of the \
-             journal before you do. hledger said:\n{complaint}",
+             journal before you do; {said}:\n{complaint}",
             quoted(&request.journal_id),
             match error {
                 VaultError::Changed { .. } => "it changed on disk after the import".to_string(),
@@ -3875,7 +3995,7 @@ pub fn assertion_lines(
         computed.ok_or_else(|| {
             ImportError::BadRequest(
                 "Ledgeline could not tell which currency this balance is in, so it did not write \
-                 an assertion: hledger has no balance for that account to take one from. An \
+                 an assertion: that account has no balance to take one from. An \
                  amount with no currency asserts a balance in a currency of its own, which would \
                  fail every later `hledger check`. Type the balance with its symbol (for example \
                  `$2945.05`), or check the account name."
@@ -4422,12 +4542,54 @@ pub fn headless_commit(
     .imported;
     let dedup = DedupState::read_beside(&import.csv_dir, &import.csv_name).map_err(|error| {
         ImportError::Internal(format!(
-            "{added} transactions were imported, but hledger's record of them could not be \
+            "{added} transactions were imported, but the record of them could not be \
              read back ({}); the next sync may propose them again",
             error.kind()
         ))
     })?;
     Ok(HeadlessCommit { added, dedup })
+}
+
+/// The rows of `import`'s staged CSV that dedup by date, with the `.latest`
+/// text `latest`, counts as imported already, as `.seen` lines: what rules
+/// that changed to dedup by id start from. `None` when the native engine
+/// can't read the statement with these rules.
+#[must_use]
+pub fn headless_imported_by_date(
+    state: &dyn ImportHost,
+    import: &HeadlessImport,
+    latest: &str,
+) -> Option<String> {
+    let plan = Plan::resolve(state, &headless_request(import)).ok()?;
+    let bytes = plan.staged.aligned_bytes(plan.skip).ok()?;
+    // Whichever engine imports it: the state is the same for both.
+    let conversion = engine::convert(
+        &NativeInput {
+            data: Path::new(&plan.csv_name),
+            bytes: &bytes,
+            rules: &plan.rules,
+            converted: true,
+        },
+        &mut engine::read_from_disk,
+    )
+    .ok()?;
+    let before = dedup::State {
+        latest: Some(latest.to_string()),
+        seen: None,
+    };
+    let read: Vec<(&str, &str)> = conversion
+        .origins
+        .iter()
+        .zip(dedup::fresh(&conversion, &before))
+        .filter(|(_, fresh)| !fresh)
+        .map(|(origin, _)| {
+            (
+                origin.date.as_str(),
+                origin.key.as_deref().unwrap_or_default(),
+            )
+        })
+        .collect();
+    Some(dedup::seen_text(None, &read).unwrap_or_default())
 }
 
 /// How many columns of a preview row are carried, and how many characters of
@@ -4615,5 +4777,44 @@ mod staging_tests {
             .get(&StageId::parse(&id).expect("a stage id"))
             .expect("held");
         assert_eq!(staged.upload_name(), "inbox.csv");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_statement_account_must_be_in_the_books() {
+        let known = [
+            "assets:bank:checking",
+            "assets:bank:checking:joint",
+            "assets:broker:{2026-01-02, $5}",
+            "liabilities:Visa",
+        ];
+        let said = |typed: &str| match require_account(known, typed) {
+            Ok(()) => None,
+            Err(ImportError::BadRequest(message)) => Some(message),
+            Err(_) => panic!("{typed}: another error"),
+        };
+        // The second is posted to only through its lots.
+        for there in ["assets:bank:checking", "assets:broker", "liabilities:Visa"] {
+            assert_eq!(said(there), None, "{there}");
+        }
+        for (typed, hint) in [
+            // The one that ends with it, before the two that contain it.
+            ("checking", Some("assets:bank:checking")),
+            ("visa", Some("liabilities:Visa")),
+            ("assets:bank", None),
+            ("assets:chequing", None),
+        ] {
+            let message = said(typed).expect("refused");
+            assert!(message.contains(typed), "{message}");
+            assert_eq!(
+                message.split_once("did you mean ").map(|(_, name)| name),
+                hint.map(|name| format!("{name}?")).as_deref(),
+                "{message}"
+            );
+        }
     }
 }

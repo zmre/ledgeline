@@ -442,6 +442,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
                             edited: true,
                             form: {
                                 matchAccount: "expenses:rent",
+                                matchAnywhere: false,
                                 extraQuery: "",
                                 postings: [{account: "expenses:rent-tax", kind: "percent", percent: {m: 10n, p: 0}, amount: null}],
                                 counter: "assets:bank:checking",

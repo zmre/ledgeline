@@ -6,8 +6,8 @@
 
 use ledgeline_core::Dec;
 
-use super::super::data::{Fmt, Frame, Series, abs, mean, px, sub};
-use super::super::dates::{Day, period_text};
+use super::super::data::{Fmt, Frame, Grain, Series, abs, mean, percent, px, sub, toward};
+use super::super::dates::period_text;
 use super::super::metrics;
 use super::super::options::{
     AverageOptions, AverageRange, Better, ChangeOptions, Common, Compare, ShowChange, ValueOf,
@@ -110,18 +110,12 @@ fn sparkline(c: &mut Canvas, top: f64, values: &[Dec]) {
 }
 
 /// The direction to colour by: the option, else the account's tag.
-fn direction(option: Option<Better>, series: &Series, ctx: &RenderContext) -> Option<Better> {
+pub(super) fn direction(
+    option: Option<Better>,
+    series: &Series,
+    ctx: &RenderContext,
+) -> Option<Better> {
     option.or_else(|| ctx.hint(&series.name).and_then(|h| h.better))
-}
-
-/// `part ÷ whole × 100`, whole percent, exact; `None` for a zero whole.
-fn percent(part: Dec, whole: Dec, places: u32) -> Option<Dec> {
-    if whole.is_zero() {
-        return None;
-    }
-    let (ratio, _) = part.div(whole, 8).ok()?;
-    let pct = ratio.mul(Dec::new(100, 0)).ok()?;
-    Some(pct.rounded(places).unwrap_or(pct).normalized())
 }
 
 fn pct_text(p: Dec) -> String {
@@ -137,10 +131,12 @@ pub(super) fn value(
     ctx: &RenderContext,
     warnings: &mut Vec<Warning>,
 ) -> Drawn {
-    let frame = Frame::build(table, common, warnings);
+    let mut frame = Frame::build(table, common, warnings);
     if frame.is_empty() {
         return empty(ctx, common.title.as_deref(), "Value", "No data");
     }
+    let whole = frame.span();
+    frame.drop_empty_ahead(ctx.today());
     let s = frame.total_series();
     let (value, x_key, scope) = match o.of {
         ValueOf::Last => (
@@ -169,19 +165,19 @@ pub(super) fn value(
         ),
     };
     let goal = o.goal.or_else(|| ctx.hint(&s.name).and_then(|h| h.target));
-    let better = direction(o.better, &s, ctx).unwrap_or(Better::Up);
+    // A goal on the block is one to reach unless something says otherwise. A
+    // level's `target:` is as likely below as above, so it gets no verdict
+    // until the account says which way is good.
+    let better = direction(o.better, &s, ctx).or(o.goal.map(|_| Better::Up));
     // The time the number covers, under it: the period shown (`Last`,
-    // `First`) or the whole span (`Total`, `Average`). None for all time.
+    // `First`) or the whole span asked for (`Total`, `Average`). None for all
+    // time.
     let covered = match o.of {
         ValueOf::Last => frame.points.last().map(|p| (p.start, p.end)),
         ValueOf::First => frame.points.first().map(|p| (p.start, p.end)),
-        ValueOf::Total | ValueOf::Average => match (frame.points.first(), frame.points.last()) {
-            (Some(a), Some(b)) => Some((a.start, b.end)),
-            _ => None,
-        },
+        ValueOf::Total | ValueOf::Average => Some(whole),
     };
-    let today = ctx.today.as_deref().and_then(Day::parse);
-    let period = covered.and_then(|(start, end)| period_text(start, end, today));
+    let period = covered.and_then(|(start, end)| period_text(start, end, ctx.today()));
     let label_text = common.title.clone().unwrap_or_else(|| match &scope {
         // The period line says when; the label keeps "average per month".
         Some(scope) if frame.points.len() > 1 && (period.is_none() || o.of == ValueOf::Average) => {
@@ -244,7 +240,7 @@ pub(super) fn value(
     let mut meter = None;
     if let (Some(g), Some(text)) = (goal, &goal_text) {
         c.text(PAD, y + 8.0, text, Anchor::Start, Font::num(BODY), "tm");
-        let (fill, state) = meter_state(value, g, better);
+        let (fill, state) = better.map_or(("c1", None), |b| meter_state(value, g, b));
         let track_w = w - 2.0 * PAD;
         let share = if px(g) == 0.0 {
             1.0
@@ -298,7 +294,7 @@ pub(crate) fn meter_state(
     goal: Dec,
     better: Better,
 ) -> (&'static str, Option<&'static str>) {
-    let (value, goal) = (abs(value), abs(goal));
+    let (value, goal) = (toward(value, goal), toward(goal, goal));
     match better {
         Better::Up if value >= goal => ("good", Some("goal met")),
         Better::Up => ("c1", None),
@@ -324,19 +320,22 @@ pub(super) fn change(
     ctx: &RenderContext,
     warnings: &mut Vec<Warning>,
 ) -> Drawn {
-    let frame = Frame::build(table, common, warnings);
+    let mut frame = Frame::build(table, common, warnings);
     if frame.is_empty() {
         return empty(ctx, common.title.as_deref(), "ValueChange", "No data");
     }
+    frame.drop_empty_ahead(ctx.today());
     let s = frame.total_series();
     let last = frame.points.len() - 1;
     let current = s.values[last];
     let before = match o.compare {
         Compare::Previous => last.checked_sub(1),
         Compare::YearAgo => {
-            let target = frame.points[last]
-                .start
-                .map(super::super::dates::Day::year_before);
+            let target = frame.points[last].start.map(|start| match frame.grain {
+                // No week starts on the same date a year on: 52 weeks back.
+                Grain::Week => start.plus(-364),
+                _ => start.year_before(),
+            });
             let found = target.and_then(|t| frame.points.iter().position(|p| p.start == Some(t)));
             if found.is_none() && frame.points.len() > 1 {
                 warnings.push(Warning::new(
@@ -541,10 +540,9 @@ pub(super) fn average(
         ));
     }
     // The span asked for, whichever of its periods count.
-    let period = match (frame.points.first(), frame.points.last()) {
-        (Some(a), Some(b)) => period_text(a.start, b.end, ctx.today()),
-        _ => None,
-    };
+    let (start, end) = frame.span();
+    let period = period_text(start, end, ctx.today());
+    frame.drop_empty_ahead(ctx.today());
     let mut s = frame.total_series();
     if o.skip_empty {
         let recorded: Vec<bool> = s.values.iter().map(|v| !v.is_zero()).collect();

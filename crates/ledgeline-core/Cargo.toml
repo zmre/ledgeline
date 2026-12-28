@@ -73,7 +73,6 @@ rustix = { workspace = true }
 # This crate's own `oracle` feature, for its oracle suites.
 ledgeline-core = { path = ".", features = ["oracle"] }
 proptest = { workspace = true }
-proptest-derive = { workspace = true }
 # Builds the allocation-bomb workbooks the spreadsheet tests feed the reader.
 # Already in the tree via calamine (same major, same feature), so this adds no
 # crate to Cargo.lock.

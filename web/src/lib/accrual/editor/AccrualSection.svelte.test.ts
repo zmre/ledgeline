@@ -116,6 +116,8 @@ interface Engine {
     status?: Record<string, unknown>;
     forBody?: Record<string, unknown>;
     preview?: (body: Record<string, unknown>) => unknown;
+    /** What a schedule save answers; the default lands it. */
+    save?: () => Response | undefined;
 }
 
 function serve(engine: Engine): SeenRequest[] {
@@ -148,6 +150,8 @@ function serve(engine: Engine): SeenRequest[] {
             const spec = (body.schedules as Record<string, unknown>[])[0] ?? {};
             return json({enabled: true, accrualGeneration: "a1", appended: [scheduleWire(String(spec.id))], restatements: [], createsFile: true});
         }
+        const refused = path.endsWith("/api/recognition/save") ? engine.save?.() : undefined;
+        if (refused !== undefined) return Promise.resolve(refused);
         if (path.endsWith("/api/recognition/save"))
             return json({enabled: true, accrualGeneration: "a2", appended: [], restatements: [], createsFile: true, generation: "g3"});
         if (path.endsWith("/api/transactions/batch") && body !== undefined) {
@@ -225,6 +229,43 @@ describe("COMPONENT Accrual section: a deferral to schedule", () => {
         expect(saved.schedules[0]?.lines[0]).toMatchObject({targetAccount: "revenue:sales", quantity: "-12000.00"});
         // The save landed: the editor flashes its tick and closes.
         await vi.waitFor(() => expect(txnModal.open).toBe(false));
+    });
+
+    /** A schedule set up and saved, its first schedule write refused. */
+    async function savedWithoutItsSchedule(): Promise<SeenRequest[]> {
+        let saves = 0;
+        const seen = serve({
+            txn: prepay(),
+            status: statusWire(true),
+            save: () => (++saves === 1 ? new Response("the books changed since this was previewed", {status: 409}) : undefined),
+        });
+        await openEdit();
+        await fireEvent.click(within(section()).getByTestId("accrual-recognize"));
+        await fireEvent.input(within(section()).getByTestId("accrual-target"), {target: {value: "revenue:sales"}});
+        await fireEvent.click(screen.getByTestId("review-primary"));
+        await vi.waitFor(() => expect(document.body.textContent).toContain("The transaction was saved but its schedule wasn't"));
+        await settle();
+        return seen;
+    }
+    const count = (seen: SeenRequest[], suffix: string): number => paths(seen).filter((path) => path.endsWith(suffix)).length;
+
+    it("saves only the schedule when it is tried again after the transaction landed", async () => {
+        const seen = await savedWithoutItsSchedule();
+        await fireEvent.click(screen.getByTestId("review-primary"));
+        await vi.waitFor(() => expect(txnModal.open).toBe(false));
+        expect(count(seen, "/api/transactions/batch")).toBe(1);
+        expect(count(seen, "/api/recognition/save")).toBe(2);
+    });
+
+    it("won't write a transaction changed after it landed: it says to open it again", async () => {
+        const seen = await savedWithoutItsSchedule();
+        const description = document.querySelector<HTMLInputElement>('[data-review-field="description"] input, [data-review-field="description"] textarea')!;
+        await fireEvent.input(description, {target: {value: "Something else"}});
+        await fireEvent.click(screen.getByTestId("review-primary"));
+        await settle();
+        expect(document.body.textContent).toContain("already in the journal");
+        expect(count(seen, "/api/transactions/batch")).toBe(1);
+        expect(count(seen, "/api/recognition/save")).toBe(1);
     });
 
     it("cancelling the file prompt writes nothing", async () => {

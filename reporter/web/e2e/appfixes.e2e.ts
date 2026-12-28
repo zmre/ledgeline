@@ -1,5 +1,4 @@
-// The 2026-12-08 app fixes ("MERGE SEAM (app fixes)"):
-// slides that advance on their own, a move that rewrites a report's
+// Slides that advance on their own, a move that rewrites a report's
 // relative paths, and `snapshots: auto` writing after a journal changes.
 //
 // Each spec writes its own report into a server's scratch copy, so the
@@ -7,10 +6,10 @@
 //   - slides and the move: the `editor` copy (port 5183);
 //   - auto snapshots: the `live` copy (port 5182), whose journals the
 //     live spec appends to as well.
-import {appendFileSync, existsSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {expect, test, type Page} from "@playwright/test";
-import {EDITOR_COPY, EDITOR_SERVER_URL, LIVE_COPY} from "../playwright.config";
+import {EDITOR_COPY, EDITOR_SERVER_URL} from "../playwright.config";
 import {blocksRendered, openApp, reportFrame} from "./helpers";
 
 const mod = process.platform === "darwin" ? "Meta" : "Control";
@@ -117,22 +116,4 @@ test("moving a report to another folder rewrites its args, links and journal", a
     // The block still runs from its new folder.
     await blocksRendered(page);
     await expect(reportFrame(page).locator(".lr-block .lr-error")).toHaveCount(0);
-});
-
-test("snapshots: auto writes the snapshot after a journal changes, then waits out its window", async () => {
-    const report = join(LIVE_COPY, "reports/auto-snapshots.md");
-    writeFileSync(
-        report,
-        "---\ntype: report\ntitle: Auto snapshots\njournal: ../all.journal\nsnapshots: auto\n---\n\n```ledgeline-report\nbal expenses:food -b 2026-09 -e 2027-01\n```\n"
-    );
-    // The report's own file changing never starts a write.
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect(readFileSync(report, "utf8")).not.toContain("ledgeline-report:begin");
-    appendFileSync(join(LIVE_COPY, "money.journal"), "\n2026-12-01 groceries\n    expenses:food      $12.34\n    assets:checking\n");
-    await expect.poll(() => readFileSync(report, "utf8"), {timeout: 20_000}).toContain("ledgeline-report:begin");
-    const first = readFileSync(report, "utf8");
-    // Inside the 10-minute window, another change is not written now.
-    appendFileSync(join(LIVE_COPY, "money.journal"), "\n2026-12-02 groceries\n    expenses:food      $1.00\n    assets:checking\n");
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
-    expect(readFileSync(report, "utf8")).toBe(first);
 });

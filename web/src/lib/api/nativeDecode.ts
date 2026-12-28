@@ -22,7 +22,7 @@
 // Corollary, and the reason decodeDec/decodeMixed both THROW on an absent value:
 // a field this decoder cannot find must never become 0. Every money field in the
 // reports path runs through decodeMixed, and "absent" silently rendering $0.00
-// was a live bug class (CLEANUP.md DRY-3).
+// was a live bug class.
 
 import {isBudgetPeriod} from "#lib/budget/types.js";
 import {CONF_SECTIONS, DEPTH_COMMANDS} from "#lib/settings/hledgerConfTypes.js";
@@ -709,6 +709,7 @@ interface RawAutoRule {
 
 export interface RawAutoRuleForm {
     matchAccount?: unknown;
+    matchAnywhere?: boolean;
     extraQuery?: unknown;
     postings?: {account?: unknown; kind?: string; percent?: RawDec | null; amount?: RawScenarioAmount | null}[];
     counter?: string | null;
@@ -1708,6 +1709,8 @@ interface RawJournalInfo {
     generation?: unknown;
     // Issue #157: files read from outside the main folder; absent from older engines.
     outsideFiles?: unknown;
+    // Why the last re-read failed; absent when it didn't.
+    reloadError?: unknown;
     // Account → closed date; absent from older engines.
     closedAccounts?: unknown;
 }
@@ -1750,7 +1753,7 @@ function decodeOptDec(raw: RawDec | null | undefined, context: string): Dec | nu
  * are already dropped server-side, so `{}` is a legitimate empty amount.
  *
  * STRICT, exactly like decodeDec: a missing field throws rather than decoding to
- * an empty Map (CLEANUP.md DRY-3). This used to return `new Map()` for
+ * an empty Map. This used to return `new Map()` for
  * undefined, and since every money field in the reports path comes through here
  * — section `total`, `grandTotal`, period `values`/`totals`, budget `actual` —
  * a renamed or dropped Rust field rendered `$0.00` (`format.ts` fmtBase) or `0`
@@ -3202,6 +3205,7 @@ export function decodeAutoRuleForm(raw: RawAutoRuleForm, context: string): AutoR
     if (typeof raw !== "object" || !Array.isArray(raw.postings)) throw new ApiShapeError(`${context}: expected postings`);
     return Object.freeze({
         matchAccount: str(raw.matchAccount, `${context} matchAccount`),
+        matchAnywhere: decodeBoolean(raw.matchAnywhere, `${context} matchAnywhere`),
         extraQuery: str(raw.extraQuery, `${context} extraQuery`),
         postings: frozen(
             raw.postings.map((posting, i) => {
@@ -5538,6 +5542,15 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
 // Journal identity (which ledger is on screen)
 // ---------------------------------------------------------------------------
 
+/** Why the journal could not be re-read after it changed on disk. */
+export interface ReloadError {
+    /** What is wrong, without the file and line. */
+    message: string;
+    /** The file it is in, from the journal's folder; null when the failure names none. */
+    file: string | null;
+    line: number | null;
+}
+
 /**
  * Which journal the engine has open, as the app bar labels it, plus the
  * whole-journal display metadata every screen needs without walking the
@@ -5581,6 +5594,8 @@ export interface JournalInfo {
      * Empty when everything is inside the folder (or the engine predates it).
      */
     outsideFiles: readonly string[];
+    /** Why the engine couldn't re-read the changed journal, so this is still the one from before; null when it could. */
+    reloadError: ReloadError | null;
     /**
      * Every account with an effective `closed:` date (its own or a
      * parent's), as account → YYYY-MM-DD. After the date the entry pickers
@@ -5634,6 +5649,17 @@ function decodeLenientStrings(raw: unknown): readonly string[] {
     return Object.freeze(raw.filter((entry): entry is string => typeof entry === "string"));
 }
 
+/** Leniently: a banner that can't be worded is left out, never a failed load. */
+function decodeReloadError(raw: unknown): ReloadError | null {
+    const problem = raw as {message?: unknown; file?: unknown; line?: unknown} | null | undefined;
+    if (typeof problem?.message !== "string") return null;
+    return Object.freeze({
+        message: problem.message,
+        file: typeof problem.file === "string" ? problem.file : null,
+        line: typeof problem.line === "number" ? problem.line : null,
+    });
+}
+
 /**
  * `GET /api/journal` → which ledger this engine has open, and its metadata.
  *
@@ -5663,6 +5689,7 @@ export function decodeJournalInfo(raw: unknown): JournalInfo {
         accounts: decodeAccountClasses(info.accounts),
         generation: str(info.generation, "journal info generation"),
         outsideFiles: decodeLenientStrings(info.outsideFiles),
+        reloadError: decodeReloadError(info.reloadError),
         closedAccounts: decodeClosedAccounts(info.closedAccounts),
     });
 }

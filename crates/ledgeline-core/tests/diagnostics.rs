@@ -308,7 +308,7 @@ fn an_unbalanced_transaction_never_blocks_the_journal() {
 
 #[test]
 fn a_failed_balance_assertion_reaches_the_wire_as_a_diagnostic() {
-    // CLEANUP.md's PARSE-2 repro, which used to be accepted silently.
+    // A failed assertion, which used to be accepted silently.
     let diagnostic =
         one_diagnostic("2024-01-01 assertfail\n    a   $1.00 = $99.00\n    b   $-1.00\n");
     assert_eq!(field(&diagnostic, "txnIndex"), 0);

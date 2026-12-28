@@ -13,9 +13,9 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use reporter_core::{Block, KindId, RenderContext, Report, ThemeMode, render_block};
+use reporter_core::{Block, KindId, RenderContext, ThemeMode, render_block};
 
-use crate::session::{Session, find_root, source_line};
+use crate::session::{Session, block_ids, find_root, local_today, source_line};
 use crate::{PROBLEMS, RenderArgs, out, usage};
 
 pub fn run(args: &RenderArgs) -> ExitCode {
@@ -35,9 +35,9 @@ pub fn run(args: &RenderArgs) -> ExitCode {
     let today = match &args.today {
         Some(day) if is_iso_date(day) => day.clone(),
         Some(day) => return usage(&format!("--today {day}: expected YYYY-MM-DD")),
-        None => chrono::Local::now().date_naive().to_string(),
+        None => local_today(),
     };
-    let session = Session::new(dir);
+    let session = Session::new(dir).with_today(args.today.as_deref());
     let Some(path) = session.vault_path(&file) else {
         return usage("the report is not inside --root");
     };
@@ -48,7 +48,12 @@ pub fn run(args: &RenderArgs) -> ExitCode {
     let blocks: Vec<&Block> = match &args.block {
         Some(id) => match report.block(id) {
             Some(block) => vec![block],
-            None => return usage(&format!("no block `{id}`; the report has {}", ids(&report))),
+            None => {
+                return usage(&format!(
+                    "no block `{id}`; the report has {}",
+                    block_ids(&report)
+                ));
+            }
         },
         None => report.blocks.iter().collect(),
     };
@@ -178,21 +183,16 @@ fn write(file: &Path, svg: &str) -> Result<(), String> {
     std::fs::write(file, format!("{svg}\n")).map_err(|e| format!("{}: {e}", file.display()))
 }
 
+/// Whether `text` is a day that exists, as `YYYY-MM-DD`.
 pub(crate) fn is_iso_date(text: &str) -> bool {
     let b = text.as_bytes();
     b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && b.iter()
-            .enumerate()
-            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
-}
-
-fn ids(report: &Report) -> String {
-    report
-        .blocks
-        .iter()
-        .map(|b| b.id.as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
+        && b.iter().enumerate().all(|(i, c)| {
+            if i == 4 || i == 7 {
+                *c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
+        && text.parse::<chrono::NaiveDate>().is_ok()
 }

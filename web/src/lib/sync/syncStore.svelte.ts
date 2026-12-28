@@ -88,6 +88,8 @@ let api: SyncApi | null = null;
 let epoch = 0;
 let fastTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlight: Promise<void> | null = null;
+/** Numbers the status requests: only the newest one's answer is shown. */
+let asked = 0;
 /** Tests hand in an API; `start` then uses it instead of the engine's. */
 let override: ((serverUrl: string) => SyncApi) | null = null;
 
@@ -106,8 +108,15 @@ async function attempt<T>(run: (api: SyncApi) => Promise<T>): Promise<SyncOutcom
     }
 }
 
+/** Let go of a status request that is still out: its answer may be older than what replaces it. */
+function supersede(): void {
+    asked += 1;
+    inFlight = null;
+}
+
 /** Write actions answer with the new status; take it, and keep polling fast if a run started. */
 function adopt(next: WireSyncStatus): void {
+    supersede();
     status = next;
     unsupported = false;
     scheduleFast();
@@ -132,19 +141,20 @@ async function reloadManualIfShown(): Promise<void> {
     if (outcome.ok) manual = outcome.value;
 }
 
+/** Read the status, joining a request that is already out. */
 async function refresh(): Promise<void> {
     if (api === null || unsupported) return;
     if (inFlight !== null) return inFlight;
-    const mine = epoch;
+    const mine = ++asked;
     const current = api;
-    inFlight = (async () => {
+    const request = (async () => {
         try {
             const next = await current.status();
-            if (mine !== epoch) return;
+            if (mine !== asked) return;
             status = next;
             pollError = null;
         } catch (error) {
-            if (mine !== epoch) return;
+            if (mine !== asked) return;
             if (error instanceof NativeApiUnavailableError) {
                 unsupported = true;
                 status = null;
@@ -153,11 +163,20 @@ async function refresh(): Promise<void> {
                 pollError = classify(error).message;
             }
         } finally {
-            inFlight = null;
-            if (mine === epoch) scheduleFast();
+            if (mine === asked) {
+                inFlight = null;
+                scheduleFast();
+            }
         }
     })();
-    return inFlight;
+    inFlight = request;
+    return request;
+}
+
+/** Read the status after a write, which a request already out may not have seen. */
+function refreshAfterWrite(): Promise<void> {
+    supersede();
+    return refresh();
 }
 
 async function devApi(serverUrl: string): Promise<SyncApi> {
@@ -232,6 +251,7 @@ export const syncStore = {
      */
     start(serverUrl: string): () => void {
         const mine = ++epoch;
+        supersede();
         unsupported = false;
         pollError = null;
         let stopPoll: (() => void) | null = null;
@@ -249,13 +269,14 @@ export const syncStore = {
             stopPoll?.();
             if (mine === epoch) {
                 epoch += 1;
+                supersede();
                 clearFast();
                 api = null;
             }
         };
     },
 
-    /** Re-read the status now (after a write elsewhere, or a Retry). */
+    /** Re-read the status now (a screen that shows it has opened, or a Retry). */
     refresh,
 
     /** Sync now: everything, one connection, or one account. Writes on click. */
@@ -272,20 +293,20 @@ export const syncStore = {
             return outcome;
         } finally {
             syncing = false;
-            await refresh();
+            await refreshAfterWrite();
         }
     },
 
     /** Claim a setup token (the wizard's step 2), or replace an existing connection's. */
     async connect(setupToken: string, replacing: string | null = null): Promise<SyncOutcome<WireConnectResult>> {
         const outcome = await attempt((a) => (replacing === null ? a.connect(setupToken) : a.replaceToken(replacing, setupToken)));
-        if (outcome.ok) void refresh();
+        if (outcome.ok) void refreshAfterWrite();
         return outcome;
     },
     /** Re-check a connection's accounts (finds banks newly linked at SimpleFIN). Costs one request. */
     async recheckAccounts(connectionId: string): Promise<SyncOutcome<WireRemoteAccount[]>> {
         const outcome = await attempt((a) => a.accounts(connectionId));
-        if (outcome.ok) void refresh();
+        if (outcome.ok) void refreshAfterWrite();
         return outcome;
     },
     async disconnect(connectionId: string): Promise<SyncOutcome<WireSyncStatus>> {
@@ -309,7 +330,7 @@ export const syncStore = {
             return await attempt((a) => a.link(links));
         } finally {
             syncing = false;
-            await refresh();
+            await refreshAfterWrite();
             // A linked account leaves the manual list.
             await reloadManualIfShown();
         }
@@ -366,17 +387,17 @@ export const syncStore = {
     },
     async createSource(body: WireSourceCreate): Promise<SyncOutcome<WireSourceStatus>> {
         const outcome = await attempt((a) => a.createSource(body));
-        if (outcome.ok) await refresh();
+        if (outcome.ok) await refreshAfterWrite();
         return outcome;
     },
     async patchSource(id: string, patch: WireSourcePatch): Promise<SyncOutcome<WireSourceStatus>> {
         const outcome = await attempt((a) => a.patchSource(id, patch));
-        if (outcome.ok) await refresh();
+        if (outcome.ok) await refreshAfterWrite();
         return outcome;
     },
     async removeSource(id: string): Promise<SyncOutcome<void>> {
         const outcome = await attempt((a) => a.deleteSource(id));
-        if (outcome.ok) await refresh();
+        if (outcome.ok) await refreshAfterWrite();
         return outcome;
     },
     /** Run one source now. Writes on click, like Sync now. */
@@ -387,7 +408,7 @@ export const syncStore = {
             return await attempt((a) => a.runSource(id));
         } finally {
             sourcesRunning.delete(id);
-            await refresh();
+            await refreshAfterWrite();
         }
     },
     /** Books-relative files a source picker may suggest. */
@@ -402,13 +423,20 @@ export const syncStore = {
     async approveSource(id: string, fingerprint: string): Promise<SyncOutcome<WireSourceStatus>> {
         const outcome = await attempt((a) => a.approveSource(id, fingerprint));
         // Refused or not, the status is re-read: a changed recipe shows its new hosts.
-        await refresh();
+        await refreshAfterWrite();
+        return outcome;
+    },
+    /** Have a fetcher's rules go by id: turns on the line `idOffer` showed, as of its `revision`. */
+    async useSourceIds(id: string, revision: string): Promise<SyncOutcome<WireSourceStatus>> {
+        const outcome = await attempt((a) => a.useSourceIds(id, revision));
+        // Refused or not, the status is re-read: rules that changed show the offer they have now.
+        await refreshAfterWrite();
         return outcome;
     },
     /** Hide (or bring back) a "Not set up on this device" notice, on this device only. */
     async dismiss(kind: "connection" | "source", id: string, dismissed: boolean): Promise<SyncOutcome<void>> {
         const outcome = await attempt((a) => a.dismiss({kind, id, dismissed}));
-        if (outcome.ok) await refresh();
+        if (outcome.ok) await refreshAfterWrite();
         return outcome;
     },
 
@@ -432,6 +460,7 @@ export const syncStore = {
     /** Tests: forget everything. */
     reset(): void {
         epoch += 1;
+        supersede();
         clearFast();
         api = null;
         status = null;
@@ -443,7 +472,6 @@ export const syncStore = {
         lastRun = null;
         lastRunError = null;
         intent = null;
-        inFlight = null;
         sourcesRunning.clear();
     },
     /** Tests and the dev mock: show this status as if the engine had answered it. */

@@ -3791,6 +3791,7 @@ async fn a_file_s_rules_carry_their_block_and_their_form() {
         rules[0]["form"],
         json!({
             "matchAccount": "expenses:rent",
+            "matchAnywhere": true,
             "extraQuery": "",
             "postings": [{
                 "account": "expenses:rent-tax",
@@ -3805,6 +3806,32 @@ async fn a_file_s_rules_carry_their_block_and_their_form() {
     );
     // A virtual posting is beyond the form: shown raw, locked.
     assert_eq!(rules[1]["form"], Value::Null);
+}
+
+/// A projection file with its own `decimal-mark ,` would read the `*0.12` a
+/// 12% form is written as as 1200%: the save is refused, saying so, and the
+/// file keeps its bytes.
+#[tokio::test]
+async fn a_form_the_file_s_own_decimal_mark_would_misread_is_refused() {
+    let text = "; projection: Comma\n\ndecimal-mark ,\n\n= expenses:rent tag:_generated-transaction\n    expenses:rent-tax  *0,1\n    assets:cash\n";
+    let tree = Tree::new(&[("plans/projection-ruled.journal", text)]);
+    let (status, doc) = file_json(&tree.state, "GET", RULED_URI, None).await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    let mut scenario = legacy(doc["scenario"].clone());
+    let mut form = scenario["autoRules"][0]["form"].clone();
+    assert_eq!(form["postings"][0]["percent"]["mantissa"], "10");
+    form["postings"][0]["percent"] = json!({"mantissa": "12", "places": 0});
+    scenario["autoRules"][0] = json!({"block": 0, "form": form});
+    let (status, body) = file_text(
+        &tree.state,
+        "PUT",
+        RULED_URI,
+        Some(json!({"revision": doc["revision"], "scenario": scenario})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.contains("decimal-mark"), "{body}");
+    assert_eq!(tree.read("plans/projection-ruled.journal"), text);
 }
 
 /// Saving an edited form rewrites that rule's block alone; the untouched rule,
@@ -3840,7 +3867,7 @@ async fn a_save_with_an_edited_form_rewrites_only_that_rule_s_block() {
         body(&after),
         body(RULED).replace(
             "= expenses:rent tag:_generated-transaction  ; rent tax\n    expenses:rent-tax   *0.1\n    assets:cash\n",
-            "= ^expenses:rent(:|$) tag:_generated-transaction  ; rent tax\n    expenses:rent-tax  *0.12\n    assets:cash        *-0.12\n",
+            "= expenses:rent tag:_generated-transaction  ; rent tax\n    expenses:rent-tax  *0.12\n    assets:cash        *-0.12\n",
         )
     );
     // The answer states the rule as written, block and all.

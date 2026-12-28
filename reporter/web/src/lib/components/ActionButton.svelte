@@ -4,7 +4,7 @@
      these, which is what the keymap contract test checks. -->
 <script lang="ts">
     import type {Snippet} from "svelte";
-    import {formatKeys} from "#ui/keys/chord.js";
+    import {keysText} from "#ui/keys/chord.js";
     import {hint, keyHintsShown} from "#ui/keys/hint.svelte.js";
     import {actionDef, type ActionId} from "#lib/keys/actions.js";
     import {handlerFor, runAction} from "#lib/keys/registry.svelte.js";
@@ -13,6 +13,8 @@
         action,
         class: className = "btn btn-sm",
         pressed,
+        role,
+        menuOpen,
         showKeys = false,
         hintKeys,
         hintNote,
@@ -21,6 +23,10 @@
         action: ActionId;
         class?: string;
         pressed?: boolean;
+        /** `menuitem` for one in a menu. */
+        role?: "menuitem";
+        /** The button opens a menu; whether it is open. */
+        menuOpen?: boolean;
         /** Show the key on the button too, right-aligned (menus, the view switcher). */
         showKeys?: boolean;
         /** A key to hint that isn't the action's own (the view buttons hint `v`, which cycles them). */
@@ -32,19 +38,24 @@
 
     const def = $derived(actionDef(action));
     const written = $derived(hintKeys ?? def.keys[0]);
-    const keys = $derived(
-        written === undefined
-            ? null
-            : formatKeys(written)
-                  .map((t) => t.text)
-                  .join(" ")
-    );
+    const keys = $derived(written === undefined ? null : keysText(written));
     const title = $derived(keys === null ? def.label : hint(def.label, hintNote === undefined ? keys : `${keys} ${hintNote}`));
     const handler = $derived(handlerFor(action));
     const enabled = $derived(handler !== undefined && (handler.enabled?.() ?? true));
 </script>
 
-<button type="button" class={className} data-action={action} {title} aria-pressed={pressed} disabled={!enabled} onclick={() => runAction(action)}>
+<button
+    type="button"
+    class={className}
+    data-action={action}
+    {title}
+    {role}
+    aria-pressed={pressed}
+    aria-haspopup={menuOpen === undefined ? undefined : "menu"}
+    aria-expanded={menuOpen}
+    disabled={!enabled}
+    onclick={() => runAction(action)}
+>
     {#if children}{@render children()}{:else}{def.label}{/if}
     {#if showKeys && keys !== null && keyHintsShown()}<kbd class="ml-auto kbd kbd-xs font-normal opacity-70" aria-hidden="true">{keys}</kbd>{/if}
 </button>

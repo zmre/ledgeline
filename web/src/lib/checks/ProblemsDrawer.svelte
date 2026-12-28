@@ -21,6 +21,7 @@
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {anchorKey, maxSeverity, type Problem, type Severity} from "#lib/checks/engine.js";
     import {widenRange} from "#lib/journal/runningBalance.js";
     import {editing} from "#lib/stores/editing.svelte.js";
@@ -365,6 +366,11 @@
                     <span class="loading loading-xs loading-spinner"></span> Loading findings…
                 </p>
             {:else}
+                <RefreshFailed
+                    error={problems.listError === null ? null : new Error(problems.listError)}
+                    onRetry={() => void problems.retry()}
+                    testid="problems-refresh-failed"
+                />
                 {#each groups as [rule, list] (rule)}
                     {@const worst = maxSeverity(list) ?? list[0].severity}
                     <!-- The badge shows the group's WORST severity, not its first: one rule

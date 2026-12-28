@@ -34,11 +34,13 @@ pub(super) fn csv_rules_text() -> String {
 
 /// Whether `name` is a file Reporter keeps writing: a year's data or its rules.
 pub(super) fn is_csv_or_rules(name: &str) -> bool {
+    is_csv(name.strip_suffix(".rules").unwrap_or(name))
+}
+
+/// Whether `name` is a year's data.
+pub(super) fn is_csv(name: &str) -> bool {
     name.strip_prefix("health-")
-        .and_then(|rest| {
-            rest.strip_suffix(".csv.rules")
-                .or_else(|| rest.strip_suffix(".csv"))
-        })
+        .and_then(|rest| rest.strip_suffix(".csv"))
         .is_some_and(|year| year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit()))
 }
 

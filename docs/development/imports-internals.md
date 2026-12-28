@@ -1052,7 +1052,7 @@ description of how rules are evaluated:
 | `template.rs` | Field values: `%N`, `%name`, `%(name)`, `\N` match groups and `%{...}` expressions with hledger's functions (`upper`, `replace`, `substr` and the rest). |
 | `eval.rs` | Applies `skip`/`end`/`merge` and matches `if` rules (OR of AND groups, `!`, comparisons, `day`/`month`), then works out each hledger field's value. A field's own earlier value is visible to a later assignment; the last assignment wins. The same evaluation runs an `each row` level for one row of a group. |
 | `build.rs` | Turns the values into journal text: amounts and their sign rules, currency, unknown accounts, balance assertions, comments, status, code; then the `each row` postings, after the numbered ones. |
-| `dedup.rs` | The import state files, `.latest.NAME` and `.seen.NAME`, as plain functions over text. |
+| `dedup.rs` | The import state files, `.latest.NAME` and `.seen.NAME`, as plain functions over text. A line hledger can't read stops the import here too. |
 
 The generated text is read back by core's journal parser. That is where hledger reads it too: a
 CSV amount goes through hledger's journal amount parser, and the entry is balanced, its
@@ -1081,7 +1081,9 @@ only one row is there to test.
 - **State files.** `dedup.rs` reads and writes their text; where they live is up to the caller.
   `dedup record` keys each record by `#` and 16 hex digits of 64-bit FNV-1a over its field values
   joined by U+001F (merged records joined by U+001E), as hledger does, so the two share a `.seen`
-  file. A `dedup uid` whose value is empty falls back to the same hash.
+  file. A `dedup uid` whose value is empty falls back to the same hash. When a rules file changes
+  between `dedup date` and `dedup uid` or `record`, the first import with anything new still goes by
+  the state file that is there, records every row in the new kind, and removes the old file.
 - **`timezone`, `%z`, `%Z`.** Refused: hledger converts such times to the computer's time zone,
   so the answer would depend on the machine.
 - **`%{...}` reading an hledger field in `merge by`.** Refused as unsupported: it needs that

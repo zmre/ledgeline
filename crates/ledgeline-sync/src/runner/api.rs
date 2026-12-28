@@ -176,7 +176,7 @@ fn legacy_state<H: SyncHost>(state: &H, config: &SyncConfig) -> Legacy {
             Some((
                 source.id.clone(),
                 LegacySource {
-                    last_success: old.last_run.filter(|_| clean),
+                    last_success: old.last_run.filter(|_| clean && !old.retry),
                     kept: old.dedup.unwrap_or_default(),
                     old_files,
                 },
@@ -430,6 +430,7 @@ mod tests {
             problem: None,
             dismissed: false,
             syncing_elsewhere: None,
+            id_offer: None,
         }
     }
 

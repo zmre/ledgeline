@@ -3,7 +3,7 @@
      filter field ↑/↓ move through the tree and Enter ticks or unticks the
      account; the tree's rows are buttons too. -->
 <script lang="ts">
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {joinTerms, splitTerms} from "#lib/editor/body.js";
     import {accountRows, testIdPart, toggleAccount} from "#lib/editor/builder.js";
     import {editor, type BlockDraft} from "#lib/editor/editor.svelte.js";

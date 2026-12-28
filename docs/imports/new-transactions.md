@@ -43,7 +43,7 @@ When files score the same percentage, the one whose name or `account1` shares a 
 
 The **Where it goes** box has two fields.
 
-- **CSV file** is where the converted CSV is saved, relative to the folder your journal is in. hledger keeps its import state, a `.latest` file, beside this CSV, so use the same name each time you import from the same account.
+- **CSV file** is where the converted CSV is saved, relative to the folder your journal is in. hledger keeps its import state, a `.latest` file, beside this CSV, so use the same name each time you import from the same account. If a line in that file (or in the `.seen` file that rules with `dedup uid` use) is damaged, the import stops and names the line, as hledger's does. Correct or delete the line, and import again.
 - **Import into** is the journal file the transactions are appended to. Ledgeline lists the journal files it can see and can write to. In a journal split across `include`d files, pick the file for the year or account you are importing.
 
 Ledgeline always checks balances against the whole journal you opened, not only the file you are writing to. [Two journals](../development/imports-internals.md#two-journals-for-writing-and-for-reckoning) explains why that matters for split journals.
@@ -52,7 +52,7 @@ Ledgeline always checks balances against the whole journal you opened, not only 
 
 The **Statement balance** box is optional. Type the closing balance from your statement and the account it belongs to. OFX files often include the balance, and then Ledgeline fills it in for you.
 
-Ledgeline checks the balance against your journal plus the new transactions. It reports "The balance reconciles" or says how far off it is. Tick **Write it into the journal as a balance assertion** if you want hledger to re-check that balance every time it reads the file.
+Ledgeline checks the balance against your journal plus the new transactions. It reports "The balance reconciles" or says how far off it is. The account is matched by its full name, and money in its subaccounts is not counted. An account your journal doesn't have is refused, with the likely name when there is one. Tick **Write it into the journal as a balance assertion** if you want hledger to re-check that balance every time it reads the file.
 
 ## Preview before writing
 

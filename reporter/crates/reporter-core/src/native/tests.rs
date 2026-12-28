@@ -144,6 +144,56 @@ fn query_terms_pick_open_items_but_not_the_matching() {
     assert_eq!(detail.rows[0].cells[1].value, dollars(6_000));
 }
 
+/// A query that picks an invoice but not its payment still owes only what is
+/// left, and what can't be itemised is only what the query picks of it.
+#[test]
+fn a_query_that_leaves_out_a_payment_adds_nothing_unitemised() {
+    let text = format!(
+        "{BOOKS}\n\
+         2026-10-12 Beta  ; customer:Beta\n    assets:bank  $50.00\n    \
+         assets:accounts receivable\n\
+         2026-10-15 Swap\n    assets:accounts receivable  10 EUR @ $1.10\n    \
+         assets:bank\n"
+    );
+    let books = inputs(&[("b.journal", text.as_str())], &["b.journal"]);
+    let shown = |source: &str| -> Vec<(String, Mixed)> {
+        let table = run(&books, &format!("{source} -e 2026-11-01")).expect("runs");
+        table
+            .rows
+            .iter()
+            .chain(&table.totals)
+            .map(|row| {
+                let value = row.total.as_ref().unwrap_or(&row.cells[0]).value.clone();
+                (row.name.clone(), value)
+            })
+            .collect()
+    };
+    let euros = single("EUR", Dec::new(10, 0));
+    for command in ["balances receivable", "aging receivable"] {
+        assert_eq!(
+            shown(&format!("{command} tag:invoice")),
+            [
+                ("Acme".to_string(), dollars(6_000)),
+                ("Total".to_string(), dollars(6_000))
+            ],
+            "{command}"
+        );
+        assert_eq!(
+            shown(&format!("{command} desc:Swap")),
+            [
+                ("(not itemised)".to_string(), euros.clone()),
+                ("Total".to_string(), euros.clone())
+            ],
+            "{command}"
+        );
+        assert_eq!(
+            shown(command).last().expect("a total").1,
+            add(&euros, &dollars(6_000)),
+            "{command}"
+        );
+    }
+}
+
 #[test]
 fn pivot_groups_aging_and_names_trial_balance_rows() {
     let table = run(&books(), "aging receivable --pivot region -e 2026-11-01").expect("runs");
@@ -175,6 +225,26 @@ fn several_journals_are_read_as_one() {
         .map(|r| (r.name.as_str(), r.cells[0].value.clone()))
         .collect();
     assert_eq!(balances, [("Acme", dollars(6_000))]);
+}
+
+/// An account declared in two of the journals has both declarations' tags.
+#[test]
+fn an_account_declared_in_several_journals_keeps_every_tag() {
+    let books = inputs(
+        &[
+            (
+                "a.journal",
+                "account pantry  ; type: X, need: yes\n\n\
+                 2026-10-01 x\n    pantry  $3\n    assets:cash\n",
+            ),
+            ("b.journal", "account pantry  ; shop: local\n"),
+        ],
+        &["a.journal", "b.journal"],
+    );
+    for query in ["tag:need", "tag:shop", "type:X"] {
+        let table = run(&books, &format!("ledger {query} -e 2026-11-01")).expect("runs");
+        assert_eq!(table.rows.len(), 1, "{query}");
+    }
 }
 
 #[test]
@@ -349,6 +419,10 @@ proptest! {
             let aged = aging.rows.iter().find(|r| r.name == row.name).expect("same parties");
             prop_assert_eq!(nonzero(row.cells[0].value.clone()), nonzero(aged.total.clone().expect("total").value));
         }
+
+        // Picking the invoices changes no invoice, and adds nothing.
+        let picked = run(&books, &format!("balances receivable tag:invoice -e {end}")).expect("picked");
+        prop_assert!(picked.rows.iter().all(|r| r.name != "(not itemised)"));
 
         let trial = run(&books, &format!("trial-balance -e {end}")).expect("trial balance");
         prop_assert_eq!(grand(&trial, 0), grand(&trial, 1));

@@ -6,7 +6,8 @@
 //! - **the tracker**: its account name, an alias, or a `:`-boundary suffix
 //!   (`run`, `fitness:run`), which must name one tracker. Account names with
 //!   spaces work (the longest run of words that names one wins);
-//! - **a value**: a number (`3.1`, `-2`), optionally with the tracker's unit
+//! - **a value**: a number (`3.1`, `-2`, and `3,1` in books that write
+//!   decimals with a comma: [`super::number`]), optionally with the tracker's unit
 //!   attached or next (`3.1mi`, `3.1 mi`); for a duration also `45m`,
 //!   `1h30m`, `1.5h`, or a time range `9:00-10:30` (a timeclock session).
 //!   A check needs none;
@@ -31,6 +32,7 @@ use ledgeline_core::Dec;
 use super::TrackError;
 use super::entry::{LogRequest, Value};
 use super::model::{Kind, Tracker, Trackers};
+use super::number::{Mark, leading};
 use crate::render::dates::Day;
 
 /// A quick-log line, read.
@@ -67,8 +69,9 @@ impl QuickLog {
 enum Word<'a> {
     Date(String),
     Tag(&'a str, &'a str),
-    /// A number and whatever follows it in the same word (`mi`, `h30m`).
-    Number(Dec, &'a str),
+    /// A number as typed and whatever follows it in the same word (`mi`,
+    /// `h30m`).
+    Number(&'a str, &'a str),
     Range(u32, u32),
     Text(&'a str),
 }
@@ -202,7 +205,7 @@ pub fn parse_with(
                     }
                     None => suffix,
                 };
-                value = Some(number_value(tracker, *n, suffix)?);
+                value = Some(number_value(tracker, n, suffix)?);
             }
             Word::Range(start, end) if value.is_none() => {
                 if tracker.kind != Kind::Duration {
@@ -273,11 +276,11 @@ pub fn value(tracker: &Tracker, text: &str) -> Result<Value, TrackError> {
             Ok(Value::Span { start, end })
         }
         [number] => {
-            let (n, suffix) = leading_number(number).ok_or_else(unreadable)?;
+            let (n, suffix) = leading(number).ok_or_else(unreadable)?;
             number_value(tracker, n, suffix)
         }
         [number, unit] => {
-            let (n, suffix) = leading_number(number).ok_or_else(unreadable)?;
+            let (n, suffix) = leading(number).ok_or_else(unreadable)?;
             if !suffix.is_empty() {
                 return Err(unreadable());
             }
@@ -308,7 +311,7 @@ fn classify<'a>(word: &'a str, today: Day, names_tracker: &dyn Fn(&str) -> bool)
     if let Some((start, end)) = time_range(word) {
         return Word::Range(start, end);
     }
-    if let Some((number, rest)) = leading_number(word) {
+    if let Some((number, rest)) = leading(word) {
         return Word::Number(number, rest);
     }
     if let Some((name, value)) = word.split_once(':')
@@ -390,20 +393,6 @@ fn clock(text: &str) -> Option<u32> {
     (h < 24 && m < 60 && text.len() <= 5).then_some(h * 3600 + m * 60)
 }
 
-/// A word's leading number (`3.1`, `-2`, `.5`) and the rest of the word.
-fn leading_number(word: &str) -> Option<(Dec, &str)> {
-    let end = word
-        .char_indices()
-        .find(|&(i, c)| !(c.is_ascii_digit() || c == '.' || (i == 0 && matches!(c, '-' | '+'))))
-        .map_or(word.len(), |(i, _)| i);
-    let digits = &word[..end];
-    if !digits.chars().any(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let number = Dec::parse(digits.trim_start_matches('+'), '.').ok()?;
-    Some((number, &word[end..]))
-}
-
 /// Whether `word` is `tracker`'s unit (or a duration's hour/minute word).
 fn is_unit(tracker: &Tracker, word: &str) -> bool {
     names_unit(tracker, word) || (tracker.kind == Kind::Duration && duration_unit(word).is_some())
@@ -419,7 +408,7 @@ fn names_unit(tracker: &Tracker, word: &str) -> bool {
 }
 
 /// `word` after a number isn't the tracker's unit.
-fn not_the_unit(tracker: &Tracker, word: &str) -> TrackError {
+pub(super) fn not_the_unit(tracker: &Tracker, word: &str) -> TrackError {
     TrackError::Invalid(match tracker.unit.as_deref() {
         Some(unit) => format!(
             "`{word}` is not {}'s unit; it is counted in {unit} (put a note after `;`)",
@@ -433,7 +422,7 @@ fn not_the_unit(tracker: &Tracker, word: &str) -> TrackError {
 }
 
 /// Minutes per unit for `h`/`m` words.
-fn duration_unit(word: &str) -> Option<i128> {
+pub(super) fn duration_unit(word: &str) -> Option<i128> {
     match word.to_ascii_lowercase().as_str() {
         "h" | "hr" | "hrs" | "hour" | "hours" => Some(60),
         "m" | "min" | "mins" | "minute" | "minutes" => Some(1),
@@ -442,20 +431,32 @@ fn duration_unit(word: &str) -> Option<i128> {
 }
 
 /// The value of `number` followed by `suffix` for `tracker`.
-fn number_value(tracker: &Tracker, number: Dec, suffix: &str) -> Result<Value, TrackError> {
-    if suffix.is_empty() || names_unit(tracker, suffix) {
+fn number_value(tracker: &Tracker, number: &str, suffix: &str) -> Result<Value, TrackError> {
+    let in_unit = suffix.is_empty() || names_unit(tracker, suffix);
+    if !in_unit && tracker.kind != Kind::Duration {
+        return Err(not_the_unit(tracker, suffix));
+    }
+    let number = tracker.mark.read(number).map_err(TrackError::Invalid)?;
+    if in_unit {
         return Ok(Value::Number(number));
     }
-    if tracker.kind == Kind::Duration
-        && let Some(hours) = duration_hours(number, suffix)
+    if let Some(per) = minutes_per_unit(tracker)
+        && let Some(minutes) = duration_minutes(number, suffix, tracker.mark)
+        && let Ok((duration, _)) = minutes.div(Dec::new(per, 0), 6)
     {
-        return Ok(Value::Number(hours));
+        return Ok(Value::Number(duration.normalized()));
     }
     Err(not_the_unit(tracker, suffix))
 }
 
-/// `1h30m`, `45m`, `1.5h` (after the leading number) as hours.
-fn duration_hours(first: Dec, suffix: &str) -> Option<Dec> {
+/// The minutes in one of a duration tracker's unit (hours when it has none),
+/// or `None` when it counts something a time can't be turned into.
+pub(super) fn minutes_per_unit(tracker: &Tracker) -> Option<i128> {
+    tracker.unit.as_deref().map_or(Some(60), duration_unit)
+}
+
+/// `1h30m`, `45m`, `1.5h` (after the leading number) as minutes.
+fn duration_minutes(first: Dec, suffix: &str, mark: Mark) -> Option<Dec> {
     let mut minutes = Dec::zero();
     let mut number = Some(first);
     let mut rest = suffix;
@@ -463,9 +464,9 @@ fn duration_hours(first: Dec, suffix: &str) -> Option<Dec> {
         let n = match number.take() {
             Some(n) => n,
             None => {
-                let (n, after) = leading_number(rest)?;
+                let (n, after) = leading(rest)?;
                 rest = after;
-                n
+                mark.read(n).ok()?
             }
         };
         let unit_end = rest
@@ -476,8 +477,7 @@ fn duration_hours(first: Dec, suffix: &str) -> Option<Dec> {
         minutes = minutes.add(n.mul(Dec::new(per, 0)).ok()?).ok()?;
         rest = &rest[unit_end..];
     }
-    let (hours, _) = minutes.div(Dec::new(60, 0), 6).ok()?;
-    Some(hours.normalized())
+    Some(minutes)
 }
 
 #[cfg(test)]

@@ -133,13 +133,11 @@ fn balancing_a_wide_transaction_does_not_scale_quadratically() {
     // list, so N distinct commodities cost N²/2 comparisons. Doubling the
     // postings should roughly double the work; quadratic makes it quadruple.
     //
-    // Each size is timed several times and the fastest run kept. A single
-    // millisecond-scale sample is at the mercy of one preemption on a shared CI
-    // runner (one such run measured 9.6x); the minimum is the run nothing
-    // interrupted, which is the one that reflects the algorithm.
+    // Each size is timed several times and the fastest run kept, since a single
+    // millisecond-scale sample is at the mercy of one preemption.
     let time = |n: usize| {
         let text = wide_transaction(n);
-        (0..5)
+        (0..3)
             .map(|_| {
                 let start = Instant::now();
                 let journal = parse_journal(&text, "wide.journal").expect("the journal balances");
@@ -154,14 +152,29 @@ fn balancing_a_wide_transaction_does_not_scale_quadratically() {
     // that pays for them.
     let _ = time(500);
 
-    let small = time(2_000);
-    let large = time(8_000);
-    // 4x the input. Linear predicts ~4x, quadratic ~16x; 8 separates them with
-    // room for scheduling noise on a loaded machine.
-    let ratio = large.as_secs_f64() / small.as_secs_f64().max(f64::MIN_POSITIVE);
+    // 4x the input. Linear predicts ~4x, quadratic ~16x; 8 separates them, at
+    // sizes where the quadratic part would outweigh the rest of the parse.
+    //
+    // One comparison is not enough on a shared CI runner: a busy spell can
+    // outlast every run of one size (8.3x and 9.6x were both measured on
+    // linear code). It cannot make quadratic code look linear every time, nor
+    // linear code look quadratic every time, so the closest of several rounds
+    // decides, and the first one under the limit ends the test.
+    let rounds: Vec<f64> = (0..5)
+        .scan(false, |done, _| {
+            if *done {
+                return None;
+            }
+            let small = time(5_000);
+            let large = time(20_000);
+            let ratio = large.as_secs_f64() / small.as_secs_f64().max(f64::MIN_POSITIVE);
+            *done = ratio < 8.0;
+            Some(ratio)
+        })
+        .collect();
     assert!(
-        ratio < 8.0,
-        "4x the postings took {ratio:.1}x the time ({small:?} -> {large:?}); \
+        rounds.iter().any(|ratio| *ratio < 8.0),
+        "4x the postings took {rounds:.1?}x the time, in every round; \
          that is quadratic, not linear"
     );
 }

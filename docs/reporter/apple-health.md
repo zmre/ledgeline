@@ -92,7 +92,7 @@ The two are never used together, because every day would count twice. For the sa
 - A Watch has to send its data to the iPhone first.
 - An iPad has Health data only when it syncs through iCloud, so let the iPhone write if you can.
 - Graph and Dashboard widgets change when Reporter writes the file.
-- Each update rewrites the last two weeks, or more when Reporter hasn't run for longer. Older days stay as they are, even if you limit how far back Reporter can see. **Read Again** in Settings → Apple Health replaces every day since the start.
+- Each update rewrites the last two weeks, or more when Reporter hasn't run for longer or Health was off. Older days stay as they are, even if you limit how far back Reporter can see. **Read Again** in Settings → Apple Health replaces every day since the start.
 
 Your other devices see new figures when your cloud folder delivers the CSV.
 

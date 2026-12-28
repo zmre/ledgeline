@@ -25,9 +25,9 @@
 // # Load and save seams
 //
 // Loading and saving files live in `fileStore`. What they need from here is already
-// here: [`adopt`] replaces the whole scenario and resets `dirty` (a load), and
-// [`markSaved`] clears `dirty` without touching the scenario (a save). Nothing
-// else writes `dirty`, so "is there unsaved work" has exactly one answer.
+// here: [`adopt`] replaces the whole scenario and resets `dirty` (a load, or a
+// save's echo), and nothing else clears `dirty`, so "is there unsaved work" has
+// exactly one answer.
 
 import {LedgelineApi} from "#lib/api/native.js";
 import type {CommodityQuery} from "#lib/components/commodityChoice.js";
@@ -241,17 +241,14 @@ export const scenarioStore = {
         seedDepth = seededAt;
     },
 
-    /** The scenario was written to disk unchanged, so there is no unsaved work. */
-    markSaved(): void {
-        dirty = false;
-    },
-
     /**
      * Seed the table once per (server, reconnect), and never over unsaved work.
      *
      * The `dirty` guard is what makes a reconnect safe: the engine restarting
      * under a half-edited scenario must not silently replace it with an average
-     * of the user's history.
+     * of the user's history. The revision guard is the same promise for a file
+     * opened while the seed was on its way: it is not dirty, but it is not the
+     * scenario this seed was asked for either.
      */
     async ensureSeeded(serverUrl: string, nonce: number, depth: number): Promise<void> {
         // Not keyed on `depth`: a seed is a starting point, and moving the
@@ -260,18 +257,21 @@ export const scenarioStore = {
         const key = `${nonce}|${serverUrl}`;
         if (key === seedKey) return;
         seedKey = key;
+        const before = revision;
         await seed.load(serverUrl, depth);
-        if (seed.value !== null && !dirty) this.adopt(seed.value, depth);
+        if (seed.status === "ready" && seed.value !== null && !dirty && revision === before) this.adopt(seed.value, depth);
     },
 
     /**
      * Re-read the seed at `depth` unconditionally, discarding the current
      * table — a Retry, or the page's "Re-seed at depth N", which it only
-     * offers over an untouched seed.
+     * offers over an untouched seed. A file opened before the answer arrives is
+     * kept: the discarding was asked of the table that was there.
      */
     async reseed(serverUrl: string, depth: number): Promise<void> {
+        const before = adoptedAt;
         await seed.load(serverUrl, depth);
-        if (seed.value !== null && seed.query === depth) this.adopt(seed.value, depth);
+        if (seed.status === "ready" && seed.value !== null && seed.query === depth && adoptedAt === before) this.adopt(seed.value, depth);
     },
 
     /**

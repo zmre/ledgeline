@@ -1331,10 +1331,10 @@ pub(crate) fn income_statement_windows(
 /// conversion decides.
 ///
 /// Each kept posting is valued at its own date (hledger's `--value=then`), so
-/// a line is what its postings were worth when they happened, and the Budget
-/// column's goals are valued at `to`. Everything after the posting pass is
-/// [`income_statement_grouped`]'s, so the two read the same sections, groups
-/// and ladder.
+/// a line is what its postings were worth when they happened, and each of the
+/// Budget column's goals is valued on the day its rule fires. Everything after
+/// the posting pass is [`income_statement_grouped`]'s, so the two read the same
+/// sections, groups and ladder.
 ///
 /// # Errors
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing on

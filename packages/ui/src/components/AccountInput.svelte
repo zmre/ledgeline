@@ -15,6 +15,7 @@
     // fix for a real bug: in the transaction popup this component was passed no
     // `onCancel`, so Escape did nothing locally and bubbled to the modal wrapper,
     // discarding the whole half-typed transaction.
+    import {imeComposing} from "#ui/keys/ime.js";
     import {tick} from "svelte";
     import {TYPING_ATTRIBUTE} from "#ui/ui/typing.js";
     import {pressGuard} from "#ui/ui/pressGuard.js";
@@ -148,7 +149,7 @@
     function onKeydown(event: KeyboardEvent): void {
         // Mid-composition every keystroke is provisional; committing or
         // navigating on one would eat a half-typed character.
-        if (event.isComposing) return;
+        if (imeComposing(event)) return;
         if (passAltArrows && event.altKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) return;
 
         if (event.key === "Escape") {

@@ -1265,8 +1265,9 @@ pub(crate) fn flags_of(diagnostics: &Diagnostics, position: usize) -> Vec<WireFl
 /// subtree's change and balance in `balanceCommodity` (or the default) and
 /// the assertion marks on it. The marks never depend on the filter, nor does
 /// the balance unless there is a search (`q`): then it sums only the
-/// transactions the filter keeps, dates aside, as `hledger reg -H ACCT QUERY`
-/// does — a date range still only hides rows. An account with no posting in
+/// transactions the filter keeps, dates aside (the range's and the search's
+/// own `date:` terms), as `hledger reg -H ACCT QUERY` does — dates only hide
+/// rows. An account with no posting in
 /// its subtree is a `400`. Without
 /// `balance` (or with it empty) there is no `running`.
 pub(crate) async fn rows(

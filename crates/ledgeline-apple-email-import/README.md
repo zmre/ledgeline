@@ -242,6 +242,11 @@ and the commented examples show how to name the subscription Apple leaves
 unnamed (app and item both `Monthly`) by its price, and how to send a
 family member's card to a clearing account of its own.
 
+**Currencies.** The rules write dollars (USD, CAD, AUD, NZD, HKD, SGD and
+TWD) as `$` and any other currency with its code: `EUR 9.99`. If your journal
+writes yours another way, add a block such as `if %currency ^EUR$` with
+`currency €` under it.
+
 **Re-importing.** Each row has a stable `id` (`<order id>-<line>`), and the
 example rules say `dedup uid %id`, so `hledger import` skips exactly the items
 it has already imported, including a receipt that arrives late with an

@@ -121,7 +121,35 @@ pub async fn lock_run(
 
 /// One run asked for at `now`. Never fails: every outcome is in the answer
 /// and in `sync-state.json`.
+///
+/// It runs as a task of its own, so it finishes even when whoever asked goes
+/// away (a closed tab drops the request, and the future with it): stopping
+/// between the journal and the record of what was imported would import the
+/// same rows again.
 pub async fn run<H: SyncHost>(state: &H, now: i64, request: &Request) -> WireSyncRun {
+    let (host, request) = (state.clone(), request.clone());
+    finish(tokio::spawn(
+        async move { run_here(&host, now, &request).await },
+    ))
+    .await
+}
+
+/// What `task` answers. Its panic goes on in the caller, as if it had been
+/// awaited in place.
+pub(super) async fn finish<T>(task: tokio::task::JoinHandle<T>) -> T {
+    match task.await {
+        Ok(answer) => answer,
+        Err(error) => match error.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            // Only a runtime that is shutting down cancels it, and this
+            // caller goes with it.
+            Err(_) => std::future::pending().await,
+        },
+    }
+}
+
+/// [`run`], in place.
+async fn run_here<H: SyncHost>(state: &H, now: i64, request: &Request) -> WireSyncRun {
     let session = state.session();
     let (_one_at_a_time, clock) = lock_run(session.run_lock(), now).await;
     let now = clock.now();
@@ -1401,6 +1429,17 @@ impl Failure {
 pub fn account_unit(connection_name: &str, label: &str, key: &str) -> String {
     let prefix: String = key.chars().take(6).collect();
     format!("{}/{}-{prefix}", slug(connection_name), slug(label))
+}
+
+/// The CSVs [`keep_fetched`] still has in the cache for `unit`, newest first.
+pub fn kept_fetches<H: SyncHost>(state: &H, unit: &str) -> Vec<std::path::PathBuf> {
+    match (state.books().storage(), state.cache_dir()) {
+        (Some(location), Some(cache)) => {
+            let books = super::shared::BooksKey::of(&location);
+            super::fetched::kept_in_cache(&cache, &books, unit)
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// Keep a fetched or converted CSV: in the cache for

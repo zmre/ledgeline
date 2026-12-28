@@ -8,6 +8,7 @@
      differs between the two apps (`config`); see `../api.ts`. -->
 <script lang="ts">
     import {tick, untrack} from "svelte";
+    import {activateFocused} from "#ui/keys/activateFocused.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {listCursor} from "#ui/ui/listCursor.svelte.js";
@@ -78,15 +79,19 @@
     let filterInput = $state<HTMLInputElement | null>(null);
     let newInput = $state<HTMLInputElement | null>(null);
     let bulkKeySelect = $state<HTMLSelectElement | null>(null);
+    let sheet = $state<AccountSheet | null>(null);
 
     const editable = $derived(listing.editable);
     const declared = $derived(declarations(listing.files));
     const rows = $derived.by(() => {
         const merged = mergedRows(accountNames, listing.files, listing.accounts);
-        if (draft !== null && !merged.some((row) => row.name === draft)) merged.unshift({name: draft, entry: null, info: null});
+        // A new name, and an account being edited whose declaration went away on disk, are in no listing.
+        for (const kept of [draft, sheetDirty ? openName : null]) {
+            if (kept !== null && !merged.some((row) => row.name === kept)) merged.unshift({name: kept, entry: null, info: null});
+        }
         return merged;
     });
-    const childrenOf = $derived(childrenIndex(rows));
+    const childrenOf = $derived(childrenIndex(rows, declared));
 
     function factsOf(row: AccountRow): RowFacts {
         const form = toForm(row.name, row.entry);
@@ -109,7 +114,10 @@
     const facts = $derived(new Map(rows.map((row) => [row.name, factsOf(row)])));
     const factOf = (name: string): RowFacts => facts.get(name) ?? {type: null, tracker: null, attention: 0, closed: null};
     const counts = $derived(Object.fromEntries(VIEWS.map((v) => [v, rows.filter((row) => inView(factOf(row.name), v)).length])) as Record<AccountView, number>);
-    const visible = $derived(rows.filter((row) => row.name === draft || (inView(factOf(row.name), view) && matchesQuery(row, factOf(row.name), query))));
+    // The open account stays listed whatever the filter says: its sheet, and any edits in it, live under its row.
+    const visible = $derived(
+        rows.filter((row) => row.name === draft || row.name === openName || (inView(factOf(row.name), view) && matchesQuery(row, factOf(row.name), query)))
+    );
     const openRow = $derived(openName === null ? null : (rows.find((row) => row.name === openName) ?? null));
 
     const cursor = listCursor(
@@ -122,16 +130,20 @@
     const bulkTag = $derived(bulkKey === "other" ? bulkOther.trim() : bulkKey);
     const bulkOptions = $derived(specFor(bulkTag)?.kind === "closed" ? (specFor(bulkTag)?.options ?? []) : []);
     let bulkRemove = $state(false);
+    /** What a save would write: a tag with a fixed list takes only what is on it. */
+    const bulkWrites = $derived(
+        bulkTag === CLEARING_TAG || (bulkOptions.length > 0 && !bulkOptions.some((option) => option.value === bulkValue)) ? "" : bulkValue
+    );
     const bulkPlan = $derived(
         selection.size === 0 || bulkTag === ""
             ? null
-            : planBulk([...selection], {key: bulkTag, value: bulkRemove ? null : bulkTag === CLEARING_TAG ? "" : bulkValue}, listing.files, (name) =>
+            : planBulk([...selection], {key: bulkTag, value: bulkRemove ? null : bulkWrites}, listing.files, (name) =>
                   targetFileFor(name, listing.files, declared)
               )
     );
     const pending = $derived(new Map((bulkPlan?.lines ?? []).filter((line) => !line.same).map((line) => [line.name, line])));
     const bulkReady = $derived(
-        bulkPlan !== null && bulkPlan.changed > 0 && bulkPlan.problem === null && (bulkRemove || bulkTag === CLEARING_TAG || bulkValue.trim() !== "")
+        bulkPlan !== null && bulkPlan.changed > 0 && bulkPlan.problem === null && (bulkRemove || bulkTag === CLEARING_TAG || bulkWrites.trim() !== "")
     );
 
     function toggle(name: string): void {
@@ -199,11 +211,19 @@
             return;
         }
         notice = null;
+        renamedTo = null;
         openName = name;
         const at = visible.findIndex((row) => row.name === name);
         if (at !== -1) cursor.to(at);
         void scrollTo(name).then(() => document.querySelector<HTMLElement>("[data-testid='accounts-sheet']")?.focus());
     }
+
+    /** The account just renamed to: opened once the reloaded listing has it. */
+    let renamedTo = $state<string | null>(null);
+    $effect(() => {
+        const to = renamedTo;
+        if (to !== null && rows.some((row) => row.name === to)) untrack(() => open(to));
+    });
 
     function close(): void {
         if (openName !== null && draft === openName) draft = null;
@@ -261,10 +281,19 @@
         config.reload();
     }
 
-    function move(delta: number): void {
-        cursor.move(delta);
+    /** Run a cursor move and show the row. A button left focused by a click lets go, so Enter and Space act on that row. */
+    function moveCursor(move: () => void): void {
+        move();
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && focused.matches("button, input")) focused.blur();
         const row = cursor.item;
         if (row !== null) void scrollTo(row.name);
+    }
+
+    /** Enter, unless a focused button wants it: a row's own button is the row, and a checkbox does nothing with Enter. */
+    function openFromKey(): void {
+        if (activateFocused("[data-testid='accounts-row-open'], input")) return;
+        if (cursor.item !== null) open(cursor.item.name);
     }
 
     const group = untrack(() => config.keyGroup);
@@ -272,13 +301,13 @@
         id: "accounts-list",
         priority: PRIORITY.widget,
         bindings: [
-            {keys: "j", label: "Next account", group, run: () => move(1)},
-            {keys: "ArrowDown", label: "Next account", group, run: () => move(1), help: false},
-            {keys: "k", label: "Previous account", group, run: () => move(-1)},
-            {keys: "ArrowUp", label: "Previous account", group, run: () => move(-1), help: false},
-            {keys: "g g", label: "First account", group, run: () => (cursor.first(), void scrollTo(cursor.item?.name ?? ""))},
-            {keys: "G", label: "Last account", group, run: () => (cursor.last(), void scrollTo(cursor.item?.name ?? ""))},
-            {keys: "Enter", label: "Open the account", group, enabled: () => cursor.item !== null, run: () => cursor.item !== null && open(cursor.item.name)},
+            {keys: "j", label: "Next account", group, run: () => moveCursor(() => cursor.move(1))},
+            {keys: "ArrowDown", label: "Next account", group, run: () => moveCursor(() => cursor.move(1)), help: false},
+            {keys: "k", label: "Previous account", group, run: () => moveCursor(() => cursor.move(-1))},
+            {keys: "ArrowUp", label: "Previous account", group, run: () => moveCursor(() => cursor.move(-1)), help: false},
+            {keys: "g g", label: "First account", group, run: () => moveCursor(() => cursor.first())},
+            {keys: "G", label: "Last account", group, run: () => moveCursor(() => cursor.last())},
+            {keys: "Enter", label: "Open the account", group, enabled: () => cursor.item !== null, run: openFromKey},
             {keys: "e", label: "Edit the account", group, enabled: () => cursor.item !== null, run: () => cursor.item !== null && open(cursor.item.name)},
             {keys: "/", label: "Filter (type:X, track:, undeclared, closed)", group, run: () => filterInput?.focus()},
             {keys: "n", label: "New account", group, enabled: () => editable, run: startNew},
@@ -287,7 +316,10 @@
                 label: "Select or deselect for bulk",
                 group,
                 enabled: () => editable && cursor.item !== null,
-                run: () => cursor.item !== null && toggle(cursor.item.name),
+                run: () => {
+                    if (activateFocused("[data-testid='accounts-row-open']")) return;
+                    if (cursor.item !== null) toggle(cursor.item.name);
+                },
             },
             {
                 keys: "mod+a",
@@ -488,7 +520,7 @@
                                 class="text-left break-all hover:underline {row.entry === null ? 'italic' : ''}"
                                 aria-expanded={isOpen}
                                 title={row.entry === null ? `${row.name} (not declared)` : row.name}
-                                onclick={() => (isOpen ? close() : open(row.name))}
+                                onclick={() => (isOpen ? sheet?.requestClose() : open(row.name))}
                                 data-testid="accounts-row-open"
                             >
                                 <span class="text-muted">{row.name.slice(0, cut + 1)}</span>{row.name.slice(cut + 1)}
@@ -521,7 +553,7 @@
                                         </span>
                                     {:else}
                                         <span class="badge badge-soft font-mono badge-xs badge-success" data-testid="accounts-pending-chip">
-                                            + {tagText({name: bulkTag, value: bulkTag === CLEARING_TAG ? "" : bulkValue})}
+                                            + {tagText({name: bulkTag, value: bulkWrites})}
                                         </span>
                                     {/if}
                                 {/if}
@@ -532,6 +564,7 @@
                         <tr class="hover:bg-transparent">
                             <td colspan="7" class="p-1">
                                 <AccountSheet
+                                    bind:this={sheet}
                                     row={openRow}
                                     {listing}
                                     {declared}
@@ -545,7 +578,7 @@
                                     onRenamed={(to) => {
                                         openName = null;
                                         sheetDirty = false;
-                                        void tick().then(() => open(to));
+                                        renamedTo = to;
                                     }}
                                 />
                             </td>
@@ -568,7 +601,13 @@
         >
             <span class="font-medium">{selection.size} selected</span>
             <span class="text-xs text-muted">Set</span>
-            <select bind:this={bulkKeySelect} class="select-bordered select w-auto select-sm" bind:value={bulkKey} data-testid="accounts-bulk-key">
+            <select
+                bind:this={bulkKeySelect}
+                class="select-bordered select w-auto select-sm"
+                bind:value={bulkKey}
+                onchange={() => (bulkValue = "")}
+                data-testid="accounts-bulk-key"
+            >
                 {#each BULK_KEYS as key (key)}<option value={key}>{key}:</option>{/each}
                 <option value="other">other tag…</option>
             </select>

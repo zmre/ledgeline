@@ -331,29 +331,6 @@ fn source_line(form: &SourceForm) -> String {
     words.join(" ")
 }
 
-/// Replace a block body's source lines with `source`, keeping its display
-/// blocks as written (and their blank line).
-#[must_use]
-pub fn with_source(body: &str, source: &str) -> String {
-    let lf = body.replace("\r\n", "\n");
-    let lines: Vec<&str> = lf.lines().collect();
-    let start = lines
-        .iter()
-        .position(|l| !l.trim().is_empty())
-        .unwrap_or(lines.len());
-    let end = lines[start..]
-        .iter()
-        .position(|l| l.trim().is_empty())
-        .map_or(lines.len(), |n| start + n);
-    let rest = lines[end..].join("\n");
-    let rest = rest.trim_start_matches('\n');
-    if rest.trim().is_empty() {
-        format!("{}\n", source.trim_end())
-    } else {
-        format!("{}\n\n{}\n", source.trim_end(), rest.trim_end())
-    }
-}
-
 // ---------------------------------------------------------------------------
 // The schema the editor's forms are generated from
 // ---------------------------------------------------------------------------
@@ -640,19 +617,6 @@ mod tests {
         assert_eq!(
             built.error.as_deref(),
             Some("`--budget` doesn't apply to `register`")
-        );
-    }
-
-    #[test]
-    fn with_source_keeps_the_displays() {
-        assert_eq!(
-            with_source("bal x\n\nPie\n  donut\n", "bal y -M"),
-            "bal y -M\n\nPie\n  donut\n"
-        );
-        assert_eq!(with_source("bal x\n", "bal y"), "bal y\n");
-        assert_eq!(
-            with_source("# note\nbal x\n\nBar", "bal z"),
-            "bal z\n\nBar\n"
         );
     }
 

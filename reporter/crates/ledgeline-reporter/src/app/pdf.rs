@@ -11,10 +11,11 @@ use std::sync::Arc;
 use crate::session::find_root;
 use crate::{ExportArgs, PROBLEMS, usage};
 
-use super::AppState;
 use super::folder::Target;
 use super::mbr::MbrGate;
 use super::native::{Native, Printed};
+use super::storage::Storage;
+use super::{AppState, Follow};
 
 /// Run `export`.
 pub(crate) fn run_cli(args: &ExportArgs) -> ExitCode {
@@ -109,10 +110,12 @@ fn export(
     );
     let folder = {
         let _entered = runtime.enter();
-        state.open(&Target {
+        let target = Target {
             root: root.to_path_buf(),
             journal: None,
-        })?
+        };
+        let storage = Storage::Disk(target.root.clone());
+        state.open_in(&target, storage, Follow::Nothing)?
     };
     let router = super::router_with_gate(state, Security::local(token, port), Arc::clone(&gate));
     runtime.spawn(async move {

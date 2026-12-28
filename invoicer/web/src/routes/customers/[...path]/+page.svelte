@@ -38,6 +38,7 @@
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {editorBinding} from "#lib/externalEditor.svelte.js";
@@ -91,6 +92,8 @@
 
     let detail = $state<CustomerDetail | null>(null);
     let loadError = $state<Error | null>(null);
+    /** A live reload that failed while an older answer stays on screen. */
+    let refreshError = $state<Error | null>(null);
     const view = $derived<DataView>(loadError !== null ? "error" : detail !== null ? "data" : "loading");
 
     /** Read-only (the default) or the form. */
@@ -127,6 +130,7 @@
         original = editable(d.form);
         form = editable(d.form);
         loadError = null;
+        refreshError = null;
         conflict = false;
         stale = false;
     }
@@ -134,6 +138,7 @@
     function load(target: string): void {
         detail = null;
         loadError = null;
+        refreshError = null;
         saveError = null;
         savedNote = null;
         editing = false;
@@ -151,6 +156,7 @@
         fetchCustomer(target)
             .then((d) => {
                 if (target !== key || detail === null) return;
+                refreshError = null;
                 const noteChanged = d.hash !== detail.hash;
                 if (!dirty) {
                     apply(d);
@@ -163,7 +169,9 @@
                     detail = {...d, form: detail.form};
                 }
             })
-            .catch((e: unknown) => console.warn("customer:", e));
+            .catch((e: unknown) => {
+                if (target === key) refreshError = asError(e);
+            });
     }
 
     /** What the last save sent: "Apply my changes to the new version" sends it again. */
@@ -435,6 +443,7 @@
 
 <div class="mx-auto flex max-w-7xl flex-col gap-4">
     <a class="link text-sm link-hover" href={resolve("/customers")}>← Customers</a>
+    <RefreshFailed error={refreshError} onRetry={() => refresh(key)} testid="customer-refresh-failed" />
     <AsyncSection
         {view}
         value={detail}

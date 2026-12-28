@@ -46,6 +46,8 @@ struct FakeFeed {
     answers: HashMap<String, Answer>,
     asked: Mutex<Vec<String>>,
     calls: AtomicUsize,
+    /// Books to open while a profile is being fetched.
+    opens: Mutex<Option<(AppState, std::path::PathBuf)>>,
 }
 
 impl FakeFeed {
@@ -57,6 +59,7 @@ impl FakeFeed {
                 .collect(),
             asked: Mutex::new(Vec::new()),
             calls: AtomicUsize::new(0),
+            opens: Mutex::default(),
         })
     }
 
@@ -76,6 +79,9 @@ impl ProfileFeed for FakeFeed {
     async fn profile(&self, ticker: &str) -> Result<Option<YahooProfile>, ProfileError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.asked.lock().unwrap().push(ticker.to_string());
+        if let Some((state, next)) = self.opens.lock().unwrap().take() {
+            state.rebind_editor(next).expect("the other books open");
+        }
         match self.answers.get(ticker) {
             Some(Answer::Found(profile)) => Ok(Some(profile.clone())),
             Some(Answer::NotFound) | None => Ok(None),
@@ -217,6 +223,21 @@ const ALL: &str = "/api/holdings/profiles?symbols=AAPL,BAL,HOUSEFUND";
 // Merging
 // ---------------------------------------------------------------------------
 
+/// Profiles fetched for one ledger are kept beside it, not beside the ledger
+/// opened while they were on their way.
+#[tokio::test]
+async fn profiles_are_cached_beside_the_books_they_were_fetched_for() {
+    let (tree, other) = (Tree::new(), Tree::new());
+    let feed = FakeFeed::new([("AAPL", Answer::Found(apple()))]);
+    let state = tree.state(feed.clone());
+    *feed.opens.lock().unwrap() = Some((state.clone(), other.dir.path().join("main.journal")));
+
+    let (status, body) = get(state, "/api/holdings/profiles?symbols=AAPL").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(other.cache(), None);
+    assert!(tree.cache().is_some());
+}
+
 #[tokio::test]
 async fn yahoo_fills_what_tags_leave_open_and_a_tag_wins_its_dimension() {
     let tree = Tree::new();
@@ -288,6 +309,27 @@ async fn a_symbol_the_journal_does_not_know_is_omitted_and_never_looked_up() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["profiles"].as_array().unwrap().len(), 1);
     assert_eq!(feed.asked(), vec!["AAPL".to_string()]);
+}
+
+/// A stock bought or priced without a `commodity` line is the journal's own
+/// all the same.
+#[tokio::test]
+async fn a_symbol_with_no_commodity_directive_is_looked_up() {
+    let tree = Tree::new();
+    std::fs::write(
+        tree.dir.path().join("main.journal"),
+        "P 2026-01-06 VXUS $60.00\n\n2026-01-05 buy\n    assets:broker    10 VTI @ $200.00\n    assets:cash\n",
+    )
+    .expect("write journal");
+    let feed = FakeFeed::new([("VTI", Answer::Found(apple()))]);
+    let (status, body) = get(
+        tree.state(feed.clone()),
+        "/api/holdings/profiles?symbols=VTI,VXUS,NOTMINE",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["profiles"].as_array().unwrap().len(), 2, "{body}");
+    assert_eq!(feed.asked(), ["VTI", "VXUS"]);
 }
 
 #[tokio::test]

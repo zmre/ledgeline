@@ -1,9 +1,10 @@
 <!-- New block (`n`): a blank block opens in the
-     editor, or a tracker's block is added at once, after the focused block.
+     editor, or a tracker's block is added at once, at the end of the report.
      The filter field has the focus: typing filters the trackers (and picks
      the first match), ↑/↓ (or ctrl+n/p) move, Enter picks, Escape closes. -->
 <script lang="ts">
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {inView} from "#lib/keys/inView.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -70,7 +71,7 @@
     use:dismissible={{onDismiss: () => (editor.addOpen = false), trap: true}}
 >
     <div class="modal-box flex max-w-xl flex-col gap-2 p-3">
-        <h3 class="font-semibold">New block {app.focusedBlock === null ? "at the end" : "after this one"}</h3>
+        <h3 class="font-semibold">New block at the end</h3>
         <input
             bind:this={filter}
             class="input w-full input-sm"
@@ -84,14 +85,14 @@
             {onkeydown}
         />
         <ul id="add-block-list" class="menu max-h-[60vh] w-full flex-nowrap overflow-y-auto p-0" role="listbox" aria-label="Blocks">
-            <li role="option" id="add-block-0" aria-selected={selected === 0}>
+            <li role="option" id="add-block-0" aria-selected={selected === 0} use:inView={selected === 0}>
                 <button type="button" data-control tabindex="-1" class:menu-active={selected === 0} data-testid="add-blank" onclick={() => pick(0)}>
                     <span class="flex-1 text-left">A new block…</span><span class="text-xs text-base-content/60">opens the editor</span>
                 </button>
             </li>
             {#if trackers.length > 0}<li class="menu-title">From a tracker</li>{/if}
             {#each shown as tracker, i (tracker.account)}
-                <li role="option" id="add-block-{i + 1}" aria-selected={selected === i + 1}>
+                <li role="option" id="add-block-{i + 1}" aria-selected={selected === i + 1} use:inView={selected === i + 1}>
                     <button
                         type="button"
                         data-control

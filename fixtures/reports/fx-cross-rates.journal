@@ -1,4 +1,4 @@
-; Valuation-commodity fixture (CLEANUP.md HOLD-3) — a plain USD portfolio that a
+; Valuation-commodity fixture — a plain USD portfolio that a
 ; handful of unrelated FX cross-rates used to flip into a foreign base, zeroing
 ; the whole report.
 ;

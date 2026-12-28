@@ -22,7 +22,8 @@ import {running} from "#lib/stores/running.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
 import {connectFakeEngine, FAKE_ENGINE, FAKE_JOURNAL_INFO} from "#lib/testing/fakeEngine.js";
 import {balanceSeriesWire} from "#lib/testing/balanceSeriesFixture.js";
-import {showRows, summaryBody} from "#lib/testing/journalViewFixture.js";
+import {journalView} from "#lib/stores/journalView.svelte.js";
+import {showRows, summaryBody, VIEW_GENERATION} from "#lib/testing/journalViewFixture.js";
 import InsightsPanel from "./InsightsPanel.svelte";
 
 const STYLE: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
@@ -416,5 +417,36 @@ describe("COMPONENT InsightsPanel Commodities choice", () => {
         mount();
         await vi.waitFor(() => expect(screen.getByTestId("insights-commodities-error").textContent).toContain("GBP"));
         expect(screen.getByTestId("insights-commodities")).not.toBeNull();
+    });
+});
+
+describe("COMPONENT InsightsPanel when the summary fails", () => {
+    const FILTER = {from: null, to: null, accounts: new Set<string>(), query: ""};
+    const failure = () => new Response("the journal could not be read", {status: 500});
+    const header = (): string => document.querySelector(".collapse-title")?.textContent ?? "";
+
+    it("says why, with Retry, instead of zeros and an endless spinner", async () => {
+        await showRows(TXNS, {"/api/journal/summary": failure()});
+        await vi.waitFor(() => expect(journalView.summaryError).not.toBeNull());
+        mount();
+        expect(screen.getByTestId("insights-summary-error").textContent).toContain("the journal could not be read");
+        expect(screen.queryByText("Income")).toBeNull();
+        expect(screen.queryByLabelText("Loading chart")).toBeNull();
+        expect(header()).toContain("—");
+        expect(header()).not.toContain("0.00");
+
+        await showRows(TXNS, {"/api/journal/summary": SUMMARY, "/api/journal/chart": CHART});
+        journalView.retry();
+        await vi.waitFor(() => expect(header()).toContain("$2,800.00"));
+        expect(screen.queryByTestId("insights-summary-error")).toBeNull();
+    });
+
+    it("keeps the older figures through a failed refresh, and says they may be out of date", async () => {
+        mount();
+        await vi.waitFor(() => expect(header()).toContain("$2,800.00"));
+        vi.stubGlobal("fetch", () => Promise.resolve(failure()));
+        journalView.sync(FAKE_ENGINE, `${VIEW_GENERATION}-next`, FILTER);
+        await vi.waitFor(() => expect(document.body.textContent).toContain("What's shown may be out of date"));
+        expect(header()).toContain("$2,800.00");
     });
 });

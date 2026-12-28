@@ -144,11 +144,6 @@ const LATEST_LINE_BYTES: u64 = 12;
 /// is refused, low enough that the refusal still means something.
 const MAX_LATEST_BYTES: u64 = MAX_LATEST_RECORDS * LATEST_LINE_BYTES;
 
-/// The biggest `.seen.NAME` we will read. It grows by one `DATE KEY` line per
-/// record ever imported under that name, so years of a busy account reach
-/// megabytes; 64 MiB is still a bound worth having.
-const MAX_SEEN_BYTES: u64 = 64 * 1024 * 1024;
-
 /// The prefix of the run directory for a dry-run (or a commit's preflight)
 /// that should see the real dedup state. See [`Stage::run`].
 pub const RUN_WITH_LATEST: &str = "with-latest";
@@ -610,6 +605,7 @@ fn state_file(vault: &dyn Vault, dir: &VaultPath, file: &str, cap: u64) -> Lates
 }
 
 /// The name hledger keys its import state by.
+use super::headless::MAX_SEEN_BYTES;
 pub use super::headless::{latest_name, seen_name};
 
 /// Is `name` a single plain path component?

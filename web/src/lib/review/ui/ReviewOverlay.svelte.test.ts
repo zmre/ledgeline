@@ -285,6 +285,17 @@ describe("COMPONENT ReviewOverlay keys", () => {
         expect(reviewLaunch.kind).toBeNull();
     });
 
+    it("keeps the field on the Escape that ends a composition, as Safari reports it", async () => {
+        serve();
+        reviewLaunch.open("unknowns");
+        await mountOverlay();
+        const field = accountField();
+        field.focus();
+        await fireEvent.keyDown(field, {key: "Escape", keyCode: 229});
+        expect(document.activeElement).toBe(field);
+        expect(reviewLaunch.kind).toBe("unknowns");
+    });
+
     it("asks before closing a card with unsaved edits", async () => {
         serve();
         reviewLaunch.open("unknowns");

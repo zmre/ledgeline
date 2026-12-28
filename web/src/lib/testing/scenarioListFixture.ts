@@ -60,6 +60,7 @@ export const SEED_WIRE = {
 
 export const COMMISSION_FORM = {
     matchAccount: "income:salary",
+    matchAnywhere: false,
     extraQuery: "",
     postings: [{account: "expenses:taxes", kind: "percent", percent: {mantissa: "3", places: 0}, amount: null}],
     counter: "assets:checking",

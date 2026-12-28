@@ -87,6 +87,7 @@
 //! ([`latest_coin_close`]) and each backfilled week is priced at its Sunday.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -610,7 +611,7 @@ pub(crate) async fn run_once(state: &AppState, now: i64) {
         Ok((prefs, facts))
     })
     .await;
-    let Ok(Json((prefs, Some((ledger, facts))))) = gathered else {
+    let Ok(Json((prefs, Some((ledger, books, facts))))) = gathered else {
         return;
     };
 
@@ -636,7 +637,7 @@ pub(crate) async fn run_once(state: &AppState, now: i64) {
     let written = if fetched.outcomes.is_empty() {
         Ok(0)
     } else {
-        write(state, fetched.outcomes).await
+        write(state, books, fetched.outcomes).await
     };
     let (outcome, added) = match written {
         Ok(added) => {
@@ -651,7 +652,8 @@ pub(crate) async fn run_once(state: &AppState, now: i64) {
             };
             (outcome, added)
         }
-        // The user edited the file mid-run: quietly, the next tick retries.
+        // The user edited the file, or opened other books, mid-run: quietly,
+        // the next tick retries.
         Err(AppError::Conflict(_)) => (RunOutcome::Conflict, 0),
         Err(error) => {
             eprintln!("ledgeline: the automatic price update could not be written: {error}");
@@ -662,8 +664,12 @@ pub(crate) async fn run_once(state: &AppState, now: i64) {
 }
 
 /// The journal as the planner sees it, plus a name for which journal it is
-/// (for [`AutoPrices::plan`]'s memo reset).
-fn journal_facts(state: &AppState, now: i64) -> Result<(String, JournalFacts), AppError> {
+/// (for [`AutoPrices::plan`]'s memo reset) and its [`prices_api::main_key`],
+/// for [`write`].
+fn journal_facts(
+    state: &AppState,
+    now: i64,
+) -> Result<(String, Option<PathBuf>, JournalFacts), AppError> {
     let snapshot = state.snapshot();
     let journal = &snapshot.journal;
     let today = iso_from_days(now.div_euclid(SECONDS_PER_DAY));
@@ -702,11 +708,13 @@ fn journal_facts(state: &AppState, now: i64) -> Result<(String, JournalFacts), A
         );
     }
     let wanted: Vec<WirePriceSymbol> = symbols.iter().map(|held| held.symbol.clone()).collect();
-    let has_home = snapshot
-        .storage()
-        .is_some_and(|location| !prices_api::auto_routes(&location, journal, &wanted).is_empty());
+    let location = snapshot.storage();
+    let has_home = location
+        .as_deref()
+        .is_some_and(|location| !prices_api::auto_routes(location, journal, &wanted).is_empty());
     Ok((
         journal.source_name.clone(),
+        location.as_deref().map(prices_api::main_key),
         JournalFacts {
             editable: state.editing_enabled(),
             has_home,
@@ -900,7 +908,14 @@ async fn fetch_all(state: &AppState, plan: &FetchPlan, now: i64) -> Fetched {
 
 /// Write `outcomes` through the button's own pipeline, each symbol to its own
 /// file, under the journal write mutex, and count the lines written.
-async fn write(state: &AppState, outcomes: Vec<FetchOutcome>) -> Result<usize, AppError> {
+///
+/// `books` is the journal the closes were fetched for. Any other open by now
+/// is a conflict and gets none of them.
+async fn write(
+    state: &AppState,
+    books: Option<PathBuf>,
+    outcomes: Vec<FetchOutcome>,
+) -> Result<usize, AppError> {
     let _write = state.import_writes().lock().await;
     let writer = state.clone();
     let Json(added) = compute(move || {
@@ -909,6 +924,11 @@ async fn write(state: &AppState, outcomes: Vec<FetchOutcome>) -> Result<usize, A
             .map(|outcome| outcome.symbol.clone())
             .collect();
         let plan = prices_api::plan_update_with(&writer, prices_api::Fallback::Auto, symbols)?;
+        if !books.is_some_and(|main| plan.is_for(&main)) {
+            return Err(AppError::Conflict(
+                "another journal was opened meanwhile".to_string(),
+            ));
+        }
         let response = prices_api::apply_update(&writer, plan, outcomes)?;
         Ok(response
             .results

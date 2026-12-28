@@ -5,6 +5,7 @@
      as long as the dialog. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
+    import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY, type KeyGroup} from "#ui/keys/types.js";
     import type {AccountsApi} from "../api";
@@ -81,6 +82,7 @@
 
     function submit(event: SubmitEvent): void {
         event.preventDefault();
+        if (busy) return;
         if (preview !== null && !stale) void apply();
         else void runPreview();
     }
@@ -95,7 +97,11 @@
     const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 </script>
 
-<div class="fixed inset-0 z-50 flex items-start justify-center bg-base-300/60 p-4 pt-[10vh]" role="presentation">
+<div
+    class="fixed inset-0 z-50 flex items-start justify-center bg-base-300/60 p-4 pt-[10vh]"
+    role="presentation"
+    use:dismissible={{onDismiss: () => onClose(), trap: true}}
+>
     <div class="w-full max-w-lg" role="dialog" aria-modal="true" aria-label="Rename {from}">
         <form class="flex w-full flex-col gap-3 rounded-box bg-base-100 p-4 shadow-xl" onsubmit={submit} data-testid="accounts-rename">
             <h2 class="text-base font-semibold">Rename <code class="break-all">{from}</code></h2>
@@ -106,7 +112,7 @@
                     type="text"
                     class="input-bordered input w-full font-mono input-sm"
                     bind:value={to}
-                    disabled={busy}
+                    readonly={busy}
                     onkeydown={(event) => {
                         // Escape from inside the field closes too: the keymap skips text fields.
                         if (event.key === "Escape") {

@@ -6,6 +6,7 @@
 import {decToInput} from "#lib/api/editMapping.js";
 import type {WireScheduleSpecIn} from "#lib/api/native.js";
 import type {ISODate} from "#lib/domain/types.js";
+import type {Dec} from "#lib/domain/money.js";
 import type {AccrualRole, ContractKind, DueEntry, Party, ScheduleSpec, Term} from "./types";
 import {dayMonth} from "#lib/format/dates.js";
 
@@ -219,6 +220,9 @@ export function withCommentTags(comment: string, tags: readonly (readonly [strin
     return [head, ...keptRest].filter((line, at) => at === 0 || line !== "").join("\n");
 }
 
+/** A draft line's quantity as the engine reads it: always a `.`, whatever mark the books write. Never shown. */
+export const wireQuantity = (quantity: Dec): string => decToInput(quantity, ".");
+
 /** A draft's spec on the way to the wire. */
 export function draftToWire(draft: ScheduleDraft): WireScheduleSpecIn {
     const party = draft.party !== null && draft.party.name.trim() !== "" ? {kind: draft.party.kind, name: draft.party.name.trim()} : undefined;
@@ -253,7 +257,7 @@ export function specToDraft(spec: ScheduleSpec, txnDate: ISODate, contract: Cont
             sourceAccount: line.sourceAccount,
             targetAccount: line.targetAccount,
             commodity: line.total.commodity,
-            quantity: decToInput(line.total.quantity),
+            quantity: wireQuantity(line.total.quantity),
         })),
     };
 }

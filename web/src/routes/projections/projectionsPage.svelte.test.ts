@@ -318,6 +318,21 @@ describe("COMPONENT Projections page — what opens, and what a revisit keeps", 
         expect(view.container.textContent).not.toContain("report API");
     });
 
+    it("an edit made while a save is on its way stays unsaved work", async () => {
+        const page = await pageLoad(B);
+        const view = page.mount();
+        await vi.waitFor(() => expect(page.fileStore.currentId).toBe(B));
+        page.scenarioStore.commit({...page.scenarioStore.scenario, name: "Beta, edited"});
+
+        (await view.findByTestId("projection-save")).click();
+        page.scenarioStore.commit({...page.scenarioStore.scenario, name: "Beta, edited again"});
+        await vi.waitFor(() => expect(page.fileStore.saving).toBe(false));
+
+        expect(puts).toHaveLength(1);
+        expect(page.scenarioStore.scenario.name).toBe("Beta, edited again");
+        expect(page.scenarioStore.dirty).toBe(true);
+    });
+
     it("starring a file with unsaved edits keeps them, and the next save carries the star's revision", async () => {
         const page = await pageLoad(B);
         const view = page.mount();

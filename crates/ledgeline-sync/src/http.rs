@@ -558,15 +558,16 @@ impl Client {
     ///
     /// # Errors
     /// [`Error::Auth`] when the profile can't be applied to this host;
-    /// [`Error::Http`] for transport failures, exhausted retries and other
-    /// statuses (with the status and the start of the body).
+    /// [`Error::LoginRefused`] for a 401 or a 403; [`Error::Http`] for
+    /// transport failures, exhausted retries (a rate limit's 403 included)
+    /// and other statuses (with the status and the start of the body).
     pub async fn send(&self, req: PreparedRequest) -> Result<Response> {
         let described = req.describe();
         let (response, secrets) = self.send_logged_in(req).await?;
         if response.is_success() || response.is_not_modified() {
             Ok(response)
         } else {
-            Err(status_error(&described, &response, "", &secrets))
+            Err(final_error(&described, &response, &secrets))
         }
     }
 
@@ -803,6 +804,16 @@ fn quota_reset(headers: &HeaderMap, now: DateTime<Utc>) -> Option<Duration> {
         .flatten()
         .and_then(|reset| DateTime::from_timestamp(reset, 0))
         .map(|at| (at - now).to_std().unwrap_or(Duration::ZERO) + Duration::from_secs(1))
+}
+
+/// [`status_error`] for a status that isn't retried: a 401 or 403 here is
+/// the server refusing the login (a rate limit's 403 is retried, so it ends
+/// as an exhausted retry instead).
+fn final_error(described: &str, response: &Response, secrets: &[String]) -> Error {
+    match status_error(described, response, "", secrets) {
+        Error::Http(text) if matches!(response.status, 401 | 403) => Error::LoginRefused(text),
+        error => error,
+    }
 }
 
 /// The status and the start of the body, with any of `secrets` the server

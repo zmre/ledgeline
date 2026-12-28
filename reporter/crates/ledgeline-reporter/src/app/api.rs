@@ -3,7 +3,8 @@
 //!
 //! | Route | Auth | Answers |
 //! | --- | --- | --- |
-//! | `GET /api/version` | token | the app, its version, what the desktop can do |
+//! | `GET /api/version` | token | the app, its version, what the desktop can do, whether it can check for updates |
+//! | `GET /api/update`, `POST /api/update/check` | token | the check for a newer release ([`super::update`]) |
 //! | `POST /api/session` | token | the cookie report pages need ([`super::mbr`]) |
 //! | `GET /api/folder` | token | the open folder's reports, or `{open: false}` |
 //! | `GET /api/report?path=` | token | one report: journals, blocks, warnings |
@@ -135,23 +136,25 @@ pub(crate) fn token_routes() -> Router<AppState> {
         .route("/api/ui-prefs", get(ui_prefs).patch(patch_ui_prefs))
         .route("/api/open", post(open))
         .route("/api/export/pdf", post(export_pdf))
-        // MERGE SEAM (export): Excel saved through the same dialog and folder as PDF.
+        // Excel saved through the same dialog and folder as PDF.
         .route(
             "/api/export/xlsx",
             post(export_xlsx).layer(DefaultBodyLimit::max(MAX_XLSX_BYTES)),
         )
         .route("/api/companion/ledgeline", post(open_in_ledgeline))
-        // MERGE SEAM (editor): the block editor and report creation.
+        // The block editor and report creation.
         .merge(super::editor::routes())
-        // MERGE SEAM (layout): the dashboard layout editor.
+        // The dashboard layout editor.
         .merge(super::layout::routes())
-        // MERGE SEAM (track): Track's routes and the accounts editor's.
+        // Track's routes and the accounts editor's.
         .merge(super::track::routes())
-        // MERGE SEAM (samples): Open sample…
+        // Open sample…
         .merge(super::samples::routes())
         // "Edit markdown" in the user's own editor: the POST starts a
         // program, so it is token-only like everything here.
         .merge(super::external_editor::routes())
+        // The opt-in update check.
+        .merge(super::update::routes())
 }
 
 /// The routes report pages call with their session cookie.
@@ -189,10 +192,12 @@ pub(crate) fn body<T>(payload: Result<Json<T>, JsonRejection>) -> Result<T, ApiE
 
 async fn version(State(state): State<AppState>) -> Response {
     let capabilities = state.native().map(|n| n.capabilities()).unwrap_or_default();
+    let update = state.update().is_available() && !state.ui_prefs().is_browser();
     no_store_json(json!({
         "app": "ledgeline-reporter",
         "version": env!("CARGO_PKG_VERSION"),
         "capabilities": capabilities,
+        "updateCheck": if update { "available" } else { "unavailable" },
     }))
 }
 
@@ -210,7 +215,7 @@ async fn folder(State(state): State<AppState>) -> ApiResult {
 
 /// Whether `path` is one of `folder`'s reports.
 fn is_report(folder: &OpenFolder, path: &str) -> bool {
-    blocks::report_path(path).is_ok_and(|path| folder.report_root().load(&path).is_ok())
+    blocks::report_path(path).is_ok_and(|path| blocks::load(folder, &path).is_ok())
 }
 
 /// `GET /api/folder/last-report`: `{"path": …}`, the report viewed last in
@@ -303,7 +308,7 @@ async fn patch_ui_prefs(
     let body = body(payload)?;
     let patch = Patch::from_json(&prefs::SCHEMA, &body)?;
     let before = state.theme();
-    // MERGE SEAM (sync): "Keep dashboards updated" turned on syncs now.
+    // Turning on "Keep dashboards updated" syncs now.
     #[cfg(feature = "sync")]
     let woke = patch.sets_any(&[prefs::AUTO_SYNC]);
     let applied = {

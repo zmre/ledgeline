@@ -52,7 +52,6 @@ mod summaries;
 #[cfg(test)]
 mod tests;
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 
 use ledgeline_core::commands::{Answer, CommandError};
@@ -65,7 +64,7 @@ use ledgeline_core::wire::{account_tag_map, inherited_account_tags};
 use crate::engine::{Engine, EngineError, check_cells};
 use crate::root::Inputs;
 use crate::spec::{DataSpec, HledgerSpec, NativeCommand, NativeSpec};
-use crate::table::{DataTable, Mixed, Quantity, Show, Styles};
+use crate::table::{Cell, Column, DataTable, Mixed, Quantity, Row, Show, Styles, TableKind};
 
 pub use period::Window;
 
@@ -78,9 +77,11 @@ enum Clock {
     Fixed(String),
 }
 
-/// Computes Reporter's own report commands. Stateless apart from its clock;
-/// cheap enough that it keeps no cache (every command is one pass or two
-/// over an already parsed journal).
+/// Computes Reporter's own report commands, and hledger's
+/// ([`Self::run_hledger`]). Stateless apart from its clock: each run is a few
+/// passes over the journals, so its time grows with them. What hledger does
+/// on reading a journal (lots, costs, auto postings, checks) is done once for
+/// all the blocks over one [`Inputs`] that ask for it the same way.
 #[derive(Debug, Clone)]
 pub struct NativeEngine {
     clock: Clock,
@@ -125,12 +126,10 @@ impl NativeEngine {
     /// (a flag it doesn't take, no receivable account, a bad setting), or
     /// [`EngineError::TooManyCells`].
     pub fn run_native(&self, spec: &NativeSpec, inputs: &Inputs) -> Result<DataTable, EngineError> {
-        let journal = merged(inputs.parsed())
+        let journal = inputs
+            .joined()
             .ok_or_else(|| EngineError::Command("these books have no journal".into()))?;
-        // hledger infers the cost of an entry balanced by two commodities on
-        // every read, and values at cost through it.
-        let journal = ledgeline_core::implied_costs::apply_cow(journal);
-        let ctx = Ctx::new(spec, &journal, inputs.parsed(), &self.today())
+        let ctx = Ctx::new(spec, journal, inputs.parsed(), &self.today())
             .map_err(EngineError::Command)?;
         let table = match &spec.command {
             NativeCommand::Aging {
@@ -200,8 +199,7 @@ impl NativeEngine {
         let options = spec
             .report_options(&self.today())
             .map_err(|error| refusal(error.into()))?;
-        let files: Vec<&Journal> = inputs.parsed().iter().map(|p| &p.journal).collect();
-        let table = match ledgeline_core::commands::run(&files, &options).map_err(refusal)? {
+        let table = match inputs.run(&options).map_err(refusal)? {
             Answer::Transactions(transactions) => DataTable::from_transactions(&transactions),
             Answer::Balance(report) => DataTable::from_balance(&report, Show::of_spec(spec)),
             Answer::PeriodicBalance(report) => {
@@ -226,37 +224,52 @@ impl NativeEngine {
     }
 }
 
-/// The journals as one, as hledger reads several `-f` files: each file's
-/// transactions, declarations and prices in order. One journal is borrowed
-/// as it is; `None` for none (pre-flight never makes that).
-fn merged(parsed: &[ParsedJournal]) -> Option<Cow<'_, Journal>> {
-    match parsed {
-        [] => None,
-        [only] => Some(Cow::Borrowed(&only.journal)),
-        [first, rest @ ..] => {
-            let mut all = first.journal.clone();
-            for next in rest.iter().map(|p| &p.journal) {
-                all.transactions.extend(next.transactions.iter().cloned());
-                all.data_files.extend(next.data_files.iter().cloned());
-                all.time_transactions
-                    .extend(next.time_transactions.iter().cloned());
-                all.accounts.extend(next.accounts.iter().cloned());
-                all.prices = ledgeline_core::PriceTable::concat([&all.prices, &next.prices]);
-                all.commodity_tags
-                    .extend(next.commodity_tags.iter().cloned());
-                for (commodity, style) in &next.commodity_styles {
-                    if !all.commodity_styles.iter().any(|(c, _)| c == commodity) {
-                        all.commodity_styles
-                            .push((commodity.clone(), style.clone()));
-                    }
-                }
-                all.default_commodity = all
-                    .default_commodity
-                    .take()
-                    .or_else(|| next.default_commodity.clone());
-            }
-            Some(Cow::Owned(all))
-        }
+/// A row of amounts, with nothing else set.
+fn row(name: &str, label: &str, cells: Vec<Mixed>) -> Row {
+    Row {
+        name: name.to_string(),
+        label: label.to_string(),
+        depth: None,
+        section: None,
+        detail: None,
+        fields: Vec::new(),
+        cells: cells.into_iter().map(Cell::amount).collect(),
+        total: None,
+        average: None,
+    }
+}
+
+/// Columns that are not periods, one per label.
+fn named(labels: &[impl AsRef<str>]) -> Vec<Column> {
+    labels
+        .iter()
+        .map(|label| Column {
+            label: label.as_ref().to_string(),
+            period: None,
+        })
+        .collect()
+}
+
+/// A table of `kind` with no rows yet.
+fn table(
+    ctx: &Ctx<'_>,
+    kind: TableKind,
+    header: &str,
+    fields: &[&str],
+    columns: Vec<Column>,
+) -> DataTable {
+    DataTable {
+        kind,
+        title: None,
+        row_header: header.to_string(),
+        fields: fields.iter().map(|f| (*f).to_string()).collect(),
+        columns,
+        rows: Vec::new(),
+        sections: Vec::new(),
+        totals: None,
+        show: Show::default(),
+        styles: ctx.styles.clone(),
+        converted: None,
     }
 }
 

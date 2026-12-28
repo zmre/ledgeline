@@ -564,7 +564,7 @@ async fn command_token(argv: &[String]) -> Result<Secret> {
             .entry(argv.to_vec())
             .or_default(),
     );
-    cell.get_or_try_init(|| run_token_command(argv))
+    cell.get_or_try_init(|| run_token_command(argv, TOKEN_COMMAND_TIMEOUT))
         .await
         .cloned()
 }
@@ -583,7 +583,11 @@ fn forget_command_token(argv: &[String], used: &Secret) {
     }
 }
 
-async fn run_token_command(argv: &[String]) -> Result<Secret> {
+/// How long a profile's token command may take: enough to unlock a password
+/// manager by hand, but not forever, since a sync waits for it.
+const TOKEN_COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+async fn run_token_command(argv: &[String], limit: std::time::Duration) -> Result<Secret> {
     let (program, args) = argv
         .split_first()
         .ok_or_else(|| Error::Auth("the profile's token command is empty".to_string()))?;
@@ -593,7 +597,7 @@ async fn run_token_command(argv: &[String]) -> Result<Secret> {
         .filter_map(|(k, _)| k.into_string().ok())
         .filter(|k| k.starts_with(ENV_TOKEN))
         .collect();
-    let output = others
+    let run = others
         .iter()
         .fold(tokio::process::Command::new(program), |mut c, k| {
             c.env_remove(k);
@@ -602,8 +606,15 @@ async fn run_token_command(argv: &[String]) -> Result<Secret> {
         .args(args)
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true)
-        .output()
+        .output();
+    let output = tokio::time::timeout(limit, run)
         .await
+        .map_err(|_| {
+            Error::Auth(format!(
+                "{program} didn't answer within {} seconds; it may be waiting to be unlocked",
+                limit.as_secs()
+            ))
+        })?
         .map_err(|e| Error::Auth(format!("could not run {program}: {e}")))?;
     if !output.status.success() {
         // stderr is the tool's own complaint ("not logged in"); it doesn't
@@ -1206,6 +1217,18 @@ async fn blocking<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_token_command_that_never_answers_is_given_up_on() {
+        let argv = ["sleep".to_string(), "30".to_string()];
+        let started = std::time::Instant::now();
+        let error = run_token_command(&argv, std::time::Duration::from_millis(50))
+            .await
+            .expect_err("no token");
+        assert!(error.to_string().contains("sleep didn't answer"), "{error}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
 
     #[test]
     fn base64_matches_rfc4648() {

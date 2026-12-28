@@ -130,11 +130,24 @@ final class ClickableRow: NSView {
             content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
         ])
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
         setAccessibilityRole(.button)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// The label set on the line, else what it shows, read now: its figures
+    /// change without the line being made again.
+    override func accessibilityLabel() -> String? {
+        if let set = super.accessibilityLabel(), !set.isEmpty { return set }
+        return Self.texts(in: self).map { $0 == "▶" ? "running" : $0 }.joined(separator: ", ")
+    }
+
+    private static func texts(in view: NSView) -> [String] {
+        if let field = view as? NSTextField { return field.stringValue.isEmpty ? [] : [field.stringValue] }
+        return view.subviews.flatMap(texts)
+    }
 
     /// The whole line takes the click, labels included.
     override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }

@@ -38,6 +38,7 @@
     // Card mode / field mode as in review: single keys act on the card,
     // Escape leaves a field, then closes (asking first when edits would go).
     import {onDestroy, tick, untrack} from "svelte";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -176,12 +177,6 @@
     }
 
     /**
-     * A write's outcome: a conflict re-read everything; another failure stays
-     * on the card. Either way the descriptions typed (`kept`, as they were
-     * when the write went) stay on the card for the halves still showing:
-     * the re-read may have re-seeded it underneath (as in the review overlay).
-     */
-    /**
      * False once unmounted (as in MatchFocus): a write that lands after the
      * overlay closed must not settle its cards, or move focus into the
      * closing overlay while its outro plays.
@@ -191,6 +186,12 @@
         mounted = false;
     });
 
+    /**
+     * A write's outcome: a conflict re-read everything; another failure stays
+     * on the card. Either way the descriptions typed (`kept`, as they were
+     * when the write went) stay on the card for the halves still showing:
+     * the re-read may have re-seeded it underneath (as in the review overlay).
+     */
     function settle(outcome: MatchOutcome<unknown>, kept: Record<number, string>): boolean {
         if (!mounted) return false;
         if (outcome.ok) {
@@ -337,7 +338,7 @@
     function onKeydown(event: KeyboardEvent): void {
         finishMotion(stack);
         if (focused) return focusView?.onKeydown(event);
-        if (event.defaultPrevented || event.isComposing) return;
+        if (event.defaultPrevented || imeComposing(event)) return;
         if (event.key === "Escape" && isTypingTarget(event.target as TargetLike | null)) {
             event.preventDefault();
             void focusCard();

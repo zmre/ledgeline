@@ -27,13 +27,21 @@ These work on every chart type. A [table](#table) takes only `id`.
 | `unit` | text | The word after the number, in place of the commodity's name. It agrees with the number: `1 cloner`, `33 cloners`. |
 | `commodity` | a commodity | Which commodity to show when the data has several, such as `$` or `mi`. It picks one and doesn't rename it; that's `unit`. |
 | `invert` | `yes`, `no` | Flip the signs, so income and liabilities show positive. |
-| `limit` | a whole number | At most this many series; the rest fold into "(other)". |
+| `limit` | a whole number | At most this many series; the rest fold into "(other)". Streak and ActualVsGoal leave the rest out, and Streak shows six unless you set it. |
 | `fill` | `yes`, `no` | In a dashboard, grow the chart into the height its cell has to spare. See [Views and layout](views.md#filling-a-cell). |
 | `id` | an id | Pins the [block id](blocks.md#block-ids). |
 
 When the data holds more than one commodity and you don't give `commodity=`, the chart shows the first commodity in the totals row, and a warning names the others and the `commodity=` to write.
 
 A source that converts its amounts, to cost (`-B`) or to market value (`-V`, `-X`, `--value`, `--gain`), shows what they were converted to. Amounts with no cost or price can't be converted, so the chart leaves them out without a warning. The [expanded block](writing.md#expanding-a-block) and the block editor's preview say what is missing, such as "Not included: amounts in HRS with no cost.", and the table there lists those amounts. To chart them instead, name their commodity: `commodity=HRS`. You still get the warning when the amounts were converted to more than one commodity, or when none were converted.
+
+### Periods still to come
+
+`-p "this year"` gives a table a column for every month, December included. In May, Value, ValueChange, Average, `Top by=last`, Line and Calendar leave out June to December when nothing is in them, so the latest period is May and the average is over five months. A period with something in it stays, such as a `--forecast` entry in October, and so do the periods before it: the latest is then October.
+
+- Bar, and totals such as `Value of=total`, keep every period.
+- A Line keeps the whole range while only one of its periods has begun, because a line needs two points.
+- Balances (`-H`, `--cumulative`, `bs`) carry on into the periods to come, so those keep every period. End the report today to stop there: `-b 2026-01-01 -e tomorrow`.
 
 ## Table
 
@@ -97,7 +105,7 @@ Value
 
 | Option | Values | Does |
 | --- | --- | --- |
-| `of` | `last`, `total`, `average`, `first` | Which number: the last period (default), the sum over the periods, the mean per period, or the first period. |
+| `of` | `last`, `total`, `average`, `first` | Which number: the latest period (default), the total over the periods (for balances, as with `-H`, the last one), the mean per period, or the first period. |
 | `goal` | a number | A target to measure against. |
 | `better` | `up`, `down` | Which way is good. Defaults to the account's `better:` tag. |
 
@@ -116,7 +124,7 @@ ValueChange
 
 | Option | Values | Does |
 | --- | --- | --- |
-| `compare` | `previous`, `year-ago` | Against the period before the last (default) or the same period a year earlier. |
+| `compare` | `previous`, `year-ago` | Against the period before the last (default) or the same period a year earlier (for weeks, 52 weeks earlier). |
 | `show` | `abs`, `pct`, `both` | The change as an amount, a percentage, or both (default). |
 | `better` | `up`, `down` | Which way is good. Defaults to the account's `better:` tag. |
 
@@ -245,7 +253,7 @@ The words under each bar ("$395.00 left", "ahead of pace", "over") say the same 
 | Option | Values | Does |
 | --- | --- | --- |
 | `pace` | `yes`, `no` | Show the pace tick. Default `yes`. |
-| `better` | `up`, `down` | Which way is good, for every bar. By default each account's `better:` tag, else `down` for `expenses` and `liabilities` accounts and `up` for the rest. |
+| `better` | `up`, `down` | Which way is good, for every bar. By default each account's `better:` tag, else `down` for expense and liability accounts, by their `type:`, and `up` for the rest. |
 | `span` | `current`, `all` | `current` (default) shows the period holding today. `all` sums every column, paced over the whole range. |
 
 ## Streak
@@ -262,8 +270,9 @@ Streak
 ![A Streak: 24 days current, 24 best, a habit-strength ring at 93%, and a row of done and missed dots](images/lr-streak.svg)
 
 - A period is done when its value isn't zero, or with `of=goal`, when it meets its `~` goal. Periods with no goal, such as weekends under an `every weekday` goal, are rest periods: skipped, and they never break a streak.
+- On a `better: down` account the goal is a limit: a period is done at or under it and missed over it. A period with nothing logged is skipped, because it may only be one you didn't log.
 - The period holding today counts once it's done. Until then it shows as "not yet" and doesn't break the streak.
-- Periods between the last entry and today count as missed.
+- Periods between the last entry and today count as missed. Periods after today, such as the rest of `-p "this month"`, don't count at all.
 
 | Option | Values | Does |
 | --- | --- | --- |
@@ -286,7 +295,7 @@ Calendar
 
 ![A Calendar heatmap of 26 weeks of meditation, most days filled](images/lr-calendar.svg)
 
-The last column is the week that holds today, or the table's last day if that's later. Days after today aren't drawn. With a goal, a day that meets it is full colour and days below it are lighter in three steps; without one, the non-zero days are split into quarters by size.
+The last column is the week that holds today, or a later week if a day there has something on it, such as a forecast. The [days still to come](#periods-still-to-come) after that aren't drawn. With a goal, a day that meets it is full colour and days below it are lighter in three steps. On a `better: down` account the goal is a limit, so days within it are full colour and days over it are lighter. Without a goal, the non-zero days are split into quarters by size.
 
 | Option | Values | Does |
 | --- | --- | --- |
@@ -315,7 +324,7 @@ Template
 
 Two account tags change charts without any option:
 
-- `better: up` or `better: down` sets which way is good for ValueChange, Value goals and ActualVsGoal.
-- `target: 175` is the goal a Value tile measures against when the block has no `goal=`.
+- `better: up` or `better: down` sets which way is good for ValueChange, Value goals, ActualVsGoal, and the goals of Streak and Calendar.
+- `target: 175` is the goal a Value tile measures against when the block has no `goal=`. Without a `better:` the tile shows how far along the value is and doesn't call it met or over.
 
 Subaccounts inherit both, tag by tag. A `better=` or `goal=` option on the block wins over the tag.

@@ -6,7 +6,8 @@
      name and folder ↑/↓ (ctrl+n/p) choose the layout; in the journal list
      Space ticks; Enter creates with the chosen layout. -->
 <script lang="ts">
-    import {imeComposing} from "#lib/keys/ime.js";
+    import {inView} from "#lib/keys/inView.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {onMount} from "svelte";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -18,8 +19,8 @@
     import {editor} from "#lib/editor/editor.svelte.js";
     import type {JournalChoices, NewOptions} from "#lib/editor/types.js";
     import JournalChecklist from "./JournalChecklist.svelte";
-    import {isDashboardPreset} from "#lib/layout/model.js"; // MERGE SEAM (layout)
-    import {layoutEditor} from "#lib/layout/store.svelte.js"; // MERGE SEAM (layout)
+    import {isDashboardPreset} from "#lib/layout/model.js";
+    import {layoutEditor} from "#lib/layout/store.svelte.js";
 
     registerKeys({id: "new-report", priority: PRIORITY.overlay, modal: true, bindings: []});
 
@@ -43,6 +44,8 @@
     let selected = $state(0);
     let creating = $state(false);
     const name = $derived(editedName ?? fileNameFor(title.trim() || "New report"));
+    /** The author chose the file's name, by typing it or a title. */
+    const named = $derived(editedName !== null || title.trim() !== "");
 
     const rows = $derived<Row[]>(
         options === null
@@ -85,8 +88,7 @@
     function create(index: number): void {
         const row = rows[index];
         if (row === undefined || creating) return;
-        // MERGE SEAM (layout): a dashboard preset opens in the layout editor.
-        if (row.kind === "preset" && isDashboardPreset(options?.presets ?? [], row.id)) layoutEditor.openAfterCreate();
+        const dashboard = row.kind === "preset" && isDashboardPreset(options?.presets ?? [], row.id);
         creating = true;
         void editor
             .create(
@@ -97,9 +99,11 @@
                     folder,
                     path: app.path ?? undefined,
                     journals: ticked,
-                    name: row.kind === "preset" || editedName !== null ? name : undefined,
+                    name: row.kind === "preset" || named ? name : undefined,
                 },
-                row.kind === "gallery"
+                row.kind === "gallery",
+                // A dashboard preset opens in the layout editor.
+                (path) => dashboard && layoutEditor.openAfterCreate(path)
             )
             .finally(() => (creating = false));
     }
@@ -172,7 +176,7 @@
         <ul class="menu max-h-[36vh] w-full flex-nowrap overflow-y-auto p-0" role="listbox" aria-label="Layout">
             {#each rows as row, i (`${row.kind}:${row.id}`)}
                 {#if i === 0 || rows[i - 1].group !== row.group}<li class="menu-title">{row.group}</li>{/if}
-                <li role="option" aria-selected={i === selected}>
+                <li role="option" aria-selected={i === selected} use:inView={i === selected}>
                     <button
                         type="button"
                         data-control
@@ -189,8 +193,12 @@
                 <li class="p-2 text-sm text-base-content/60">{error === null ? "Loading…" : ""}</li>
             {/each}
         </ul>
-        <p class="text-xs text-base-content/60">
-            Creates <code>{folder === "" ? "" : `${folder}/`}{name.endsWith(".md") ? name : `${name}.md`}</code>; Enter creates it.
+        <p class="text-xs text-base-content/60" data-testid="new-creates">
+            {#if named || rows[selected] === undefined || rows[selected].kind === "preset"}
+                Creates <code>{folder === "" ? "" : `${folder}/`}{name.endsWith(".md") ? name : `${name}.md`}</code>; Enter creates it.
+            {:else}
+                Creates the report under its own name{folder === "" ? "" : ` in ${folder}/`}; Enter creates it.
+            {/if}
         </p>
     </div>
     <button type="button" class="modal-backdrop" data-control aria-label="Close" onclick={() => (editor.newOpen = false)}></button>

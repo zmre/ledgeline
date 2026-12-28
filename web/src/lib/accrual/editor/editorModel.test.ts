@@ -2,13 +2,13 @@
 // posting is, the tags a schedule writes onto its source posting, and what
 // holds a draft back.
 
-import {describe, expect, it} from "vitest";
-import type {PostingForm} from "#lib/api/editMapping.js";
+import {afterEach, describe, expect, it} from "vitest";
+import {setInputMarks, type PostingForm} from "#lib/api/editMapping.js";
 import type {AccountClass, AccountClasses, AccountType} from "#lib/domain/accountClass.js";
 import type {ReviewForm} from "#lib/review/types.js";
 import {commentTag} from "../model";
 import type {AccrualRole} from "../types";
-import {applyDrafts, classifyCard, defaultTarget, draftProblem, freshDraft, summarize} from "./editorModel";
+import {applyDrafts, classifyCard, defaultTarget, draftProblem, freshDraft, linesFromCard, summarize} from "./editorModel";
 
 const ROLES: Record<string, AccrualRole> = {
     "liabilities:deferred-revenue": "deferred-revenue",
@@ -141,5 +141,33 @@ describe("UNIT accrual editorModel drafts", () => {
             {date: "2026-12-17", status: "future"},
         ];
         expect(summarize(periods, "2026-11-17")).toEqual({periods: 4, posted: 1, due: 1, closed: 1, next: "2026-12-17"});
+    });
+});
+
+describe("UNIT accrual editorModel in decimal-comma books", () => {
+    afterEach(() => setInputMarks(new Map(), "$"));
+
+    const eur = (account: string, amount: string): PostingForm => ({...leg(account, amount), commodity: "EUR"});
+
+    it("sends the amount with a dot, the only mark the engine reads, and finds nothing missing", () => {
+        setInputMarks(new Map([["EUR", {decimalPoint: ","}]]), "EUR");
+        const form = card(eur("assets:checking", "1200,00"), eur("liabilities:deferred-revenue", "-1200,00"));
+        const lines = classifyCard(form, roleOf, classes).filter((line) => line.kind === "unscheduled");
+        const draft = freshDraft("k7f3a2", form, lines, ["revenue:sales"], null, "new");
+        expect(draft.lines[0]?.quantity).toBe("-1200.00");
+        expect(linesFromCard(draft, lines).lines[0]?.quantity).toBe("-1200.00");
+        expect(draftProblem(draft)).toBeNull();
+    });
+
+    it("reads each posting in its own commodity's mark, not the journal's", () => {
+        setInputMarks(
+            new Map([
+                ["$", {decimalPoint: "."}],
+                ["EUR", {decimalPoint: ","}],
+            ]),
+            "$"
+        );
+        const [line] = classifyCard(card(eur("assets:checking", "1,250"), eur("liabilities:deferred-revenue", "-1,250")), roleOf, classes);
+        expect(line?.amount).toEqual({m: -1250n, p: 3});
     });
 });

@@ -14,16 +14,19 @@
     import {listenForMenuZoom} from "#ui/theme/zoom.svelte.js";
     import {APP_NAME, app} from "#lib/app.svelte.js";
     import {ensureSession} from "#lib/api.js";
-    import {postToFrame} from "#lib/frame.js";
+    import {followTheme} from "#lib/frameTheme.svelte.js";
     import {MENU_EVENT, REPORTER_KEY_GROUPS, isEnabled, menuAction, scopeLayer} from "#lib/keys/actions.js";
     import {handlerFor, provideActions, runAction} from "#lib/keys/registry.svelte.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
     import {externalEditor} from "#lib/externalEditor.svelte.js";
+    import {updates} from "#lib/update.svelte.js";
+    import UpdatePrompts from "#ui/update/UpdatePrompts.svelte";
     import Chooser from "#lib/components/Chooser.svelte";
     import ExpandSheet from "#lib/components/ExpandSheet.svelte";
+    import NoticeToast from "#lib/components/NoticeToast.svelte";
     import Palette from "#lib/components/Palette.svelte";
-    import SampleDialog from "#lib/components/SampleDialog.svelte"; // MERGE SEAM (samples)
-    // MERGE SEAM (shell): the shell: top bar, drawers, tabs, problems.
+    import SampleDialog from "#lib/components/SampleDialog.svelte";
+    // The shell: top bar, drawers, tabs, problems.
     import BrowseDrawer from "#lib/components/BrowseDrawer.svelte";
     import ProblemsDrawer from "#lib/components/ProblemsDrawer.svelte";
     import TopBar from "#lib/components/TopBar.svelte";
@@ -34,17 +37,17 @@
     import {folderProblems} from "#lib/reportProblems.js";
     import {tabOf} from "#lib/shell.js";
     import {shell} from "#lib/shell.svelte.js";
-    // MERGE SEAM (editor): the block editor's actions and overlays.
+    // The block editor's actions and overlays.
     import EditorOverlays from "#lib/components/editor/EditorOverlays.svelte";
-    // MERGE SEAM (layout): the dashboard layout editor ("Layout…").
+    // The dashboard layout editor ("Layout…").
     import LayoutOverlay from "#lib/components/layout/LayoutOverlay.svelte";
-    // MERGE SEAM (track): Track's keys and overlays, and its live reloads.
+    // Track's keys and overlays, and its live reloads.
     import TrackGlobal from "#lib/track/TrackGlobal.svelte";
     import {track} from "#lib/track/store.svelte.js";
-    // MERGE SEAM (assistant): the assistant's panel, key and results.
+    // The assistant's panel, key and results.
     import Assistant from "#lib/assistant/Assistant.svelte";
     import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
-    // MERGE SEAM (sync): the status follows the books' changes.
+    // The status follows the books' changes.
     import {syncStore} from "#lib/sync/store.svelte.js";
 
     import {installNativeBridge, noteNavigation, openOverlays, publishPage, registerNativeActions, registerNativeOverlay} from "#ui/native/bridge.svelte.js";
@@ -64,15 +67,15 @@
     // typed in a report frame arrive through the widget (onmessage).
     registerKeys(scopeLayer("global", handlerFor));
     registerKeys(scopeLayer("report", handlerFor));
-    registerKeys(scopeLayer("track", handlerFor)); // MERGE SEAM (track)
+    registerKeys(scopeLayer("track", handlerFor));
     registerKeys({id: "zoom", bindings: zoomBindings("Global")});
     keymap.setGroupOrder(REPORTER_KEY_GROUPS);
 
     // The palette doesn't count: it lists these actions and closes before it
     // runs one, and while it is open its modal layer holds the keys anyway.
-    const noOverlay = () => !app.chooserOpen && !app.settingsOpen && app.expand === null && !shell.drawerOpen;
+    const noOverlay = () => !app.chooserOpen && app.expand === null && !shell.drawerOpen;
     const folderOpen = (): boolean => app.folder?.open === true;
-    // MERGE SEAM (shell): the tab shown, for `g r` (Browse when already there).
+    // The tab shown, for `g r` (Browse when already there).
     const onReports = (): boolean =>
         !page.url.pathname.startsWith(resolve("/settings")) && tabOf(page.url.searchParams, folderOpen() ? app.reports.length : null) === "reports";
     provideActions({
@@ -81,9 +84,8 @@
         palette: {run: () => (app.paletteOpen = true), enabled: () => noOverlay() && !app.paletteOpen},
         chooser: {run: () => (app.chooserOpen = true), enabled: () => noOverlay() && folderOpen()},
         "open-folder": {run: () => void app.openFolder(), enabled: () => app.capabilities.dialogs},
-        // MERGE SEAM (samples): Open sample….
         "open-sample": {run: () => (app.sampleOpen = true), enabled: noOverlay},
-        // MERGE SEAM (shell): Settings is a page; Browse and Problems are drawers; the tabs.
+        // Settings is a page; Browse and Problems are drawers; the tabs.
         settings: {run: () => goSettings(), enabled: noOverlay},
         browse: {run: () => shell.openBrowse(), enabled: () => noOverlay() && folderOpen()},
         problems: {run: () => (shell.problemsOpen = !shell.problemsOpen), enabled: () => !app.chooserOpen && app.expand === null && shell.browse === null},
@@ -107,7 +109,7 @@
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
     app.setNavigator((path) => void goto(`${resolve("/")}?${path === null ? "tab=reports" : `report=${encodeURIComponent(path)}`}`));
 
-    // MERGE SEAM (shell): what the Problems drawer lists from the shell's side:
+    // What the Problems drawer lists from the shell's side:
     // the folder's own problems. The open report's are published
     // by EditorOverlays (lib/editor/reportProblems.ts); Track sets "trackers".
     $effect(() => {
@@ -120,18 +122,7 @@
         untrack(() => track.useFolder(root));
     });
 
-    // The frame follows the theme at once (its page picks it up on reload).
-    $effect(() => {
-        const theme = uiPrefs.theme;
-        postToFrame(app.frame, {lr: 1, type: "theme", theme});
-    });
-
-    // A notice goes after a few seconds.
-    $effect(() => {
-        if (app.notice === null) return;
-        const timer = setTimeout(() => (app.notice = null), 5000);
-        return () => clearTimeout(timer);
-    });
+    followTheme(app, uiPrefs);
 
     // The desktop menus run registered actions by id (one registration for
     // the menu, its accelerator, the keys and the palette).
@@ -238,6 +229,13 @@
         if (native && app.detail !== null) publishReport(app.detail.path, app.detail.title);
     });
 
+    // The update check: this launch's status, once the saved prefs are known.
+    // Its dialogs wait for a folder and for other dialogs (UpdatePrompts).
+    $effect(() => {
+        if (native || !uiPrefs.uiPrefsReady) return;
+        return updates.start();
+    });
+
     // The screen's edges, measured by two unseen boxes, for the report's frame.
     let edgeTop = $state(0);
     let edgeLeft = $state(0);
@@ -259,8 +257,8 @@
         const stop = listenForChanges({
             onChange: (paths) => {
                 app.onChange(paths);
-                track.onChange(paths); // MERGE SEAM (track)
-                void syncStore.refresh(); // MERGE SEAM (sync)
+                track.onChange(paths);
+                void syncStore.refresh();
             },
         });
         return stop;
@@ -274,7 +272,7 @@
 
 <svelte:window onkeydown={keymap.handle} onblur={keymap.disarm} onmessage={(event) => app.onFrameMessage(event, keymap.handle)} />
 
-<!-- MERGE SEAM (shell): the top bar over the page; no sidebar. -->
+<!-- The top bar over the page. -->
 <div class="app-shell flex h-screen flex-col bg-base-100 text-base-content">
     {#if !native}<div bind:clientHeight={topBarHeight} class:hidden={shell.chromeHidden}><TopBar /></div>{/if}
     <!-- The assistant docks beside the page (md and up) instead of covering its options bar. -->
@@ -308,19 +306,13 @@
 {#if shell.browse !== null}<BrowseDrawer />{/if}
 {#if shell.problemsOpen}<ProblemsDrawer />{/if}
 {#if app.expand !== null}<ExpandSheet />{/if}
-<!-- MERGE SEAM (editor) -->
 <EditorOverlays />
-<LayoutOverlay /><!-- MERGE SEAM (layout) -->
-<TrackGlobal /><!-- MERGE SEAM (track) -->
-<!-- MERGE SEAM (assistant) -->
+<LayoutOverlay />
+<TrackGlobal />
 <Assistant top={topBarHeight} />
 
-{#if app.notice !== null || app.busy !== null}
-    <div class="toast toast-end" role="status" data-testid="notice">
-        {#if app.busy !== null}<div class="alert">{app.busy}</div>{/if}
-        {#if app.notice !== null}<div class="alert {app.notice.kind === 'error' ? 'alert-error' : 'alert-info'}">{app.notice.text}</div>{/if}
-    </div>
-{/if}
+<NoticeToast />
+{#if !native}<UpdatePrompts checker={updates} ledgerOpen={folderOpen()} settingsPlace="Settings → General" />{/if}
 
 <KeyHelp note="Shortcuts are off while you're typing in a field, except zoom. In a report, the page passes its keys here." />
 <ChordIndicator />

@@ -25,6 +25,7 @@
     // the overlay; otherwise the view stays on what is left.
     import {onDestroy, untrack} from "svelte";
     import {formatAmount, neg} from "#lib/domain/money.js";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
     import {isTypingTarget, type TargetLike} from "#ui/keys/target.js";
     import {PRIORITY} from "#ui/keys/types.js";
@@ -230,7 +231,7 @@
      * ignores fields): Escape leaves a field, ⌘↵ links from one.
      */
     export function onKeydown(event: KeyboardEvent): void {
-        if (event.defaultPrevented || event.isComposing) return;
+        if (event.defaultPrevented || imeComposing(event)) return;
         if (event.key === "Escape" && isTypingTarget(event.target as TargetLike | null)) {
             event.preventDefault();
             root?.focus();

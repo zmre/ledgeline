@@ -387,6 +387,65 @@ async fn a_foreign_host_is_refused_everywhere() {
     }
 }
 
+/// Changing how unlinked payments are matched brings the `paid:` lines
+/// along, whoever changed it, even when a request has read the new setting
+/// first; another preference writes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_paid_lines_follow_the_payment_matching() {
+    let config = tempfile::tempdir().expect("tempdir");
+    let app_dirs = AppDirs::under(config.path());
+    let prefs_file = app_dirs.config_file("ui-prefs.toml").expect("a config dir");
+    let app = app_on_config("accrual", app_dirs.clone());
+    let root = app.books.vault().root().to_path_buf();
+    // A payment that names invoice 106, not linked to it.
+    let journal = root.join("books.journal");
+    let text = std::fs::read_to_string(&journal).expect("reads");
+    std::fs::write(
+        &journal,
+        format!(
+            "{text}\n2026-11-12 WINGTIP ACH  ; invoice: 106\n    assets:bank:checking  $1200.00\n    \
+             assets:accounts receivable  $-1200.00  ; customer: Wingtip\n"
+        ),
+    )
+    .expect("writes");
+    app.books.apply_changes(&[journal]);
+    app.books.use_matching(&app_dirs);
+    app.books.reconcile_all().expect("ran");
+    let paid = || {
+        let text = std::fs::read_to_string(root.join("invoices/2026-08-01 Wingtip Invoice 106.md"))
+            .expect("reads");
+        let line = text.lines().find(|l| l.starts_with("paid:"));
+        line.expect("a paid line").to_string()
+    };
+    assert_eq!(paid(), "paid: 2026-11-12");
+
+    let patch = |body: serde_json::Value| {
+        Request::patch("/api/ui-prefs")
+            .header(header::HOST, HOST)
+            .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .expect("request")
+    };
+    let (status, body) = json_of(
+        &app,
+        patch(serde_json::json!({"receivableMatching": "links"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(paid(), "paid: no");
+    let (status, body) = json_of(&app, patch(serde_json::json!({"uiScale": 110}))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(app.books.follow_matching().is_none(), "nothing changed");
+
+    // Another app's save, read by a request before the watcher reports it.
+    std::fs::write(&prefs_file, "receivableMatching = \"invoice-tag\"\n").expect("writes");
+    let (status, _) = json_of(&app, authed("/api/invoices")).await;
+    assert_eq!(status, StatusCode::OK);
+    app.books.follow_matching().expect("reconciled");
+    assert_eq!(paid(), "paid: 2026-11-12");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_reconciler_follows_changes() {
     let app = app();

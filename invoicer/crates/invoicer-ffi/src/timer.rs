@@ -1338,16 +1338,22 @@ impl TimerChange {
         }
     }
 
-    /// `run`'s start moved back by `minutes` (on, when negative).
+    /// `run`'s start moved back by `minutes` (on, when negative). None: it
+    /// was under a minute old, and the start is now.
     fn adjusted(run: &Run, minutes: i64) -> Self {
         let sign = if minutes < 0 { '−' } else { '+' };
+        let text = if minutes == 0 {
+            format!("{} started just now", run.label)
+        } else {
+            format!("{} {sign}{}", run.label, shows::minutes_text(minutes.abs()))
+        };
         Self {
             kind: TimerChangeKind::Adjusted,
             started: None,
             stopped: None,
             stopped_minutes: None,
             slot: run.slot,
-            text: format!("{} {sign}{}", run.label, shows::minutes_text(minutes.abs())),
+            text,
         }
     }
 

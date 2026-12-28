@@ -28,6 +28,7 @@
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import DateInput from "#ui/components/DateInput.svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
@@ -339,6 +340,7 @@
             <div class="alert text-sm alert-warning" role="status" data-testid="editor-create-warning">{errorText(warning)}</div>
         {/each}
         {#if editor.saveError !== null}<div class="alert text-sm alert-error" role="alert" data-testid="editor-save-error">{editor.saveError}</div>{/if}
+        <RefreshFailed error={editor.refreshError} onRetry={() => void editor.diskChanged([])} testid="editor-refresh-failed" />
         {#if editor.conflict !== null}
             <ConflictNotice
                 theirs={editor.conflict.computed.text}
@@ -437,6 +439,7 @@
             <div class="flex min-w-0 flex-col gap-4 @7xl:sticky @7xl:top-0 @7xl:self-start">
                 <section aria-label="Preview" class="flex flex-col gap-1">
                     <h2 class="text-sm font-medium text-base-content/70">Preview{editor.dirty ? " (unsaved)" : ""}</h2>
+                    <RefreshFailed error={editor.previewError} onRetry={() => void editor.preview()} testid="editor-preview-failed" />
                     {#if editor.previewUrl !== null}
                         {#key editor.previewUrl}
                             <InvoiceFrame src={editor.previewUrl} title="{editor.title}, previewed" mode="preview" />

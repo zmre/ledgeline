@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::Dec;
+use crate::commands::over;
 use crate::report_options::{Command, FlagUse, flags, interpret};
 
 const TODAY: &str = "2026-12-19";
@@ -29,7 +30,7 @@ fn run(text: &str, words: &[&str]) -> Result<Answer, CommandError> {
         })
         .collect();
     let options = interpret(Command::Balance, &flags, &query, TODAY).expect("options");
-    balance(&[&journal], &options)
+    over(balance, &[&journal], &options)
 }
 
 fn rows(text: &str, words: &[&str]) -> Vec<String> {
@@ -320,6 +321,20 @@ fn declared_with_empty_adds_the_declared_accounts_the_query_accepts() {
             "income:salary $-1000",
             "= $-960",
         ]
+    );
+    // `payee:` and `note:` are tag queries to hledger, which no account
+    // passes; `desc:` isn't one.
+    let paid = "account a\naccount b:c\n\n2026-01-05 shop | n\n    a  $1\n    d\n";
+    for term in ["payee:shop", "note:n"] {
+        assert_eq!(
+            rows(paid, &["--declared", "--empty", term]),
+            ["a $1", "d $-1", "= $0"],
+            "{term}"
+        );
+    }
+    assert_eq!(
+        rows(paid, &["--declared", "--empty", "desc:shop"]),
+        ["a $1", "b:c 0", "d $-1", "= $0"]
     );
     // Without -E it changes nothing.
     assert_eq!(
@@ -672,4 +687,23 @@ fn gain_counts_a_sale_from_several_lots_at_their_basis() {
         rows(LOTS, &["--gain", "assets:broker"]),
         ["assets:broker $-0.5", "= $-0.5"]
     );
+}
+
+/// An account a `balance:` term matches by postings before the report shows
+/// with no change, except with `--cumulative`, whose balances start at zero.
+#[test]
+fn a_balance_term_shows_dormant_accounts_except_with_cumulative() {
+    let text = "2026-01-05 a\n    x  $100\n    y\n\n2026-03-05 b\n    z  $10\n    y\n";
+    let words = |flag: &'static str| {
+        ["--begin=2026-02", flag, "balance:>50"]
+            .into_iter()
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows(text, &words("")), ["x 0", "y $-10", "= $-10"]);
+    assert_eq!(
+        rows(text, &words("--historical")),
+        ["x $100", "y $-110", "= $-10"]
+    );
+    assert_eq!(rows(text, &words("--cumulative")), ["y $-10", "= $-10"]);
 }

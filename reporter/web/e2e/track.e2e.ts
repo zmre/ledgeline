@@ -17,7 +17,7 @@ function books(file: string): string {
     return readFileSync(join(import.meta.dirname, "..", TRACK_COPY, file), "utf8");
 }
 
-// MERGE SEAM (shell): Track is the Metrics tab of the root route.
+// Track is the Metrics tab of the root route.
 async function openTrack(page: Page, query = ""): Promise<void> {
     await page.clock.setFixedTime(new Date(TODAY));
     await page.goto(`${TRACK_SERVER_URL}/app/?tab=metrics${query.replace(/^\?/, "&")}#token=${API_TOKEN}`);
@@ -413,7 +413,7 @@ test("g a opens Settings → Accounts, and a tag saves to the journal", async ({
     await toCards(page);
     await page.keyboard.press("g");
     await page.keyboard.press("a");
-    // MERGE SEAM (shell): Accounts is a Settings section, on the folder's journal.
+    // Accounts is a Settings section, on the folder's journal.
     await expect(page.getByTestId("settings")).toBeVisible();
     await expect(page.getByTestId("accounts-area")).toBeVisible();
     await expect(page.getByTestId("accounts-journal")).toHaveValue("main.journal");
@@ -561,7 +561,10 @@ test("full entry: save as template, the template prefills, pin it to ⌘⌥1", a
     await expect(field(page, 1, "amount")).toBeFocused();
 
     await page.keyboard.press(PIN);
-    await expect(page.getByTestId("notice")).toContainText("Pinned Novel (template) as ⌘⌥1");
+    await expect(page.getByTestId("notice")).toContainText(`Pinned Novel (template) as ${process.platform === "darwin" ? "⌘⌥" : "Ctrl+Alt+"}1`);
+    // An amount was typed: Escape asks once.
+    await page.keyboard.press("Escape");
+    await expect(box.getByTestId("quick-log-confirm-discard")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(box).toBeHidden();
 
@@ -633,6 +636,8 @@ test("full entry: real rows that don't balance are refused, and the logger says 
     await expect(box.getByTestId("full-entry-text")).toContainText("assets:cash");
     await expect(error).toBeHidden();
     await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(box).toBeHidden();
     expect(count("main.journal", "Bookshop") + count("log.journal", "Bookshop")).toBe(0);
 });
 

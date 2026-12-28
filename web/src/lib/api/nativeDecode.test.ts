@@ -49,7 +49,7 @@ import {
 import {cloneScenario, scenarioToWire} from "#lib/projections/scenarioModel.js";
 
 // The native wire has no codegen: these decoders mirror 28 `Wire*` structs in
-// crates/ledgeline-server/src/reports_api.rs BY HAND (CLEANUP.md DRY-3).
+// crates/ledgeline-server/src/reports_api.rs BY HAND.
 //
 // So the primary samples here are not literals — they are the SAME committed
 // response bodies the Rust side asserts against, `fixtures/native/v1/*.json`,
@@ -2189,6 +2189,7 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         accounts: new Map(),
         generation: "g-1",
         outsideFiles: [],
+        reloadError: null,
         closedAccounts: new Map(),
     };
 
@@ -2270,6 +2271,15 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         expect(decodeJournalInfo({...META}).outsideFiles).toEqual([]);
         expect(decodeJournalInfo({...META, outsideFiles: "../x.journal"}).outsideFiles).toEqual([]);
         expect(decodeJournalInfo({...META, outsideFiles: [7, "/Volumes/Shared/x.journal", null]}).outsideFiles).toEqual(["/Volumes/Shared/x.journal"]);
+    });
+
+    it("decodes why the last re-read failed, leniently", () => {
+        const reloadError = {message: "malformed amount", file: "main.journal", line: 7};
+        expect(decodeJournalInfo({...META, reloadError}).reloadError).toEqual(reloadError);
+        expect(decodeJournalInfo({...META, reloadError: {message: "file not found"}}).reloadError).toEqual({message: "file not found", file: null, line: null});
+        // An older engine, or one whose last re-read worked, sends none.
+        expect(decodeJournalInfo({...META}).reloadError).toBeNull();
+        expect(decodeJournalInfo({...META, reloadError: {line: 7}}).reloadError).toBeNull();
     });
 
     it("decodes the money a chart leads with, leniently", () => {
@@ -2855,6 +2865,7 @@ describe("UNIT nativeDecode — a scenario's auto rules", () => {
     const base = golden("projections-seed") as Record<string, unknown>;
     const form = {
         matchAccount: "revenue:sales",
+        matchAnywhere: false,
         extraQuery: "",
         postings: [
             {account: "expenses:commission", kind: "percent", percent: {mantissa: "35", places: 1}, amount: null},

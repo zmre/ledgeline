@@ -386,7 +386,6 @@ fn a_query_this_engine_cannot_evaluate_says_why_and_matches_nothing() {
         "type:Z",
         "date2:last month",
         "(unclosed",
-        "'open quote",
     ] {
         let parsed = Query::parse(query);
         assert!(parsed.unsupported().is_some(), "`{query}` is refused");
@@ -760,5 +759,68 @@ fn change_and_balance_terms_are_set_apart_for_the_rows() {
                 .is_some_and(|why| why.contains("only be combined")),
             "{misplaced}"
         );
+    }
+}
+
+/// Where quotes count, as hledger splits a query's words: around a whole
+/// term, or right after its prefix. Anywhere else a quote is a character like
+/// any other, a quote that is never closed too, and whatever follows a
+/// closing quote with no space between is dropped, with the rest of the
+/// query. Each expectation is the days an `= QUERY` rule fires on over these
+/// entries (hledger 2.0.99 `print --auto`, 2026-12-27).
+#[test]
+fn quotes_group_words_only_where_hledger_reads_them() {
+    let books = "\
+2026-01-01 O'Brien pub
+    expenses:o'food    $10
+    assets:cash
+
+2026-01-02 lunch 'team
+    expenses:x y       $20
+    assets:cash
+
+2026-01-03 dogs' home
+    expenses:dogs      $30
+    assets:cash
+";
+    let days = |query: &str| -> Vec<String> {
+        let mut days: Vec<String> = matched_in(books, query)
+            .iter()
+            .map(|posting| posting[..2].to_string())
+            .collect();
+        days.dedup();
+        days
+    };
+    let cases: &[(&str, &[&str])] = &[
+        // Inside a word, at its end, and (unclosed) at its start.
+        ("desc:O'Brien", &["01"]),
+        ("o'food", &["01"]),
+        ("O'Brien", &[]),
+        ("desc:dogs'", &["03"]),
+        ("desc:'team", &["02"]),
+        ("'team", &[]),
+        ("'desc:lunch", &[]),
+        ("desc:Brien\"", &[]),
+        // Quoted: the whole term, or its value.
+        ("\"desc:O'Brien pub\"", &["01"]),
+        ("desc:\"O'Brien\"", &["01"]),
+        ("'x y'", &["02"]),
+        ("acct:'x y'", &["02"]),
+        ("not:'x y'", &["01", "02", "03"]),
+        ("acct:'x y' desc:lunch", &["02"]),
+        ("'dogs' desc:home", &["03"]),
+        // Quotes inside a word join nothing.
+        ("a'b c'd", &[]),
+        ("desc:lun'ch' x", &[]),
+        ("desc:O'Brien pub'", &[]),
+        // What follows a closing quote directly ends the query.
+        ("desc:'O'Brien", &["01", "03"]),
+        ("desc:'O'Brien pub'", &["01", "03"]),
+        ("'desc:lunch 'team'", &["02"]),
+        ("'desc:lunch'x desc:nothing", &["02"]),
+        ("desc:'O' 'Brien'", &[]),
+    ];
+    for (query, expected) in cases {
+        assert_eq!(days(query), *expected, "= {query}");
     }
 }

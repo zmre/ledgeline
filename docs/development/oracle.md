@@ -91,7 +91,10 @@ LEDGELINE_HLEDGER=$(which hledger) LEDGELINE_HLEDGER_ORACLE_CHECK=1 \
 
 The always-on suites print a summary such as `import oracle: 0 pending, 201 passing, 0 failing`. A pending case has no native engine yet and doesn't fail the test. A failing case does, and the failure lists its differences.
 
-A report case with `differs = "why"` is a known difference: Ledgeline means to answer it differently from hledger, and the summary counts it apart. It must still differ, so the suite fails once it agrees, and its golden stays hledger's answer for the live check. Each says why, and points at a case that shows the two agreeing once the books say more. The six at present are hledger's one account-type rule Ledgeline doesn't copy: once some account declares Cash, hledger stops reading Cash from other accounts' names. The `reading-base-type-*` cases declare the base type and agree.
+A report case with `differs = "why"` is a known difference: Ledgeline means to answer it differently from hledger, and the summary counts it apart. It must still differ, so the suite fails once it agrees, and its golden stays hledger's answer for the live check. Each says why. The eight at present come from two hledger rules Ledgeline doesn't copy:
+
+- **Cash by name.** Once some account declares Cash, hledger stops reading Cash from other accounts' names (six cases). The `reading-base-type-*` cases declare the base type and agree.
+- **`--related` with `type:`.** hledger matches those postings without account types, so `type:` matches none of them (two cases).
 
 The import suite asks two more things of the engine. When hledger warned about a case it accepted (`hledger.warnings`), the engine's `Conversion::warnings` must hold the same warnings, compared as text without hledger's `Warning: FILE:` prefix, in any order. When hledger refuses a case at a line of the rules file, the engine's refusal must name that line; `ERROR_LINE_DIFFERENCES` lists the cases where ours names a different line on purpose, each with why.
 
@@ -127,7 +130,7 @@ notes = "what the case is for"
 
 Add `expect = "error"` when hledger refuses the pair: the golden is then its stderr, kept for reference, and a native engine must refuse too, in its own words. Add `upstream = "hledger/test/…"` when the case comes from one of hledger's tests, and `branch = "…"` when it uses rules only an unreleased hledger branch reads. Then run `scripts/gen-import-corpus.sh`.
 
-The generator runs `hledger --no-conf --ignore-lots print -f CSV --rules RULES -O json` from the repository root, the same command line the import preview uses (`--ignore-lots` only on hledger 2). A dedup case runs in a scratch folder with the data file always named `bank.csv`, because hledger keeps its `.latest`/`.seen` state per file name: `import --catchup` on the old CSV, then `import --dry-run` and `import` on the new one.
+The generator runs `hledger --no-conf --ignore-lots print -f CSV --rules RULES -O json` from the repository root, the same command line the import preview uses (`--ignore-lots` only on hledger 2). A dedup case runs in a scratch folder with the data file always named `bank.csv`, because hledger keeps its `.latest`/`.seen` state per file name: `import --catchup` on the old CSV, then `import --dry-run` and `import` on the new one. Its optional `old_rules` names a different rules file for the catch-up, for data whose rules changed how overlap is found.
 
 **A report case.** Add an entry to `fixtures/oracle/reports/cases.toml` with the journals and the block's source line, exactly as a Reporter block would carry it, then run `scripts/gen-report-corpus.sh`:
 
@@ -183,8 +186,8 @@ fn native_import(csv: &Path, rules: &Path) -> Option<Result<Vec<CanonTransaction
 }
 ```
 
-`Err` is a refusal, which is right for an `expect = "error"` case and a failure for any other. `native_dedup` takes the old CSV, the new CSV and the rules, and returns a `DedupOutcome`: the `.latest`/`.seen` text after catching up, the proposed transactions, and the state after the import.
+`Err` is a refusal, which is right for an `expect = "error"` case and a failure for any other. `native_dedup` takes the case (the old CSV, the new CSV and the rules for each) and returns a `DedupOutcome`: the `.latest`/`.seen` text after catching up, the proposed transactions, and the state after the import.
 
 An engine that produces core `Transaction`s gets the canonical form from `CanonTransaction::from(&txn)` or `oracle::from_journal`. One that produces hledger-shaped JSON uses `oracle::from_hledger_print`.
 
-**Reports.** `native_report` in `oracle_reports.rs` runs Reporter's `NativeEngine`, which hands hledger commands to core's `commands` module (`print` so far, over `commands::load`, hledger's reading step). A `NeedsHledger` answer counts as pending, with its reason; the test prints the pending cases grouped by reason, most first, which is the list of what to build next. As `commands` computes more, cases start passing or failing with no change to the suite. The `reading-*` cases cover what hledger's own tests don't: several `-f` files, timedot and timeclock entries among transactions, and `--alias`.
+**Reports.** `native_report` in `oracle_reports.rs` runs Reporter's `NativeEngine`, which hands hledger commands to core's `commands` module (`print` so far, over `commands::load`, hledger's reading step). A `NeedsHledger` answer counts as pending, with its reason; the test prints the pending cases grouped by reason, most first, which is the list of what to build next. As `commands` computes more, cases start passing or failing with no change to the suite. The `reading-*` cases cover what hledger's own tests don't: several `-f` files, timedot and timeclock entries among transactions, and `--alias`. The `declared-*` cases cover which `-f` file's account tags, commodity tags and account types reach which postings, in both file orders.

@@ -234,6 +234,27 @@ describe("UNIT qbJournalStore — resolving unmapped accounts", () => {
         // not trigger the post-save refresh, since nothing was actually written.
         expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length).toBe(1);
     });
+
+    it("saves against the journal's current revision, so trying again after a conflict works", async () => {
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_UNMAPPED, "/api/aliases": ALIASES});
+        await store.ensurePreview("http://engine.test", "s1");
+        store.setDraft("Riverbank BUSINESS CHECKING (0002)", "assets:bank:checking");
+        let current = "rev-1";
+        let editDuringSave = true;
+        fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+            if (url.endsWith("/api/aliases")) return Promise.resolve(json({...ALIASES, files: [{...ALIASES.files[0], revision: current}]}));
+            if (url.endsWith("/qb-journal/s1")) return Promise.resolve(json(PREVIEW_MAPPED));
+            if (!url.endsWith("/api/aliases/main.journal")) return Promise.resolve(new Response("no route", {status: 404}));
+            // Another program writes the file between the listing and the first save.
+            if (editDuringSave) current = "rev-2";
+            editDuringSave = false;
+            const sent = (JSON.parse(String(init?.body)) as {revision: string}).revision;
+            return Promise.resolve(sent === current ? json({...ALIASES.files[0], revision: "rev-3"}) : new Response("the file changed on disk", {status: 409}));
+        });
+
+        expect(await store.saveMappings("http://engine.test", "s1", PREVIEW_UNMAPPED.unmappedAccounts)).toBe(false);
+        expect(await store.saveMappings("http://engine.test", "s1", PREVIEW_UNMAPPED.unmappedAccounts)).toBe(true);
+    });
 });
 
 describe("UNIT qbJournalStore — commit", () => {

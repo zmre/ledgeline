@@ -57,44 +57,38 @@ use crate::report_options::{
 use crate::reports::mixed_amount::MixedAmount;
 use crate::reports::periods::add_days;
 
+use super::load::LazyTypes;
 use super::value::{Periods, Valuer, changes_in_value, from_the_start, values_after_sum};
 use super::{Answer, CommandError};
 use amounts::Precisions;
 pub(super) use amounts::Styles;
 use tree::{Node, Row, Shape};
 
-/// `hledger balance` over `files` (one per `-f`, in order): an
-/// [`Answer::Balance`] without an interval, else an
+/// `hledger balance` over `journal`, as [`super::load`] read it for
+/// `options`: an [`Answer::Balance`] without an interval, else an
 /// [`Answer::PeriodicBalance`]; with `--budget`, an [`Answer::Budget`].
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for an option this engine doesn't compute
 /// for `balance` yet (see [`refuse_options`]); [`CommandError::Invalid`]
-/// where hledger refuses too (`-%` over several commodities); otherwise
-/// what [`super::load`] refuses.
-pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, CommandError> {
+/// where hledger refuses too (`-%` over several commodities).
+pub fn balance(journal: &Journal, options: &ReportOptions) -> Result<Answer, CommandError> {
     refuse_options(options)?;
     if let Calculation::Budget(pattern) = &options.calculation {
-        if options.related {
-            return Err(CommandError::Unsupported(
-                "balance --budget with --related (-r)".to_string(),
-            ));
-        }
-        return budget::budget(files, options, pattern.as_deref());
+        return budget::budget(journal, options, pattern.as_deref());
     }
-    let journal = super::load(files, options)?;
     let span = options.span(&JournalDates::of_journal(
-        &journal,
+        journal,
         options.date2,
         &options.today,
     ))?;
     let columns = span.columns();
-    let styles = Styles::of_report(&journal, options);
-    let valuer = valuer(&journal, options, columns);
-    let selected = select(&journal, options, columns, valuer.as_ref(), None)?;
-    let declared = declared_accounts(&journal, options, &|_| true);
+    let styles = Styles::of_report(journal, options);
+    let valuer = valuer(journal, options, columns);
+    let selected = select(journal, options, columns, valuer.as_ref(), None)?;
+    let declared = declared_accounts(journal, options, &|_| true);
     let (rows, totals) = report(
-        &journal,
+        journal,
         options,
         columns,
         &selected,
@@ -195,7 +189,11 @@ pub(super) fn report<'a>(
         empty: options.empty,
         drop: options.drop,
         depth: &options.depth,
-        dormant: options.query.rows().has_balance(),
+        // hledger lists what a `balance:` term matched only by postings
+        // before the report, but not with --cumulative, whose balances start
+        // at zero (2.0.99, 2026-12-27).
+        dormant: options.query.rows().has_balance()
+            && options.accumulation != Accumulation::Cumulative,
     };
     let selected = matching_rows(selected, options, columns, valuer)?;
     let mut root = Node::root(width);
@@ -348,6 +346,11 @@ pub(super) fn row_amounts<'a>(
 
 /// What `balance` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
+    if options.related && matches!(options.calculation, Calculation::Budget(_)) {
+        return Err(CommandError::Unsupported(
+            "balance --budget with --related (-r)".to_string(),
+        ));
+    }
     match options.query.unsupported() {
         Some(why) => Err(CommandError::Unsupported(why.to_string())),
         None => Ok(()),
@@ -391,12 +394,11 @@ pub(super) fn select(
     // A `balance:` term tests each account's balance from the start.
     let start = (!from_the_start(options) && !options.query.rows().has_balance())
         .then_some(first.start.as_str());
-    let account_tags = crate::wire::account_tag_map(&journal.accounts);
-    let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
+    let (account_tags, commodity_tags) = crate::wire::inherited_tag_maps(journal);
     let tags_of = |posting: &Posting| {
         crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
     };
-    let types = super::load::account_types(journal);
+    let types = LazyTypes::of(journal);
     let pivot = Pivot::of(journal, options);
     let find_styles = options
         .query

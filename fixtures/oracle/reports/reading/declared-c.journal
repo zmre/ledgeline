@@ -1,0 +1,9 @@
+; A -f file (synthetic) that uses declared-a.journal's `assets:pocket`, cash
+; there. It declares an Asset of its own, so hledger doesn't find that type in
+; its other accounts' names and the pocket stays cash, whichever is last.
+
+account assets:savings-bond    ; type: A
+
+2026-02-03 pocket money
+    assets:pocket       $30.00
+    revenues:gifts

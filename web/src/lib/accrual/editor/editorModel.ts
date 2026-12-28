@@ -3,7 +3,7 @@
 // serves them once) and types. Recomputed on every edit, client-side; the
 // engine computes the schedules themselves.
 
-import {decToInput, parseAmountInput, type PostingForm} from "#lib/api/editMapping.js";
+import {markFor, parseAmountInput, type PostingForm} from "#lib/api/editMapping.js";
 import {accountTypeOf, typeIsA, type AccountClasses, type AccountType} from "#lib/domain/accountClass.js";
 import type {Dec} from "#lib/domain/money.js";
 import type {ISODate} from "#lib/domain/types.js";
@@ -22,6 +22,7 @@ import {
     VENDOR_TAG,
     withCommentTags,
     type ScheduleDraft,
+    wireQuantity,
 } from "../model";
 import type {AccrualRole, Party, Term} from "../types";
 
@@ -101,7 +102,7 @@ export function classifyCard(form: ReviewForm, roleOf: RoleOf, classes: AccountC
     const typed = form.postings.map((posting) => {
         const role = posting.account.trim() === "" ? null : roleOf(posting.account.trim());
         const type = posting.account.trim() === "" ? null : accountTypeOf(posting.account.trim(), classes);
-        return {posting, role, type, amount: parseAmountInput(posting.amount)};
+        return {posting, role, type, amount: parseAmountInput(posting.amount, markFor(posting.commodity))};
     });
     const hasCash = typed.some(({type}) => type !== null && CASHLIKE.has(type));
     const hasSettlement = typed.some(({role}) => isSettlementRole(role));
@@ -196,7 +197,7 @@ export function freshDraft(
             sourceAccount: line.account,
             targetAccount: targets[at] ?? "",
             commodity: line.commodity,
-            quantity: line.amount === null ? "" : decToInput(line.amount),
+            quantity: line.amount === null ? "" : wireQuantity(line.amount),
         })),
     };
 }
@@ -205,7 +206,7 @@ export function freshDraft(
 export function draftProblem(draft: ScheduleDraft): string | null {
     if (draft.lines.length === 0) return "No deferred line to schedule.";
     if (draft.lines.some((line) => line.targetAccount.trim() === "")) return "Choose the account to recognize into.";
-    if (draft.lines.some((line) => parseAmountInput(line.quantity) === null)) return "The deferred line needs an amount.";
+    if (draft.lines.some((line) => parseAmountInput(line.quantity, ".") === null)) return "The deferred line needs an amount.";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.start)) return "Choose a service start date.";
     const term: Term = draft.term;
     if (term.months !== undefined ? !(Number.isSafeInteger(term.months) && term.months >= 1) : !/^\d{4}-\d{2}-\d{2}$/.test(term.through)) {
@@ -241,7 +242,7 @@ export function linesFromCard(draft: ScheduleDraft, lines: readonly AccrualLine[
             sourceAccount: line.account,
             targetAccount: draft.lines[at]?.targetAccount ?? draft.lines[0]?.targetAccount ?? "",
             commodity: line.commodity,
-            quantity: line.amount === null ? "" : decToInput(line.amount),
+            quantity: line.amount === null ? "" : wireQuantity(line.amount),
         })),
     };
 }

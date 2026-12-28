@@ -1,0 +1,32 @@
+; One of two -f files (synthetic): the accounts and a commodity are declared
+; here, with types and tags. hledger gives a posting the tags its own file
+; declares, so the other file's postings to these accounts have none. Types
+; go by account: the last file that declares or uses an account decides, when
+; it finds a type at all. Included files count as this one.
+
+account assets:wallet      ; type: C
+account assets:pocket      ; type: C
+account pantry             ; type: X, need: yes
+account pantry:treats      ; need: no
+account trips              ; type: X
+account shares             ; type: A, held: long
+
+commodity 1000. mi         ; unit: distance
+
+include declared-include.journal
+
+2026-01-02 pay
+    assets:pocket      $500.00
+    revenues:salary
+
+2026-01-05 market
+    pantry              $40.00
+    assets:wallet
+
+2026-01-06 ride
+    trips                12 mi
+    trips:log           -12 mi
+
+2026-02-10 chocolate
+    pantry:treats        $6.00
+    assets:wallet

@@ -22,6 +22,7 @@ import type {
     WireManualUpdate,
     WireProblem,
     WireSourceApprove,
+    WireSourceUseIds,
     WireSourceCreate,
     WireSourcePatch,
 } from "#lib/sync/types.js";
@@ -815,6 +816,11 @@ export interface QbDeclareBody {
  */
 export const MAX_ERROR_BODY_CHARS = 2000;
 
+/** The status line `readErrorBody` falls back to. */
+function fallbackLine(response: Response, request: string): string {
+    return `${request} responded ${response.status} ${response.statusText}`;
+}
+
 /**
  * The sentence to report for a failed READ, preferring the engine's own body.
  *
@@ -831,11 +837,6 @@ export const MAX_ERROR_BODY_CHARS = 2000;
  * its own words. Both paths share `usableErrorBody`'s guards, so neither can
  * drift into showing a proxy's error page.
  */
-/** The status line `readErrorBody` falls back to. */
-function fallbackLine(response: Response, request: string): string {
-    return `${request} responded ${response.status} ${response.statusText}`;
-}
-
 async function readErrorBody(response: Response, request: string): Promise<string> {
     const fallback = fallbackLine(response, request);
     let body: string;
@@ -1653,8 +1654,9 @@ export class LedgelineApi {
             }
             if (response.status === 404) throw new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE);
             if (!response.ok) {
-                const message = await readErrorBody(response, `GET ${url}`);
-                throw response.status === 400 ? new EngineRefusalError(message) : new ApiUnreachableError(message);
+                if (response.status === 400) throw new EngineRefusalError(await readErrorBody(response, `GET ${url}`));
+                const text = await response.text().catch(() => "");
+                throw unmappedFailure(response.status, usableErrorBody(text), `GET ${url} responded ${response.status}`);
             }
             return response.text();
         });
@@ -2932,6 +2934,11 @@ export class LedgelineApi {
     /** Allow a fetcher on this device (stored per device): → `WireSourceStatus`. 409 when the recipe changed since it was shown. */
     syncApproveSource(id: string, body: WireSourceApprove): Promise<unknown> {
         return this.syncWrite("POST", `/api/sync/sources/${encodeURIComponent(id)}/approve`, body);
+    }
+
+    /** Turn on the `dedup uid` line a fetcher's rules have commented out: → `WireSourceStatus`. 409 when the rules changed since. */
+    syncUseSourceIds(id: string, body: WireSourceUseIds): Promise<unknown> {
+        return this.syncWrite("POST", `/api/sync/sources/${encodeURIComponent(id)}/use-ids`, body);
     }
 
     /** Hide or bring back a "Not set up on this device" notice (stored per device). */

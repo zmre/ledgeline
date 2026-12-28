@@ -18,13 +18,15 @@
 //! `tags:` (space-separated chip names), `file:`, `from:` and `scale:`
 //! (`1-5`). An unreadable value is a warning and the tag is ignored.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ledgeline_core::Dec;
 use ledgeline_core::model::{AccountName, Journal, Posting, PostingType, Transaction};
 use ledgeline_core::wire::account_tag_map;
 
 use super::TrackError;
+use super::number::{Mark, Marks};
+use super::quick::duration_unit;
 use crate::Warning;
 use crate::render::Better;
 use crate::render::hints::leading_number;
@@ -207,6 +209,8 @@ pub struct Tracker {
     /// Other spellings of the unit: plain `alias:` symbols on its `commodity`
     /// directive (not unit aliases like `alias: 60 min`, which scale).
     pub unit_aliases: Vec<String>,
+    /// The decimal mark its numbers are typed and written with.
+    pub mark: Mark,
     /// How much it is used.
     pub usage: Usage,
 }
@@ -217,6 +221,15 @@ impl Tracker {
     pub fn leaf(&self) -> &str {
         self.account.rsplit(':').next().unwrap_or(&self.account)
     }
+
+    /// Whether an amount in `commodity` is in what the tracker counts: its
+    /// unit, a plain alias of it, or a bare number.
+    #[must_use]
+    pub fn counts_in(&self, commodity: &str) -> bool {
+        commodity.is_empty()
+            || self.unit.as_deref().is_none_or(|unit| unit == commodity)
+            || self.unit_aliases.iter().any(|alias| alias == commodity)
+    }
 }
 
 /// Every tracker in a journal, sorted by account, and what couldn't be read.
@@ -224,6 +237,8 @@ impl Tracker {
 pub struct Trackers {
     /// The trackers.
     pub list: Vec<Tracker>,
+    /// The decimal mark of every commodity in the books.
+    pub marks: Marks,
     /// Unreadable tag values (each ignored), once per account and tag.
     pub warnings: Vec<Warning>,
 }
@@ -244,6 +259,8 @@ struct Seen {
     latest_commodity: Option<(String, String)>,
     /// How many amounts each (named) commodity carries.
     commodities: BTreeMap<String, usize>,
+    /// The (named) commodities of its entries outside time files.
+    outside_time_files: BTreeSet<String>,
 }
 
 impl Seen {
@@ -272,6 +289,7 @@ impl Trackers {
     pub fn read(journal: &Journal) -> Self {
         let seen = seen_accounts(journal);
         let tag_map = account_tag_map(&journal.accounts);
+        let marks = Marks::of(journal);
         let mut aliases: HashMap<&str, Vec<String>> = HashMap::new();
         for declaration in &journal.accounts {
             aliases
@@ -323,11 +341,16 @@ impl Trackers {
                     &effective,
                     seen,
                     aliases.get(account).cloned().unwrap_or_default(),
+                    &marks,
                     &mut warnings,
                 ))
             })
             .collect();
-        Self { list, warnings }
+        Self {
+            list,
+            marks,
+            warnings,
+        }
     }
 
     /// The tracker for exactly `account`.
@@ -440,6 +463,7 @@ fn tracker(
     tags: &BTreeMap<String, (String, String)>,
     seen: Option<&Seen>,
     aliases: Vec<String>,
+    marks: &Marks,
     warnings: &mut Vec<Warning>,
 ) -> Tracker {
     // Warn once, on the account that carries the bad value.
@@ -496,6 +520,12 @@ fn tracker(
             .keys()
             .map(String::as_str)
             .filter(|c| *c != unit && !unit_aliases.iter().any(|a| a == c))
+            // A time file's hours are read in the tracker's unit of time.
+            .filter(|c| {
+                kind != Kind::Duration
+                    || duration_unit(unit).is_none()
+                    || seen.outside_time_files.contains(*c)
+            })
             .collect();
         if !excluded.is_empty() {
             warnings.push(Warning::new(
@@ -508,6 +538,7 @@ fn tracker(
         }
     }
     Tracker {
+        mark: marks.of_commodity(unit.as_deref()),
         unit_aliases,
         account: account.to_string(),
         kind,
@@ -588,6 +619,9 @@ fn seen_accounts(journal: &Journal) -> HashMap<String, Seen> {
                 )
                 .filter(|c| !c.is_empty());
             for commodity in named {
+                if !time {
+                    entry.outside_time_files.insert(commodity.clone());
+                }
                 *entry.commodities.entry(commodity.clone()).or_default() += 1;
             }
             if let Some(commodity) = commodity

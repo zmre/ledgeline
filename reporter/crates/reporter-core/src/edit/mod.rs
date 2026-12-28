@@ -10,7 +10,7 @@
 //! | Writer | What it changes |
 //! | --- | --- |
 //! | [`rewrite_block`] | one block's body (source and displays), and drops its snapshot region when its id changes |
-//! | [`insert_block`] | a new block after another one, or at the end, inline or as its own `---` section |
+//! | [`insert_block`] | a new block after another one, or at the end, inline or as its own `---` section ([`insert_block_under`]: with a heading) |
 //! | [`delete_block`] | one block, its snapshot region, and its section once that is empty |
 //! | [`move_block`] | one block up or down: within its section, into the next one, or its whole section |
 //! | [`move_section`] | one `---` section to another position (attributed rules move with their sections) |
@@ -48,7 +48,8 @@ use std::ops::Range;
 use thiserror::Error;
 
 pub use blocks::{
-    Direction, Placement, delete_block, insert_block, move_block, rewrite_block, rewrite_block_edit,
+    Direction, Placement, delete_block, insert_block, insert_block_under, move_block,
+    rewrite_block, rewrite_block_edit,
 };
 pub use sections::move_section;
 
@@ -82,6 +83,9 @@ pub enum EditError {
     /// The new body is empty.
     #[error("the block is empty: its first line should be a command such as `balance`")]
     EmptyBody,
+    /// A new block's heading has a line break.
+    #[error("a heading is one line of text")]
+    Heading,
     /// No section with that index.
     #[error("the report has no section {0}")]
     NoSection(usize),

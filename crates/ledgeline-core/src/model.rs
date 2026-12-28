@@ -354,6 +354,17 @@ impl Amount {
         }
     }
 
+    /// `cost`, one of this amount's, as hledger's JSON gives its quantity: a
+    /// `@@` total [as hledger holds it](Self::signed_total), a unit cost as
+    /// written.
+    pub(crate) fn json_cost_quantity(&self, cost: &Cost) -> Dec {
+        let written = cost.amount.quantity;
+        match cost.kind {
+            CostKind::Unit => written,
+            CostKind::Total => self.signed_total(written).unwrap_or(written),
+        }
+    }
+
     /// `magnitude`'s absolute value with this amount's sign (a lot's
     /// `{{TOTAL}}` is a magnitude).
     fn signed_magnitude(&self, magnitude: Dec) -> Result<Dec, DecError> {
@@ -1336,6 +1347,22 @@ pub struct AutoPostingRule {
     pub source_span: (SourcePos, SourcePos),
     /// The resolved file this rule was read from.
     pub source_file: PathBuf,
+    /// The directives in force where it stands, which say how its amounts are
+    /// read ([`crate::parse::JournalStyles::at_rule`]).
+    pub read_under: ReadUnder,
+}
+
+/// The number directives in force at one place in a journal: a later
+/// `decimal-mark ,` doesn't change how a rule above it is read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReadUnder {
+    /// The commodity styles declared by then, in declaration order.
+    /// [`Journal::commodity_styles`] keeps only each commodity's last one.
+    pub commodity_styles: Arc<[(Commodity, AmountStyle)]>,
+    /// The `decimal-mark` directive's mark.
+    pub decimal_mark: Option<char>,
+    /// The `D` directive's commodity.
+    pub default_commodity: Option<Commodity>,
 }
 
 /// A file the journal is read from that is not a journal: CSV data an
@@ -1466,9 +1493,45 @@ pub struct Journal {
     /// Only the main file contributes. An `include`d file's header describes
     /// that file, not the journal the user opened.
     pub leading_comment: Option<String>,
+    /// Set by [`crate::commands::load()`] on a journal of several `-f` files,
+    /// `None` on any other: every account's type as those files give it.
+    /// hledger works out types and tags in each file before joining them, so
+    /// [`Self::accounts`] can't give them here. When it is set, each posting
+    /// holds the tags its own file's declarations give it in its
+    /// [`Posting::tags`], and gets no others.
+    pub joined_types: Option<Arc<crate::lots::config::NamedTypes>>,
 }
 
 impl Journal {
+    /// A copy of everything but the transactions, for a journal of the same
+    /// declarations and prices over others: copying a journal's own only to
+    /// replace them is most of the cost of copying it.
+    #[must_use]
+    pub fn without_transactions(&self) -> Self {
+        Self {
+            transactions: Vec::new(),
+            source_name: self.source_name.clone(),
+            source_files: self.source_files.clone(),
+            data_files: self.data_files.clone(),
+            time_transactions: self.time_transactions.clone(),
+            periodic_transactions: self.periodic_transactions.clone(),
+            auto_rules: self.auto_rules.clone(),
+            accounts: self.accounts.clone(),
+            aliases: self.aliases.clone(),
+            commodity_styles: self.commodity_styles.clone(),
+            commodity_tags: self.commodity_tags.clone(),
+            commodity_aliases: self.commodity_aliases.clone(),
+            declared_commodities: self.declared_commodities.clone(),
+            assert_rules: self.assert_rules.clone(),
+            findings: self.findings.clone(),
+            prices: self.prices.clone(),
+            default_commodity: self.default_commodity.clone(),
+            decimal_mark: self.decimal_mark,
+            leading_comment: self.leading_comment.clone(),
+            joined_types: self.joined_types.clone(),
+        }
+    }
+
     /// The CSV data file `file` is, when transactions were read from it: the
     /// one question to ask before writing to a transaction's file. An entry
     /// from CSV data is made afresh on every read, so it is read-only.

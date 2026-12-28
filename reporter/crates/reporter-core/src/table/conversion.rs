@@ -17,9 +17,9 @@
 //! The report's dates aren't considered: what an account's amounts convert to
 //! doesn't depend on the period, and an interval widens the period anyway.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+use ledgeline_core::implied_costs::infer_transaction;
 use ledgeline_core::model::{Journal, Posting, Transaction};
 use ledgeline_core::report_options::{Command, ReportOptions, Valuation};
 use ledgeline_core::wire::{account_tag_map, inherited_account_tags};
@@ -128,9 +128,7 @@ fn converted_to(inputs: &Inputs, options: &ReportOptions) -> BTreeSet<String> {
     let mut from = BTreeSet::new();
     let mut into = BTreeSet::new();
     for parsed in inputs.parsed() {
-        // hledger infers these costs on every read.
-        let journal = ledgeline_core::implied_costs::apply_cow(Cow::Borrowed(&parsed.journal));
-        for (commodity, cost) in matched_amounts(&journal, options) {
+        for (commodity, cost) in matched_amounts(&parsed.journal, options) {
             from.insert(commodity);
             if options.cost.is_some() {
                 into.extend(cost);
@@ -180,6 +178,9 @@ fn matched_amounts(
     };
     let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for txn in &journal.transactions {
+        // hledger infers these costs on every read.
+        let costed = infer_transaction(txn);
+        let txn = costed.as_ref().unwrap_or(txn);
         let any = whole && txn.postings.iter().any(|p| matches(txn, p));
         for amount in txn
             .postings

@@ -214,7 +214,8 @@ pub(crate) async fn profiles(
     Query(query): Query<ProfilesQuery>,
 ) -> Result<Response, AppError> {
     let symbols = parse_symbol_list(query.symbols.as_deref(), MAX_SYMBOLS)?;
-    let planned = plan(&state.snapshot().journal, &symbols);
+    let books = state.snapshot();
+    let planned = plan(&books.journal, &symbols);
 
     // No consent, no Yahoo: neither a request nor an earlier answer from the
     // cache, so "tags only" means exactly that.
@@ -237,7 +238,7 @@ pub(crate) async fn profiles(
     }
 
     let profiles = state.profiles();
-    let cached = profiles.cache.snapshot(&state).await?;
+    let cached = profiles.cache.snapshot(&books).await?;
     let now = unix_now();
     let wanted: BTreeSet<String> = planned
         .iter()
@@ -271,7 +272,7 @@ pub(crate) async fn profiles(
         drop(cached); // so the merge need not copy a snapshot nobody reads
         profiles
             .cache
-            .update(&state, |entries| entries.0.extend(found))
+            .update(&state, &books, |entries| entries.0.extend(found))
             .await?
     };
 
@@ -335,12 +336,12 @@ fn with_chart_type(
     }
 }
 
-/// Each symbol the journal knows, with its tags and Yahoo ticker. A symbol it
-/// does not know is dropped here, so this endpoint can only ever ask Yahoo
+/// Each symbol the journal knows (declares, prices or uses), with its tags and
+/// Yahoo ticker. A symbol it does not know is dropped here, so this endpoint can only ever ask Yahoo
 /// about the journal's own commodities.
 fn plan(journal: &Journal, symbols: &[&str]) -> Vec<Planned> {
     let tickers = Tickers::for_journal(journal, &crate::reports_api::today_utc());
-    let known: BTreeSet<&str> = journal
+    let mut known: BTreeSet<&str> = journal
         .commodity_styles
         .iter()
         .map(|(commodity, _)| commodity.0.as_str())
@@ -350,7 +351,25 @@ fn plan(journal: &Journal, symbols: &[&str]) -> Vec<Planned> {
                 .iter()
                 .map(|(commodity, _)| commodity.0.as_str()),
         )
+        .chain(
+            journal
+                .prices
+                .commodities()
+                .iter()
+                .map(|commodity| commodity.0.as_str()),
+        )
         .collect();
+    // The postings are only walked for a symbol nothing above names.
+    if symbols.iter().any(|symbol| !known.contains(symbol)) {
+        known.extend(
+            journal
+                .transactions
+                .iter()
+                .flat_map(|txn| &txn.postings)
+                .flat_map(|posting| &posting.amounts)
+                .map(|amount| amount.commodity.0.as_str()),
+        );
+    }
     symbols
         .iter()
         .filter(|symbol| known.contains(*symbol))

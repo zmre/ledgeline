@@ -4,16 +4,21 @@
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
-#[cfg(feature = "hledger")]
+use ledgeline_core::accrual::receivables::Matching;
+#[cfg(any(feature = "hledger", feature = "ai"))]
 use ledgeline_core::hledger::sibling_hledger;
+use ledgeline_core::ui_prefs::{self, LedgerSlot, RECEIVABLE_MATCHING, Schema, UiPrefsSession};
 use ledgeline_core::vault::VaultPath;
+use ledgeline_shell::AppDirs;
 use reporter_core::engine::{Engine, EngineError};
 #[cfg(feature = "hledger")]
 use reporter_core::engine::{HledgerEngine, run_found};
-use reporter_core::{Block, DataSpec, DataTable, Inputs, NativeEngine, ReportRoot, SourceError};
+use reporter_core::{
+    Block, DataSpec, DataTable, Inputs, NativeEngine, Report, ReportRoot, SourceError,
+};
 
 /// The environment variable naming the hledger to run, as in Ledgeline.
-#[cfg(feature = "hledger")]
+#[cfg(any(feature = "hledger", feature = "ai"))]
 const HLEDGER_ENV: &str = "LEDGELINE_HLEDGER";
 
 /// The engine for what the native one doesn't compute. A build without
@@ -28,6 +33,8 @@ pub struct Session {
     engine: OnceCell<Result<HledgerEngine, EngineError>>,
     /// Reporter's own commands: no hledger needed.
     native: NativeEngine,
+    /// The day the blocks count from, when it isn't the real one.
+    today: Option<String>,
 }
 
 impl Session {
@@ -44,11 +51,27 @@ impl Session {
     }
 
     fn over(root: ReportRoot, dir: PathBuf) -> Self {
+        root.set_receivable_matching(shared_matching(&AppDirs::from_env()));
         Self {
             root,
             dir,
             engine: OnceCell::new(),
             native: NativeEngine::new(local_today),
+            today: None,
+        }
+    }
+
+    /// This session with `today` (`--today`, `YYYY-MM-DD`) as today for the
+    /// blocks it runs, on both engines; the real day when `None`.
+    #[must_use]
+    pub fn with_today(self, today: Option<&str>) -> Self {
+        match today {
+            Some(day) => Self {
+                native: NativeEngine::fixed(day),
+                today: Some(day.to_string()),
+                ..self
+            },
+            None => self,
         }
     }
 
@@ -65,7 +88,9 @@ impl Session {
     /// The engine, found the first time it is asked for: `$LEDGELINE_HLEDGER`,
     /// the hledger beside this binary, then `hledger` on `$PATH`.
     pub fn engine(&self) -> Result<&HledgerEngine, &EngineError> {
-        self.engine.get_or_init(find_engine).as_ref()
+        self.engine
+            .get_or_init(|| find_engine(self.today.as_deref()))
+            .as_ref()
     }
 
     /// Whether running `spec` needs hledger: an hledger command the native
@@ -100,25 +125,53 @@ impl Session {
     }
 }
 
+/// The shared "Match payments by" setting in this user's `ui-prefs.toml`,
+/// which Ledgeline, the Invoicer and Reporter's app read too. The folder's
+/// own `ledgeline.toml` wins over it ([`ReportRoot::set_receivable_matching`]).
+/// Read from the file even where the app leaves preferences to the browser:
+/// the CLI has no browser.
+fn shared_matching(app_dirs: &AppDirs) -> Matching {
+    static SCHEMA: Schema = Schema {
+        specs: &[RECEIVABLE_MATCHING],
+        pinnable: &[],
+        per_ledger: &[],
+        server_side: &[],
+    };
+    let current = ui_prefs::current(&ui_prefs::Context {
+        schema: &SCHEMA,
+        session: &UiPrefsSession::default(),
+        global_file: app_dirs.config_file(ui_prefs::GLOBAL_FILE),
+        ledger: LedgerSlot::NoLedger,
+        ledger_id: None,
+    });
+    ui_prefs::receivable_matching(current.prefs())
+}
+
 /// Today in the local time zone, as hledger reads "today".
-fn local_today() -> String {
+pub(crate) fn local_today() -> String {
     chrono::Local::now().date_naive().to_string()
 }
 
 #[cfg(feature = "hledger")]
-fn find_engine() -> Result<HledgerEngine, EngineError> {
-    HledgerEngine::resolve(candidates())
+fn find_engine(today: Option<&str>) -> Result<HledgerEngine, EngineError> {
+    let engine = HledgerEngine::resolve(candidates())?;
+    Ok(match today {
+        Some(day) => engine.with_today(day),
+        None => engine,
+    })
 }
 
 #[cfg(not(feature = "hledger"))]
-fn find_engine() -> Result<HledgerEngine, EngineError> {
+fn find_engine(_today: Option<&str>) -> Result<HledgerEngine, EngineError> {
     Err(EngineError::Hledger(
         ledgeline_core::hledger::HledgerError::Disabled,
     ))
 }
 
-#[cfg(feature = "hledger")]
-fn candidates() -> Vec<PathBuf> {
+/// Where to look for hledger before `$PATH` (which the resolver adds):
+/// `$LEDGELINE_HLEDGER`, then the hledger beside this binary.
+#[cfg(any(feature = "hledger", feature = "ai"))]
+pub(crate) fn candidates() -> Vec<PathBuf> {
     std::env::var_os(HLEDGER_ENV)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
@@ -245,4 +298,14 @@ pub fn outside_notice(inputs: &Inputs) -> Option<String> {
 /// source's line in the body).
 pub fn source_line(block: &Block) -> usize {
     block.line + block.body.source_line.max(1)
+}
+
+/// `report`'s block ids, for a message naming them.
+pub fn block_ids(report: &Report) -> String {
+    report
+        .blocks
+        .iter()
+        .map(|b| b.id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }

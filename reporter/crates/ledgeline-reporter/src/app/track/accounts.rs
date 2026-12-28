@@ -28,7 +28,7 @@ use ledgeline_core::edit::JournalEditor;
 use ledgeline_shell::security::no_store_json;
 use serde::Deserialize;
 
-use super::{TrackState, books_vault, parse, pick_journal, today_of};
+use super::{TrackState, books_vault, parse, pick_journal, read_books, today_of};
 use crate::app::AppState;
 use crate::app::api::{ApiError, ApiResult, blocking, body, open_folder};
 
@@ -66,7 +66,7 @@ async fn index(State(state): State<AppState>, Query(query): Query<BooksQuery>) -
     let body = blocking(move || {
         let main = pick_journal(&folder, query.journal.as_deref())?;
         let vault = books_vault(&folder);
-        let parsed = parse(&*vault, &main)?;
+        let parsed = read_books(&folder, &main)?;
         let books = Books {
             vault: &*vault,
             main: &main,

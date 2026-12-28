@@ -10,6 +10,12 @@ pub enum Error {
     Http(String),
     #[error("auth: {0}")]
     Auth(String),
+    /// The server said no to the login itself: a 401, a 403 that isn't a
+    /// rate limit, or a refused token request. Everything else that can go
+    /// wrong with a login (another host's profile, a failing token command)
+    /// is [`Error::Auth`]: a new login wouldn't fix it.
+    #[error("http: {0}")]
+    LoginRefused(String),
     #[error("spec: {0}")]
     Spec(String),
     #[error("shape: {0}")]
