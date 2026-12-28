@@ -301,8 +301,11 @@ fn wire_rules(
 /// The journal's writable files, each with its handle and current revision,
 /// read once per listing.
 struct Files {
-    /// `(the parse's key, the file)`, in the parse's order: the main file first.
+    /// `(the parse's key, the file)`, in no order to rely on: the targets are
+    /// ranked for an import, the file with the newest transactions first.
     writable: Vec<(std::path::PathBuf, WireFileRevision)>,
+    /// The main journal file's handle, writable or not.
+    root: Option<String>,
 }
 
 impl Files {
@@ -310,10 +313,15 @@ impl Files {
         let Some(location) = location else {
             return Self {
                 writable: Vec::new(),
+                root: None,
             };
         };
-        let writable = location
-            .targets(journal)
+        let targets = location.targets(journal);
+        let root = targets
+            .iter()
+            .find(|target| target.is_root)
+            .map(|target| target.id.clone());
+        let writable = targets
             .into_iter()
             .filter(|target| target.writable)
             .filter_map(|target| {
@@ -328,7 +336,7 @@ impl Files {
                 ))
             })
             .collect();
-        Self { writable }
+        Self { writable, root }
     }
 
     fn of(&self, key: &std::path::Path) -> Option<&WireFileRevision> {
@@ -340,10 +348,14 @@ impl Files {
 
     /// The main journal file, when it is writable.
     fn main(&self) -> Option<WireFileRevision> {
-        self.writable.first().map(|(_, file)| WireFileRevision {
-            journal_id: file.journal_id.clone(),
-            revision: file.revision.clone(),
-        })
+        let root = self.root.as_deref()?;
+        self.writable
+            .iter()
+            .find(|(_, file)| file.journal_id == root)
+            .map(|(_, file)| WireFileRevision {
+                journal_id: file.journal_id.clone(),
+                revision: file.revision.clone(),
+            })
     }
 }
 

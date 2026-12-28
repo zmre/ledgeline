@@ -545,6 +545,55 @@ async fn an_added_rule_is_appended_to_the_main_journal() {
     assert_eq!(rules[3]["generated"], 1);
 }
 
+/// A main file that only includes others, or holds older transactions than
+/// one it includes, is still where a new rule goes.
+#[tokio::test]
+async fn a_new_rule_goes_to_the_main_file_whatever_the_included_ones_hold() {
+    let year = "2026-01-05 food\n    expenses:food     $10\n    assets:checking\n";
+    for main in [
+        "include 2026.journal\n",
+        "include 2026.journal\n\n2020-01-05 old\n    expenses:food  $1\n    assets:checking\n",
+    ] {
+        let dir = journal_dir(&[("main.journal", main), ("2026.journal", year)]);
+        let state = state_in(&dir);
+        let target = get(&state, "/api/auto-rules").await["newRule"].clone();
+        assert_eq!(target["journalId"], "main.journal", "{main}");
+        let (status, body) = put(
+            &state,
+            json!({
+                "journalId": target["journalId"],
+                "revision": target["revision"],
+                "change": {"kind": "add", "rule": {"raw": "= expenses:food\n    (budget:food)  *-1"}},
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            read(&dir, "main.journal"),
+            format!("{main}\n= expenses:food\n    (budget:food)  *-1\n")
+        );
+        assert_eq!(read(&dir, "2026.journal"), year);
+    }
+}
+
+/// With the main file unwritable (replaced by a folder here), no other file
+/// stands in for it.
+#[tokio::test]
+async fn an_unwritable_main_file_takes_no_new_rule() {
+    let dir = journal_dir(&[
+        ("main.journal", "include 2026.journal\n"),
+        (
+            "2026.journal",
+            "2026-01-05 food\n    expenses:food     $10\n    assets:checking\n",
+        ),
+    ]);
+    let state = state_in(&dir);
+    std::fs::remove_file(dir.join("main.journal")).expect("remove");
+    std::fs::create_dir(dir.join("main.journal")).expect("mkdir");
+    let listed = get(&state, "/api/auto-rules").await;
+    assert_eq!(listed["newRule"], Value::Null, "{listed}");
+}
+
 #[tokio::test]
 async fn a_removed_rule_is_gone_and_stops_applying() {
     let dir = fixture_copy(true);
