@@ -27,13 +27,20 @@ date-format %Y-%m-%d
 # days of overlap instead.
 dedup uid %id
 
-currency $
+# Amounts are written with their currency's code: `EUR 9.99`. (The space at the
+# end of the next line keeps the two apart.) Dollars, whichever dollar they are,
+# are written as `$`, by the `if %currency` block below. To write yours
+# differently, change that block, or add one like it.
+currency %currency 
 code     %order_id
 account1 expenses:unknown
 account2 assets:clearing:apple
 amount1  %amount
 comment  document:%document_no, category:%category, apple-account:%apple_account
 comment2 order:%order_id
+
+if %currency USD|CAD|AUD|NZD|HKD|SGD|TWD
+  currency $
 
 if %category Movie|TV Season
   account1 expenses:entertainment:video

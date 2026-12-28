@@ -1035,6 +1035,58 @@ async fn apple_receipts_without_a_storefront_say_so_until_a_currency_is_set() {
     assert!(!named_none(&again), "{again}");
 }
 
+/// The bundled rules keep dollars as `$` and write any other currency with
+/// its code, so a receipt in euros isn't booked as dollars. These books write
+/// euros as `1,00 EUR`, and the entries follow them.
+#[tokio::test]
+async fn apple_receipts_in_other_currencies_are_booked_with_their_code() {
+    for (code, amount) in [
+        ("CAD", "$-8.30"),
+        ("GBP", "GBP -8.30"),
+        ("EUR", "-8,30 EUR"),
+    ] {
+        let tree = Tree::new();
+        let fixtures = common::fixtures_dir()
+            .join("../crates/ledgeline-apple-email-import/tests/fixtures/good");
+        std::fs::create_dir_all(tree.path("mail")).expect("mkdir");
+        std::fs::copy(
+            fixtures.join("renewal-single-iap.eml"),
+            tree.path("mail/renewal-single-iap.eml"),
+        )
+        .expect("copy");
+        let (status, body) = tree
+            .call(
+                "POST",
+                "/api/sync/sources/apple-rules",
+                Some(json!({"path": "apple-receipts.csv.rules"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        tree.add(json!({
+            "kind": "apple-email", "label": "Apple", "watch": "mail",
+            "rules": "apple-receipts.csv.rules", "target": "sample.journal"
+        }))
+        .await;
+        let config = tree.read("ledgeline.toml").replacen(
+            "kind = \"apple-email\"",
+            &format!("kind = \"apple-email\"\ncurrency = \"{code}\""),
+            1,
+        );
+        tree.write("ledgeline.toml", &config);
+        let run = tree.run("apple").await;
+        assert_eq!(run["lastResult"]["imported"], 1, "{run}");
+        let journal = tree.read("sample.journal");
+        let clearing = journal
+            .lines()
+            .find(|line| line.contains("order:MZZ0000017"))
+            .expect("the clearing posting");
+        assert!(
+            clearing.contains(&format!(" {amount} ")),
+            "{code}: {clearing}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // A fetcher against a local API
 // ---------------------------------------------------------------------------

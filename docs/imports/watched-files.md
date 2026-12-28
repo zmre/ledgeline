@@ -77,7 +77,12 @@ currency = "CAD"
 
 The code is three capital letters. It wins over what the receipts say.
 
-The bundled rules file writes every amount as `$`, the dollar your journal already uses. A receipt in another currency still imports as `$` unless you change the `currency` line in the rules file. The CSV's own `currency` column has the receipt's code.
+The bundled rules file writes any dollar (USD, CAD, AUD, NZD, HKD, SGD or TWD) as `$`, the dollar your journal already uses. An amount in any other currency is written with its code: `EUR 9.99`, or `9,99 EUR` if that's how your journal writes euros. If your journal uses a symbol, such as `€9.99`, set it in the rules file:
+
+```
+if %currency ^EUR$
+  currency €
+```
 
 ## When something is wrong
 

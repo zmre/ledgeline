@@ -125,3 +125,50 @@ fn hledger_reads_it_with_the_example_rules() {
     let codes = run(&["print", "code:MZZ0000002"]);
     assert_eq!(codes.matches("(MZZ0000002)").count(), 3, "{codes}");
 }
+
+/// Dollars stay `$`, whichever dollar they are; any other currency is
+/// written with its code, so euros never count as dollars.
+#[test]
+fn the_example_rules_write_other_currencies_with_their_code() {
+    let Some(hledger) = hledger() else {
+        eprintln!("skipped: no hledger (set LEDGELINE_HLEDGER or put hledger on PATH)");
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let csv = dir.path().join("apple.csv");
+    let fixtures = csv_for_fixtures();
+    for (code, expense, clearing) in [
+        ("USD", "$21.99", "$-21.99"),
+        ("CAD", "$21.99", "$-21.99"),
+        ("TWD", "$21.99", "$-21.99"),
+        ("EUR", "EUR 21.99", "EUR -21.99"),
+        ("GBP", "GBP 21.99", "GBP -21.99"),
+        ("MXN", "MXN 21.99", "MXN -21.99"),
+    ] {
+        std::fs::write(&csv, fixtures.replace(",USD,", &format!(",{code},"))).expect("write csv");
+        let out = Command::new(&hledger)
+            .arg("-n")
+            .arg("-f")
+            .arg(&csv)
+            .arg("--rules")
+            .arg(rules_file())
+            .args(["print", "code:MZZ0000016"])
+            .env("LANG", "C.UTF-8")
+            .env("LC_ALL", "C.UTF-8")
+            .output()
+            .expect("hledger runs");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let journal = String::from_utf8(out.stdout).expect("utf-8");
+        let amounts: Vec<&str> = journal
+            .lines()
+            .filter_map(|line| line.trim_start().split_once("  "))
+            .filter(|(account, _)| account.contains(':'))
+            .map(|(_, rest)| rest.split(';').next().unwrap_or_default().trim())
+            .collect();
+        assert_eq!(amounts, [expense, clearing], "{code}: {journal}");
+    }
+}
