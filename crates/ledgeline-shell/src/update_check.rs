@@ -1,6 +1,6 @@
-//! The opt-in check for a newer release, shared by Ledgeline and
-//! Ledgeline Invoicer: one tag on GitHub releases both apps, and one answer in
-//! the shared `ui-prefs.toml` covers both.
+//! The opt-in check for a newer release, shared by Ledgeline, Ledgeline
+//! Invoicer and Ledgeline Reporter: one tag on GitHub releases them all, and
+//! one answer in the shared `ui-prefs.toml` covers them all.
 //!
 //! - [`channel_for`] / [`install_channel`] — how this build was installed.
 //!   Nix installs, `$LEDGELINE_UPDATE_CHECK=off`, iOS and a build

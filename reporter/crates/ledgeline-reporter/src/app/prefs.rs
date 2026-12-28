@@ -12,8 +12,9 @@
 //! path ([`core::Context::ledger_id`]), never in the folder.
 
 use ledgeline_core::ui_prefs::{
-    self as core, EXTERNAL_EDITOR, EXTERNAL_EDITOR_COMMAND, Kind, LedgerSlot, Patch,
-    RECEIVABLE_MATCHING, Schema, Spec, THEME, UI_SCALE, UiPrefsError, UiPrefsSession, WireUiPrefs,
+    self as core, CHECK_FOR_UPDATES, EXTERNAL_EDITOR, EXTERNAL_EDITOR_COMMAND, Kind, LedgerSlot,
+    Patch, RECEIVABLE_MATCHING, SKIPPED_UPDATE_VERSION, Schema, Spec, THEME, UI_SCALE,
+    UiPrefsError, UiPrefsSession, WireUiPrefs,
 };
 use ledgeline_core::vault::VaultPath;
 
@@ -87,6 +88,10 @@ pub(crate) static SCHEMA: Schema = Schema {
         // markdown" opens instead of the source view. Global only.
         EXTERNAL_EDITOR,
         EXTERNAL_EDITOR_COMMAND,
+        // Ledgeline's and the invoicer's: the update check's answer, so one
+        // covers every app. Global only.
+        CHECK_FOR_UPDATES,
+        SKIPPED_UPDATE_VERSION,
     ],
     pinnable: &[],
     per_ledger: &[FAVOURITES.key],

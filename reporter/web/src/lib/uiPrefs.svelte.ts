@@ -4,12 +4,14 @@
 // Also Ledgeline's `autoSync` ("Keep dashboards updated"), which a folder's
 // `ledgeline.toml` may pin (`localKeys`), and then can't be changed here.
 // And the external editor's two keys, this computer's only (a folder's file
-// can't set them), saved at once.
+// can't set them), saved at once. So are the update check's two keys
+// (`checkForUpdates`, `skippedUpdateVersion`), whose answer covers every app.
 import {authHeaders} from "#ui/api/client.js";
 import {EXTERNAL_EDITOR_COMMAND_KEY, EXTERNAL_EDITOR_KEY} from "#ui/externalEditor/externalEditor.js";
 import type {AppearancePrefs} from "#ui/theme/appearance.svelte.js";
 import {DEFAULT_THEME_PREF} from "#ui/theme/catalog.js";
 import {DEFAULT_SCALE} from "#ui/theme/scale.js";
+import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 
 /** The effective preferences, and the keys the open folder's `ledgeline.toml` sets. */
 export interface UiPrefsWire {
@@ -62,6 +64,7 @@ export class UiPrefs implements AppearancePrefs {
     #autoSyncPinned = $state(false);
     #externalEditor = $state(false);
     #externalEditorCommand = $state<string | null>(null);
+    #checkForUpdates = $state<CheckPref>(CHECK_PREF_DEFAULT);
     readonly #api: UiPrefsApi;
     #timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -154,10 +157,31 @@ export class UiPrefs implements AppearancePrefs {
         }
     }
 
+    /** Check for a newer release on startup; "ask" until answered, in any of the apps. */
+    get checkForUpdates(): CheckPref {
+        return this.#checkForUpdates;
+    }
+
+    /**
+     * Resolves once the engine has it (it refuses an unasked check until the
+     * pref is "on"). A failed save throws and keeps the answer until the next
+     * launch, so the question isn't asked again straight away.
+     */
+    async setCheckForUpdates(pref: CheckPref): Promise<void> {
+        this.#checkForUpdates = pref;
+        this.#adopt(await this.#api.patch({checkForUpdates: pref}));
+    }
+
+    /** "Skip this version". The engine compares it, so it isn't kept here. */
+    async setSkippedUpdateVersion(version: string): Promise<void> {
+        this.#adopt(await this.#api.patch({skippedUpdateVersion: version}));
+    }
+
     #adopt(wire: UiPrefsWire): void {
         this.#autoSync = wire.prefs[AUTO_SYNC] === true;
         this.#autoSyncPinned = wire.localKeys.includes(AUTO_SYNC);
         this.#externalEditor = wire.prefs[EXTERNAL_EDITOR_KEY] === true;
+        if (isCheckPref(wire.prefs.checkForUpdates)) this.#checkForUpdates = wire.prefs.checkForUpdates;
         const command = wire.prefs[EXTERNAL_EDITOR_COMMAND_KEY];
         this.#externalEditorCommand = typeof command === "string" && command !== "" ? command : null;
     }

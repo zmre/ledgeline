@@ -51,7 +51,9 @@ required-features = ["hledger"]
 #   watches: `/api`, the SPA under `/app`, the widget under
 #   `/.ledgeline-reporter/`, MBR's router at the root.
 # - `server` — the local HTTP server (`--server`, and the GUI's in-process
-#   one) and the watcher that feeds live updates.
+#   one) and the watcher that feeds live updates. And the opt-in update
+#   check (`ledgeline-shell/update-check`), shared with Ledgeline and the
+#   invoicer; `mobile` leaves it out and reports it unavailable.
 # - `gui` — the wry/tao window around that server, through `ledgeline-shell`,
 #   and PDF export through MBR's webview export.
 # - `sync` — Ledgeline's sync (auto sync and Sync now) over the open
@@ -77,7 +79,7 @@ server-core = [
     "dep:serde",
     "dep:sha2",
 ]
-server = ["server-core", "hledger", "dep:notify"]
+server = ["server-core", "hledger", "dep:notify", "ledgeline-shell/update-check"]
 mobile = ["server-core"]
 # `oracle`: the engines compared in shadow mode (`src/shadow.rs`); it adds no
 # dependencies.
