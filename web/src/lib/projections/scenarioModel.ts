@@ -779,9 +779,10 @@ export function blankAutoRule(counter: string | null): AutoRule {
  * when the scenario posts nothing there.
  */
 export function ruleSample(scenario: Scenario, account: string): RuleAmount | null {
-    const match = account.trim();
+    const match = account.trim().toLowerCase();
     if (match === "") return null;
-    const under = (name: string): boolean => name === match || name.startsWith(`${match}:`);
+    // Whatever the case, as the rule itself matches.
+    const under = (name: string): boolean => `${name.toLowerCase()}:`.startsWith(`${match}:`);
     const line = scenario.lines.find((candidate) => candidate.role === "flow" && under(candidate.account) && !isZero(candidate.amount.quantity));
     if (line !== undefined) return line.amount;
     for (const event of scenario.events) {

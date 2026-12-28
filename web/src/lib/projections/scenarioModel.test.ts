@@ -774,6 +774,9 @@ describe("UNIT scenarioModel — automatic posting rules", () => {
         expect(ruleSample(withEvent, "revenue:sale")).toBeNull();
         expect(ruleSample(withEvent, "income")?.quantity).toEqual(dec(500, 0));
         expect(ruleSample(withEvent, " ")).toBeNull();
+        // hledger's queries ignore case, so the rule fires on either spelling.
+        expect(ruleSample(withEvent, "Revenue:SALES")).toEqual(sales.amount);
+        expect(ruleSample({...withEvent, lines: [{...sales, account: "Revenue:Sales:EU"}]}, "revenue:sales")).toEqual(sales.amount);
     });
 });
 
