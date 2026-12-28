@@ -691,7 +691,10 @@ fn watch_loop(
     watcher: &Weak<Mutex<RecommendedWatcher>>,
     mut watched_dirs: Vec<PathBuf>,
 ) {
-    let mut last = stamp_sources(&current_sources(state, target));
+    // Nothing to compare the first event with: a stamp taken here could already
+    // hold a save made since the journal was read, and so miss it.
+    // `reload_journal` checks the files against what was read.
+    let mut last: Option<Vec<FileStamp>> = None;
     while events.recv().is_ok() {
         // Drain the rest of the burst: keep extending the window until the
         // filesystem has been quiet for a full debounce interval.
@@ -699,7 +702,7 @@ fn watch_loop(
 
         let sources = current_sources(state, target);
         let current = stamp_sources(&sources);
-        if current == last {
+        if last.as_ref() == Some(&current) {
             continue;
         }
         reload_journal(target, state);
@@ -715,7 +718,7 @@ fn watch_loop(
         // Re-stamp AFTER the reload: reloading can change the source set (an
         // `include` added or removed), and a save that lands during the reload
         // must still be seen as a change by the next round.
-        last = stamp_sources(&current_sources(state, target));
+        last = Some(stamp_sources(&current_sources(state, target)));
     }
 }
 
@@ -1303,6 +1306,27 @@ mod tests {
         let before = stamp_sources(&sources);
         std::fs::write(&target, "2024-01-01 y\n    expenses:a  $1\n    assets:b\n").unwrap();
         assert_ne!(before, stamp_sources(&sources));
+    }
+
+    /// A save after the journal was read, but before the watching thread first
+    /// ran, is still loaded.
+    #[test]
+    fn a_save_before_the_watch_loop_starts_is_loaded() {
+        let dir = temp_dir("early_save");
+        let main = dir.path().join("main.journal");
+        let opening = "2024-01-01 x\n    expenses:a  $1\n    assets:b\n";
+        std::fs::write(&main, opening).unwrap();
+        std::fs::write(dir.path().join("extra.journal"), "").unwrap();
+        let state = AppState::from_journal_path(&main).unwrap();
+        assert_eq!(state.source_files().len(), 1);
+
+        std::fs::write(&main, format!("include extra.journal\n{opening}")).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        sender.send(()).unwrap();
+        drop(sender);
+        // Returns once the event is handled: nothing holds the watcher.
+        watch_loop(&receiver, &main, &state, &Weak::new(), Vec::new());
+        assert_eq!(state.source_files().len(), 2);
     }
 
     /// A folder nothing was read from at startup is watched once a reload
