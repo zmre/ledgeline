@@ -871,7 +871,7 @@ async fn run_one<H: SyncHost>(
             // Before the claim, so auto sync doesn't write to the books'
             // folder on every tick while it waits for the date.
             let ahead = |merged: &Merged| imported_ahead(merged, &source.id, by, run.clock.now());
-            if let Some(problem) = shared.as_ref().and_then(&ahead) {
+            if let Some(problem) = shared.as_ref().and_then(ahead) {
                 if auto && before.problem.as_ref() == Some(&problem) {
                     return None;
                 }
@@ -933,7 +933,7 @@ async fn run_one<H: SyncHost>(
                 claim.release(run.clock).await;
                 return None;
             }
-            if let Some(problem) = fresh.as_ref().and_then(&ahead) {
+            if let Some(problem) = fresh.as_ref().and_then(ahead) {
                 claim.release(run.clock).await;
                 return Some(record(state, source, now, Outcome::stopped(problem)));
             }
