@@ -25,6 +25,7 @@ use ledgeline_core::model::{AccountName, Journal, Posting, PostingType, Transact
 use ledgeline_core::wire::account_tag_map;
 
 use super::TrackError;
+use super::number::{Mark, Marks};
 use super::quick::duration_unit;
 use crate::Warning;
 use crate::render::Better;
@@ -208,6 +209,8 @@ pub struct Tracker {
     /// Other spellings of the unit: plain `alias:` symbols on its `commodity`
     /// directive (not unit aliases like `alias: 60 min`, which scale).
     pub unit_aliases: Vec<String>,
+    /// The decimal mark its numbers are typed and written with.
+    pub mark: Mark,
     /// How much it is used.
     pub usage: Usage,
 }
@@ -234,6 +237,8 @@ impl Tracker {
 pub struct Trackers {
     /// The trackers.
     pub list: Vec<Tracker>,
+    /// The decimal mark of every commodity in the books.
+    pub marks: Marks,
     /// Unreadable tag values (each ignored), once per account and tag.
     pub warnings: Vec<Warning>,
 }
@@ -284,6 +289,7 @@ impl Trackers {
     pub fn read(journal: &Journal) -> Self {
         let seen = seen_accounts(journal);
         let tag_map = account_tag_map(&journal.accounts);
+        let marks = Marks::of(journal);
         let mut aliases: HashMap<&str, Vec<String>> = HashMap::new();
         for declaration in &journal.accounts {
             aliases
@@ -335,11 +341,16 @@ impl Trackers {
                     &effective,
                     seen,
                     aliases.get(account).cloned().unwrap_or_default(),
+                    &marks,
                     &mut warnings,
                 ))
             })
             .collect();
-        Self { list, warnings }
+        Self {
+            list,
+            marks,
+            warnings,
+        }
     }
 
     /// The tracker for exactly `account`.
@@ -452,6 +463,7 @@ fn tracker(
     tags: &BTreeMap<String, (String, String)>,
     seen: Option<&Seen>,
     aliases: Vec<String>,
+    marks: &Marks,
     warnings: &mut Vec<Warning>,
 ) -> Tracker {
     // Warn once, on the account that carries the bad value.
@@ -526,6 +538,7 @@ fn tracker(
         }
     }
     Tracker {
+        mark: marks.of_commodity(unit.as_deref()),
         unit_aliases,
         account: account.to_string(),
         kind,

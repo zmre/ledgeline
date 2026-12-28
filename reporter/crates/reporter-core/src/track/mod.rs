@@ -24,6 +24,7 @@
 //! | [`tags`] | [`TagIndex`]: tag names and values per account, by recency then frequency |
 //! | [`goals`] | [`goals`](goals::goals) and [`set_goal`]: `~` budget lines through core's `periodic` |
 //! | [`quick`] | [`quick::parse`]: `3.1 run type:trail yesterday` |
+//! | [`number`] | a typed number, by the decimal mark the books write |
 //! | [`money`] | [`money::parse`]: `cash $5 coffee`, a balanced two-posting entry ([`log_money`]) |
 //! | [`summary`] | [`summary::card`]: a Today card (period value, goal, streak, seven days); [`summary::recent`] entries |
 //! | [`glance`] | [`glance::glance`]: that card as words and positions, for a native widget |
@@ -39,6 +40,7 @@ pub mod glance;
 pub mod goals;
 pub mod model;
 pub mod money;
+pub mod number;
 pub mod quick;
 pub mod report;
 pub mod summary;

@@ -130,7 +130,7 @@ ledgeline-reporter log TRACKER VALUE [--date DATE] [--tag NAME:VALUE]… [--note
 Writes one tracker entry, the way the Metrics tab writes it, for scripts and importers.
 
 - `TRACKER` is the account, a commodity alias, or the end of its name when only one tracker ends that way (`run` for `fitness:run`).
-- `VALUE` is a number (`3.1`, `"3.1 mi"`), a duration (`45m`, `1h30m`, `9:00-10:30`), or `done` for a check.
+- `VALUE` is a number (`3.1`, `"3.1 mi"`), a duration (`45m`, `1h30m`, `9:00-10:30`), or `done` for a check. Books that write decimals with a comma take `3,1` too, by the rule in [Quick log](trackers.md#quick-log).
 - `--date` takes an ISO date, `today`, `yesterday` or a weekday. The default is today.
 - `--sort` puts the file back in date order afterwards. `log` doesn't read Ledgeline's settings, so this stands in for **Keep in date order**.
 - When the unit has no `commodity` directive, `log` says so on stderr; `--declare-commodity` adds one.

@@ -44,6 +44,7 @@ use ledgeline_core::time::{TagNames, TimeFormat};
 use ledgeline_core::vault::{Revision, Vault, VaultPath};
 
 use super::model::{Kind, Tracker, Trackers, posting_date};
+use super::number::Marks;
 use super::quick::{minutes_per_unit, not_the_unit};
 use super::{TrackError, check_account, check_date, check_tags};
 use crate::render::dates::Day;
@@ -701,12 +702,11 @@ pub(crate) fn tag_comment(tags: &[(String, String)]) -> String {
 
 /// `quantity` of `unit` (none: a bare number), styled as `journal` writes
 /// that commodity (its declared style, else the style of an amount already
-/// in it, else a symbol on the left and a word on the right), with the
-/// places as given.
+/// in it, else a symbol on the left and a word on the right) and with the
+/// decimal mark it is read with ([`super::number`]), with the places as given.
 pub(crate) fn amount_in(journal: &Journal, unit: Option<&str>, quantity: Dec) -> Amount {
     let commodity = Commodity(unit.unwrap_or_default().to_string());
-    let styles = JournalStyles::of(journal);
-    let style = styles
+    let style = JournalStyles::of(journal)
         .declared_style(&commodity)
         .cloned()
         .or_else(|| seen_style(journal, &commodity))
@@ -717,7 +717,7 @@ pub(crate) fn amount_in(journal: &Journal, unit: Option<&str>, quantity: Dec) ->
                 CommoditySide::Right
             },
             spaced: !commodity.0.is_empty() && !is_symbol(&commodity.0),
-            decimal_mark: Some(styles.decimal_mark_for(&commodity)),
+            decimal_mark: None,
             digit_groups: None,
             precision: quantity.places,
         });
@@ -727,6 +727,10 @@ pub(crate) fn amount_in(journal: &Journal, unit: Option<&str>, quantity: Dec) ->
         quantity,
         style: AmountStyle {
             precision: quantity.places,
+            // Not always the style's: a commodity written only in whole
+            // numbers has a point, and `2.5 km` reads as 25 under
+            // `decimal-mark ,`.
+            decimal_mark: Some(Marks::of(journal).of_commodity(unit).char()),
             ..style
         },
         cost: None,

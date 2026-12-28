@@ -110,6 +110,7 @@ meditate
 
 - The tracker is the word or words that name one tracker: the full account, a commodity alias, or the end of the name (`run` for `fitness:run`).
 - The value is a number with or without its unit (`3.1`, `3.1 mi`), a duration (`45m`, `1h30m`, `9:00-10:30`), or nothing for a check. A duration is written in hours, or in minutes for a tracker with `unit: min`.
+- A comma works as the decimal mark (`3,1`) when that is how your books write the tracker's unit: by its `commodity` directive, else a `decimal-mark` directive, else its own amounts, else every other commodity that shows decimals. A point (`3.1`) always works. In books that write a point, `3,1` is refused, since it could be 3.1 or 31, and `1,250` is 1250. The cards, full entry, goals and `ledgeline-reporter log` read numbers the same way, and entries are written with the books' mark.
 - `name:value` words are tags on the entry.
 - A date word moves the entry: `yesterday`, a weekday (`mon`, the latest one up to today), `12-03`, or an ISO date. The date shows as a chip you can change.
 - Anything after `;` is the note, written as the transaction's description.

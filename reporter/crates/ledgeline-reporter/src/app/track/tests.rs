@@ -1091,6 +1091,80 @@ async fn a_comma_that_could_be_a_decimal_mark_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn books_that_write_a_comma_take_one_in_every_form() {
+    let h = harness_over(|root| {
+        std::fs::create_dir(root).expect("mkdir");
+        std::fs::write(
+            root.join("main.journal"),
+            "commodity 1.000,00 €\n\naccount bike  ; track: sum, unit: km\n\
+             account expenses:kaffee  ; type: X\naccount assets:bar  ; type: C\n",
+        )
+        .expect("write");
+    });
+    let post = async |uri: &str, method: &str, body: Value| {
+        let (status, answer) = h.call(method, uri, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {answer}");
+        answer
+    };
+    let line = |line: &str| json!({"line": line, "today": TODAY, "log": true});
+    // The logger's line, a card's own field, and an iPhone's point.
+    post("/api/track/quick", "POST", line("bike 3,1")).await;
+    post(
+        "/api/track/log",
+        "POST",
+        json!({"tracker": "bike", "value": "2,25", "today": TODAY}),
+    )
+    .await;
+    post("/api/track/quick", "POST", line("bike 1.5")).await;
+    let kaffee = post("/api/track/quick", "POST", line("bar 4,50 € kaffee")).await;
+    assert_eq!(kaffee["preview"]["amount"], "4,50 €");
+    post(
+        "/api/track/entry",
+        "POST",
+        json!({
+            "rows": [
+                {"account": "bike", "amount": "0,75", "commodity": "km"},
+                {"account": "expenses:kaffee", "amount": "1.234,50", "commodity": "€", "real": true},
+                {"account": "assets:bar", "real": true},
+            ],
+            "today": TODAY,
+            "log": true,
+        }),
+    )
+    .await;
+    let goal = json!({"tracker": "bike", "period": "weekly", "amount": "7,5"});
+    post("/api/track/goal", "PUT", goal).await;
+    post(
+        "/api/track/new",
+        "POST",
+        json!({
+            "account": "swim", "kind": "sum", "unit": "km",
+            "goal": {"period": "weekly", "amount": "1,5"},
+        }),
+    )
+    .await;
+
+    let books = h.read("main.journal");
+    for written in [
+        "    (bike)  3,1 km\n",
+        "    (bike)  2,25 km\n",
+        "    (bike)  1,5 km\n",
+        "    expenses:kaffee  4,50 €\n",
+        "    (bike)           0,75 km\n    expenses:kaffee  1234,50 €\n",
+        "    (bike)  7,5 km\n",
+        "    (swim)  1,5 km\n",
+    ] {
+        assert!(books.contains(written), "{written:?} in {books}");
+    }
+    let card = h.tracker("bike").await["card"].clone();
+    assert_eq!(
+        (&card["value"], &card["goal"]),
+        (&json!("7.60"), &json!("7.5"))
+    );
+    assert_eq!(card["done"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_unbalanced_real_entry_is_refused_with_the_reason() {
     let h = harness();
     let before = h.read("log.journal");
