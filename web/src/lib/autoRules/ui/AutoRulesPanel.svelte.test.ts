@@ -365,6 +365,63 @@ describe("COMPONENT AutoRulesPanel", () => {
             expect(within(rules[0]).getByTestId("settings-auto-delete")).toBeTruthy();
         });
 
+        /** Hold every PUT until `answer` is called. */
+        function heldPut(): {answer: (response: Response) => void; sent: () => boolean} {
+            let resolvePut: ((response: Response) => void) | null = null;
+            const inner = globalThis.fetch;
+            vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+                init?.method === "PUT" ? new Promise<Response>((resolve) => (resolvePut = resolve)) : inner(url, init)
+            );
+            return {answer: (response) => resolvePut?.(response), sent: () => resolvePut !== null};
+        }
+
+        it("holds every other edit until a save is answered, so its answer lands on the rule that was saved", async () => {
+            await serve(AUTO_RULES_LISTING);
+            const put = heldPut();
+            render(AutoRulesPanel, {});
+            const rules = await rowsShowing(AUTO_RULES_LISTING);
+            await fireEvent.click(within(rules[0]).getByTestId("settings-auto-edit"));
+            await fireEvent.change(screen.getByLabelText("Percent for posting 1 of rule 1"), {target: {value: "8"}});
+            await fireEvent.click(screen.getByTestId("settings-auto-save"));
+            await waitFor(() => expect(put.sent()).toBe(true));
+
+            for (const button of [
+                screen.getByTestId("settings-auto-add"),
+                within(rules[1]).getByTestId("settings-auto-edit"),
+                within(rules[1]).getByTestId("settings-auto-delete"),
+                screen.getByText("Edit as text"),
+                screen.getByText("Cancel"),
+            ]) {
+                expect((button as HTMLButtonElement).disabled, button.textContent ?? "").toBe(true);
+            }
+            // Nor can the sent rule be typed into: a success closes it.
+            expect(screen.getByLabelText("Percent for posting 1 of rule 1").matches(":disabled")).toBe(true);
+
+            put.answer(new Response("rules.journal could not be written: permission denied", {status: 500}));
+            await within(screen.getByTestId("settings-auto-editor")).findByTestId("settings-auto-save-error");
+            expect((screen.getByLabelText("Percent for posting 1 of rule 1") as HTMLInputElement).value).toBe("8");
+            expect(screen.getByLabelText("Percent for posting 1 of rule 1").matches(":disabled")).toBe(false);
+            expect((screen.getByTestId("settings-auto-add") as HTMLButtonElement).disabled).toBe(false);
+            expect((within(rules[1]).getByTestId("settings-auto-edit") as HTMLButtonElement).disabled).toBe(false);
+        });
+
+        it("does not call a save lost when the saved rule is re-read before the save is answered", async () => {
+            await serve(AUTO_RULES_LISTING);
+            render(AutoRulesPanel, {});
+            const draft = await draftTheExprRule();
+            const saved = {...AUTO_RULES_LISTING, rules: AUTO_RULES_LISTING.rules.map((rule) => (rule.index === 1 ? {...rule, raw: draft} : rule))};
+            const put = heldPut();
+            await fireEvent.click(screen.getByTestId("settings-auto-save"));
+            await waitFor(() => expect(put.sent()).toBe(true));
+            const answer = put.answer;
+            await serve(saved);
+            const {autoRules} = await import("../store.svelte");
+            await waitFor(() => expect(autoRules.value?.rules[1].raw).toBe(draft));
+            answer(new Response(JSON.stringify(saved), {status: 200, headers: {"content-type": "application/json"}}));
+            await waitFor(() => expect(screen.queryByTestId("settings-auto-editor")).toBeNull());
+            expect(screen.queryByTestId("settings-auto-notice")).toBeNull();
+        });
+
         it("offers no editing when the server does not write", async () => {
             await serve({...AUTO_RULES_LISTING, editable: false});
             render(AutoRulesPanel, {});
