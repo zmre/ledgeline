@@ -1333,8 +1333,7 @@ pub fn auto_enabled(text: &str) -> bool {
 ///
 /// A config file has no quoting, so whitespace and `#` cannot be written; a
 /// leading `-` would read as another option; an `=` makes the split ambiguous;
-/// and a regex hledger cannot compile makes it refuse every command — so one
-/// the `regex` crate rejects is refused here too.
+/// and a regex hledger cannot compile makes it refuse every command.
 #[must_use]
 pub fn regex_refusal(regex: &str) -> Option<&'static str> {
     if regex.is_empty() {
@@ -1354,12 +1353,8 @@ pub fn regex_refusal(regex: &str) -> Option<&'static str> {
     if regex.contains('=') {
         return Some("the account pattern contains `=`, which separates it from the depth");
     }
-    if regex::RegexBuilder::new(regex)
-        .case_insensitive(true)
-        .build()
-        .is_err()
-    {
-        return Some("the account pattern is not a valid regular expression");
+    if crate::rules::exec::regex::HRegex::compile(regex).is_err() {
+        return Some("the account pattern is not a regular expression hledger can read");
     }
     None
 }
@@ -1932,6 +1927,23 @@ mod tests {
             std::io::ErrorKind::InvalidData
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// hledger refuses every command under a pattern it can't read (2.0.99).
+    #[test]
+    fn a_depth_pattern_is_refused_when_hledger_cannot_read_it() {
+        for refused in ["inv(?:a)", "(?i)inv", "a*?", "a|", "a{2", "("] {
+            assert!(regex_refusal(refused).is_some(), "{refused}");
+        }
+        for read in [
+            "inv",
+            "assets:[[:alpha:]]+:inv",
+            "^a(:|$)",
+            r"\<inv\>",
+            "{a",
+        ] {
+            assert_eq!(regex_refusal(read), None, "{read}");
+        }
     }
 
     #[test]

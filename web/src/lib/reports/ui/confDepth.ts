@@ -12,6 +12,7 @@
 // `inv=4` for `assets:inv:broker:fund`, either order), ties going to the one
 // declared last.
 
+import {hledgerRegExp} from "#lib/settings/hledgerRegex.js";
 import type {DepthSpec} from "#lib/settings/hledgerConfTypes.js";
 
 /** Whether a spec says anything at all. An empty one means "no depth configured", not "unlimited". */
@@ -23,12 +24,9 @@ export function isConfigured(spec: DepthSpec | null | undefined): spec is DepthS
 export function depthLimit(spec: DepthSpec, account: string): number {
     let best: {at: number; depth: number} | null = null;
     for (const {regex, depth} of spec.perRegex) {
-        let at: number;
-        try {
-            at = account.search(new RegExp(regex, "i"));
-        } catch {
-            continue; // hledger would refuse the file; the settings screen warns about it
-        }
+        const pattern = hledgerRegExp(regex);
+        if (pattern === null) continue; // hledger refuses the file
+        const at = account.search(pattern);
         if (at >= 0 && (best === null || at >= best.at)) best = {at, depth};
     }
     return best?.depth ?? spec.all ?? Infinity;

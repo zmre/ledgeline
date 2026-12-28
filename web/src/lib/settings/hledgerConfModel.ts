@@ -5,6 +5,7 @@
 // set", which a number cannot say), and a section is only sent when it
 // changed, so a save touches exactly the lines the user touched.
 
+import {hledgerRegExp} from "./hledgerRegex";
 import {CONF_SECTIONS, type ConfSection, type DepthSpec, type HledgerConf, type RegexDepth, type SaveHledgerConfBody} from "./hledgerConfTypes";
 
 /** The deepest depth the engine writes (`conf_api::MAX_DEPTH`). */
@@ -80,12 +81,7 @@ export function regexProblem(regex: string): string | null {
     if (regex.includes("#")) return "contains #, which starts a comment in a config file";
     if (regex.startsWith("-")) return "starts with -, which hledger would read as an option";
     if (regex.includes("=")) return "contains =, which separates it from the depth";
-    try {
-        new RegExp(regex, "i");
-    } catch {
-        return "is not a valid regular expression";
-    }
-    return null;
+    return hledgerRegExp(regex) === null ? "is not a regular expression hledger can read" : null;
 }
 
 /** Every reason the form cannot be saved as it stands, one sentence each, naming the row it is about. */
