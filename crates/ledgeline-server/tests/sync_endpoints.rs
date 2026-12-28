@@ -511,6 +511,7 @@ async fn writes_are_refused_on_a_read_only_server() {
         ("PATCH", "/api/sync/accounts/x"),
         ("POST", "/api/sync/held/x/y"),
         ("PUT", "/api/sync/manual"),
+        ("POST", "/api/sync/sources/x/use-ids"),
     ] {
         let request = Request::builder()
             .method(method)

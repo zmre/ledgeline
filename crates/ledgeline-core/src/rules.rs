@@ -291,6 +291,7 @@ mod discovery;
 pub mod exec;
 pub mod families;
 pub mod generate;
+pub mod id_line;
 pub mod infer;
 pub mod matching;
 pub mod share;

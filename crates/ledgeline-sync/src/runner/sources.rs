@@ -55,11 +55,13 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ledgeline_core::edit::Fingerprint;
 use ledgeline_core::feeds::config::{SourceKind, SourceLink, SyncConfig};
 use ledgeline_core::feeds::watch::{self, WatchError};
 use ledgeline_core::import::engine as import_engine;
 use ledgeline_core::rules::RulesPath;
 use ledgeline_core::rules::exec::program::{self, DedupMode};
+use ledgeline_core::rules::id_line::{self, IdLine};
 use ledgeline_core::vault::{Entry, VaultPath};
 use serde::{Deserialize, Serialize};
 
@@ -201,6 +203,20 @@ pub struct SourceStatus {
     /// Another device is running it right now. Quiet: not a problem.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub syncing_elsewhere: Option<WireElsewhere>,
+    /// A fetcher whose rules could go by id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id_offer: Option<IdOffer>,
+}
+
+/// A fetcher's rules go by date, and have a `dedup uid` line commented out
+/// that would make them go by id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdOffer {
+    /// The line as it would be: `dedup uid %id`.
+    pub line: String,
+    /// The rules file the offer is about, as it was read.
+    pub revision: String,
 }
 
 // ===========================================================================
@@ -294,9 +310,13 @@ pub fn statuses<H: SyncHost>(
         .sources
         .iter()
         .map(|source| {
-            let live = check(state, ctx, source, &approved).err();
+            let (live, id_offer) = match check(state, ctx, source, &approved) {
+                Ok(ready) => (None, offer_ids(&ready)),
+                Err(problem) => (Some(problem), None),
+            };
             SourceStatus {
                 syncing_elsewhere: elsewhere(&source.id),
+                id_offer,
                 ..status_of(
                     source,
                     &remembered(state, memory, &source.id),
@@ -331,7 +351,26 @@ fn status_of(
         problem: live.or_else(|| remembered.problem.clone().filter(|p| !p.code.is_state())),
         dismissed: dismissed.contains(&dismissed_key("source", &source.id)),
         syncing_elsewhere: None,
+        id_offer: None,
     }
+}
+
+fn offer_ids(ready: &Ready) -> Option<IdOffer> {
+    if ready.source.kind != SourceKind::Fetcher {
+        return None;
+    }
+    let text = ready.rules.read_text()?;
+    let found = commented_out_ids(&ready.rules, &text)?;
+    Some(IdOffer {
+        line: found.directive,
+        revision: Fingerprint::of_bytes(text.as_bytes()).token(),
+    })
+}
+
+/// The `dedup uid` line commented out in `text`, read from `rules`.
+pub fn commented_out_ids(rules: &RulesPath, text: &str) -> Option<IdLine> {
+    let path = rules.local_path()?;
+    id_line::commented_out(&path, text, &mut import_engine::read_from_disk)
 }
 
 // ===========================================================================

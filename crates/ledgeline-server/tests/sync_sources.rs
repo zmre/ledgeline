@@ -1852,6 +1852,127 @@ async fn a_fetcher_that_changes_to_ids_brings_in_the_late_rows_only() {
     assert_eq!(rows(&tree, &["z", "a", "b", "c", "later"]), [1; 5]);
 }
 
+/// Rules as the bundled recipes have them: by date, the id line commented out.
+fn rules_with_ids_off() -> String {
+    format!("# Import by id once hledger can:\n# dedup uid %id\n\n{DATE_RULES}")
+}
+
+/// A fetcher whose rules go by date is offered the id line they have commented
+/// out. Taking the offer turns on that line only, and late rows come in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fetcher_is_offered_the_id_line_its_rules_have_commented_out() {
+    let tree = Tree::new();
+    let api = Asked::default();
+    let addr = api.serve().await;
+    api.has(&[(-8, "z"), (-4, "b")]);
+    let extra = format!("--since={}\n--lookback=7d\n--id=id\n", day(-30));
+    let rules = rules_with_ids_off();
+    add_asked(&tree, &addr, &rules, &extra).await;
+
+    assert_eq!(
+        tree.source("asked").await["idOffer"]["line"],
+        "dedup uid %id"
+    );
+    tree.run("asked").await;
+    assert_eq!(
+        tree.read("imports/asked.rules"),
+        rules,
+        "only when asked to"
+    );
+
+    let offer = tree.source("asked").await["idOffer"].clone();
+    let body = json!({ "revision": offer["revision"] });
+    let uri = "/api/sync/sources/asked/use-ids";
+    let (status, answer) = tree.call("POST", uri, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert!(answer.get("idOffer").is_none(), "{answer}");
+    assert_eq!(
+        tree.read("imports/asked.rules"),
+        rules.replace("# dedup uid", "dedup uid")
+    );
+
+    api.has(&[(-8, "z"), (-4, "a"), (-4, "b"), (-1, "c")]);
+    tree.run("asked").await;
+    assert_eq!(rows(&tree, &["z", "a", "b", "c"]), [1; 4]);
+
+    let (status, _) = tree.call("POST", uri, Some(body)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "asked again");
+}
+
+/// The rules file changed after the offer was shown: nothing is written.
+#[tokio::test]
+async fn the_id_line_is_left_alone_when_the_rules_changed_since() {
+    let tree = Tree::new();
+    add_asked(&tree, "127.0.0.1:9", &rules_with_ids_off(), "").await;
+    let offer = tree.source("asked").await["idOffer"].clone();
+    let edited = format!("{}# A note.\n", rules_with_ids_off());
+    tree.write("imports/asked.rules", &edited);
+
+    let (status, answer) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/asked/use-ids",
+            Some(json!({ "revision": offer["revision"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(tree.read("imports/asked.rules"), edited);
+}
+
+/// Not while a sync runs: it may have fetched by date already.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_id_line_waits_for_a_running_sync() {
+    let tree = Tree::new();
+    let api = Asked {
+        held: true,
+        ..Asked::default()
+    };
+    let addr = api.serve().await;
+    let rules = rules_with_ids_off();
+    add_asked(&tree, &addr, &rules, "").await;
+    let offer = tree.source("asked").await["idOffer"].clone();
+    let turn_on = async {
+        api.asked.notified().await;
+        let (status, answer) = tree
+            .call(
+                "POST",
+                "/api/sync/sources/asked/use-ids",
+                Some(json!({ "revision": offer["revision"] })),
+            )
+            .await;
+        api.go.notify_one();
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        assert_eq!(tree.read("imports/asked.rules"), rules);
+    };
+    tokio::join!(tree.run("asked"), turn_on);
+}
+
+/// No offer without such a line, or for watched files.
+#[tokio::test]
+async fn the_id_line_is_offered_to_fetchers_that_have_it_only() {
+    let tree = Tree::new();
+    add_asked(&tree, "127.0.0.1:9", UID_RULES, "").await;
+    assert!(tree.source("asked").await.get("idOffer").is_none());
+
+    tree.write("imports/watched.rules", &rules_with_ids_off());
+    tree.write("inbox/one.csv", "date,id,amount,description\n");
+    tree.add(json!({
+        "kind": "csv", "label": "Inbox", "watch": "inbox",
+        "rules": "imports/watched.rules", "target": "sample.journal"
+    }))
+    .await;
+    let source = tree.source("inbox").await;
+    assert!(source.get("idOffer").is_none(), "{source}");
+    let (status, _) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/inbox/use-ids",
+            Some(json!({ "revision": "" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
 /// Several watched files, all imported by date: once one brings a new row
 /// under `dedup uid`, the others' rows are known by id too.
 #[tokio::test]

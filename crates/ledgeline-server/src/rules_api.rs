@@ -1261,7 +1261,10 @@ fn write_failed(id: &str, error: &std::io::Error) -> AppError {
 ///
 /// The [`Fingerprint`] is over the **raw bytes**, before the UTF-8 decode, which
 /// is the only hash a save may gate on — see the module docs.
-fn read_document(found: &DiscoveredRules, id: &str) -> Result<(String, Fingerprint), AppError> {
+pub(crate) fn read_document(
+    found: &DiscoveredRules,
+    id: &str,
+) -> Result<(String, Fingerprint), AppError> {
     // The cap bounds the READ itself rather than trimming afterwards, so an
     // enormous file is never held in memory even briefly: the vault reads at
     // most one byte past it and refuses the file. The open never follows a
@@ -1738,6 +1741,38 @@ fn create_document(
     ))
 }
 
+/// Write `new_text` over the rules file `found`, which was `fingerprint` when
+/// the edit was made. Refused, with nothing written, when it isn't any more.
+pub(crate) fn replace_document(
+    found: &DiscoveredRules,
+    id: &str,
+    new_text: &str,
+    fingerprint: Fingerprint,
+) -> Result<(), AppError> {
+    // Pinned to the scan's identity and to the revision the client edited.
+    // The scan proved this name was a regular file inside the root; that proof
+    // expired the moment the scan ended, and a name can become a symlink, a FIFO
+    // or a different file entirely in between. `Vault::replace` (`pinned::replace`
+    // under a `LocalVault`) re-checks both through the descriptor it replaces,
+    // right up to the rename, never follows a link, and carries the mode forward
+    // (a rules file's matchers carry account numbers and payee names, so `0600`
+    // staying `0600` is not hypothetical). The scan already skips symlinks, so
+    // nothing here is one.
+    let expected = Revision {
+        fingerprint,
+        identity: found.identity(),
+    };
+    found
+        .path()
+        .vault()
+        .replace(found.path().vault_path(), new_text.as_bytes(), &expected)
+        .map(|_| ())
+        .map_err(|error| match error {
+            VaultError::Changed { .. } => stale(id),
+            other => write_failed(id, &path_free(other)),
+        })
+}
+
 /// The whole save, synchronously, on the blocking pool.
 ///
 /// Every `?` here is a decision not to write. The single conditional
@@ -1794,27 +1829,7 @@ fn save_document(
         return Ok(wire_doc(found, &doc, fingerprint.token(), true));
     }
 
-    // Pinned to the scan's identity and to the revision the client edited.
-    // The scan proved this name was a regular file inside the root; that proof
-    // expired the moment the scan ended, and a name can become a symlink, a FIFO
-    // or a different file entirely in between. `Vault::replace` (`pinned::replace`
-    // under a `LocalVault`) re-checks both through the descriptor it replaces,
-    // right up to the rename, never follows a link, and carries the mode forward
-    // (a rules file's matchers carry account numbers and payee names, so `0600`
-    // staying `0600` is not hypothetical). The scan already skips symlinks, so
-    // nothing here is one.
-    let expected = Revision {
-        fingerprint,
-        identity: found.identity(),
-    };
-    found
-        .path()
-        .vault()
-        .replace(found.path().vault_path(), new_text.as_bytes(), &expected)
-        .map_err(|error| match error {
-            VaultError::Changed { .. } => stale(id),
-            other => write_failed(id, &path_free(other)),
-        })?;
+    replace_document(found, id, &new_text, fingerprint)?;
 
     // The new revision comes from what we WROTE, never from a re-read: a re-read
     // could pick up somebody else's write and hand this client a token for bytes
