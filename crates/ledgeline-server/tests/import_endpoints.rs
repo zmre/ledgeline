@@ -3623,9 +3623,8 @@ fn child_dir() -> PathBuf {
         .expect("a child test must be given its scratch directory")
 }
 
-#[cfg(unix)]
 /// Send imports to hledger (the hidden `engine` preference) in the global
-/// config folder `dir`, for a child test whose stub hledger does the work.
+/// config folder `dir`.
 fn prefer_hledger(dir: &Path) {
     std::fs::write(
         dir.join(ledgeline_core::ui_prefs::GLOBAL_FILE),
