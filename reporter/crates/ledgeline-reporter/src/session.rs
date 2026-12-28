@@ -4,9 +4,12 @@
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
+use ledgeline_core::accrual::receivables::Matching;
 #[cfg(any(feature = "hledger", feature = "ai"))]
 use ledgeline_core::hledger::sibling_hledger;
+use ledgeline_core::ui_prefs::{self, LedgerSlot, RECEIVABLE_MATCHING, Schema, UiPrefsSession};
 use ledgeline_core::vault::VaultPath;
+use ledgeline_shell::AppDirs;
 use reporter_core::engine::{Engine, EngineError};
 #[cfg(feature = "hledger")]
 use reporter_core::engine::{HledgerEngine, run_found};
@@ -48,6 +51,7 @@ impl Session {
     }
 
     fn over(root: ReportRoot, dir: PathBuf) -> Self {
+        root.set_receivable_matching(shared_matching(&AppDirs::from_env()));
         Self {
             root,
             dir,
@@ -119,6 +123,28 @@ impl Session {
             }
         }
     }
+}
+
+/// The shared "Match payments by" setting in this user's `ui-prefs.toml`,
+/// which Ledgeline, the Invoicer and Reporter's app read too. The folder's
+/// own `ledgeline.toml` wins over it ([`ReportRoot::set_receivable_matching`]).
+/// Read from the file even where the app leaves preferences to the browser:
+/// the CLI has no browser.
+fn shared_matching(app_dirs: &AppDirs) -> Matching {
+    static SCHEMA: Schema = Schema {
+        specs: &[RECEIVABLE_MATCHING],
+        pinnable: &[],
+        per_ledger: &[],
+        server_side: &[],
+    };
+    let current = ui_prefs::current(&ui_prefs::Context {
+        schema: &SCHEMA,
+        session: &UiPrefsSession::default(),
+        global_file: app_dirs.config_file(ui_prefs::GLOBAL_FILE),
+        ledger: LedgerSlot::NoLedger,
+        ledger_id: None,
+    });
+    ui_prefs::receivable_matching(current.prefs())
 }
 
 /// Today in the local time zone, as hledger reads "today".

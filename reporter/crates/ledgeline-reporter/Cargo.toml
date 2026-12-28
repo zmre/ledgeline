@@ -67,7 +67,6 @@ required-features = ["hledger"]
 default = ["gui", "ai", "sync"]
 server-core = [
     "ledgeline-shell/events",
-    "dep:ledgeline-shell",
     "dep:axum",
     "dep:tokio",
     "dep:tower",
@@ -134,9 +133,11 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # (reporter-core's own dependency).
 shlex = "2"
 
-# The app (`server-core` and up): the shell's token, Host guard, CSP, SPA
-# serving, events and GUI boot; the invoicer's server stack.
-ledgeline-shell = { workspace = true, optional = true }
+# Where the shared settings are (`AppDirs`), for the CLI too; and for the app
+# (`server-core` and up) the shell's token, Host guard, CSP, SPA serving,
+# events and GUI boot.
+ledgeline-shell = { workspace = true }
+# The app's server stack, the invoicer's.
 serde = { workspace = true, optional = true }
 # A block result's `generation` is a hash of what it shows.
 sha2 = { version = "0.11", optional = true }

@@ -34,6 +34,8 @@ Reports find their journals as the app does: `journal:` in the frontmatter, else
 
 The commands that run hledger find it as the app does: `$LEDGELINE_HLEDGER`, an `hledger` beside the program, then `PATH`. Blocks that use [Reporter's own commands](commands.md#commands-reporter-computes) need no hledger.
 
+`aging` and `balances` blocks match payments to invoices by `aging-match` in the folder's `ledgeline.toml`, else by your own Match payments by setting, as in the app. A CI server doesn't have your settings, so set [`aging-match`](settings.md#ledgelinetoml) for reports that run there. Otherwise `embed --check` can call a snapshot stale that is up to date on your computer.
+
 ## query
 
 ```sh

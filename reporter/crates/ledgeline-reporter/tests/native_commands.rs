@@ -604,10 +604,15 @@ fn ledger_closings_match_hledgers_balances() {
 // The CLI
 // ---------------------------------------------------------------------------
 
+/// Settings folders that aren't there, so no test reads this machine's
+/// `ui-prefs.toml`.
+const NO_SETTINGS: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/no-settings");
+
 #[test]
 fn query_runs_native_blocks_with_no_hledger_at_all() {
     let output = Command::new(env!("CARGO_BIN_EXE_ledgeline-reporter"))
         .env("LEDGELINE_HLEDGER", "/no/such/hledger")
+        .env("LEDGELINE_CONFIG_DIR", NO_SETTINGS)
         .env("PATH", "")
         .args(["query", "-O", "md"])
         .arg(business().join("reports/time.md"))
@@ -639,6 +644,7 @@ fn check_run_needs_hledger_only_for_hledger_blocks() {
     .expect("copy");
     let output = Command::new(env!("CARGO_BIN_EXE_ledgeline-reporter"))
         .env("LEDGELINE_HLEDGER", "/no/such/hledger")
+        .env("LEDGELINE_CONFIG_DIR", NO_SETTINGS)
         .env("PATH", "")
         .args(["check", "--run"])
         .arg(dir.path())

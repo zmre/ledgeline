@@ -15,10 +15,17 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
-/// The binary, with no hledger setting of its own unless a test gives one.
+/// Settings folders that aren't there, so no test reads this machine's
+/// `ui-prefs.toml`.
+const NO_SETTINGS: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/no-settings");
+
+/// The binary, with no hledger setting of its own unless a test gives one,
+/// and no saved settings.
 fn reporter() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ledgeline-reporter"));
-    command.env_remove("LEDGELINE_HLEDGER");
+    command
+        .env_remove("LEDGELINE_HLEDGER")
+        .env("LEDGELINE_CONFIG_DIR", NO_SETTINGS);
     command
 }
 
@@ -480,6 +487,76 @@ fn today_sets_the_day_the_numbers_use() {
         .env("PATH", ""));
     assert_eq!(code, 0, "{stdout}{stderr}");
     assert!(stdout.contains("$7"), "{stdout}{stderr}");
+}
+
+/// A folder where one payment names the newer of two equal invoices, a
+/// report of what is open, and a settings folder whose `ui-prefs.toml`
+/// matches first in, first out.
+fn two_invoices() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let books = dir.path().join("books");
+    let settings = dir.path().join("settings");
+    std::fs::create_dir_all(&books).expect("mkdir");
+    std::fs::create_dir_all(&settings).expect("mkdir");
+    std::fs::write(
+        settings.join("ui-prefs.toml"),
+        "receivableMatching = \"fifo\"\n",
+    )
+    .expect("write");
+    std::fs::write(books.join("ledgeline.toml"), "[reporter]\n").expect("write");
+    std::fs::write(
+        books.join("all.journal"),
+        "account assets:receivable  ; type: A\n\n\
+         2026-01-05 Acme  ; invoice: 1\n    assets:receivable  $100.00\n    income:work\n\n\
+         2026-03-05 Acme  ; invoice: 2\n    assets:receivable  $100.00\n    income:work\n\n\
+         2026-03-08 Acme  ; invoice: 2\n    assets:receivable  $-100.00\n    assets:checking\n",
+    )
+    .expect("write");
+    let report = books.join("r.md");
+    std::fs::write(
+        &report,
+        "---\ntype: report\njournal: all.journal\n---\n\n\
+         ```ledgeline-report\naging receivable -e 2026-03-11\n\nBar\nTable\n```\n",
+    )
+    .expect("write");
+    (dir, report, settings)
+}
+
+// The app, the CLI, Ledgeline and the Invoicer share "Match payments by", so
+// one report says the same thing in all of them on one computer.
+#[test]
+fn open_items_are_matched_by_the_shared_setting() {
+    let (_dir, report, settings) = two_invoices();
+    let books = report.parent().expect("a folder");
+    let answer = |command: &str, config: &Path| {
+        let (code, stdout, stderr) = run(reporter()
+            .arg(command)
+            .arg(&report)
+            .env("LEDGELINE_CONFIG_DIR", config)
+            .env("LEDGELINE_HLEDGER", "/no/such/hledger"));
+        assert_eq!(code, 0, "{command}: {stdout}{stderr}");
+        if command == "embed" {
+            // Without the frontmatter: `modified:` moves with each write.
+            let text = std::fs::read_to_string(&report).expect("read");
+            text.split_once("\n---\n").expect("a body").1.to_string()
+        } else {
+            stdout
+        }
+    };
+    let none = Path::new(NO_SETTINGS);
+    for command in ["query", "render", "embed"] {
+        std::fs::write(books.join("ledgeline.toml"), "[reporter]\n").expect("write");
+        let by_tag = answer(command, none);
+        let shared = answer(command, &settings);
+        assert_ne!(by_tag, shared, "{command} reads the shared setting");
+        // The folder's own `aging-match` wins, so it can be pinned for CI.
+        std::fs::write(
+            books.join("ledgeline.toml"),
+            "[reporter]\naging-match = \"invoice-tag\"\n",
+        )
+        .expect("write");
+        assert_eq!(answer(command, &settings), by_tag, "{command}");
+    }
 }
 
 /// A folder whose journal reaches a CSV rules file that runs a shell command

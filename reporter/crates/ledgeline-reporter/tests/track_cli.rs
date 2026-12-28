@@ -18,9 +18,16 @@ fn copy_books() -> tempfile::TempDir {
     dir
 }
 
+/// Settings folders that aren't there, so no test reads this machine's
+/// `ui-prefs.toml`.
+const NO_SETTINGS: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/no-settings");
+
 fn reporter(dir: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ledgeline-reporter"));
-    command.current_dir(dir).env_remove("LEDGELINE_HLEDGER");
+    command
+        .current_dir(dir)
+        .env_remove("LEDGELINE_HLEDGER")
+        .env("LEDGELINE_CONFIG_DIR", NO_SETTINGS);
     command
 }
 

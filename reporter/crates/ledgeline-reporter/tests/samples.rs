@@ -18,10 +18,15 @@ fn hledger() -> Option<String> {
     path
 }
 
+/// Settings folders that aren't there, so no test reads this machine's
+/// `ui-prefs.toml`.
+const NO_SETTINGS: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/no-settings");
+
 fn reporter(hledger: &str, args: &[&str]) -> (i32, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_ledgeline-reporter"))
         .args(args)
         .env("LEDGELINE_HLEDGER", hledger)
+        .env("LEDGELINE_CONFIG_DIR", NO_SETTINGS)
         .output()
         .expect("the binary runs");
     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
