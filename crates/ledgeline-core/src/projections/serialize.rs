@@ -2842,7 +2842,9 @@ fn block_counter<'a>(
     Ok(found)
 }
 
-/// Every commodity `scenario`'s lines and one-offs write an amount in.
+/// Every commodity `scenario` writes a number in: its lines' and one-offs'
+/// amounts, their costs and lots, and its `=` rules' own amounts. Not a `*N`
+/// with no commodity, which takes the matched posting's.
 fn used_commodities(scenario: &Scenario) -> BTreeSet<&str> {
     let lines = scenario
         .lines
@@ -2852,8 +2854,33 @@ fn used_commodities(scenario: &Scenario) -> BTreeSet<&str> {
         .events
         .iter()
         .flat_map(|event| event.postings.iter().flat_map(|posting| &posting.amounts));
+    let rules = scenario
+        .auto_rules
+        .iter()
+        .flat_map(|auto| &auto.rule.postings)
+        .flat_map(|posting| {
+            let amount = match &posting.amount {
+                AutoAmount::Fixed(amount) => Some(amount),
+                AutoAmount::Scale { commodity, .. } => commodity.as_ref(),
+                AutoAmount::Inferred => None,
+            };
+            amount.into_iter().chain(
+                posting
+                    .balance_assertion
+                    .as_ref()
+                    .map(|asserted| &asserted.amount),
+            )
+        });
     lines
         .chain(events)
+        .chain(rules)
+        .flat_map(|amount| {
+            let cost = amount.written_cost().map(|cost| &cost.amount);
+            let basis = amount.lot.as_deref().and_then(|lot| lot.cost.as_ref());
+            std::iter::once(amount)
+                .chain(cost)
+                .chain(basis.map(|basis| &basis.amount))
+        })
         .map(|amount| amount.commodity.0.as_str())
         .filter(|commodity| !commodity.is_empty())
         .collect()

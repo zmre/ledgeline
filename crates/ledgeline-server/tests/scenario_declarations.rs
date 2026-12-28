@@ -302,6 +302,66 @@ async fn save_as_leaves_out_what_the_main_journal_declares_the_same_way() {
     assert!(copy.contains("account upkeep  ; type: X\n"), "{copy}");
 }
 
+/// The rule's `€1,500` is fifteen hundred, and hledger reads it as 1.5
+/// without a `commodity` line.
+#[tokio::test]
+async fn a_save_declares_a_currency_only_an_auto_rule_uses() {
+    let scenario = "\
+~ monthly from 2026-02-01
+    expenses:rent     $4200
+    assets:checking
+
+= expenses:rent tag:_generated-transaction
+    expenses:fee     €1,500
+    assets:checking
+";
+    let books = Books::new(MAIN, scenario);
+    let opened = books.open(FILE).await;
+    books
+        .save(FILE, &opened["revision"], &opened["scenario"])
+        .await;
+    let text = books.read(FILE);
+    assert!(text.contains("commodity €1,000.00\n"), "{text}");
+    assert_eq!(
+        posted(&books.run_file(FILE).await, "expenses:fee"),
+        [1500.0]
+    );
+    if let Some(rows) = books.hledger_balances(FILE) {
+        assert!(
+            rows.contains(&("expenses:fee".into(), "€1500.00".into())),
+            "{rows:?}"
+        );
+    }
+}
+
+/// A currency only a cost is stated in is one the file uses too.
+#[tokio::test]
+async fn a_save_declares_a_currency_only_a_cost_uses() {
+    let scenario = "\
+~ monthly from 2026-02-01
+    assets:shares     2 ACME @ €1,500
+    assets:checking
+";
+    let books = Books::new(MAIN, scenario);
+    let opened = books.open(FILE).await;
+    books
+        .save(FILE, &opened["revision"], &opened["scenario"])
+        .await;
+    let text = books.read(FILE);
+    assert!(text.contains("commodity €1,000.00\n"), "{text}");
+    if let Some(rows) = books.hledger_balances(FILE) {
+        assert!(
+            rows.contains(&("assets:shares".into(), "2 ACME".into())),
+            "{rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|(account, amount)| account == "assets:checking" && amount.contains("€-3000")),
+            "{rows:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_run_reads_a_rule_under_the_scenario_s_own_commodity_format() {
     let scenario = "\
