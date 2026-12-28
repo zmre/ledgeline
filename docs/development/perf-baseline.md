@@ -844,3 +844,31 @@ A single link's write is almost entirely the cost every journal edit pays at thi
 - Link all is one batch: every pair checked first, then one reparse and one save. The candidates and fingerprints are read once per batch rather than once per pair.
 
 Each re-read after a write costs about 90 ms (`/api/accrual`) and 70–90 ms (`/api/settlements`).
+
+## 10. Reporter over large books
+
+Measured 2026-12-27 on an Apple M5 Max (macOS 27.3), rustc 1.100.1, release profile, load average about 3. The books are the v1 corpus in one `main.journal`, with one `track:duration` account and a report of 20 blocks. The timing runs through Reporter's own routes and its real file watcher:
+
+```sh
+just reporter-timing            # 50,000 and 200,000 transactions
+just reporter-timing 20000
+```
+
+| Step | 50k before | 50k now | 200k before | 200k now | 200k limit |
+| --- | --- | --- | --- | --- | --- |
+| Open a folder: the window can show | 129 ms | 7 ms | 479 ms | 4 ms | < 50 ms |
+| Open a folder: the first page drawn | 1,103 ms | 376 ms | 4,252 ms | 1,314 ms | < 1,700 ms |
+| Draw the page again | 730 ms | 128 ms | 3,042 ms | 545 ms | < 700 ms |
+| Save an entry | 638 ms | 327 ms | 2,500 ms | 1,184 ms | < 1,500 ms |
+| Redraw after it | 1,735 ms | 244 ms | 6,747 ms | 1,052 ms | < 1,400 ms |
+| Redraws per save | 2 | 1 | 2 | 1 | 1 |
+| Peak RSS, whole run | 3.1 GB | 1.6 GB | 10.7 GB | 5.2 GB | < 6.5 GB |
+
+What changed:
+
+- blocks that read the same files the same way share one prepared journal (`commands::load::Loads`), and books that need no preparing are borrowed, not copied;
+- the folder opens before any journal is read; they are read behind the window;
+- what the app itself wrote and announced is not news when the watcher reports it, so the page is drawn once per save;
+- the parser keeps its list of `type: G` accounts instead of building it for every transaction. That is every journal, so Ledgeline gains too: `parse/parse_journal` went from 121 to 64 ms at 50k and from 492 to 270 ms at 200k (both without LTO).
+
+Of the save that is left, about 40% is two reads of the whole journal: one to place the entry, one to check the result before it is written. The rest is many smaller passes over the journal (the editor's own checks, the list of trackers, the write). Every journal edit in Ledgeline pays the same two reads (§9.1).

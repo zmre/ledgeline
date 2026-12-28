@@ -99,6 +99,7 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **A running balance with a search counts matching transactions only.** The balance runs over the transactions the search finds, as `hledger register -H` does, and a date range opens with the matching balance before it. The Balance column's tooltip says so. See [Running balances](journal/running-balances.md#with-a-search).
 - **The Excel export marks each transaction by its `id:`.** A transaction with one unique `id:` tag (from a bank sync or an import) is marked by it instead of its number, so importing your own export back through the QuickBooks importer recognises transactions already there. See [Export](journal/export.md#the-transaction-marker).
 - **Dates show their year when it isn't this year.** Short dates such as "Nov 17" now read "Nov 17, 2025" when they fall in another year, in Recognition, Invoices, the journal's cards, review and matching. The Needs a schedule list and the open invoices and payments lists put a year heading above each year instead.
+- **Large journals open faster.** Reading a journal takes a little over half the time it did (from 0.49 to 0.27 seconds for 200,000 transactions), when it opens and after each edit.
 
 #### hledger and lots
 
