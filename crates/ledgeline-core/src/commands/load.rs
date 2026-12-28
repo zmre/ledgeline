@@ -224,18 +224,47 @@ fn add_forecast(
     Ok(())
 }
 
-/// `later` added after `so_far`: its transactions, declarations and prices.
-/// A commodity's style is the first file's that has one. An account declared
-/// in both keeps its first place, with both files' declarations.
-fn join(mut so_far: Journal, later: Journal) -> Journal {
-    so_far.transactions.extend(later.transactions);
-    so_far.source_files.extend(later.source_files);
-    so_far.data_files.extend(later.data_files);
-    so_far
-        .periodic_transactions
-        .extend(later.periodic_transactions);
-    so_far.auto_rules.extend(later.auto_rules);
-    for declaration in later.accounts {
+/// `later` added after `so_far`: its transactions (numbered as they were),
+/// rules, declarations and prices. A commodity's style is the first file's
+/// that has one. An account declared in both keeps its first place, with both
+/// files' declarations. What describes one file (its name, its leading
+/// comment, its `decimal-mark`) stays the first's.
+///
+/// Declarations are pooled: [`load`] settles what each file's give its own
+/// postings before it joins them.
+#[must_use]
+pub fn join(mut so_far: Journal, later: Journal) -> Journal {
+    // Destructured so a new `Journal` field is a compile error here rather
+    // than a silently dropped one.
+    let Journal {
+        source_name: _,
+        source_files,
+        data_files,
+        transactions,
+        time_transactions,
+        periodic_transactions,
+        auto_rules,
+        accounts,
+        aliases,
+        commodity_styles,
+        commodity_tags,
+        commodity_aliases,
+        declared_commodities,
+        assert_rules,
+        findings,
+        prices,
+        default_commodity,
+        decimal_mark: _,
+        leading_comment: _,
+        joined_types: _,
+    } = later;
+    so_far.source_files.extend(source_files);
+    so_far.data_files.extend(data_files);
+    so_far.transactions.extend(transactions);
+    so_far.time_transactions.extend(time_transactions);
+    so_far.periodic_transactions.extend(periodic_transactions);
+    so_far.auto_rules.extend(auto_rules);
+    for declaration in accounts {
         match so_far
             .accounts
             .iter_mut()
@@ -245,17 +274,23 @@ fn join(mut so_far: Journal, later: Journal) -> Journal {
             Some(first) => crate::parse::join_declarations(first, declaration),
         }
     }
-    so_far.aliases.extend(later.aliases);
-    for (commodity, style) in later.commodity_styles {
+    so_far.aliases.extend(aliases);
+    for (commodity, style) in commodity_styles {
         if !so_far.commodity_styles.iter().any(|(c, _)| *c == commodity) {
             so_far.commodity_styles.push((commodity, style));
         }
     }
-    so_far.commodity_tags.extend(later.commodity_tags);
-    so_far.commodity_aliases.extend(later.commodity_aliases);
-    so_far.assert_rules.extend(later.assert_rules);
-    so_far.prices = crate::price_table::PriceTable::concat([&so_far.prices, &later.prices]);
-    so_far.default_commodity = so_far.default_commodity.or(later.default_commodity);
+    so_far.commodity_tags.extend(commodity_tags);
+    so_far.commodity_aliases.extend(commodity_aliases);
+    for commodity in declared_commodities {
+        if !so_far.declared_commodities.contains(&commodity) {
+            so_far.declared_commodities.push(commodity);
+        }
+    }
+    so_far.assert_rules.extend(assert_rules);
+    so_far.findings.extend(findings);
+    so_far.prices = crate::price_table::PriceTable::concat([&so_far.prices, &prices]);
+    so_far.default_commodity = so_far.default_commodity.or(default_commodity);
     so_far
 }
 

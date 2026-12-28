@@ -55,7 +55,7 @@ mod tests;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use ledgeline_core::commands::{Answer, CommandError};
+use ledgeline_core::commands::{Answer, CommandError, load};
 use ledgeline_core::model::{Journal, Posting, Status, Transaction};
 use ledgeline_core::parse::ParsedJournal;
 use ledgeline_core::query::Query;
@@ -277,37 +277,19 @@ fn table(
     }
 }
 
-/// The journals as one, as hledger reads several `-f` files: each file's
-/// transactions, declarations and prices in order. One journal is borrowed
-/// as it is; `None` for none (pre-flight never makes that).
+/// The journals as one ([`load::join`]): each file's transactions,
+/// declarations and prices in order, every file's declarations counting for
+/// all of them. One journal is borrowed as it is; `None` for none (pre-flight
+/// never makes that).
 fn merged(parsed: &[ParsedJournal]) -> Option<Cow<'_, Journal>> {
     match parsed {
         [] => None,
         [only] => Some(Cow::Borrowed(&only.journal)),
-        [first, rest @ ..] => {
-            let mut all = first.journal.clone();
-            for next in rest.iter().map(|p| &p.journal) {
-                all.transactions.extend(next.transactions.iter().cloned());
-                all.data_files.extend(next.data_files.iter().cloned());
-                all.time_transactions
-                    .extend(next.time_transactions.iter().cloned());
-                all.accounts.extend(next.accounts.iter().cloned());
-                all.prices = ledgeline_core::PriceTable::concat([&all.prices, &next.prices]);
-                all.commodity_tags
-                    .extend(next.commodity_tags.iter().cloned());
-                for (commodity, style) in &next.commodity_styles {
-                    if !all.commodity_styles.iter().any(|(c, _)| c == commodity) {
-                        all.commodity_styles
-                            .push((commodity.clone(), style.clone()));
-                    }
-                }
-                all.default_commodity = all
-                    .default_commodity
-                    .take()
-                    .or_else(|| next.default_commodity.clone());
-            }
-            Some(Cow::Owned(all))
-        }
+        [first, rest @ ..] => Some(Cow::Owned(
+            rest.iter().fold(first.journal.clone(), |all, next| {
+                load::join(all, next.journal.clone())
+            }),
+        )),
     }
 }
 
