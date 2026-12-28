@@ -61,7 +61,7 @@ There is one depth box for the general section and one for each report:
 | `[cashflow]` | Cash Flow | The default of the tab's depth control |
 | `[balance]` | Net Worth | The default of the tab's depth control |
 
-hledger reads a section only when its heading is the command's full name, spelled exactly as above. hledger silently ignores `[bs]`, `[is]`, `[cf]`, `[bal]` and `[BalanceSheet]`, and the tab warns you when it finds one. If the same heading appears twice, hledger reads only the last one, and the tab warns about that too.
+hledger reads a section only when its heading is the command's full name, spelled exactly as above. hledger silently ignores `[bs]`, `[is]`, `[cf]`, `[bal]` and `[BalanceSheet]`, and the tab warns you when it finds one. If the same heading appears twice, hledger reads only the last one, and the tab warns about that too. Options can also follow a heading on the same line, as in `[balancesheet] --depth 1`.
 
 A report's own section overrides the general depth. Per-account depths from both sections add up.
 

@@ -53,7 +53,8 @@
 //!   argument and hijacks nothing (both verified). A hijacked config file breaks every hledger command the user runs,
 //!   so none of its options reach anything — which is why [`alias_arguments`]
 //!   answers with none, and [`hijacks_command`] exists to say why.
-//! * `[name]` opens a section. The *general* section applies to every command;
+//! * `[name]` at the start of a line opens a section, and anything after the
+//!   `]` is that section's first options: `[balancesheet] --depth 1`. The *general* section applies to every command;
 //!   a `[name]` section applies only to that command. An import therefore sees
 //!   general + `[import]`, and [`Section::applies_to`] is that rule.
 //! * **The general section is the last `[general]` heading, if there is one;
@@ -204,16 +205,19 @@ pub fn parse(text: &str) -> Vec<ConfOption> {
     let in_force = InForce::of(&lines);
     lines
         .iter()
-        .filter(|line| !line.heading && in_force.includes(&line.section))
-        .flat_map(|line| options(line.body, &line.section.section))
+        .filter(|line| in_force.includes(&line.section))
+        .flat_map(|line| options(line.options, &line.section.section))
         .collect()
 }
 
-/// The section name if `line` is a `[heading]`, trimmed.
-fn heading(line: &str) -> Option<String> {
-    line.strip_prefix('[')
-        .and_then(|rest| rest.strip_suffix(']'))
-        .map(|name| name.trim().to_string())
+/// The section name, trimmed, and whatever follows the `]` if `line` (without
+/// its comment) starts with a `[heading]`. hledger reads what follows, space
+/// or no space before it, as that section's first options (verified, 2.0.99).
+fn heading(line: &str) -> Option<(&str, &str)> {
+    line.trim_start()
+        .strip_prefix('[')?
+        .split_once(']')
+        .map(|(name, options)| (name.trim(), options))
 }
 
 /// The options on one already-decommented line.
@@ -275,8 +279,8 @@ pub fn hijacks_command(text: &str) -> Option<String> {
     let general = InForce::of(&lines).section(&Section::General);
     lines
         .iter()
-        .filter(|line| !line.heading && Some(&line.section) == general.as_ref())
-        .flat_map(|line| line.body.split_whitespace())
+        .filter(|line| Some(&line.section) == general.as_ref())
+        .flat_map(|line| line.options.split_whitespace())
         .next()
         .filter(|token| !token.starts_with('-'))
         .map(str::to_string)
@@ -921,7 +925,7 @@ pub fn conf_line(argument: &str) -> String {
 fn top_section_end(text: &str) -> usize {
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
-        let content = line.split('#').next().unwrap_or_default().trim();
+        let content = line.split('#').next().unwrap_or_default();
         if heading(content).is_some() {
             return offset;
         }
@@ -1492,7 +1496,8 @@ pub fn with_option(
 /// `text` with every occurrence of `slot` removed from `section` (its last
 /// heading, for a command). A line left with nothing but whitespace is removed
 /// whole, its trailing comment with it; otherwise only the option's tokens go.
-/// Nothing to remove returns `text` byte-identical.
+/// Nothing to remove returns `text` byte-identical. A `[heading]` is never
+/// removed, only the option beside it.
 ///
 /// # Errors
 /// [`ConfWriteError::Hijacked`] or [`ConfWriteError::BadSection`].
@@ -1502,36 +1507,42 @@ pub fn without_option(
     slot: &ConfSlot,
 ) -> Result<String, ConfWriteError> {
     guard(text, section)?;
-    let lines = scan(text);
     let mut out = text.to_string();
-    // Back to front, so every earlier span is still where it was.
-    for found in in_section(text, &lines, section)
-        .into_iter()
-        .filter(|found| slot.holds(&found.what))
-        .rev()
-    {
-        let line = &lines[found.line];
-        let body_end = line.start + line.body.len();
-        let rest_blank = text[line.start..found.span.start].trim().is_empty()
-            && text[found.span.end..body_end].trim().is_empty();
-        let range = if rest_blank {
-            line.start..line.end
-        } else {
-            // The option and the whitespace after it — or, at the end of the
-            // body, the whitespace before it.
-            let after = text[found.span.end..body_end].len()
-                - text[found.span.end..body_end].trim_start().len();
-            if after > 0 && found.span.end + after < body_end {
-                found.span.start..found.span.end + after
-            } else {
-                let before = text[line.start..found.span.start].len()
-                    - text[line.start..found.span.start].trim_end().len();
-                found.span.start - before..found.span.end
-            }
-        };
+    // One at a time, each found in what the last removal left: two on one
+    // line would otherwise both claim the space between them.
+    while let Some(range) = removal(&out, section, slot) {
         out.replace_range(range, "");
     }
     Ok(out)
+}
+
+/// The bytes [`without_option`] removes for the last occurrence of `slot` in
+/// `section`, or `None` when there is none.
+fn removal(text: &str, section: &Section, slot: &ConfSlot) -> Option<std::ops::Range<usize>> {
+    let lines = scan(text);
+    let found = in_section(text, &lines, section)
+        .into_iter()
+        .rfind(|found| slot.holds(&found.what))?;
+    let line = &lines[found.line];
+    let body_end = line.start + line.body.len();
+    // A heading's own text is not blank, so its line stays.
+    let rest_blank = text[line.start..found.span.start].trim().is_empty()
+        && text[found.span.end..body_end].trim().is_empty();
+    Some(if rest_blank {
+        line.start..line.end
+    } else {
+        // The option and the whitespace after it — or, at the end of the
+        // body, the whitespace before it.
+        let after = text[found.span.end..body_end].len()
+            - text[found.span.end..body_end].trim_start().len();
+        if after > 0 && found.span.end + after < body_end {
+            found.span.start..found.span.end + after
+        } else {
+            let before = text[line.start..found.span.start].len()
+                - text[line.start..found.span.start].trim_end().len();
+            found.span.start - before..found.span.end
+        }
+    })
 }
 
 fn guard(text: &str, section: &Section) -> Result<(), ConfWriteError> {
@@ -1614,8 +1625,11 @@ struct Line<'a> {
     end: usize,
     /// The part before any `#` comment, without the terminator.
     body: &'a str,
+    /// The part of `body` that holds options: all of it, or what follows the
+    /// `]` of a heading.
+    options: &'a str,
     section: SectionAt,
-    /// It is a `[heading]` (and belongs to the section it opens).
+    /// It starts with a `[heading]` (and belongs to the section it opens).
     heading: bool,
 }
 
@@ -1633,9 +1647,9 @@ fn scan(text: &str) -> Vec<Line<'_>> {
             let raw = chunk.strip_suffix('\n').unwrap_or(chunk);
             let raw = raw.strip_suffix('\r').unwrap_or(raw);
             let body = raw.split('#').next().unwrap_or_default();
-            let opened = heading(body.trim());
-            if let Some(name) = &opened {
-                let section = Section::of_heading(name.clone());
+            let opened = heading(body);
+            if let Some((name, _)) = opened {
+                let section = Section::of_heading(name.to_string());
                 let count = seen.entry(section.clone()).or_insert(0);
                 *count += 1;
                 current = SectionAt {
@@ -1647,6 +1661,7 @@ fn scan(text: &str) -> Vec<Line<'_>> {
                 start,
                 end: offset,
                 body,
+                options: opened.map_or(body, |(_, options)| options),
                 section: current.clone(),
                 heading: opened.is_some(),
             }
@@ -1722,11 +1737,8 @@ struct Occurrence {
 fn occurrences(text: &str, lines: &[Line<'_>]) -> Vec<Occurrence> {
     let mut out = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        if line.heading {
-            continue;
-        }
         let tokens: Vec<(usize, &str)> = line
-            .body
+            .options
             .split_whitespace()
             .map(|token| (token.as_ptr() as usize - text.as_ptr() as usize, token))
             .collect();
@@ -2354,6 +2366,46 @@ mod tests {
         );
     }
 
+    /// Each line verified against hledger 2.0.99: the first `]` ends the
+    /// heading, whose name is trimmed, and the rest of the line is the
+    /// section's first options.
+    #[test]
+    fn options_on_a_heading_line_belong_to_its_section() {
+        let depth_of = |text: &str| {
+            let settings = ConfSettings::read(text);
+            (
+                settings.general.all,
+                settings.written(Some(DepthCommand::Balance)).all,
+            )
+        };
+        for text in [
+            "[balance] --depth 1\n",
+            "[balance]--depth 1\n",
+            "[balance]\t--depth 1 # x\n",
+            " [ balance ] --depth=1\r\n",
+            "[balance] [cashflow] --depth 1\n",
+            "[balance]# --auto\n--depth 1\n",
+        ] {
+            assert_eq!(depth_of(text), (None, Some(1)), "{text:?}");
+            assert_eq!(hijacks_command(text), None, "{text:?}");
+            assert!(!auto_enabled(text), "{text:?}");
+        }
+        // Not a heading: brackets after something else on the line.
+        assert_eq!(depth_of("--auto [balance] --depth 1\n"), (Some(1), None));
+        // A name ends at the first `]`, so this section is `[bal]`.
+        assert_eq!(depth_of("[bal]ance] --depth 1\n"), (None, None));
+        // The last heading of a name is still the one read.
+        assert_eq!(depth_of("[balance] --depth 1\n[balance]\n"), (None, None));
+
+        assert!(auto_enabled("[general] --auto\n"));
+        assert_eq!(hijacks_command("[general] bs\n").as_deref(), Some("bs"));
+        assert_eq!(hijacks_command("--auto\n[balance] foo\n"), None);
+        assert_eq!(
+            alias_arguments("[import] --alias a=b\n--alias=c=d\n", IMPORT_COMMAND),
+            vec!["a=b", "c=d"]
+        );
+    }
+
     #[test]
     fn an_explicit_general_heading_discards_the_options_above_it() {
         // hledger: depth 1 and NO generated postings (assets 100, not 200).
@@ -2446,6 +2498,82 @@ mod tests {
 
     fn command(name: &str) -> Section {
         Section::Command(name.to_string())
+    }
+
+    #[test]
+    fn options_beside_a_heading_are_edited_there_and_the_heading_stays() {
+        let depth = |n| ManagedOption::Depth(n);
+        let text = "--pretty\n[balancesheet] --depth 1 # mine\n";
+        assert_eq!(
+            with_option(text, &command("balancesheet"), &depth(2)).unwrap(),
+            "--pretty\n[balancesheet] --depth 2 # mine\n"
+        );
+        assert_eq!(
+            without_option(text, &command("balancesheet"), &ConfSlot::Depth).unwrap(),
+            "--pretty\n[balancesheet] # mine\n"
+        );
+        // The general section's depth is another option: not there to clear,
+        // and added above the heading.
+        assert_eq!(
+            without_option(text, &general(), &ConfSlot::Depth).unwrap(),
+            text
+        );
+        assert_eq!(
+            with_option(text, &general(), &depth(3)).unwrap(),
+            "--pretty\n--depth 3\n[balancesheet] --depth 1 # mine\n"
+        );
+        // Nothing but the option is on the line, and the heading still stays.
+        for (before, after) in [
+            ("[balance]--depth 1\n", "[balance]\n"),
+            ("[balance] --depth 1\n", "[balance]\n"),
+            (
+                "[balance] --depth 1 --depth 2 --tree\r\n",
+                "[balance] --tree\r\n",
+            ),
+            ("  [ balance ]\t--depth 1", "  [ balance ]"),
+        ] {
+            assert_eq!(
+                without_option(before, &command("balance"), &ConfSlot::Depth).unwrap(),
+                after,
+                "{before:?}"
+            );
+        }
+        // A new option goes on its own line under the heading.
+        assert_eq!(
+            with_option(
+                "[balance] --tree\n\n[cashflow]\n",
+                &command("balance"),
+                &depth(1)
+            )
+            .unwrap(),
+            "[balance] --tree\n--depth 1\n\n[cashflow]\n"
+        );
+        assert_eq!(
+            with_aliases("[general] --auto\n[import] --alias a=b\n", &["c=d".into()]),
+            "[general] --auto\n--alias=c=d\n[import] --alias a=b\n"
+        );
+    }
+
+    #[test]
+    fn removing_two_of_an_option_from_one_line_keeps_the_next_line() {
+        for (before, after) in [
+            ("--auto --depth 1 --depth 2\n--tree\n", "--auto\n--tree\n"),
+            ("--depth 1 --depth 2\n--tree\n", "--tree\n"),
+        ] {
+            assert_eq!(
+                without_option(before, &general(), &ConfSlot::Depth).unwrap(),
+                after
+            );
+        }
+        assert_eq!(
+            without_option(
+                "[balance] --depth 1 --depth 2\n[cashflow]\n",
+                &command("balance"),
+                &ConfSlot::Depth
+            )
+            .unwrap(),
+            "[balance]\n[cashflow]\n"
+        );
     }
 
     #[test]
