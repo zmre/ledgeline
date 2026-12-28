@@ -96,8 +96,8 @@ an MSI with WiX. Those runners have no Nix, so the leg differs from the Mac legs
   `.#invoicerSpaBuild` and `.#reporterSpaBuild` with Nix and hands them over
   as an artifact, so the MSIs embed the same bytes as the DMGs. The leg checks
   that no binary embeds build.rs's placeholder.
-- **It uses rustup, not the flake's toolchain.** `rust-toolchain.toml` says `stable`,
-  so a Windows build can be a newer stable than the flake's pinned one.
+- **It uses rustup, not the flake's toolchain.** Both read the exact version in
+  `rust-toolchain.toml`, so every platform is built with the same Rust.
 - **It builds hledger itself.** The bundled hledger is a commit on hledger's
   `main`, which has no Windows release to download.
   `.github/workflows/hledger-windows.yml` builds `hledger.exe` from

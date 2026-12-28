@@ -86,6 +86,17 @@ git-ignored. Edit `flake.nix` to change the hooks. To bypass once:
 git push --no-verify
 ```
 
+### Updating Rust
+
+`rust-toolchain.toml` names one exact version, which the Nix shell, the Nix
+packages and the Windows runners all use. A new Rust can add clippy lints that
+fail CI, so it is moved on purpose, and not just before a release:
+
+1. Change `channel` in `rust-toolchain.toml`.
+2. If Nix doesn't know that version yet, run `nix flake update rust-overlay`.
+3. In a new dev shell, run `just engine-check` and `just engine-test`, and fix
+   what the new version finds.
+
 ## The crane caching model (why rebuilds/retests are fast)
 
 `flake.nix` uses [crane](https://github.com/ipetkov/crane). It works in two steps:

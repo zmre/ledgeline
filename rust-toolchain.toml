@@ -1,3 +1,6 @@
+# One exact version for every build: the Nix shell and packages, and rustup on
+# the Windows runners, which with "stable" got a newer one the day it came out.
+# To move to a newer Rust, see "Updating Rust" in docs/development/building.md.
 [toolchain]
-channel = "stable"
+channel = "1.100.1"
 components = ["rustfmt", "clippy", "rust-src"]

@@ -557,7 +557,7 @@ jobs:
 
   # Windows, both architectures (0.4.0 ships an MSI for each). NO Nix here:
   # Nix doesn't run on Windows, so this is rustup (rust-toolchain.toml's
-  # stable) and the pinned hledger release, the same two things the release
+  # version) and the pinned hledger release, the same two things the release
   # job builds the MSIs with. Clippy and the cargo tests on the placeholder
   # SPA, as the Linux and macOS jobs run them; the browser e2e stays on Linux.
   #
