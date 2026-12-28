@@ -1436,6 +1436,50 @@ async fn a_change_from_latest_to_dedup_record_imports_only_the_new_rows() {
     assert_eq!(again["count"], json!(0), "{again}");
 }
 
+/// **A line in the import state that hledger can't read stops the import**, as
+/// it stops hledger's: passing it over would import its row again. The message
+/// names the file and the line, and the file stays as it was.
+#[tokio::test]
+async fn a_broken_line_in_the_import_state_stops_the_import() {
+    for (dedup, file, text, line) in [
+        (
+            "dedup record",
+            ".seen.bank.csv",
+            "2026-01-15 a1\nhello\n",
+            "line 2",
+        ),
+        ("dedup date", ".latest.bank.csv", "2026-01-1\n", "line 1"),
+    ] {
+        let tree = Tree::with_rules();
+        let rules = tree.path("import/bank.csv.rules");
+        let mut rules_text = std::fs::read_to_string(&rules).expect("rules");
+        rules_text.push_str(&format!("\n{dedup}\n"));
+        std::fs::write(&rules, rules_text).expect("rules saved");
+        std::fs::write(tree.path(&format!("import/{file}")), text).expect("state");
+        let before = tree.snapshot();
+
+        let (_, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+        let id = staged["stageId"].as_str().expect("a stageId").to_string();
+        let request = dry_run_body(&id, "import/bank.csv.rules");
+        let (status, body) = post(&tree, "/api/import/dry-run", request.clone()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        let message = as_text(&body);
+        assert!(message.contains(file), "{message}");
+        assert!(message.contains(line), "{message}");
+        assert_no_absolute_path(&tree, &message, "a refused dry-run");
+
+        let mut commit = request;
+        commit["writeAssertion"] = json!(false);
+        let (status, body) = post(&tree, "/api/import/commit", commit).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(
+            changed(&before, &tree.snapshot()),
+            Vec::<String>::new(),
+            "nothing is written"
+        );
+    }
+}
+
 /// A statement whose **newest** date carries enough records that the `.latest`
 /// hledger writes for it is over a kilobyte.
 ///

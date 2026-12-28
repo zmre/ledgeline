@@ -43,7 +43,7 @@ When files score the same percentage, the one whose name or `account1` shares a 
 
 The **Where it goes** box has two fields.
 
-- **CSV file** is where the converted CSV is saved, relative to the folder your journal is in. hledger keeps its import state, a `.latest` file, beside this CSV, so use the same name each time you import from the same account.
+- **CSV file** is where the converted CSV is saved, relative to the folder your journal is in. hledger keeps its import state, a `.latest` file, beside this CSV, so use the same name each time you import from the same account. If a line in that file (or in the `.seen` file that rules with `dedup uid` use) is damaged, the import stops and names the line, as hledger's does. Correct or delete the line, and import again.
 - **Import into** is the journal file the transactions are appended to. Ledgeline lists the journal files it can see and can write to. In a journal split across `include`d files, pick the file for the year or account you are importing.
 
 Ledgeline always checks balances against the whole journal you opened, not only the file you are writing to. [Two journals](../development/imports-internals.md#two-journals-for-writing-and-for-reckoning) explains why that matters for split journals.
