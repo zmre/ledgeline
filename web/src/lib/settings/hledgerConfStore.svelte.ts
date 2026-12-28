@@ -62,7 +62,8 @@ export const hledgerConfStore = {
             const conf = decodeHledgerConf(await new LedgelineApi(url).saveHledgerConf(body));
             conflict = false;
             void this.reload(url);
-            void journal.refresh();
+            // Its own round: one already running may have been answered before this write.
+            void journal.refresh({force: true});
             return {ok: true, conf};
         } catch (error) {
             const failure = classify(error);
