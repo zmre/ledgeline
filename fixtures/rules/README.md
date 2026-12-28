@@ -85,7 +85,7 @@ item the golden exercises. Editing it changes both the discovery assertions in
 The native `/api/*` wire has no schema codegen, and neither does this one: the `Wire*` structs in
 `crates/ledgeline-server/src/rules_api.rs` are mirrored by hand on the SPA side. Renaming a Rust
 field compiles, typechecks and passes on both sides while the imports screen quietly renders
-nothing — the CLEANUP.md DRY-3 shape. `golden/*.json` are the RAW response bytes for the requests
+nothing. `golden/*.json` are the RAW response bytes for the requests
 in `golden/requests.tsv`, served over `tree/main.journal`, and
 `crates/ledgeline-server/tests/rules_endpoints.rs` compares them byte for byte.
 

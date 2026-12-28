@@ -49,7 +49,7 @@ import {
 import {cloneScenario, scenarioToWire} from "#lib/projections/scenarioModel.js";
 
 // The native wire has no codegen: these decoders mirror 28 `Wire*` structs in
-// crates/ledgeline-server/src/reports_api.rs BY HAND (CLEANUP.md DRY-3).
+// crates/ledgeline-server/src/reports_api.rs BY HAND.
 //
 // So the primary samples here are not literals — they are the SAME committed
 // response bodies the Rust side asserts against, `fixtures/native/v1/*.json`,

@@ -24,7 +24,7 @@
 //!
 //! # Shapes
 //!
-//! [`V1`] reproduces the journal CLEANUP.md's Phase 6 table was measured on:
+//! [`V1`] reproduces the journal the first performance review measured:
 //! 300 declared accounts, 5 commodities, 1,488 `P` directives, a 30-year span
 //! (1996-01-01 .. 2025-12-31), ~2.2 postings per transaction, ~9% of
 //! transactions carrying an `@`/`@@` cost, plus periodic (`~`) budget rules,
@@ -861,7 +861,7 @@ impl Posting {
 
 /// Account-name column width; amounts are then right-aligned in 12. Matches the
 /// hand-authored fixture's look and puts the average transaction at ~140 bytes,
-/// the density CLEANUP.md's table implies (27.7 MB / 200k txns).
+/// that review's density (27.7 MB / 200k txns).
 const ACCOUNT_WIDTH: usize = 32;
 const AMOUNT_WIDTH: usize = 12;
 

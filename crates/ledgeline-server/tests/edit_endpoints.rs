@@ -945,8 +945,8 @@ async fn oversized_mantissa_is_rejected() {
 // DL-2 — balance assertions and posting types survive a full replace
 // ---------------------------------------------------------------------------
 
-/// CLEANUP's DL-2 example, with an opening balance so the `= $99.00` anchor and
-/// the `== $500.00` total anchor genuinely hold under hledger.
+/// Plain, asserted and virtual legs, with an opening balance so the
+/// `= $99.00` anchor and the `== $500.00` total anchor genuinely hold under hledger.
 const ASSERTIONS_AND_VIRTUALS: &str = "\
 2025-12-31 Opening balances
     assets:cash  $100.00

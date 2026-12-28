@@ -72,7 +72,7 @@ describe("UNIT export/xlsx", () => {
                 expect(numberFormat("0DTE", 2)).toBe('#,##0.00 "0DTE"'); // digits allowed
             });
 
-            // The metacharacter set named in CLEANUP.md, one case each, plus the
+            // The metacharacters, one case each, plus the
             // quote that the old code tried (and was alone in trying) to escape.
             it.each([
                 ["backslash", "US\\D"],

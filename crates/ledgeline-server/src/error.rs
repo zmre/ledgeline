@@ -1,4 +1,4 @@
-//! One error type for the native `/api/*` surface (CLEANUP.md DRY-4).
+//! One error type for the native `/api/*` surface.
 //!
 //! Both native API modules used to declare their own
 //! `type ApiError = (StatusCode, String)` and build the tuple ad hoc at ~15

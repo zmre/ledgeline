@@ -1,4 +1,4 @@
-//! Cross-report invariant / reconciliation suite (CLEANUP.md RPT-5).
+//! Cross-report invariant / reconciliation suite.
 //!
 //! Generalises the single cross-report test that existed before
 //! (`ledgeline-server/tests/report_endpoints.rs::insights_reconciles_with_income_statement_and_networth`)
@@ -227,7 +227,7 @@ fn usd() -> Commodity {
 /// shallower than the report depth (a row AT the depth has had its children
 /// clamped away and is skipped).
 ///
-/// Note the `own(a)` term: CLEANUP.md's sketch of this invariant omits it. On
+/// Note the `own(a)` term: the invariant is easily written without it. On
 /// `sample.journal` no parent carries direct postings so the two forms agree,
 /// but the general identity needs it — `fixtures/reports/invariants-basic.journal`
 /// posts directly to a parent precisely to cover that.
@@ -624,7 +624,7 @@ fn cash_flow_totals_are_depth_independent_and_rows_roll_up() {
 }
 
 /// The same rollup identity where a PARENT carries direct postings of its own —
-/// the case `sample.journal` cannot cover and CLEANUP.md's sketch of this
+/// the case `sample.journal` cannot cover and the simpler form of this
 /// invariant would have got wrong.
 #[test]
 fn rows_roll_up_when_a_parent_has_its_own_postings() {
@@ -889,9 +889,9 @@ fn monthly_buckets_sum_to_the_quarterly_bucket_over_the_same_range() {
     }
 }
 
-/// PINNED SEMANTICS, not a bug. CLEANUP.md sketches this invariant as
-/// `Σ cash_flow(end, Monthly, 12) == cash_flow(end, Yearly, 1)` and notes it
-/// "currently fails for unaligned ends". It does — but because the two calls
+/// PINNED SEMANTICS, not a bug. The obvious invariant is
+/// `Σ cash_flow(end, Monthly, 12) == cash_flow(end, Yearly, 1)`. It
+/// fails for unaligned ends, but because the two calls
 /// deliberately cover DIFFERENT ranges, not because of a rollup error:
 ///
 /// - `count` is a number of buckets ending with the bucket containing `end`, so
@@ -1009,7 +1009,7 @@ fn net_worth_buckets_equal_the_balance_sheet_at_each_bucket_close() {
 // 7. Documented divergence: the final bucket truncates at `end`
 // ===========================================================================
 
-/// PINNED, DELIBERATE DIVERGENCE (CLEANUP.md "INFO").
+/// PINNED, DELIBERATE DIVERGENCE.
 ///
 /// `hledger bal -M -e DATE` WIDENS the report period to whole intervals, so a
 /// mid-month `-e` still reports the WHOLE final month. Ledgeline truncates the
@@ -1300,7 +1300,7 @@ fn holdings_reconcile_even_when_a_short_position_is_open() {
     assert_eq!(holdings.totals.market_value, Dec::new(10_922_625, 3));
 }
 
-/// GLD — flagged in CLEANUP.md as a $1,000 dashboard discrepancy — reconciles
+/// GLD — once reported as a $1,000 dashboard discrepancy — reconciles
 /// perfectly once holdings is given the SAME price set the valuing reports use.
 ///
 /// The 2025-08-20 gift carries no cost on the GLD leg; its counter-leg is
@@ -1397,7 +1397,7 @@ fn cash_flow_buckets_tile_their_range_for_every_interval() {
 /// The reconciliation is against the sub-periods the insights report ITSELF
 /// publishes (`period.prev_start` … `period.curr_end`), so it holds whatever
 /// the split rule is — an unaligned or odd-length span still has to add up.
-/// That deliberately does NOT paper over CLEANUP.md's split-bias and
+/// That deliberately does NOT paper over the open split-bias and
 /// month-counting findings: it pins that the boxes agree with the reports for
 /// whatever window was chosen, which is a separate question from whether the
 /// window is fair.

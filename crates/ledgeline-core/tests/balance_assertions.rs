@@ -1,7 +1,7 @@
-//! Balance-assertion evaluation parity tests (CLEANUP.md PARSE-2).
+//! Balance-assertion evaluation parity tests.
 //!
 //! Before this suite, `= AMOUNT` was parsed, stored and serialized but never
-//! checked: the CLEANUP.md repro (`a $1.00 = $99.00`) parsed clean and every
+//! checked: a failing assertion (`a $1.00 = $99.00`) parsed clean and every
 //! report downstream consumed the un-reconciled numbers.
 //!
 //! Every case below was run against real `hledger 1.52` (mac-aarch64) with
@@ -109,10 +109,10 @@ fn write(dir: &Path, name: &str, contents: &str) -> PathBuf {
 }
 
 // ---------------------------------------------------------------------------
-// The CLEANUP.md repro
+// An assertion that fails
 // ---------------------------------------------------------------------------
 
-/// The exact journal from CLEANUP.md PARSE-2.
+/// The smallest journal whose assertion fails.
 ///
 /// hledger 1.52:
 /// ```text

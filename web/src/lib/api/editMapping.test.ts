@@ -317,7 +317,7 @@ describe("UNIT editMapping — form ⇆ body", () => {
 describe("UNIT editMapping — DL-2 balance assertions and posting types round-trip", () => {
     const cashAssertion: BalanceAssertion = {amount: amount("$", 9900n, 2), inclusive: false, total: false};
 
-    /** CLEANUP's DL-2 example: a plain leg, an asserted leg, and two `[envelope]` legs. */
+    /** A plain leg, an asserted leg, and two `[envelope]` legs. */
     function assertedTxn(): Transaction {
         return txn(2, "A", [
             posting("expenses:a", [amount("$", 100n, 2)]),

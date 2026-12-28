@@ -4,8 +4,8 @@
 # The native /api/* wire has no schema codegen, and neither does this one: the
 # `Wire*` structs in crates/ledgeline-server/src/rules_api.rs are mirrored by
 # hand on the SPA side. Renaming a Rust field compiles, typechecks and passes
-# every test on both sides while the UI quietly renders nothing (CLEANUP.md
-# DRY-3). These committed bodies close that: rules_endpoints.rs replays each URI
+# every test on both sides while the UI quietly renders
+# nothing. These committed bodies close that: rules_endpoints.rs replays each URI
 # and compares BYTES.
 #
 # REGENERATE ONLY WHEN THE WIRE CONTRACT CHANGED ON PURPOSE, and review the

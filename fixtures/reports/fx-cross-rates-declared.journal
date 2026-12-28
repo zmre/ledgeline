@@ -1,4 +1,4 @@
-; Valuation-commodity fixture (CLEANUP.md HOLD-3), `D`-directive half.
+; Valuation-commodity fixture, `D`-directive half.
 ;
 ; Here BOTH candidate bases price the portfolio, so "the base that prices the
 ; most holdings" cannot break the tie and frequency alone would answer `EUR`

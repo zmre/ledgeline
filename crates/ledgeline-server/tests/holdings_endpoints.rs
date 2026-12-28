@@ -301,7 +301,7 @@ async fn holdings_defaults_and_bad_mode() {
 }
 
 // ===========================================================================
-// `valueIn` — the valuation commodity (CLEANUP.md HOLD-3)
+// `valueIn` — the valuation commodity
 // ===========================================================================
 
 /// A journal from `fixtures/reports/`, parsed the way the server parses one.

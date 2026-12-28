@@ -1,5 +1,5 @@
-//! Criterion coverage of every hot path CLEANUP.md's Phase 6 names, so each of
-//! PERF-1 .. PERF-5 has a number to move.
+//! Criterion coverage of the engine's hot paths, so a change to one
+//! has a number to move.
 //!
 //! # Running
 //!

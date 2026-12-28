@@ -335,7 +335,7 @@ snapshot-api:
 # The native /api/* wire has no schema codegen: 28 Rust `Wire*` structs are
 # mirrored by hand in web/src/lib/api/nativeDecode.ts. Renaming a Rust field
 # used to compile, typecheck and pass every test on both sides while the SPA
-# quietly rendered $0.00 (CLEANUP.md DRY-3). These committed bodies close that:
+# quietly rendered $0.00. These committed bodies close that:
 # native_wire_golden.rs replays each URI and compares BYTES, and
 # nativeDecode.test.ts decodes these same files, so a rename fails on BOTH sides.
 # Regenerate ONLY when the wire contract changed on purpose, and review the diff.

@@ -22,7 +22,7 @@
 // Corollary, and the reason decodeDec/decodeMixed both THROW on an absent value:
 // a field this decoder cannot find must never become 0. Every money field in the
 // reports path runs through decodeMixed, and "absent" silently rendering $0.00
-// was a live bug class (CLEANUP.md DRY-3).
+// was a live bug class.
 
 import {isBudgetPeriod} from "#lib/budget/types.js";
 import {CONF_SECTIONS, DEPTH_COMMANDS} from "#lib/settings/hledgerConfTypes.js";
@@ -1752,7 +1752,7 @@ function decodeOptDec(raw: RawDec | null | undefined, context: string): Dec | nu
  * are already dropped server-side, so `{}` is a legitimate empty amount.
  *
  * STRICT, exactly like decodeDec: a missing field throws rather than decoding to
- * an empty Map (CLEANUP.md DRY-3). This used to return `new Map()` for
+ * an empty Map. This used to return `new Map()` for
  * undefined, and since every money field in the reports path comes through here
  * — section `total`, `grandTotal`, period `values`/`totals`, budget `actual` —
  * a renamed or dropped Rust field rendered `$0.00` (`format.ts` fmtBase) or `0`

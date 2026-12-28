@@ -1006,9 +1006,8 @@ async fn security_headers_are_on_every_response() {
 
 /// SEC-2 item 1: a panicking handler must still produce an HTTP response.
 ///
-/// `?count=0` is the empty-bucket panic from CLEANUP.md; another agent is fixing
-/// the panic itself, so this asserts only what the `CatchPanicLayer` guarantees —
-/// that *some* response comes back rather than the connection being dropped (or,
+/// `?count=0` once panicked on an empty bucket. This asserts only what the
+/// `CatchPanicLayer` guarantees — that *some* response comes back rather than the connection being dropped (or,
 /// here, the test task unwinding).
 #[tokio::test]
 async fn a_panicking_handler_still_answers() {

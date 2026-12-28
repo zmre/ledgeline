@@ -1,5 +1,5 @@
-//! Integration test: which commodity a holdings report ends up denominated in
-//! (CLEANUP.md HOLD-3), over `fixtures/reports/fx-cross-rates*.journal`.
+//! Integration test: which commodity a holdings report ends up denominated in over
+//! `fixtures/reports/fx-cross-rates*.journal`.
 //!
 //! The engine reduces a whole portfolio to ONE base commodity, which hledger
 //! never has to do — its `-V` values each commodity in that commodity's own
