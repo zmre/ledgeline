@@ -1520,8 +1520,11 @@ struct Asked {
     held: bool,
     /// The `(date, id)` rows it has, each described `Row <id>.`; one "Asked
     /// row" when `None`.
-    rows: Arc<std::sync::Mutex<Option<Vec<(String, &'static str)>>>>,
+    rows: Arc<std::sync::Mutex<Option<AskedRows>>>,
 }
+
+/// The `(date, id)` rows an [`Asked`] API has.
+type AskedRows = Vec<(String, &'static str)>;
 
 impl Asked {
     async fn serve(&self) -> String {
