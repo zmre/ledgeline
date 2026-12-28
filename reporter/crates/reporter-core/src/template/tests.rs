@@ -351,6 +351,21 @@ fn a_component_cannot_hide_loops() {
 }
 
 #[test]
+fn a_loop_cannot_double_a_string_with_set_global() {
+    let doubling = "{% set s = 'xxxxxxxx' %}{% for i in range(end=20) %}{%- set_global s = s ~ s -%}{% endfor %}{{ s | length }}";
+    let error = run(doubling).unwrap_err();
+    assert!(matches!(error, TemplateError::SetGlobal(_)), "{error}");
+    let block = "{% set_global s %}x{% endset_global %}";
+    assert!(matches!(run(block), Err(TemplateError::SetGlobal(_))));
+    // `set` in a loop starts again on every pass, and what the message
+    // offers for a running total works.
+    let set = doubling.replace("set_global", "set");
+    assert_eq!(body(&run(&set).unwrap()), "8");
+    let total = "{% set all = rows | sum(attribute='total.value') %}{{ all | format_amount }}";
+    assert_eq!(body(&run(total).unwrap()), "$2160.50");
+}
+
+#[test]
 fn a_helper_stops_at_the_deadline() {
     // Each of the million passes reads the whole list again and prints
     // nothing, so only the helpers can stop it.

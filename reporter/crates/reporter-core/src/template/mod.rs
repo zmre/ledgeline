@@ -27,8 +27,9 @@
 //!   and the helpers also refuse to go on after the deadline, so a runaway
 //!   loop that prints or calls one stops at once); `for` loops may nest at
 //!   most [`MAX_LOOP_DEPTH`] deep, and `{% component %}` is refused, as its
-//!   loops would nest inside the caller's; `range()` is capped at
-//!   [`MAX_RANGE`] items.
+//!   loops would nest inside the caller's; so is `{% set_global %}`, with
+//!   which a loop could double a string on every pass; `range()` is capped
+//!   at [`MAX_RANGE`] items.
 //! - **Sanitised.** Whatever the template prints goes through an ammonia
 //!   allowlist ([`sanitize_html`]): text and table markup and inline SVG
 //!   basics, `class`, and a `style` whose properties are allowlisted and
@@ -126,6 +127,11 @@ pub enum TemplateError {
     /// It defines a component.
     #[error("template `{0}` defines a component; a template block can't have one")]
     Component(String),
+    /// It uses `set_global`.
+    #[error(
+        "template `{0}` uses `set_global`, which a template block can't; `set` works, and `sum` or `avg` adds up a list"
+    )]
+    SetGlobal(String),
     /// Over [`MAX_OUTPUT_BYTES`].
     #[error("template `{0}` printed more than {kb} KB", kb = MAX_OUTPUT_BYTES / 1024)]
     TooLarge(String),
@@ -182,7 +188,8 @@ pub struct TemplateInput<'a> {
 /// # Errors
 /// [`TemplateError::Syntax`], [`TemplateError::Render`],
 /// [`TemplateError::TooDeep`], [`TemplateError::Component`],
-/// [`TemplateError::TooLarge`], [`TemplateError::TooSlow`].
+/// [`TemplateError::SetGlobal`], [`TemplateError::TooLarge`],
+/// [`TemplateError::TooSlow`].
 pub fn render_template(
     name: &str,
     source: &str,
@@ -194,6 +201,9 @@ pub fn render_template(
     }
     if tags(source).any(|tag| tag == "component") {
         return Err(TemplateError::Component(shown));
+    }
+    if tags(source).any(|tag| tag == "set_global") {
+        return Err(TemplateError::SetGlobal(shown));
     }
     let mut tera = tera::Tera::new();
     helpers::register(&mut tera, input.table);
