@@ -4493,6 +4493,46 @@ async fn a_redownload_syncs_a_settled_hold_and_never_clobbers_a_hand_edit() {
     assert_eq!(after.matches("id:FIT0002").count(), 1, "{after}");
 }
 
+/// The postings a rule adds under `--auto` are not in the file, so a row
+/// matched by id is compared without them: still a status change, written.
+#[tokio::test]
+async fn a_redownload_matches_the_written_postings_with_auto_on() {
+    let tree = reimport_tree("bank.csv.rules");
+    import_statement(&tree, "first.ofx").await;
+    let journal = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    std::fs::write(
+        tree.path("main.journal"),
+        format!("{journal}\n= assets:bank:checking\n    (budget:spent)  *-1\n"),
+    )
+    .expect("add a rule");
+    std::fs::write(tree.path("hledger.conf"), "--auto\n").expect("write hledger.conf");
+    tree.state.reopen_editor();
+    let (status, rules) = get(&tree, "/api/auto-rules").await;
+    assert_eq!(status, StatusCode::OK, "{rules}");
+    assert_ne!(
+        rules["rules"][0]["generated"],
+        json!(0),
+        "the rule fires: {rules}"
+    );
+
+    let preview = preview_statement(&tree, "redownload.ofx").await;
+    let matches = &preview["idMatches"];
+    assert_eq!(matches["conflictingTotal"], json!(0), "{preview}");
+    assert_eq!(matches["unchanged"], json!(1), "{preview}");
+    assert_eq!(
+        matches["statusChanged"],
+        json!([{"id": "FIT0001", "from": "pending", "to": "cleared", "applied": false}]),
+        "{preview}"
+    );
+
+    import_statement(&tree, "redownload.ofx").await;
+    let after = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    assert!(
+        after.contains("2026-01-05 * COFFEE SHOP  ; id:FIT0001"),
+        "{after}"
+    );
+}
+
 /// **The opt-in invariant**, and the single most important property of this
 /// phase: a rules file that names no row id gets the import it always got.
 ///

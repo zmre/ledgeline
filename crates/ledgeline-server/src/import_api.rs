@@ -1791,7 +1791,7 @@ fn compare_previews(
     // The rows THIS import would write, as the dry run counts them: what the
     // journal already holds by id taken out.
     let snapshot = state.snapshot();
-    let index = reimport::build_index(&snapshot.journal, reimport::ID_TAG);
+    let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
     let importable = |proposal: &str| -> Result<(String, ledgeline_core::Journal), String> {
         let parsed = ledgeline_core::parse_journal(proposal, "proposed")
             .map_err(|error| error.to_string())?;
@@ -2626,7 +2626,7 @@ fn cli_import_qb_journal(
         .as_deref()
         .map(cli_account_list)
         .transpose()?;
-    let journal = Arc::clone(&state.snapshot().journal);
+    let journal = Arc::clone(&state.snapshot().raw);
     let mode = crate::qb_journal_api::mode_for(&parsed, &journal, requested)?;
     let list_ref = list.as_ref().map(|(_, list)| list);
     let (batch, declaring) = cli_declare_batch(&journal, &parsed, mode, list_ref)?;

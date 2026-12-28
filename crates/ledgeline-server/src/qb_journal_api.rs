@@ -619,7 +619,9 @@ fn preview_of(
     requested: Option<NameMode>,
 ) -> Result<WireQbPreview, AppError> {
     let snapshot = state.snapshot();
-    let journal = &snapshot.journal;
+    // As written: a posting a rule or lot tracking adds is not in the file,
+    // so an entry already imported would look changed.
+    let journal = &snapshot.raw;
     let mode = mode_for(parsed, journal, requested)?;
     let aliases = plain_aliases(journal);
     let (unmapped, suggested_accounts, keep, list_types) = match mode {
@@ -654,9 +656,9 @@ fn preview_of(
         });
         (
             Some(wire_id_matches(
-                &snapshot.journal,
+                journal,
                 &built,
-                &Redactor::for_journal(&snapshot.journal),
+                &Redactor::for_journal(journal),
             )),
             txns,
         )
@@ -1446,11 +1448,7 @@ fn commit_scoped(
     crate::review_api::check_edits(review.journal_edits)?;
     let (snapshot, mut built) = classify_parsed(state, parsed, mode, &[])?;
     scope.check(&built, parsed.source)?;
-    let id_matches = wire_id_matches(
-        &snapshot.journal,
-        &built,
-        &Redactor::for_journal(&snapshot.journal),
-    );
+    let id_matches = wire_id_matches(&snapshot.raw, &built, &Redactor::for_journal(&snapshot.raw));
     apply_overrides(
         &snapshot.raw,
         &mut built,
@@ -1485,7 +1483,7 @@ fn commit_scoped(
     // Resolved against the journal before the write: an addition never moves
     // an id from one transaction to another, so the ids the write replaces
     // are these.
-    let updated_ids = replaced_ids(&snapshot.journal, &changed);
+    let updated_ids = replaced_ids(&snapshot.raw, &changed);
 
     if new_transactions.is_empty() && updated_ids.is_empty() && review.journal_edits.is_empty() {
         return Ok(WireQbCommit {
@@ -1649,13 +1647,13 @@ pub(crate) fn classify_report(
     declaring: &[String],
 ) -> Result<QbClassifyReport, AppError> {
     let (snapshot, built) = classify_parsed(state, parsed, mode, declaring)?;
-    let matches = wire_id_matches(&snapshot.journal, &built, &Redactor::default());
+    let matches = wire_id_matches(&snapshot.raw, &built, &Redactor::default());
     let changed: Vec<(String, Transaction)> = built
         .iter()
         .filter(|row| matches!(row.classification, RowClassification::Conflicting { .. }))
         .map(|row| (row.id.clone(), row.transaction.clone()))
         .collect();
-    let updatable = replacements(&snapshot.journal, &changed).len();
+    let updatable = replacements(&snapshot.raw, &changed).len();
     let conflicts = built
         .into_iter()
         .filter_map(|row| match row.classification {
@@ -1689,8 +1687,8 @@ fn classify_parsed(
     declaring: &[String],
 ) -> Result<(Arc<crate::Snapshot>, Vec<Classified>), AppError> {
     let snapshot = state.snapshot();
-    let mode = mode_for(parsed, &snapshot.journal, mode)?;
-    let aliases = plain_aliases(&snapshot.journal);
+    let mode = mode_for(parsed, &snapshot.raw, mode)?;
+    let aliases = plain_aliases(&snapshot.raw);
     match mode {
         NameMode::Rename => {
             let unmapped = qb_import::unmapped_accounts(&aliases, &parsed.transactions);
@@ -1699,7 +1697,7 @@ fn classify_parsed(
             }
         }
         NameMode::Keep => {
-            let mut plan = qb_accounts::keep_plan(parsed, &snapshot.journal, None);
+            let mut plan = qb_accounts::keep_plan(parsed, &snapshot.raw, None);
             plan.pending
                 .retain(|account| !declaring.contains(&account.source));
             if !plan.pending.is_empty() {
@@ -1707,7 +1705,7 @@ fn classify_parsed(
             }
         }
     }
-    let built = build_and_classify(&snapshot.journal, Names::of(mode, &aliases), parsed)?;
+    let built = build_and_classify(&snapshot.raw, Names::of(mode, &aliases), parsed)?;
     Ok((snapshot, built))
 }
 
