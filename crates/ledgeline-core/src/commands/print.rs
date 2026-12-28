@@ -23,10 +23,8 @@
 //!   fields, as `balance` names it ([`super::balance::Pivot`]).
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
 
 use crate::hledger::json;
-use crate::lots::config::NamedTypes;
 use crate::model::{AmountStyle, Commodity, Journal, Posting, Transaction};
 use crate::query::Sight;
 use crate::report_options::ReportOptions;
@@ -34,6 +32,7 @@ use crate::reports::mixed_amount::MixedAmount;
 
 use super::CommandError;
 use super::balance::{Pivot, posting_date};
+use super::load::LazyTypes;
 use super::value::Valuer;
 
 /// `hledger print` over `journal`, as [`super::load`] read it for `options`.
@@ -84,7 +83,7 @@ pub struct Selector<'j> {
     options: &'j ReportOptions,
     account_tags: HashMap<&'j str, &'j [(String, String)]>,
     commodity_tags: HashMap<&'j str, &'j [(String, String)]>,
-    types: Arc<NamedTypes>,
+    types: LazyTypes<'j>,
     /// The commodities' display styles, read only for a `find:` query.
     styles: Option<BTreeMap<Commodity, AmountStyle>>,
 }
@@ -98,7 +97,7 @@ impl<'j> Selector<'j> {
             options,
             account_tags,
             commodity_tags,
-            types: super::load::account_types(journal),
+            types: LazyTypes::of(journal),
             styles: options
                 .query
                 .finds()

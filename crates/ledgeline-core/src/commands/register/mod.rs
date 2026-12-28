@@ -66,6 +66,7 @@ use crate::reports::mixed_amount::MixedAmount;
 use super::CommandError;
 use super::balance::amounts::{self, Precisions, Styles};
 use super::balance::{Pivot, clip, posting_date};
+use super::load::LazyTypes;
 use super::value::{Periods, Valuer};
 
 /// `hledger register` over `journal`, as [`super::load`] read it for
@@ -336,7 +337,7 @@ pub(super) struct Matcher<'a> {
     /// The query [`Self::selects`] tests: the report's.
     pub(super) query: Cow<'a, Query>,
     pub(super) tags: Tags<'a>,
-    types: std::sync::Arc<crate::lots::config::NamedTypes>,
+    types: LazyTypes<'a>,
     /// `--pivot`, if the report has one.
     pub(super) pivot: Option<Pivot<'a>>,
     /// The commodities' display styles, read only for a `find:` query.
@@ -349,7 +350,7 @@ impl<'a> Matcher<'a> {
             options,
             query: Cow::Borrowed(&options.query),
             tags: Tags::new(journal),
-            types: super::load::account_types(journal),
+            types: LazyTypes::of(journal),
             pivot: Pivot::of(journal, options),
             styles: options
                 .query

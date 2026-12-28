@@ -346,6 +346,13 @@ impl AccountNaming<'_> {
     }
 }
 
+/// Whether `decl` gives its account `type: G`.
+fn declares_gain(decl: &AccountDeclaration) -> bool {
+    decl.tags.iter().any(|(name, value)| {
+        name == "type" && matches!(value.trim().to_lowercase().as_str(), "g" | "gain" | "gains")
+    })
+}
+
 /// Mutable accumulators shared across the top-level file and any `include`d
 /// files, so transaction indices and declarations continue seamlessly.
 struct Ctx<'v> {
@@ -374,6 +381,10 @@ struct Ctx<'v> {
     /// Account name → its index in [`Self::accounts`], so a repeated
     /// `account` directive merges into the first ([`Self::declare`]).
     account_index: HashMap<String, usize>,
+    /// The accounts declared `type: G` so far, in the order of
+    /// [`Self::accounts`], which hledger 2 sets aside when balancing a
+    /// disposal ([`balance_postings`]). Every transaction reads it.
+    gain_accounts: Arc<[String]>,
     aliases: Vec<AliasDirective>,
     /// Indices into [`Self::aliases`] of the aliases in force **right here**.
     ///
@@ -462,6 +473,7 @@ impl<'v> Ctx<'v> {
             commodity_tags: Vec::new(),
             accounts: Vec::new(),
             account_index: HashMap::new(),
+            gain_accounts: Arc::default(),
             aliases: Vec::new(),
             alias_scope: Vec::new(),
             alias_rules: Vec::new(),
@@ -550,6 +562,7 @@ impl<'v> Ctx<'v> {
     /// declaration's tags match). [`settle_repeated_type`] then picks the
     /// type, once every directive is in.
     fn declare(&mut self, decl: AccountDeclaration) {
+        let gain = declares_gain(&decl);
         if let Some(&at) = self.account_index.get(&decl.name.0) {
             let first = &mut self.accounts[at];
             first.tags.extend(decl.tags.iter().cloned());
@@ -560,21 +573,14 @@ impl<'v> Ctx<'v> {
                 .insert(decl.name.0.clone(), self.accounts.len());
             self.accounts.push(decl);
         }
-    }
-
-    /// The accounts declared `type: G` so far, which hledger 2 sets aside
-    /// when balancing a disposal ([`balance_postings`]).
-    fn declared_gain_accounts(&self) -> Vec<String> {
-        self.accounts
-            .iter()
-            .filter(|decl| {
-                decl.tags.iter().any(|(name, value)| {
-                    name == "type"
-                        && matches!(value.trim().to_lowercase().as_str(), "g" | "gain" | "gains")
-                })
-            })
-            .map(|decl| decl.name.0.clone())
-            .collect()
+        if gain {
+            self.gain_accounts = self
+                .accounts
+                .iter()
+                .filter(|decl| declares_gain(decl))
+                .map(|decl| decl.name.0.clone())
+                .collect();
+        }
     }
 
     /// The context an amount on the current line is read in.
@@ -1150,7 +1156,7 @@ fn parse_journal_source(
         }
         if first.is_ascii_digit() {
             ctx.tindex += 1;
-            let gain_accounts = ctx.declared_gain_accounts();
+            let gain_accounts = Arc::clone(&ctx.gain_accounts);
             let (mut txn, next) = parse_transaction(
                 &lines,
                 i,

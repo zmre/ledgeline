@@ -524,10 +524,11 @@ pub fn inherited_account_tags(
     account: &AccountName,
     account_tags: &HashMap<&str, &[(String, String)]>,
 ) -> Vec<(String, String)> {
-    account
-        .self_and_ancestors()
-        .iter()
-        .filter_map(|name| account_tags.get(name.as_str()).copied())
+    if account_tags.is_empty() {
+        return Vec::new();
+    }
+    crate::lots::config::self_and_ancestors(&account.0)
+        .filter_map(|name| account_tags.get(name).copied())
         .flat_map(|declared| declared.iter().cloned())
         .collect()
 }
@@ -596,11 +597,14 @@ fn posting_tags_with(
     }
     tags.extend(hidden);
 
-    let mut seen: HashSet<(String, String)> = HashSet::new();
-    let mut result: Vec<(String, String)> = tags
-        .into_iter()
-        .filter(|pair| seen.insert(pair.clone()))
-        .collect();
+    // A posting has a handful of tags, so a list is searched faster than a
+    // set is built.
+    let mut result: Vec<(String, String)> = Vec::with_capacity(tags.len());
+    for pair in tags {
+        if !result.contains(&pair) {
+            result.push(pair);
+        }
+    }
     if !inherits {
         return result;
     }
@@ -612,7 +616,7 @@ fn posting_tags_with(
             continue;
         };
         for pair in declared.iter() {
-            if seen.insert(pair.clone()) {
+            if !result.contains(pair) {
                 result.push(pair.clone());
             }
         }

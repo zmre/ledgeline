@@ -57,6 +57,7 @@ use crate::report_options::{
 use crate::reports::mixed_amount::MixedAmount;
 use crate::reports::periods::add_days;
 
+use super::load::LazyTypes;
 use super::value::{Periods, Valuer, changes_in_value, from_the_start, values_after_sum};
 use super::{Answer, CommandError};
 use amounts::Precisions;
@@ -397,7 +398,7 @@ pub(super) fn select(
     let tags_of = |posting: &Posting| {
         crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
     };
-    let types = super::load::account_types(journal);
+    let types = LazyTypes::of(journal);
     let pivot = Pivot::of(journal, options);
     let find_styles = options
         .query

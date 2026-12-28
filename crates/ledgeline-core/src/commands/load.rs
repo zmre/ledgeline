@@ -448,6 +448,29 @@ pub fn join(mut so_far: Journal, later: Journal) -> Journal {
     so_far
 }
 
+/// [`account_types`], read when first asked for: most queries never do, and
+/// it is a pass over every posting.
+pub(crate) struct LazyTypes<'j> {
+    journal: &'j Journal,
+    types: OnceLock<Arc<NamedTypes>>,
+}
+
+impl<'j> LazyTypes<'j> {
+    pub(crate) fn of(journal: &'j Journal) -> Self {
+        Self {
+            journal,
+            types: OnceLock::new(),
+        }
+    }
+
+    /// The type of `account`.
+    pub(crate) fn account_type(&self, account: &str) -> Option<crate::lots::config::AcctType> {
+        self.types
+            .get_or_init(|| account_types(self.journal))
+            .account_type(account)
+    }
+}
+
 /// The journal's account types, by the rule every reader shares: an account's
 /// declared type, else its nearest declared ancestor's, else the one its name
 /// implies. A journal of several files has its own
