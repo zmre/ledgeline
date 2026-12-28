@@ -24,6 +24,7 @@
      write to whichever rule now sits at the old place. -->
 <script lang="ts">
     import {resolve} from "$app/paths";
+    import {tick} from "svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
@@ -52,6 +53,7 @@
     let confirmingDelete = $state<RuleIdentity | null>(null);
     /** What became of a rule the user acted on: shown on its row while it is listed, above the list once it is not. */
     let notice = $state<{target: RuleIdentity; message: string} | null>(null);
+    /** A change is on its way to the server. Every other edit waits for the answer, so it can only land on the rule it is about. */
     let saving = $state(false);
 
     /** A new block's text, for a user who would rather type it. */
@@ -76,7 +78,8 @@
     // is not, close the editor and say so — the draft never moves onto another rule.
     $effect(() => {
         const opened = editing?.target;
-        if (listing === null || opened === undefined || opened === "new") return;
+        // A save in flight may be why the text changed: its answer decides.
+        if (saving || listing === null || opened === undefined || opened === "new") return;
         const now = editingRule === null ? null : identityOf(editingRule);
         if (now === null) {
             notice = {
@@ -92,7 +95,7 @@
 
     function retry(): void {
         const url = settings.serverUrl;
-        if (url !== null) reloadAutoRules(url, journal.generation);
+        if (url !== null) void reloadAutoRules(url, journal.generation);
     }
 
     /** Bring the focused rule into view once it has rendered. */
@@ -167,22 +170,26 @@
         return {form: ruleFormToWire(draft.form)};
     }
 
-    /** Send one change; null when it was made, else the sentence saying why not (`conflict` for a 409). */
-    async function send(body: SaveAutoRuleBody, conflict: string): Promise<string | null> {
+    /**
+     * Send one change, then hand `answered` its outcome: null when it was
+     * made, else the sentence saying why not (`conflict` for a 409).
+     */
+    async function send(body: SaveAutoRuleBody, conflict: string, answered: (error: string | null) => void): Promise<void> {
         const url = settings.serverUrl;
-        if (url === null) return "No server is configured.";
+        if (url === null) return answered("No server is configured.");
+        const focusedBefore = document.activeElement;
         saving = true;
-        try {
-            const outcome = await saveAutoRule(url, body);
-            if (outcome.ok) return null;
-            return outcome.failure.kind === "conflict" ? conflict : outcome.failure.message;
-        } finally {
-            saving = false;
-        }
+        const outcome = await saveAutoRule(url, body);
+        // In one step, so nothing sees the save over but its outcome not yet applied.
+        saving = false;
+        answered(outcome.ok ? null : outcome.failure.kind === "conflict" ? conflict : outcome.failure.message);
+        // Disabling the pressed button dropped the keyboard's place; put it back if the button is still there.
+        await tick();
+        if (document.activeElement === document.body && focusedBefore instanceof HTMLElement && focusedBefore.isConnected) focusedBefore.focus();
     }
 
     async function save(listing: AutoRulesListing): Promise<void> {
-        if (editing === null) return;
+        if (editing === null || saving) return;
         const sent = ruleIn(editing.draft);
         if (typeof sent === "string") {
             editing.error = sent;
@@ -197,13 +204,12 @@
         } else {
             body = {journalId: target.journalId, revision: target.revision, change: {kind: "replace", block: target.block, was: target.was, rule: sent}};
         }
-        const error = await send(
-            body,
-            "The file changed since this list was read, so nothing was written. It has been re-read: check the rule and save again."
-        );
-        if (editing === null) return;
-        if (error === null) editing = null;
-        else editing.error = error;
+        const sentFrom = editing;
+        await send(body, "The file changed since this list was read, so nothing was written. It has been re-read: check the rule and save again.", (error) => {
+            if (editing !== sentFrom) return;
+            if (error === null) editing = null;
+            else editing.error = error;
+        });
     }
 
     function confirmDelete(): void {
@@ -211,13 +217,15 @@
     }
 
     async function remove(target: RuleIdentity): Promise<void> {
-        const error = await send(
+        await send(
             {journalId: target.journalId, revision: target.revision, change: {kind: "remove", block: target.block, was: target.was}},
-            "The file changed since this list was read, so nothing was deleted. It has been re-read: check the rule and delete it again if you still want to."
+            "The file changed since this list was read, so nothing was deleted. It has been re-read: check the rule and delete it again if you still want to.",
+            (error) => {
+                confirmingDelete = null;
+                // The listing stays what is shown; the error goes beside it, never into an editor.
+                if (error !== null) notice = {target, message: error};
+            }
         );
-        confirmingDelete = null;
-        // The listing stays what is shown; the error goes beside it, never into an editor.
-        if (error !== null) notice = {target, message: error};
     }
 
     function location(rule: AutoRule): string {
@@ -240,35 +248,48 @@
     {#if editing !== null}
         {@const name = rule === null ? "the new rule" : `rule ${rule.index + 1}`}
         <div class="flex flex-col gap-2 rounded-box bg-base-200/50 p-3" data-testid="settings-auto-editor">
-            {#if editing.draft.mode === "form"}
-                <AutoRuleEditor
-                    form={editing.draft.form}
-                    accountNames={journal.openAccountNames}
-                    {name}
-                    commodity={journal.dominantCommodity}
-                    styles={journal.reportStyles}
-                    scope="journal"
-                    onChange={() => {
-                        if (editing !== null) editing.error = null;
-                    }}
-                />
-            {:else}
-                <textarea
-                    class="textarea w-full font-mono text-xs"
-                    rows={Math.max(4, editing.draft.raw.split("\n").length + 1)}
-                    bind:value={editing.draft.raw}
-                    aria-label="Text of {name}"
-                    spellcheck="false"
-                    data-testid="settings-auto-text"></textarea>
-                <p class="text-xs text-muted">
-                    One <code>= QUERY</code> line, then its postings, each indented. Written to the file exactly as typed.
+            <fieldset class="flex min-w-0 flex-col gap-2" disabled={saving}>
+                {#if editing.draft.mode === "form"}
+                    <AutoRuleEditor
+                        form={editing.draft.form}
+                        accountNames={journal.openAccountNames}
+                        {name}
+                        commodity={journal.dominantCommodity}
+                        styles={journal.reportStyles}
+                        scope="journal"
+                        onChange={() => {
+                            if (editing !== null) editing.error = null;
+                        }}
+                    />
+                {:else}
+                    <textarea
+                        class="textarea w-full font-mono text-xs"
+                        rows={Math.max(4, editing.draft.raw.split("\n").length + 1)}
+                        bind:value={editing.draft.raw}
+                        aria-label="Text of {name}"
+                        spellcheck="false"
+                        data-testid="settings-auto-text"></textarea>
+                    <p class="text-xs text-muted">
+                        One <code>= QUERY</code> line, then its postings, each indented. Written to the file exactly as typed.
+                    </p>
+                {/if}
+            </fieldset>
+            {#if !listing.editable}
+                <p class="text-xs text-warning" role="status" data-testid="settings-auto-save-held">
+                    This can be saved once the journal can be read again. What you typed is kept here until then.
                 </p>
             {/if}
             {#if editing.error !== null}
                 <div class="alert py-1.5 text-xs alert-error" role="alert" data-testid="settings-auto-save-error"><span>{editing.error}</span></div>
             {/if}
             <div class="flex flex-wrap items-center gap-2">
-                <button type="button" class="btn btn-primary btn-xs" disabled={saving} onclick={() => void save(listing)} data-testid="settings-auto-save">
+                <button
+                    type="button"
+                    class="btn btn-primary btn-xs"
+                    disabled={saving || !listing.editable}
+                    onclick={() => void save(listing)}
+                    data-testid="settings-auto-save"
+                >
                     {saving ? "Saving…" : rule === null ? "Add rule" : "Save"}
                 </button>
                 <button type="button" class="btn btn-ghost btn-xs" disabled={saving} onclick={() => (editing = null)}>Cancel</button>
@@ -278,6 +299,7 @@
                         type="button"
                         class="btn btn-ghost btn-xs"
                         title="Edit the rule's text instead. Changes made in the form are dropped."
+                        disabled={saving}
                         onclick={asText}
                     >
                         Edit as text
@@ -331,16 +353,14 @@
                 <div class="alert py-2 text-sm alert-warning" role="alert" data-testid="settings-auto-notice"><span>{notice.message}</span></div>
             {/if}
 
-            {#if loaded.editable && loaded.newRule !== null}
-                {#if editing?.target === "new"}
-                    {@render ruleEditor(loaded, null)}
-                {:else}
-                    <div>
-                        <button type="button" class="btn btn-ghost btn-sm" onclick={startAdd} data-testid="settings-auto-add">
-                            + Add a rule to <code>{loaded.newRule.journalId}</code>
-                        </button>
-                    </div>
-                {/if}
+            {#if editing?.target === "new"}
+                {@render ruleEditor(loaded, null)}
+            {:else if loaded.editable && loaded.newRule !== null}
+                <div>
+                    <button type="button" class="btn btn-ghost btn-sm" disabled={saving} onclick={startAdd} data-testid="settings-auto-add">
+                        + Add a rule to <code>{loaded.newRule.journalId}</code>
+                    </button>
+                </div>
             {/if}
 
             {#if loaded.rules.length === 0}
@@ -382,14 +402,23 @@
                                             >
                                                 Delete
                                             </button>
-                                            <button type="button" class="btn btn-ghost btn-xs" onclick={() => (confirmingDelete = null)}>Keep</button>
+                                            <button type="button" class="btn btn-ghost btn-xs" disabled={saving} onclick={() => (confirmingDelete = null)}>
+                                                Keep
+                                            </button>
                                         {:else}
-                                            <button type="button" class="btn btn-ghost btn-xs" onclick={() => startEdit(rule)} data-testid="settings-auto-edit">
+                                            <button
+                                                type="button"
+                                                class="btn btn-ghost btn-xs"
+                                                disabled={saving}
+                                                onclick={() => startEdit(rule)}
+                                                data-testid="settings-auto-edit"
+                                            >
                                                 Edit
                                             </button>
                                             <button
                                                 type="button"
                                                 class="btn btn-ghost text-error-text btn-xs"
+                                                disabled={saving}
                                                 onclick={() => askDelete(rule)}
                                                 data-testid="settings-auto-delete"
                                             >

@@ -15,7 +15,7 @@
 // answers so an older request resolving last never overwrites a newer one.
 
 import {ValidationError} from "#lib/api/native.js";
-import {ruleFormComplete} from "#lib/autoRules/ruleForm.js";
+import {ruleFormComplete, ruleFormNeedsCounter} from "#lib/autoRules/ruleForm.js";
 import type {ISODate} from "#lib/domain/types.js";
 import {
     attachedDisplay,
@@ -191,8 +191,10 @@ export function draftProblems(draft: Draft): string[] {
             break;
         }
         case "auto":
-            if (payload.rule.form !== null && (payload.rule.edited === true || payload.rule.raw === "") && !ruleFormComplete(payload.rule.form)) {
-                problems.push("Name the matched account, and an account and a number for every posting.");
+            // An untouched rule is saved as the text it is, whatever that says.
+            if (payload.rule.form !== null && (payload.rule.edited === true || payload.rule.raw === "")) {
+                if (!ruleFormComplete(payload.rule.form)) problems.push("Name the matched account, and an account and a number for every posting.");
+                if (ruleFormNeedsCounter(payload.rule.form)) problems.push("Choose the account this rule is balanced against.");
             }
             break;
         case "comment":

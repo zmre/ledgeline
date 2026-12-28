@@ -53,6 +53,7 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
+use ledgeline_core::auto_balance::unbalanced_group;
 use ledgeline_core::auto_form::{AutoRuleForm, form_from_rule, render as render_rule};
 use ledgeline_core::decimal::MAX_PARSE_PLACES;
 use ledgeline_core::import::quoted;
@@ -1685,7 +1686,18 @@ impl DecodedScenario {
                         let text = render_rule(&form, &types, styles).map_err(|error| {
                             AppError::BadRequest(format!("an auto rule cannot be written: {error}"))
                         })?;
-                        rule_from_text(&text, styles)?
+                        let rule = rule_from_text(&text, styles)?;
+                        // Only an edited rule: one sent back as its text is
+                        // the file's own, which other edits must not trip on.
+                        if unbalanced_group(&rule).is_some() {
+                            return Err(AppError::BadRequest(
+                                "an auto rule's postings do not balance, and hledger --auto \
+                                 refuses the file as soon as such a rule fires: choose the \
+                                 account it is balanced against"
+                                    .to_string(),
+                            ));
+                        }
+                        rule
                     }
                 };
                 Ok(ScenarioAutoRule { block, key, rule })

@@ -3453,10 +3453,7 @@ async fn a_scenario_s_auto_rule_generates_its_postings_in_the_run() {
             "{tax}"
         );
     }
-    // A tagged rule draws no hledger-parity warning. (Its accounts are new
-    // to the sample journal, so the unknown-account typo check does speak.)
     let warnings = projection["warnings"].to_string();
-    assert!(!warnings.contains("would also apply"), "{warnings}");
     assert!(!warnings.contains("refuses the file"), "{warnings}");
 }
 
@@ -3513,10 +3510,8 @@ async fn a_rule_sent_as_a_form_is_rendered_and_applied() {
         };
         assert_eq!((whole(tax), whole(cash)), (420, -420), "{entry}");
     }
-    // Rendered forecast-only, so no parity warning; `expenses:rent-tax` is
-    // new, which the unknown-account typo check names.
+    // `expenses:rent-tax` is new, which the unknown-account typo check names.
     let warnings = projection["warnings"].to_string();
-    assert!(!warnings.contains("would also apply"), "{warnings}");
     assert!(warnings.contains("`expenses:rent-tax`"), "{warnings}");
     assert!(!warnings.contains("`assets:bank:checking`"), "{warnings}");
 }
@@ -3616,24 +3611,19 @@ async fn a_malformed_rule_form_is_a_400_naming_the_problem() {
     }
 }
 
-/// A rule with no `tag:_generated-transaction` still applies only to the
-/// forecast here, and the run says what stock hledger would do with it.
+/// A rule with no `tag:_generated-transaction` applies only to the forecast,
+/// as `hledger -f main -f scenario --auto` applies it, so there is nothing to
+/// warn about.
 #[tokio::test]
-async fn an_untagged_rule_applies_to_the_forecast_and_says_hledger_would_not_stop_there() {
+async fn an_untagged_rule_applies_to_the_forecast_without_a_warning() {
     let projection = run(json!({
-        "scenario": with_rules(&["= expenses:rent\n    (budget:rent)  *-1\n"]),
+        "scenario": with_rules(&["= expenses:rent\n    (expenses:rent)  *-1\n"]),
         "interval": "monthly",
         "count": 2,
         "lookback": 0
     }))
     .await;
-    assert!(
-        projection["warnings"]
-            .to_string()
-            .contains("would also apply it to recorded ones"),
-        "{}",
-        projection["warnings"]
-    );
+    assert_eq!(projection["warnings"], json!([]));
 }
 
 /// A rule's text is one `=` block and nothing else: a smuggled directive, a
@@ -3907,6 +3897,85 @@ async fn a_save_deletes_and_appends_rules_by_block() {
         ),
         "{after}"
     );
+}
+
+/// An edited rule whose postings can never balance is refused by the preview,
+/// the run and the save alike: `hledger --auto` stops at the first transaction
+/// such a rule fires on. The file keeps its bytes.
+#[tokio::test]
+async fn an_edited_rule_that_cannot_balance_is_refused() {
+    let tree = Tree::new(&[("plans/projection-ruled.journal", RULED)]);
+    let (_, doc) = file_json(&tree.state, "GET", RULED_URI, None).await;
+    let mut scenario = legacy(doc["scenario"].clone());
+    let lone = percent_form("expenses:rent", "expenses:rent-tax", "10", None);
+    let mut uneven = lone.clone();
+    uneven["postings"] = json!([
+        lone["postings"][0].clone(),
+        percent_form("expenses:rent", "assets:cash", "5", None)["postings"][0].clone(),
+    ]);
+    for form in [lone, uneven] {
+        scenario["autoRules"][0] = json!({"block": 0, "key": "auto:0", "form": form});
+        let (render_status, rendered) = render(&tree.state, scenario.clone(), "auto:0").await;
+        let (run_status, ran) = post(json!({
+            "scenario": scenario,
+            "interval": "monthly",
+            "count": 2,
+            "lookback": 0
+        }))
+        .await;
+        let (save_status, saved) = file_text(
+            &tree.state,
+            "PUT",
+            RULED_URI,
+            Some(json!({"revision": doc["revision"], "scenario": scenario})),
+        )
+        .await;
+        for (status, body) in [
+            (render_status, rendered.to_string()),
+            (run_status, ran),
+            (save_status, saved),
+        ] {
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{form}: {body}");
+            assert!(body.contains("balanced against"), "{form}: {body}");
+        }
+    }
+    assert_eq!(tree.read("plans/projection-ruled.journal"), RULED);
+}
+
+/// A rule already in the file that can never balance still opens and runs, and
+/// an unrelated edit saves with the rule's own text kept.
+#[tokio::test]
+async fn an_unbalanced_rule_already_in_the_file_does_not_block_other_edits() {
+    let rule = "= expenses:rent\n    expenses:rent-tax   *0.1\n";
+    let text = format!(
+        "; projection: Lone\n\n{rule}\n~ monthly  plan\n    expenses:rent    $4200.00\n    assets:cash\n"
+    );
+    let tree = Tree::new(&[("plans/projection-ruled.journal", text.as_str())]);
+    let (status, doc) = file_json(&tree.state, "GET", RULED_URI, None).await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    let mut scenario = legacy(doc["scenario"].clone());
+    let raw = scenario["autoRules"][0]["raw"].clone();
+    scenario["autoRules"][0] = json!({"block": 0, "raw": raw});
+    let ran = run(json!({
+        "scenario": scenario,
+        "interval": "monthly",
+        "count": 2,
+        "lookback": 0
+    }))
+    .await;
+    assert!(ran["incomeStatement"].is_object(), "{ran}");
+    scenario["lines"][0]["amount"]["quantity"] = json!({"mantissa": "430000", "places": 2});
+    let (status, body) = file_text(
+        &tree.state,
+        "PUT",
+        RULED_URI,
+        Some(json!({"revision": doc["revision"], "scenario": scenario})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let after = tree.read("plans/projection-ruled.journal");
+    assert!(after.contains(rule), "{after}");
+    assert!(after.contains("$4300.00"), "{after}");
 }
 
 // ---------------------------------------------------------------------------
