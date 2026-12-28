@@ -17,7 +17,8 @@
 //!   `cur:` and `amt:` terms admit are multiplied (`= assets cur:USD` with
 //!   `*1` on `10 EUR + 10 USD` writes `10 USD`); when none is, the generated
 //!   posting is amountless zero. Checked on hledger 2.0.99, 2026-12-19.
-//!   `*N CUR` also re-denominates. A bare `N` is written as is, with no
+//!   `*N CUR` also re-denominates, and takes the cost written after it (`*2
+//!   EUR @ $3`), or none, in place of the matched one. A bare `N` is written as is, with no
 //!   commodity — the manual says it takes the matched one, the binary does
 //!   not (verified), and this follows the binary.
 //! - One amountless posting balances the rule's other generated postings of
@@ -755,11 +756,21 @@ fn amounts(auto: &AutoPosting, matched: &Posting, query: &Query) -> Result<Vec<A
             .map(|amount| {
                 let quantity = amount.quantity.mul(*factor)?;
                 Ok(match commodity {
-                    Some(template) => Amount {
-                        quantity,
-                        cost: None,
-                        ..template.clone()
-                    },
+                    // The rule's own cost, or none, in place of the matched
+                    // posting's: a unit cost as written, a `@@` total too, on
+                    // the FACTOR's side whatever the matched amount's sign
+                    // (`*2 EUR @@ $7` on `-10 EUR` is `-20 EUR @@ $-7`, which
+                    // costs `$7`: hledger 2.0.99, 2026-12-28).
+                    Some(template) => {
+                        let mut own = template.clone();
+                        if let Some(cost) = &mut own.cost
+                            && cost.kind == CostKind::Total
+                            && amount.quantity.mantissa < 0
+                        {
+                            cost.amount.quantity = cost.amount.quantity.neg()?;
+                        }
+                        Amount { quantity, ..own }
+                    }
                     None => Amount {
                         quantity,
                         cost: amount
@@ -1131,6 +1142,49 @@ mod tests {
                 ["60", "66", "66"],
             ]
         );
+    }
+
+    /// A rule posting naming its own commodity gets the cost written after it,
+    /// and an amountless sibling balances at that: `hledger print --auto -x`
+    /// and `bal --auto -B` over each (2.0.99, 2026-12-28).
+    #[test]
+    fn a_rule_s_own_cost_is_on_the_posting_it_generates() {
+        for (matched, written, quantity, cost, worth) in [
+            ("10 EUR @ $5", "*2 EUR @ $3", "20", Some("3"), "60"),
+            ("10 EUR", "*-2 EUR @ $3", "-20", Some("3"), "-60"),
+            ("-10 EUR @@ $30", "*2 GBP @ $3", "-20", Some("3"), "-60"),
+            ("-10 EUR @@ $30", "*-2 EUR @ $3", "20", Some("3"), "60"),
+            ("10 EUR @ $3", "*2 EUR @@ $7", "20", Some("7"), "7"),
+            ("10 EUR @ $3", "*-2 EUR @@ $7", "-20", Some("7"), "-7"),
+            ("-10 EUR @@ $30", "*2 EUR @@ $7", "-20", Some("-7"), "7"),
+            ("-10 EUR @@ $30", "*-2 EUR @@ $7", "20", Some("-7"), "-7"),
+            ("10 EUR @ $3", "*2 EUR @@ $-7", "20", Some("-7"), "-7"),
+            ("10 EUR @ $3", "*2 EUR", "20", None, "20"),
+        ] {
+            let journal = parse_journal(
+                &format!(
+                    "= expenses:food\n    budget:food  {written}\n    budget:pool\n\n\
+                     2026-01-01 lunch\n    expenses:food  {matched}\n    assets:cash\n"
+                ),
+                "own.journal",
+            )
+            .expect("parses");
+            let txn = apply(&journal.auto_rules, &journal.transactions[0]).expect("applies");
+            let amount = &txn.postings[1].amounts[0];
+            let case = format!("{written} on {matched}");
+            assert_eq!(show(amount.quantity), quantity, "{case}");
+            assert_eq!(
+                amount
+                    .cost
+                    .as_deref()
+                    .map(|cost| show(cost.amount.quantity)),
+                cost.map(str::to_string),
+                "{case}"
+            );
+            assert_eq!(show(amount.at_cost().expect("costs").1), worth, "{case}");
+            let pool = &txn.postings[2].amounts[0];
+            assert_eq!(show(pool.quantity.neg().expect("negates")), worth, "{case}");
+        }
     }
 
     /// The amountless leg balances the scaled one AT COST. `hledger print
