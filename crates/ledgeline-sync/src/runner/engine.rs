@@ -1431,6 +1431,17 @@ pub fn account_unit(connection_name: &str, label: &str, key: &str) -> String {
     format!("{}/{}-{prefix}", slug(connection_name), slug(label))
 }
 
+/// The CSVs [`keep_fetched`] still has in the cache for `unit`, newest first.
+pub fn kept_fetches<H: SyncHost>(state: &H, unit: &str) -> Vec<std::path::PathBuf> {
+    match (state.books().storage(), state.cache_dir()) {
+        (Some(location), Some(cache)) => {
+            let books = super::shared::BooksKey::of(&location);
+            super::fetched::kept_in_cache(&cache, &books, unit)
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// Keep a fetched or converted CSV: in the cache for
 /// [`super::fetched::KEEP_DAYS`], and in the keep folder when one is set.
 /// Never fails a run: a copy that can't be made is logged.

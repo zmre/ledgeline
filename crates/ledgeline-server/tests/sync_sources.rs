@@ -1518,6 +1518,9 @@ struct Asked {
     asked: Arc<tokio::sync::Notify>,
     go: Arc<tokio::sync::Notify>,
     held: bool,
+    /// The `(date, id)` rows it has, each described `Row <id>.`; one "Asked
+    /// row" when `None`.
+    rows: Arc<std::sync::Mutex<Option<Vec<(String, &'static str)>>>>,
 }
 
 impl Asked {
@@ -1532,20 +1535,26 @@ impl Asked {
             "/list",
             axum::routing::get(
                 move |Query(query): Query<std::collections::HashMap<String, String>>| async move {
-                    asked
-                        .from
-                        .lock()
-                        .expect("lock")
-                        .push(query.get("from").cloned().unwrap_or_default());
+                    let from = query.get("from").cloned().unwrap_or_default();
+                    asked.from.lock().expect("lock").push(from.clone());
                     asked.asked.notify_one();
                     if asked.held {
                         asked.go.notified().await;
                     }
-                    json!({"items": [
-                        {"id": "f1", "date": day(-1), "amount": "-12.50",
-                         "description": "Asked row"}
-                    ]})
-                    .to_string()
+                    let rows = asked.rows.lock().expect("lock").clone();
+                    let items: Vec<Value> = match rows {
+                        None => vec![json!({"id": "f1", "date": day(-1), "amount": "-12.50",
+                                            "description": "Asked row"})],
+                        Some(rows) => rows
+                            .iter()
+                            .filter(|(date, _)| *date >= from)
+                            .map(|(date, id)| {
+                                json!({"id": id, "date": date, "amount": "-10",
+                                       "description": format!("Row {id}.")})
+                            })
+                            .collect(),
+                    };
+                    json!({ "items": items }).to_string()
                 },
             ),
         );
@@ -1555,6 +1564,12 @@ impl Asked {
 
     fn from(&self) -> Vec<String> {
         self.from.lock().expect("lock").clone()
+    }
+
+    /// Have the API hold `rows`, dated by days from today.
+    fn has(&self, rows: &[(i64, &'static str)]) {
+        *self.rows.lock().expect("lock") =
+            Some(rows.iter().map(|(days, id)| (day(*days), *id)).collect());
     }
 }
 
@@ -1811,6 +1826,30 @@ async fn rules_that_change_how_they_dedup_import_nothing_twice() {
     );
     assert_eq!(imported(&tree).await, 0);
     assert_eq!(rows(&tree, &["a", "b", "c", "late", "d"]), [1; 5]);
+}
+
+/// A fetcher that changes from dates to ids reaches back over its lookback for
+/// the first time, and finds rows that turned up late. One dated on the last
+/// date imported isn't taken for the row that was imported.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fetcher_that_changes_to_ids_brings_in_the_late_rows_only() {
+    let tree = Tree::new();
+    let api = Asked::default();
+    let addr = api.serve().await;
+    api.has(&[(-8, "z"), (-4, "b")]);
+    let extra = format!("--since={}\n--lookback=7d\n--id=id\n", day(-30));
+    add_asked(&tree, &addr, DATE_RULES, &extra).await;
+    assert_eq!(tree.run("asked").await["lastResult"]["imported"], 2);
+
+    tree.write("imports/asked.rules", UID_RULES);
+    api.has(&[(-8, "z"), (-4, "a"), (-4, "b"), (-1, "c")]);
+    let ran = tree.run("asked").await;
+    assert_eq!(rows(&tree, &["z", "a", "b", "c"]), [1; 4], "{ran}");
+    assert_eq!(ran["lastResult"]["imported"], 2, "{ran}");
+
+    api.has(&[(-8, "z"), (-4, "a"), (-4, "b"), (-3, "later"), (-1, "c")]);
+    assert_eq!(tree.run("asked").await["lastResult"]["imported"], 1);
+    assert_eq!(rows(&tree, &["z", "a", "b", "c", "later"]), [1; 5]);
 }
 
 /// Several watched files, all imported by date: once one brings a new row
