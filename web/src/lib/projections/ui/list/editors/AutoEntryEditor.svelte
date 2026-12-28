@@ -1,8 +1,9 @@
 <!-- The dialog's fields for an automatic posting (`= QUERY` block): the
      existing `AutoRuleEditor` form, unchanged. A rule the form
      cannot state is shown as its text, locked, with the reason — it is kept,
-     applied and saved exactly as written. An unscoped hand-written rule offers
-     one click to say "forecasts only" in the file. -->
+     applied and saved exactly as written. A hand-written rule without the
+     forecast tag offers one click to add it: hledger keeps a scenario's rules
+     to its own forecasts, unless the main journal includes the scenario. -->
 <script lang="ts">
     import AutoRuleEditor from "#lib/autoRules/AutoRuleEditor.svelte";
     import type {AmountStyle} from "#lib/domain/types.js";
@@ -29,11 +30,11 @@
     } = $props();
 
     const locked = $derived(autoLockedReason(rule));
-    const unscoped = $derived(rule.edited !== true && rule.raw !== "" && rule.unsupported === null && !rule.query.includes("generated-transaction"));
 
-    /** From now on the form, not the text it was read as, is what a save sends. */
+    /** From now on the form, not the text it was read as, is what a save sends — and the engine writes a form with the forecast tag. */
     function edited(): void {
         rule.edited = true;
+        if (rule.form !== null) rule.form.forecastOnly = true;
         onEdit();
     }
 </script>
@@ -49,9 +50,12 @@
             {styles}
             onChange={edited}
         />
-        {#if unscoped}
+        {#if !rule.form.forecastOnly}
             <div class="flex flex-wrap items-center gap-2 rounded-box bg-base-100/50 px-2 py-1.5 text-xs text-muted">
-                <span>Applied here to projected transactions only. Stock <code>hledger --auto</code> would also apply it to recorded ones.</span>
+                <span>
+                    Applied to projected transactions only. If your main journal includes this scenario's file, <code>hledger --auto</code> applies it to recorded
+                    ones too.
+                </span>
                 <button type="button" class="btn btn-ghost btn-xs" onclick={edited}>Limit to forecasts in the file</button>
             </div>
         {/if}

@@ -462,16 +462,46 @@ describe("COMPONENT EntryDialog — an automatic posting", () => {
         expect(scenarioStore.scenario.layout.find((item) => item.key === "auto:1")?.disabled).toBe(true);
     });
 
-    it("offers one click to make a hand-written rule forecast-only in the file", async () => {
+    /** `auto:0` as someone wrote it by hand, without the forecast tag. */
+    const adoptUntagged = (): void =>
         scenarioStore.adopt({
             ...FILE,
             autoRules: FILE.autoRules.map((rule) =>
-                rule.key === "auto:0" ? {...rule, query: "income:salary", raw: "= income:salary\n    expenses:taxes  *0.03\n"} : rule
+                rule.key === "auto:0" && rule.form !== null
+                    ? {
+                          ...rule,
+                          query: "income:salary",
+                          raw: "= income:salary\n    expenses:taxes  *0.03\n    assets:checking\n",
+                          form: {...rule.form, forecastOnly: false},
+                      }
+                    : rule
             ),
         });
+
+    it("calls a rule forecasts-only when its file does, or a save will", async () => {
+        mount();
+        await open("auto:0");
+        expect(within(dialog()).getByText("forecasts only")).toBeTruthy();
+        await fireEvent.click(screen.getByTestId("entry-dialog-cancel"));
+
+        adoptUntagged();
+        await tick();
+        await open("auto:0");
+        expect(within(dialog()).queryByText("forecasts only")).toBeNull();
+        // True of hledger only when the main journal includes the scenario.
+        expect(within(dialog()).getByTestId("auto-entry-editor").textContent).toContain("includes this scenario's file");
+        // Any edit has the rule written with the tag.
+        await change("Percent for posting 1 of this rule", "4");
+        expect(within(dialog()).getByText("forecasts only")).toBeTruthy();
+        expect(within(dialog()).queryByRole("button", {name: "Limit to forecasts in the file"})).toBeNull();
+    });
+
+    it("offers one click to make a hand-written rule forecast-only in the file", async () => {
+        adoptUntagged();
         mount();
         await open("auto:0");
         await fireEvent.click(within(dialog()).getByRole("button", {name: "Limit to forecasts in the file"}));
+        expect(within(dialog()).getByText("forecasts only")).toBeTruthy();
         await settle();
         await fireEvent.click(done());
         await settle(20);

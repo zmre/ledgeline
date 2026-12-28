@@ -389,10 +389,12 @@ a projection file's rules to every projected transaction, always, whatever your
 `hledger.conf` says about `--auto`. It never applies them to recorded
 transactions.
 
-- **`tag:_generated-transaction`** in the query tells *hledger* to do
-  the same. Without it, `hledger --auto` would also apply the rule to your
-  recorded transactions. Ledgeline still keeps the rule to the projection, and
-  its warnings say so.
+- **`tag:_generated-transaction`** in the query limits the rule to projected
+  transactions in *hledger* as well. Given both files with `-f`, hledger already
+  keeps a scenario's rules to the scenario's own transactions, so the tag
+  changes nothing. It matters when your main journal `include`s the scenario:
+  without it, `hledger --auto` then applies the rule to your recorded
+  transactions too.
 - **A rule on an account also fires for that account's children.**
   `expenses:people-costs:wages-salaries` matches `…:wages-salaries:george`, and
   each child posting gets its own 10%. hledger's queries match anywhere in the
@@ -461,8 +463,8 @@ A rule edited here is saved in this form:
   file order, and a later rule sees the postings an earlier one added.
 - A hand-written rule in the style above (a plain account name, an amountless
   last posting, with or without the tag) opens as a form too. Once you edit it
-  it is saved in the form shown. An untagged rule shows **projections only
-  here** and a button that adds the tag.
+  it is saved in the form shown. An untagged rule says so beside
+  the form, with a button (**Limit to forecasts in the file**) that adds the tag.
 - A rule the form cannot show is listed as its text with a lock: virtual
   `(account)` postings, `*N CUR`, `%account`, posting comments, or an
   unsupported query. It is still applied and saved byte for byte. Edit it in

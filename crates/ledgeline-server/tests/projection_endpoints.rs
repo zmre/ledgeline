@@ -3453,10 +3453,7 @@ async fn a_scenario_s_auto_rule_generates_its_postings_in_the_run() {
             "{tax}"
         );
     }
-    // A tagged rule draws no hledger-parity warning. (Its accounts are new
-    // to the sample journal, so the unknown-account typo check does speak.)
     let warnings = projection["warnings"].to_string();
-    assert!(!warnings.contains("would also apply"), "{warnings}");
     assert!(!warnings.contains("refuses the file"), "{warnings}");
 }
 
@@ -3513,10 +3510,8 @@ async fn a_rule_sent_as_a_form_is_rendered_and_applied() {
         };
         assert_eq!((whole(tax), whole(cash)), (420, -420), "{entry}");
     }
-    // Rendered forecast-only, so no parity warning; `expenses:rent-tax` is
-    // new, which the unknown-account typo check names.
+    // `expenses:rent-tax` is new, which the unknown-account typo check names.
     let warnings = projection["warnings"].to_string();
-    assert!(!warnings.contains("would also apply"), "{warnings}");
     assert!(warnings.contains("`expenses:rent-tax`"), "{warnings}");
     assert!(!warnings.contains("`assets:bank:checking`"), "{warnings}");
 }
@@ -3616,24 +3611,19 @@ async fn a_malformed_rule_form_is_a_400_naming_the_problem() {
     }
 }
 
-/// A rule with no `tag:_generated-transaction` still applies only to the
-/// forecast here, and the run says what stock hledger would do with it.
+/// A rule with no `tag:_generated-transaction` applies only to the forecast,
+/// as `hledger -f main -f scenario --auto` applies it, so there is nothing to
+/// warn about.
 #[tokio::test]
-async fn an_untagged_rule_applies_to_the_forecast_and_says_hledger_would_not_stop_there() {
+async fn an_untagged_rule_applies_to_the_forecast_without_a_warning() {
     let projection = run(json!({
-        "scenario": with_rules(&["= expenses:rent\n    (budget:rent)  *-1\n"]),
+        "scenario": with_rules(&["= expenses:rent\n    (expenses:rent)  *-1\n"]),
         "interval": "monthly",
         "count": 2,
         "lookback": 0
     }))
     .await;
-    assert!(
-        projection["warnings"]
-            .to_string()
-            .contains("would also apply it to recorded ones"),
-        "{}",
-        projection["warnings"]
-    );
+    assert_eq!(projection["warnings"], json!([]));
 }
 
 /// A rule's text is one `=` block and nothing else: a smuggled directive, a

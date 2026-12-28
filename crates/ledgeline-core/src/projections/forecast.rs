@@ -1835,26 +1835,18 @@ fn comment_tags(comment: &str) -> Vec<(String, String)> {
     comment.lines().flat_map(crate::parse::parse_tags).collect()
 }
 
-/// What a scenario's `=` rules need said about them: one that can never fire,
-/// and one that applies here to the forecast only but that stock
-/// `hledger --auto` would apply to recorded transactions too.
+/// What a scenario's `=` rules need said about them: one that can never fire.
+/// (One without `tag:_generated-transaction` needs nothing said: hledger given
+/// the scenario as its own `-f` keeps its rules to its own forecasts, as here.)
 fn auto_rule_warnings(rules: &[crate::model::AutoPostingRule]) -> Vec<String> {
     rules
         .iter()
         .filter_map(|rule| {
-            let query = rule.query.raw();
-            if let Some(why) = rule.query.unsupported() {
-                return Some(format!(
-                    "auto rule `= {query}`: {why}, so it generates nothing"
-                ));
-            }
-            (!query.contains("_generated-transaction") && !query.contains("tag:generated-transaction")).then(|| {
-                format!(
-                    "auto rule `= {query}` applies only to projected transactions here, but `hledger --auto` \
-                     would also apply it to recorded ones; add `tag:_generated-transaction` to its query \
-                     to make the file say so"
-                )
-            })
+            let why = rule.query.unsupported()?;
+            Some(format!(
+                "auto rule `= {}`: {why}, so it generates nothing",
+                rule.query.raw()
+            ))
         })
         .collect()
 }

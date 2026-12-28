@@ -81,8 +81,9 @@
     });
 
     function changed(): void {
-        told = written();
         onChange();
+        // After: the host may settle the form further (a scenario's rule becomes forecast-only).
+        told = written();
     }
 
     /** An account field also commits when it is only left: that is no edit, and must not have the rule rewritten. */
@@ -185,10 +186,10 @@
                 />
                 forecasts only
             </label>
-        {:else}
+        {:else if form.forecastOnly}
             <span
                 class="badge badge-ghost badge-xs"
-                title="The rule is written with tag:_generated-transaction, so `hledger --auto --forecast` applies it to forecast transactions only, as Ledgeline does."
+                title="The rule is written with tag:_generated-transaction, so `hledger --auto` applies it to forecast transactions only, as Ledgeline does, even if your main journal includes this file."
             >
                 forecasts only
             </span>
