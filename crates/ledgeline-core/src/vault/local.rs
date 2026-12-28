@@ -457,6 +457,10 @@ impl Vault for LocalVault {
         Ok(Some(super::LinkedOut { target, entry }))
     }
 
+    fn follows_links_out(&self) -> bool {
+        self.follow_links_out
+    }
+
     fn read_prefix(&self, path: &VaultPath, max_len: u64) -> Result<Vec<u8>, VaultError> {
         pinned::read_prefix(&self.io_path(path)?, max_len).map_err(|e| VaultError::from_io(path, e))
     }

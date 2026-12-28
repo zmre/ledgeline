@@ -108,7 +108,7 @@
 //! or refuses; it never writes a mapping that does not match. See that function
 //! for the two deliberate widenings and the four refusals.
 
-use crate::vault::{EntryKind, LocalVault, Vault, VaultPath};
+use crate::vault::{EntryKind, LocalVault, Vault, VaultError, VaultPath};
 use std::path::{Path, PathBuf};
 
 /// The file name hledger looks for in a directory.
@@ -125,8 +125,8 @@ pub const IMPORT_COMMAND: &str = "import";
 /// the same spirit as the rules scan's own budgets.
 pub const MAX_CONF_BYTES: u64 = 256 * 1024;
 
-/// How many directories, starting with the journal's own, [`locate_conf`] (and
-/// [`locate_in`], which never passes the vault root) will look at.
+/// How many directories, starting with the journal's own, [`locate_conf`]
+/// will look at.
 ///
 /// Deep enough for any real layout, finite so a pathological symlinked tree
 /// cannot make the walk unbounded.
@@ -334,34 +334,44 @@ pub fn forwarded(mut arguments: Vec<String>) -> (Vec<String>, usize) {
     (arguments, unforwarded)
 }
 
-/// The nearest `hledger.conf` at or above `directory` **within the vault**, if
-/// there is one — the first part of hledger's lookup.
+/// The `hledger.conf` in the vault directory `dir`, `levels` above the
+/// journal's, if hledger would read it.
 ///
-/// The walk starts at the JOURNAL's directory (the module docs' one deliberate
-/// difference) and stops at the vault root. [`locate_conf`] continues above the
-/// root on a vault with a real directory behind it, and [`locate_conf_for`]
-/// adds hledger's `$HOME` and XDG fallbacks after that.
+/// Only a regular file of at most [`MAX_CONF_BYTES`] counts. A `hledger.conf`
+/// that is a directory or a FIFO is skipped rather than opened, because opening
+/// the second one never returns. A symlink counts when it resolves to such a
+/// file:
 ///
-/// Only a regular file counts. A `hledger.conf` that is a directory or a FIFO is
-/// skipped rather than opened, because opening the second one never returns. A
-/// symlink counts only when it resolves to a regular file inside the vault, and
-/// then its resolved path is what is returned (and later read).
-#[must_use]
-pub fn locate_in(vault: &dyn Vault, directory: &VaultPath) -> Option<VaultPath> {
-    directory.ancestors().take(MAX_ANCESTORS).find_map(|dir| {
-        let candidate = dir.child(CONF_NAME).ok()?;
-        let entry = vault.stat(&candidate).ok()??;
-        let resolved = match entry.kind {
-            EntryKind::File => candidate,
-            EntryKind::Symlink => {
-                let target = vault.canonicalize(&candidate).ok()?;
-                vault.is_file(&target).then_some(target)?
+/// * inside the vault, and then its resolved path is what is returned (and
+///   later read);
+/// * outside it, only on a vault that [follows links
+///   out](Vault::follows_links_out), the desktop's. Then the link's own native
+///   path is returned: [`read`] follows it, and a pinned write refuses it.
+///
+/// A dangling link is no file at all, for hledger too.
+fn in_directory(vault: &dyn Vault, dir: &VaultPath, levels: usize) -> Option<ConfFile> {
+    let candidate = dir.child(CONF_NAME).ok()?;
+    let entry = vault.stat(&candidate).ok()??;
+    let resolved = match entry.kind {
+        EntryKind::File => candidate,
+        EntryKind::Symlink => match vault.canonicalize(&candidate) {
+            Ok(target) => target,
+            Err(VaultError::OutsideRoot { .. }) if vault.follows_links_out() => {
+                let path = vault.local_path(&candidate)?;
+                return is_conf(&path).then_some(ConfFile::Outside { path, levels });
             }
-            EntryKind::Dir | EntryKind::Other => return None,
-        };
-        let size = vault.stat(&resolved).ok()??.size;
-        (size <= MAX_CONF_BYTES).then_some(resolved)
-    })
+            Err(_) => return None,
+        },
+        EntryKind::Dir | EntryKind::Other => return None,
+    };
+    let entry = vault.stat(&resolved).ok()??;
+    (entry.is_file() && entry.size <= MAX_CONF_BYTES).then_some(ConfFile::InVault(resolved))
+}
+
+/// Whether the real path `path` is, or links to, a regular file of at most
+/// [`MAX_CONF_BYTES`].
+fn is_conf(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_CONF_BYTES)
 }
 
 /// The nearest `hledger.conf` at or above the real directory `directory`: the
@@ -369,14 +379,14 @@ pub fn locate_in(vault: &dyn Vault, directory: &VaultPath) -> Option<VaultPath> 
 /// continues above it exactly as it always did.
 #[must_use]
 pub fn locate(directory: &Path) -> Option<PathBuf> {
-    let vault = LocalVault::new(directory);
+    let vault = LocalVault::new(directory).following_links_out();
     locate_conf(&vault, &VaultPath::root()).map(|found| match found {
         ConfFile::InVault(path) => vault.native(&path),
-        ConfFile::AboveVault { path, .. } => path,
+        ConfFile::Outside { path, .. } => path,
     })
 }
 
-/// Read a config file located by [`locate_in`].
+/// Read a config file [`locate_conf`] found inside the vault.
 ///
 /// Strict UTF-8, because hledger is: one stray byte, even in a comment and
 /// whatever the locale, and it refuses the whole file and so every command
@@ -384,8 +394,8 @@ pub fn locate(directory: &Path) -> Option<PathBuf> {
 /// hand a writer text that damages the file. [`read_problem`] says so.
 ///
 /// Bounded by [`MAX_CONF_BYTES`] here, at the read, and not only in
-/// [`locate_in`]: the write path finds its file by name rather than through
-/// `locate_in`, and a file that grows between a `stat` and the read would get
+/// [`locate_conf`]: the write path finds its file by name rather than through
+/// the lookup, and a file that grows between a `stat` and the read would get
 /// past a size check made beforehand anyway.
 ///
 /// # Errors
@@ -435,9 +445,9 @@ pub fn read_problem(error: &std::io::Error) -> String {
     }
 }
 
-/// Read a config file named by a real path — one [`locate_conf`] found ABOVE a
-/// local vault's root. Plain filesystem I/O, exactly as before the vault seam:
-/// such a file is outside the vault by definition. Same strict decode and the
+/// Read a config file named by a real path — one [`locate_conf`] found outside
+/// a local vault's root. Plain filesystem I/O that follows a symlink, exactly
+/// as before the vault seam: such a file is outside the vault by definition. Same strict decode and the
 /// same [`MAX_CONF_BYTES`] bound at the read as [`read_in`].
 ///
 /// # Errors
@@ -461,14 +471,15 @@ pub fn read(path: &Path) -> std::io::Result<String> {
 pub enum ConfFile {
     /// Inside the vault: read it with [`read_in`].
     InVault(VaultPath),
-    /// Above the vault root, on a vault with a real directory behind it: read it
-    /// with [`read`]. `levels` is how many directories above the starting
-    /// directory it sits — what a relative `../hledger.conf` handle needs.
-    AboveVault { path: PathBuf, levels: usize },
+    /// Outside the vault, on a vault with a real directory behind it: above its
+    /// root, or in it as a link that leads out. Read it with [`read`]. `levels`
+    /// is how many directories above the starting directory it sits — what a
+    /// relative `../hledger.conf` handle needs.
+    Outside { path: PathBuf, levels: usize },
 }
 
 /// The config file in force for `directory`, the way a terminal `hledger` run
-/// beside the journal finds it: [`locate_in`] inside the vault, then — only
+/// beside the journal finds it: each directory inside the vault, then — only
 /// when the vault has a real directory behind it ([`Vault::local_path`] of its
 /// root, i.e. the desktop) — the real directories ABOVE the vault root, nearest
 /// first, by plain filesystem `metadata` as before the vault seam. A vault with
@@ -482,8 +493,13 @@ pub enum ConfFile {
 /// here. [`locate_conf_for`] is the full lookup, and what the server uses.
 #[must_use]
 pub fn locate_conf(vault: &dyn Vault, directory: &VaultPath) -> Option<ConfFile> {
-    if let Some(found) = locate_in(vault, directory) {
-        return Some(ConfFile::InVault(found));
+    let inside = directory
+        .ancestors()
+        .take(MAX_ANCESTORS)
+        .enumerate()
+        .find_map(|(levels, dir)| in_directory(vault, &dir, levels));
+    if inside.is_some() {
+        return inside;
     }
     let native_root = vault.local_path(&VaultPath::root())?;
     let depth = directory.segments().count();
@@ -493,11 +509,8 @@ pub fn locate_conf(vault: &dyn Vault, directory: &VaultPath) -> Option<ConfFile>
         .take(MAX_ANCESTORS.saturating_sub(depth + 1))
         .enumerate()
         .map(|(above, dir)| (depth + above + 1, dir.join(CONF_NAME)))
-        .find(|(_, candidate)| {
-            std::fs::metadata(candidate)
-                .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_CONF_BYTES)
-        })
-        .map(|(levels, path)| ConfFile::AboveVault { path, levels })
+        .find(|(_, candidate)| is_conf(candidate))
+        .map(|(levels, path)| ConfFile::Outside { path, levels })
 }
 
 /// The user-level directories hledger falls back to when no `hledger.conf`
@@ -619,8 +632,8 @@ impl ConfOrigin {
 pub enum ConfSource {
     /// Inside the journal's vault: [`read_in`].
     InVault(VaultPath),
-    /// A real path outside it — above the vault root, or a user-level file:
-    /// [`read`].
+    /// A real path outside it — above the vault root, a link in it that leads
+    /// out, or a user-level file: [`read`].
     Native(PathBuf),
 }
 
@@ -684,7 +697,7 @@ pub fn locate_conf_for(
                     source: ConfSource::InVault(path),
                 }
             }
-            ConfFile::AboveVault { path, levels } => LocatedConf {
+            ConfFile::Outside { path, levels } => LocatedConf {
                 source: ConfSource::Native(path),
                 origin: ConfOrigin::Ledger { levels },
             },
@@ -698,12 +711,10 @@ pub fn locate_conf_for(
     .into_iter()
     .find_map(|(candidate, origin)| {
         let candidate = candidate?;
-        std::fs::metadata(&candidate)
-            .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_CONF_BYTES)
-            .then_some(LocatedConf {
-                source: ConfSource::Native(candidate),
-                origin,
-            })
+        is_conf(&candidate).then_some(LocatedConf {
+            source: ConfSource::Native(candidate),
+            origin,
+        })
     })
 }
 
@@ -1875,17 +1886,12 @@ mod tests {
         std::fs::write(outer.join(CONF_NAME), "--alias=a=b\n").unwrap();
         let vault = LocalVault::new(&books);
         match locate_conf(&vault, &VaultPath::root()) {
-            Some(ConfFile::AboveVault { path, levels }) => {
+            Some(ConfFile::Outside { path, levels }) => {
                 assert_eq!(levels, 1);
                 assert_eq!(read(&path).unwrap(), "--alias=a=b\n");
             }
             other => panic!("expected the parent's config, got {other:?}"),
         }
-        assert_eq!(
-            locate_in(&vault, &VaultPath::root()),
-            None,
-            "not in the vault"
-        );
         // One beside the journal wins over the one above.
         std::fs::write(books.join(CONF_NAME), "").unwrap();
         assert_eq!(
@@ -2200,6 +2206,52 @@ mod tests {
         };
         let vault = crate::vault::MemVault::new().with_file("main.journal", "");
         assert_eq!(locate_conf_for(&vault, &VaultPath::root(), &user), None);
+    }
+
+    /// hledger follows a link beside the journal wherever it leads; a dangling
+    /// one, or one to a directory, it passes over (verified, 2.0.99).
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_books_folder_is_followed_on_the_desktop_only() {
+        use std::os::unix::fs::symlink;
+        let scratch = Scratch::new("link-out");
+        let books = scratch.0.join("books");
+        let dotfiles = scratch.0.join("dotfiles");
+        std::fs::create_dir_all(books.join("2026")).unwrap();
+        std::fs::create_dir_all(&dotfiles).unwrap();
+        std::fs::write(dotfiles.join("h.conf"), "--auto\n").unwrap();
+        std::fs::write(scratch.0.join(CONF_NAME), "--depth 9\n").unwrap();
+        let link = books.join(CONF_NAME);
+        symlink("../dotfiles/h.conf", &link).unwrap();
+        let desktop = LocalVault::new(&books).following_links_out();
+        let year = VaultPath::new("2026").unwrap();
+        let find = |vault: &dyn Vault| locate_conf_for(vault, &year, &UserConfDirs::default());
+
+        let found = find(&desktop).unwrap();
+        assert_eq!(found.handle(), "../hledger.conf");
+        assert_eq!(found.read(&desktop).unwrap(), "--auto\n");
+        assert!(matches!(found.source, ConfSource::Native(_)));
+
+        // A vault that keeps to its folder (a phone's) passes over the link.
+        let kept = LocalVault::new(&books);
+        assert_eq!(find(&kept).unwrap().handle(), "../../hledger.conf");
+
+        // Nearest first: a file nearer the journal than the link wins…
+        std::fs::write(books.join("2026").join(CONF_NAME), "").unwrap();
+        assert_eq!(find(&desktop).unwrap().handle(), "hledger.conf");
+        std::fs::remove_file(books.join("2026").join(CONF_NAME)).unwrap();
+
+        // …and what isn't a readable config is passed over for the next.
+        for target in ["../dotfiles", "../dotfiles/missing.conf"] {
+            std::fs::remove_file(&link).unwrap();
+            symlink(target, &link).unwrap();
+            assert_eq!(find(&desktop).unwrap().handle(), "../../hledger.conf");
+        }
+        std::fs::remove_file(&link).unwrap();
+        symlink("../dotfiles/h.conf", &link).unwrap();
+        let cap = usize::try_from(MAX_CONF_BYTES).unwrap();
+        std::fs::write(dotfiles.join("h.conf"), "#".repeat(cap + 1)).unwrap();
+        assert_eq!(find(&desktop).unwrap().handle(), "../../hledger.conf");
     }
 
     #[test]

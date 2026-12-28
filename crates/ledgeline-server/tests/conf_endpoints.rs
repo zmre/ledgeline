@@ -426,6 +426,50 @@ async fn a_symlinked_file_is_read_but_not_written_through() {
     assert_eq!(tree.read("elsewhere/real.conf").unwrap(), "--depth 2\n");
 }
 
+/// A dotfile manager's link beside the journal, out of the books folder.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_link_beside_the_journal_is_followed_out_of_the_folder_and_stays_read_only() {
+    let tree = Tree::new();
+    tree.write("dotfiles/real.conf", "--auto\n");
+    std::os::unix::fs::symlink("../dotfiles/real.conf", tree.path("books/hledger.conf")).unwrap();
+    let (_, body) = tree.get().await;
+    assert_eq!(body["handle"], "hledger.conf", "{body}");
+    assert_eq!(body["origin"], "ledger");
+    assert_eq!(body["createHandle"], Value::Null);
+    assert_eq!(body["auto"], true, "{body}");
+    assert_eq!(body["editable"], false);
+    assert!(body["readOnlyReason"].as_str().unwrap().contains("symlink"));
+    assert_no_absolute_path(&tree, &body);
+
+    let (status, message) = tree
+        .put(json!({"revision": body["revision"], "auto": false}))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{message}");
+    assert_no_absolute_path(&tree, &message);
+    assert_eq!(tree.read("dotfiles/real.conf").unwrap(), "--auto\n");
+
+    // The live-reload watcher resolves what it is given, so the link is enough
+    // for it to watch the real file's folder too.
+    let link = tree
+        .path("books")
+        .canonicalize()
+        .unwrap()
+        .join("hledger.conf");
+    assert!(
+        tree.state.watched_files().contains(&link),
+        "{:?}",
+        tree.state.watched_files()
+    );
+
+    // And a change to the real file is noticed by the next read.
+    let before = tree.generation().await;
+    tree.write("dotfiles/real.conf", "--depth 2\n");
+    let (_, body) = tree.get().await;
+    assert_eq!(body["auto"], false, "{body}");
+    assert_ne!(tree.generation().await, before);
+}
+
 #[tokio::test]
 async fn a_read_only_server_reports_and_refuses() {
     let journal = ledgeline_core::parse_journal(JOURNAL, "-").expect("parses");

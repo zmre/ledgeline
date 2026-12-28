@@ -37,7 +37,7 @@ Saving does nothing in these cases, and the tab tells you why:
 - **The file changed on disk since the tab read it.** Use **Reload and discard my changes** and make the change again.
 - **The first word of the general section is not an option.** hledger reads a first word such as `balance` or `print` as the command to run, whatever you type. Every hledger command is then affected, and none of the file's options apply. Remove that word, or make it a `#` comment.
 - **The file is not UTF-8 text.** An `é` saved in another encoding, even in a comment, makes hledger refuse the whole file, and then every hledger command fails. None of its options apply in Ledgeline either, and an import stops rather than miss your `--alias` lines. Save the file as UTF-8.
-- **The file is a symbolic link.** Dotfile managers often create these. Edit the file the link points to.
+- **The file is a symbolic link out of your journal's folder.** Dotfile managers often create these. Ledgeline reads the file and applies its options, as hledger does, but doesn't write through the link. Edit the file the link points to.
 - **The setting can't be written in a config file.** A config file has no quoting, so an account pattern can't contain a space; use `.` to match one. It also can't contain `#`, `=`, or a leading `-`, and it must be a valid regular expression.
 - **Ledgeline was started without a journal open for editing.**
 
