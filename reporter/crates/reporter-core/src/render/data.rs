@@ -224,6 +224,9 @@ pub struct Frame {
     pub total: Dec,
     /// How regular the points are.
     pub grain: Grain,
+    /// Whether the values are balances and not each period's change
+    /// ([`Show::balances`](crate::table::Show::balances)).
+    pub balances: bool,
     /// The value formatter.
     pub fmt: Fmt,
 }
@@ -325,8 +328,47 @@ impl Frame {
             total_goals,
             total,
             grain,
+            balances: table.show.balances,
             fmt,
         }
+    }
+
+    /// Leave out the periods at the end that start after `today` and hold
+    /// nothing: `-p "this year"` has a column for every month, and the last
+    /// one isn't the latest until it comes. A period with a forecast in it
+    /// stays, and so does every period before it.
+    ///
+    /// A table of balances keeps them all, as a zero there is what is left
+    /// (a loan the forecast pays off); so do dated readings, and a table
+    /// none of whose periods has begun or holds anything.
+    pub fn drop_empty_ahead(&mut self, today: Option<Day>) {
+        let Some(today) = today.filter(|_| !self.balances && self.grain != Grain::Dated) else {
+            return;
+        };
+        let last = (0..self.points.len()).rev().find(|&i| {
+            self.points[i].start.is_none_or(|start| start <= today)
+                || !self.totals[i].is_zero()
+                || self.series.iter().any(|s| !s.values[i].is_zero())
+        });
+        let Some(keep) = last.map(|i| i + 1) else {
+            return;
+        };
+        self.points.truncate(keep);
+        self.totals.truncate(keep);
+        self.total_goals.truncate(keep);
+        for s in &mut self.series {
+            s.values.truncate(keep);
+            s.goals.truncate(keep);
+        }
+    }
+
+    /// The first day and the day after the last, as far as they are known.
+    #[must_use]
+    pub fn span(&self) -> (Option<Day>, Option<Day>) {
+        (
+            self.points.first().and_then(|p| p.start),
+            self.points.last().and_then(|p| p.end),
+        )
     }
 
     /// Whether there is nothing to draw.

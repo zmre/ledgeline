@@ -561,6 +561,37 @@ fn tree_mode_comes_from_the_flags_or_shortened_names() {
     }
 }
 
+/// The last of `-H`, `--cumulative` and `--change` wins, over the balance
+/// sheets' own default.
+#[test]
+fn a_table_says_whether_its_columns_are_balances() {
+    let balances = |source: &str| {
+        let words = shlex::split(source).expect("splits");
+        let DataSpec::Hledger(spec) = DataSpec::from_words(&words).expect("valid") else {
+            panic!("{source} is an hledger command")
+        };
+        Show::of_spec(&spec).balances
+    };
+    for source in [
+        "bal -M -H",
+        "bal -M --cumulative",
+        "bs -M",
+        "bse -M",
+        "is -M -H",
+    ] {
+        assert!(balances(source), "{source}");
+    }
+    for source in [
+        "bal -M",
+        "is -M",
+        "cf -M",
+        "bs -M --change",
+        "bal -H --change",
+    ] {
+        assert!(!balances(source), "{source}");
+    }
+}
+
 /// The last calculation flag wins, in the shape of hledger's answer too: a
 /// budget report only when that is `--budget` (hledger 2.0.99, 2026-12-27).
 #[test]

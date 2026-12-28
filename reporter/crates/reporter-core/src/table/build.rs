@@ -370,8 +370,9 @@ impl DataTable {
 }
 
 impl Show {
-    /// What `spec`'s flags ask hledger to show: `-T`, `-A`, not `-N`, and
-    /// the LAST of `-t`/`-l` (as on hledger's command line).
+    /// What `spec`'s flags ask hledger to show: `-T`, `-A`, not `-N`, the
+    /// LAST of `-t`/`-l` (as on hledger's command line), and whether the
+    /// columns are balances.
     #[must_use]
     pub fn of_spec(spec: &HledgerSpec) -> Self {
         let has = |long: &str| spec.flags.iter().any(|f| f.flag.long == long);
@@ -386,6 +387,7 @@ impl Show {
             row_average: has("average"),
             grand_total: !has("no-total"),
             tree,
+            balances: spec.shows_balances(),
         }
     }
 }
@@ -533,6 +535,7 @@ fn detail_table(
             row_average: false,
             grand_total: false,
             tree: false,
+            balances: false,
         },
         styles,
         converted: None,

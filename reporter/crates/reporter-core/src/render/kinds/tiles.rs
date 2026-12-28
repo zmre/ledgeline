@@ -7,7 +7,7 @@
 use ledgeline_core::Dec;
 
 use super::super::data::{Fmt, Frame, Grain, Series, abs, mean, percent, px, sub, toward};
-use super::super::dates::{Day, period_text};
+use super::super::dates::period_text;
 use super::super::metrics;
 use super::super::options::{
     AverageOptions, AverageRange, Better, ChangeOptions, Common, Compare, ShowChange, ValueOf,
@@ -131,10 +131,12 @@ pub(super) fn value(
     ctx: &RenderContext,
     warnings: &mut Vec<Warning>,
 ) -> Drawn {
-    let frame = Frame::build(table, common, warnings);
+    let mut frame = Frame::build(table, common, warnings);
     if frame.is_empty() {
         return empty(ctx, common.title.as_deref(), "Value", "No data");
     }
+    let whole = frame.span();
+    frame.drop_empty_ahead(ctx.today());
     let s = frame.total_series();
     let (value, x_key, scope) = match o.of {
         ValueOf::Last => (
@@ -168,17 +170,14 @@ pub(super) fn value(
     // until the account says which way is good.
     let better = direction(o.better, &s, ctx).or(o.goal.map(|_| Better::Up));
     // The time the number covers, under it: the period shown (`Last`,
-    // `First`) or the whole span (`Total`, `Average`). None for all time.
+    // `First`) or the whole span asked for (`Total`, `Average`). None for all
+    // time.
     let covered = match o.of {
         ValueOf::Last => frame.points.last().map(|p| (p.start, p.end)),
         ValueOf::First => frame.points.first().map(|p| (p.start, p.end)),
-        ValueOf::Total | ValueOf::Average => match (frame.points.first(), frame.points.last()) {
-            (Some(a), Some(b)) => Some((a.start, b.end)),
-            _ => None,
-        },
+        ValueOf::Total | ValueOf::Average => Some(whole),
     };
-    let today = ctx.today.as_deref().and_then(Day::parse);
-    let period = covered.and_then(|(start, end)| period_text(start, end, today));
+    let period = covered.and_then(|(start, end)| period_text(start, end, ctx.today()));
     let label_text = common.title.clone().unwrap_or_else(|| match &scope {
         // The period line says when; the label keeps "average per month".
         Some(scope) if frame.points.len() > 1 && (period.is_none() || o.of == ValueOf::Average) => {
@@ -321,10 +320,11 @@ pub(super) fn change(
     ctx: &RenderContext,
     warnings: &mut Vec<Warning>,
 ) -> Drawn {
-    let frame = Frame::build(table, common, warnings);
+    let mut frame = Frame::build(table, common, warnings);
     if frame.is_empty() {
         return empty(ctx, common.title.as_deref(), "ValueChange", "No data");
     }
+    frame.drop_empty_ahead(ctx.today());
     let s = frame.total_series();
     let last = frame.points.len() - 1;
     let current = s.values[last];
@@ -540,10 +540,9 @@ pub(super) fn average(
         ));
     }
     // The span asked for, whichever of its periods count.
-    let period = match (frame.points.first(), frame.points.last()) {
-        (Some(a), Some(b)) => period_text(a.start, b.end, ctx.today()),
-        _ => None,
-    };
+    let (start, end) = frame.span();
+    let period = period_text(start, end, ctx.today());
+    frame.drop_empty_ahead(ctx.today());
     let mut s = frame.total_series();
     if o.skip_empty {
         let recorded: Vec<bool> = s.values.iter().map(|v| !v.is_zero()).collect();

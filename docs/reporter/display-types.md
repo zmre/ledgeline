@@ -35,6 +35,14 @@ When the data holds more than one commodity and you don't give `commodity=`, the
 
 A source that converts its amounts, to cost (`-B`) or to market value (`-V`, `-X`, `--value`, `--gain`), shows what they were converted to. Amounts with no cost or price can't be converted, so the chart leaves them out without a warning. The [expanded block](writing.md#expanding-a-block) and the block editor's preview say what is missing, such as "Not included: amounts in HRS with no cost.", and the table there lists those amounts. To chart them instead, name their commodity: `commodity=HRS`. You still get the warning when the amounts were converted to more than one commodity, or when none were converted.
 
+### Periods still to come
+
+`-p "this year"` gives a table a column for every month, December included. In May, Value, ValueChange, Average, `Top by=last`, Line and Calendar leave out June to December when nothing is in them, so the latest period is May and the average is over five months. A period with something in it stays, such as a `--forecast` entry in October, and so do the periods before it: the latest is then October.
+
+- Bar, and totals such as `Value of=total`, keep every period.
+- A Line keeps the whole range while only one of its periods has begun, because a line needs two points.
+- Balances (`-H`, `--cumulative`, `bs`) carry on into the periods to come, so those keep every period. End the report today to stop there: `-b 2026-01-01 -e tomorrow`.
+
 ## Table
 
 No display block, or `Table`, shows the table itself.
@@ -97,7 +105,7 @@ Value
 
 | Option | Values | Does |
 | --- | --- | --- |
-| `of` | `last`, `total`, `average`, `first` | Which number: the last period (default), the total over the periods (for balances, as with `-H`, the last one), the mean per period, or the first period. |
+| `of` | `last`, `total`, `average`, `first` | Which number: the latest period (default), the total over the periods (for balances, as with `-H`, the last one), the mean per period, or the first period. |
 | `goal` | a number | A target to measure against. |
 | `better` | `up`, `down` | Which way is good. Defaults to the account's `better:` tag. |
 
@@ -287,7 +295,7 @@ Calendar
 
 ![A Calendar heatmap of 26 weeks of meditation, most days filled](images/lr-calendar.svg)
 
-The last column is the week that holds today, or the table's last day if that's later. Days after today aren't drawn. With a goal, a day that meets it is full colour and days below it are lighter in three steps. On a `better: down` account the goal is a limit, so days within it are full colour and days over it are lighter. Without a goal, the non-zero days are split into quarters by size.
+The last column is the week that holds today, or a later week if a day there has something on it, such as a forecast. The [days still to come](#periods-still-to-come) after that aren't drawn. With a goal, a day that meets it is full colour and days below it are lighter in three steps. On a `better: down` account the goal is a limit, so days within it are full colour and days over it are lighter. Without a goal, the non-zero days are split into quarters by size.
 
 | Option | Values | Does |
 | --- | --- | --- |

@@ -257,24 +257,31 @@ pub struct HledgerSpec {
 
 impl HledgerSpec {
     /// Whether its balances are historical — they include everything before
-    /// the report's start: `bs`/`bse` unless told otherwise, or `-H`. The
-    /// last of `-H`/`--cumulative`/`--change` wins, as on hledger's command
-    /// line.
+    /// the report's start: `bs`/`bse` unless told otherwise, or `-H`.
     #[must_use]
     pub fn is_historical(&self) -> bool {
-        let chosen = self
-            .flags
+        self.accumulation() == "historical"
+    }
+
+    /// Whether its columns are balances at each period's end (historical, or
+    /// counted from the report's start) and not each period's change.
+    #[must_use]
+    pub fn shows_balances(&self) -> bool {
+        self.accumulation() != "change"
+    }
+
+    /// The last of `-H`/`--cumulative`/`--change`, as on hledger's command
+    /// line, else the command's own.
+    fn accumulation(&self) -> &'static str {
+        self.flags
             .iter()
             .rev()
-            .find(|f| matches!(f.flag.long, "historical" | "cumulative" | "change"))
-            .map(|f| f.flag.long);
-        match chosen {
-            Some(long) => long == "historical",
-            None => matches!(
-                self.command,
-                HledgerCommand::BalanceSheet | HledgerCommand::BalanceSheetEquity
-            ),
-        }
+            .map(|f| f.flag.long)
+            .find(|long| matches!(*long, "historical" | "cumulative" | "change"))
+            .unwrap_or(match self.command {
+                HledgerCommand::BalanceSheet | HledgerCommand::BalanceSheetEquity => "historical",
+                _ => "change",
+            })
     }
 
     /// What the block means, as a native engine runs it: core's

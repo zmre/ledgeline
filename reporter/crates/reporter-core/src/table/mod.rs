@@ -183,6 +183,10 @@ pub struct Show {
     /// already include its listed children's. hledger 2's `balance` is flat
     /// by default, and there a parent row holds only its own postings.
     pub tree: bool,
+    /// `-H`, `--cumulative` or a balance sheet: a column holds the balance
+    /// at the period's end, not what changed in it, so a zero is an amount
+    /// too and not a period with nothing in it.
+    pub balances: bool,
 }
 
 impl Default for Show {
@@ -192,6 +196,7 @@ impl Default for Show {
             row_average: false,
             grand_total: true,
             tree: false,
+            balances: false,
         }
     }
 }

@@ -645,6 +645,141 @@ fn a_streak_ends_at_today_whatever_the_table_holds_after_it() {
     );
 }
 
+/// `text` over `t` as of `today`.
+fn render_on(text: &str, t: &DataTable, today: &str) -> Rendered {
+    let ctx = RenderContext {
+        today: Some(today.to_string()),
+        ..ctx()
+    };
+    render(display(text).displays.first(), t, &ctx)
+}
+
+/// `bal … -M -p "this year"`: a column for each month of 2026.
+fn year(account: &str, values: [i128; 12]) -> DataTable {
+    money(&[(account, &values)])
+}
+
+#[test]
+fn the_latest_period_is_not_one_still_to_come() {
+    let food = year(
+        "expenses:food",
+        [10_000, 20_000, 30_000, 20_000, 4_000, 0, 0, 0, 0, 0, 0, 0],
+    );
+    let on = |text: &str| render_on(text, &food, "2026-05-03");
+    let alt = |text: &str| on(text).alt_text;
+
+    let value = alt("Value");
+    assert!(value.contains("$40.00 (May 2026 so far)"), "{value}");
+    let change = alt("ValueChange show=abs");
+    assert!(change.contains("$40.00, $-160.00 vs Apr"), "{change}");
+    // The mean of five months, over the year that was asked for.
+    let mean = on("Value of=average");
+    assert!(
+        mean.alt_text.contains("$168.00 (2026 so far)"),
+        "{}",
+        mean.alt_text
+    );
+    let average = alt("Average");
+    assert!(
+        average.contains("$168.00 over 5 months; lowest $40.00"),
+        "{average}"
+    );
+    let line = on("Line").svg.unwrap();
+    assert!(line.contains("2026-05-01"), "{line}");
+    assert!(!line.contains("2026-06-01"), "{line}");
+    // A bar chart is of the whole year, and a total of all of it.
+    assert!(on("Bar").svg.unwrap().contains("data-x=\"2026-12-01\""));
+    let total = alt("Value of=total");
+    assert!(total.contains("$840.00 (2026 so far)"), "{total}");
+
+    let two = money(&[
+        ("a", &[100, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ("b", &[900, 0, 700, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    ]);
+    let top = render_on("Top by=last", &two, "2026-02-10").alt_text;
+    assert!(top.contains("largest b at $7.00"), "forecasts count: {top}");
+    let top = render_on("Top by=last count=1", &two, "2026-04-10").alt_text;
+    assert!(top.contains("at $0.00"), "April has begun: {top}");
+}
+
+#[test]
+fn what_is_forecast_still_shows() {
+    let rent = year("expenses:rent", [90_000; 12]);
+    let r = render_on("Value", &rent, "2026-05-03");
+    assert!(r.alt_text.contains("Dec 2026"), "{}", r.alt_text);
+    let until_october = year(
+        "expenses:rent",
+        [
+            90_000, 90_000, 90_000, 90_000, 90_000, 0, 0, 0, 0, 80_000, 0, 0,
+        ],
+    );
+    let r = render_on("Value", &until_october, "2026-05-03");
+    assert!(r.alt_text.contains("$800.00 (Oct 2026)"), "{}", r.alt_text);
+    // Two forecasts that cancel out are still something.
+    let cancel = money(&[("assets:a", &[500, 0, -300]), ("assets:b", &[-200, 0, 300])]);
+    let r = render_on("Line", &cancel, "2026-01-15");
+    assert!(r.svg.unwrap().contains("2026-03-01"));
+}
+
+#[test]
+fn a_balance_of_nothing_is_an_amount() {
+    // `bal liabilities:loan -H -M --forecast`, paid off in November.
+    let mut loan = year(
+        "liabilities:loan",
+        [
+            -30_000, -30_000, -30_000, -30_000, -30_000, -30_000, -30_000, -30_000, -30_000,
+            -30_000, 0, 0,
+        ],
+    );
+    loan.show.balances = true;
+    let r = render_on("Value", &loan, "2026-05-03");
+    assert!(r.alt_text.contains("$0.00 (Dec 2026)"), "{}", r.alt_text);
+}
+
+#[test]
+fn a_year_that_has_only_begun_still_draws() {
+    let january = year("expenses:food", [5_000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    // One point is no line, so the line keeps the year.
+    let line = render_on("Line", &january, "2026-01-20");
+    assert!(line.warnings.is_empty(), "{:?}", line.warnings);
+    assert!(line.svg.unwrap().contains("2026-12-01"));
+    let average = render_on("Average", &january, "2026-01-20");
+    assert!(average.warnings.is_empty(), "{:?}", average.warnings);
+    assert!(average.alt_text.contains("$50.00"), "{}", average.alt_text);
+    // Nothing has begun yet: next year's report is drawn as it is.
+    let r = render_on("Value", &january, "2025-12-20");
+    assert!(r.alt_text.contains("$50.00 (Jan 2026)"), "{}", r.alt_text);
+    let mut nothing = january;
+    nothing.rows[0].cells = vec![cell(&[("$", 0, 2)]); 12];
+    let r = render_on("Value", &nothing, "2025-12-20");
+    assert!(r.alt_text.contains("$0.00 (Dec 2026)"), "{}", r.alt_text);
+}
+
+#[test]
+fn a_calendar_ends_this_week_whatever_the_table_holds_after_it() {
+    // `bal habits -D -p "this year"`, with something done until today.
+    let year = |extra: Option<usize>| {
+        let cells = (0..365)
+            .map(|i| cell(&[("", i128::from(i < 66 || Some(i) == extra), 0)]))
+            .collect();
+        table(
+            TableKind::Periodic,
+            days("2026-01-01", 365),
+            vec![row("habits:read", cells)],
+        )
+    };
+    let svg = render_on("Calendar weeks=5", &year(None), "2026-03-07")
+        .svg
+        .unwrap();
+    assert!(svg.contains("data-x=\"2026-03-07\""), "{svg}");
+    assert!(!svg.contains("data-x=\"2026-03-08\""), "{svg}");
+    // Something planned for 10 April: the calendar reaches it.
+    let svg = render_on("Calendar weeks=5", &year(Some(99)), "2026-03-07")
+        .svg
+        .unwrap();
+    assert!(svg.contains("data-x=\"2026-04-10\""), "{svg}");
+}
+
 #[test]
 fn actual_vs_goal_reads_each_row_in_its_commodity() {
     let t = table(
