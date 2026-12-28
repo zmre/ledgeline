@@ -4371,10 +4371,12 @@ fn every_word(word: &str) -> Option<PeriodKind> {
 /// or a yearly one without `of year` (`every 1st apr`, `every apr 1st`).
 fn every_pair(first: &str, second: &str) -> Option<PeriodKind> {
     if let Some(multiplier) = period_multiplier(first) {
-        // `every 2 weeks`, never `every 2 weekly`: hledger rejects the adverb
-        // after a count (verified).
-        return period_unit(second)
-            .filter(|_| !second.ends_with("ly"))
+        // `every 2 weeks` and `every 1 weeks`, never `every 2 week`: hledger
+        // takes only the plural after a count, 1 included, and only the
+        // singular without one (2.0.99, 2026-12-28).
+        return second
+            .strip_suffix('s')
+            .and_then(period_unit)
             .map(|unit| PeriodKind::Every { unit, multiplier });
     }
     monthly_anchor(first, second).or_else(|| annual(first, second))
@@ -4401,8 +4403,7 @@ fn monthly_anchor(nth: &str, what: &str) -> Option<PeriodKind> {
 
 /// `Nth MONTHNAME` or `MONTHNAME Nth`: once a year.
 ///
-/// The ordinal suffix is REQUIRED here — hledger rejects `every 1 apr` and
-/// `every apr 1` (verified) — and a day past the month's end is accepted, as
+/// A day past the month's end is accepted, as
 /// hledger accepts it: `every 30th feb` fires on the date February 1st plus
 /// 29 days lands on. [`crate::reports::budget`] reproduces that.
 fn annual(first: &str, second: &str) -> Option<PeriodKind> {
@@ -4410,18 +4411,18 @@ fn annual(first: &str, second: &str) -> Option<PeriodKind> {
         Some(month) => (first, month),
         None => (second, month_number(first)?),
     };
-    let day = ordinal_with_suffix(nth, 31)?;
+    let day = ordinal(nth, 31)?;
     Some(PeriodKind::Annual { month, day })
 }
 
-/// One of the five units, singular or plural (`week`, `weeks`, `weekly`).
+/// One of the five units, in the singular.
 fn period_unit(word: &str) -> Option<PeriodExpr> {
     Some(match word {
-        "day" | "days" | "daily" => PeriodExpr::Daily,
-        "week" | "weeks" | "weekly" => PeriodExpr::Weekly,
-        "month" | "months" | "monthly" => PeriodExpr::Monthly,
-        "quarter" | "quarters" | "quarterly" => PeriodExpr::Quarterly,
-        "year" | "years" | "yearly" => PeriodExpr::Yearly,
+        "day" => PeriodExpr::Daily,
+        "week" => PeriodExpr::Weekly,
+        "month" => PeriodExpr::Monthly,
+        "quarter" => PeriodExpr::Quarterly,
+        "year" => PeriodExpr::Yearly,
         _ => return None,
     })
 }
@@ -4433,15 +4434,13 @@ fn period_multiplier(word: &str) -> Option<u32> {
         .filter(|n| (1..=MAX_PERIOD_MULTIPLIER).contains(n))
 }
 
-/// An ordinal (`15th`, `3rd`, `1st`, or a bare integer), bounded by `max`.
+/// An ordinal (`15th`, `3rd`, `1st`), bounded by `max`. hledger rejects a bare
+/// number in every place one goes (`every 15 day of month`, `every 1 apr`).
 fn ordinal(word: &str, max: u32) -> Option<u32> {
-    let digits = strip_ordinal_suffix(word).unwrap_or(word);
-    digits.parse::<u32>().ok().filter(|n| (1..=max).contains(n))
-}
-
-/// An ordinal that MUST carry its `st`/`nd`/`rd`/`th` suffix.
-fn ordinal_with_suffix(word: &str, max: u32) -> Option<u32> {
-    strip_ordinal_suffix(word).and_then(|digits| ordinal(digits, max))
+    strip_ordinal_suffix(word)?
+        .parse::<u32>()
+        .ok()
+        .filter(|n| (1..=max).contains(n))
 }
 
 fn strip_ordinal_suffix(word: &str) -> Option<&str> {
@@ -7694,6 +7693,32 @@ mod tests {
     /// dates. All degrade to a locked rule with `raw` intact — **the journal still
     /// opens**, which is the whole point of this change.
     #[test]
+    fn a_unit_is_plural_after_a_count_and_singular_without_one() {
+        for (unit, expected) in [
+            ("day", PeriodExpr::Daily),
+            ("week", PeriodExpr::Weekly),
+            ("month", PeriodExpr::Monthly),
+            ("quarter", PeriodExpr::Quarterly),
+            ("year", PeriodExpr::Yearly),
+        ] {
+            for (expr, multiplier) in [
+                (format!("every {unit}"), 1),
+                (format!("every 1 {unit}s"), 1),
+                (format!("every 2 {unit}s"), 2),
+            ] {
+                assert_eq!(
+                    period_spec(&expr).kind,
+                    PeriodKind::Every {
+                        unit: expected,
+                        multiplier
+                    },
+                    "{expr}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn hledger_rejects_degrade_rather_than_failing_the_journal() {
         for expr in [
             "every last day of month",
@@ -7714,6 +7739,24 @@ mod tests {
             "every 1 apr",
             "every 2nd quarter",
             "every 2 weekly",
+            // Plural after a count, singular without one.
+            "every 1 day",
+            "every 2 day",
+            "every 1 week",
+            "every 2 week",
+            "every 3 month",
+            "every 2 quarter",
+            "every 2 year",
+            "every 2 week from 2026-01",
+            "every days",
+            "every weeks",
+            "every months",
+            "every quarters",
+            "every years",
+            "every weekly",
+            "every 2 day of week",
+            "every 15 day of month",
+            "every 2 fri of month",
             "every 2/30",
             "every 4/31",
             "every 32nd day",
