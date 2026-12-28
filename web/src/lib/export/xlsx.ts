@@ -40,8 +40,15 @@ import type {Workbook, Worksheet} from "exceljs"; // type-only: erased at build 
 // The generic half (number formats, amounts, title rows, sheet names, the
 // assistant's dataset workbook, downloads) is shared with the other SPAs;
 // its names are re-exported for this module's importers.
-import {addTitleRows, amountsText, downloadWorkbook, labelCell, setAmount, setDec, sortedEntries, type Cell} from "#ui/export/xlsx.js";
+import {addTitleRows, amountsText, downloadWorkbook, labelCell, setAmount, setDec, sheetName, sortedEntries, type Cell} from "#ui/export/xlsx.js";
 export {buildDatasetWorkbook, downloadWorkbook, numberFormat, sheetName, type DatasetForExport} from "#ui/export/xlsx.js";
+
+/** What a workbook says about itself: its title row, the line under it, and its sheet's name when the title is too long to be one. */
+export interface WorkbookMeta {
+    title: string;
+    params: string;
+    sheet?: string;
+}
 
 // --- Grouped balance sheet ---------------------------------------
 
@@ -593,10 +600,10 @@ function addBudget(ws: Worksheet, report: BudgetReport): void {
 }
 
 /** Build the workbook (exported separately so tests can read it back without a DOM). */
-export async function buildWorkbook(report: SectionedReport | PeriodReport, meta: {title: string; params: string}): Promise<Workbook> {
+export async function buildWorkbook(report: SectionedReport | PeriodReport, meta: WorkbookMeta): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
-    const ws = workbook.addWorksheet(meta.title);
+    const ws = workbook.addWorksheet(sheetName(meta.sheet ?? meta.title));
     const headers = "sections" in report ? ["Account", "Amount"] : ["Account", ...periodTable(report).headers];
     addTitleRows(ws, meta, headers);
     if ("sections" in report) addSectioned(ws, report);
@@ -614,10 +621,10 @@ export async function buildWorkbook(report: SectionedReport | PeriodReport, meta
  * through the sections and the column headings are what say which number is
  * which.
  */
-export async function buildBalanceSheetWorkbook(report: BalanceSheetReport | BalanceSheetColumns, meta: {title: string; params: string}): Promise<Workbook> {
+export async function buildBalanceSheetWorkbook(report: BalanceSheetReport | BalanceSheetColumns, meta: WorkbookMeta): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
-    const ws = workbook.addWorksheet(meta.title);
+    const ws = workbook.addWorksheet(sheetName(meta.sheet ?? meta.title));
     const sheet = report.kind === "balanceSheet" ? asColumns(report) : report;
     const inBase = sheet.base === null ? "" : ` (${sheet.base})`;
     // A single-date sheet keeps its one "Amount" column. A multi-period one is
@@ -649,10 +656,10 @@ export async function buildBalanceSheetWorkbook(report: BalanceSheetReport | Bal
  * down through the sections and the column headings are what say which number is
  * which.
  */
-export async function buildIncomeStatementWorkbook(report: IncomeStatementReport, meta: {title: string; params: string}): Promise<Workbook> {
+export async function buildIncomeStatementWorkbook(report: IncomeStatementReport, meta: WorkbookMeta): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
-    const ws = workbook.addWorksheet(meta.title);
+    const ws = workbook.addWorksheet(sheetName(meta.sheet ?? meta.title));
     const cols = isColumns(report);
     const inBase = report.base === null ? "" : ` (${report.base})`;
     // The prior column is headed with its own DATES, not "Prior": the window is
@@ -695,10 +702,10 @@ export async function buildIncomeStatementWorkbook(report: IncomeStatementReport
  * Anything in another commodity goes to an "Other commodities" column for the
  * Total, rather than being dropped.
  */
-export async function buildCashFlowWorkbook(report: CashFlowStatement, meta: {title: string; params: string}, base: string | null): Promise<Workbook> {
+export async function buildCashFlowWorkbook(report: CashFlowStatement, meta: WorkbookMeta, base: string | null): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
-    const ws = workbook.addWorksheet(meta.title);
+    const ws = workbook.addWorksheet(sheetName(meta.sheet ?? meta.title));
     const model = cfDisplayModel(report, () => true);
     const inBase = base === null ? "" : ` (${base})`;
     const periods = model.buckets?.map((bucket) => bucket.label) ?? [];
@@ -760,10 +767,10 @@ export async function buildCashFlowWorkbook(report: CashFlowStatement, meta: {ti
  * cells; gain % is stored as gainPct/100 with a real Excel percent format
  * (which multiplies by 100).
  */
-export async function buildHoldingsWorkbook(report: HoldingsReport, meta: {title: string; params: string}): Promise<Workbook> {
+export async function buildHoldingsWorkbook(report: HoldingsReport, meta: WorkbookMeta): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
-    const ws = workbook.addWorksheet(meta.title);
+    const ws = workbook.addWorksheet(sheetName(meta.sheet ?? meta.title));
     addTitleRows(ws, meta, ["Name", "Symbol", "Shares", "Basis", "First basis", "Price", "Price date", "Market value", "Unrealized", "Gain %", "Realized"]);
 
     let rowIx = 5;
@@ -820,10 +827,10 @@ export async function buildHoldingsWorkbook(report: HoldingsReport, meta: {title
 }
 
 /** Budget workbook: one row per revenue/expense leaf (Spent/Budget/Remaining/% of budget) and a bold total. */
-export async function buildBudgetWorkbook(report: BudgetReport, meta: {title: string; params: string}): Promise<Workbook> {
+export async function buildBudgetWorkbook(report: BudgetReport, meta: WorkbookMeta): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
-    const ws = workbook.addWorksheet(meta.title);
+    const ws = workbook.addWorksheet(sheetName(meta.sheet ?? meta.title));
     addTitleRows(ws, meta, ["Account", "Spent", "Budget", "Remaining", "% of budget"]);
     addBudget(ws, report);
     return workbook;
@@ -836,12 +843,12 @@ export async function buildBudgetWorkbook(report: BudgetReport, meta: {title: st
  */
 export async function buildRunwayWorkbook(
     runway: {buckets: readonly string[]; opening: MixedAmount; closing: readonly MixedAmount[]; openingLabel: string},
-    meta: {title: string; params: string},
+    meta: WorkbookMeta,
     base: string | null
 ): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
-    const ws = workbook.addWorksheet(meta.title);
+    const ws = workbook.addWorksheet(sheetName(meta.sheet ?? meta.title));
     addTitleRows(ws, meta, ["Period", base === null ? "Cash" : `Cash (${base})`]);
     ws.views = [{state: "frozen", ySplit: 4}];
     labelCell(ws, 5, runway.openingLabel, 0, true);
@@ -863,12 +870,12 @@ export async function buildRunwayWorkbook(
  */
 export async function buildAccountReportWorkbook(
     report: AccountReport,
-    meta: {title: string; params: string},
+    meta: WorkbookMeta,
     columnLabels: readonly string[] = report.periods.map((period) => period.label)
 ): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
-    const ws = workbook.addWorksheet(meta.title);
+    const ws = workbook.addWorksheet(sheetName(meta.sheet ?? meta.title));
     addTitleRows(ws, meta, ["Account", ...columnLabels, `${DELTA} or Total`]);
     ws.views = [{state: "frozen", ySplit: 4}];
     const last = columnLabels.length + 2;
@@ -900,7 +907,7 @@ export async function buildAccountReportWorkbook(
     return workbook;
 }
 
-export async function exportAccountReportXlsx(report: AccountReport, meta: {title: string; params: string}, filename: string): Promise<void> {
+export async function exportAccountReportXlsx(report: AccountReport, meta: WorkbookMeta, filename: string): Promise<void> {
     await downloadWorkbook(await buildAccountReportWorkbook(report, meta), filename);
 }
 
@@ -946,12 +953,12 @@ export async function buildComparisonWorkbook(
     rows: readonly CompareSheetRow[],
     columnLabels: readonly string[],
     split: number,
-    meta: {title: string; params: string},
+    meta: WorkbookMeta,
     base: string | null
 ): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
-    const ws = workbook.addWorksheet(meta.title);
+    const ws = workbook.addWorksheet(sheetName(meta.sheet ?? meta.title));
     const labels = columnLabels.map((label, at) => (at >= split ? `${label}${AS_PROJECTED_SUFFIX}` : label));
     const inBase = base === null ? "" : ` (${base})`;
     addTitleRows(ws, meta, ["Line", ...labels, `Δ${inBase}`, "Δ %"]);
@@ -974,12 +981,12 @@ export async function buildComparisonWorkbook(
 /** The runway compared: Period | Actual | As projected | Δ | Δ %, one row per actual period. */
 export async function buildRunwayCompareWorkbook(
     runway: {labels: readonly string[]; opening: MixedAmount; actual: readonly MixedAmount[]; projected: readonly MixedAmount[]},
-    meta: {title: string; params: string},
+    meta: WorkbookMeta,
     base: string | null
 ): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
-    const ws = workbook.addWorksheet(meta.title);
+    const ws = workbook.addWorksheet(sheetName(meta.sheet ?? meta.title));
     const inBase = base === null ? "" : ` (${base})`;
     addTitleRows(ws, meta, ["Period", `Actual${inBase}`, `As projected${inBase}`, `Δ${inBase}`, "Δ %"]);
     ws.views = [{state: "frozen", ySplit: 4}];
@@ -1241,7 +1248,7 @@ const DEFINITIONS: [string, string, string, "recurring" | "customers" | "busines
  * MRR (needs `detail=customers`), Definitions. Every number is a real number
  * in the base currency, like the other exports.
  */
-export async function buildSaasWorkbook(report: SaasReport, meta: {title: string; params: string}): Promise<Workbook> {
+export async function buildSaasWorkbook(report: SaasReport, meta: WorkbookMeta): Promise<Workbook> {
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
     const base = report.base;
@@ -1317,45 +1324,36 @@ export async function buildSaasWorkbook(report: SaasReport, meta: {title: string
 }
 
 /** Build the startup-metrics .xlsx and trigger a browser download. */
-export async function exportSaasXlsx(report: SaasReport, meta: {title: string; params: string}, filename: string): Promise<void> {
+export async function exportSaasXlsx(report: SaasReport, meta: WorkbookMeta, filename: string): Promise<void> {
     await downloadWorkbook(await buildSaasWorkbook(report, meta), filename);
 }
 
 /** Build the .xlsx and trigger a browser download (Blob + anchor). */
-export async function exportXlsx(report: SectionedReport | PeriodReport, meta: {title: string; params: string}, filename: string): Promise<void> {
+export async function exportXlsx(report: SectionedReport | PeriodReport, meta: WorkbookMeta, filename: string): Promise<void> {
     await downloadWorkbook(await buildWorkbook(report, meta), filename);
 }
 
 /** Build the grouped balance-sheet .xlsx and trigger a browser download. */
-export async function exportBalanceSheetXlsx(
-    report: BalanceSheetReport | BalanceSheetColumns,
-    meta: {title: string; params: string},
-    filename: string
-): Promise<void> {
+export async function exportBalanceSheetXlsx(report: BalanceSheetReport | BalanceSheetColumns, meta: WorkbookMeta, filename: string): Promise<void> {
     await downloadWorkbook(await buildBalanceSheetWorkbook(report, meta), filename);
 }
 
 /** Build the grouped income-statement .xlsx and trigger a browser download. */
-export async function exportIncomeStatementXlsx(report: IncomeStatementReport, meta: {title: string; params: string}, filename: string): Promise<void> {
+export async function exportIncomeStatementXlsx(report: IncomeStatementReport, meta: WorkbookMeta, filename: string): Promise<void> {
     await downloadWorkbook(await buildIncomeStatementWorkbook(report, meta), filename);
 }
 
 /** Build the statement-of-cash-flows .xlsx and trigger a browser download. */
-export async function exportCashFlowXlsx(
-    report: CashFlowStatement,
-    meta: {title: string; params: string},
-    filename: string,
-    base: string | null
-): Promise<void> {
+export async function exportCashFlowXlsx(report: CashFlowStatement, meta: WorkbookMeta, filename: string, base: string | null): Promise<void> {
     await downloadWorkbook(await buildCashFlowWorkbook(report, meta, base), filename);
 }
 
 /** Build the holdings .xlsx and trigger a browser download. */
-export async function exportHoldingsXlsx(report: HoldingsReport, meta: {title: string; params: string}, filename: string): Promise<void> {
+export async function exportHoldingsXlsx(report: HoldingsReport, meta: WorkbookMeta, filename: string): Promise<void> {
     await downloadWorkbook(await buildHoldingsWorkbook(report, meta), filename);
 }
 
 /** Build the budget .xlsx and trigger a browser download. */
-export async function exportBudgetXlsx(report: BudgetReport, meta: {title: string; params: string}, filename: string): Promise<void> {
+export async function exportBudgetXlsx(report: BudgetReport, meta: WorkbookMeta, filename: string): Promise<void> {
     await downloadWorkbook(await buildBudgetWorkbook(report, meta), filename);
 }

@@ -142,11 +142,13 @@ export function projectionExport(tab: ProjectionTab, projection: Projection, con
     const named = context.scenarioName.trim() === "" ? "" : ` — ${context.scenarioName.trim()}`;
     const title = `${TAB_TITLES[tab]}${named}`;
     const actuals = projection.projectedFrom;
+    // The sheet is named for the reading alone: Excel cuts a name at 31
+    // characters, and the title row holds the scenario's in full.
+    const meta = (params: string) => ({title, params, sheet: TAB_TITLES[tab]});
     const window =
         columns.length === 0
             ? ""
             : `${columns[0]!.from} to ${columns.at(-1)!.to}; ${actuals} actual period${actuals === 1 ? "" : "s"}, then projected (columns marked "${PROJECTED_SUFFIX.trim()}")`;
-    const meta = (params: string) => ({title, params});
     const finish = (params: string, build: () => Promise<import("exceljs").Workbook>): ProjectionExport => ({
         title,
         params,
@@ -242,7 +244,7 @@ function compareExport(tab: ProjectionTab, compare: Comparison, context: ExportC
     const named = context.scenarioName.trim() === "" ? "" : ` — ${context.scenarioName.trim()}`;
     const title = `${COMPARE_TITLES[tab]}${named}`;
     const window = `${split} actual period${split === 1 ? "" : "s"} from ${compare.from}, compared with the scenario projected on ${compare.from}`;
-    const meta = (params: string) => ({title, params});
+    const meta = (params: string) => ({title, params, sheet: COMPARE_TITLES[tab]});
     const finish = (params: string, build: () => Promise<import("exceljs").Workbook>): ProjectionExport => ({
         title,
         params,

@@ -60,6 +60,21 @@ describe("UNIT projections/export", () => {
         expect(projectionExport("journal", projectionFixture(), CONTEXT)).toBeNull();
     });
 
+    it("names the sheet after the reading, and keeps any scenario name whole in the title row", async () => {
+        const ready = projectionFixture({accounts: accountsFixture(), journal: journalFixture()});
+        const scenarioName = "Plan A/B: raise? [draft] *with* O'Brien\\Co";
+        for (const compare of [null, compareFixture({accounts: accountsFixture()})]) {
+            for (const tab of PROJECTION_TABS) {
+                if (compare !== null && tab === "journal") continue;
+                const {title, build} = projectionExport(tab, ready, {...CONTEXT, scenarioName, compare})!;
+                const [ws] = (await build()).worksheets;
+                expect(title, tab).toContain(` — ${scenarioName}`);
+                expect(ws!.getCell("A1").value, tab).toBe(title);
+                expect(ws!.name, tab).toBe(tab === "journal" ? "Journal" : title.split(" — ")[0]);
+            }
+        }
+    });
+
     it("writes the balance sheet with its forecast columns marked, actuals not", async () => {
         const {workbook} = await built("bs");
         // The money columns: the extras column's heading quotes the last one.
