@@ -952,7 +952,7 @@ impl AppState {
     }
 
     /// Read the config file afresh and, when it is not what the published
-    /// snapshot holds, republish so every report sees it. Returns the fresh
+    /// snapshot holds or was built with, republish so every report sees it. Returns the fresh
     /// reading.
     ///
     /// The poll half of "an external change refreshes": the watcher covers
@@ -962,14 +962,16 @@ impl AppState {
         let snapshot = self.snapshot();
         let fresh =
             conf_api::ConfState::read(snapshot.storage().as_deref(), &self.app_dirs.hledger_conf);
-        match snapshot.conf.get() {
-            Some(held) if held.differs_from(&fresh) => {
-                self.republish_with_conf(fresh);
-                self.conf()
-            }
-            Some(held) => Arc::clone(held),
-            None => Arc::clone(snapshot.conf.get_or_init(|| Arc::new(fresh))),
+        let held = snapshot.conf.get();
+        // The snapshot applied `--auto` as it was when it was built, which can
+        // be before any reading it holds.
+        if held.is_some_and(|held| held.differs_from(&fresh))
+            || fresh.auto_setting() != snapshot.auto
+        {
+            self.republish_with_conf(fresh);
+            return self.conf();
         }
+        Arc::clone(snapshot.conf.get_or_init(|| Arc::new(fresh)))
     }
 
     /// Publish a new snapshot of the CURRENT journal — the editor's when one is

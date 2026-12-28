@@ -21,7 +21,7 @@ use axum::body::Body;
 use axum::http::{HeaderName, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use ledgeline::{
-    AccessToken, AppDirs, AppState, Security, router_with_security, router_with_state,
+    AccessToken, AppDirs, AppState, Refreshed, Security, router_with_security, router_with_state,
 };
 use ledgeline_core::hledger_conf::UserConfDirs;
 use serde_json::{Value, json};
@@ -405,6 +405,29 @@ async fn an_external_change_is_noticed_by_the_next_read_and_republished() {
     assert_eq!(body["depth"]["general"]["all"], 4);
     assert_ne!(tree.generation().await, before);
     assert_eq!(tree.state.conf_settings().general.all, Some(4));
+}
+
+/// A host with no watcher (iPhone and iPad) calls `refresh` when it comes back:
+/// a config changed since the books were opened applies then, whether or not
+/// anything had read it before.
+#[tokio::test]
+async fn an_auto_changed_before_anything_read_the_config_is_noticed_by_a_refresh() {
+    for read_first in [false, true] {
+        let tree = Tree::new();
+        let before = tree.generation().await;
+        let refresh = || tree.state.refresh().expect("refreshes");
+        tree.write("books/hledger.conf", "--auto\n");
+        if read_first {
+            // The reading the snapshot now holds is newer than its postings.
+            assert!(tree.state.conf_settings().auto);
+        }
+        assert_eq!(refresh(), Refreshed::Reloaded, "{read_first}");
+        let after = tree.generation().await;
+        assert_ne!(after, before, "{read_first}");
+        // Once is enough.
+        assert_eq!(refresh(), Refreshed::Unchanged, "{read_first}");
+        assert_eq!(tree.generation().await, after, "{read_first}");
+    }
 }
 
 #[cfg(unix)]
