@@ -143,6 +143,14 @@ impl AutoSnapshots {
         self.claim(path, now, interval).delay()
     }
 
+    /// Whether a write of `path` is queued or running. Unlike [`Self::claim`],
+    /// asking changes nothing.
+    #[cfg(all(test, feature = "server"))]
+    pub(crate) fn is_busy(&self, path: &VaultPath) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.busy.contains_key(path)
+    }
+
     /// A claimed write is over; `wrote_at` when it changed the report (the
     /// window starts then).
     pub(crate) fn release(&self, path: &VaultPath, wrote_at: Option<Instant>) {
