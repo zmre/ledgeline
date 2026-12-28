@@ -290,7 +290,8 @@ impl AppState {
     }
 
     /// [`Self::open`] with the folder's files in `storage`, whose root is
-    /// `target`'s; read ahead and watched only with [`Follow::Changes`].
+    /// `target`'s; read ahead (in the background) and watched only with
+    /// [`Follow::Changes`].
     ///
     /// # Errors
     /// Why MBR can't start over the folder.
@@ -313,9 +314,6 @@ impl AppState {
             weak.upgrade()
                 .map(|inner| prefs::receivable_matching(&Self { inner }))
         }));
-        if follow == Follow::Changes {
-            folder.warm();
-        }
         #[cfg(feature = "server")]
         {
             let mut watcher = self
@@ -332,6 +330,8 @@ impl AppState {
                         eprintln!("{}: live updates are off: {error}", APP.log_prefix);
                     })
                     .ok();
+                drop(watcher);
+                self.read_ahead(&folder);
             }
         }
         #[cfg(not(feature = "server"))]
@@ -341,6 +341,58 @@ impl AppState {
         self.inner.sync.forget();
         eprintln!("{}: opened {}", APP.log_prefix, folder.root().display());
         Ok(folder)
+    }
+
+    /// Pre-flight `folder`'s journals behind the window that is opening, then
+    /// watch what they read from outside it too. The page asks for its own
+    /// journals meanwhile and waits for those alone. Must run inside the
+    /// tokio runtime.
+    #[cfg(feature = "server")]
+    fn read_ahead(&self, folder: &Arc<OpenFolder>) {
+        let weak = Arc::downgrade(&self.inner);
+        let folder = Arc::clone(folder);
+        let runtime = tokio::runtime::Handle::current();
+        let read = move || {
+            let still_open = || {
+                weak.upgrade().filter(|inner| {
+                    inner
+                        .folder
+                        .load_full()
+                        .is_some_and(|open| Arc::ptr_eq(&open, &folder))
+                })
+            };
+            folder.warm(|| still_open().is_some());
+            let Some(inner) = still_open() else {
+                return;
+            };
+            if let Some(watcher) = inner
+                .watcher
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_mut()
+                .filter(|_| still_open().is_some())
+            {
+                watch::follow_outside(watcher, &folder);
+            }
+            drop(inner);
+            // What changed out there before it was watched.
+            let vault = folder.report_root().vault();
+            let missed: Vec<std::path::PathBuf> = folder
+                .rewritten_sources()
+                .iter()
+                .map(|path| vault.key(path))
+                .collect();
+            if !missed.is_empty() {
+                runtime.block_on(folder.apply_changes(&missed));
+            }
+        };
+        let thread = std::thread::Builder::new().name("reporter-read-ahead".to_string());
+        if let Err(error) = thread.spawn(read) {
+            eprintln!(
+                "{}: the journals aren't read ahead: {error}",
+                APP.log_prefix
+            );
+        }
     }
 
     /// Reporter's MBR page templates folder, when it was written.

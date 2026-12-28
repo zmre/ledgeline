@@ -99,7 +99,7 @@ use serde::Deserialize;
 
 use super::api::{ApiError, ApiResult, blocking, body, open_folder};
 use super::blocks::{self, Selector};
-use super::folder::OpenFolder;
+use super::folder::{OpenFolder, Wrote};
 use super::{AppState, prefs};
 use ledgeline_core::ui_prefs::{Favourite, Patch};
 use wire::{WireTracker, name_places, wire_entry, wire_tracker, wire_value};
@@ -321,8 +321,8 @@ pub(crate) fn books_vault(folder: &OpenFolder) -> Arc<dyn Vault> {
 /// quiet period (see the [module docs](self)): the pre-flights are
 /// forgotten and the SPA hears `changed` with the file (root-relative; a
 /// file outside the folder by its name).
-fn announce(folder: &OpenFolder, file: &VaultPath) {
-    folder.announce_written(std::slice::from_ref(file));
+fn announce(folder: &OpenFolder, file: &VaultPath, wrote: Wrote) {
+    folder.announce_written(std::slice::from_ref(file), wrote);
 }
 
 pub(crate) fn parse_books(
@@ -356,7 +356,7 @@ impl Deref for ReadBooks {
 /// typing doesn't parse the books again. The check is Track's own because the
 /// watcher may not watch a file outside the folder, and says a change late.
 /// Books a report refuses (an include that can't be read) may still do for
-/// Track, so those are parsed here. A write always parses for itself.
+/// Track, so those are parsed here. A write parses for itself again.
 fn read_books(folder: &OpenFolder, journal: &VaultPath) -> Result<ReadBooks, TrackError> {
     let shared = folder.preflighted(journal).or_else(|| {
         let inputs = folder.inputs(std::slice::from_ref(journal)).ok()?;
@@ -615,12 +615,16 @@ fn with_undo(
     write: impl FnOnce() -> Result<Logged, TrackError>,
 ) -> Result<serde_json::Value, ApiError> {
     let logged = write()?;
-    announce(folder, &logged.target.file);
     let reporter_core::track::FileWrite {
         before,
         after,
         revision,
     } = logged.write;
+    announce(
+        folder,
+        &logged.target.file,
+        Wrote::Entries { before: &before },
+    );
     let undo = Restore::of(before, &after, logged.moved > 0).map(|restore| {
         track.push_undo(
             folder.root().to_path_buf(),
@@ -736,7 +740,7 @@ async fn undo(
         match vault.replace(&entry.file, &entry.restore.before(&current), &revision) {
             Ok(_) => {
                 track.forget_undo(&undo);
-                announce(&folder, &entry.file);
+                announce(&folder, &entry.file, Wrote::Entries { before: &current });
                 Ok(entry.file.to_string())
             }
             Err(VaultError::Changed { .. }) => Err(ApiError::status(
@@ -885,12 +889,8 @@ async fn quick_log(
         let mut first_error: Option<ApiError> = None;
         let mut read = Vec::new();
         for main in asked {
-            let parsed = if request.log {
-                parse_books(&*vault, &main).map(|parsed| ReadBooks::Own(Box::new(parsed)))
-            } else {
-                read_books(&folder, &main)
-            };
-            let parsed = match parsed {
+            // For a log too: what it writes, it reads again itself.
+            let parsed = match read_books(&folder, &main) {
                 Ok(parsed) => parsed,
                 // One that can't be read is no reason to refuse another's.
                 Err(_) if !read.is_empty() => continue,
@@ -1495,7 +1495,7 @@ async fn mark_template(
             }
             other => other?,
         };
-        announce(&folder, &marked.file);
+        announce(&folder, &marked.file, Wrote::Anything);
         Ok(serde_json::json!({ "file": marked.file.as_str(), "name": marked.name }))
     })
     .await?;
@@ -1552,7 +1552,7 @@ async fn set_goal(
             Outside::WriteThrough,
         )?;
         if written.changed {
-            announce(&folder, &written.file);
+            announce(&folder, &written.file, Wrote::Anything);
         }
         Ok(serde_json::json!({
             "file": written.file.as_str(),
@@ -1610,7 +1610,7 @@ async fn save_as_tracker(
             Outside::WriteThrough,
         )?;
         if declared.changed {
-            announce(&folder, &declared.file);
+            announce(&folder, &declared.file, Wrote::Anything);
         }
         Ok(declared_json(&declared))
     })
@@ -1691,7 +1691,7 @@ async fn new_tracker(
             Outside::WriteThrough,
         )?;
         if declared.changed {
-            announce(&folder, &declared.file);
+            announce(&folder, &declared.file, Wrote::Anything);
         }
         let goal = match goal {
             Some((period, amount)) => {
@@ -1705,7 +1705,7 @@ async fn new_tracker(
                 ) {
                     Ok(written) => {
                         if written.changed {
-                            announce(&folder, &written.file);
+                            announce(&folder, &written.file, Wrote::Anything);
                         }
                         serde_json::json!({
                             "file": written.file.as_str(),
@@ -1755,7 +1755,7 @@ async fn declare_commodity(
             Outside::WriteThrough,
         )?;
         if declared.changed {
-            announce(&folder, &declared.file);
+            announce(&folder, &declared.file, Wrote::Anything);
         }
         Ok(serde_json::json!({
             "file": declared.file.as_str(),

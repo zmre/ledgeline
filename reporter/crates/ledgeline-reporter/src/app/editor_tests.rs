@@ -1203,3 +1203,97 @@ fn a_snapshot_write_overtaken_by_an_edit_is_a_conflict() {
         StatusCode::CONFLICT
     );
 }
+
+/// `path`, once `done` says it holds what is waited for.
+#[cfg(feature = "server")]
+async fn text_once(path: &Path, done: impl Fn(&str) -> bool) -> String {
+    let mut text = String::new();
+    for _ in 0..200 {
+        text = std::fs::read_to_string(path).unwrap();
+        if done(&text) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    text
+}
+
+// The watcher tells the page nothing new about an entry logged here, but the
+// reports that write their snapshots themselves still hear of it.
+#[cfg(feature = "server")]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_logged_here_still_updates_automatic_snapshots() {
+    let h = harness();
+    // The copies the harness made, told to the watcher before the report is
+    // there to answer them.
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let books = std::fs::read_to_string(h.root.join("money.journal")).unwrap();
+    write_file(
+        &h,
+        "money.journal",
+        &format!("account time:focus  ; track:duration\n\n{books}"),
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    write_file(
+        &h,
+        "reports/auto.md",
+        "---\ntype: report\ntitle: Auto\njournal: ../money.journal\nsnapshots: auto\n---\n\n\
+         ```ledgeline-report\nbalances receivable --by customer\n```\n",
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let report = h.root.join("reports/auto.md");
+    let written = |text: &str| text.contains("ledgeline-report:begin");
+    assert!(!written(&std::fs::read_to_string(&report).unwrap()));
+    let (status, body) = call(
+        &h.router,
+        "POST",
+        "/api/track/quick",
+        Some(json!({"line": "focus 1h", "today": "2026-12-07", "log": true, "journal": "money.journal"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let text = text_once(&report, written).await;
+    assert!(written(&text), "{text}");
+}
+
+// The folders outside the books are watched from when the journals have been
+// read, after the folder is open.
+#[cfg(feature = "server")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_outside_the_folder_is_followed_once_it_is_open() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (books, outside) = (dir.path().join("books"), dir.path().join("elsewhere"));
+    std::fs::create_dir(&books).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    let extra = outside.join("extra.journal");
+    let entry = "2026-01-03 extra\n    expenses:extra  $2\n    assets:cash\n";
+    std::fs::write(&extra, entry).unwrap();
+    std::fs::write(
+        books.join("main.journal"),
+        "include ../elsewhere/extra.journal\n",
+    )
+    .unwrap();
+    std::fs::write(
+        books.join("r.md"),
+        "---\ntype: report\njournal: main.journal\n---\n\n```ledgeline-report\nbal\n```\n",
+    )
+    .unwrap();
+    let state = AppState::new(AppDirs::under(dir.path()), None, false);
+    let folder = state
+        .open(&Target::of(&books).expect("a folder"))
+        .expect("opens");
+    let mut events = folder.subscribe();
+    // Written again and again: when the watch starts isn't announced.
+    let mut heard = false;
+    for n in 0..60 {
+        std::fs::write(&extra, format!("{entry}; {n}\n")).unwrap();
+        let wait = std::time::Duration::from_millis(500);
+        while let Ok(Ok(event)) = tokio::time::timeout(wait, events.recv()).await {
+            heard |= event.paths.iter().any(|path| path == "extra.journal");
+        }
+        if heard {
+            break;
+        }
+    }
+    assert!(heard, "an edit outside the folder is never heard of");
+}
