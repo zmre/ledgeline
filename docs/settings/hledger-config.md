@@ -73,7 +73,7 @@ The section's plain depth is where the tab's depth control starts. A link that i
 
 ### Balance Sheet and P&L
 
-These reports have no depth control. Instead, the depth decides which groups start expanded. A group opens when hledger, at that depth, would show its accounts as more than one line. For example, with `--depth 2`, a "Cash" group holding `assets:cash:checking` and `assets:cash:savings` rolls up to `assets:cash` and stays collapsed. With `--depth 3` it opens. Per-account depths do the same thing for the accounts they match. An account no pattern matches has no limit when the section sets no plain depth, so its group opens.
+On these reports the depth decides which groups start expanded; the P&L's own depth control is not affected. A group opens when hledger, at that depth, would show its accounts as more than one line. For example, with `--depth 2`, a "Cash" group holding `assets:cash:checking` and `assets:cash:savings` rolls up to `assets:cash` and stays collapsed. With `--depth 3` it opens. Per-account depths do the same thing for the accounts they match. An account no pattern matches has no limit when the section sets no plain depth, so its group opens.
 
 With no depth configured, every group starts collapsed, as it always has. Collapsing a group the config opened keeps it collapsed when the report reloads.
 
