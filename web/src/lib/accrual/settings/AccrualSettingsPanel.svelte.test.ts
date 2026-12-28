@@ -59,7 +59,12 @@ beforeEach(() => {
     enabled = true;
 });
 
-afterEach(() => {
+afterEach(async () => {
+    // A write reads the status again once it is saved. Let that finish while
+    // the stubs and the document are still here: a read that fails after the
+    // last test would set up its retry on a document that is gone.
+    await vi.waitFor(() => expect(accrual.busy).toBe(false));
+    resetAccrual();
     vi.unstubAllGlobals();
     settings.autoRecognize = false;
     settings.settlementToleranceBps = 300;
