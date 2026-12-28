@@ -24,6 +24,10 @@ because adding balances to movements means nothing. Accounts with no type
 declared and none that can be inferred are listed under **Other accounts** and
 read as movements.
 
+An account is listed when it holds or moves anything in a period. So a card
+paid down to zero shows zeros with its Δ, while an account that money only
+passed through within one period, or that nothing touched, is left out.
+
 Amounts are shown as recorded, one line per commodity, unless you pick a
 commodity to show them in. Signs are hledger's: revenue and liabilities are
 negative.

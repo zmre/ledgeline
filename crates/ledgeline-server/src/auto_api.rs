@@ -58,8 +58,9 @@
 //! `{raw}`, never both. `was` is the block's text as the client last saw it:
 //! a rule moved underneath the client is a `409` even when the revision
 //! somehow still matches. A rule whose postings can never balance
-//! ([`unbalanced_group`]) is a `400`: hledger would refuse the whole journal
-//! under `--auto` the first time it fired.
+//! ([`unbalanced_group`]), one with two amountless postings, or one with a
+//! posting that has only a balance, is a `400`: hledger would refuse the whole
+//! journal under `--auto` the first time it fired.
 //!
 //! The write is the budget editor's pipeline (`budget_api`'s module docs):
 //! the handle resolves by membership in the journal's own files, the file is
@@ -73,6 +74,7 @@
 //! applies to every transaction.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
@@ -195,7 +197,9 @@ struct WireRule {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireProblem {
-    /// `refused` | `unbalanced` | `unknownAccount`.
+    /// `refused` | `unbalanced` | `unknownAccount`. `refused` is what hledger
+    /// refuses for the rule's shape: its amountless postings, or a posting with
+    /// only a balance.
     kind: &'static str,
     message: String,
     /// The transaction's 0-based position, for the first two.
@@ -244,6 +248,12 @@ fn wire_rules(
                 txn_index: Some(position),
                 account: None,
             },
+            RuleProblem::Assignment { position } => WireProblem {
+                kind: "refused",
+                message,
+                txn_index: Some(position),
+                account: None,
+            },
             RuleProblem::Unbalanced { position, .. } => WireProblem {
                 kind: "unbalanced",
                 message,
@@ -283,7 +293,7 @@ fn wire_rules(
                     line: rule.source_span.0.line,
                     query: rule.query.raw().to_string(),
                     raw: rule.raw.clone(),
-                    unsupported: rule.query.unsupported().map(ToString::to_string),
+                    unsupported: rule.unsupported().map(ToString::to_string),
                     generated: counts.get(index).copied().unwrap_or(0),
                     problems,
                     journal_id: file.map(|file| file.journal_id.clone()),
@@ -301,8 +311,11 @@ fn wire_rules(
 /// The journal's writable files, each with its handle and current revision,
 /// read once per listing.
 struct Files {
-    /// `(the parse's key, the file)`, in the parse's order: the main file first.
+    /// `(the parse's key, the file)`, in no order to rely on: the targets are
+    /// ranked for an import, the file with the newest transactions first.
     writable: Vec<(std::path::PathBuf, WireFileRevision)>,
+    /// The main journal file's handle, writable or not.
+    root: Option<String>,
 }
 
 impl Files {
@@ -310,10 +323,15 @@ impl Files {
         let Some(location) = location else {
             return Self {
                 writable: Vec::new(),
+                root: None,
             };
         };
-        let writable = location
-            .targets(journal)
+        let targets = location.targets(journal);
+        let root = targets
+            .iter()
+            .find(|target| target.is_root)
+            .map(|target| target.id.clone());
+        let writable = targets
             .into_iter()
             .filter(|target| target.writable)
             .filter_map(|target| {
@@ -328,7 +346,7 @@ impl Files {
                 ))
             })
             .collect();
-        Self { writable }
+        Self { writable, root }
     }
 
     fn of(&self, key: &std::path::Path) -> Option<&WireFileRevision> {
@@ -340,10 +358,14 @@ impl Files {
 
     /// The main journal file, when it is writable.
     fn main(&self) -> Option<WireFileRevision> {
-        self.writable.first().map(|(_, file)| WireFileRevision {
-            journal_id: file.journal_id.clone(),
-            revision: file.revision.clone(),
-        })
+        let root = self.root.as_deref()?;
+        self.writable
+            .iter()
+            .find(|(_, file)| file.journal_id == root)
+            .map(|(_, file)| WireFileRevision {
+                journal_id: file.journal_id.clone(),
+                revision: file.revision.clone(),
+            })
     }
 }
 
@@ -530,6 +552,17 @@ fn save_rule(state: &AppState, request: &SaveRule) -> Result<WireAutoRules, AppE
     // Re-open so the next edit, and the listing below, see the new journal.
     if let Some(Err(error)) = state.reopen_editor() {
         eprintln!("ledgeline: the journal could not be re-read after a rule edit: {error}");
+        // The write landed, but the snapshot is the one from before it: answer
+        // from the journal the write was checked against, which holds the rule
+        // as saved. The next re-read that works brings the snapshot up to date.
+        let processed =
+            ledgeline_core::pipeline::processed(&Arc::new(reparsed), snapshot.auto.in_force);
+        return Ok(wire_rules(
+            &processed,
+            Some(&location),
+            &snapshot.auto,
+            state.editing_enabled(),
+        ));
     }
     Ok(listing(state))
 }
@@ -593,6 +626,25 @@ fn block_text(
             ));
         }
     };
+    if parsed.assigns_a_balance() {
+        return Err(AppError::BadRequest(
+            "one of this rule's postings has a balance but no amount, and hledger refuses the whole \
+             journal under --auto as soon as such a rule fires, so nothing was written: give that \
+             posting an amount"
+                .to_string(),
+        ));
+    }
+    if auto::AMOUNTLESS_GROUPS
+        .into_iter()
+        .any(|group| auto::amountless(&parsed, group) > 1)
+    {
+        return Err(AppError::BadRequest(
+            "more than one of this rule's postings has no amount, and hledger refuses the whole \
+             journal under --auto as soon as such a rule fires, so nothing was written: give all \
+             but one of them an amount"
+                .to_string(),
+        ));
+    }
     if let Some(group) = unbalanced_group(&parsed) {
         return Err(AppError::BadRequest(unbalanced_message(group)));
     }

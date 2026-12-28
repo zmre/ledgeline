@@ -2912,7 +2912,9 @@ pub fn reconcile_ids(
         .map_or(&proposed.transactions, |journal| &journal.transactions);
 
     let snapshot = state.books();
-    let index = reimport::build_index(&snapshot.journal, reimport::ID_TAG);
+    // As written: a posting a rule or lot tracking adds is not in the file, so
+    // a row already imported would look changed.
+    let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
     let Some(rows) = reimport::reconcile(&index, classified, reimport::ID_TAG) else {
         return IdOutcome::Off;
     };

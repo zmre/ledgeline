@@ -10,8 +10,8 @@
 mod common;
 
 use common::fixtures_dir;
-use ledgeline_core::auto::{self, RuleProblem};
-use ledgeline_core::model::{Commodity, Journal};
+use ledgeline_core::auto::{self, Amountless, RuleProblem};
+use ledgeline_core::model::{Commodity, Journal, PostingType};
 use ledgeline_core::reports::budget::{BudgetOpts, budget_report};
 use ledgeline_core::reports::subscriptions::{SubscriptionOpts, detect_subscriptions};
 use ledgeline_core::reports::{Interval, PostingFilter, account_totals, balance_sheet};
@@ -453,7 +453,11 @@ fn rules_hledger_refuses_are_findings_not_failures() {
                 1,
                 RuleProblem::Refused {
                     position: 1,
-                    fired: 2
+                    amountless: Amountless {
+                        group: PostingType::Regular,
+                        written: 1,
+                        fired: 2
+                    }
                 }
             ),
             (
@@ -484,6 +488,138 @@ fn rules_hledger_refuses_are_findings_not_failures() {
         "{message}"
     );
     assert!(message.contains("$10"), "{message}");
+}
+
+/// hledger takes one amountless posting per balance group from all the rules
+/// on a transaction together: `hledger print --auto` over each (2.0.99,
+/// 2026-12-28). Never reported as unbalanced as well, whose advice is to
+/// leave a posting without an amount.
+#[test]
+fn hledger_takes_one_amountless_posting_per_group_from_all_the_rules() {
+    let problems = |rules: &str| {
+        let text = format!(
+            "account a\naccount b\naccount c\naccount liabilities:tax\n\n\
+             2026-01-05 food\n    expenses:food  $10\n    assets:checking\n\n{rules}"
+        );
+        let journal = auto::apply_journal(&parse_journal(&text, "/r.journal").expect("parses"));
+        auto::rule_findings(&journal)
+            .into_iter()
+            .map(|finding| {
+                let RuleProblem::Refused { amountless, .. } = finding.problem else {
+                    panic!("{rules}: {}", finding.message(&journal));
+                };
+                (finding.rule, amountless.group, finding.message(&journal))
+            })
+            .collect::<Vec<_>>()
+    };
+    for (rules, group, kind) in [
+        ("= food\n    a\n    b\n", PostingType::Regular, "real"),
+        (
+            "= food\n    a  *0.1\n    b\n    c\n",
+            PostingType::Regular,
+            "real",
+        ),
+        (
+            "= food\n    [a]  *0.1\n    [b]\n    [c]\n",
+            PostingType::BalancedVirtual,
+            "balanced virtual",
+        ),
+    ] {
+        let found = problems(rules);
+        assert_eq!(found.len(), 1, "{rules}: {found:?}");
+        assert_eq!((found[0].0, found[0].1), (0, group), "{rules}");
+        let message = &found[0].2;
+        assert!(
+            message.contains(&format!(
+                "There can't be more than one {kind} posting with no amount"
+            )),
+            "{message}"
+        );
+        assert!(message.contains("Give all but one of them"), "{message}");
+    }
+    // One each from two rules is two as well.
+    let found = problems("= food\n    a  *1\n    b\n\n= food\n    c  *2\n    b\n");
+    assert_eq!(found.iter().map(|f| f.0).collect::<Vec<_>>(), [0, 1]);
+    assert!(found[0].2.contains("another rule"), "{}", found[0].2);
+    // One in each group is fine, and `(virtual)` ones never count.
+    for rules in [
+        "= food\n    a\n    [b]\n    (c)\n",
+        "= food\n    (a)\n    (b)\n",
+        "= food\n    a\n\n= food\n    [b]\n",
+    ] {
+        assert_eq!(problems(rules), [], "{rules}");
+    }
+}
+
+/// hledger reads a rule whose posting has only a balance, and refuses the
+/// journal ("Balance assignments and auto postings may not be combined") only
+/// under `--auto`, once the rule matches a transaction (2.0.99, 2026-12-28).
+#[test]
+fn a_rule_posting_with_only_a_balance_opens_and_is_never_applied() {
+    for posting in [
+        "assets:cash  = $-11",
+        "(assets:cash)  =* $-11",
+        "assets:cash  == $-11 @ $2  ; note",
+        "assets:cash  * = $-11",
+    ] {
+        let block = format!("= expenses:food\n    (budget:food)  *-1\n    {posting}\n");
+        let text = format!(
+            "2026-01-01 lunch\n    expenses:food   $11\n    assets:cash\n\n\
+             2026-01-02 rent\n    expenses:rent   $11\n    assets:cash\n\n{block}"
+        );
+        let raw = parse_journal(&text, "/b.journal").expect(posting);
+        let [rule] = raw.auto_rules.as_slice() else {
+            panic!("one rule: {posting}");
+        };
+        assert_eq!(rule.raw, block);
+        assert!(
+            rule.unsupported()
+                .is_some_and(|why| why.contains("hledger"))
+        );
+        // Off, the rule is only listed.
+        let of_the_rule = |journal: &Journal| {
+            auto::rule_findings(journal)
+                .into_iter()
+                .filter(|finding| !matches!(finding.problem, RuleProblem::UnknownAccount { .. }))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(of_the_rule(&raw), []);
+
+        let applied = auto::apply_journal(&raw);
+        assert_eq!(applied.transactions, raw.transactions, "{posting}");
+        let found = of_the_rule(&applied);
+        assert_eq!(found.len(), 1, "{posting}");
+        assert_eq!(found[0].problem, RuleProblem::Assignment { position: 0 });
+        assert!(
+            found[0]
+                .message(&applied)
+                .contains("Balance assignments and auto postings may not be combined")
+        );
+        assert_eq!(auto::apply_journal(&applied), applied, "idempotent");
+        // In the drawer once, on the transaction.
+        let diagnostics =
+            serde_json::to_value(wire::journal_to_all_diagnostics(&applied)).expect("json");
+        let errors: Vec<_> = diagnostics
+            .as_array()
+            .expect("array")
+            .iter()
+            .filter(|diagnostic| diagnostic["severity"] == "error")
+            .map(|diagnostic| (diagnostic["rule"].as_str(), diagnostic["txnIndex"].as_u64()))
+            .collect();
+        assert_eq!(errors, [(Some("auto-rule"), Some(0))], "{posting}");
+    }
+}
+
+/// A rule that matches nothing is no problem under `--auto` either.
+#[test]
+fn an_unmatched_rule_with_only_a_balance_is_no_error() {
+    let raw = parse_journal(
+        "2026-01-01 lunch\n    expenses:food   $11\n    assets:cash\n\n\
+         = expenses:rent\n    assets:cash  = $-11\n",
+        "/b.journal",
+    )
+    .expect("parses");
+    assert_eq!(auto::rule_findings(&auto::apply_journal(&raw)), []);
 }
 
 // ---------------------------------------------------------------------------
