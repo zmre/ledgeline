@@ -13,7 +13,7 @@ afterEach(() => {
 
 let generation = 0;
 /** A fresh generation per test, so the store's (server, generation) latch re-reads. */
-async function serve(listing: Record<string, unknown>): Promise<void> {
+async function serve(listing: Record<string, unknown>, journalInfo: Record<string, unknown> = {}): Promise<void> {
     generation += 1;
     await connectFakeEngine({
         "/api/auto-rules": listing,
@@ -28,6 +28,7 @@ async function serve(listing: Record<string, unknown>): Promise<void> {
             lastDate: null,
             accounts: {},
             generation: `auto-${generation}`,
+            ...journalInfo,
         },
     });
     const {journal} = await import("#lib/stores/journal.svelte.js");
@@ -420,6 +421,39 @@ describe("COMPONENT AutoRulesPanel", () => {
             answer(new Response(JSON.stringify(saved), {status: 200, headers: {"content-type": "application/json"}}));
             await waitFor(() => expect(screen.queryByTestId("settings-auto-editor")).toBeNull());
             expect(screen.queryByTestId("settings-auto-notice")).toBeNull();
+        });
+
+        it("follows the engine when it stops and starts being able to edit, and keeps an open edit", async () => {
+            const same = {generation: "auto-unmoved"};
+            await serve(AUTO_RULES_LISTING, same);
+            render(AutoRulesPanel, {});
+            const draft = await draftTheExprRule();
+
+            // The file on disk no longer reads: the journal stays as last read, so its generation does too.
+            await serve({...AUTO_RULES_LISTING, editable: false}, {...same, reloadError: {message: "invalid date", file: "main.journal", line: 9}});
+            await waitFor(() => expect(screen.queryAllByTestId("settings-auto-edit")).toHaveLength(0));
+            expect(screen.queryByTestId("settings-auto-add")).toBeNull();
+            expect((screen.getByTestId("settings-auto-text") as HTMLTextAreaElement).value).toBe(draft);
+            expect((screen.getByTestId("settings-auto-save") as HTMLButtonElement).disabled).toBe(true);
+            expect(screen.getByTestId("settings-auto-save-held").textContent).toContain("can be read again");
+
+            await serve(AUTO_RULES_LISTING, {...same, reloadError: null});
+            await waitFor(() => expect(screen.getByTestId("settings-auto-add")).toBeTruthy());
+            expect((screen.getByTestId("settings-auto-text") as HTMLTextAreaElement).value).toBe(draft);
+            expect((screen.getByTestId("settings-auto-save") as HTMLButtonElement).disabled).toBe(false);
+            expect(screen.queryByTestId("settings-auto-save-held")).toBeNull();
+        });
+
+        it("keeps a new rule being typed while the journal cannot be edited", async () => {
+            const same = {generation: "auto-unmoved-new"};
+            await serve(AUTO_RULES_LISTING, same);
+            render(AutoRulesPanel, {});
+            await fireEvent.click(await screen.findByTestId("settings-auto-add"));
+            await commit("Matched account for the new rule", "revenue:sales");
+            await serve({...AUTO_RULES_LISTING, editable: false}, {...same, reloadError: {message: "invalid date"}});
+            await waitFor(() => expect(screen.queryAllByTestId("settings-auto-edit")).toHaveLength(0));
+            expect((screen.getByLabelText("Matched account for the new rule") as HTMLInputElement).value).toBe("revenue:sales");
+            expect((screen.getByTestId("settings-auto-save") as HTMLButtonElement).disabled).toBe(true);
         });
 
         it("offers no editing when the server does not write", async () => {

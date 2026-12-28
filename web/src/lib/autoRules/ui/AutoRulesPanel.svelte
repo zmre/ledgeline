@@ -95,7 +95,7 @@
 
     function retry(): void {
         const url = settings.serverUrl;
-        if (url !== null) reloadAutoRules(url, journal.generation);
+        if (url !== null) void reloadAutoRules(url, journal.generation);
     }
 
     /** Bring the focused rule into view once it has rendered. */
@@ -274,11 +274,22 @@
                     </p>
                 {/if}
             </fieldset>
+            {#if !listing.editable}
+                <p class="text-xs text-warning" role="status" data-testid="settings-auto-save-held">
+                    This can be saved once the journal can be read again. What you typed is kept here until then.
+                </p>
+            {/if}
             {#if editing.error !== null}
                 <div class="alert py-1.5 text-xs alert-error" role="alert" data-testid="settings-auto-save-error"><span>{editing.error}</span></div>
             {/if}
             <div class="flex flex-wrap items-center gap-2">
-                <button type="button" class="btn btn-primary btn-xs" disabled={saving} onclick={() => void save(listing)} data-testid="settings-auto-save">
+                <button
+                    type="button"
+                    class="btn btn-primary btn-xs"
+                    disabled={saving || !listing.editable}
+                    onclick={() => void save(listing)}
+                    data-testid="settings-auto-save"
+                >
                     {saving ? "Saving…" : rule === null ? "Add rule" : "Save"}
                 </button>
                 <button type="button" class="btn btn-ghost btn-xs" disabled={saving} onclick={() => (editing = null)}>Cancel</button>
@@ -342,16 +353,14 @@
                 <div class="alert py-2 text-sm alert-warning" role="alert" data-testid="settings-auto-notice"><span>{notice.message}</span></div>
             {/if}
 
-            {#if loaded.editable && loaded.newRule !== null}
-                {#if editing?.target === "new"}
-                    {@render ruleEditor(loaded, null)}
-                {:else}
-                    <div>
-                        <button type="button" class="btn btn-ghost btn-sm" disabled={saving} onclick={startAdd} data-testid="settings-auto-add">
-                            + Add a rule to <code>{loaded.newRule.journalId}</code>
-                        </button>
-                    </div>
-                {/if}
+            {#if editing?.target === "new"}
+                {@render ruleEditor(loaded, null)}
+            {:else if loaded.editable && loaded.newRule !== null}
+                <div>
+                    <button type="button" class="btn btn-ghost btn-sm" disabled={saving} onclick={startAdd} data-testid="settings-auto-add">
+                        + Add a rule to <code>{loaded.newRule.journalId}</code>
+                    </button>
+                </div>
             {/if}
 
             {#if loaded.rules.length === 0}
