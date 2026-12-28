@@ -62,7 +62,7 @@ This tab lists every rule in your journal and its included files. For each rule 
 
 - Its file and line, such as `rules.journal:5`, its query, and its text as written.
 - How many postings it added, while `--auto` is on.
-- A lock if Ledgeline can't read its query, such as an `expr:` with a `date:` inside it. A locked rule never applies here, so Ledgeline and hledger can disagree about it.
+- A lock if Ledgeline can't apply it, with the reason: either it can't read the rule's query, such as an `expr:` with a `date:` inside it, or a posting has only a balance and no amount, such as `assets:cash  = $5`. A locked rule never applies here, so Ledgeline and hledger can disagree about it.
 - Any problem it causes, listed below.
 
 The tab also says whether `--auto` is on, and which config file says so. Change that on the [hledger config](../settings/hledger-config.md) tab or in the file.
@@ -99,11 +99,14 @@ Ledgeline never refuses to open a journal because of a rule. It reports these in
 | --- | --- | --- |
 | The rule's postings don't balance, such as a fixed `$10` with no amountless posting to balance it | error, on the transaction | refuses the journal under `--auto` |
 | The rule has an amountless posting and fires twice in one transaction, for example on two child accounts | error, on the transaction | refuses the journal under `--auto` ("there can't be more than one real posting with no amount") |
+| The rule matches a transaction, and one of its postings has a balance but no amount (`assets:cash  = $5`) | error, on the transaction | refuses the journal under `--auto` ("Balance assignments and auto postings may not be combined") |
 | The rule posts to an account nothing else in the journal declares or uses | warning, on the account | accepts it |
 
 For the second case, Ledgeline balances each firing on its own. To make hledger agree, give the posting an explicit amount such as `*-0.1` in place of leaving it blank.
 
-The third is usually a typo, like `expesnes:payroll-tax`. If the account is new on purpose, declare it with an `account` directive and the warning goes away.
+For a posting with only a balance, Ledgeline leaves the whole rule out. Give the posting an amount.
+
+An account nothing else names is usually a typo, like `expesnes:payroll-tax`. If the account is new on purpose, declare it with an `account` directive and the warning goes away.
 
 ## Related pages
 

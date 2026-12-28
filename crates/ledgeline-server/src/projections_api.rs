@@ -550,7 +550,7 @@ impl WireAutoRule {
         Self {
             raw: rule.rule.raw.clone(),
             query: rule.rule.query.raw().to_string(),
-            unsupported: rule.rule.query.unsupported().map(ToString::to_string),
+            unsupported: rule.rule.unsupported().map(ToString::to_string),
             form: form_from_rule(&rule.rule, types)
                 .as_ref()
                 .map(WireAutoRuleForm::from),

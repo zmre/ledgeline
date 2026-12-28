@@ -29,12 +29,16 @@
 //!   transaction a rule touched carries `modified-transaction` /
 //!   `_modified-transaction`.
 //!
-//! A rule whose query is unsupported never fires ([`crate::query`]).
+//! A rule whose query is unsupported never fires ([`crate::query`]), nor does
+//! one with a balance assignment (`assets:cash  = $5`): hledger reads it, and
+//! refuses the journal under `--auto` when it matches a transaction.
 
+use crate::assignments::AUTO_POSTED_ASSIGNMENT;
 use crate::decimal::{Dec, DecError};
 use crate::model::{
     AccountName, Amount, AmountStyle, AutoAmount, AutoPosting, AutoPostingRule, Commodity,
-    CostKind, Generated, Journal, Posting, PostingType, RuleRef, Transaction,
+    CostKind, FindingKind, Generated, Journal, ParseFinding, Posting, PostingType, RuleRef,
+    Transaction,
 };
 use crate::query::Query;
 use std::collections::BTreeMap;
@@ -59,7 +63,8 @@ pub fn apply(rules: &[AutoPostingRule], txn: &Transaction) -> Result<Transaction
 }
 
 /// [`apply`], and how many times each rule fired on `txn` (one count per rule,
-/// in order) — what [`hledger_refuses`] needs.
+/// in order) — what [`hledger_refuses`] needs. A rule with a balance
+/// assignment is counted where it matches, though it adds nothing.
 ///
 /// # Errors
 /// As [`apply`].
@@ -103,6 +108,10 @@ fn apply_counted_with(
         if rule.query.unsupported().is_some() || !candidates.iter().any(matches) {
             continue;
         }
+        if rule.assigns_a_balance() {
+            fired[index] = candidates.iter().filter(|posting| matches(posting)).count();
+            continue;
+        }
         let mut out = Vec::with_capacity(postings.len());
         for posting in candidates {
             out.push(posting.clone());
@@ -113,7 +122,11 @@ fn apply_counted_with(
         }
         postings = out;
     }
-    if fired.iter().all(|count| *count == 0) {
+    if fired
+        .iter()
+        .zip(rules)
+        .all(|(count, rule)| *count == 0 || rule.assigns_a_balance())
+    {
         return Ok((txn.clone(), fired));
     }
     let mut tags = txn.tags.clone();
@@ -140,7 +153,9 @@ fn apply_counted_with(
 ///
 /// Each generated posting carries [`Posting::generated`] naming its rule's
 /// position in `journal.auto_rules`. A transaction whose arithmetic overflows
-/// keeps its own postings; nothing realistic reaches that.
+/// keeps its own postings; nothing realistic reaches that. One matched by a
+/// rule with a balance assignment gets a [`FindingKind::AutoRule`] finding, as
+/// hledger refuses the journal there.
 #[must_use]
 pub fn apply_journal(journal: &Journal) -> Journal {
     // Destructured so a new `Journal` field is a compile error here rather
@@ -170,9 +185,11 @@ pub fn apply_journal(journal: &Journal) -> Journal {
     let account_tags = crate::wire::account_tag_map(accounts);
     let inherited =
         |posting: &Posting| crate::wire::inherited_account_tags(&posting.account, &account_tags);
+    let mut refused: Vec<(usize, usize)> = Vec::new();
     let transactions = transactions
         .iter()
-        .map(|txn| {
+        .enumerate()
+        .map(|(position, txn)| {
             // Idempotent: a journal handed back in after an earlier
             // application has its generated postings dropped first, so a rule
             // never fires on its own output a second time.
@@ -198,9 +215,35 @@ pub fn apply_journal(journal: &Journal) -> Journal {
             } else {
                 txn
             };
-            apply_counted_with(auto_rules, txn, &inherited)
-                .map_or_else(|_| txn.clone(), |(applied, _)| applied)
+            let Ok((applied, fired)) = apply_counted_with(auto_rules, txn, &inherited) else {
+                return txn.clone();
+            };
+            refused.extend(
+                fired
+                    .iter()
+                    .zip(auto_rules)
+                    .enumerate()
+                    .filter(|(_, (count, rule))| **count > 0 && rule.assigns_a_balance())
+                    .map(|(rule, _)| (rule, position)),
+            );
+            applied
         })
+        .collect();
+    let findings = findings
+        .iter()
+        .filter(|finding| finding.kind != FindingKind::AutoRule)
+        .cloned()
+        .chain(refused.into_iter().map(|(rule, position)| {
+            let rule = &auto_rules[rule];
+            ParseFinding {
+                kind: FindingKind::AutoRule,
+                source_file: rule.source_file.clone(),
+                line: rule.source_span.0.line,
+                transaction: Some(position),
+                account: None,
+                message: AUTO_POSTED_ASSIGNMENT.to_string(),
+            }
+        }))
         .collect();
     Journal {
         source_name: source_name.clone(),
@@ -217,7 +260,7 @@ pub fn apply_journal(journal: &Journal) -> Journal {
         commodity_aliases: commodity_aliases.clone(),
         declared_commodities: declared_commodities.clone(),
         assert_rules: assert_rules.clone(),
-        findings: findings.clone(),
+        findings,
         prices: prices.clone(),
         default_commodity: default_commodity.clone(),
         decimal_mark: *decimal_mark,
@@ -295,7 +338,8 @@ pub fn hledger_refuses(rule: &AutoPostingRule, fired: usize) -> bool {
 
 /// Something wrong with one `=` rule of a journal — what the Problems drawer
 /// and Settings › Automatic postings show.
-/// Never a refused journal: hledger refuses the first two, Ledgeline reads on.
+/// Never a refused journal: hledger refuses all but the last, Ledgeline reads
+/// on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuleProblem {
     /// The rule fired `fired` times in the transaction at `position` with an
@@ -313,6 +357,13 @@ pub enum RuleProblem {
         position: usize,
         /// What the generated postings sum to, as hledger would print it.
         residual: String,
+    },
+    /// The rule matches the transaction at `position` and one of its postings
+    /// is a balance assignment, which hledger refuses. Ledgeline doesn't apply
+    /// the rule anywhere.
+    Assignment {
+        /// 0-based position in [`Journal::transactions`].
+        position: usize,
     },
     /// The rule posts to `account`, which no `account` directive declares and
     /// no transaction or periodic rule uses — very likely a typo. hledger
@@ -361,6 +412,12 @@ impl RuleFinding {
                 "Under --auto, {rule} leaves this transaction unbalanced: its postings sum \
                  to {residual}, and hledger refuses the journal. Balance the rule's postings, \
                  or leave one of them without an amount."
+            ),
+            RuleProblem::Assignment { .. } => format!(
+                "Under --auto, {rule} would add a posting with a balance but no amount to this \
+                 transaction, which hledger refuses (\"Balance assignments and auto postings may \
+                 not be combined\"). Ledgeline doesn't apply the rule; give that posting an \
+                 amount."
             ),
             RuleProblem::UnknownAccount { account } => format!(
                 "{} posts to {account}, which no account directive declares and no \
@@ -420,6 +477,18 @@ pub fn rule_findings(journal: &Journal) -> Vec<RuleFinding> {
                 residual: residual.clone(),
             },
         }));
+    }
+    for finding in &journal.findings {
+        if let (FindingKind::AutoRule, Some(position)) = (finding.kind, finding.transaction)
+            && let Some(rule) = journal.auto_rules.iter().position(|rule| {
+                rule.source_span.0.line == finding.line && rule.source_file == finding.source_file
+            })
+        {
+            findings.push(RuleFinding {
+                rule,
+                problem: RuleProblem::Assignment { position },
+            });
+        }
     }
     let known = known_accounts(journal);
     for (rule, auto_rule) in journal.auto_rules.iter().enumerate() {

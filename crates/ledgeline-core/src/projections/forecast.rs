@@ -1843,7 +1843,7 @@ fn auto_rule_warnings(rules: &[crate::model::AutoPostingRule]) -> Vec<String> {
         .iter()
         .filter_map(|rule| {
             let query = rule.query.raw();
-            if let Some(why) = rule.query.unsupported() {
+            if let Some(why) = rule.unsupported() {
                 return Some(format!(
                     "auto rule `= {query}`: {why}, so it generates nothing"
                 ));

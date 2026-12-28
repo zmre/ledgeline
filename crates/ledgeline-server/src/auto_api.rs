@@ -58,8 +58,9 @@
 //! `{raw}`, never both. `was` is the block's text as the client last saw it:
 //! a rule moved underneath the client is a `409` even when the revision
 //! somehow still matches. A rule whose postings can never balance
-//! ([`unbalanced_group`]) is a `400`: hledger would refuse the whole journal
-//! under `--auto` the first time it fired.
+//! ([`unbalanced_group`]), or one with a posting that has only a balance, is a
+//! `400`: hledger would refuse the whole journal under `--auto` the first time
+//! it fired.
 //!
 //! The write is the budget editor's pipeline (`budget_api`'s module docs):
 //! the handle resolves by membership in the journal's own files, the file is
@@ -195,7 +196,9 @@ struct WireRule {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireProblem {
-    /// `refused` | `unbalanced` | `unknownAccount`.
+    /// `refused` | `unbalanced` | `unknownAccount`. `refused` is what hledger
+    /// refuses for the rule's shape: its amountless postings, or a posting with
+    /// only a balance.
     kind: &'static str,
     message: String,
     /// The transaction's 0-based position, for the first two.
@@ -244,6 +247,12 @@ fn wire_rules(
                 txn_index: Some(position),
                 account: None,
             },
+            RuleProblem::Assignment { position } => WireProblem {
+                kind: "refused",
+                message,
+                txn_index: Some(position),
+                account: None,
+            },
             RuleProblem::Unbalanced { position, .. } => WireProblem {
                 kind: "unbalanced",
                 message,
@@ -283,7 +292,7 @@ fn wire_rules(
                     line: rule.source_span.0.line,
                     query: rule.query.raw().to_string(),
                     raw: rule.raw.clone(),
-                    unsupported: rule.query.unsupported().map(ToString::to_string),
+                    unsupported: rule.unsupported().map(ToString::to_string),
                     generated: counts.get(index).copied().unwrap_or(0),
                     problems,
                     journal_id: file.map(|file| file.journal_id.clone()),
@@ -605,6 +614,14 @@ fn block_text(
             ));
         }
     };
+    if parsed.assigns_a_balance() {
+        return Err(AppError::BadRequest(
+            "one of this rule's postings has a balance but no amount, and hledger refuses the whole \
+             journal under --auto as soon as such a rule fires, so nothing was written: give that \
+             posting an amount"
+                .to_string(),
+        ));
+    }
     if let Some(group) = unbalanced_group(&parsed) {
         return Err(AppError::BadRequest(unbalanced_message(group)));
     }

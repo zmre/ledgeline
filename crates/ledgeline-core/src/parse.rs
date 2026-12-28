@@ -3900,40 +3900,50 @@ fn parse_auto_posting(line: &str, line_no: u32, amt: AmountCtx) -> Result<AutoPo
     let (account_part, amount_part) = split_account_amount(after_status);
     let (ptype, account) = posting_type_and_account(account_part.trim());
     let expr = amount_part.trim();
-    let read =
-        |text: &str, amt: AmountCtx| -> Result<(Amount, Option<BalanceAssertion>), ParseError> {
-            match parse_amount_and_assertion(text, main, line_no, amt)? {
-                (Some(amount), assertion) => Ok((amount.finish_own(), assertion)),
-                (None, _) => Err(ParseError::MalformedAmount(text.to_string())),
-            }
-        };
+    // No amount before a balance (`= $5`, `* = $5`) is an assignment, which
+    // hledger reads and only `--auto` refuses.
+    let read = |text: &str,
+                amt: AmountCtx|
+     -> Result<(Option<Amount>, Option<BalanceAssertion>), ParseError> {
+        let (amount, assertion) = parse_amount_and_assertion(text, main, line_no, amt)?;
+        Ok((amount.map(ReadAmount::finish_own), assertion))
+    };
     let (amount, balance_assertion) = if expr.is_empty() {
         (AutoAmount::Inferred, None)
     } else if let Some(factor) = expr.strip_prefix('*') {
         let factor = factor.trim();
-        let (parsed, assertion) = read(factor, amt)?;
-        // The product is re-denominated only when the factor WRITES a
-        // commodity, so the parsed symbol decides — not the text's shape
-        // (`*1e2`, `*0.1 @ 2 EUR` and `*0.5 = $5` keep the matched commodity
-        // and cost) and not the `D` commodity a bare number adopts. Verified
-        // against hledger 1.52, 2026-10-28.
-        let written = if amt.default_commodity.is_some() {
-            let undefaulted = AmountCtx {
-                default_commodity: None,
-                ..amt
-            };
-            read(factor, undefaulted)?.0.commodity
-        } else {
-            parsed.commodity.clone()
-        };
-        let scale = AutoAmount::Scale {
-            factor: parsed.quantity,
-            commodity: (!written.0.is_empty()).then_some(parsed),
-        };
-        (scale, assertion)
+        match read(factor, amt)? {
+            (None, assertion) => (AutoAmount::Inferred, assertion),
+            (Some(parsed), assertion) => {
+                // The product is re-denominated only when the factor WRITES a
+                // commodity, so the parsed symbol decides — not the text's shape
+                // (`*1e2`, `*0.1 @ 2 EUR` and `*0.5 = $5` keep the matched commodity
+                // and cost) and not the `D` commodity a bare number adopts. Verified
+                // against hledger 1.52, 2026-10-28.
+                let written = if amt.default_commodity.is_some() {
+                    let undefaulted = AmountCtx {
+                        default_commodity: None,
+                        ..amt
+                    };
+                    read(factor, undefaulted)?
+                        .0
+                        .map_or_else(|| parsed.commodity.clone(), |amount| amount.commodity)
+                } else {
+                    parsed.commodity.clone()
+                };
+                let scale = AutoAmount::Scale {
+                    factor: parsed.quantity,
+                    commodity: (!written.0.is_empty()).then_some(parsed),
+                };
+                (scale, assertion)
+            }
+        }
     } else {
         let (fixed, assertion) = read(expr, amt)?;
-        (AutoAmount::Fixed(fixed), assertion)
+        (
+            fixed.map_or(AutoAmount::Inferred, AutoAmount::Fixed),
+            assertion,
+        )
     };
     Ok(AutoPosting {
         status,

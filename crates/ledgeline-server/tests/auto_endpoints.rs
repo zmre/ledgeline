@@ -594,6 +594,53 @@ async fn an_unwritable_main_file_takes_no_new_rule() {
     assert_eq!(listed["newRule"], Value::Null, "{listed}");
 }
 
+/// A rule whose posting has only a balance is listed as not applied, with
+/// hledger's reason, and stays as it is while the rule beside it is edited.
+/// Ledgeline doesn't write such a rule itself.
+#[tokio::test]
+async fn a_rule_with_only_a_balance_is_listed_and_left_as_written() {
+    let assigning = "= expenses:food   ; odd\n    assets:cash        = $-11\n";
+    let text = format!(
+        "2026-01-01 lunch\n    expenses:food   $11\n    assets:cash\n\n{assigning}\n\
+         = expenses:food\n    (budget:food)  *1\n"
+    );
+    let dir = journal_dir(&[("main.journal", &text)]);
+    let state = state_in(&dir);
+    let listed = get(&state, "/api/auto-rules").await;
+    let rules = listed["rules"].as_array().expect("rules");
+    assert_eq!(rules[0]["raw"], assigning);
+    assert!(rules[0]["unsupported"].is_string(), "{listed}");
+    assert_eq!(rules[0]["generated"], 0);
+    assert_eq!(rules[0]["problems"][0]["kind"], "refused");
+    assert_eq!(rules[1]["generated"], 1);
+
+    let (status, body) = put(
+        &state,
+        json!({
+            "journalId": "main.journal",
+            "revision": rules[1]["revision"],
+            "change": {"kind": "replace", "block": 1, "was": rules[1]["raw"],
+                       "rule": {"raw": "= expenses:food\n    (budget:food)  *2"}},
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let after = text.replace("*1", "*2");
+    assert_eq!(read(&dir, "main.journal"), after);
+
+    let (status, body) = put(
+        &state,
+        json!({
+            "journalId": "main.journal",
+            "revision": body["rules"][0]["revision"],
+            "change": {"kind": "add", "rule": {"raw": "= x\n    a  = $1"}},
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(read(&dir, "main.journal"), after);
+}
+
 #[tokio::test]
 async fn a_removed_rule_is_gone_and_stops_applying() {
     let dir = fixture_copy(true);

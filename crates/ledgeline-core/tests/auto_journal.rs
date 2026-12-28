@@ -486,6 +486,77 @@ fn rules_hledger_refuses_are_findings_not_failures() {
     assert!(message.contains("$10"), "{message}");
 }
 
+/// hledger reads a rule whose posting has only a balance, and refuses the
+/// journal ("Balance assignments and auto postings may not be combined") only
+/// under `--auto`, once the rule matches a transaction (2.0.99, 2026-12-28).
+#[test]
+fn a_rule_posting_with_only_a_balance_opens_and_is_never_applied() {
+    for posting in [
+        "assets:cash  = $-11",
+        "(assets:cash)  =* $-11",
+        "assets:cash  == $-11 @ $2  ; note",
+        "assets:cash  * = $-11",
+    ] {
+        let block = format!("= expenses:food\n    (budget:food)  *-1\n    {posting}\n");
+        let text = format!(
+            "2026-01-01 lunch\n    expenses:food   $11\n    assets:cash\n\n\
+             2026-01-02 rent\n    expenses:rent   $11\n    assets:cash\n\n{block}"
+        );
+        let raw = parse_journal(&text, "/b.journal").expect(posting);
+        let [rule] = raw.auto_rules.as_slice() else {
+            panic!("one rule: {posting}");
+        };
+        assert_eq!(rule.raw, block);
+        assert!(
+            rule.unsupported()
+                .is_some_and(|why| why.contains("hledger"))
+        );
+        // Off, the rule is only listed.
+        let of_the_rule = |journal: &Journal| {
+            auto::rule_findings(journal)
+                .into_iter()
+                .filter(|finding| !matches!(finding.problem, RuleProblem::UnknownAccount { .. }))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(of_the_rule(&raw), []);
+
+        let applied = auto::apply_journal(&raw);
+        assert_eq!(applied.transactions, raw.transactions, "{posting}");
+        let found = of_the_rule(&applied);
+        assert_eq!(found.len(), 1, "{posting}");
+        assert_eq!(found[0].problem, RuleProblem::Assignment { position: 0 });
+        assert!(
+            found[0]
+                .message(&applied)
+                .contains("Balance assignments and auto postings may not be combined")
+        );
+        assert_eq!(auto::apply_journal(&applied), applied, "idempotent");
+        // In the drawer once, on the transaction.
+        let diagnostics =
+            serde_json::to_value(wire::journal_to_all_diagnostics(&applied)).expect("json");
+        let errors: Vec<_> = diagnostics
+            .as_array()
+            .expect("array")
+            .iter()
+            .filter(|diagnostic| diagnostic["severity"] == "error")
+            .map(|diagnostic| (diagnostic["rule"].as_str(), diagnostic["txnIndex"].as_u64()))
+            .collect();
+        assert_eq!(errors, [(Some("auto-rule"), Some(0))], "{posting}");
+    }
+}
+
+/// A rule that matches nothing is no problem under `--auto` either.
+#[test]
+fn an_unmatched_rule_with_only_a_balance_is_no_error() {
+    let raw = parse_journal(
+        "2026-01-01 lunch\n    expenses:food   $11\n    assets:cash\n\n\
+         = expenses:rent\n    assets:cash  = $-11\n",
+        "/b.journal",
+    )
+    .expect("parses");
+    assert_eq!(auto::rule_findings(&auto::apply_journal(&raw)), []);
+}
+
 // ---------------------------------------------------------------------------
 // The opt-in hledger cross-check
 // ---------------------------------------------------------------------------

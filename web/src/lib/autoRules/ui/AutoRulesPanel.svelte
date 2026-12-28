@@ -400,7 +400,7 @@
                                 </div>
                                 {#if rule.unsupported !== null}
                                     <p class="text-xs text-muted">
-                                        This engine cannot read this rule's query ({rule.unsupported}), so it never fires here.
+                                        Ledgeline never applies this rule: {rule.unsupported}.
                                     </p>
                                 {/if}
                                 {#if editingRule?.index === rule.index}
