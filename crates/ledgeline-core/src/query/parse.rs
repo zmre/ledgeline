@@ -2,7 +2,7 @@
 //! `parseQueryTerm`), and the boolean queries of `expr:`, `any:` and `all:`
 //! (hledger's `parseBooleanQuery`).
 
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 use std::cmp::Ordering;
 
 use super::REGEX_SIZE_LIMIT;
@@ -144,7 +144,8 @@ pub(super) fn term(token: &str, today: Option<&str>) -> Result<Node, String> {
         "payee" => Term::Payee(pattern(value)?),
         "note" => Term::Note(pattern(value)?),
         "code" => Term::Code(pattern(value)?),
-        "cur" => Term::Cur(pattern(&format!("^(?:{value})$"))?),
+        // Not grouped, as in hledger: `cur:EU|\$` reads as `^EU` or `\$$`.
+        "cur" => Term::Cur(pattern(&format!("^{value}$"))?),
         "tag" => match value.split_once('=') {
             // hledger reads `tag:payee=X` as `payee:X`, and `tag:note=X` as
             // `note:X`: the description's parts, not a tag.
@@ -568,11 +569,9 @@ fn split_amount(text: &str) -> Option<(String, Option<String>)> {
     Some((number, prefix.or(suffix)))
 }
 
-/// A case-insensitive infix regex, as every hledger query pattern is.
+/// A case-insensitive infix regex in hledger's dialect, as every hledger
+/// query pattern is.
 fn pattern(text: &str) -> Result<Regex, String> {
-    RegexBuilder::new(text)
-        .case_insensitive(true)
-        .size_limit(REGEX_SIZE_LIMIT)
-        .build()
+    crate::rules::exec::regex::matcher(text, REGEX_SIZE_LIMIT)
         .map_err(|_| format!("`{text}` is not a regular expression this engine reads"))
 }

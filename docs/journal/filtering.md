@@ -69,7 +69,7 @@ When a word in the search starts with one of hledger's query prefixes, such as `
 
 In a query, a word without a prefix is a pattern on account names, as in hledger. So `food amt:>100` finds transactions that post to a `food` account and have a posting over 100. To look for text in a query, use `desc:`, `payee:`, `note:` or `code:`. A search such as `assets:bank` is still plain text, because `assets` isn't a query prefix.
 
-Patterns are case-insensitive regular expressions. Quote a value with spaces in it: `desc:'team lunch'`. The date range above still applies, so a `date:` term can narrow it but never widen it. Relative dates such as `date:lastmonth` are read against today.
+Patterns are case-insensitive regular expressions, read as hledger reads them: for a digit write `[0-9]`, because `\d` is just the letter `d`. Quote a value with spaces in it: `desc:'team lunch'`. The date range above still applies, so a `date:` term can narrow it but never widen it. Relative dates such as `date:lastmonth` are read against today.
 
 If Ledgeline can't read a query, the table says why in place of the rows. It reads every hledger query term except `inacct:` and `inacctonly:`, including `find:` (`::`), and the boolean queries `expr:`, `any:` and `all:` (except a `date:` inside one). `change:` and `balance:` test each entry's sum at cost, as `hledger print` does: `not:change:0` finds entries with unbalanced virtual postings.
 
