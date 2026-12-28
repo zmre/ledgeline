@@ -3808,11 +3808,12 @@ async fn a_file_s_rules_carry_their_block_and_their_form() {
     assert_eq!(rules[1]["form"], Value::Null);
 }
 
-/// A projection file with its own `decimal-mark ,` would read the `*0.12` a
-/// 12% form is written as as 1200%: the save is refused, saying so, and the
-/// file keeps its bytes.
+/// A projection file with its own `decimal-mark ,` has a 12% form written as
+/// `*0,12`. A client that never handed the declaration back would have it
+/// written `*0.12`, which the file reads as 1200%: that save is refused, saying
+/// so, and the file keeps its bytes.
 #[tokio::test]
-async fn a_form_the_file_s_own_decimal_mark_would_misread_is_refused() {
+async fn a_form_is_written_with_the_file_s_own_decimal_mark_or_refused() {
     let text = "; projection: Comma\n\ndecimal-mark ,\n\n= expenses:rent tag:_generated-transaction\n    expenses:rent-tax  *0,1\n    assets:cash\n";
     let tree = Tree::new(&[("plans/projection-ruled.journal", text)]);
     let (status, doc) = file_json(&tree.state, "GET", RULED_URI, None).await;
@@ -3822,16 +3823,29 @@ async fn a_form_the_file_s_own_decimal_mark_would_misread_is_refused() {
     assert_eq!(form["postings"][0]["percent"]["mantissa"], "10");
     form["postings"][0]["percent"] = json!({"mantissa": "12", "places": 0});
     scenario["autoRules"][0] = json!({"block": 0, "form": form});
+    let mut undeclared = scenario.clone();
+    undeclared["declarations"] = json!("");
     let (status, body) = file_text(
+        &tree.state,
+        "PUT",
+        RULED_URI,
+        Some(json!({"revision": doc["revision"], "scenario": undeclared})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.contains("decimal-mark"), "{body}");
+    assert_eq!(tree.read("plans/projection-ruled.journal"), text);
+
+    let (status, saved) = file_json(
         &tree.state,
         "PUT",
         RULED_URI,
         Some(json!({"revision": doc["revision"], "scenario": scenario})),
     )
     .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert!(body.contains("decimal-mark"), "{body}");
-    assert_eq!(tree.read("plans/projection-ruled.journal"), text);
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let written = tree.read("plans/projection-ruled.journal");
+    assert!(written.contains("expenses:rent-tax  *0,12\n"), "{written}");
 }
 
 /// Saving an edited form rewrites that rule's block alone; the untouched rule,

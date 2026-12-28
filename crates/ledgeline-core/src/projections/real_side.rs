@@ -36,8 +36,11 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-use crate::model::{Commodity, CommodityAlias, Journal, PriceDirective, Transaction};
+use crate::model::{
+    AccountDeclaration, Commodity, CommodityAlias, Journal, PriceDirective, Transaction,
+};
 use crate::price_table::PriceTable;
 use crate::reports::account_report::{
     AccountReport, AccountReportOpts, account_report, account_report_from,
@@ -84,16 +87,19 @@ pub struct JournalFacts {
     first_index: u32,
     /// `infer_market_prices` over every real transaction, undated-filtered:
     /// each [`RealSide`] keeps those before its cutoff.
-    inferred: Vec<PriceDirective>,
+    inferred: Arc<[PriceDirective]>,
     /// `infer_cost_prices` over every real transaction, the cost-implied
     /// layer of the converted income statement's [`ReportPrices`]: each run
     /// keeps those before its cutoff.
-    cost_inferred: Vec<PriceDirective>,
+    cost_inferred: Arc<[PriceDirective]>,
     /// `cost_inferred` as a table, built once: a run whose forecast implies
     /// no price of its own cuts it at the cutoff instead of rebuilding it.
     cost_inferred_table: PriceTable,
     /// Every declared account and every account a real transaction posts to.
     known: BTreeSet<String>,
+    /// The scenario's `account` directives these facts were read with, beside
+    /// the journal's ([`Self::beside`]). Empty for the journal alone.
+    declares: Arc<[AccountDeclaration]>,
     shape: StatementShape,
     cf_tags: CfTags,
     /// Which commodities the journal uses as money, for each run's
@@ -111,9 +117,9 @@ impl JournalFacts {
         Ok(Self {
             latest_real: latest_real_date(&journal.transactions).map(str::to_string),
             first_index: forecast::next_index(&journal.transactions),
-            inferred: crate::reports::infer_market_prices(&journal.transactions)?,
+            inferred: crate::reports::infer_market_prices(&journal.transactions)?.into(),
             cost_inferred_table: PriceTable::from(cost_inferred.as_slice()),
-            cost_inferred,
+            cost_inferred: cost_inferred.into(),
             known: journal
                 .accounts
                 .iter()
@@ -124,10 +130,40 @@ impl JournalFacts {
                     }),
                 )
                 .collect(),
+            declares: Arc::default(),
             shape: StatementShape::of(journal),
             cf_tags: CfTags::from_journal(journal),
             money: Money::of(journal),
         })
+    }
+
+    /// These facts of `journal` for a scenario whose file declares `accounts`
+    /// itself: each one's type and tags apply to the journal's postings too, as
+    /// they do for `hledger -f main -f scenario`, and win over the journal's
+    /// own. Borrowed when there are none, so the common run pays nothing.
+    #[must_use]
+    pub fn beside(&self, journal: &Journal, accounts: &[AccountDeclaration]) -> Cow<'_, Self> {
+        if accounts.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let every: Vec<AccountDeclaration> =
+            journal.accounts.iter().chain(accounts).cloned().collect();
+        let mut facts = self.clone();
+        facts
+            .known
+            .extend(accounts.iter().map(|account| account.name.0.clone()));
+        facts.shape = StatementShape::from_declarations(&every);
+        facts.cf_tags = CfTags {
+            base: facts.cf_tags.base.take(),
+            ..CfTags::from_declarations(&every)
+        };
+        // One with no tags types nothing, so it needs no real side of its own.
+        facts.declares = accounts
+            .iter()
+            .filter(|account| !account.tags.is_empty())
+            .cloned()
+            .collect();
+        Cow::Owned(facts)
     }
 
     /// Which commodities the journal uses as money.
@@ -174,6 +210,7 @@ impl JournalFacts {
             interval,
             lookback,
             value_in,
+            declares: Arc::clone(&self.declares),
         })
     }
 }
@@ -190,6 +227,9 @@ pub struct RealKey {
     pub lookback: usize,
     /// The requested valuation commodity, if any.
     pub value_in: Option<Commodity>,
+    /// The scenario's own `account` directives, which type the real accounts
+    /// too ([`JournalFacts::beside`]).
+    pub declares: Arc<[AccountDeclaration]>,
 }
 
 // ===========================================================================
@@ -270,7 +310,7 @@ impl RealSide {
 
         // Exactly `real_prices`: inferred then explicit, before the cutoff.
         let prices = PriceStack::new(vec![
-            PriceLayer::before(PriceTable::from(facts.inferred.as_slice()), cutoff),
+            PriceLayer::before(PriceTable::from(&*facts.inferred), cutoff),
             PriceLayer::before(journal.prices.clone(), cutoff),
         ]);
         let db = prices.db();

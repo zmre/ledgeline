@@ -926,7 +926,12 @@ impl<'a> JournalStyles<'a> {
     /// directives above it count.
     #[must_use]
     pub fn at_rule(rule: &'a AutoPostingRule) -> Self {
-        let under = &rule.read_under;
+        Self::under(&rule.read_under)
+    }
+
+    /// The styles in force under `under`'s directives.
+    #[must_use]
+    pub fn under(under: &'a ReadUnder) -> Self {
         Self {
             declared: &under.commodity_styles,
             decimal_mark: under.decimal_mark,
@@ -942,23 +947,6 @@ impl<'a> JournalStyles<'a> {
             declared: &journal.commodity_styles,
             decimal_mark: journal.decimal_mark,
             default_commodity: journal.default_commodity.as_ref(),
-        }
-    }
-
-    /// The styles `journal` lends a file read beside it, a projection
-    /// scenario: its declared commodity styles alone, since a sibling file has
-    /// its own `decimal-mark` and `D`.
-    ///
-    /// Under [`parse_journal_under`] these read a text with no directives of
-    /// its own (one `=` block) exactly as [`parse_journal_with_styles`] reads
-    /// it inheriting the same styles. A whole scenario FILE must go through
-    /// the latter: there the file's own `decimal-mark` outranks an inherited
-    /// style, and under [`parse_journal_under`] it would not.
-    #[must_use]
-    pub fn lent_by(journal: &'a Journal) -> Self {
-        Self {
-            declared: &journal.commodity_styles,
-            ..Self::default()
         }
     }
 
@@ -994,8 +982,9 @@ impl<'a> JournalStyles<'a> {
 /// [`parse_journal`] of `text` read as though it followed `styles`'
 /// directives in the same file — how an amount written into that journal
 /// will be read, so a writer can check its text means what it rendered.
-/// For a whole file read BESIDE a journal, use [`parse_journal_with_styles`]
-/// (see [`JournalStyles::lent_by`] for where the two differ).
+/// For a whole file read BESIDE a journal, use [`parse_journal_with_styles`]:
+/// there the file's own `decimal-mark` outranks an inherited style, and here
+/// it would not.
 ///
 /// # Errors
 /// As [`parse_journal`].

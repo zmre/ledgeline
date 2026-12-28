@@ -75,7 +75,7 @@ pub fn apply_counted(
 /// 1.52 matches them (`= tag:taxable` fires on `expenses:food:lunch` under
 /// `account expenses:food ; taxable:yes`; a COMMODITY directive's tags do not
 /// reach a rule, verified 2026-10-28).
-fn apply_counted_with(
+pub(crate) fn apply_counted_with(
     rules: &[AutoPostingRule],
     txn: &Transaction,
     inherited: &dyn Fn(&Posting) -> Vec<(String, String)>,

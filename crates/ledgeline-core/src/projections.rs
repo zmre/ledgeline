@@ -93,6 +93,7 @@
 /// `rules::discovery` is: the guarded surface is what `pub use` below
 /// re-exports, and nothing else.
 mod backtest;
+mod declarations;
 mod discovery;
 mod forecast;
 mod layout;
@@ -105,6 +106,7 @@ pub use backtest::{
     compared_income_statement, compared_statements, project_backtest, reference_compared_accounts,
     reference_compared_income_statement, reference_compared_statements,
 };
+pub use declarations::Declarations;
 pub use discovery::{
     CreateRefusal, DiscoveredProjection, Discovery, ProjectionPath, default_conflict, discover,
     discover_in, is_journal_name, label_for, slug_filename,
@@ -599,6 +601,9 @@ pub struct Scenario {
     pub comments: Vec<ScenarioComment>,
     /// The file's journal text that is none of the above.
     pub fixed: Vec<FixedPiece>,
+    /// What the file declares for itself: the account types, account tags and
+    /// number formats its entries are read, run and saved under.
+    pub declares: Declarations,
     /// The file's pieces in order. Empty means "derive it": a
     /// client from before the piece model, a seed or the FFI, whose save takes
     /// [`serialize::legacy_layout`].
@@ -1747,6 +1752,7 @@ pub fn seed_scenario(
         auto_rules: Vec::new(),
         comments: Vec::new(),
         fixed: Vec::new(),
+        declares: Declarations::default(),
         layout: Vec::new(),
         // A seed has no name: naming it is what the Save As dialog is for, and a
         // placeholder here would be a name the user never chose showing up in a
@@ -2088,6 +2094,7 @@ mod tests {
 
     fn scenario(lines: Vec<ScenarioLine>, events: Vec<ScenarioEvent>) -> Scenario {
         Scenario {
+            declares: Declarations::default(),
             comments: Vec::new(),
             fixed: Vec::new(),
             layout: Vec::new(),

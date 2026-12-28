@@ -7,6 +7,8 @@
 //! `projection_cache.rs`; the hledger parity of the window is in
 //! `projection_files.rs`.
 
+use std::sync::Arc;
+
 use ledgeline_core::Journal;
 use ledgeline_core::decimal::Dec;
 use ledgeline_core::model::Transaction;
@@ -266,6 +268,7 @@ fn the_backtest_key_is_the_first_lookback_day() {
                 interval,
                 lookback: 0,
                 value_in: None,
+                declares: Arc::default(),
             },
             "{interval:?}"
         );

@@ -122,13 +122,11 @@ use crate::projections::discovery::{DEFAULT_SCENARIO_KEY, DEFAULT_SCENARIO_ON, p
 use crate::projections::forecast::{event_balances, lines_balance, scaled_total};
 use crate::projections::layout::{self, Confirmed, RawKind};
 use crate::projections::{
-    CommentStyle, DEFAULT_GAINS_ACCOUNT, FixedPiece, Growth, GrowthUnit, ItemKind, LayoutItem,
-    LineRole, Scenario, ScenarioAutoRule, ScenarioComment, ScenarioEvent, ScenarioLine,
+    CommentStyle, DEFAULT_GAINS_ACCOUNT, Declarations, FixedPiece, Growth, GrowthUnit, ItemKind,
+    LayoutItem, LineRole, Scenario, ScenarioAutoRule, ScenarioComment, ScenarioEvent, ScenarioLine,
     is_ledgeline_tag, rule_counter, user_comment, virtual_posting,
 };
-use crate::reports::account_types::{
-    AccountType, AccountTypes, account_decls_from, declared_types,
-};
+use crate::reports::account_types::{AccountType, AccountTypes};
 use crate::rules::Newline;
 use crate::text::has_ascii_control;
 
@@ -244,9 +242,10 @@ pub fn scenario_from_text_with_styles(
 }
 
 /// [`scenario_from_text_with_styles`], plus the account types the file itself
-/// declares (`account hmrc:paye ; type: L`). A caller that signs the
-/// scenario's numbers — a rule's percentages, an entry — merges them over the
-/// main journal's with [`scenario_account_types`], as the read did.
+/// declares (`account hmrc:paye ; type: L`, [`Scenario::declares`]). A caller
+/// that signs the scenario's numbers — a rule's percentages, an entry — merges
+/// them over the main journal's with [`scenario_account_types`], as the read
+/// did.
 ///
 /// # Errors
 /// As [`scenario_from_text`].
@@ -257,18 +256,18 @@ pub fn scenario_and_own_types_from_text_with_styles(
     declared: &BTreeMap<String, AccountType>,
     inherited: &[(crate::model::Commodity, crate::model::AmountStyle)],
 ) -> Result<(Scenario, BTreeMap<String, AccountType>), SerializeError> {
-    read_scenario(text, source_name, fallback_name, declared, inherited)
-        .map(|read| (read.scenario, read.own_types))
+    read_scenario(text, source_name, fallback_name, declared, inherited).map(|read| {
+        let own_types = read.scenario.declares.types();
+        (read.scenario, own_types)
+    })
 }
 
-/// A scenario file as a client is handed it: the scenario, the account types
-/// the file itself declares, and each piece's exact text.
+/// A scenario file as a client is handed it: the scenario, and each piece's
+/// exact text.
 #[derive(Debug, Clone)]
 pub struct ScenarioRead {
     /// The scenario, layout and all.
     pub scenario: Scenario,
-    /// The account types the file itself declares.
-    pub own_types: BTreeMap<String, AccountType>,
     /// Each piece's exact text, attached comment included, `\n` line ends:
     /// what an unchanged piece is written as (`raw`). Index for
     /// index with [`LayoutItem::origin`].
@@ -294,7 +293,6 @@ pub fn read_scenario_file(
             .map(|piece| canonical(&text[piece.span.clone()]))
             .collect(),
         scenario: read.scenario,
-        own_types: read.own_types,
     })
 }
 
@@ -317,12 +315,6 @@ pub fn scenario_account_types(
 /// What [`read_scenario`] learns from a file.
 struct Read {
     scenario: Scenario,
-    /// Every account the file itself declares.
-    own_accounts: BTreeSet<String>,
-    /// Every commodity the file itself declares a style for.
-    own_commodities: BTreeSet<String>,
-    /// The account types the file itself declares.
-    own_types: BTreeMap<String, AccountType>,
     /// The blank lines between the header and the first piece.
     lead: Range<usize>,
     /// Every piece, in file order; index for index with the layout.
@@ -426,15 +418,10 @@ fn read_scenario(
         )));
     }
 
-    let own_types = declared_types(&account_decls_from(&journal.accounts));
-    let types = AccountTypes::from_declared(scenario_account_types(declared, &own_types));
+    let declares = Declarations::of(&journal);
+    let types = AccountTypes::from_declared(scenario_account_types(declared, &declares.types()));
 
     let header = parse_header(text);
-    let own_accounts = journal
-        .accounts
-        .iter()
-        .map(|account| account.name.0.clone())
-        .collect();
     // The file's own `=` rules, by the same rule and the same fallback as its
     // `~` rules above: never an includee's.
     let mine =
@@ -447,11 +434,13 @@ fn read_scenario(
         };
 
     // The pieces. A commented-out candidate is a disabled entry only when its
-    // stripped text, parsed ALONE under the same styles, is exactly one `~` or
-    // exactly one `=` rule; anything else is prose.
+    // stripped text, parsed ALONE under the file's own formats and the lent
+    // ones, is exactly one `~` or exactly one `=` rule; anything else is prose.
+    let formats = declares.styles(inherited);
+    let styles = parse::JournalStyles::under(&formats);
     let mut disabled: VecDeque<Disabled> = VecDeque::new();
     let scan = layout::scan(text, header_span(text).end, &mut |stripped| {
-        let parsed = parse::parse_journal_with_styles(stripped, source_name, inherited).ok()?;
+        let parsed = parse::parse_journal_under(stripped, source_name, &styles).ok()?;
         if !parsed.transactions.is_empty() {
             return None;
         }
@@ -504,6 +493,7 @@ fn read_scenario(
         updated: header.updated.clone(),
         cash: header.cash.clone().map(AccountName),
         is_default: header.default,
+        declares,
         ..Scenario::default()
     };
     let mut rules = rules.into_iter();
@@ -599,13 +589,6 @@ fn read_scenario(
 
     Ok(Read {
         scenario,
-        own_accounts,
-        own_commodities: journal
-            .commodity_styles
-            .iter()
-            .map(|(commodity, _)| commodity.0.clone())
-            .collect(),
-        own_types,
         lead: scan.lead,
         pieces,
     })
@@ -1008,23 +991,22 @@ pub struct ProjectionDoc {
     pieces: Vec<Piece>,
     /// The scenario as this file states it, keys as read: what
     /// [`legacy_layout`] restores the pieces a layout-less client never sent
-    /// from (comments, fixed text, disabled entries).
+    /// from (comments, fixed text, disabled entries), and what the file already
+    /// declares ([`Scenario::declares`]), so nothing is declared twice.
     read: Scenario,
+    /// Whether a save writes `read`'s declarations: true only for a new file
+    /// ([`Self::declaring`]), whose text holds none yet.
+    writes_declarations: bool,
     /// The account types this document was read under, carried so that
     /// [`confirm_round_trip`] re-reads the written text the same way. Reading
     /// the result under a different classification would compare an asset row
     /// against the flow line it was not.
     declared: BTreeMap<String, crate::reports::account_types::AccountType>,
-    /// Every account the FILE itself declares, so a gains account it already
-    /// declares is not declared twice.
-    own_accounts: BTreeSet<String>,
     /// The main journal's declared commodity styles, which this file's amounts
     /// are read under (see [`scenario_from_text_with_styles`]), and which a
     /// save declares in the file for every commodity it uses but does not
     /// declare itself — so `hledger -f main -f this` reads it the same way.
     inherited: Vec<(crate::model::Commodity, crate::model::AmountStyle)>,
-    /// Every commodity the FILE itself declares.
-    own_commodities: BTreeSet<String>,
 }
 
 impl ProjectionDoc {
@@ -1056,11 +1038,8 @@ impl ProjectionDoc {
     ) -> Result<Self, SerializeError> {
         let Read {
             scenario,
-            own_accounts,
-            own_commodities,
             lead,
             pieces,
-            ..
         } = read_scenario(text, source_name, "", declared, inherited)?;
         Ok(Self {
             newline: Newline::detect(text),
@@ -1069,9 +1048,8 @@ impl ProjectionDoc {
             read: scenario,
             text: text.to_string(),
             declared: declared.clone(),
-            own_accounts,
             inherited: inherited.to_vec(),
-            own_commodities,
+            writes_declarations: false,
         })
     }
 
@@ -1085,9 +1063,8 @@ impl ProjectionDoc {
             pieces: Vec::new(),
             read: Scenario::default(),
             declared: declared.clone(),
-            own_accounts: BTreeSet::new(),
             inherited: Vec::new(),
-            own_commodities: BTreeSet::new(),
+            writes_declarations: false,
         }
     }
 
@@ -1099,6 +1076,16 @@ impl ProjectionDoc {
         inherited: &[(crate::model::Commodity, crate::model::AmountStyle)],
     ) -> Self {
         self.inherited = inherited.to_vec();
+        self
+    }
+
+    /// This empty document, writing `declares` at its top: the declarations of
+    /// the file a new one is saved from, without which its amounts, its
+    /// accounts' types and its rules' `tag:` queries would read otherwise.
+    #[must_use]
+    fn declaring(mut self, declares: &Declarations) -> Self {
+        self.read.declares = declares.clone();
+        self.writes_declarations = true;
         self
     }
 
@@ -1138,10 +1125,8 @@ impl ProjectionDoc {
     #[must_use]
     pub fn with_written_amounts(&self, scenario: &Scenario) -> Option<Scenario> {
         // The styles this file's amounts were read under.
-        let styles = parse::JournalStyles {
-            declared: &self.inherited,
-            ..parse::JournalStyles::default()
-        };
+        let formats = self.read.declares.styles(&self.inherited);
+        let styles = parse::JournalStyles::under(&formats);
         // The file's amounts per (rule, row, commodity), consumed in order so a
         // posting with two amounts in one commodity pairs one for one.
         let mut by_rule: BTreeMap<(&str, &str, &str), VecDeque<&Amount>> = BTreeMap::new();
@@ -1597,11 +1582,19 @@ impl ProjectionDoc {
             out.push_str(&header_line(DEFAULT_SCENARIO_KEY, DEFAULT_SCENARIO_ON)?);
             out.push_str(nl);
         }
-        // Gains accounts the main journal does not declare, declared HERE
-        // so hledger and Ledgeline classify them alike without
-        // the main journal being touched. Set off by a blank line so the next
-        // read's header span ends before them and a re-save is byte-identical.
-        let mut declarations = self.commodity_declarations(scenario);
+        // A new file's own declarations, then what the file still lacks: the
+        // formats of the commodities it uses, and the gains accounts the main
+        // journal does not declare, declared HERE so hledger and Ledgeline
+        // classify them alike without the main journal being touched. Set off
+        // by a blank line so the next read's header span ends before them and a
+        // re-save is byte-identical.
+        let used = used_commodities(scenario);
+        let mut declarations: Vec<String> = Vec::new();
+        if self.writes_declarations {
+            let own = self.read.declares.text_for(&used);
+            declarations.extend(own.lines().map(str::to_string));
+        }
+        declarations.extend(self.commodity_declarations(&used));
         declarations.extend(self.gains_declarations(scenario)?);
         let declared = (!declarations.is_empty()).then(|| {
             declarations
@@ -1625,28 +1618,27 @@ impl ProjectionDoc {
         Ok((out, declared))
     }
 
-    /// `commodity $1,000.00` for each commodity the scenario's amounts use that
-    /// the main journal declares and this file does not: hledger lends no
-    /// directive across sibling `-f` files, so without it `hledger -f main -f
-    /// this` would read a hand-typed `$11,344` as 11.344 (verified, 1.52).
-    fn commodity_declarations(&self, scenario: &Scenario) -> Vec<String> {
-        let used: BTreeSet<&str> = scenario
-            .lines
-            .iter()
-            .flat_map(|line| std::iter::once(&line.amount).chain(line.opening.as_ref()))
-            .chain(
-                scenario
-                    .events
-                    .iter()
-                    .flat_map(|event| event.postings.iter().flat_map(|posting| &posting.amounts)),
-            )
-            .map(|amount| amount.commodity.0.as_str())
-            .filter(|commodity| !commodity.is_empty())
-            .collect();
+    /// `commodity $1,000.00` for each commodity of `used` that the main journal
+    /// declares and this file does not: hledger lends no directive across
+    /// sibling `-f` files, so without it `hledger -f main -f this` would read a
+    /// hand-typed `$11,344` as 11.344 (verified, 1.52).
+    ///
+    /// None for a file with its own `decimal-mark`: its amounts were never read
+    /// under the main journal's formats ([`Declarations::styles`]), and one
+    /// declared above them now would outrank that mark.
+    fn commodity_declarations(&self, used: &BTreeSet<&str>) -> Vec<String> {
+        let own = &self.read.declares.formats;
+        if own.decimal_mark.is_some() {
+            return Vec::new();
+        }
         self.inherited
             .iter()
             .filter(|(commodity, _)| {
-                used.contains(commodity.0.as_str()) && !self.own_commodities.contains(&commodity.0)
+                used.contains(commodity.0.as_str())
+                    && !own
+                        .commodity_styles
+                        .iter()
+                        .any(|(name, _)| name == commodity)
             })
             .map(|(commodity, style)| crate::display::commodity_directive(&commodity.0, style))
             .collect()
@@ -1673,7 +1665,7 @@ impl ProjectionDoc {
                     .map_or(DEFAULT_GAINS_ACCOUNT, |gains| gains.0.as_str())
             })
             .filter(|gains| {
-                !self.declared.contains_key(*gains) && !self.own_accounts.contains(*gains)
+                !self.declared.contains_key(*gains) && !self.read.declares.declares_account(gains)
             })
             .collect();
         needed
@@ -1684,8 +1676,8 @@ impl ProjectionDoc {
                 // (a user who points gains at income means income), its
                 // subaccounts' agreed type included: this declaration types
                 // the parent the way they do.
-                let code = type_letter(types.resolve_group(gains).unwrap_or(AccountType::Equity));
-                Ok(format!("account {gains}  ; type: {code}"))
+                let ty = types.resolve_group(gains).unwrap_or(AccountType::Equity);
+                Ok(account_of_type(gains, ty))
             })
             .collect()
     }
@@ -2850,6 +2842,28 @@ fn block_counter<'a>(
     Ok(found)
 }
 
+/// Every commodity `scenario`'s lines and one-offs write an amount in.
+fn used_commodities(scenario: &Scenario) -> BTreeSet<&str> {
+    let lines = scenario
+        .lines
+        .iter()
+        .flat_map(|line| std::iter::once(&line.amount).chain(line.opening.as_ref()));
+    let events = scenario
+        .events
+        .iter()
+        .flat_map(|event| event.postings.iter().flat_map(|posting| &posting.amounts));
+    lines
+        .chain(events)
+        .map(|amount| amount.commodity.0.as_str())
+        .filter(|commodity| !commodity.is_empty())
+        .collect()
+}
+
+/// `account NAME  ; type: X`.
+pub(super) fn account_of_type(account: &str, ty: AccountType) -> String {
+    format!("account {account}  ; type: {}", type_letter(ty))
+}
+
 /// hledger's one-letter `type:` code.
 const fn type_letter(ty: AccountType) -> &'static str {
     match ty {
@@ -3766,9 +3780,11 @@ pub fn new_file(
 /// [`new_file`], declaring the main journal's styles for the commodities the
 /// scenario uses (see [`ProjectionDoc::inheriting`]).
 ///
-/// A new file holds the scenario and nothing else: its FIXED pieces (another
-/// file's `account` directives, transactions, `include`s) are left out, as
-/// Save As has always left them.
+/// A new file holds the scenario and what it declares ([`Scenario::declares`]):
+/// the accounts, the formats of the commodities it uses and the
+/// `decimal-mark`, so it reads as the file it was saved from. That file's other
+/// FIXED pieces (transactions, `P`, `include`s) are left out, as Save As has
+/// always left them.
 ///
 /// # Errors
 /// As [`new_file`].
@@ -3789,7 +3805,9 @@ pub fn new_file_with_styles(
         ..scenario.clone()
     };
     write_scenario(
-        &ProjectionDoc::empty(declared).inheriting(inherited),
+        &ProjectionDoc::empty(declared)
+            .inheriting(inherited)
+            .declaring(&scenario.declares),
         &scenario,
         source_name,
     )
@@ -3895,8 +3913,15 @@ pub fn render_entry(
     let entry = entries.resolve(&item)?;
     let print = entry.print(&tags)?;
     let text = doc.body(&item, &entry, &print, None, &tags)?;
-    let want = item_print(&item, &entry, &print, None);
-    confirm_round_trip(&doc, &text, &want, RENDER_SOURCE)?;
+    let mut want = item_print(&item, &entry, &print, None);
+    // Re-read below the scenario's own declarations, as the file reads it.
+    let own = scenario.declares.text();
+    if own.is_empty() {
+        confirm_round_trip(&doc, &text, &want, RENDER_SOURCE)?;
+    } else {
+        want.insert(0, format!("fixed | {own:?}"));
+        confirm_round_trip(&doc, &format!("{own}\n{text}"), &want, RENDER_SOURCE)?;
+    }
     Ok(text)
 }
 
@@ -4407,6 +4432,7 @@ mod tests {
     #[test]
     fn a_new_file_round_trips_and_states_its_header() {
         let scenario = Scenario {
+            declares: Declarations::default(),
             comments: Vec::new(),
             fixed: Vec::new(),
             layout: Vec::new(),
@@ -4555,7 +4581,7 @@ mod tests {
             1,
         );
         assert_eq!(text, upgraded);
-        assert_eq!(read(&text), scenario);
+        assert_eq!(undeclared(read(&text)), scenario);
         // …and only once: the second save of the same scenario rewrites no byte.
         let again = write_scenario(
             &ProjectionDoc::parse(&text, "p.journal", &declared()).unwrap(),
@@ -5482,6 +5508,15 @@ account equity:unrealized gains  ; type: E
     equity:preferred
 ";
 
+    /// `scenario` without its file's declarations, to compare it with the one a
+    /// save added a gains account's to.
+    fn undeclared(scenario: Scenario) -> Scenario {
+        Scenario {
+            declares: Declarations::default(),
+            ..scenario
+        }
+    }
+
     #[test]
     fn a_balanced_file_reads_its_counters_gains_and_cash_header() {
         let scenario = read(BALANCED);
@@ -5531,7 +5566,7 @@ account equity:unrealized gains  ; type: E
             "p.journal",
         )
         .expect("it writes");
-        assert_eq!(read(&text), scenario);
+        assert_eq!(undeclared(read(&text)), undeclared(scenario.clone()));
     }
 
     /// Written fresh, the counter is the block's last, amountless posting, the
@@ -5539,7 +5574,7 @@ account equity:unrealized gains  ; type: E
     /// declared in the scenario file — the main journal untouched.
     #[test]
     fn a_new_file_writes_counters_gains_declarations_and_cash() {
-        let mut scenario = read(BALANCED);
+        let mut scenario = undeclared(read(BALANCED));
         scenario.lines[2].gains = None; // the default gains account
         let text = new_file(&scenario, "p.journal", &declared()).expect("it writes");
         assert!(text.contains("; cash: assets:checking\n"), "{text}");
@@ -5558,7 +5593,7 @@ account equity:unrealized gains  ; type: E
             text.contains("    assets:checking  $2000000.00\n    equity:preferred\n"),
             "{text}"
         );
-        assert_eq!(read(&text), scenario);
+        assert_eq!(undeclared(read(&text)), scenario);
 
         // A gains account the MAIN journal declares is not declared again.
         let mut main = declared();

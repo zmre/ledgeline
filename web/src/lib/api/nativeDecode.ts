@@ -693,6 +693,7 @@ interface RawScenario {
     cash?: string | null;
     autoRules?: RawAutoRule[];
     accountTypes?: Record<string, string>;
+    declarations?: string;
     layout?: RawLayoutItem[];
     comments?: RawScenarioComment[];
     fixed?: RawFixedPiece[];
@@ -3088,6 +3089,7 @@ export function decodeScenario(raw: unknown): Scenario {
         cash: decodeNullableStr(scenario.cash, "scenario cash"),
         autoRules: decodeAutoRules(scenario.autoRules),
         accountTypes: decodeScenarioAccountTypes(scenario.accountTypes),
+        declarations: str(scenario.declarations, "scenario declarations"),
         layout: decodeScenarioLayout(scenario.layout),
         comments: decodeScenarioComments(scenario.comments),
         fixed: decodeFixedPieces(scenario.fixed),

@@ -58,6 +58,7 @@ const SEED_BODY = {
     cash: null,
     autoRules: [],
     accountTypes: {},
+    declarations: "",
     layout: [],
     comments: [],
     fixed: [],

@@ -446,6 +446,10 @@ you the resulting path **before** it writes.
   endings all survive. An entry you did not edit is written back byte for byte,
   even if you moved it, and a save that changes nothing writes nothing at
   all.
+- **A copy under a new name keeps what the file declares**: its `account`
+  lines, except those your main journal already has, its `decimal-mark`, and
+  its `commodity` formats for the currencies it uses. Other file text, such as
+  transactions, isn't copied.
 - **The header is rewritten on every save**: `created:` is carried forward from
   the file, and `updated:` is set to today by the engine's clock, not your
   browser's.

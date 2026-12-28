@@ -58,7 +58,7 @@ use ledgeline_core::decimal::MAX_PARSE_PLACES;
 use ledgeline_core::import::quoted;
 use ledgeline_core::model::AutoPostingRule;
 use ledgeline_core::model::{
-    AccountName, Amount, AmountStyle, Commodity, CommoditySide, PeriodSpec, Posting,
+    AccountName, Amount, AmountStyle, Commodity, CommoditySide, PeriodSpec, Posting, ReadUnder,
 };
 use ledgeline_core::parse::{JournalStyles, parse_period_spec};
 use ledgeline_core::projections::serialize::{
@@ -69,7 +69,7 @@ use ledgeline_core::projections::serialize::{
 };
 use ledgeline_core::projections::{
     AccountsOpts, AssetRow, BalanceSeries, CommentStyle, CounterDefaults, CreateRefusal,
-    DEFAULT_LOOKBACK, DiscoveredProjection, Discovery, FixedPiece, ForecastDefaults,
+    DEFAULT_LOOKBACK, Declarations, DiscoveredProjection, Discovery, FixedPiece, ForecastDefaults,
     ForecastOrigin, Growth, GrowthUnit, History, ItemKind, LayoutItem, LineRate, LineRole,
     LineSection, LineSource, ProjectedStatements, Projection, ProjectionPath, Runway, Scenario,
     ScenarioAutoRule, ScenarioComment, ScenarioEvent, ScenarioLine, SeedOpts, StatementOpts,
@@ -87,13 +87,12 @@ use ledgeline_core::reports::income_statement::{Columns, IncomeStatementReport};
 use ledgeline_core::reports::periods::MAX_BUCKETS;
 use ledgeline_core::reports::{
     BudgetOpts, Conversion, Converted, Interval, ReportError, Valuation, account_decls,
-    declared_types, outline::account_names, periods::bucket_label, pivot_balance_sheets,
-    signed_entry,
+    declared_types, periods::bucket_label, pivot_balance_sheets, signed_entry,
 };
 use ledgeline_core::vault::{Revision, VaultError};
 use ledgeline_core::view::rows::{Row, RowContext, haystack};
 use ledgeline_core::view::wire::DeclaredStyles;
-use ledgeline_core::{Dec, Fingerprint};
+use ledgeline_core::{Dec, Fingerprint, Journal};
 use serde::{Deserialize, Serialize};
 
 use crate::auto_wire::{AutoRuleFormIn, WireAutoRuleForm, form_from_wire, rule_from_text};
@@ -416,6 +415,12 @@ pub(crate) struct WireScenario {
     /// read under the main journal's types with these winning, so a client
     /// hands them back for the engine to read its edits the same way.
     account_types: BTreeMap<String, &'static str>,
+    /// What the file declares for itself, as hledger text: its `account`
+    /// directives the main journal doesn't repeat, its `commodity` and `D`
+    /// formats and its `decimal-mark` ([`Declarations::text`]). Opaque to a
+    /// client, which hands it back so a run, a render and a Save as read the
+    /// scenario under them as this read did. Empty for a seed.
+    declarations: String,
     /// The file's pieces, top to bottom: every line group,
     /// one-off, `=` rule, comment and piece of file text, each exactly once.
     /// A seed's is derived (every entry new, in seed order).
@@ -561,20 +566,23 @@ impl WireAutoRule {
 }
 
 impl WireScenario {
-    /// `declared` is the main journal's account types and `own` the scenario
-    /// file's; everything is read under the two merged. `piece_texts` is each
-    /// of the file's pieces' text, for the layout's `raw`; empty for a seed.
+    /// `declared` is the main `journal`'s account types; everything is read
+    /// under them and the scenario file's own merged. `piece_texts` is each of
+    /// the file's pieces' text, for the layout's `raw`; empty for a seed.
     ///
     /// A scenario with no layout (a seed) is sent with the one a save would
     /// derive for it ([`legacy_layout`] over an empty document), so a client
     /// is always handed a complete layout.
     fn new(
         scenario: &Scenario,
+        journal: &Journal,
         declared: &BTreeMap<String, AccountType>,
-        own: &BTreeMap<String, AccountType>,
         piece_texts: &[String],
     ) -> Self {
-        let declared = scenario_account_types(declared, own);
+        let declared = scenario_account_types(declared, &scenario.declares.types());
+        let declares = scenario
+            .declares
+            .beyond(&journal.accounts, !scenario.auto_rules.is_empty());
         let derived;
         let scenario = if scenario.layout.is_empty() {
             derived = legacy_layout(&ProjectionDoc::empty(&declared), scenario);
@@ -605,10 +613,12 @@ impl WireScenario {
                     .map(|rule| WireAutoRule::new(rule, &types))
                     .collect()
             },
-            account_types: own
+            account_types: declares
+                .types()
                 .iter()
                 .map(|(account, ty)| (account.clone(), ty.code()))
                 .collect(),
+            declarations: declares.text(),
             layout: scenario
                 .layout
                 .iter()
@@ -621,21 +631,21 @@ impl WireScenario {
 
     /// The scenario file `text` (named `source_name`, displayed as
     /// `fallback_name` when it has no `; projection:` marker), read under the
-    /// main journal's `declared` account types and `inherited` commodity
-    /// styles, as served.
+    /// main `journal`'s `declared` account types and its commodity styles, as
+    /// served: `$11,344` is eleven thousand under `commodity $1,000.00`.
     fn read(
         text: &str,
         source_name: &str,
         fallback_name: &str,
         declared: &BTreeMap<String, AccountType>,
-        inherited: &[(Commodity, AmountStyle)],
+        journal: &Journal,
     ) -> Result<Self, SerializeError> {
+        let inherited = &journal.commodity_styles;
         let ScenarioRead {
             scenario,
-            own_types,
             piece_texts,
         } = read_scenario_file(text, source_name, fallback_name, declared, inherited)?;
-        Ok(Self::new(&scenario, declared, &own_types, &piece_texts))
+        Ok(Self::new(&scenario, journal, declared, &piece_texts))
     }
 }
 
@@ -1259,9 +1269,13 @@ struct ScenarioIn {
     auto_rules: Vec<AutoRuleIn>,
     /// [`WireScenario::account_types`], handed back. Optional, so a body
     /// written before they travelled still decodes (as the main journal's
-    /// types alone).
+    /// types alone). They only add to what `declarations` types.
     #[serde(default)]
     account_types: BTreeMap<String, String>,
+    /// [`WireScenario::declarations`], handed back. Optional, so a scenario
+    /// built from nothing needs none.
+    #[serde(default)]
+    declarations: String,
     /// The file's pieces in order. Absent or empty: the save
     /// derives one ([`legacy_layout`]), which keeps every comment, disabled
     /// entry and piece of file text where it is in the file — what every
@@ -1547,9 +1561,16 @@ fn amount_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
 }
 
 /// [`amount_from_wire`] plus the lot and cost its `annotation` states, read
-/// under `styles` as the file will read them.
+/// under `styles` as the file will read them. It is laid out as `styles`
+/// declare its commodity, or with their `decimal-mark`: a number typed into a
+/// `decimal-mark ,` file has to be written `$100,00` there.
 fn annotated_from_wire(amount: &AmountIn, styles: &JournalStyles<'_>) -> Result<Amount, AppError> {
-    let decoded = amount_from_wire(amount)?;
+    let mut decoded = amount_from_wire(amount)?;
+    if let Some(declared) = styles.declared_style(&decoded.commodity) {
+        decoded.style.side = declared.side;
+        decoded.style.spaced = declared.spaced;
+    }
+    decoded.style.decimal_mark = Some(styles.decimal_mark_for(&decoded.commodity));
     match amount.annotation.as_deref() {
         None => Ok(decoded),
         Some(annotation) => {
@@ -1639,8 +1660,9 @@ struct DecodedScenario {
     /// The `=` rules, in order. `scenario`'s own `auto_rules` stay empty
     /// until [`Self::signed`] renders the forms.
     rules: Vec<DecodedAuto>,
-    /// The scenario file's own account types, as the body handed them back.
-    own_types: BTreeMap<String, AccountType>,
+    /// The formats its texts are read and written under: its own, over what
+    /// the main journal lends it ([`Declarations::styles`]).
+    formats: ReadUnder,
 }
 
 /// One `=` rule after decoding, with the block it came from and its key.
@@ -1661,18 +1683,15 @@ impl DecodedScenario {
     /// The scenario, each `entry` signed by its account's type: the main
     /// journal's `declared`, with the scenario's own winning — the types its
     /// [`WireScenario`] was read under.
-    fn signed(
-        self,
-        declared: &BTreeMap<String, AccountType>,
-        styles: &JournalStyles<'_>,
-    ) -> Result<Scenario, AppError> {
+    fn signed(self, declared: &BTreeMap<String, AccountType>) -> Result<Scenario, AppError> {
         let Self {
             mut scenario,
             entries,
             rules,
-            own_types,
+            formats,
         } = self;
-        let declared = scenario_account_types(declared, &own_types);
+        let styles = &JournalStyles::under(&formats);
+        let declared = scenario_account_types(declared, &scenario.declares.types());
         // Each edited rule rendered under the same types the outbound `form`
         // was read with, then validated exactly as a rule sent as text is.
         let types = AccountTypes::from_declared(declared.clone());
@@ -1713,12 +1732,12 @@ impl DecodedScenario {
 /// thousand lines in order to discover there are ten thousand of them is not
 /// that.
 ///
-/// `styles` is what the main journal lends a scenario
-/// ([`JournalStyles::lent_by`]), which a rule sent as text is read under —
-/// exactly as [`open_file`] read it.
+/// `inherited` is what the main journal lends a scenario, its declared
+/// commodity styles. A rule sent as text is read under them and the scenario's
+/// own declarations, exactly as [`open_file`] read it.
 fn scenario_from_wire(
     scenario: &ScenarioIn,
-    styles: &JournalStyles<'_>,
+    inherited: &[(Commodity, AmountStyle)],
 ) -> Result<DecodedScenario, AppError> {
     if scenario.lines.len() > MAX_LINES {
         return Err(AppError::BadRequest(format!(
@@ -1743,6 +1762,13 @@ fn scenario_from_wire(
             )));
         }
     }
+
+    let types = account_types_from_wire(&scenario.account_types)?;
+    let declares = Declarations::from_text(&scenario.declarations)
+        .and_then(|own| own.with_types(&types))
+        .map_err(refused)?;
+    let formats = declares.styles(inherited);
+    let styles = &JournalStyles::under(&formats);
 
     let lines = scenario
         .lines
@@ -1852,12 +1878,12 @@ fn scenario_from_wire(
         .collect::<Result<Vec<_>, AppError>>()?;
 
     let rules = auto_rules_from_wire(&scenario.auto_rules, styles)?;
-    let own_types = account_types_from_wire(&scenario.account_types)?;
 
     Ok(DecodedScenario {
         rules,
-        own_types,
+        formats,
         scenario: Scenario {
+            declares,
             comments: scenario
                 .comments
                 .iter()
@@ -2149,10 +2175,7 @@ pub(crate) async fn run(
     let value_in = conversion.target().cloned();
     // Decoded (and bounded) BEFORE a `compute` slot is claimed: a scenario we
     // are going to refuse must not first wait for a core.
-    let decoded = scenario_from_wire(
-        &request.scenario,
-        &JournalStyles::lent_by(&snapshot.journal),
-    )?;
+    let decoded = scenario_from_wire(&request.scenario, &snapshot.journal.commodity_styles)?;
 
     compute(move || {
         let journal = &snapshot.journal;
@@ -2161,11 +2184,13 @@ pub(crate) async fn run(
         // period `today` falls in, the interval, the lookback or `valueIn`
         // changes.
         let cache = &snapshot.projections;
-        let facts = cache.facts(journal)?;
-        let styles = JournalStyles::lent_by(journal);
+        let journal_facts = cache.facts(journal)?;
+        // The scenario's own `account` directives type the real accounts too,
+        // and key a real side of their own.
+        let facts = journal_facts.beside(journal, &decoded.scenario.declares.accounts);
         // Disabled entries are the engine's to leave out (`Scenario::active`),
         // and a body with no layout has none.
-        let scenario = checked_layout(decoded.signed(&facts.shape().declared, &styles)?)?;
+        let scenario = checked_layout(decoded.signed(&facts.shape().declared)?)?;
         let key = facts.key(&window.end, window.interval, lookback, value_in)?;
         let real = cache.side(journal, &facts, &key)?;
         // ONE expansion serves every reading: the cash series and runway are
@@ -2211,7 +2236,7 @@ pub(crate) async fn run(
         // `known_accounts`: hledger's `-E --declared`, widened to every
         // account the journal ever posts to.
         // The balance sheet's outline labels.
-        let names = account_names(journal);
+        let names = &facts.shape().names;
         let statement_opts = StatementOpts {
             valuation: Valuation::Market,
             bs_depth: None,
@@ -2278,7 +2303,7 @@ pub(crate) async fn run(
                     &compared_as_projected(compared),
                     &compared_income,
                     value_label,
-                    &names,
+                    names,
                 )?;
                 Some(WireComparison {
                     from: backtest_key.cutoff.clone(),
@@ -2304,7 +2329,7 @@ pub(crate) async fn run(
             compare,
             ..WireProjection::new(
                 &projection,
-                wire_statements(&statements, &income_statement, value_label, &names)?,
+                wire_statements(&statements, &income_statement, value_label, names)?,
             )
         })
     })
@@ -2353,12 +2378,7 @@ pub(crate) async fn seed(
             },
         )?;
         // A seed is no file, so it declares nothing of its own.
-        Ok(WireScenario::new(
-            &scenario,
-            &declared,
-            &BTreeMap::new(),
-            &[],
-        ))
+        Ok(WireScenario::new(&scenario, journal, &declared, &[]))
     })
     .await
 }
@@ -2371,7 +2391,7 @@ struct Writable {
     /// The main journal's declared account types: what a save reads the file
     /// under (the file's own declarations are merged over them as it reads).
     declared: BTreeMap<String, AccountType>,
-    /// `declared` with the body's `accountTypes` winning: what the scenario
+    /// `declared` with the scenario's own types winning: what the scenario
     /// was signed under, and what a render with no file to read classifies by.
     merged: BTreeMap<String, AccountType>,
 }
@@ -2385,14 +2405,10 @@ struct Writable {
 ///
 /// Blocking work (it walks the declared accounts and the history), so it is
 /// called inside `compute`.
-fn writable(
-    decoded: DecodedScenario,
-    journal: &ledgeline_core::Journal,
-) -> Result<Writable, AppError> {
+fn writable(decoded: DecodedScenario, journal: &Journal) -> Result<Writable, AppError> {
     let declared = declared_types(&account_decls(journal));
-    let merged = scenario_account_types(&declared, &decoded.own_types);
-    let styles = JournalStyles::lent_by(journal);
-    let scenario = decoded.signed(&declared, &styles)?;
+    let merged = scenario_account_types(&declared, &decoded.scenario.declares.types());
+    let scenario = decoded.signed(&declared)?;
     let history = History {
         txns: &journal.transactions,
         prices: &journal.prices,
@@ -2404,7 +2420,7 @@ fn writable(
     )?;
     let defaults = CounterDefaults::new(
         &history,
-        &AccountTypes::from_declared(declared.clone()),
+        &AccountTypes::from_declared(merged.clone()),
         &cutoff,
         scenario.cash.as_ref(),
         None,
@@ -2441,7 +2457,8 @@ pub(crate) struct WireRenderedEntry {
 /// write it new or edited: the editor's "Writes:" preview.
 ///
 /// The body is decoded and signed exactly as a save's ([`writable`]: the main
-/// journal's declared types and lent styles, the counter upgrade), then
+/// journal's declared types and lent styles with the scenario's own
+/// declarations over them, the counter upgrade), then
 /// [`render_entry`] writes it through the writer's own body path and re-reads
 /// it. A refusal is the writer's own sentence, as a `400`.
 ///
@@ -2460,10 +2477,7 @@ pub(crate) async fn render(
         )));
     }
     let snapshot = state.snapshot();
-    let decoded = scenario_from_wire(
-        &request.scenario,
-        &JournalStyles::lent_by(&snapshot.journal),
-    )?;
+    let decoded = scenario_from_wire(&request.scenario, &snapshot.journal.commodity_styles)?;
     let key = request.key;
     let Json(body) = compute(move || {
         let Writable {
@@ -2941,16 +2955,14 @@ fn open_file(
     id: &str,
     writable: bool,
     declared: &BTreeMap<String, AccountType>,
-    // The main journal's declared commodity styles: a scenario's amounts are
-    // read under them (`$11,344` is eleven thousand under `commodity $1,000.00`).
-    inherited: &[(Commodity, AmountStyle)],
+    journal: &Journal,
 ) -> Result<WireScenarioFile, AppError> {
     let (text, fingerprint) = read_file(found.path(), id)?;
     let name = found.path().as_path().to_string_lossy().to_string();
     // The FALLBACK display name is the filename's label, so a file with no
     // `; projection:` marker still opens with a name — "a file without it still
     // loads, and takes its name from its filename".
-    let scenario = WireScenario::read(&text, &name, &found.label, declared, inherited)
+    let scenario = WireScenario::read(&text, &name, &found.label, declared, journal)
         .map_err(|error| unreadable_file(id, &error))?;
     Ok(WireScenarioFile {
         id: id.to_string(),
@@ -2992,9 +3004,7 @@ fn create_scenario(
     id: &str,
     scenario: &Scenario,
     declared: &BTreeMap<String, AccountType>,
-    // The main journal's declared commodity styles: a scenario's amounts are
-    // read under them (`$11,344` is eleven thousand under `commodity $1,000.00`).
-    inherited: &[(Commodity, AmountStyle)],
+    journal: &Journal,
 ) -> Result<WireScenarioFile, AppError> {
     // `resolve_new`, since no scan can have found a file that is not there. It
     // is the only place in either crate that joins a caller's string onto the
@@ -3013,7 +3023,7 @@ fn create_scenario(
     } else {
         std::borrow::Cow::Borrowed(scenario)
     };
-    let text = new_file_with_styles(&scenario, &name, declared, inherited)
+    let text = new_file_with_styles(&scenario, &name, declared, &journal.commodity_styles)
         .map_err(|error| serialize_failed(id, &error))?;
 
     // A brand-new file, refusing to touch one that is already there:
@@ -3044,7 +3054,7 @@ fn create_scenario(
         })?;
 
     let label = label_for(id);
-    let written = WireScenario::read(&text, &name, &label, declared, inherited)
+    let written = WireScenario::read(&text, &name, &label, declared, journal)
         .map_err(|error| serialize_failed(id, &error))?;
     // The revision comes from what we WROTE, never from a re-read: a re-read
     // could pick up somebody else's write and hand this client a token for
@@ -3102,9 +3112,7 @@ fn update_scenario(
     revision: &str,
     scenario: &Scenario,
     declared: &BTreeMap<String, AccountType>,
-    // The main journal's declared commodity styles: a scenario's amounts are
-    // read under them (`$11,344` is eleven thousand under `commodity $1,000.00`).
-    inherited: &[(Commodity, AmountStyle)],
+    journal: &Journal,
 ) -> Result<WireScenarioFile, AppError> {
     // Security layer 2: a set scanned in THIS request, matched by exact string
     // equality. `root.join(id)` is unreachable from here.
@@ -3125,7 +3133,7 @@ fn update_scenario(
         return Err(stale(id));
     }
 
-    let doc = ProjectionDoc::parse_with_styles(&text, &name, declared, inherited)
+    let doc = ProjectionDoc::parse_with_styles(&text, &name, declared, &journal.commodity_styles)
         .map_err(|error| serialize_failed(id, &error))?;
     let mut scenario = with_file_text(&doc, scenario);
     // An amount sent without its `annotation` (a client from before the wire
@@ -3162,7 +3170,7 @@ fn update_scenario(
         // the more honest answer: the revision returned is the one that was
         // just checked against `revision`, over the very bytes this scenario
         // was rendered from.
-        let unchanged = WireScenario::read(&text, &name, &found.label, declared, inherited)
+        let unchanged = WireScenario::read(&text, &name, &found.label, declared, journal)
             .map_err(|error| serialize_failed(id, &error))?;
         return Ok(WireScenarioFile {
             id: id.to_string(),
@@ -3198,7 +3206,7 @@ fn update_scenario(
 
     // Deliberately NO `state.reopen_editor()`: it re-opens the main journal,
     // which a file the main journal does not include cannot have changed.
-    let written = WireScenario::read(&new_text, &name, &found.label, declared, inherited)
+    let written = WireScenario::read(&new_text, &name, &found.label, declared, journal)
         .map_err(|error| serialize_failed(id, &error))?;
     Ok(WireScenarioFile {
         id: id.to_string(),
@@ -3468,13 +3476,7 @@ pub(crate) async fn document(
             .excluding(&excluded);
         let found = discovery.resolve(&id).ok_or_else(|| unresolved(&id))?;
         let writable = writable_path(&sources, found.path().as_path());
-        open_file(
-            found,
-            &id,
-            writable,
-            &declared,
-            &snapshot.journal.commodity_styles,
-        )
+        open_file(found, &id, writable, &declared, &snapshot.journal)
     })
     .await?;
     Ok(no_store(body))
@@ -3506,10 +3508,7 @@ pub(crate) async fn save(
     // Decoded (and bounded) BEFORE the lock is taken and before a `compute`
     // slot is claimed: a scenario we are going to refuse must not first wait
     // for a core, and must not hold the write lock while it is refused.
-    let mut decoded = scenario_from_wire(
-        &request.scenario,
-        &JournalStyles::lent_by(&snapshot.journal),
-    )?;
+    let mut decoded = scenario_from_wire(&request.scenario, &snapshot.journal.commodity_styles)?;
     let today = today_utc();
     decoded.scenario.created = Some(
         decoded
@@ -3552,13 +3551,7 @@ pub(crate) async fn save(
         let discovery = Discovery::without_headers_in(Arc::clone(main.vault()), main.main())
             .excluding(&excluded);
         if revision == NEW_FILE_REVISION {
-            create_scenario(
-                &discovery,
-                &id,
-                &scenario,
-                &declared,
-                &snapshot.journal.commodity_styles,
-            )
+            create_scenario(&discovery, &id, &scenario, &declared, &snapshot.journal)
         } else {
             update_scenario(
                 &sources,
@@ -3567,7 +3560,7 @@ pub(crate) async fn save(
                 &revision,
                 &scenario,
                 &declared,
-                &snapshot.journal.commodity_styles,
+                &snapshot.journal,
             )
         }
     })

@@ -31,9 +31,9 @@ use ledgeline_core::projections::{
     project_backtest,
 };
 use ledgeline_core::projections::{
-    CommentStyle, CreateRefusal, Discovery, Growth, GrowthUnit, ItemKind, LineRole, LineSource,
-    Scenario, ScenarioAutoRule, ScenarioEvent, ScenarioLine, default_conflict, discover,
-    slug_filename, virtual_posting,
+    CommentStyle, CreateRefusal, Declarations, Discovery, Growth, GrowthUnit, ItemKind, LineRole,
+    LineSource, Scenario, ScenarioAutoRule, ScenarioEvent, ScenarioLine, default_conflict,
+    discover, slug_filename, virtual_posting,
 };
 use ledgeline_core::projections::{
     CounterDefaults, Forecast, ForecastOpts, ForecastOrigin, ForecastWindow, GENERATED_TAG,
@@ -820,6 +820,7 @@ fn cross_check_scenario() -> Scenario {
         layout: Vec::new(),
         auto_rules: Vec::new(),
         cash: None,
+        declares: Declarations::default(),
         is_default: false,
         name: "Cross check".to_string(),
         created: Some("2026-01-01".to_string()),
