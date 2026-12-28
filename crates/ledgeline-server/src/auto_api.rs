@@ -74,6 +74,7 @@
 //! applies to every transaction.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
@@ -551,6 +552,17 @@ fn save_rule(state: &AppState, request: &SaveRule) -> Result<WireAutoRules, AppE
     // Re-open so the next edit, and the listing below, see the new journal.
     if let Some(Err(error)) = state.reopen_editor() {
         eprintln!("ledgeline: the journal could not be re-read after a rule edit: {error}");
+        // The write landed, but the snapshot is the one from before it: answer
+        // from the journal the write was checked against, which holds the rule
+        // as saved. The next re-read that works brings the snapshot up to date.
+        let processed =
+            ledgeline_core::pipeline::processed(&Arc::new(reparsed), snapshot.auto.in_force);
+        return Ok(wire_rules(
+            &processed,
+            Some(&location),
+            &snapshot.auto,
+            state.editing_enabled(),
+        ));
     }
     Ok(listing(state))
 }
