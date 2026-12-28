@@ -835,3 +835,32 @@ fn settlement_never_offers_an_entry_it_could_not_tag() {
     let payments: Vec<&str> = payments.iter().map(|c| name(c.at.position)).collect();
     assert_eq!(payments, ["payment written here"]);
 }
+
+// hledger 2 sets a sale's gain aside when it balances the entry, by the
+// `type: G` accounts of the journal that includes the data.
+#[test]
+fn a_lot_sale_in_the_data_balances_by_the_journals_gain_accounts() {
+    let rules = "fields date, description\naccount1 assets:shares\namount1 -5 AAPL {$10} @ $15\n\
+                 account2 revenue:trading\naccount3 assets:cash\n";
+    let books = |declared: &str| {
+        let main = format!(
+            "{declared}\n2026-01-01 buy\n    assets:shares  5 AAPL {{$10}}\n    assets:cash\n\ninclude sale.csv\n"
+        );
+        read(
+            &mem(&[("sale.csv", "2026-02-01,sell\n"), ("sale.csv.rules", rules)])
+                .with_file("main.journal", main),
+        )
+    };
+    let parsed = books("account revenue:trading  ; type: G");
+    assert_eq!(
+        descriptions(&parsed),
+        ["buy", "sell"],
+        "{:?}",
+        parsed.journal.findings
+    );
+    // The declaration is what balances it.
+    assert_eq!(
+        descriptions(&books("account revenue:trading  ; type: R")),
+        ["buy"]
+    );
+}
