@@ -57,7 +57,8 @@
     // first navigation has finished, and `afterNavigate` never fires for it.
     // Restoring twice is harmless — it is the same parse of the same address.
     function restore(): void {
-        Object.assign(params, searchToParams(window.location.search, defaultSettingsParams()));
+        // Replaced, not merged: an address that names no rule outlines none.
+        params = searchToParams(window.location.search, defaultSettingsParams());
         restored = true;
     }
     afterNavigate(restore);
@@ -77,7 +78,8 @@
 <svelte:head><title>Ledgeline — Settings</title></svelte:head>
 
 <div class="flex flex-col gap-3">
-    <SettingsTabs bind:tab={params.tab} />
+    <!-- Choosing a tab names no rule either. -->
+    <SettingsTabs bind:tab={() => params.tab, (tab) => (params = {tab})} />
 
     <!-- One panel throwing must not take the tab strip with it: its message
          shows in its place, and another tab tries again. -->
