@@ -77,9 +77,9 @@ The tab also says whether `--auto` is on, and which config file says so. Change 
     assets:checking        *-0.08
 ```
 
-The `^…(:|$)` query matches the account and its subaccounts, but not a sibling such as `revenue:sales2`. The balancing posting gets an explicit amount, because hledger refuses a blank one that fires twice in one transaction.
+The `^…(:|$)` query matches the account and its subaccounts, but not a sibling such as `revenue:sales2`. A rule you wrote with a plain word, `= revenue:sales`, keeps it: hledger looks for the word anywhere in an account's name, so that rule also fires on `revenue:sales2`, and the form says **in its name**. **Match only this account and its subaccounts** changes it to the anchored query. The balancing posting gets an explicit amount, because hledger refuses a blank one that fires twice in one transaction.
 
-Numbers are written the way your journal reads them. In a journal with `decimal-mark ,`, or a comma-style `D` or `commodity` directive, 8% is written `*0,08` and a fixed amount `1500,50 EUR`. With a `.`, hledger would read those as 800% and 150050 EUR.
+Numbers are written the way your journal reads them where the rule stands, whatever a `decimal-mark` further down says. In a journal with `decimal-mark ,`, or a comma-style `D` or `commodity` directive, 8% is written `*0,08` and a fixed amount `1500,50 EUR`. With a `.`, hledger would read those as 800% and 150050 EUR.
 
 Leave **forecasts only** unticked for a rule about your recorded transactions. When it is ticked, the query gains `tag:_generated-transaction`, so hledger applies the rule only to `--forecast` transactions. Ledgeline doesn't forecast your main journal, so such a rule never adds anything here.
 
@@ -89,7 +89,7 @@ A rule's postings must balance, or hledger refuses the whole journal under `--au
 
 **+ Add a rule** appends a new rule to the end of your main journal file. hledger applies a rule to every transaction, wherever the rule sits in the file. **Delete** asks once more, then removes the rule and the blank line above it.
 
-Each save rewrites only that rule's lines. The rest of the file, including your comments and alignment, is left byte for byte as it was. Nothing is written if the file changed on disk since the list was read, or if the journal would no longer read. An open edit stays with its rule when other rules are added or removed around it. If the rule itself is changed or removed in the file, the editor closes and explains it to the user; your edit is not saved. A rule in a file Ledgeline can't write, such as a symlink, has no Edit button.
+Saving a rule without changing it leaves its text as it was. Otherwise a save rewrites only that rule's lines. The rest of the file, including your comments and alignment, is left byte for byte as it was. Nothing is written if the file changed on disk since the list was read, or if the journal would no longer read. An open edit stays with its rule when other rules are added or removed around it. If the rule itself is changed or removed in the file, the editor closes and explains it to the user; your edit is not saved. A rule in a file Ledgeline can't write, such as a symlink, has no Edit button.
 
 ## Problems a rule can cause
 

@@ -24,6 +24,7 @@ function mount(form: AutoRuleForm, sample: {commodity: string; quantity: {m: big
 
 const commission = (): AutoRuleForm => ({
     matchAccount: "revenue:sales",
+    matchAnywhere: false,
     extraQuery: "",
     postings: [{account: "expenses:commission", kind: "percent", percent: {m: 3n, p: 0}, amount: null}],
     counter: "assets:checking",
@@ -100,6 +101,34 @@ describe("COMPONENT AutoRuleEditor", () => {
         expect(form.counter).toBeNull();
         expect(form.comment).toBe("sales commission");
         expect(onChange).toHaveBeenCalled();
+    });
+
+    it("does not call passing through an account field an edit", async () => {
+        const {onChange} = mount(commission());
+        for (const label of ["Matched account for rule 1", "Account for posting 1 of rule 1", "Counter-account for rule 1"]) {
+            const field = screen.getByLabelText(label);
+            await fireEvent.focus(field);
+            await fireEvent.blur(field);
+        }
+        expect(onChange).not.toHaveBeenCalled();
+        await commit("Matched account for rule 1", "revenue:services");
+        expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it("says a plain-word rule matches the name anywhere, and narrows it on request", async () => {
+        const {form, onChange} = mount({...commission(), matchAnywhere: true});
+        const editor = screen.getByTestId("auto-rule-editor");
+        expect(editor.textContent).toContain("in its name");
+        expect(editor.textContent).not.toContain("or one of its subaccounts");
+        await commit("Percent for posting 1 of rule 1", "4");
+        expect(form.matchAnywhere).toBe(true);
+        onChange.mockClear();
+        await fireEvent.click(screen.getByRole("button", {name: "Match only this account and its subaccounts"}));
+        await tick();
+        expect(form.matchAnywhere).toBe(false);
+        expect(onChange).toHaveBeenCalledTimes(1);
+        expect(editor.textContent).toContain("or one of its subaccounts");
+        expect(screen.queryByRole("button", {name: "Match only this account and its subaccounts"})).toBeNull();
     });
 
     it("offers extra query terms on request, and shows them when the rule has some", async () => {

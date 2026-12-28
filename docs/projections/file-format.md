@@ -446,9 +446,11 @@ A rule edited here is saved in this form:
 ```
 
 - The query matches the account and its subtree only, never a sibling such
-  as `revenue:sales2`, and it is limited to forecasts in hledger as well. Any
-  extra query terms you add (**+ query terms**, for example `desc:acme` or
-  `amt:>1000`) follow it.
+  as `revenue:sales2`. A rule written with a plain word, `= revenue:sales`,
+  matches it anywhere in an account's name and keeps doing so, until you press
+  **Match only this account and its subaccounts**. The query is limited to
+  forecasts in hledger as well. Any extra query terms you add (**+ query
+  terms**, for example `desc:acme` or `amt:>1000`) follow it.
 - The counter-account gets the **opposite multiplier** rather than no amount,
   so hledger loads the file even when a rule fires twice in one transaction.
   For that reason a counter-account balances percentages, or fixed amounts in
@@ -465,6 +467,9 @@ A rule edited here is saved in this form:
   `(account)` postings, `*N CUR`, `%account`, posting comments, or an
   unsupported query. It is still applied and saved byte for byte. Edit it in
   the file.
+- If the projection file has its own `decimal-mark ,`, Ledgeline won't save a
+  rule whose numbers the file would misread, and says so. Edit that rule in the
+  file.
 - A rule that posts to an account no `account` directive declares and no
   transaction uses, such as `expesnses:people-costs:payroll-tax`, gets a
   warning naming the account. hledger accepts it, so Ledgeline does too, but it

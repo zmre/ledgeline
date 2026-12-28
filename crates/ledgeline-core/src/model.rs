@@ -1347,6 +1347,22 @@ pub struct AutoPostingRule {
     pub source_span: (SourcePos, SourcePos),
     /// The resolved file this rule was read from.
     pub source_file: PathBuf,
+    /// The directives in force where it stands, which say how its amounts are
+    /// read ([`crate::parse::JournalStyles::at_rule`]).
+    pub read_under: ReadUnder,
+}
+
+/// The number directives in force at one place in a journal: a later
+/// `decimal-mark ,` doesn't change how a rule above it is read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReadUnder {
+    /// The commodity styles declared by then, in declaration order.
+    /// [`Journal::commodity_styles`] keeps only each commodity's last one.
+    pub commodity_styles: Arc<[(Commodity, AmountStyle)]>,
+    /// The `decimal-mark` directive's mark.
+    pub decimal_mark: Option<char>,
+    /// The `D` directive's commodity.
+    pub default_commodity: Option<Commodity>,
 }
 
 /// A file the journal is read from that is not a journal: CSV data an

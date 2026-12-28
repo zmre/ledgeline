@@ -27,6 +27,8 @@ const MAX_AUTO_POSTINGS: usize = 50;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireAutoRuleForm {
     match_account: String,
+    /// [`AutoRuleForm::match_anywhere`].
+    match_anywhere: bool,
     extra_query: String,
     postings: Vec<WireFormPosting>,
     counter: Option<String>,
@@ -59,6 +61,7 @@ impl From<&AutoRuleForm> for WireAutoRuleForm {
     fn from(form: &AutoRuleForm) -> Self {
         Self {
             match_account: form.match_account.clone(),
+            match_anywhere: form.match_anywhere,
             extra_query: form.extra_query.clone(),
             postings: form
                 .postings
@@ -97,6 +100,9 @@ impl From<&AutoRuleForm> for WireAutoRuleForm {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AutoRuleFormIn {
     match_account: String,
+    /// Absent is `false`: the account and its subaccounts.
+    #[serde(default)]
+    match_anywhere: bool,
     #[serde(default)]
     extra_query: String,
     postings: Vec<FormPostingIn>,
@@ -231,6 +237,7 @@ pub(crate) fn form_from_wire(form: &AutoRuleFormIn) -> Result<AutoRuleForm, AppE
         .collect::<Result<Vec<_>, AppError>>()?;
     Ok(AutoRuleForm {
         match_account: form.match_account.trim().to_string(),
+        match_anywhere: form.match_anywhere,
         extra_query: form.extra_query.clone(),
         postings,
         counter: form

@@ -107,14 +107,14 @@
 //! section, so nothing a user can see moves.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::ops::Range;
 
 use crate::decimal::Dec;
 use crate::edit::render_amount;
 use crate::model::{
-    AccountName, Amount, AutoPostingRule, Commodity, Cost, CostKind, Lot, LotCost, PeriodKind,
-    PeriodicTransaction, Posting,
+    AccountName, Amount, AutoAmount, AutoPostingRule, Commodity, Cost, CostKind, Lot, LotCost,
+    PeriodKind, PeriodicTransaction, Posting,
 };
 use crate::parse::{self, ParseError};
 use crate::periodic::{MAX_ACCOUNT_BYTES, MAX_DESCRIPTION_BYTES};
@@ -3654,8 +3654,61 @@ pub fn write_scenario(
 ) -> Result<String, SerializeError> {
     let resolved = doc.resolve(scenario);
     let (text, want) = doc.render(&resolved)?;
-    confirm_round_trip(doc, &text, &want, source_name)?;
+    let written = confirm_round_trip(doc, &text, &want, source_name)?;
+    confirm_rule_amounts(doc, &resolved, &written)?;
     Ok(text)
+}
+
+/// Require each `=` rule this save wrote to read, where it now stands, as the
+/// numbers it was given. A rule is rendered and compared as TEXT, and a file
+/// with its own `decimal-mark ,` reads the `*0.12` of a 12% rule as 1200%.
+/// Rules the file already held are written byte for byte, so say what they
+/// said.
+fn confirm_rule_amounts(
+    doc: &ProjectionDoc,
+    scenario: &Scenario,
+    written: &Scenario,
+) -> Result<(), SerializeError> {
+    let numbers = |rule: &AutoPostingRule| -> Vec<Option<(Option<Commodity>, Dec)>> {
+        rule.postings
+            .iter()
+            .map(|posting| match &posting.amount {
+                AutoAmount::Fixed(amount) => {
+                    Some((Some(amount.commodity.clone()), amount.quantity.normalized()))
+                }
+                AutoAmount::Scale { factor, commodity } => Some((
+                    commodity.as_ref().map(|amount| amount.commodity.clone()),
+                    factor.normalized(),
+                )),
+                AutoAmount::Inferred => None,
+            })
+            .collect()
+    };
+    let held: HashSet<&str> = doc
+        .read
+        .auto_rules
+        .iter()
+        .map(|auto| auto.rule.raw.as_str())
+        .collect();
+    let misread = scenario
+        .auto_rules
+        .iter()
+        .map(|auto| &auto.rule)
+        .filter(|rule| !held.contains(rule.raw.as_str()))
+        .find(|rule| {
+            written
+                .auto_rules
+                .iter()
+                .any(|read| read.rule.raw == rule.raw && numbers(&read.rule) != numbers(rule))
+        });
+    match misread {
+        None => Ok(()),
+        Some(rule) => Err(SerializeError::Invalid(format!(
+            "this file's own `decimal-mark` or `commodity` directive would read the numbers of \
+             `= {}` differently, so edit that rule in the file",
+            rule.query.raw()
+        ))),
+    }
 }
 
 /// `text` with `\n` line ends written as `nl`.
@@ -3667,13 +3720,13 @@ fn with_newline(text: &str, nl: &str) -> String {
     }
 }
 
-/// Re-read `text` and require its layout to print as `want`.
+/// Re-read `text` and require its layout to print as `want`; what it read.
 fn confirm_round_trip(
     doc: &ProjectionDoc,
     text: &str,
     want: &[String],
     source_name: &str,
-) -> Result<(), SerializeError> {
+) -> Result<Scenario, SerializeError> {
     let written =
         scenario_from_text_with_styles(text, source_name, "", &doc.declared, &doc.inherited)?;
     // What the FILE states, read back with nothing assigned: a row whose tag
@@ -3681,7 +3734,7 @@ fn confirm_round_trip(
     // back with the id its position derives.
     let got = layout_prints(&written, &Tags::Literal)?;
     if want == got {
-        return Ok(());
+        return Ok(written);
     }
     // The first DIFFERING row, not both whole scenarios: these strings reach a
     // user, and a pair of thousand-line dumps is not a diagnostic.

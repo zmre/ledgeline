@@ -535,6 +535,7 @@ describe("UNIT scenarioModel — cloning", () => {
                     block: 1,
                     form: Object.freeze({
                         matchAccount: "expenses:rent",
+                        matchAnywhere: false,
                         extraQuery: "",
                         postings: Object.freeze([
                             Object.freeze({account: "expenses:rent-tax", kind: "percent" as const, percent: Object.freeze(dec(10, 0)), amount: null}),
@@ -696,6 +697,7 @@ describe("UNIT scenarioModel — descriptions", () => {
 describe("UNIT scenarioModel — automatic posting rules", () => {
     const form = () => ({
         matchAccount: "expenses:rent",
+        matchAnywhere: false,
         extraQuery: "",
         postings: [{account: "expenses:rent-tax", kind: "percent" as const, percent: dec(10, 0), amount: null}],
         counter: "assets:checking",
@@ -721,6 +723,7 @@ describe("UNIT scenarioModel — automatic posting rules", () => {
                 key: "auto:1",
                 form: {
                     matchAccount: "expenses:rent",
+                    matchAnywhere: false,
                     extraQuery: "",
                     postings: [{account: "expenses:rent-tax", kind: "percent", percent: {mantissa: "10", places: 0}, amount: null}],
                     counter: "assets:checking",
@@ -734,6 +737,7 @@ describe("UNIT scenarioModel — automatic posting rules", () => {
                 key: "auto:new-1",
                 form: {
                     matchAccount: "",
+                    matchAnywhere: false,
                     extraQuery: "",
                     postings: [{account: "", kind: "percent", percent: null, amount: null}],
                     counter: "assets:cash",

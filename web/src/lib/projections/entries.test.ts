@@ -310,7 +310,15 @@ describe("UNIT entries — the account filter", () => {
     });
 
     it("finds an automatic posting by the account it follows and the accounts it posts to", () => {
-        const form = {matchAccount: "expenses:rent", extraQuery: "", postings: [], counter: "liabilities:tax", comment: "", forecastOnly: true};
+        const form = {
+            matchAccount: "expenses:rent",
+            matchAnywhere: false,
+            extraQuery: "",
+            postings: [],
+            counter: "liabilities:tax",
+            comment: "",
+            forecastOnly: true,
+        };
         const scenario = {...file(), autoRules: file().autoRules.map((rule) => ({...rule, form}))};
         const keysFor = (root: string) =>
             entriesOf(scenario, DECLARED)

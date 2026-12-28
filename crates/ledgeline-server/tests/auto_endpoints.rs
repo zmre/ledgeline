@@ -478,6 +478,7 @@ async fn a_form_edit_rewrites_one_block_and_nothing_else() {
     let listed = &rule["form"];
     let form = json!({
         "matchAccount": listed["matchAccount"],
+        "matchAnywhere": listed["matchAnywhere"],
         "extraQuery": listed["extraQuery"],
         "postings": [{"account": "liabilities:tax:sales", "kind": "percent",
                       "percent": {"mantissa": "8", "places": 0}, "amount": null}],
@@ -496,7 +497,8 @@ async fn a_form_edit_rewrites_one_block_and_nothing_else() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let after = read(&dir, "rules.journal");
-    let new_block = "= ^revenue:sales(:|$)\n    liabilities:tax:sales  *0.08\n    assets:checking        *-0.08\n";
+    let new_block =
+        "= revenue:sales\n    liabilities:tax:sales  *0.08\n    assets:checking        *-0.08\n";
     assert_eq!(
         after,
         before.replace(rule["raw"].as_str().expect("raw"), new_block)
@@ -583,6 +585,159 @@ async fn a_stale_revision_or_block_is_a_409_and_writes_nothing() {
         assert_eq!(status, StatusCode::CONFLICT, "{change}: {body}");
     }
     assert_eq!(read(&dir, "rules.journal"), before);
+}
+
+/// The listing's form of `rule` as the editor sends it back, untouched.
+fn as_opened(rule: &Value) -> Value {
+    let form = rule["form"].clone();
+    assert!(form.is_object(), "{rule}");
+    form
+}
+
+/// `rule` replaced by `form`.
+async fn replace(state: &AppState, rule: &Value, form: Value) -> Value {
+    let (status, body) = put(
+        state,
+        json!({
+            "journalId": rule["journalId"],
+            "revision": rule["revision"],
+            "change": {"kind": "replace", "block": rule["block"], "was": rule["raw"],
+                       "rule": {"form": form}},
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+/// `rule`'s form with its first posting at `percent`.
+fn at_percent(rule: &Value, percent: &str) -> Value {
+    let mut form = as_opened(rule);
+    form["postings"][0]["percent"] = json!({"mantissa": percent, "places": 0});
+    form
+}
+
+/// A journal of `files` in a fresh directory, rules applied.
+fn journal_dir(files: &[(&str, &str)]) -> PathBuf {
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir()
+        .join("ledgeline-auto-endpoint-tests")
+        .join(format!("{}-written-{seq}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    std::fs::write(dir.join("hledger.conf"), "--auto\n").expect("conf");
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).expect("journal");
+    }
+    dir
+}
+
+/// A rule matching a plain word is looked for anywhere in an account's name,
+/// so it also fires on `revenue:sales-tax`. Saving it as it was opened leaves
+/// its text alone, a new rate leaves its query alone, and only asking for the
+/// subtree anchors it.
+#[tokio::test]
+async fn a_plain_word_rule_keeps_matching_what_it_matched() {
+    let rule = "= revenue:sales\n    liabilities:tax  *0.1\n    assets:cash\n";
+    let journal = format!(
+        "2026-01-01 sale\n    revenue:sales-tax  $-100\n    assets:cash\n\n{rule}\n; the end\n"
+    );
+    let dir = journal_dir(&[("main.journal", &journal)]);
+    let state = state_in(&dir);
+    let only = |body: Value| body["rules"][0].clone();
+
+    let listed = only(get(&state, "/api/auto-rules").await);
+    assert_eq!(listed["form"]["matchAnywhere"], true);
+    assert_eq!(listed["generated"], 2);
+    let saved = only(replace(&state, &listed, as_opened(&listed)).await);
+    assert_eq!(read(&dir, "main.journal"), journal);
+    assert_eq!(saved["generated"], 2);
+
+    let saved = only(replace(&state, &saved, at_percent(&saved, "12")).await);
+    assert_eq!(
+        saved["raw"],
+        "= revenue:sales\n    liabilities:tax  *0.12\n    assets:cash      *-0.12\n"
+    );
+    assert_eq!(saved["generated"], 2);
+
+    let mut narrowed = as_opened(&saved);
+    narrowed["matchAnywhere"] = json!(false);
+    let saved = only(replace(&state, &saved, narrowed).await);
+    assert!(
+        saved["raw"]
+            .as_str()
+            .is_some_and(|raw| raw.starts_with("= ^revenue:sales(:|$)\n")),
+        "{saved}"
+    );
+    assert_eq!(saved["generated"], 0);
+}
+
+/// A rule's amounts are written with the decimal mark in force where the rule
+/// stands. One that changes further down the file, or in a file included
+/// later, turned a 10% rule into 100% when it was next saved.
+#[tokio::test]
+async fn a_rule_is_written_in_the_decimal_mark_in_force_where_it_stands() {
+    let fee = |mark: &str, rate: &str| {
+        format!(
+            "= expenses:rent\n    expenses:fee  *0{mark}{rate}\n    assets:cash   *-0{mark}{rate}\n"
+        )
+    };
+    let rent = "2026-01-01 rent\n    expenses:rent  1000 EUR\n    assets:cash\n";
+    let above = |mark: &str, rate: &str, after: &str| {
+        format!(
+            "decimal-mark {mark}\n\n{}\ndecimal-mark {after}\n\n{rent}",
+            fee(mark, rate)
+        )
+    };
+    for (mark, after) in [(".", ","), (",", ".")] {
+        let dir = journal_dir(&[("main.journal", &above(mark, "1", after))]);
+        let state = state_in(&dir);
+        let rule = get(&state, "/api/auto-rules").await["rules"][0].clone();
+        let body = replace(&state, &rule, at_percent(&rule, "20")).await;
+        assert_eq!(read(&dir, "main.journal"), above(mark, "2", after));
+        assert_eq!(
+            body["rules"][0]["form"]["postings"][0]["percent"],
+            json!({"mantissa": "20", "places": 0})
+        );
+    }
+
+    // The same through a commodity's declared style, for a fixed amount.
+    let fixed = |amount: &str| {
+        format!(
+            "commodity 1,000.00 EUR\n\n= expenses:rent\n    expenses:fee  {amount}\n    \
+             assets:cash\n\ncommodity 1.000,00 EUR\n"
+        )
+    };
+    let dir = journal_dir(&[("main.journal", &fixed("1.50 EUR"))]);
+    let state = state_in(&dir);
+    let rule = get(&state, "/api/auto-rules").await["rules"][0].clone();
+    let mut form = as_opened(&rule);
+    form["comment"] = json!("late fee");
+    let body = replace(&state, &rule, form).await;
+    let raw = body["rules"][0]["raw"].as_str().expect("raw");
+    assert!(raw.contains("1.50 EUR") && !raw.contains("1,50"), "{raw}");
+
+    // An added rule goes by what is in force at the end of its own file, not
+    // of the journal that includes it.
+    let main = format!("include rules.journal\n\ndecimal-mark .\n\n{rent}");
+    let rules = format!("decimal-mark ,\n\n{}", fee(",", "1"));
+    let dir = journal_dir(&[("main.journal", &main), ("rules.journal", &rules)]);
+    let state = state_in(&dir);
+    let rule = get(&state, "/api/auto-rules").await["rules"][0].clone();
+    assert_eq!(rule["journalId"], "rules.journal");
+    let (status, body) = put(
+        &state,
+        json!({
+            "journalId": "rules.journal",
+            "revision": rule["revision"],
+            "change": {"kind": "add", "rule": {"form": at_percent(&rule, "30")}},
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        read(&dir, "rules.journal"),
+        format!("{rules}\n{}", fee(",", "3"))
+    );
 }
 
 /// A form saved into a `decimal-mark ,` journal is written with a comma, so

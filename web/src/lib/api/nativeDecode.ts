@@ -709,6 +709,7 @@ interface RawAutoRule {
 
 export interface RawAutoRuleForm {
     matchAccount?: unknown;
+    matchAnywhere?: boolean;
     extraQuery?: unknown;
     postings?: {account?: unknown; kind?: string; percent?: RawDec | null; amount?: RawScenarioAmount | null}[];
     counter?: string | null;
@@ -3204,6 +3205,7 @@ export function decodeAutoRuleForm(raw: RawAutoRuleForm, context: string): AutoR
     if (typeof raw !== "object" || !Array.isArray(raw.postings)) throw new ApiShapeError(`${context}: expected postings`);
     return Object.freeze({
         matchAccount: str(raw.matchAccount, `${context} matchAccount`),
+        matchAnywhere: decodeBoolean(raw.matchAnywhere, `${context} matchAnywhere`),
         extraQuery: str(raw.extraQuery, `${context} extraQuery`),
         postings: frozen(
             raw.postings.map((posting, i) => {

@@ -2865,6 +2865,7 @@ describe("UNIT nativeDecode — a scenario's auto rules", () => {
     const base = golden("projections-seed") as Record<string, unknown>;
     const form = {
         matchAccount: "revenue:sales",
+        matchAnywhere: false,
         extraQuery: "",
         postings: [
             {account: "expenses:commission", kind: "percent", percent: {mantissa: "35", places: 1}, amount: null},

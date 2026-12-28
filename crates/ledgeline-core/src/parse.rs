@@ -110,7 +110,7 @@ use crate::model::{
     AutoAmount, AutoPosting, AutoPostingRule, BalanceAssertion, Commodity, CommodityAlias,
     CommoditySide, Cost, CostKind, DataFile, DigitGroups, FindingKind, Journal, Lot, LotNotation,
     ParseFinding, PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Posting, PostingType,
-    SourcePos, Status, Tindex, Transaction,
+    ReadUnder, SourcePos, Status, Tindex, Transaction,
 };
 use crate::time::{TimeFormat, timeclock, timedot};
 use crate::vault::{LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
@@ -922,7 +922,20 @@ pub struct JournalStyles<'a> {
 }
 
 impl<'a> JournalStyles<'a> {
-    /// The styles an amount written into `journal` itself is read with.
+    /// The styles an amount written where `rule` stands is read with: only the
+    /// directives above it count.
+    #[must_use]
+    pub fn at_rule(rule: &'a AutoPostingRule) -> Self {
+        let under = &rule.read_under;
+        Self {
+            declared: &under.commodity_styles,
+            decimal_mark: under.decimal_mark,
+            default_commodity: under.default_commodity.as_ref(),
+        }
+    }
+
+    /// The styles an amount written at the end of `journal` itself is read
+    /// with.
     #[must_use]
     pub fn of(journal: &'a Journal) -> Self {
         Self {
@@ -1520,7 +1533,7 @@ fn parse_journal_source(
             // too). Where a rule applies is the caller's business — see
             // `AutoPostingRule`.
             "=" => {
-                let (rule, next) = parse_auto_rule(
+                let (mut rule, next) = parse_auto_rule(
                     &lines,
                     i,
                     ctx.amount_ctx(),
@@ -1528,6 +1541,22 @@ fn parse_journal_source(
                     &source_file,
                     &ctx.naming(),
                 )?;
+                // Styles are only ever added, so as many as the last rule's are
+                // the same ones, shared.
+                let commodity_styles = ctx
+                    .auto_rules
+                    .last()
+                    .map(|last| &last.read_under.commodity_styles)
+                    .filter(|styles| styles.len() == ctx.commodity_styles.len())
+                    .map_or_else(|| ctx.commodity_styles.as_slice().into(), Arc::clone);
+                rule.read_under = ReadUnder {
+                    commodity_styles,
+                    decimal_mark: ctx.default_decimal_mark,
+                    default_commodity: ctx
+                        .default_commodity
+                        .as_ref()
+                        .map(|(commodity, _)| commodity.clone()),
+                };
                 ctx.auto_rules.push(rule);
                 ctx.place_notes(&source_file, line_no, None);
                 i = next;
@@ -3849,6 +3878,7 @@ fn parse_auto_rule(
                 },
             ),
             source_file: source_file.to_path_buf(),
+            read_under: ReadUnder::default(),
         },
         j,
     ))

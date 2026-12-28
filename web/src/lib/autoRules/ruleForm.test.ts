@@ -9,6 +9,7 @@ const STYLES = new Map([["$", {side: "L" as const, spaced: false, precision: 2, 
 
 const commission = (): AutoRuleForm => ({
     matchAccount: "revenue:sales",
+    matchAnywhere: false,
     extraQuery: "",
     postings: [{account: "expenses:commission", kind: "percent", percent: {m: 3n, p: 0}, amount: null}],
     counter: "assets:checking",
@@ -21,6 +22,7 @@ describe("ruleForm", () => {
         const form = blankRuleForm("assets:checking");
         expect(form).toEqual({
             matchAccount: "",
+            matchAnywhere: false,
             extraQuery: "",
             postings: [{account: "", kind: "percent", percent: null, amount: null}],
             counter: "assets:checking",
@@ -82,6 +84,7 @@ describe("ruleForm", () => {
         });
         expect(ruleFormToWire(form)).toEqual({
             matchAccount: "revenue:sales",
+            matchAnywhere: false,
             extraQuery: "",
             postings: [
                 {account: "expenses:commission", kind: "percent", percent: {mantissa: "3", places: 0}, amount: null},

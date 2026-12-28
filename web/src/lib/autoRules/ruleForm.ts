@@ -37,8 +37,14 @@ export interface AutoRuleFormPosting {
 
 /** The engine's `AutoRuleForm`. */
 export interface AutoRuleForm {
-    /** The account (and subtree) whose postings fire the rule. */
+    /** The account whose postings fire the rule. */
     matchAccount: string;
+    /**
+     * Whether an account fires the rule by having `matchAccount` anywhere in
+     * its name, as hledger reads a plain word (`revenue:sales` also matches
+     * `revenue:sales-tax`), rather than by being it or one of its subaccounts.
+     */
+    matchAnywhere: boolean;
     /** Further hledger query terms; empty for none. */
     extraQuery: string;
     postings: AutoRuleFormPosting[];
@@ -58,6 +64,7 @@ export interface AutoRuleForm {
 /** `AutoRuleFormIn` on the wire. */
 export interface WireAutoRuleFormIn {
     matchAccount: string;
+    matchAnywhere: boolean;
     extraQuery: string;
     postings: {
         account: string;
@@ -76,7 +83,7 @@ export interface WireAutoRuleFormIn {
  * are; Settings passes `false` for the main journal's.
  */
 export function blankRuleForm(counter: string | null, forecastOnly = true): AutoRuleForm {
-    return {matchAccount: "", extraQuery: "", postings: [blankPosting()], counter, comment: "", forecastOnly};
+    return {matchAccount: "", matchAnywhere: false, extraQuery: "", postings: [blankPosting()], counter, comment: "", forecastOnly};
 }
 
 /** A new percentage posting. */
@@ -88,6 +95,7 @@ export function blankPosting(): AutoRuleFormPosting {
 export function cloneRuleForm(form: AutoRuleForm): AutoRuleForm {
     return {
         matchAccount: form.matchAccount,
+        matchAnywhere: form.matchAnywhere,
         extraQuery: form.extraQuery,
         postings: form.postings.map((posting) => ({
             account: posting.account,
@@ -136,6 +144,7 @@ export function ruleFormToWire(form: AutoRuleForm): WireAutoRuleFormIn {
     const counter = form.counter?.trim() ?? "";
     return {
         matchAccount: form.matchAccount.trim(),
+        matchAnywhere: form.matchAnywhere,
         extraQuery: form.extraQuery,
         postings: form.postings.map((posting) => ({
             account: posting.account.trim(),

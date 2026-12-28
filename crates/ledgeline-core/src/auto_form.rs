@@ -40,8 +40,11 @@
 //!
 //! Reading back, an amountless last posting is also a counter, so a
 //! hand-written rule in the manual's style is editable — and is written in the
-//! explicit form once edited. A plain account word (`revenue:sales`) is read as
-//! the match account too (an edit writes it anchored), and the forecast-only
+//! explicit form once edited. A plain account word (`revenue:sales`), which
+//! hledger looks for anywhere in an account's name, is read as the match
+//! account too, with [`AutoRuleForm::match_anywhere`] set, and written back as
+//! the word: anchoring it would stop the rule firing on
+//! `revenue:sales-tax`. The forecast-only
 //! tag, present or not, is [`AutoRuleForm::forecast_only`]. Anything else — virtual or
 //! status-marked postings, posting comments, a balance assertion, `*N CUR`
 //! re-denomination, a cost, `%account`, a multi-line comment, a query whose
@@ -127,6 +130,11 @@ pub struct AutoRuleForm {
     /// The account whose postings (and whose subaccounts' postings) the rule
     /// fires on.
     pub match_account: String,
+    /// Whether [`Self::match_account`] is looked for anywhere in an account's
+    /// name, as hledger reads a plain word, and so also fires the rule on
+    /// `revenue:sales-tax` for `revenue:sales`. Otherwise the query is anchored
+    /// to the account and its subaccounts.
+    pub match_anywhere: bool,
     /// Further query terms, ANDed or ORed as hledger combines them; empty for
     /// none. Normalized to single spaces between terms.
     pub extra_query: String,
@@ -273,7 +281,7 @@ fn render_unchecked(
     if form.postings.is_empty() {
         return refuse("an automatic posting rule needs at least one posting");
     }
-    let query = query_text(&form.match_account, &form.extra_query, form.forecast_only)?;
+    let query = query_text(form)?;
     let comment = form.comment.trim();
     if comment.chars().any(|c| c.is_control()) {
         return refuse("a rule's comment may not contain a line break or a control character");
@@ -436,26 +444,28 @@ fn check_account(account: &str) -> Result<(), FormError> {
 }
 
 /// The query a form writes: `^ACCOUNT(:|$) tag:_generated-transaction EXTRA`,
-/// or without the tag when `forecast_only` is false.
+/// the account as a plain word when it is matched anywhere, and without the
+/// tag when `forecast_only` is false.
 ///
 /// # Errors
 /// [`FormError`] for an account or term that cannot be written, or a query
 /// this engine cannot evaluate (it would be locked the moment it was saved).
-pub fn query_text(
-    match_account: &str,
-    extra_query: &str,
-    forecast_only: bool,
-) -> Result<String, FormError> {
-    let account = match_account.trim();
+pub fn query_text(form: &AutoRuleForm) -> Result<String, FormError> {
+    let account = form.match_account.trim();
     check_account(account)?;
-    let mut pattern = String::from("^");
+    let (start, end) = if form.match_anywhere {
+        ("", "")
+    } else {
+        ("^", SUBTREE)
+    };
+    let mut pattern = String::from(start);
     for c in account.chars() {
         if REGEX_META.contains(&c) {
             pattern.push('\\');
         }
         pattern.push(c);
     }
-    pattern.push_str(SUBTREE);
+    pattern.push_str(end);
     let term = if pattern.contains(char::is_whitespace) {
         if !pattern.contains('\'') {
             format!("'{pattern}'")
@@ -467,12 +477,12 @@ pub fn query_text(
     } else {
         pattern
     };
-    let mut query = if forecast_only {
+    let mut query = if form.forecast_only {
         format!("{term} {FORECAST_ONLY_TERM}")
     } else {
         term
     };
-    let extra = normalized_extra(extra_query)?;
+    let extra = normalized_extra(&form.extra_query)?;
     if !extra.is_empty() {
         query.push(' ');
         query.push_str(&extra);
@@ -533,7 +543,15 @@ pub fn form_from_rule(rule: &AutoPostingRule, types: &AccountTypes) -> Option<Au
     if rule.query.unsupported().is_some() {
         return None;
     }
-    let (match_account, extra_query, forecast_only) = split_query(rule.query.raw())?;
+    let QueryParts {
+        account:
+            AccountTerm {
+                account: match_account,
+                anywhere: match_anywhere,
+            },
+        extra: extra_query,
+        forecast_only,
+    } = split_query(rule.query.raw())?;
     // One comment line on the `=` line, or none.
     let comment = match rule.comment.strip_suffix('\n') {
         None if rule.comment.is_empty() => String::new(),
@@ -586,6 +604,7 @@ pub fn form_from_rule(rule: &AutoPostingRule, types: &AccountTypes) -> Option<Au
 
     Some(AutoRuleForm {
         match_account,
+        match_anywhere,
         extra_query,
         postings,
         counter,
@@ -635,8 +654,22 @@ fn balances(last: &AutoAmount, legs: &[crate::model::AutoPosting]) -> bool {
     }
 }
 
-/// `(match account, extra terms, forecast-only)` of a query a form can state.
-fn split_query(query: &str) -> Option<(String, String, bool)> {
+/// A query a form can state.
+struct QueryParts {
+    account: AccountTerm,
+    /// The other terms.
+    extra: String,
+    forecast_only: bool,
+}
+
+/// The account a query term names.
+struct AccountTerm {
+    account: String,
+    /// [`AutoRuleForm::match_anywhere`].
+    anywhere: bool,
+}
+
+fn split_query(query: &str) -> Option<QueryParts> {
     let terms = raw_terms(query)?;
     let at = terms.iter().position(|term| account_term(term).is_some())?;
     let account = account_term(&terms[at])?;
@@ -648,12 +681,16 @@ fn split_query(query: &str) -> Option<(String, String, bool)> {
         .collect::<Vec<_>>()
         .join(" ");
     let forecast_only = terms.iter().any(|term| is_forecast_only(term));
-    Some((account, extra, forecast_only))
+    Some(QueryParts {
+        account,
+        extra,
+        forecast_only,
+    })
 }
 
 /// The account a query term names, when it is `^ESCAPED(:|$)` or a plain
 /// account word, optionally quoted and optionally `acct:`-prefixed.
-fn account_term(term: &str) -> Option<String> {
+fn account_term(term: &str) -> Option<AccountTerm> {
     let unquoted = match term.chars().next() {
         Some(q @ ('\'' | '"')) => term.strip_prefix(q)?.strip_suffix(q)?,
         // Its value alone is quoted (`acct:'a b'`).
@@ -661,20 +698,21 @@ fn account_term(term: &str) -> Option<String> {
         _ => term,
     };
     let body = unquoted.strip_prefix("acct:").unwrap_or(unquoted);
-    let account = if let Some(anchored) = body.strip_prefix('^') {
+    let anchored = body.strip_prefix('^');
+    let account = if let Some(anchored) = anchored {
         unescape(anchored.strip_suffix(SUBTREE)?)?
     } else {
-        if body.contains(REGEX_META) {
-            return None;
-        }
         let first = body.split(':').next().unwrap_or_default();
         if body.split(':').count() > 1 && QUERY_PREFIXES.contains(&first) {
             return None;
         }
-        body.to_string()
+        unescape(body)?
     };
     check_account(&account).ok()?;
-    Some(account)
+    Some(AccountTerm {
+        account,
+        anywhere: anchored.is_none(),
+    })
 }
 
 /// A regex that is an escaped literal, as the literal; `None` when it holds
@@ -776,6 +814,7 @@ mod tests {
     ) -> AutoRuleForm {
         AutoRuleForm {
             match_account: match_account.to_string(),
+            match_anywhere: false,
             extra_query: String::new(),
             postings: postings
                 .iter()
@@ -1032,6 +1071,7 @@ mod tests {
         );
         let f = form_from_rule(&rule, &types()).expect("representable");
         assert_eq!(f.match_account, "revenue:sales");
+        assert!(f.match_anywhere);
         assert_eq!(f.extra_query, "");
         assert_eq!(
             f.postings,
@@ -1044,7 +1084,7 @@ mod tests {
         // Once edited it is written in the explicit form hledger always loads.
         let text = render(&f, &types(), &JournalStyles::default()).expect("renders");
         assert!(
-            text.starts_with("= ^revenue:sales(:|$) tag:_generated-transaction\n"),
+            text.starts_with("= revenue:sales tag:_generated-transaction\n"),
             "{text}"
         );
         assert!(
@@ -1171,6 +1211,32 @@ mod tests {
         );
     }
 
+    /// A plain word is looked for anywhere in a name, so it is written back as
+    /// one: anchored, the rule would stop firing on `revenue:sales-tax`.
+    #[test]
+    fn an_account_matched_anywhere_stays_that_way() {
+        for (query, account) in [
+            ("revenue:sales", "revenue:sales"),
+            ("'revenue:big sales' amt:>10", "revenue:big sales"),
+            (r"revenue:sales\.eu", "revenue:sales.eu"),
+        ] {
+            let text = format!("= {query}\n    expenses:fee  *-0.1\n    assets:cash   *0.1\n");
+            let f = form_from_rule(&rule_of(&text), &types()).expect("representable");
+            assert_eq!(f.match_account, account);
+            assert!(f.match_anywhere, "{query}");
+            let render = |f: &AutoRuleForm| render(f, &types(), &JournalStyles::default());
+            assert_eq!(render(&f).as_deref(), Ok(text.as_str()));
+            let anchored = AutoRuleForm {
+                match_anywhere: false,
+                ..f
+            };
+            let text = render(&anchored).expect("renders");
+            assert!(text.contains("(:|$)"), "{text}");
+            let back = form_from_rule(&rule_of(&text), &types()).expect("representable");
+            assert_eq!(back, anchored);
+        }
+    }
+
     /// A form has no place for a balance assertion, so a rule carrying one
     /// opens as text: an Edit → Save through the form would re-render it
     /// without the assertion and silently delete it from the journal.
@@ -1286,11 +1352,21 @@ mod tests {
                 proptest::option::of(account()),
                 proptest::sample::select(&["", "commission", "tax: payroll"][..]),
                 any::<bool>(),
+                any::<bool>(),
             )
                 .prop_map(
-                    |(match_account, extra, postings, counter, comment, forecast_only)| {
+                    |(
+                        match_account,
+                        extra,
+                        postings,
+                        counter,
+                        comment,
+                        forecast_only,
+                        match_anywhere,
+                    )| {
                         AutoRuleForm {
                             match_account,
+                            match_anywhere,
                             extra_query: extra.to_string(),
                             postings: postings
                                 .into_iter()
