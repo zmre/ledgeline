@@ -37,13 +37,10 @@
 //! - Price (`P`), periodic (`~`) and auto-posting (`=`) directives, and the
 //!   comment lines above a transaction.
 
-use crate::Dec;
-use crate::display::format_dec;
-use crate::edit::{format_transaction, render_commodity};
+use crate::display::commodity_directive;
+use crate::edit::format_transaction;
 use crate::journal_meta::report_styles;
-use crate::model::{
-    AccountDeclaration, AmountStyle, Commodity, CommoditySide, Journal, Transaction,
-};
+use crate::model::{AccountDeclaration, Commodity, Journal, Transaction};
 use crate::reports::account_matches;
 use std::collections::BTreeSet;
 
@@ -231,42 +228,13 @@ fn commodities(txns: &[Transaction]) -> BTreeSet<&Commodity> {
     used
 }
 
-/// `commodity $1,000.00`: a thousand in `style`, so the side, spacing, marks,
-/// grouping and precision are all stated. A whole-number style that groups
-/// digits ends in its decimal mark (`commodity 1.000, EUR`), or hledger would
-/// read the group mark as the decimal one; a style with no mark of its own (a
-/// commodity written once, as `1,000,000 ACME`) ends in the one its groups
-/// imply.
-fn commodity_directive(commodity: &str, style: &AmountStyle) -> String {
-    let thousand = Dec::new(1000 * 10_i128.pow(style.precision), style.precision);
-    let mut number = format_dec(thousand, style, style.precision);
-    if style.precision == 0
-        && let Some(groups) = style.digit_groups.as_deref()
-    {
-        number.push(
-            style
-                .decimal_mark
-                .unwrap_or_else(|| crate::parse::default_display_mark(Some(groups))),
-        );
-    }
-    if commodity.is_empty() {
-        return format!("commodity {number}");
-    }
-    let symbol = render_commodity(commodity);
-    let space = if style.spaced { " " } else { "" };
-    match style.side {
-        CommoditySide::Left => format!("commodity {symbol}{space}{number}"),
-        CommoditySide::Right => format!("commodity {number}{space}{symbol}"),
-    }
-}
-
 /// `account NAME  ; comment`, with any further comment lines indented under
 /// it. A declaration with aliases has its comment rebuilt from its tags,
 /// without the `alias:` ones. So does an account declared more than once: one
 /// directive carries every declaration's tags, the `type:` hledger takes first
 /// (`AccountDeclaration::tags`), so the export declares it once and means the
 /// same.
-fn account_directive(declared: &AccountDeclaration) -> String {
+pub(crate) fn account_directive(declared: &AccountDeclaration) -> String {
     let comment = if declared.aliases.is_empty() && declared.repeats.is_empty() {
         declared.comment.trim_end_matches('\n').to_string()
     } else {

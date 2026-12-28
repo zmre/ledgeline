@@ -1084,13 +1084,20 @@ pub(super) fn expand_from(
         let rules = scenario.auto_posting_rules();
         warnings.extend(auto_rule_warnings(&rules));
         let mut refused = vec![None; rules.len()];
+        // A `tag:` query sees the tags of the scenario file's own `account`
+        // directives, and never the main journal's: hledger gives a posting
+        // the tags its own file declares.
+        let account_tags = crate::wire::account_tag_map(&scenario.declares.accounts);
+        let inherited = |posting: &Posting| {
+            crate::wire::inherited_account_tags(&posting.account, &account_tags)
+        };
         let applied = txns
             .into_iter()
             .zip(&origins)
             .map(|(txn, origin)| match origin {
                 ForecastOrigin::Growth(_) => Ok(txn),
                 ForecastOrigin::Rule(_) | ForecastOrigin::Event(_) => {
-                    let (txn, fired) = crate::auto::apply_counted(&rules, &txn)?;
+                    let (txn, fired) = crate::auto::apply_counted_with(&rules, &txn, &inherited)?;
                     for (rule, amountless) in crate::auto::refused_amountless(&rules, &fired) {
                         refused[rule].get_or_insert(amountless);
                     }

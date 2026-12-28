@@ -574,6 +574,7 @@ export function cloneScenario(scenario: Scenario): Scenario {
         cash: scenario.cash,
         autoRules: scenario.autoRules.map((rule) => ({...rule, form: rule.form === null ? null : cloneRuleForm(rule.form)})),
         ...(scenario.accountTypes === undefined ? {} : {accountTypes: {...scenario.accountTypes}}),
+        ...(scenario.declarations === undefined ? {} : {declarations: scenario.declarations}),
         layout: scenario.layout.map((item) => ({...item})),
         comments: scenario.comments.map((comment) => ({...comment})),
         fixed: scenario.fixed.map((fixed) => ({...fixed})),
@@ -725,6 +726,8 @@ export function scenarioToWire(full: Scenario): WireScenarioIn {
         // The types every form above was served under, so the engine renders
         // an edited percentage with the sign the user saw.
         accountTypes: {...scenario.accountTypes},
+        // The file's own directives, so its amounts and rules read as they do there.
+        declarations: scenario.declarations ?? "",
         // The file's pieces in the list's order: the order IS the
         // file's, every disabled flag and attached comment travels on its item,
         // and file text goes back by key alone (the engine writes the file's

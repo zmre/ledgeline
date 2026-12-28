@@ -54,6 +54,7 @@ const fileBody = (revision: string, mantissa: string) => ({
         cash: null,
         autoRules: [],
         accountTypes: {},
+        declarations: "",
         layout: [],
         comments: [],
         fixed: [],

@@ -211,16 +211,33 @@ pub fn format_amount(commodity: &str, qty: Dec, style: &AmountStyle, max_decimal
 
 /// A `commodity` directive declaring `style` for `commodity`, as
 /// `commodity $1,000.00`: a thousand in that style, so the side, spacing,
-/// marks, grouping and precision are all stated. What a file read beside the
-/// main journal writes, since hledger lends no directive across sibling `-f`
-/// files (projection scenarios, the recognition file).
+/// marks, grouping and precision are all stated. What a file read apart from
+/// the main journal writes, since hledger lends no directive across sibling
+/// `-f` files (projection scenarios, the recognition file, an export).
+///
+/// A whole-number style ends in its decimal mark (`commodity 1.000, EUR`), or
+/// the one its groups imply when it has none of its own: without it hledger
+/// reads the group mark as the decimal one, and refuses `commodity 1000 EUR`.
 #[must_use]
 pub(crate) fn commodity_directive(commodity: &str, style: &AmountStyle) -> String {
     let thousand = Dec::new(1000 * 10_i128.pow(style.precision), style.precision);
-    format!(
-        "commodity {}",
-        format_amount(commodity, thousand, style, style.precision)
-    )
+    let mut number = format_dec(thousand, style, style.precision);
+    if style.precision == 0 {
+        number.push(
+            style.decimal_mark.unwrap_or_else(|| {
+                crate::parse::default_display_mark(style.digit_groups.as_deref())
+            }),
+        );
+    }
+    if commodity.is_empty() {
+        return format!("commodity {number}");
+    }
+    let symbol = crate::edit::render_commodity(commodity);
+    let space = if style.spaced { " " } else { "" };
+    match style.side {
+        CommoditySide::Left => format!("commodity {symbol}{space}{number}"),
+        CommoditySide::Right => format!("commodity {number}{space}{symbol}"),
+    }
 }
 
 #[cfg(test)]
@@ -228,6 +245,23 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
     use std::sync::Arc;
+
+    /// hledger 2.0.99 refuses `commodity 1000 JPY`, and under `commodity
+    /// ¥1,000` reads `¥1,500` as 1.5.
+    #[test]
+    fn a_whole_number_directive_ends_in_its_decimal_mark() {
+        for directive in [
+            "commodity 1000. JPY",
+            "commodity ¥1,000.",
+            "commodity 1.000, EUR",
+            "commodity $1,000.00",
+        ] {
+            let journal = crate::parse::parse_journal(&format!("{directive}\n"), "c.journal")
+                .expect("it parses");
+            let (commodity, style) = &journal.commodity_styles[0];
+            assert_eq!(commodity_directive(&commodity.0, style), directive);
+        }
+    }
 
     fn usd() -> AmountStyle {
         AmountStyle {

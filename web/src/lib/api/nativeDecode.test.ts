@@ -2841,6 +2841,7 @@ const SCENARIO_FILE = {
         cash: null,
         autoRules: [],
         accountTypes: {},
+        declarations: "",
         // What no golden can carry — a disabled item, a piece of
         // file text — so the rename sweep reaches every one of their keys.
         layout: [
@@ -2913,6 +2914,14 @@ describe("UNIT nativeDecode — a scenario's auto rules", () => {
         const scenario = decodeScenario({...base, accountTypes: {"hmrc:paye": "liability"}});
         expect(scenario.accountTypes).toEqual({"hmrc:paye": "liability"});
         expect(scenarioToWire(cloneScenario(scenario)).accountTypes).toEqual({"hmrc:paye": "liability"});
+    });
+
+    it("hands the scenario file's own declarations back exactly as served", () => {
+        const declarations = "commodity 1.000,00 EUR\ndecimal-mark ,\naccount gigs  ; type: R\n";
+        const scenario = decodeScenario({...base, declarations});
+        expect(scenario.declarations).toBe(declarations);
+        expect(scenarioToWire(cloneScenario(scenario)).declarations).toBe(declarations);
+        expect(() => decodeScenario(without(base, "declarations"))).toThrow(ApiShapeError);
     });
 
     it("refuses absent account types, or a type it does not know", () => {

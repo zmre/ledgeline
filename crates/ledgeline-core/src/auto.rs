@@ -81,7 +81,7 @@ pub fn apply_counted(
 /// 1.52 matches them (`= tag:taxable` fires on `expenses:food:lunch` under
 /// `account expenses:food ; taxable:yes`; a COMMODITY directive's tags do not
 /// reach a rule, verified 2026-10-28).
-fn apply_counted_with(
+pub(crate) fn apply_counted_with(
     rules: &[AutoPostingRule],
     txn: &Transaction,
     inherited: &dyn Fn(&Posting) -> Vec<(String, String)>,
@@ -624,7 +624,7 @@ pub fn rule_findings(journal: &Journal) -> Vec<RuleFinding> {
 /// Every account the journal names outside its `=` rules — declared, posted
 /// to by a written posting, or by a periodic rule — with every ancestor of
 /// each, since `expenses` exists wherever `expenses:food` does.
-fn known_accounts(journal: &Journal) -> std::collections::HashSet<&str> {
+pub(crate) fn known_accounts(journal: &Journal) -> std::collections::HashSet<&str> {
     let names = journal
         .accounts
         .iter()

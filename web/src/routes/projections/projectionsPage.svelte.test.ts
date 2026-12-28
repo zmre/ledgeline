@@ -52,6 +52,7 @@ const scenarioBody = (name: string, mantissa: string) => ({
     cash: null,
     autoRules: [],
     accountTypes: {},
+    declarations: "",
     layout: [],
     comments: [],
     fixed: [],

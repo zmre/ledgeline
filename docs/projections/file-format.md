@@ -365,7 +365,8 @@ hledger does not lend a `commodity` directive across sibling files, so
 `$11,344` as `$11.344`. When you save, Ledgeline therefore adds the main
 journal's directive to the projection file (`commodity $1,000.00`) for each
 commodity the file uses but doesn't declare. After that, hledger reads the
-file the same way however it's opened.
+file the same way however it's opened. A file with its own `decimal-mark` is
+read by that mark alone, so nothing is added to it.
 
 ## Automatic postings (`=` rules)
 
@@ -438,6 +439,11 @@ one, the scenario file's wins). An undeclared account is typed from its name
 `hmrc:paye`, the account is treated as growing with a positive amount. In that
 case the percentage is written exactly as you type it, so declare the account's
 type if it is really a liability.
+
+A type counts wherever it is declared. An account's other tags don't: a rule
+such as `= tag:taxable` sees the tags of the scenario file's own `account`
+lines, not the main journal's, as in hledger. Declare the account with that tag
+in the scenario file too.
 
 A rule edited here is saved in this form:
 

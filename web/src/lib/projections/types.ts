@@ -290,6 +290,13 @@ export interface Scenario {
      */
     accountTypes?: Readonly<Record<string, AccountType>>;
     /**
+     * What the scenario FILE declares for itself, as hledger text: its `account` directives, its `commodity`
+     * formats and its `decimal-mark`; empty for a seed. Opaque here and never edited: it goes back with the
+     * scenario, so a run, a render and a Save as read the entries the way the file does.
+     * Optional so a scenario built here needs none.
+     */
+    declarations?: string;
+    /**
      * The file's pieces, top to bottom: the list editor's order.
      * The engine always sends a complete one (a seed's is derived), and every
      * save and run sends it back (`scenarioToWire`).
