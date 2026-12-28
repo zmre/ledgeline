@@ -56,7 +56,14 @@ it("keeps a depth picked before hledger.conf has loaded, and starts the other ta
     await openTab("P&L");
     expect(slider().value).toBe("3");
 
-    // No depth was picked on this one.
+    // The other tabs had no depth picked on them: both are `hledger balance`.
+    await openTab("Accounts");
+    expect(slider().value).toBe("1");
+    await fireEvent.input(slider(), {target: {value: "4"}});
     await openTab("Net Worth");
     expect(slider().value).toBe("1");
+    // Picked since the file loaded, so coming back doesn't reset it.
+    await fireEvent.input(slider(), {target: {value: "5"}});
+    await openTab("Accounts");
+    expect(slider().value).toBe("5");
 });

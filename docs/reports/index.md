@@ -32,7 +32,7 @@ The grey bar under the tabs shows only the controls the current tab uses. Settin
 - **From** and **To** set the date range for the P&L and for Cash Flow. Both ends are inclusive. Each tab keeps its own range.
 - **Interval** on the P&L and Cash Flow is **Total**, **Monthly**, **Quarterly** or **Yearly**. Total gives one column for the whole range. The others give one column per period plus a Total column. On the P&L, Total also adds a Prior column and a % change.
 - **End**, **Interval** and **Periods** set the columns for Net Worth. End picks the date whose period is the last column, Interval picks monthly, quarterly or yearly periods, and Periods sets how many columns to show (up to 120). Net Worth has no Total option, because its columns are balances on a date.
-- **Account depth** limits how many levels of the account tree Cash Flow and Net Worth show.
+- **Account depth** limits how many levels of the account tree Cash Flow, Net Worth and Accounts show.
 - **Commodities** on the Balance Sheet, P&L, Accounts, Cash Flow and Net Worth picks the commodity amounts are shown in and which commodities the report includes. Each tab keeps its own. See [Commodities and valuation](#commodities-and-valuation).
 
 The defaults come from today's date. The Balance Sheet starts at today. The P&L covers the current calendar year at Interval Total. Cash Flow runs monthly from the 1st of the month 11 months back to today, which is 12 columns. Net Worth shows the last 5 years.

@@ -132,7 +132,7 @@
     });
     const conf = $derived(hledgerConf.value);
 
-    // Cash Flow and Net Worth take the config's depth as their control's
+    // Cash Flow, Net Worth and Accounts take the config's depth as their control's
     // default — once per tab and config revision, so it never fights a depth
     // the user then picks, and switching tabs back and forth leaves it alone.
     //

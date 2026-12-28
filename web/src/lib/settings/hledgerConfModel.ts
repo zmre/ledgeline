@@ -32,7 +32,7 @@ export const SECTION_LABELS: Record<ConfSection, string> = {
     balancesheet: "Balance Sheet",
     incomestatement: "P&L",
     cashflow: "Cash Flow",
-    balance: "Net Worth",
+    balance: "Net Worth and Accounts",
 };
 
 /** What a section's depth does on screen — BS/P&L have no depth control, so it opens their groups instead. */
@@ -43,7 +43,7 @@ export const SECTION_EFFECT: Record<ConfSection, string> = {
     cashflow:
         "The Cash Flow tab's default depth (a depth in the URL still wins). Per-account depths are written for hledger; the tab's single depth control uses the plain one.",
     balance:
-        "The Net Worth tab's default depth (hledger's `balance` command; a depth in the URL still wins). Per-account depths are written for hledger; the tab uses the plain one.",
+        "The Net Worth and Accounts tabs' default depth (hledger's `balance` command; a depth in the URL still wins). Per-account depths are written for hledger; the tabs use the plain one.",
 };
 
 function sectionForm(spec: DepthSpec): SectionForm {

@@ -1016,8 +1016,9 @@ pub enum DepthCommand {
     IncomeStatement,
     /// `[cashflow]` — the Cash Flow tab's depth control.
     CashFlow,
-    /// `[balance]` — the Net Worth tab's depth control (net worth is hledger's
-    /// `balance --historical` over assets and liabilities).
+    /// `[balance]` — the Accounts tab's depth control, and the Net Worth tab's
+    /// (net worth is hledger's `balance --historical` over assets and
+    /// liabilities).
     Balance,
 }
 

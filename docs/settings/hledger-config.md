@@ -59,7 +59,7 @@ There is one depth box for the general section and one for each report:
 | `[balancesheet]` | Balance Sheet | Sets which groups start expanded |
 | `[incomestatement]` | P&L | Sets which groups start expanded |
 | `[cashflow]` | Cash Flow | The default of the tab's depth control |
-| `[balance]` | Net Worth | The default of the tab's depth control |
+| `[balance]` | Net Worth and Accounts | The default of each tab's depth control |
 
 hledger reads a section only when its heading is the command's full name, spelled exactly as above. hledger silently ignores `[bs]`, `[is]`, `[cf]`, `[bal]` and `[BalanceSheet]`, and the tab warns you when it finds one. If the same heading appears twice, hledger reads only the last one, and the tab warns about that too. Options can also follow a heading on the same line, as in `[balancesheet] --depth 1`.
 
@@ -67,7 +67,7 @@ A report's own section overrides the general depth. Per-account depths from both
 
 **Per-account depths** (`--depth ACCOUNTREGEX=N`) set the depth for the accounts whose names match the pattern. The match is case-insensitive and can be anywhere in the name. If several patterns match one account, the one that matches furthest to the right in the name wins. For `assets:inv:broker:fund`, `broker=3` beats `inv=4`.
 
-### Cash Flow and Net Worth
+### Cash Flow, Net Worth and Accounts
 
 The section's plain depth is where the tab's depth control starts. A link that includes its own `depth=` keeps that depth. You can still change the depth on the report; Ledgeline applies the configured one again only when you next open the tab, or when the file changes. These tabs have a single depth control, so per-account depths in these sections apply to hledger in the terminal but not to Ledgeline.
 
