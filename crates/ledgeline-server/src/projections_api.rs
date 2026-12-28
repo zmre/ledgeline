@@ -2202,7 +2202,7 @@ pub(crate) async fn run(
         // the rules that run, never a disabled one.
         projection.warnings.extend(auto_rule_account_warnings(
             &scenario.active(),
-            facts.known_accounts(),
+            facts.named_accounts(),
         ));
         let statements = projected_statements(
             &real,

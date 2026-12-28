@@ -746,9 +746,9 @@ impl Scenario {
 }
 
 /// Unknown accounts for a projection run: a warning for each scenario rule posting
-/// to an account that neither the journal (`journal_known`: every declared
-/// account and every account a transaction uses) nor the scenario itself
-/// names — almost always a typo ([`crate::auto_form::unknown_account_warnings`]).
+/// to an account that neither the journal (`journal_known`:
+/// [`JournalFacts::named_accounts`]) nor the scenario itself declares or uses —
+/// almost always a typo ([`crate::auto_form::unknown_account_warnings`]).
 #[must_use]
 pub fn auto_rule_account_warnings(
     scenario: &Scenario,
@@ -758,6 +758,13 @@ pub fn auto_rule_account_warnings(
         return Vec::new();
     }
     let mut known = scenario.named_accounts();
+    known.extend(
+        scenario
+            .declares
+            .accounts
+            .iter()
+            .map(|declared| declared.name.0.clone()),
+    );
     known.extend(journal_known.iter().cloned());
     crate::auto_form::unknown_account_warnings(&scenario.auto_posting_rules(), &known)
 }

@@ -185,6 +185,15 @@ fn posted(run: &Value, account: &str) -> Vec<f64> {
         .collect()
 }
 
+fn warnings(run: &Value) -> Vec<&str> {
+    run["warnings"]
+        .as_array()
+        .expect("warnings")
+        .iter()
+        .map(|warning| warning.as_str().expect("text"))
+        .collect()
+}
+
 /// `scenario` with the first line's typed magnitude changed.
 fn with_entry(mut scenario: Value, mantissa: &str, places: u32) -> Value {
     scenario["lines"][0]["entry"] = json!({"mantissa": mantissa, "places": places});
@@ -521,6 +530,44 @@ async fn a_tag_rule_sees_the_scenario_s_own_account_tags() {
             }
         }
     }
+}
+
+/// Declared in the scenario, or used by a main journal `~` rule, is known.
+/// Posted to only by an `=` rule is not.
+#[tokio::test]
+async fn only_a_rule_account_nothing_names_is_warned_about() {
+    let main = format!(
+        "{MAIN}
+~ monthly
+    expenses:planned    $10
+    assets:checking
+
+= expenses:rent
+    (expenses:tpyo)    $1
+"
+    );
+    let scenario = "\
+account expenses:fee
+account liabilities:fee
+
+~ monthly from 2026-02-01
+    expenses:rent     $4200
+    assets:checking
+
+= expenses:rent tag:_generated-transaction
+    expenses:fee       *0.1
+    liabilities:fee   *-0.1
+    (expenses:planned)  $1
+    (expenses:tpyo)     $1
+";
+    let books = Books::new(&main, scenario);
+    let run = books.run_file(FILE).await;
+    let spelling: Vec<&str> = warnings(&run)
+        .into_iter()
+        .filter(|warning| warning.contains("check the spelling"))
+        .collect();
+    assert_eq!(spelling.len(), 1, "{spelling:?}");
+    assert!(spelling[0].contains("`expenses:tpyo`"), "{spelling:?}");
 }
 
 /// The declarations are text from a client, so nothing but the four

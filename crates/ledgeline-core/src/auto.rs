@@ -445,7 +445,7 @@ pub fn rule_findings(journal: &Journal) -> Vec<RuleFinding> {
 /// Every account the journal names outside its `=` rules — declared, posted
 /// to by a written posting, or by a periodic rule — with every ancestor of
 /// each, since `expenses` exists wherever `expenses:food` does.
-fn known_accounts(journal: &Journal) -> std::collections::HashSet<&str> {
+pub(crate) fn known_accounts(journal: &Journal) -> std::collections::HashSet<&str> {
     let names = journal
         .accounts
         .iter()

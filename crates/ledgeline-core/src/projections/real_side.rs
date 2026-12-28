@@ -97,6 +97,8 @@ pub struct JournalFacts {
     cost_inferred_table: PriceTable,
     /// Every declared account and every account a real transaction posts to.
     known: BTreeSet<String>,
+    /// [`Self::named_accounts`].
+    named: BTreeSet<String>,
     /// The scenario's `account` directives these facts were read with, beside
     /// the journal's ([`Self::beside`]). Empty for the journal alone.
     declares: Arc<[AccountDeclaration]>,
@@ -129,6 +131,10 @@ impl JournalFacts {
                         txn.postings.iter().map(|posting| posting.account.0.clone())
                     }),
                 )
+                .collect(),
+            named: crate::auto::known_accounts(journal)
+                .into_iter()
+                .map(str::to_string)
                 .collect(),
             declares: Arc::default(),
             shape: StatementShape::of(journal),
@@ -172,8 +178,16 @@ impl JournalFacts {
         &self.money
     }
 
-    /// Every declared account and every account a real transaction posts to —
-    /// what a scenario rule's accounts are checked against.
+    /// Every account the journal declares or uses outside its `=` rules: what
+    /// a scenario rule's accounts are checked against. Never one only an `=`
+    /// rule posted to, which would vouch for its own typo.
+    #[must_use]
+    pub fn named_accounts(&self) -> &BTreeSet<String> {
+        &self.named
+    }
+
+    /// Every declared account and every account a real transaction posts to,
+    /// for the Accounts reading's empty rows.
     #[must_use]
     pub fn known_accounts(&self) -> &BTreeSet<String> {
         &self.known
