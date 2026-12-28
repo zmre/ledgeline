@@ -88,7 +88,7 @@ export function regexProblem(regex: string): string | null {
     return null;
 }
 
-/** Every reason the form cannot be saved as it stands, one sentence each. */
+/** Every reason the form cannot be saved as it stands, one sentence each, naming the row it is about. */
 export function validateForm(form: ConfForm): string[] {
     const errors: string[] = [];
     for (const section of CONF_SECTIONS) {
@@ -96,13 +96,14 @@ export function validateForm(form: ConfForm): string[] {
         const label = SECTION_LABELS[section];
         if (all.trim() !== "" && parseDepth(all) === null) errors.push(`${label}: the depth must be a whole number from 0 to ${MAX_CONF_DEPTH}, or empty.`);
         const seen = new Set<string>();
-        for (const override of overrides) {
+        for (const [at, override] of overrides.entries()) {
+            const row = `${label}, per-account depth ${at + 1}`;
             const regex = override.regex.trim();
             const problem = regexProblem(regex);
-            if (problem !== null) errors.push(`${label}: the account pattern ${JSON.stringify(regex)} ${problem}.`);
-            if (parseDepth(override.depth) === null)
-                errors.push(`${label}: the depth for ${JSON.stringify(regex)} must be a whole number from 0 to ${MAX_CONF_DEPTH}.`);
-            if (seen.has(regex)) errors.push(`${label}: the account pattern ${JSON.stringify(regex)} is listed twice.`);
+            const pattern = regex === "" ? "the account pattern" : `the account pattern ${JSON.stringify(regex)}`;
+            if (problem !== null) errors.push(`${row}: ${pattern} ${problem}.`);
+            if (parseDepth(override.depth) === null) errors.push(`${row}: the depth must be a whole number from 0 to ${MAX_CONF_DEPTH}.`);
+            if (regex !== "" && seen.has(regex)) errors.push(`${row}: ${pattern} is listed twice.`);
             seen.add(regex);
         }
     }

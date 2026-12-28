@@ -268,7 +268,7 @@
                         use:reveal={{arm, key: clientErrors}}
                         data-testid="settings-hledger-conf-client-errors"
                     >
-                        {#each clientErrors as problem (problem)}
+                        {#each clientErrors as problem, i (i)}
                             <li>{problem}</li>
                         {/each}
                     </ul>

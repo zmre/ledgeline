@@ -70,6 +70,17 @@ describe("COMPONENT HledgerConfPanel", () => {
         expect(sent).toEqual([{revision: "rev-1", auto: true}]);
     });
 
+    it("lists the problems of two blank rows, and stays open", async () => {
+        await mountWith(hledgerConfBody());
+        const add = screen.getByTestId("settings-hledger-conf-add-override-cashflow");
+        await fireEvent.click(add);
+        await fireEvent.click(add);
+        await fireEvent.click(screen.getByTestId("settings-hledger-conf-save"));
+        const listed = screen.getByTestId("settings-hledger-conf-client-errors").querySelectorAll("li");
+        expect([...listed].map((li) => li.textContent)).toHaveLength(4);
+        expect(screen.getByTestId("settings-hledger-conf-save")).toBeDefined();
+    });
+
     it("refuses an unwritable pattern before a round trip", async () => {
         await mountWith(hledgerConfBody());
         const pattern = screen.getByLabelText("Account pattern");
