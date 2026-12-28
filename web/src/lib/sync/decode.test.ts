@@ -83,6 +83,9 @@ describe("UNIT sync decode", () => {
         expect(() => decodeSource({...bare, problem: {code: "nope", message: "x"}})).toThrow(/problem code/);
         const approve = {code: "needsApproval", message: "m", hosts: ["api.example.com"], fingerprint: "0123456789abcdef"};
         expect(decodeSource({...bare, problem: approve}).problem).toEqual(approve);
+        const idOffer = {line: "dedup uid %id", revision: "fedcba9876543210"};
+        expect(decodeSource({...bare, idOffer}).idOffer).toEqual(idOffer);
+        expect("idOffer" in decodeSource(bare)).toBe(false);
         expect(decodeSource({...bare, problem: {code: "error", message: "m"}}).problem).toEqual({code: "error", message: "m"});
         expect(() => decodeSource({...bare, problem: {...approve, hosts: [1]}})).toThrow(/hosts/);
         const status = wire(fixtureStatus()) as {connections: Record<string, unknown>[]};

@@ -12,7 +12,11 @@
      device hasn't allowed: its recipe came with the shared books) is said
      quietly too, with Allow on this device. Allow approves the recipe as
      shown: if it changed since, the server refuses and the row shows the new
-     hosts. -->
+     hosts.
+
+     A fetcher whose rules go by date, with a `dedup uid` line commented out,
+     is offered that line, with why. Go by id turns it on in the rules file;
+     nothing changes without the click. -->
 <script lang="ts">
     import {tick} from "svelte";
     import {storedChecked} from "#ui/components/storedChecked.js";
@@ -37,6 +41,8 @@
     let showSetup = $state(false);
     let confirmRemove = $state(false);
     let keepButton: HTMLButtonElement | undefined = $state();
+    let nowById = $state(false);
+    let byIdNote: HTMLElement | undefined = $state();
 
     async function act(run: () => Promise<{ok: boolean; failure?: {message: string}}>): Promise<void> {
         busy = true;
@@ -51,6 +57,15 @@
     const dismiss = (dismissed: boolean): Promise<void> => act(() => syncStore.dismiss("source", source.id, dismissed));
     const allow = (fingerprint: string): Promise<void> => act(() => syncStore.approveSource(source.id, fingerprint));
     const remove = (): Promise<void> => act(() => syncStore.removeSource(source.id));
+
+    async function goById(revision: string): Promise<void> {
+        await act(() => syncStore.useSourceIds(source.id, revision));
+        if (error !== null) return;
+        nowById = true;
+        await tick();
+        // The button is gone, so the keyboard would be left nowhere.
+        byIdNote?.focus();
+    }
 
     async function askRemove(): Promise<void> {
         confirmRemove = true;
@@ -134,6 +149,24 @@
                     {notice.problem.hint}
                 </span>{/if}
         </div>
+    {/if}
+
+    {#if source.idOffer !== undefined}
+        {@const offer = source.idOffer}
+        <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-muted" data-testid="sync-source-id-offer">
+            <div class="flex min-w-0 flex-1 basis-80 flex-col gap-0.5">
+                <p>New rows are found by date, so one that arrives late can be missed or imported twice. This source can go by each row's id instead.</p>
+                <p class="text-xs">
+                    Turns on <code class="font-mono">{offer.line}</code> in <code class="font-mono break-all">{source.rules}</code>. The hledger that comes with
+                    Ledgeline reads that line; the released hledger 2.0 can't.
+                </p>
+            </div>
+            <button type="button" class="btn btn-xs" disabled={busy || running || syncStore.running} onclick={() => void goById(offer.revision)}>
+                Go by id
+            </button>
+        </div>
+    {:else if nowById}
+        <p class="text-xs text-muted" role="status" tabindex="-1" bind:this={byIdNote}>Rows are now told apart by id.</p>
     {/if}
 
     {#if confirmRemove}

@@ -5,7 +5,17 @@
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {fakeSyncApi, startFakeSync, type FakeSyncApi} from "#lib/testing/fakeSyncApi.js";
-import {fixtureStatus, FIXTURE_NOW, payoutsFetcher, rejectedFetcher, reporterElsewhere, revokedProblem, sharedFetcher} from "../fixtures";
+import {
+    byDateFetcher,
+    fixtureStatus,
+    FIXTURE_NOW,
+    invoicesFetcher,
+    payoutsFetcher,
+    rejectedFetcher,
+    reporterElsewhere,
+    revokedProblem,
+    sharedFetcher,
+} from "../fixtures";
 import {syncStore} from "../syncStore.svelte";
 import type {WireSyncStatus} from "../types";
 
@@ -120,6 +130,39 @@ describe("COMPONENT Sources", () => {
         expect(allow.tagName).toBe("BUTTON");
         await fireEvent.click(allow);
         expect(api.approveSource).toHaveBeenCalledWith("partner-api", "0123456789abcdef");
+    });
+
+    it("offers to have a fetcher go by id, saying why, and does it on one click", async () => {
+        const status = fixtureStatus();
+        status.sources = [byDateFetcher()];
+        const api = await show(status);
+        const acme = row("acme-invoices");
+        const offer = within(acme).getByTestId("sync-source-id-offer");
+        expect(offer.textContent).toContain("missed or imported twice");
+        expect(offer.textContent).toContain("dedup uid %id in imports/rules/acme-invoices.rules");
+        expect(offer.textContent).toContain("released hledger 2.0 can't");
+        expect(within(acme).queryByTestId("sync-source-problem")).toBeNull();
+        expect(api.useSourceIds).not.toHaveBeenCalled();
+
+        const button = within(offer).getByRole("button", {name: "Go by id"});
+        button.focus();
+        api.status.mockResolvedValue({...status, sources: [invoicesFetcher()]});
+        await fireEvent.click(button);
+        expect(api.useSourceIds).toHaveBeenCalledWith("acme-invoices", "fedcba9876543210");
+        const done = await within(acme).findByText("Rows are now told apart by id.");
+        expect(within(acme).queryByTestId("sync-source-id-offer")).toBeNull();
+        await vi.waitFor(() => expect(document.activeElement).toBe(done));
+    });
+
+    it("keeps the offer and says why when the rules changed since", async () => {
+        const status = fixtureStatus();
+        status.sources = [byDateFetcher()];
+        const api = await show(status);
+        api.useSourceIds.mockRejectedValueOnce(new Error("the rules changed after this was offered"));
+        const acme = row("acme-invoices");
+        await fireEvent.click(within(acme).getByRole("button", {name: "Go by id"}));
+        expect((await within(acme).findByRole("alert")).textContent).toContain("the rules changed after this was offered");
+        expect(within(acme).getByTestId("sync-source-id-offer")).toBeTruthy();
     });
 
     it("shows a rejected sign-in as a problem with the command to copy", async () => {

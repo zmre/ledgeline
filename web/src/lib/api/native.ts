@@ -22,6 +22,7 @@ import type {
     WireManualUpdate,
     WireProblem,
     WireSourceApprove,
+    WireSourceUseIds,
     WireSourceCreate,
     WireSourcePatch,
 } from "#lib/sync/types.js";
@@ -2933,6 +2934,11 @@ export class LedgelineApi {
     /** Allow a fetcher on this device (stored per device): → `WireSourceStatus`. 409 when the recipe changed since it was shown. */
     syncApproveSource(id: string, body: WireSourceApprove): Promise<unknown> {
         return this.syncWrite("POST", `/api/sync/sources/${encodeURIComponent(id)}/approve`, body);
+    }
+
+    /** Turn on the `dedup uid` line a fetcher's rules have commented out: → `WireSourceStatus`. 409 when the rules changed since. */
+    syncUseSourceIds(id: string, body: WireSourceUseIds): Promise<unknown> {
+        return this.syncWrite("POST", `/api/sync/sources/${encodeURIComponent(id)}/use-ids`, body);
     }
 
     /** Hide or bring back a "Not set up on this device" notice (stored per device). */
