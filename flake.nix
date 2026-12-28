@@ -475,7 +475,8 @@
         // {
           LEDGELINE_HLEDGER = "${hledger2}/bin/hledger";
           cargoArtifacts = cargoArtifactsCi;
-          cargoTestExtraArgs = mobileFeature;
+          # `--no-fail-fast`: one red test binary shouldn't hide the next.
+          cargoTestExtraArgs = "--no-fail-fast ${mobileFeature}";
         }
         // lib.optionalAttrs hasRealSpa {
           preBuild = embedRealSpa + embedInvoicerSpa;
