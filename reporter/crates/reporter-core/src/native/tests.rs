@@ -227,6 +227,26 @@ fn several_journals_are_read_as_one() {
     assert_eq!(balances, [("Acme", dollars(6_000))]);
 }
 
+/// An account declared in two of the journals has both declarations' tags.
+#[test]
+fn an_account_declared_in_several_journals_keeps_every_tag() {
+    let books = inputs(
+        &[
+            (
+                "a.journal",
+                "account pantry  ; type: X, need: yes\n\n\
+                 2026-10-01 x\n    pantry  $3\n    assets:cash\n",
+            ),
+            ("b.journal", "account pantry  ; shop: local\n"),
+        ],
+        &["a.journal", "b.journal"],
+    );
+    for query in ["tag:need", "tag:shop", "type:X"] {
+        let table = run(&books, &format!("ledger {query} -e 2026-11-01")).expect("runs");
+        assert_eq!(table.rows.len(), 1, "{query}");
+    }
+}
+
 #[test]
 fn a_bad_aging_match_setting_is_an_error_not_the_default() {
     let books = inputs(

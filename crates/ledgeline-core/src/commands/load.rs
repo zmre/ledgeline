@@ -10,7 +10,11 @@
 //!   in `b` doesn't see the lots `a` bought, nor `a`'s `lots:` tag), balance
 //!   assertions (an assertion in `b` sees only `b`'s postings), `=` auto
 //!   posting rules and forecasting: each file's `~` rules forecast from the
-//!   day after that file's own last transaction.
+//!   day after that file's own last transaction. So do the tags postings
+//!   inherit from `account` and `commodity` directives
+//!   ([`crate::wire::settle_inherited_tags`]). Account types are each file's
+//!   too, but then joined by account: the last file to find a type for one
+//!   gives it for every file ([`NamedTypes::join`]).
 //! - **Numbering.** Transactions are numbered across the files in order:
 //!   each file's own transactions, timedot and timeclock entries among them
 //!   where they were read, then the transactions its `~` rules forecast.
@@ -39,7 +43,10 @@
 //! as any syntax it refuses does ([`read_checks`]); data only this engine
 //! won't read refuses it as unsupported.
 
+use std::sync::Arc;
+
 use crate::hledger_check::{Outcome, read_checks};
+use crate::lots::config::NamedTypes;
 use crate::model::{Journal, Tindex};
 use crate::parse::CliAliases;
 use crate::report_options::{Forecast, ReportOptions};
@@ -61,12 +68,23 @@ const FORECAST_DAYS: i64 = 180;
 pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, CommandError> {
     let aliases = CliAliases::parse(&options.aliases).map_err(CommandError::Invalid)?;
     let mut joined: Option<Journal> = None;
+    let mut types: Option<NamedTypes> = None;
     let mut numbered: u32 = 0;
     for raw in files {
         refuse_unread_csv(raw)?;
         let mut file = crate::pipeline::with_time_entries(raw);
         if !aliases.is_empty() {
             rename_accounts(&mut file, &aliases)?;
+        }
+        // One file's come from its declarations ([`account_types`]).
+        if files.len() > 1 {
+            // Before the forecast and `=` rules, as hledger does: an account
+            // only they post to isn't one this file finds a type for.
+            let own = NamedTypes::of_one_file(&file.accounts, &file.transactions);
+            match &mut types {
+                None => types = Some(own),
+                Some(so_far) => so_far.join(own),
+            }
         }
         if let Some(forecast) = &options.forecast {
             add_forecast(&mut file, forecast, options)?;
@@ -86,6 +104,9 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
             numbered += 1;
             txn.index = Tindex(numbered);
         }
+        if files.len() > 1 {
+            crate::wire::settle_inherited_tags(&mut file);
+        }
         joined = Some(match joined {
             None => file,
             Some(so_far) => join(so_far, file),
@@ -93,6 +114,7 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
     }
     let mut journal = joined
         .ok_or_else(|| CommandError::Invalid("a report needs at least one journal".to_string()))?;
+    journal.joined_types = types.map(Arc::new);
     super::cost::convert_split_postings(&mut journal, options)?;
     if options.lots {
         crate::lots::expand_lot_detail(&mut journal);
@@ -202,48 +224,88 @@ fn add_forecast(
     Ok(())
 }
 
-/// `later` added after `so_far`: its transactions, declarations and prices.
-/// A commodity's style and an account's declaration are the first file's
-/// that has one.
-fn join(mut so_far: Journal, later: Journal) -> Journal {
-    so_far.transactions.extend(later.transactions);
-    so_far.source_files.extend(later.source_files);
-    so_far.data_files.extend(later.data_files);
-    so_far
-        .periodic_transactions
-        .extend(later.periodic_transactions);
-    so_far.auto_rules.extend(later.auto_rules);
-    for declaration in later.accounts {
-        if !so_far.accounts.iter().any(|d| d.name == declaration.name) {
-            so_far.accounts.push(declaration);
+/// `later` added after `so_far`: its transactions (numbered as they were),
+/// rules, declarations and prices. A commodity's style is the first file's
+/// that has one. An account declared in both keeps its first place, with both
+/// files' declarations. What describes one file (its name, its leading
+/// comment, its `decimal-mark`) stays the first's.
+///
+/// Declarations are pooled: [`load`] settles what each file's give its own
+/// postings before it joins them.
+#[must_use]
+pub fn join(mut so_far: Journal, later: Journal) -> Journal {
+    // Destructured so a new `Journal` field is a compile error here rather
+    // than a silently dropped one.
+    let Journal {
+        source_name: _,
+        source_files,
+        data_files,
+        transactions,
+        time_transactions,
+        periodic_transactions,
+        auto_rules,
+        accounts,
+        aliases,
+        commodity_styles,
+        commodity_tags,
+        commodity_aliases,
+        declared_commodities,
+        assert_rules,
+        findings,
+        prices,
+        default_commodity,
+        decimal_mark: _,
+        leading_comment: _,
+        joined_types: _,
+    } = later;
+    so_far.source_files.extend(source_files);
+    so_far.data_files.extend(data_files);
+    so_far.transactions.extend(transactions);
+    so_far.time_transactions.extend(time_transactions);
+    so_far.periodic_transactions.extend(periodic_transactions);
+    so_far.auto_rules.extend(auto_rules);
+    for declaration in accounts {
+        match so_far
+            .accounts
+            .iter_mut()
+            .find(|first| first.name == declaration.name)
+        {
+            None => so_far.accounts.push(declaration),
+            Some(first) => crate::parse::join_declarations(first, declaration),
         }
     }
-    so_far.aliases.extend(later.aliases);
-    for (commodity, style) in later.commodity_styles {
+    so_far.aliases.extend(aliases);
+    for (commodity, style) in commodity_styles {
         if !so_far.commodity_styles.iter().any(|(c, _)| *c == commodity) {
             so_far.commodity_styles.push((commodity, style));
         }
     }
-    so_far.commodity_tags.extend(later.commodity_tags);
-    so_far.commodity_aliases.extend(later.commodity_aliases);
-    so_far.assert_rules.extend(later.assert_rules);
-    so_far.prices = crate::price_table::PriceTable::concat([&so_far.prices, &later.prices]);
-    so_far.default_commodity = so_far.default_commodity.or(later.default_commodity);
+    so_far.commodity_tags.extend(commodity_tags);
+    so_far.commodity_aliases.extend(commodity_aliases);
+    for commodity in declared_commodities {
+        if !so_far.declared_commodities.contains(&commodity) {
+            so_far.declared_commodities.push(commodity);
+        }
+    }
+    so_far.assert_rules.extend(assert_rules);
+    so_far.findings.extend(findings);
+    so_far.prices = crate::price_table::PriceTable::concat([&so_far.prices, &prices]);
+    so_far.default_commodity = so_far.default_commodity.or(default_commodity);
     so_far
 }
 
 /// The journal's account types, by the rule every reader shares: an account's
 /// declared type, else its nearest declared ancestor's, else the one its name
-/// implies. hledger differs in one case on purpose: with
+/// implies. A journal of several files has its own
+/// ([`Journal::joined_types`]). hledger differs in one case on purpose: with
 /// `assets:bank:checking` declared `type: C` it stops reading other names as
 /// Cash, so `assets:bank:savings` is an Asset there unless `type: A` is
 /// declared too (2.0.99, 2026-12-27).
-pub(crate) fn account_types(journal: &Journal) -> crate::lots::config::Config {
-    crate::lots::config::Config::from_parts(
-        &journal.transactions,
-        &journal.accounts,
-        &journal.commodity_tags,
-    )
+pub(crate) fn account_types(journal: &Journal) -> Arc<NamedTypes> {
+    journal
+        .joined_types
+        .clone()
+        .unwrap_or_else(|| Arc::new(NamedTypes::of(&journal.accounts, &journal.transactions)))
 }
 
 /// hledger's `journalAccountForType`: the first account declared with type
@@ -253,7 +315,7 @@ pub(crate) fn account_types(journal: &Journal) -> crate::lots::config::Config {
 /// `default`.
 pub(crate) fn account_for_type(
     journal: &Journal,
-    types: &crate::lots::config::Config,
+    types: &NamedTypes,
     account_type: crate::lots::config::AcctType,
     default: &str,
 ) -> String {

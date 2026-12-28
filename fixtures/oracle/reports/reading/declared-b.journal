@@ -1,0 +1,28 @@
+; The other -f file (synthetic). It posts to declared-a.journal's accounts and
+; declares only `pantry`, again, with a tag of its own. `assets:wallet` is
+; named as a plain asset, so this file finds another type for it than the
+; other declares; `pantry`, `trips` and `shares` have none by name.
+
+account pantry             ; shop: local
+
+~ monthly from 2026-01
+    pantry             $100.00
+    trips               $20.00
+    assets:wallet
+
+2026-01-08 corner shop
+    pantry              $20.00
+    assets:wallet
+
+2026-01-09 walk
+    trips                 3 mi
+    trips:log            -3 mi
+
+2026-02-02 opening
+    shares             $300.00
+    assets:wallet     $1000.00
+    equity:opening
+
+2026-02-14 sweets  ; need: gift
+    pantry:treats        $9.00
+    assets:wallet

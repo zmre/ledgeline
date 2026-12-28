@@ -395,8 +395,7 @@ pub(super) fn select(
     // A `balance:` term tests each account's balance from the start.
     let start = (!from_the_start(options) && !options.query.rows().has_balance())
         .then_some(first.start.as_str());
-    let account_tags = crate::wire::account_tag_map(&journal.accounts);
-    let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
+    let (account_tags, commodity_tags) = crate::wire::inherited_tag_maps(journal);
     let tags_of = |posting: &Posting| {
         crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
     };

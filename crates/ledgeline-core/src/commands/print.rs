@@ -23,9 +23,10 @@
 //!   fields, as `balance` names it ([`super::balance::Pivot`]).
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use crate::hledger::json;
-use crate::lots::config::Config;
+use crate::lots::config::NamedTypes;
 use crate::model::{AmountStyle, Commodity, Journal, Posting, Transaction};
 use crate::query::Sight;
 use crate::report_options::ReportOptions;
@@ -89,7 +90,7 @@ pub struct Selector<'j> {
     options: &'j ReportOptions,
     account_tags: HashMap<&'j str, &'j [(String, String)]>,
     commodity_tags: HashMap<&'j str, &'j [(String, String)]>,
-    types: Config,
+    types: Arc<NamedTypes>,
     /// The commodities' display styles, read only for a `find:` query.
     styles: Option<BTreeMap<Commodity, AmountStyle>>,
 }
@@ -98,10 +99,11 @@ impl<'j> Selector<'j> {
     /// What `print` with `options` selects from `journal`.
     #[must_use]
     pub fn new(journal: &'j Journal, options: &'j ReportOptions) -> Self {
+        let (account_tags, commodity_tags) = crate::wire::inherited_tag_maps(journal);
         Self {
             options,
-            account_tags: crate::wire::account_tag_map(&journal.accounts),
-            commodity_tags: crate::wire::commodity_tag_map(&journal.commodity_tags),
+            account_tags,
+            commodity_tags,
             types: super::load::account_types(journal),
             styles: options
                 .query
