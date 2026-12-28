@@ -7,7 +7,8 @@
 //! only inside the span it names, and every other byte of the file comes out
 //! the slice it went in as. The only spans touched are one block's whole
 //! extent (a replace or a delete, the delete taking one now-redundant blank
-//! line with it) or the end of the file (an append).
+//! line with it) or the end of the file (an append). What is written ends its
+//! lines as the file does, `\r\n` or `\n`.
 //!
 //! Where each block is comes from the PARSER ([`AutoPostingRule::source_span`]),
 //! never from a second scan here that could disagree with it about where a
@@ -19,6 +20,7 @@
 
 use std::ops::Range;
 
+use crate::edit::{dominant_line_terminator, with_line_terminator};
 use crate::model::AutoPostingRule;
 
 /// One change to one file's `=` blocks. `text` is a whole block, `=` line
@@ -89,31 +91,39 @@ pub fn apply(text: &str, spans: &[Range<usize>], edit: &RuleEdit) -> Result<Stri
             .cloned()
             .ok_or(RuleEditError::NoSuchBlock(block))
     };
+    let eol = dominant_line_terminator(text.as_bytes());
+    let block_text = |new: &str| with_line_terminator(&terminated(new), eol);
     Ok(match edit {
         RuleEdit::Replace { block, text: new } => {
             let span = span(*block)?;
-            splice(text, span, &terminated(new))
+            splice(text, span, &block_text(new))
         }
         RuleEdit::Remove { block } => {
             let mut span = span(*block)?;
             // A block between two blank lines (or a blank line and the end)
             // leaves two in a row; take the one above with it.
-            let blank_above = text[..span.start].ends_with("\n\n") || &text[..span.start] == "\n";
-            let blank_below = span.end == text.len() || text[span.end..].starts_with('\n');
-            if blank_above && blank_below {
-                span.start -= 1;
+            let above = &text[..span.start];
+            let blank_above = ["\r\n", "\n"].into_iter().find(|blank| {
+                above
+                    .strip_suffix(blank)
+                    .is_some_and(|rest| rest.is_empty() || rest.ends_with('\n'))
+            });
+            let below = &text[span.end..];
+            let blank_below = below.is_empty() || below.starts_with(['\n', '\r']);
+            if let Some(blank) = blank_above.filter(|_| blank_below) {
+                span.start -= blank.len();
             }
             splice(text, span, "")
         }
         RuleEdit::Append { text: new } => {
             let mut out = text.to_string();
             if !out.is_empty() && !out.ends_with('\n') {
-                out.push('\n');
+                out.push_str(eol);
             }
-            if !out.is_empty() && !out.ends_with("\n\n") {
-                out.push('\n');
+            if !out.is_empty() && !out.ends_with("\n\n") && !out.ends_with("\n\r\n") {
+                out.push_str(eol);
             }
-            out.push_str(&terminated(new));
+            out.push_str(&block_text(new));
             out
         }
     })
@@ -142,11 +152,13 @@ pub fn expected_raws(before: &[String], edit: &RuleEdit) -> Result<Vec<String>, 
     Ok(out)
 }
 
+/// `block` with `\n` line ends, its last line's included: a rule's `raw`.
 fn terminated(block: &str) -> String {
+    let block = block.replace("\r\n", "\n");
     if block.ends_with('\n') {
-        block.to_string()
+        block
     } else {
-        format!("{block}\n")
+        block + "\n"
     }
 }
 
@@ -249,6 +261,40 @@ mod tests {
             )
             .expect("applies");
             assert_eq!(out, want, "{text:?}");
+        }
+    }
+
+    /// In a file with Windows line ends every edit gives what it gives in the
+    /// `\n` one, with the file's own line ends throughout.
+    #[test]
+    fn a_crlf_file_keeps_its_line_ends() {
+        let crlf = |text: &str| text.replace('\n', "\r\n");
+        let rule = "= a\n    (c)  *1\n    (d)  *2";
+        let sources = [
+            JOURNAL,
+            "account revenue:sales\n\n= food\n    (b)  *-1\n\n= rent\n    (b)  *-1\n",
+            "\n= food\n    (b)  *-1\n",
+            "2026-01-05 x\n    a  1\n    b\n\n= a\n    (c)  *1",
+        ];
+        for source in sources {
+            let windows = crlf(source);
+            let at = |text: &str| block_spans(text, &rules(text));
+            let mut edits = vec![RuleEdit::Append {
+                text: rule.to_string(),
+            }];
+            for block in 0..rules(source).len() {
+                edits.push(RuleEdit::Remove { block });
+                for text in [rule.to_string(), crlf(rule)] {
+                    edits.push(RuleEdit::Replace { block, text });
+                }
+            }
+            for edit in edits {
+                assert_eq!(
+                    apply(&windows, &at(&windows), &edit).expect("applies"),
+                    crlf(&apply(source, &at(source), &edit).expect("applies")),
+                    "{edit:?} in {source:?}"
+                );
+            }
         }
     }
 
