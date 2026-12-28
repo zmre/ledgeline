@@ -165,6 +165,7 @@ pub fn apply_journal(journal: &Journal) -> Journal {
         default_commodity,
         decimal_mark,
         leading_comment,
+        joined_types,
     } = journal;
     let account_tags = crate::wire::account_tag_map(accounts);
     let inherited =
@@ -221,6 +222,7 @@ pub fn apply_journal(journal: &Journal) -> Journal {
         default_commodity: default_commodity.clone(),
         decimal_mark: *decimal_mark,
         leading_comment: leading_comment.clone(),
+        joined_types: joined_types.clone(),
     }
 }
 

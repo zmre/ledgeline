@@ -692,3 +692,107 @@ fn print_gives_a_total_cost_the_sign_hledger_does() {
         .collect();
     assert_eq!(totals, [-11.0, 11.0, -11.0]);
 }
+
+/// hledger works out tags and account types in each `-f` file, before
+/// joining them: a file's declarations give no tags to another's postings,
+/// and an account's type is the one the last file to find any gives it.
+#[test]
+fn each_file_s_declarations_give_tags_and_types_to_itself() {
+    let declares = journal(
+        "declares.journal",
+        "account pantry  ; type: X, need: yes\n\
+         account assets:wallet  ; type: C\n\
+         commodity 1. mi  ; unit: distance\n\
+         \n\
+         2026-01-01 mine\n    pantry  $1\n    assets:wallet\n\
+         \n\
+         2026-01-02 my ride\n    trips  1 mi\n    trips:log\n",
+    );
+    let uses = journal(
+        "uses.journal",
+        "account pantry  ; shop: local\n\
+         \n\
+         2026-01-03 theirs\n    pantry  $2\n    assets:wallet\n\
+         \n\
+         2026-01-04 their ride\n    trips  2 mi\n    trips:log\n",
+    );
+    let shown = |files: &[&Journal], query: &str| -> Vec<String> {
+        printed(files, &[], &[query])
+            .into_iter()
+            .map(|txn| txn.description)
+            .collect()
+    };
+    let either: [[&Journal; 2]; 2] = [[&declares, &uses], [&uses, &declares]];
+    for files in &either {
+        assert_eq!(shown(files, "tag:need"), ["mine"]);
+        assert_eq!(shown(files, "tag:shop"), ["theirs"]);
+        assert_eq!(shown(files, "tag:unit"), ["my ride"]);
+        // `uses` finds no type for `pantry`, so the other's stands.
+        assert_eq!(shown(files, "type:X"), ["mine", "theirs"]);
+    }
+    // `uses` reads `assets:wallet` as an asset by its name.
+    assert_eq!(shown(&either[0], "type:C"), Vec::<String>::new());
+    assert_eq!(shown(&either[1], "type:C"), ["mine", "theirs"]);
+
+    let theirs = &printed(&either[0], &[], &["desc:theirs"])[0];
+    assert_eq!(
+        theirs.postings[0].tags,
+        [("shop".to_string(), "local".to_string())]
+    );
+}
+
+/// An account declared in both files is one declaration with both files'
+/// tags, for `--declared` and the account an unrealised gain goes to: of two
+/// types, the one hledger takes of a repeated directive's.
+#[test]
+fn an_account_declared_in_both_files_joins_its_declarations() {
+    let equity = journal("equity.journal", "account e:gain  ; type: E, k: 1\n");
+    let gains = journal("gains.journal", "account e:gain  ; type: U, j: 2\n");
+    let options = options(&[], &[]).expect("options");
+    for files in [[&equity, &gains], [&gains, &equity]] {
+        let joined = load(&files, &options).expect("loaded");
+        assert_eq!(joined.accounts.len(), 1);
+        let tags = &joined.accounts[0].tags;
+        let first_type = tags.iter().find(|(name, _)| name == "type");
+        assert_eq!(first_type.map(|(_, value)| value.as_str()), Some("U"));
+        for name in ["k", "j"] {
+            assert!(tags.iter().any(|(tag, _)| tag == name), "{name}");
+        }
+    }
+}
+
+/// A file that declares an account's type doesn't find that type in other
+/// accounts' names, so it leaves theirs to the other file.
+#[test]
+fn a_type_one_file_declares_is_not_found_in_its_other_names() {
+    let cash = journal(
+        "cash.journal",
+        "account assets:wallet  ; type: C\n\n2026-01-01 one\n    assets:wallet  $1\n    x\n",
+    );
+    let shares = journal(
+        "shares.journal",
+        "account assets:shares  ; type: A\n\n2026-01-02 two\n    assets:wallet  $2\n    x\n",
+    );
+    for files in [[&cash, &shares], [&shares, &cash]] {
+        assert_eq!(printed(&files, &[], &["type:C"]).len(), 2);
+    }
+}
+
+/// A generated posting takes its own file's tags, and its account's type
+/// from whichever file finds one: the file whose rule makes it doesn't.
+#[test]
+fn a_rule_s_postings_get_their_file_s_tags_and_the_other_s_type() {
+    let declares = journal(
+        "declares.journal",
+        "account assets:envelope  ; type: C, kind: saved\n",
+    );
+    let rule = journal(
+        "rule.journal",
+        "= expenses:food\n    (assets:envelope)  *-1\n\
+         \n\
+         2026-01-01 lunch\n    expenses:food  $4\n    equity:x\n",
+    );
+    let shown = |query: &str| printed(&[&declares, &rule], &["--auto"], &[query]).len();
+    assert_eq!(shown("type:C"), 1);
+    assert_eq!(shown("tag:kind"), 0);
+}

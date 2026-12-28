@@ -193,8 +193,7 @@ pub fn journal_to_transactions(journal: &Journal) -> Vec<WireTransaction> {
 #[must_use]
 pub fn journal_to_print(journal: &Journal) -> Vec<crate::hledger::json::Transaction> {
     use crate::hledger::json;
-    let account_tags = account_tag_map(&journal.accounts);
-    let commodity_tags = commodity_tag_map(&journal.commodity_tags);
+    let (account_tags, commodity_tags) = inherited_tag_maps(journal);
     let status = |status: Status| match status {
         Status::Unmarked => json::Status::Unmarked,
         Status::Pending => json::Status::Pending,
@@ -451,6 +450,46 @@ pub(crate) fn commodity_tag_map(
         .iter()
         .map(|(commodity, tags)| (commodity.0.as_str(), tags.as_slice()))
         .collect()
+}
+
+/// Declared tags, by account name or commodity symbol.
+type DeclaredTags<'a> = HashMap<&'a str, &'a [(String, String)]>;
+
+/// The account and commodity tags `journal`'s postings inherit from its
+/// declarations, for [`posting_tags`] and [`posting_tags_for_query`]: none
+/// when each posting already holds its own file's
+/// ([`Journal::joined_types`]).
+pub(crate) fn inherited_tag_maps(journal: &Journal) -> (DeclaredTags<'_>, DeclaredTags<'_>) {
+    if journal.joined_types.is_some() {
+        return (HashMap::new(), HashMap::new());
+    }
+    (
+        account_tag_map(&journal.accounts),
+        commodity_tag_map(&journal.commodity_tags),
+    )
+}
+
+/// Each of `journal`'s postings given the tags its declarations add
+/// ([`posting_tags`]) as its own, for a journal about to join others. A
+/// balance assertion's carrier inherits none.
+pub(crate) fn settle_inherited_tags(journal: &mut Journal) {
+    let account_tags = account_tag_map(&journal.accounts);
+    let commodity_tags = commodity_tag_map(&journal.commodity_tags);
+    if account_tags
+        .values()
+        .chain(commodity_tags.values())
+        .all(|tags| tags.is_empty())
+    {
+        return;
+    }
+    for posting in journal
+        .transactions
+        .iter_mut()
+        .flat_map(|txn| &mut txn.postings)
+        .filter(|posting| !crate::lots::is_assertion_carrier(posting))
+    {
+        posting.tags = posting_tags(posting, &account_tags, &commodity_tags);
+    }
 }
 
 /// Every tag a query sees on a posting, in hledger's order: its own, its

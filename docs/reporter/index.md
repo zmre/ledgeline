@@ -56,7 +56,7 @@ Each report says which journals it reads in its `journal:` frontmatter. A report
 2. the folder's only standalone journal;
 3. nothing, and the report asks you to choose.
 
-When you give a report several journals, hledger reads each with its own `-f`. Directives in one file, such as aliases, account declarations and auto postings, don't apply to the others. If your files depend on each other, make one journal that `include`s the rest and point the report at that.
+When you give a report several journals, hledger reads each with its own `-f`. Directives in one file, such as aliases, account and commodity tags, and auto postings, don't apply to the others: `tag:kind` finds only the postings of the file that declares the tag. Account types are the exception. A type declared in one file counts for the others' postings to that account too, unless a later file finds another type for it in its own declarations or in the account's name. Reporter's own commands, such as `aging` and `trial-balance`, use the declarations of all the files together. If your files depend on each other, make one journal that `include`s the rest and point the report at that.
 
 A journal may include files outside the folder, and a report may name one with `../` or `~/`. Reporter reads them the way Ledgeline does, with the same refusals for hidden files, system folders and network paths, and it lists the outside files it read. It never writes outside the folder on its own. See [Security](security.md#files-outside-the-folder).
 

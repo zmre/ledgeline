@@ -316,10 +316,8 @@ pub(super) struct Tags<'a> {
 
 impl<'a> Tags<'a> {
     pub(super) fn new(journal: &'a Journal) -> Self {
-        Self {
-            account: crate::wire::account_tag_map(&journal.accounts),
-            commodity: crate::wire::commodity_tag_map(&journal.commodity_tags),
-        }
+        let (account, commodity) = crate::wire::inherited_tag_maps(journal);
+        Self { account, commodity }
     }
 
     /// The tags a query sees on `posting` beyond its transaction's.
@@ -340,7 +338,7 @@ pub(super) struct Matcher<'a> {
     /// The query [`Self::selects`] tests: the report's.
     pub(super) query: Cow<'a, Query>,
     pub(super) tags: Tags<'a>,
-    types: crate::lots::config::Config,
+    types: std::sync::Arc<crate::lots::config::NamedTypes>,
     /// `--pivot`, if the report has one.
     pub(super) pivot: Option<Pivot<'a>>,
     /// The commodities' display styles, read only for a `find:` query.

@@ -530,6 +530,7 @@ impl<'v> Ctx<'v> {
             default_commodity: self.default_commodity.map(|(commodity, _style)| commodity),
             decimal_mark: self.default_decimal_mark,
             leading_comment: self.leading_comment,
+            joined_types: None,
         };
         semantics::finish(&mut journal, &declared)?;
         // After `finish`, so an assignment reads canonical commodities.
@@ -1750,6 +1751,27 @@ fn settle_repeated_type(mut decl: AccountDeclaration) -> AccountDeclaration {
         decl.tags.insert(to, tag);
     }
     decl
+}
+
+/// `later`, another file's declaration of the account `first` declares,
+/// added to it: its tags after the first's, except that the `type:` tag
+/// hledger takes of the two comes first ([`hledger_type_rank`]), as in
+/// [`settle_repeated_type`].
+pub(crate) fn join_declarations(first: &mut AccountDeclaration, later: AccountDeclaration) {
+    let own_type = |decl: &AccountDeclaration| {
+        decl.tags
+            .iter()
+            .find(|(key, _)| key == "type")
+            .map(|tag| (hledger_type_rank(&tag.1), tag.clone()))
+    };
+    if let Some((rank, tag)) = own_type(&later)
+        && rank > own_type(first).and_then(|(rank, _)| rank)
+    {
+        first.tags.insert(0, tag);
+    }
+    first.tags.extend(later.tags.iter().cloned());
+    first.aliases.extend(later.aliases.iter().cloned());
+    first.repeats.push(later);
 }
 
 fn parse_account_directive(

@@ -54,7 +54,7 @@
 use std::collections::HashMap;
 
 use crate::hledger::json;
-use crate::lots::config::{AcctType, Config};
+use crate::lots::config::{AcctType, NamedTypes};
 use crate::model::{AccountName, Amount, Commodity, Journal, Posting};
 use crate::report_options::{
     Accumulation, Calculation, Command, CostMode, DateSpan, JournalDates, ReportInterval,
@@ -280,12 +280,12 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
 
 /// Each account name's type, looked up once.
 struct TypeCache<'a> {
-    types: &'a Config,
+    types: &'a NamedTypes,
     known: HashMap<String, Option<AcctType>>,
 }
 
 impl<'a> TypeCache<'a> {
-    fn new(types: &'a Config) -> Self {
+    fn new(types: &'a NamedTypes) -> Self {
         Self {
             types,
             known: HashMap::new(),
@@ -312,15 +312,15 @@ impl<'a> TypeCache<'a> {
 /// [`balance::select`] reads a copy's tags as they are. hledger copies
 /// after it pivots, so with `--pivot` the pivoted name's type decides, and
 /// the copy isn't pivoted.
-fn add_retained_earnings(journal: &mut Journal, types: &Config, options: &ReportOptions) {
-    let account_tags = crate::wire::account_tag_map(&journal.accounts);
+fn add_retained_earnings(journal: &mut Journal, types: &NamedTypes, options: &ReportOptions) {
     let retained = AccountName(RETAINED_EARNINGS.to_string());
     let pivot = balance::Pivot::of(journal, options);
-    let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
+    let mut transactions = std::mem::take(&mut journal.transactions);
+    let (account_tags, commodity_tags) = crate::wire::inherited_tag_maps(journal);
     let tags_of = |posting: &Posting| {
         crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
     };
-    for txn in &mut journal.transactions {
+    for txn in &mut transactions {
         let copies: Vec<Posting> = txn
             .postings
             .iter()
@@ -343,6 +343,7 @@ fn add_retained_earnings(journal: &mut Journal, types: &Config, options: &Report
             .collect();
         txn.postings.extend(copies);
     }
+    journal.transactions = transactions;
 }
 
 /// `journal` with a copy of each posting with a cost, in a `sections`
@@ -364,12 +365,11 @@ fn add_retained_earnings(journal: &mut Journal, types: &Config, options: &Report
 /// What [`balance::amounts::less_basis`] refuses.
 fn add_unrealised_gains(
     journal: &mut Journal,
-    types: &Config,
+    types: &NamedTypes,
     sections: &[Section],
     options: &ReportOptions,
     own: &[usize],
 ) -> Result<(), CommandError> {
-    let account_tags = crate::wire::account_tag_map(&journal.accounts);
     let gain = AccountName(unrealised_gain_account(journal, types));
     let admits = |name: &str| {
         types
@@ -377,11 +377,12 @@ fn add_unrealised_gains(
             .is_some_and(|ty| sections.iter().any(|section| section.kind.admits(ty)))
     };
     let pivot = balance::Pivot::of(journal, options);
-    let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
+    let mut transactions = std::mem::take(&mut journal.transactions);
+    let (account_tags, commodity_tags) = crate::wire::inherited_tag_maps(journal);
     let tags_of = |posting: &Posting| {
         crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
     };
-    for (txn, own) in journal.transactions.iter_mut().zip(own) {
+    for (txn, own) in transactions.iter_mut().zip(own) {
         let mut copies = Vec::new();
         for (k, posting) in txn.postings.iter().enumerate() {
             let in_report = admits(&posting.account.0)
@@ -412,6 +413,7 @@ fn add_unrealised_gains(
         }
         txn.postings.extend(copies);
     }
+    journal.transactions = transactions;
     Ok(())
 }
 
@@ -472,7 +474,7 @@ fn unrealised_gain(posting: &Posting) -> Result<Option<Vec<Amount>>, CommandErro
 /// `journalUnrealisedGainAccount`): the first account declared with the
 /// `U` (UnrealisedGain) type, else the first by name whose type is that
 /// (named like `equity:unrealised gains`), else [`UNREALISED_GAIN`].
-fn unrealised_gain_account(journal: &Journal, types: &Config) -> String {
+fn unrealised_gain_account(journal: &Journal, types: &NamedTypes) -> String {
     super::load::account_for_type(journal, types, AcctType::UnrealisedGain, UNREALISED_GAIN)
 }
 

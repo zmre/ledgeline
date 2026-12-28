@@ -1477,6 +1477,13 @@ pub struct Journal {
     /// Only the main file contributes. An `include`d file's header describes
     /// that file, not the journal the user opened.
     pub leading_comment: Option<String>,
+    /// Set by [`crate::commands::load()`] on a journal of several `-f` files,
+    /// `None` on any other: every account's type as those files give it.
+    /// hledger works out types and tags in each file before joining them, so
+    /// [`Self::accounts`] can't give them here. When it is set, each posting
+    /// holds the tags its own file's declarations give it in its
+    /// [`Posting::tags`], and gets no others.
+    pub joined_types: Option<Arc<crate::lots::config::NamedTypes>>,
 }
 
 impl Journal {

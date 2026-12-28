@@ -174,17 +174,76 @@ impl Method {
     }
 }
 
+/// Every account's type, by the account rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedTypes {
+    /// Each declared account's own `type:`.
+    declared: HashMap<String, AcctType>,
+    /// Every account name the journal knows with a type (see
+    /// [`account_types`]).
+    names: BTreeMap<String, AcctType>,
+}
+
+impl NamedTypes {
+    /// The types of the accounts `accounts` declares and `txns` post to.
+    pub(crate) fn of(accounts: &[AccountDeclaration], txns: &[Transaction]) -> Self {
+        let declared = declared_types(accounts);
+        let names = account_types(&declared, accounts, txns);
+        Self { declared, names }
+    }
+
+    /// The account's type by the account rule, hledger's subtypes kept:
+    /// declared, else the nearest declared ancestor's, else inferred from the
+    /// name ([`crate::reports::account_types::account_rule`]).
+    pub(crate) fn account_type(&self, account: &str) -> Option<AcctType> {
+        self.names.get(account).copied().or_else(|| {
+            crate::reports::account_types::account_rule(
+                account,
+                |name| self.declared.get(name).copied(),
+                infer_type,
+            )
+        })
+    }
+
+    /// The types one of several `-f` files finds for the accounts it declares
+    /// or uses, to [`Self::join`] to the others'. A file that declares some
+    /// account's type doesn't find that type in other accounts' names
+    /// (hledger's `accountNameInferTypeExcept`), so it leaves theirs to the
+    /// others.
+    pub(crate) fn of_one_file(accounts: &[AccountDeclaration], txns: &[Transaction]) -> Self {
+        let Self {
+            declared,
+            mut names,
+        } = Self::of(accounts, txns);
+        let taken: HashSet<AcctType> = declared.values().copied().collect();
+        names.retain(|name, _| {
+            self_and_ancestors(name).any(|name| {
+                declared.contains_key(name)
+                    || infer_type(name).is_some_and(|ty| !taken.contains(&ty))
+            })
+        });
+        Self { declared, names }
+    }
+
+    /// These types with a later file's over them, as hledger joins `-f`
+    /// files (`journalConcat`'s `jaccounttypes`): the last file to find a
+    /// type for an account decides, even where an earlier one declares
+    /// another. Checked on hledger 2.0.99, 2026-12-27.
+    pub(crate) fn join(&mut self, later: Self) {
+        self.declared
+            .retain(|name, _| !later.names.contains_key(name));
+        self.declared.extend(later.declared);
+        self.names.extend(later.names);
+    }
+}
+
 /// Everything lot tracking reads off a journal's declarations.
 pub(crate) struct Config {
     /// Commodities declared with a `lots:` tag, and the tag's value.
     commodity_lots: HashMap<Commodity, String>,
     /// Declared account name → its first `lots:` tag value.
     account_lots: HashMap<String, String>,
-    /// Each declared account's own `type:`.
-    declared: HashMap<String, AcctType>,
-    /// Every account name the journal knows with a type, by the account rule
-    /// (see [`account_types`]).
-    types: BTreeMap<String, AcctType>,
+    types: NamedTypes,
     /// Inferred gain postings go here.
     pub(crate) gain_account: String,
     /// The canonical display style of each commodity (hledger's
@@ -233,13 +292,11 @@ impl Config {
                     .or_insert_with(|| value.clone());
             }
         }
-        let declared = declared_types(accounts);
-        let types = account_types(&declared, accounts, txns);
-        let gain_account = gain_account(accounts, &types);
+        let types = NamedTypes::of(accounts, txns);
+        let gain_account = gain_account(accounts, &types.names);
         Self {
             commodity_lots,
             account_lots,
-            declared,
             types,
             gain_account,
             styles: BTreeMap::new(),
@@ -256,17 +313,9 @@ impl Config {
         !self.commodity_lots.is_empty()
     }
 
-    /// The account's type by the account rule, hledger's subtypes kept:
-    /// declared, else the nearest declared ancestor's, else inferred from the
-    /// name ([`crate::reports::account_types::account_rule`]).
+    /// The account's type ([`NamedTypes::account_type`]).
     pub(crate) fn account_type(&self, account: &str) -> Option<AcctType> {
-        self.types.get(account).copied().or_else(|| {
-            crate::reports::account_types::account_rule(
-                account,
-                |name| self.declared.get(name).copied(),
-                infer_type,
-            )
-        })
+        self.types.account_type(account)
     }
 
     /// The account's lot direction, if it holds lots.

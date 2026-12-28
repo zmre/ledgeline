@@ -1754,6 +1754,7 @@ mod tests {
             default_commodity: None,
             decimal_mark: None,
             leading_comment: None,
+            joined_types: None,
         }
     }
 

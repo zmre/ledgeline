@@ -232,6 +232,148 @@ journals = ["fixtures/oracle/reports/reading/a.journal", "fixtures/oracle/report
 source = "bal -Q -H -b 2026-02-01 --alias assets:cash=wallet"
 
 [[case]]
+name = "declared-bal-tag"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "bal tag:need=yes"
+notes = "tags come from a posting's own file: the other file's postings to `pantry` have no `need`"
+
+[[case]]
+name = "declared-bal-tag-reversed"
+journals = ["fixtures/oracle/reports/reading/declared-b.journal", "fixtures/oracle/reports/reading/declared-a.journal"]
+source = "bal tag:need=yes"
+
+[[case]]
+name = "declared-bal-commodity-tag"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "bal tag:unit"
+notes = "a commodity's tags too"
+
+[[case]]
+name = "declared-bal-type-cash"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "bal type:C"
+notes = "the last file that uses an account decides its type"
+
+[[case]]
+name = "declared-bal-type-cash-reversed"
+journals = ["fixtures/oracle/reports/reading/declared-b.journal", "fixtures/oracle/reports/reading/declared-a.journal"]
+source = "bal type:C"
+
+[[case]]
+name = "declared-bal-type-expense"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "bal -M type:X"
+notes = "a file that finds no type for an account leaves the other's"
+
+[[case]]
+name = "declared-bal-type-expense-reversed"
+journals = ["fixtures/oracle/reports/reading/declared-b.journal", "fixtures/oracle/reports/reading/declared-a.journal"]
+source = "bal -M type:X"
+
+[[case]]
+name = "declared-bal-declared-tag"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "bal --declared -E tag:shop"
+notes = "an account declared in both files has both files' tags"
+
+[[case]]
+name = "declared-bal-declared-tag-reversed"
+journals = ["fixtures/oracle/reports/reading/declared-b.journal", "fixtures/oracle/reports/reading/declared-a.journal"]
+source = "bal --declared -E tag:shop"
+
+[[case]]
+name = "declared-bal-pivot-tag"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "bal --pivot need"
+
+[[case]]
+name = "declared-reg-tag"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "reg tag:need"
+
+[[case]]
+name = "declared-reg-tag-reversed"
+journals = ["fixtures/oracle/reports/reading/declared-b.journal", "fixtures/oracle/reports/reading/declared-a.journal"]
+source = "reg tag:need"
+
+[[case]]
+name = "declared-print-tag"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "print tag:need=yes"
+
+[[case]]
+name = "declared-print-not-type"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "print not:type:X"
+
+[[case]]
+name = "declared-areg-tag"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "areg pantry tag:need"
+
+[[case]]
+name = "declared-areg-tag-reversed"
+journals = ["fixtures/oracle/reports/reading/declared-b.journal", "fixtures/oracle/reports/reading/declared-a.journal"]
+source = "areg pantry tag:need"
+
+[[case]]
+name = "declared-bs"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "bs"
+
+[[case]]
+name = "declared-bs-reversed"
+journals = ["fixtures/oracle/reports/reading/declared-b.journal", "fixtures/oracle/reports/reading/declared-a.journal"]
+source = "bs"
+
+[[case]]
+name = "declared-is-monthly"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "is -M"
+
+[[case]]
+name = "declared-is-monthly-reversed"
+journals = ["fixtures/oracle/reports/reading/declared-b.journal", "fixtures/oracle/reports/reading/declared-a.journal"]
+source = "is -M"
+
+[[case]]
+name = "declared-cf"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "cf -M"
+
+[[case]]
+name = "declared-cf-reversed"
+journals = ["fixtures/oracle/reports/reading/declared-b.journal", "fixtures/oracle/reports/reading/declared-a.journal"]
+source = "cf -M"
+
+[[case]]
+name = "declared-bse-valued"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "bse -V"
+
+[[case]]
+name = "declared-budget-type"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-b.journal"]
+source = "bal --budget -M type:X"
+notes = "the goals are one file's, their types both files'"
+
+[[case]]
+name = "declared-budget-type-reversed"
+journals = ["fixtures/oracle/reports/reading/declared-b.journal", "fixtures/oracle/reports/reading/declared-a.journal"]
+source = "bal --budget -M type:X"
+
+[[case]]
+name = "declared-bal-type-left-to-other"
+journals = ["fixtures/oracle/reports/reading/declared-a.journal", "fixtures/oracle/reports/reading/declared-c.journal"]
+source = "bal type:C"
+notes = "a file that declares some account's type doesn't find that type in other names, so the other file's stands"
+
+[[case]]
+name = "declared-bal-type-left-to-other-reversed"
+journals = ["fixtures/oracle/reports/reading/declared-c.journal", "fixtures/oracle/reports/reading/declared-a.journal"]
+source = "bal type:C"
+
+[[case]]
 name = "reading-time-entries-bal-daily"
 journals = ["fixtures/oracle/reports/reading/time/main.journal"]
 source = "bal -D"
