@@ -22,6 +22,7 @@ use ledgeline_shell::gui::{
 };
 use ledgeline_shell::recents;
 use ledgeline_shell::security::token_init_script;
+use ledgeline_shell::update_check::UpdateChecker;
 use muda::accelerator::{Accelerator, Code};
 use muda::{IsMenuItem, MenuEvent, MenuItem};
 #[cfg(target_os = "linux")]
@@ -74,7 +75,8 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
         UserEvent::Native,
         desktop::capabilities(true),
     ));
-    let state = AppState::new(app_dirs, Some(native), true);
+    let state = AppState::new(app_dirs, Some(native), true)
+        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
     let start = args
         .path
         .clone()
@@ -89,6 +91,9 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
     // The auto sync loop.
     #[cfg(feature = "sync")]
     super::sync::spawn(&state, runtime.handle());
+    // One check for a newer release, only when the user said yes
+    // (`checkForUpdates = "on"`) and this isn't a nix install.
+    let _update_check = runtime.spawn(super::update::run_at_startup(state.clone()));
 
     let host = args.host.clone();
     let port = args.port.unwrap_or(0);

@@ -51,7 +51,9 @@ required-features = ["hledger"]
 #   watches: `/api`, the SPA under `/app`, the widget under
 #   `/.ledgeline-reporter/`, MBR's router at the root.
 # - `server` — the local HTTP server (`--server`, and the GUI's in-process
-#   one) and the watcher that feeds live updates.
+#   one) and the watcher that feeds live updates. And the opt-in update
+#   check (`ledgeline-shell/update-check`), shared with Ledgeline and the
+#   invoicer; `mobile` leaves it out and reports it unavailable.
 # - `gui` — the wry/tao window around that server, through `ledgeline-shell`,
 #   and PDF export through MBR's webview export.
 # - `sync` — Ledgeline's sync (auto sync and Sync now) over the open
@@ -67,7 +69,6 @@ required-features = ["hledger"]
 default = ["gui", "ai", "sync"]
 server-core = [
     "ledgeline-shell/events",
-    "dep:ledgeline-shell",
     "dep:axum",
     "dep:tokio",
     "dep:tower",
@@ -78,7 +79,7 @@ server-core = [
     "dep:serde",
     "dep:sha2",
 ]
-server = ["server-core", "hledger", "dep:notify"]
+server = ["server-core", "hledger", "dep:notify", "ledgeline-shell/update-check"]
 mobile = ["server-core"]
 # `oracle`: the engines compared in shadow mode (`src/shadow.rs`); it adds no
 # dependencies.
@@ -134,9 +135,11 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # (reporter-core's own dependency).
 shlex = "2"
 
-# The app (`server-core` and up): the shell's token, Host guard, CSP, SPA
-# serving, events and GUI boot; the invoicer's server stack.
-ledgeline-shell = { workspace = true, optional = true }
+# Where the shared settings are (`AppDirs`), for the CLI too; and for the app
+# (`server-core` and up) the shell's token, Host guard, CSP, SPA serving,
+# events and GUI boot.
+ledgeline-shell = { workspace = true }
+# The app's server stack, the invoicer's.
 serde = { workspace = true, optional = true }
 # A block result's `generation` is a hash of what it shows.
 sha2 = { version = "0.11", optional = true }

@@ -8,6 +8,10 @@ fn health() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/books/reports/health.md")
 }
 
+/// Settings folders that aren't there, so no test reads this machine's
+/// `ui-prefs.toml`.
+const NO_SETTINGS: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/no-settings");
+
 fn run(args: &[&str], hledger: &str) -> (i32, String, String) {
     let Output {
         status,
@@ -18,6 +22,7 @@ fn run(args: &[&str], hledger: &str) -> (i32, String, String) {
         .arg(health())
         .args(args)
         .env("LEDGELINE_HLEDGER", hledger)
+        .env("LEDGELINE_CONFIG_DIR", NO_SETTINGS)
         .output()
         .expect("the binary runs");
     (

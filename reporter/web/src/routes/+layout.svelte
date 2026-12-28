@@ -19,6 +19,8 @@
     import {handlerFor, provideActions, runAction} from "#lib/keys/registry.svelte.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
     import {externalEditor} from "#lib/externalEditor.svelte.js";
+    import {updates} from "#lib/update.svelte.js";
+    import UpdatePrompts from "#ui/update/UpdatePrompts.svelte";
     import Chooser from "#lib/components/Chooser.svelte";
     import ExpandSheet from "#lib/components/ExpandSheet.svelte";
     import NoticeToast from "#lib/components/NoticeToast.svelte";
@@ -227,6 +229,13 @@
         if (native && app.detail !== null) publishReport(app.detail.path, app.detail.title);
     });
 
+    // The update check: this launch's status, once the saved prefs are known.
+    // Its dialogs wait for a folder and for other dialogs (UpdatePrompts).
+    $effect(() => {
+        if (native || !uiPrefs.uiPrefsReady) return;
+        return updates.start();
+    });
+
     // The screen's edges, measured by two unseen boxes, for the report's frame.
     let edgeTop = $state(0);
     let edgeLeft = $state(0);
@@ -303,6 +312,7 @@
 <Assistant top={topBarHeight} />
 
 <NoticeToast />
+{#if !native}<UpdatePrompts checker={updates} ledgerOpen={folderOpen()} settingsPlace="Settings → General" />{/if}
 
 <KeyHelp note="Shortcuts are off while you're typing in a field, except zoom. In a report, the page passes its keys here." />
 <ChordIndicator />

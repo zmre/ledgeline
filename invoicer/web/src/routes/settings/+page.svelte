@@ -307,7 +307,7 @@
                 {#if updates.available}
                     <section class="flex max-w-3xl flex-col gap-3" aria-labelledby="settings-updates-title" data-testid="settings-updates">
                         <h2 id="settings-updates-title" class="text-base font-semibold">Updates</h2>
-                        <p class="text-sm text-base-content/70">Shared with Ledgeline: one answer covers both apps.</p>
+                        <p class="text-sm text-base-content/70">Shared with Ledgeline and Reporter: one answer covers all three apps.</p>
                         <UpdateSettings checker={updates} />
                     </section>
                 {/if}

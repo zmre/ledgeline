@@ -157,7 +157,9 @@ struct RenderArgs {
     /// The width to lay out for, in pixels.
     #[arg(long, default_value_t = 640)]
     width: u32,
-    /// Today's date for streaks, pace and calendars (default: the local date).
+    /// The day to take as today, as YYYY-MM-DD (default: the local date): for
+    /// relative periods such as `thismonth`, ages, streaks, pace and
+    /// calendars. A block's own `--today` still wins for its numbers.
     #[arg(long)]
     today: Option<String>,
     /// Colour with the theme's CSS variables (for inlining in a page)
@@ -186,7 +188,9 @@ struct EmbedArgs {
     /// `ledgeline.toml [reporter] snapshot-images`, then inline).
     #[arg(long, value_enum)]
     images: Option<ImageMode>,
-    /// Today's date for streaks, pace and calendars (default: the local date).
+    /// The day to take as today, as YYYY-MM-DD (default: the local date): for
+    /// relative periods such as `thismonth`, ages, streaks, pace and
+    /// calendars. A block's own `--today` still wins for its numbers.
     #[arg(long)]
     today: Option<String>,
     /// The folder the reports belong to (as for `query`).

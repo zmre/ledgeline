@@ -3,7 +3,8 @@
 //!
 //! | Route | Auth | Answers |
 //! | --- | --- | --- |
-//! | `GET /api/version` | token | the app, its version, what the desktop can do |
+//! | `GET /api/version` | token | the app, its version, what the desktop can do, whether it can check for updates |
+//! | `GET /api/update`, `POST /api/update/check` | token | the check for a newer release ([`super::update`]) |
 //! | `POST /api/session` | token | the cookie report pages need ([`super::mbr`]) |
 //! | `GET /api/folder` | token | the open folder's reports, or `{open: false}` |
 //! | `GET /api/report?path=` | token | one report: journals, blocks, warnings |
@@ -152,6 +153,8 @@ pub(crate) fn token_routes() -> Router<AppState> {
         // "Edit markdown" in the user's own editor: the POST starts a
         // program, so it is token-only like everything here.
         .merge(super::external_editor::routes())
+        // The opt-in update check.
+        .merge(super::update::routes())
 }
 
 /// The routes report pages call with their session cookie.
@@ -189,10 +192,12 @@ pub(crate) fn body<T>(payload: Result<Json<T>, JsonRejection>) -> Result<T, ApiE
 
 async fn version(State(state): State<AppState>) -> Response {
     let capabilities = state.native().map(|n| n.capabilities()).unwrap_or_default();
+    let update = state.update().is_available() && !state.ui_prefs().is_browser();
     no_store_json(json!({
         "app": "ledgeline-reporter",
         "version": env!("CARGO_PKG_VERSION"),
         "capabilities": capabilities,
+        "updateCheck": if update { "available" } else { "unavailable" },
     }))
 }
 

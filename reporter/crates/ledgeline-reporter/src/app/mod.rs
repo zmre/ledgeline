@@ -6,6 +6,7 @@
 //! | --- | --- |
 //! | `/api/*` | the API ([`api`]): the token; the render routes also the page cookie |
 //! | `/api/sync/*` | Sync now and its status ([`sync`]; the token) |
+//! | `/api/update*` | the check for a newer release ([`update`]; the token) |
 //! | `/app/*` | the SPA (`reporter/web`, SvelteKit base `/app`) |
 //! | `/.ledgeline-reporter/widget.{js,css}` | the widget report pages load |
 //! | `/.ledgeline-reporter/export/*` | one-time PDF export links ([`mbr`]) |
@@ -60,6 +61,8 @@ pub(crate) mod sync;
 pub(crate) mod storage;
 // The Track area's and the accounts editor's routes.
 pub(crate) mod track;
+// The opt-in check for a newer release.
+pub(crate) mod update;
 pub(crate) mod vault;
 // What a home-screen widget draws, written as files.
 #[cfg(feature = "server")]
@@ -70,7 +73,7 @@ pub(crate) mod widget_files;
 use std::sync::Mutex;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use arc_swap::ArcSwapOption;
+use arc_swap::{ArcSwap, ArcSwapOption};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -79,6 +82,7 @@ use ledgeline_core::ui_prefs::UiPrefsSession;
 #[cfg(feature = "server")]
 use ledgeline_shell::security::AccessToken;
 use ledgeline_shell::security::{self, Security};
+use ledgeline_shell::update_check::UpdateChecker;
 use ledgeline_shell::{AppDirs, AppIdentity, spa};
 use rust_embed::RustEmbed;
 
@@ -167,6 +171,9 @@ struct Shared {
     last_reports: last_report::LastReports,
     native: Option<Arc<dyn Native>>,
     engines: Arc<Engines>,
+    /// The update check's last result: unavailable unless the boot gives it
+    /// a checker ([`AppState::with_update_checker`]).
+    update: ArcSwap<UpdateChecker>,
     theme: ThemeName,
     /// Reporter's MBR page templates, written at startup;
     /// `None` when they couldn't be, and MBR's own (with chrome) are used.
@@ -230,6 +237,9 @@ impl AppState {
                 last_reports,
                 native,
                 engines: Arc::new(Engines::default()),
+                update: ArcSwap::from_pointee(UpdateChecker::unavailable(env!(
+                    "CARGO_PKG_VERSION"
+                ))),
                 theme: Arc::new(RwLock::new("default".to_string())),
                 page_templates,
                 gui,
@@ -243,6 +253,19 @@ impl AppState {
         };
         state.set_theme(prefs::theme(&state));
         state
+    }
+
+    /// This state with `checker` for the update check: the window and
+    /// `--server` pass [`UpdateChecker::for_this_install`]; tests a fake.
+    #[cfg(any(feature = "server", test))]
+    pub(crate) fn with_update_checker(self, checker: UpdateChecker) -> Self {
+        self.inner.update.store(Arc::new(checker));
+        self
+    }
+
+    /// The update check's state.
+    pub(crate) fn update(&self) -> Arc<UpdateChecker> {
+        self.inner.update.load_full()
     }
 
     /// The folder open now, if any: a stable view for one request.

@@ -145,11 +145,12 @@ fn embed_all(args: &EmbedArgs, run: &mut Run) -> Result<(), String> {
             find_root(&file.parent().map(Path::to_path_buf).unwrap_or_default())
         });
         let session = sessions.entry(dir.clone()).or_insert_with(|| {
-            if args.inside_only {
+            let session = if args.inside_only {
                 Session::inside_only(dir)
             } else {
                 Session::new(dir)
-            }
+            };
+            session.with_today(args.today.as_deref())
         });
         let Some(path) = session.vault_path(file) else {
             return Err(format!("{} is not inside --root", file.display()));

@@ -74,7 +74,7 @@ A folder with no reports opens on Metrics. <kbd>g</kbd> <kbd>r</kbd> and <kbd>g<
 
 **Problems** (<kbd>g</kbd> <kbd>p</kbd>) lists what needs attention, grouped by reports, journals and trackers: a report with no journal, a block that doesn't validate, a tracker tag Reporter can't read, two entry templates with the same name. Where there is a fix, such as **Choose…** for a missing journal or **Make relative** for a `/`-rooted journal path, the entry has a button for it.
 
-**Settings** (<kbd>⌘,</kbd>) has three sections. General holds the theme, the text size and the [per-folder setting](settings.md) that reopens the last report. Accounts is the accounts editor Ledgeline uses, where you set tracker tags. Assistant holds the assistant's profiles, shared with Ledgeline.
+**Settings** (<kbd>⌘,</kbd>) has three sections. General holds the theme, the text size and the [per-folder setting](settings.md) that reopens the last report, and turns the [check for a newer version](../settings/updates.md) on or off. Accounts is the accounts editor Ledgeline uses, where you set tracker tags. Assistant holds the assistant's profiles, shared with Ledgeline.
 
 **Hide the bars** (<kbd>⌘.</kbd>, or the chevron right of Settings) hides the options bars under the top bar and the quick log button, which leaves more room for a dashboard on a screen nobody is driving. The same key brings them back.
 
