@@ -1083,7 +1083,7 @@ pub(super) fn expand_from(
     } else {
         let rules = scenario.auto_posting_rules();
         warnings.extend(auto_rule_warnings(&rules));
-        let mut refused = vec![false; rules.len()];
+        let mut refused = vec![None; rules.len()];
         let applied = txns
             .into_iter()
             .zip(&origins)
@@ -1091,8 +1091,8 @@ pub(super) fn expand_from(
                 ForecastOrigin::Growth(_) => Ok(txn),
                 ForecastOrigin::Rule(_) | ForecastOrigin::Event(_) => {
                     let (txn, fired) = crate::auto::apply_counted(&rules, &txn)?;
-                    for ((rule, count), flag) in rules.iter().zip(fired).zip(&mut refused) {
-                        *flag |= crate::auto::hledger_refuses(rule, count);
+                    for (rule, amountless) in crate::auto::refused_amountless(&rules, &fired) {
+                        refused[rule].get_or_insert(amountless);
                     }
                     Ok(txn)
                 }
@@ -1102,14 +1102,18 @@ pub(super) fn expand_from(
             rules
                 .iter()
                 .zip(refused)
-                .filter(|(_, refused)| *refused)
-                .map(|(rule, _)| {
+                .filter_map(|(rule, refused)| Some((rule, refused?)))
+                .map(|(rule, amountless)| {
+                    let query = rule.query.raw();
+                    if amountless.written > 1 || amountless.fired == 1 {
+                        return amountless
+                            .explain(&format!("auto rule `= {query}`"), "a projected transaction");
+                    }
                     format!(
-                        "auto rule `= {}` matches more than one posting of a projected transaction, so \
+                        "auto rule `= {query}` matches more than one posting of a projected transaction, so \
                          its amountless posting is added once per match; Ledgeline balances each one, \
                          but `hledger --auto` refuses the file. Give that posting the opposite \
-                         multiplier (for example `assets:checking  *-0.1`) and hledger reads it the same way",
-                        rule.query.raw()
+                         multiplier (for example `assets:checking  *-0.1`) and hledger reads it the same way"
                     )
                 }),
         );

@@ -964,6 +964,15 @@ async fn a_rule_that_can_never_balance_is_refused_and_writes_nothing() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{change}: {body}");
         assert!(body.to_string().contains("do not balance"), "{body}");
     }
+    // Two postings without an amount: hledger takes one.
+    let (status, body) = put(
+        &state,
+        json!({"journalId": "main.journal", "revision": listed["newRule"]["revision"],
+               "change": {"kind": "add", "rule": {"raw": "= revenue:sales\n    liabilities:tax\n    assets:checking"}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("all but one"), "{body}");
     assert_eq!(read(&dir, "main.journal"), main);
     assert_eq!(read(&dir, "rules.journal"), rules);
 

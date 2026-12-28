@@ -63,7 +63,7 @@ pub fn apply(rules: &[AutoPostingRule], txn: &Transaction) -> Result<Transaction
 }
 
 /// [`apply`], and how many times each rule fired on `txn` (one count per rule,
-/// in order) — what [`hledger_refuses`] needs. A rule with a balance
+/// in order) — what [`refused_amountless`] needs. A rule with a balance
 /// assignment is counted where it matches, though it adds nothing.
 ///
 /// # Errors
@@ -321,19 +321,107 @@ pub fn firings(rules: &[AutoPostingRule], txn: &Transaction) -> Vec<usize> {
         .collect()
 }
 
-/// Whether hledger 1.52 refuses a transaction on which `rule` fired `fired`
-/// times. hledger infers an amountless auto posting at the TRANSACTION level,
-/// so a rule with an amountless regular (or balanced-virtual) posting that
-/// fires twice leaves two amountless postings: "there can't be more than one
-/// real posting with no amount" (verified 2026-10-28). Ledgeline balances each
-/// firing on its own — the reading that `*-N` on that posting spells out, and
-/// so the fix to suggest.
+/// Postings without an amount that a rule adds to one transaction and hledger
+/// refuses there ([`refused_amountless`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Amountless {
+    /// The balance group: regular, or balanced-virtual.
+    pub group: PostingType,
+    /// How many the rule writes in that group.
+    pub written: usize,
+    /// How many times the rule fired in the transaction.
+    pub fired: usize,
+}
+
+/// How many postings of `group` in `rule` have no amount, so balance the rest.
 #[must_use]
-pub fn hledger_refuses(rule: &AutoPostingRule, fired: usize) -> bool {
-    fired > 1
-        && rule.postings.iter().any(|posting| {
-            posting.amount == AutoAmount::Inferred && posting.ptype != PostingType::Virtual
+pub fn amountless(rule: &AutoPostingRule, group: PostingType) -> usize {
+    rule.postings
+        .iter()
+        .filter(|posting| {
+            posting.ptype == group
+                && posting.amount == AutoAmount::Inferred
+                && !posting.is_balance_assignment()
         })
+        .count()
+}
+
+/// The balance groups in which hledger takes at most one amountless posting.
+pub const AMOUNTLESS_GROUPS: [PostingType; 2] =
+    [PostingType::Regular, PostingType::BalancedVirtual];
+
+/// The rules whose amountless postings make hledger refuse a transaction on
+/// which they fired `fired` times (one count per rule), by position in
+/// `rules`. hledger infers an amountless posting from the whole TRANSACTION,
+/// so it takes one per balance group from all the rules together, however
+/// often each fired: "There can't be more than one real posting with no
+/// amount", or "more than one balanced virtual posting" (hledger 2.0.99,
+/// 2026-12-28). The transaction's own amountless posting doesn't count, and
+/// `(virtual)` ones never do. Ledgeline balances each firing on its own, the
+/// reading that `*-N` on that posting spells out.
+#[must_use]
+pub fn refused_amountless(rules: &[AutoPostingRule], fired: &[usize]) -> Vec<(usize, Amountless)> {
+    AMOUNTLESS_GROUPS
+        .into_iter()
+        .flat_map(|group| {
+            let adding: Vec<(usize, Amountless)> = rules
+                .iter()
+                .zip(fired)
+                .enumerate()
+                .filter(|(_, (_, fired))| **fired > 0)
+                .map(|(index, (rule, &fired))| {
+                    let written = amountless(rule, group);
+                    (
+                        index,
+                        Amountless {
+                            group,
+                            written,
+                            fired,
+                        },
+                    )
+                })
+                .filter(|(_, added)| added.written > 0)
+                .collect();
+            let total: usize = adding
+                .iter()
+                .map(|(_, added)| added.written * added.fired)
+                .sum();
+            if total > 1 { adding } else { Vec::new() }
+        })
+        .collect()
+}
+
+impl Amountless {
+    /// What `rule` does in `transaction` (both named as the sentence needs
+    /// them) that hledger refuses, and what to write instead.
+    #[must_use]
+    pub fn explain(&self, rule: &str, transaction: &str) -> String {
+        let kind = match self.group {
+            PostingType::BalancedVirtual => "balanced virtual",
+            PostingType::Regular | PostingType::Virtual => "real",
+        };
+        let refusal = format!("(\"There can't be more than one {kind} posting with no amount\")");
+        match (self.written, self.fired) {
+            (1, 1) => format!(
+                "{rule} and another rule each add a posting without an amount to {transaction}, \
+                 which hledger refuses {refusal}. Ledgeline balances each rule on its own; give \
+                 that posting an explicit `*-N` amount to read the same in hledger."
+            ),
+            (1, fired) => format!(
+                "{rule} fires {fired} times in {transaction} with an amountless posting, which \
+                 hledger refuses {refusal}. Ledgeline balances each firing on its own; give that \
+                 posting an explicit `*-N` amount to read the same in hledger."
+            ),
+            (written, fired) => {
+                let which = if fired == 1 { "all but one" } else { "each" };
+                format!(
+                    "{rule} adds {} postings without an amount to {transaction}, which hledger \
+                     refuses {refusal}. Give {which} of them an amount.",
+                    written * fired
+                )
+            }
+        }
+    }
 }
 
 /// Something wrong with one `=` rule of a journal — what the Problems drawer
@@ -342,16 +430,17 @@ pub fn hledger_refuses(rule: &AutoPostingRule, fired: usize) -> bool {
 /// on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuleProblem {
-    /// The rule fired `fired` times in the transaction at `position` with an
-    /// amountless leg, which hledger 1.52 refuses ([`hledger_refuses`]).
+    /// The rule adds an amountless posting to the transaction at `position`
+    /// where hledger allows no more ([`refused_amountless`]).
     Refused {
         /// 0-based position in [`Journal::transactions`].
         position: usize,
-        /// Its firings there.
-        fired: usize,
+        /// What it adds.
+        amountless: Amountless,
     },
     /// The rule's postings leave the transaction at `position` unbalanced by
-    /// `residual` (rendered), which hledger refuses under `--auto`.
+    /// `residual` (rendered), which hledger refuses under `--auto`. Not
+    /// reported beside a [`Self::Refused`] in the same balance group.
     Unbalanced {
         /// 0-based position in [`Journal::transactions`].
         position: usize,
@@ -402,11 +491,9 @@ impl RuleFinding {
             },
         );
         match &self.problem {
-            RuleProblem::Refused { fired, .. } => format!(
-                "Under --auto, {rule} fires {fired} times in this transaction with an \
-                 amountless posting, which hledger refuses (\"there can't be more than one \
-                 real posting with no amount\"). Ledgeline balances each firing on its own; \
-                 give that posting an explicit `*-N` amount to read the same in hledger."
+            RuleProblem::Refused { amountless, .. } => format!(
+                "Under --auto, {}",
+                amountless.explain(&rule, "this transaction")
             ),
             RuleProblem::Unbalanced { residual, .. } => format!(
                 "Under --auto, {rule} leaves this transaction unbalanced: its postings sum \
@@ -442,16 +529,38 @@ fn capitalized(text: &str) -> String {
 pub fn rule_findings(journal: &Journal) -> Vec<RuleFinding> {
     let mut findings = Vec::new();
     for (position, txn) in journal.transactions.iter().enumerate() {
-        for (rule, fired) in firings(&journal.auto_rules, txn).into_iter().enumerate() {
-            if hledger_refuses(&journal.auto_rules[rule], fired) {
-                findings.push(RuleFinding {
+        let fired = firings(&journal.auto_rules, txn);
+        findings.extend(
+            refused_amountless(&journal.auto_rules, &fired)
+                .into_iter()
+                .map(|(rule, amountless)| RuleFinding {
                     rule,
-                    problem: RuleProblem::Refused { position, fired },
-                });
-            }
-        }
+                    problem: RuleProblem::Refused {
+                        position,
+                        amountless,
+                    },
+                }),
+        );
     }
+    // hledger never gets to the balance of a group it refuses, and the advice
+    // for an unbalanced one (leave a posting without an amount) is wrong there.
+    let refused: std::collections::HashSet<(usize, bool)> = findings
+        .iter()
+        .filter_map(|finding| match &finding.problem {
+            RuleProblem::Refused {
+                position,
+                amountless,
+            } => Some((*position, amountless.group == PostingType::Regular)),
+            _ => None,
+        })
+        .collect();
     for failure in crate::parse::check_generated_balances(journal).unwrap_or_default() {
+        if refused.contains(&(
+            failure.transaction_index,
+            failure.group == PostingType::Regular,
+        )) {
+            continue;
+        }
         let txn = &journal.transactions[failure.transaction_index];
         let mut rules: Vec<usize> = txn
             .postings
@@ -1136,7 +1245,7 @@ mod tests {
     /// balancing leg. Those are the figures `hledger print --auto` prints for
     /// this journal once the leg is spelled `*-0.1` (2026-10-28) — with the
     /// leg left amountless hledger refuses the transaction instead, which is
-    /// what `hledger_refuses` reports.
+    /// what `refused_amountless` reports.
     #[test]
     fn a_parent_account_rule_taxes_each_child_account_on_its_own() {
         let payroll = "\n2027-01-01 payroll  ; _generated-transaction: ~ monthly\n\
@@ -1164,8 +1273,8 @@ mod tests {
                 apply_counted(&journal.auto_rules, &journal.transactions[0]).expect("applies");
             assert_eq!(fired, [2], "{leg}");
             assert_eq!(
-                hledger_refuses(&journal.auto_rules[0], fired[0]),
-                !leg.contains('*'),
+                refused_amountless(&journal.auto_rules, &fired).is_empty(),
+                leg.contains('*'),
                 "hledger refuses only the amountless spelling: {leg}"
             );
         }

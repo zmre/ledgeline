@@ -58,9 +58,9 @@
 //! `{raw}`, never both. `was` is the block's text as the client last saw it:
 //! a rule moved underneath the client is a `409` even when the revision
 //! somehow still matches. A rule whose postings can never balance
-//! ([`unbalanced_group`]), or one with a posting that has only a balance, is a
-//! `400`: hledger would refuse the whole journal under `--auto` the first time
-//! it fired.
+//! ([`unbalanced_group`]), one with two amountless postings, or one with a
+//! posting that has only a balance, is a `400`: hledger would refuse the whole
+//! journal under `--auto` the first time it fired.
 //!
 //! The write is the budget editor's pipeline (`budget_api`'s module docs):
 //! the handle resolves by membership in the journal's own files, the file is
@@ -619,6 +619,17 @@ fn block_text(
             "one of this rule's postings has a balance but no amount, and hledger refuses the whole \
              journal under --auto as soon as such a rule fires, so nothing was written: give that \
              posting an amount"
+                .to_string(),
+        ));
+    }
+    if auto::AMOUNTLESS_GROUPS
+        .into_iter()
+        .any(|group| auto::amountless(&parsed, group) > 1)
+    {
+        return Err(AppError::BadRequest(
+            "more than one of this rule's postings has no amount, and hledger refuses the whole \
+             journal under --auto as soon as such a rule fires, so nothing was written: give all \
+             but one of them an amount"
                 .to_string(),
         ));
     }

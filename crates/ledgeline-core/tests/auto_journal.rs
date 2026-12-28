@@ -10,8 +10,8 @@
 mod common;
 
 use common::fixtures_dir;
-use ledgeline_core::auto::{self, RuleProblem};
-use ledgeline_core::model::{Commodity, Journal};
+use ledgeline_core::auto::{self, Amountless, RuleProblem};
+use ledgeline_core::model::{Commodity, Journal, PostingType};
 use ledgeline_core::reports::budget::{BudgetOpts, budget_report};
 use ledgeline_core::reports::subscriptions::{SubscriptionOpts, detect_subscriptions};
 use ledgeline_core::reports::{Interval, PostingFilter, account_totals, balance_sheet};
@@ -453,7 +453,11 @@ fn rules_hledger_refuses_are_findings_not_failures() {
                 1,
                 RuleProblem::Refused {
                     position: 1,
-                    fired: 2
+                    amountless: Amountless {
+                        group: PostingType::Regular,
+                        written: 1,
+                        fired: 2
+                    }
                 }
             ),
             (
@@ -484,6 +488,67 @@ fn rules_hledger_refuses_are_findings_not_failures() {
         "{message}"
     );
     assert!(message.contains("$10"), "{message}");
+}
+
+/// hledger takes one amountless posting per balance group from all the rules
+/// on a transaction together: `hledger print --auto` over each (2.0.99,
+/// 2026-12-28). Never reported as unbalanced as well, whose advice is to
+/// leave a posting without an amount.
+#[test]
+fn hledger_takes_one_amountless_posting_per_group_from_all_the_rules() {
+    let problems = |rules: &str| {
+        let text = format!(
+            "account a\naccount b\naccount c\naccount liabilities:tax\n\n\
+             2026-01-05 food\n    expenses:food  $10\n    assets:checking\n\n{rules}"
+        );
+        let journal = auto::apply_journal(&parse_journal(&text, "/r.journal").expect("parses"));
+        auto::rule_findings(&journal)
+            .into_iter()
+            .map(|finding| {
+                let RuleProblem::Refused { amountless, .. } = finding.problem else {
+                    panic!("{rules}: {}", finding.message(&journal));
+                };
+                (finding.rule, amountless.group, finding.message(&journal))
+            })
+            .collect::<Vec<_>>()
+    };
+    for (rules, group, kind) in [
+        ("= food\n    a\n    b\n", PostingType::Regular, "real"),
+        (
+            "= food\n    a  *0.1\n    b\n    c\n",
+            PostingType::Regular,
+            "real",
+        ),
+        (
+            "= food\n    [a]  *0.1\n    [b]\n    [c]\n",
+            PostingType::BalancedVirtual,
+            "balanced virtual",
+        ),
+    ] {
+        let found = problems(rules);
+        assert_eq!(found.len(), 1, "{rules}: {found:?}");
+        assert_eq!((found[0].0, found[0].1), (0, group), "{rules}");
+        let message = &found[0].2;
+        assert!(
+            message.contains(&format!(
+                "There can't be more than one {kind} posting with no amount"
+            )),
+            "{message}"
+        );
+        assert!(message.contains("Give all but one of them"), "{message}");
+    }
+    // One each from two rules is two as well.
+    let found = problems("= food\n    a  *1\n    b\n\n= food\n    c  *2\n    b\n");
+    assert_eq!(found.iter().map(|f| f.0).collect::<Vec<_>>(), [0, 1]);
+    assert!(found[0].2.contains("another rule"), "{}", found[0].2);
+    // One in each group is fine, and `(virtual)` ones never count.
+    for rules in [
+        "= food\n    a\n    [b]\n    (c)\n",
+        "= food\n    (a)\n    (b)\n",
+        "= food\n    a\n\n= food\n    [b]\n",
+    ] {
+        assert_eq!(problems(rules), [], "{rules}");
+    }
 }
 
 /// hledger reads a rule whose posting has only a balance, and refuses the

@@ -253,7 +253,7 @@ Ledgeline's own numbers are unaffected. hledger 1.x tracks no lots, so `hledger`
 
 ### Automatic posting rule
 
-With `--auto` on, an `=` rule would make hledger refuse the journal at this transaction. Either the rule's postings don't balance, or a rule with an amountless posting fired more than once here. The message names the rule and its file and line. See [Automatic postings](automatic-postings.md#problems-a-rule-can-cause) for how to fix each.
+With `--auto` on, an `=` rule would make hledger refuse the journal at this transaction. Either the rule's postings don't balance, or the rules added more than one posting without an amount here, or a rule's posting has only a balance. The message names the rule and its file and line. See [Automatic postings](automatic-postings.md#problems-a-rule-can-cause) for how to fix each.
 
 ### Unknown account in a rule
 
