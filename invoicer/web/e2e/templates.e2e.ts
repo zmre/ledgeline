@@ -115,7 +115,9 @@ test.describe("the template editor over the accrual fixture (:5199)", () => {
         // (`invoicer_logo`): the base's header shows it, loaded from the books.
         const logo = frame(page).locator("img.logo");
         await expect(logo).toHaveAttribute("alt", "My Company");
-        await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+        // Asserted on the locator, which looks again when the preview reloads (the
+        // new file's change event redraws it); an `evaluate` would throw.
+        await expect(logo).not.toHaveJSProperty("naturalWidth", 0);
 
         // Override block: theme, with super() kept.
         await page.getByTestId("block-choice").selectOption("theme");

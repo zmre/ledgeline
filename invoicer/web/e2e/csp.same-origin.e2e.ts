@@ -66,7 +66,7 @@ test("the embedded SPA and an invoice's frame load with no CSP violations", asyn
     // The company's logo: an image from the books, under MBR's img-src and gate.
     const logo = invoice.locator("img.logo");
     await expect(logo).toHaveAttribute("alt", "My Company");
-    await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(logo).not.toHaveJSProperty("naturalWidth", 0);
 
     // A preview frame: a page of its own under MBR's policy (never srcdoc,
     // which would inherit the shell's frame-ancestors 'none').
