@@ -142,8 +142,8 @@ commands for both readings and for the Journal, and the three ways they differ.
 ### Journal
 
 This reading lists only the generated transactions, never your real ones. It is
-`hledger print --forecast=<cutoff>..<end> tag:generated`, in hledger's order:
-by date, then by where each rule sits in the file. Each transaction shows
+`hledger print --forecast=<cutoff>..<end> --auto tag:generated`, in hledger's
+order: by date, then by where each rule sits in the file. Each transaction shows
 its date, its description (the rule's note, or `projection`), and a badge for
 what produced it: the rule's period (`~ monthly`), `event` for a dated event,
 or `growth` for an asset row's appreciation. Click the badge to go to that

@@ -1467,6 +1467,39 @@ fn hledger_forecasts_a_balanced_scenario_into_the_counter_account() {
 /// October transaction is real data AFTER it that both tools must leave out.
 const PARITY_TODAY: &str = "2026-10-20";
 
+/// The arguments of the one `hledger … SUBCOMMAND …` command on
+/// `docs/projections/cash.md`, as a shell would split them.
+fn documented_args(subcommand: &str) -> Vec<String> {
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/projections/cash.md");
+    let text = std::fs::read_to_string(page).expect("the page reads");
+    let commands: Vec<Vec<String>> = text
+        .replace("\\\n", " ")
+        .lines()
+        .filter_map(|line| line.strip_prefix("$ hledger "))
+        .map(shell_words)
+        .filter(|args| args.iter().any(|arg| arg == subcommand))
+        .collect();
+    let [args] = commands.as_slice() else {
+        panic!("one {subcommand} command on the page: {commands:?}");
+    };
+    args.clone()
+}
+
+/// `line` split at spaces outside double quotes, the quotes dropped.
+fn shell_words(line: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    let mut quoted = false;
+    for c in line.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ' ' if !quoted => words.push(String::new()),
+            c => words.last_mut().expect("never empty").push(c),
+        }
+    }
+    words.retain(|word| !word.is_empty());
+    words
+}
+
 /// One forecast shape: the interval, hledger's flag for it, and the columns.
 #[derive(Clone, Copy, Debug)]
 struct Cadence {
@@ -1673,33 +1706,32 @@ impl Parity {
         .expect("spans")
     }
 
-    /// The command `docs/projections/cash.md` documents, verbatim in shape:
-    /// `hledger -f <main> -f <scenario> <cmd> --forecast=<cutoff>..<end>
-    /// -b <lookback start> -e <end> -<interval> expr:"NOT (date:<cutoff>.. AND
-    /// NOT tag:generated)"`.
+    /// The statements' command as `docs/projections/cash.md` gives it (for
+    /// `bs`, with `is` and `cf` named as the others), over this run.
     fn documented(&self, command: &str) -> Vec<String> {
-        let cutoff = &self.window().cutoff;
-        let end = self.end_exclusive();
-        [
-            "-f",
-            &self.main,
-            "-f",
-            &self.scenario,
-            command,
-            &format!("--forecast={cutoff}..{end}"),
-            // The scenario's `=` rules. Ledgeline applies them to the
-            // forecast always; hledger only under `--auto`.
-            "--auto",
-            "-b",
-            &self.window().from,
-            "-e",
-            &end,
-            self.cadence.flag,
-            &format!("expr:NOT (date:{cutoff}.. AND NOT tag:generated)"),
-        ]
-        .iter()
-        .map(ToString::to_string)
-        .collect()
+        self.documented_as("bs", command)
+    }
+
+    /// The page's own command for `subcommand`, its files, dates and interval
+    /// replaced by this run's, running `command` instead. Nothing is added, so
+    /// an option the page leaves out is one these tests miss.
+    fn documented_as(&self, subcommand: &str, command: &str) -> Vec<String> {
+        documented_args(subcommand)
+            .into_iter()
+            .map(|arg| match arg.as_str() {
+                "main.journal" => self.main.clone(),
+                "projection-x.journal" => self.scenario.clone(),
+                "-M" => self.cadence.flag.to_string(),
+                word if word == subcommand => command.to_string(),
+                _ => arg
+                    .replace("2026-08-01", "{from}")
+                    .replace("2026-10-01", "{cutoff}")
+                    .replace("2027-10-01", "{end}")
+                    .replace("{from}", &self.window().from)
+                    .replace("{cutoff}", &self.window().cutoff)
+                    .replace("{end}", &self.end_exclusive()),
+            })
+            .collect()
     }
 
     fn run(&self, args: &[String]) -> String {
@@ -2546,16 +2578,22 @@ impl Parity {
 
     /// The documented `balance` command for the Accounts tab.
     fn accounts_command(&self, mode: BalanceMode, empty: bool, depth: usize) -> Vec<String> {
-        let mut args = self.documented("balance");
-        args.extend(["--tree", "--no-elide", "-O", "csv", "--layout=bare"].map(String::from));
-        args.extend(match mode {
-            BalanceMode::Change => vec!["-T".to_string()],
-            BalanceMode::Historical => vec!["-H".to_string()],
-        });
+        let mut args = self.documented_as("balance", "balance");
+        let at = |args: &[String], option: &str| {
+            args.iter()
+                .position(|arg| arg == option)
+                .unwrap_or_else(|| panic!("the page's balance command has {option}"))
+        };
+        let slider = at(&args, "--depth") + 1;
+        args[slider] = depth.to_string();
+        if mode == BalanceMode::Historical {
+            let total = at(&args, "-T");
+            args[total] = "-H".to_string();
+        }
         if empty {
             args.extend(["-E", "--declared"].map(String::from));
         }
-        args.extend(["--depth".to_string(), depth.to_string()]);
+        args.extend(["-O", "csv", "--layout=bare"].map(String::from));
         args
     }
 
@@ -2803,25 +2841,11 @@ impl Parity {
         }
     }
 
-    /// `hledger print --forecast tag:generated -O json`, in hledger's order.
+    /// The documented `print` command for the Journal tab, `-O json`, in hledger's order.
     fn hledger_journal(&self) -> Vec<Entry> {
-        let cutoff = &self.window().cutoff;
-        let end = self.end_exclusive();
-        let json = self.run(
-            &[
-                "-f",
-                &self.main,
-                "-f",
-                &self.scenario,
-                "print",
-                &format!("--forecast={cutoff}..{end}"),
-                "--auto",
-                "tag:generated",
-                "-O",
-                "json",
-            ]
-            .map(String::from),
-        );
+        let mut args = self.documented_as("print", "print");
+        args.extend(["-O", "json"].map(String::from));
+        let json = self.run(&args);
         let txns: Vec<serde_json::Value> = serde_json::from_str(&json).expect("print -O json");
         let text = |value: &serde_json::Value| value.as_str().expect("a string").to_string();
         txns.iter()

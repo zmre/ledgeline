@@ -484,7 +484,8 @@ A rule edited here is saved in this form:
 Generated postings are marked **auto** in the Journal tab. Save As copies every
 rule to the new file.
 
-To check a projection with hledger, add `--auto` to the commands below.
+To check a projection with hledger, use `--auto`, as the commands below that
+compare with the tab do.
 
 ## What hledger does, and does not, do with this
 
@@ -532,13 +533,13 @@ $ hledger -f projection-series-a.journal print --forecast=2027-01-01..2027-02-01
 # The balance sheet the tab projects, from a cutoff of 2026-10-01: actuals before
 # it, forecast from it, and no real transaction after it counted twice.
 $ hledger -f main.journal -f projection-series-a.journal bs \
-    --forecast=2026-10-01..2027-10-01 -M -b 2026-08-01 -e 2027-10-01 \
+    --forecast=2026-10-01..2027-10-01 --auto -M -b 2026-08-01 -e 2027-10-01 \
     expr:"NOT (date:2026-10-01.. AND NOT tag:generated)"
 
 # The same window as an income statement, as recorded, as the tab shows it
 # until you pick Show in.
 $ hledger -f main.journal -f projection-series-a.journal is \
-    --forecast=2026-10-01..2027-10-01 -M -b 2026-08-01 -e 2027-10-01 \
+    --forecast=2026-10-01..2027-10-01 --auto -M -b 2026-08-01 -e 2027-10-01 \
     expr:"NOT (date:2026-10-01.. AND NOT tag:generated)"
 ```
 
