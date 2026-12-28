@@ -9,7 +9,7 @@ tags: [invoicer]
 
 Your invoices are text files and their money is in an hledger journal, so the usual tools work on them. These recipes were run on the example books in the repository, [`invoicer/fixtures/`](https://github.com/zmre/ledgeline/tree/main/invoicer/fixtures), and the output shown is what they print there.
 
-Run them from your books folder. They assume the default folders and file names; see [Settings](settings.md) if you changed them. The [file format](files.md) is the reference for every field.
+Run them from your books folder. They assume the default folders and file names; see [Settings](settings.md) if you changed them. The [file format](files.md) is the reference for every field. For scheduled jobs, CI and the other programs, see [Command line recipes](../cli/recipes.md).
 
 ## Finding invoices with grep
 

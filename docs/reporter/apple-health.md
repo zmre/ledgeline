@@ -112,7 +112,7 @@ Health keeps its data encrypted, and apps have to ask. **Once Reporter has writt
 | Reporter's own storage on the device | Which books it writes to, when it last did, the latest day of each kind, and today's totals |
 | The storage Reporter shares with its widgets | Today's totals, for books allowed in widgets                         |
 
-Reporter only reads Health and never writes to it. It sends nothing to anyone. If you use the [assistant](../assistant.md), it can read these accounts as it can the rest of your books.
+Reporter only reads Health and never writes to it. It sends nothing to anyone. If you use the [assistant](../assistant/index.md), it can read these accounts as it can the rest of your books.
 
 ## Turning it off
 

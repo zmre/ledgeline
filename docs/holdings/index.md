@@ -120,6 +120,8 @@ else is held, such as *Also held: €360.00*, and the Insights header adds it
 after the market value (*$3,350.00 + €360.00*), so it shows with the panel
 folded too.
 
+![The Stocks table as recorded: three dollar holdings and a euro one, with one totals row in $ and one in €](images/currencies-recorded.png)
+
 When two prices on the same date put a holding in two currencies, the one you
 bought it in wins.
 
@@ -145,6 +147,8 @@ in the chosen currency is valued at that price, as hledger's `-X` values it.
 A holding that nothing converts stays in its own currency, in its own totals
 row, and a banner names it: *No price converts AUD to $, so holdings in AUD
 stay in AUD, outside the $ totals.* It is never dropped.
+
+![Holdings in ₹ with the Commodities panel open: Show in set to ₹, and Include boxes for $ and €](images/currencies-show-in.png)
 
 The **Include** boxes keep holdings by currency. Untick `€` to hide the
 holdings quoted in euros, or pick **only** on `€` to see just those (and, on
@@ -247,6 +251,8 @@ picks what is drawn. Press <kbd>v</kbd> to flip it.
   ask "how did my investments do", and Value to ask "how much do I have".
 
 The choice is part of the URL (`?view=perf`). The Other tab has only Value.
+
+![The Performance chart over the last 12 months, with the Value and Performance switch boxed](images/performance.png)
 
 **Why Gain % and the end of the Performance line can differ.** They answer
 two different questions, and agree only when no money moved in or out during
@@ -351,6 +357,8 @@ every row, with the picked ones highlighted, so you can keep clicking. Compare
 still works: Performance is then the picked holdings' own return. On the Other
 tab the menu lists that tab's rows. The pick is part of the URL
 (`?hold=VTI,AAPL`).
+
+![Stocks narrowed to AAPL and VTI: both named under the scope bar, the figures counting only them, and their slices of the pie highlighted](images/narrowed.png)
 
 **Today's prices on short periods.** On **1 week** and **1 month**, with the
 as-of date set to today, an **Intraday values** box appears beside the period.

@@ -9,7 +9,7 @@ tags: [accounting]
 
 This guide explains the bookkeeping ideas you meet when you keep your own books in hledger, in plain language and with a small journal example for each. It is written for an individual or a small-business owner, not for an accountant, and it assumes no accounting training.
 
-Ledgeline's [assistant](../assistant.md) searches these pages, along with the hledger manual and the rest of this manual, so it can answer general bookkeeping questions without going online.
+Ledgeline's [assistant](../assistant/index.md) searches these pages, along with the hledger manual and the rest of this manual, so it can answer general bookkeeping questions without going online.
 
 ## Not professional advice
 

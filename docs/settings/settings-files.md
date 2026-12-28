@@ -11,7 +11,7 @@ Ledgeline keeps its own settings in TOML files, and so does [Ledgeline Invoicer]
 | File | Where | Written by | Holds |
 | --- | --- | --- | --- |
 | `prefs.toml` | Ledgeline's config folder | The hledger path field on the Imports screen | `hledgerPath`, the hledger program Ledgeline runs |
-| `ui-prefs.toml` | Ledgeline's config folder | Ledgeline, as you use it, and you | Your view settings, for every ledger, and the [assistant's](../assistant.md) profiles under `[ai]` |
+| `ui-prefs.toml` | Ledgeline's config folder | Ledgeline, as you use it, and you | Your view settings, for every ledger, and the [assistant's](../assistant/index.md) profiles under `[ai]` |
 | `ai-recipes.toml` | Ledgeline's config folder | The assistant's **Save as report**, and you | The assistant's [saved reports](#saved-assistant-reports) |
 | `apple-email-import.toml` | Ledgeline's config folder | You | The IMAP accounts `ledgeline-apple-email-import` reads Apple receipts from. Never a password: those are in the system keychain |
 | `ledgeline.toml` | The folder of your main journal | You, or Ledgeline when you ask it to [keep a setting for one ledger](#keeping-a-setting-for-one-ledger), [link a bank account](../imports/bank-sync.md) or [close the books through a date](#books), or the invoicer when you [save its settings](#invoicer) | One ledger's own view settings, overriding `ui-prefs.toml`, its bank sync links, its `[books]` settings, the invoicer's `[invoicer]` settings and its `[ai]` choice of assistant profile |
@@ -118,7 +118,7 @@ If the file isn't valid TOML, is larger than 64 KiB, or isn't a regular file, Le
 
 ### `[ai]`
 
-The [assistant](../assistant.md)'s profiles live in `ui-prefs.toml` only, under `[ai]`. Settings → Assistant writes them, and you can write them by hand. Each profile is a table under `[ai.profiles]`, named by its id:
+The [assistant](../assistant/index.md)'s profiles live in `ui-prefs.toml` only, under `[ai]`. Settings → Assistant writes them, and you can write them by hand. Each profile is a table under `[ai.profiles]`, named by its id:
 
 ```toml
 [ai]
@@ -146,8 +146,8 @@ access = "help"
 | `kind` | Required. `"openai-compatible"` (llama.cpp's `llama-server`, LM Studio, vLLM, Ollama's `/v1`), `"ollama"`, `"openai"`, `"anthropic"`, `"gemini"` or `"openrouter"` |
 | `url` | Required for `openai-compatible` and `ollama`: the server's `http` or `https` address, with no user name, password, query or fragment. Leave it out for the other kinds, which always use the service's own address. An address that isn't on this machine or your network must be `https` |
 | `model` | Required. The model's name on that server |
-| `access` | `"help"`, `"read"` or `"propose"`. Default: `"propose"` for a server on this machine or your network, `"help"` for anything else. See [What the assistant may do](../assistant.md#what-the-assistant-may-do) |
-| `max_tool_rounds` | A whole number from 0 to 50: how many rounds of lookups one answer may make. Default: 10, and Settings leaves the key out when it is 10. `0` turns tools off, so the assistant answers from the model's own knowledge, without the manuals or your books. See [Tool rounds](../assistant.md#tool-rounds) |
+| `access` | `"help"`, `"read"` or `"propose"`. Default: `"propose"` for a server on this machine or your network, `"help"` for anything else. See [What the assistant may do](../assistant/access-and-privacy.md#what-the-assistant-may-do) |
+| `max_tool_rounds` | A whole number from 0 to 50: how many rounds of lookups one answer may make. Default: 10, and Settings leaves the key out when it is 10. `0` turns tools off, so the assistant answers from the model's own knowledge, without the manuals or your books. See [Tool rounds](../assistant/index.md#tool-rounds) |
 | `network` | `"local"` marks a server under a public host name as your own, so it is treated as local. It has no effect on an IP address or on the hosted service kinds |
 
 API keys are never in this file. Ledgeline keeps them in your keychain. A profile that has a problem is skipped, and Settings → Assistant lists what was wrong with it. Saving a profile from Settings keeps your comments and the other keys, but it won't write through a symbolic link: with a linked `ui-prefs.toml`, add profiles in your dotfiles.
@@ -250,7 +250,7 @@ Your comments, the order of the keys, `[ui]`, `[books]`, `[sync]` and keys it do
 
 ### Choosing the assistant for one ledger
 
-Under `[ai]`, a ledger can pick which of your [assistant](../assistant.md) profiles it uses, or turn the assistant off:
+Under `[ai]`, a ledger can pick which of your [assistant](../assistant/index.md) profiles it uses, or turn the assistant off:
 
 ```toml
 [ai]
@@ -287,7 +287,7 @@ A path you type into the file by hand isn't checked until Ledgeline runs it. If 
 
 ## Saved assistant reports
 
-The assistant's [saved reports](../assistant.md#saved-reports) live in `ai-recipes.toml`, in [the config folder](#the-config-folder), never in a books folder. Ledgeline makes the file the first time you save a report, readable only by your user account. It holds at most 200 reports, and saving one more asks you to delete one first. Each report is a `[[report]]` table:
+The assistant's [saved reports](../assistant/results.md#saved-reports) live in `ai-recipes.toml`, in [the config folder](#the-config-folder), never in a books folder. Ledgeline makes the file the first time you save a report, readable only by your user account. It holds at most 200 reports, and saving one more asks you to delete one first. Each report is a `[[report]]` table:
 
 ```toml
 [[report]]
@@ -363,7 +363,7 @@ Ledgeline treats the file as untrusted, since anything could have edited it. Bef
 | `autoSortJournal` | `false` | Re-sort a journal file by date after an import, a bank sync, an assistant change or a date edit writes to it. See [Re-sorting by date](../imports/new-transactions.md#re-sorting-by-date) |
 | `importExplicitCosts` | `true` | Write an imported entry that moves one commodity against another with the cost hledger works out for it (`@@` or `@`). `false` writes the two amounts alone, which hledger reads the same way. See [Imported costs](../imports/new-transactions.md#imported-costs) |
 | `checkForUpdates` | `"ask"` | `"ask"`, `"on"` or `"off"`: whether Ledgeline, Ledgeline Invoicer and Reporter check for a newer version when they start. `"ask"` means you haven't answered yet. `ui-prefs.toml` only. See [Checking for updates](updates.md) |
-| `engine` | `"native"` | `"hledger"` imports every statement with hledger instead of Ledgeline's own rules reader, and has the assistant's `hledger` tool ask hledger for the reports Ledgeline computes itself, when hledger can be found, for comparing the two. Not shown in Settings. `ui-prefs.toml` only. See [What you need first](../imports/index.md#what-you-need-first) and [hledger reports without hledger](../assistant.md#hledger-reports-without-hledger) |
+| `engine` | `"native"` | `"hledger"` imports every statement with hledger instead of Ledgeline's own rules reader, and has the assistant's `hledger` tool ask hledger for the reports Ledgeline computes itself, when hledger can be found, for comparing the two. Not shown in Settings. `ui-prefs.toml` only. See [What you need first](../imports/index.md#what-you-need-first) and [hledger reports without hledger](../assistant/results.md#hledger-reports-without-hledger) |
 | `skippedUpdateVersion` | none | The version you chose **Skip this version** for, such as `"0.5.0"`. That version and older aren't offered. `ui-prefs.toml` only |
 | `externalEditor` | `false` | <kbd>Shift</kbd>+<kbd>E</kbd> opens the selected item's file in your own editor. Shared by Ledgeline, Ledgeline Invoicer and Reporter. `ui-prefs.toml` only. See [Editing in your own editor](external-editor.md) |
 | `externalEditorCommand` | none | The editor to run, such as `"neovide {filename} +{linenum}"`. None means `$VISUAL`. `ui-prefs.toml` only |

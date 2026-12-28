@@ -56,6 +56,8 @@ end, and the change columns at each transaction's date. **only** beside `$`,
 every cell and total. Rows with nothing left drop out unless **Show empty
 accounts** is ticked.
 
+![The Accounts report for January to June 2026: each account's balance in every commodity it holds, month by month, and its change over the period](images/accounts.png)
+
 When every figure is in one commodity and there is more than one period, a
 line chart sits above the table. That's after Show in, after **only** one
 commodity, or in a journal that holds one. It has one line for each account row that has

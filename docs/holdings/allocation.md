@@ -22,6 +22,12 @@ are:
 
 The menu lists only the views at least one holding on screen has data for.
 
+![The Stocks pie divided by sector from commodity tags, with a slice and a legend entry for each sector](images/allocation-sector.png)
+
+The same holdings divided by asset class:
+
+![The Stocks pie divided by asset class: Equity, and Commodities for a gold fund](images/allocation-asset-class.png)
+
 ## Funds are split, not lumped
 
 A fund is divided in proportion to what it holds. A balanced fund that is 60%
@@ -58,6 +64,8 @@ until you answer:
 - **Use tags only** sends nothing. The pie is drawn from your tags alone, and a
   line above it says *Tags only — Yahoo lookups are off*, with a **Look up on
   Yahoo** button in case you change your mind.
+
+![The pie's question before the first lookup, with the buttons Look them up and Use tags only](images/allocation-prompt.png)
 
 Ledgeline remembers the answer for every ledger. Change it in Settings → Prices.
 It is kept in `ui-prefs.toml` only: a `ledgeline.toml` that comes with a shared

@@ -9,6 +9,8 @@ tags: [invoicer]
 
 `ledgeline-invoicer` is the app and a command-line tool in one. With no command it opens the app's window. With a command it does that one job and exits, which makes it easy to use from scripts. Everything the command line does goes through the same code as the app, and writes the same files.
 
+[Command line](../cli/index.md) covers all of Ledgeline's programs: how to get each one, where it is, and recipes that use several.
+
 ```text
 ledgeline-invoicer [OPTIONS] [JOURNAL] [COMMAND]
 ```

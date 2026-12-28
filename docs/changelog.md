@@ -24,7 +24,7 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 #### Reporter
 
 - **Ledgeline Reporter.** A new, optional app that turns hledger queries into reports. A report is a markdown note with blocks of hledger arguments in it, and each block is drawn as a table, chart, number, calendar or your own template. View it as a document, a dashboard or slides, and export it to PDF or Excel. The Metrics tab tracks what isn't money too, such as runs, habits and reading, as hledger entries with goals and streaks. Most reports are worked out without hledger, and the `ledgeline-reporter` command runs the same ones from scripts. It has its own DMG and MSIs, is in the portable zips and the Nix package, and installs with `cargo install ledgeline-reporter`. See [Reporter](reporter/index.md).
-- **Reporter for iPhone and iPad.** The same reports and trackers over the same folder, with [widgets, Siri and controls](reporter/iphone.md#widgets), and [Apple Health](reporter/apple-health.md) data in your books if you turn it on. For now, build it from a checkout. See [Reporter on iPhone and iPad](reporter/iphone.md).
+- **Reporter for iPhone and iPad.** The same reports and trackers over the same folder, with [widgets, Siri and controls](reporter/iphone.md#widgets), and [Apple Health](reporter/apple-health.md) data in your books if you turn it on. For now, [build it from a checkout](mobile/index.md#building-and-installing). See [Reporter on iPhone and iPad](reporter/iphone.md).
 
 #### Several currencies
 
@@ -63,8 +63,8 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 
 #### Assistant
 
-- **The assistant's `hledger` reports work without hledger.** The assistant's `balance`, `register`, `aregister` and financial statement reports, with or without an interval, and its `totals`, come from Ledgeline itself, with hledger's answer, so they work on iPhone and iPad, need no hledger on a computer, and read the same on every device, at cost and at market value too. The other reports still need hledger. On a computer Ledgeline runs it for them, and on iPhone and iPad the assistant is told what needs hledger. See [hledger reports without hledger](assistant.md#hledger-reports-without-hledger).
-- **The assistant's `hledger check` rows work without hledger.** On iPhone and iPad, and wherever hledger can't run on a copy of the books, Ledgeline answers `hledger check`, `hledger check accounts` and `hledger check commodities` for a proposal itself, with hledger's results and the file and line of the first problem. Balance assertions and `assert` directives count included timedot and timeclock entries, as hledger's do. A check it can't answer exactly still reads "not run" and says why. See [The checks](assistant.md#the-checks).
+- **The assistant's `hledger` reports work without hledger.** The assistant's `balance`, `register`, `aregister` and financial statement reports, with or without an interval, and its `totals`, come from Ledgeline itself, with hledger's answer, so they work on iPhone and iPad, need no hledger on a computer, and read the same on every device, at cost and at market value too. The other reports still need hledger. On a computer Ledgeline runs it for them, and on iPhone and iPad the assistant is told what needs hledger. See [hledger reports without hledger](assistant/results.md#hledger-reports-without-hledger).
+- **The assistant's `hledger check` rows work without hledger.** On iPhone and iPad, and wherever hledger can't run on a copy of the books, Ledgeline answers `hledger check`, `hledger check accounts` and `hledger check commodities` for a proposal itself, with hledger's results and the file and line of the first problem. Balance assertions and `assert` directives count included timedot and timeclock entries, as hledger's do. A check it can't answer exactly still reads "not run" and says why. See [The checks](assistant/proposals.md#the-checks).
 
 #### Invoicer and time
 
@@ -334,7 +334,7 @@ Released 2026-12-01.
 
 - **Windows.** MSI installers for both apps, for x64 and Arm PCs, with hledger bundled. ([#145](https://github.com/zmre/ledgeline/pull/145))
 - **Ledgeline Invoicer on crates.io:** `cargo install ledgeline-invoicer`.
-- **AI assistant.** An optional chat assistant that answers questions from your books, builds tables and charts, and proposes changes you approve and can undo. It works with a local model server or a hosted service, and stays off until you set one up. It also runs on iPhone and iPad. See [Assistant](assistant.md). ([#139](https://github.com/zmre/ledgeline/pull/139), [#140](https://github.com/zmre/ledgeline/pull/140))
+- **AI assistant.** An optional chat assistant that answers questions from your books, builds tables and charts, and proposes changes you approve and can undo. It works with a local model server or a hosted service, and stays off until you set one up. It also runs on iPhone and iPad. See [AI Assistant](assistant/index.md). ([#139](https://github.com/zmre/ledgeline/pull/139), [#140](https://github.com/zmre/ledgeline/pull/140))
 - **Accounting basics**, a plain-language bookkeeping guide in this manual. See [Accounting basics](accounting/index.md).
 - **Time tracking** in Ledgeline Invoicer: hours in hledger timedot and timeclock files, a tracker, an overview, and billing time to invoices or paying contractors for it. See [Time tracking](time/index.md). ([#137](https://github.com/zmre/ledgeline/pull/137))
 - **Ledgeline Invoicer for iPhone and iPad**, sharing the books list with Ledgeline. ([#141](https://github.com/zmre/ledgeline/pull/141))

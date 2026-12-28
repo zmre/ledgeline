@@ -11,7 +11,7 @@ Reporter for iPhone and iPad opens the same folder of journals and reports as th
 
 To look around first, open **Sample reports**. Each open writes a fresh copy, dated to today.
 
-The app isn't in the App Store yet. [The iOS app](../development/ios.md) explains how to build it from a checkout.
+The app isn't in the App Store yet. [Mobile apps](../mobile/index.md#building-and-installing) explains how to build and install it.
 
 ## Dashboards fill the screen
 

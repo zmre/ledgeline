@@ -15,6 +15,8 @@ For the statement of cash flows, see [Cash flow](cash-flow.md).
 
 Net Worth has **End**, **Interval** (Monthly, Quarterly or Yearly; no Total), **Periods** (up to 120) and **Account depth**. It shows that many periods, ending with the one that holds the End date, and defaults to five yearly columns. There is no Total column.
 
+![Net Worth by month: End, Interval, Periods, Account depth and Commodities above the stacked chart, and the table below it](images/net-worth.png)
+
 When the books hold two or more commodities, it also has a **Commodities** button, which reads **Market value** until you pick something else. See [Valuation](#valuation).
 
 ## The chart

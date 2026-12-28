@@ -55,6 +55,8 @@ Cash Flow opens as recorded, each figure in the commodity it moved in. When the 
 
 A commodity Show in can't convert keeps its own figures, and the banner above the report names it, as on the other tabs.
 
+![Cash Flow for January to June 2026 shown in ₹: every line in rupees, with the reward points that have no price on a line of their own](images/commodities-cash-flow.png)
+
 ## Controls
 
 | Control | What it sets | Default |
