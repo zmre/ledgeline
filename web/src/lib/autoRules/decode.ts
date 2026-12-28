@@ -86,6 +86,7 @@ export function decodeAutoRules(raw: unknown): AutoRulesListing {
         inForce: bool(value.inForce, "auto rules.inForce"),
         conf: nullableStr(value.conf, "auto rules.conf"),
         confHijacked: bool(value.confHijacked, "auto rules.confHijacked"),
+        confUnreadable: nullableStr(value.confUnreadable, "auto rules.confUnreadable"),
         editable: bool(value.editable, "auto rules.editable"),
         newRule: decodeFileRevision(value.newRule, "auto rules.newRule"),
         rules: Object.freeze(arr(value.rules, "auto rules.rules").map((r, i) => decodeRule(r, `auto rules.rules[${i}]`))) as AutoRule[],

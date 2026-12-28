@@ -39,6 +39,7 @@
 //! client re-reads its reports — and the `--auto` application re-runs.
 
 use crate::AppState;
+use crate::auto_api::AutoSetting;
 use crate::edit_api::json_body;
 use crate::error::AppError;
 use crate::location::JournalLocation;
@@ -74,7 +75,7 @@ const GENERAL: &str = "general";
 pub(crate) struct ConfState {
     /// Where it is, or `None` when no tier of the lookup found one.
     pub(crate) located: Option<LocatedConf>,
-    /// Its text (lossy UTF-8), or empty.
+    /// Its text, or empty.
     pub(crate) text: String,
     /// A fingerprint of `text`, or `""` when there is no file — the revision a
     /// write must echo.
@@ -83,8 +84,9 @@ pub(crate) struct ConfState {
     pub(crate) settings: ConfSettings,
     /// The command word it forces on every hledger invocation, if any.
     pub(crate) hijacked_by: Option<String>,
-    /// It was found but could not be read (past the size cap, vanished).
-    pub(crate) unreadable: bool,
+    /// Why it was found but could not be read (not UTF-8, vanished), as
+    /// [`hledger_conf::read_problem`] says it.
+    pub(crate) unreadable: Option<String>,
 }
 
 impl ConfState {
@@ -106,11 +108,11 @@ impl ConfState {
                 hijacked_by: hledger_conf::hijacks_command(&text),
                 located: Some(located),
                 text,
-                unreadable: false,
+                unreadable: None,
             },
-            Err(_) => Self {
+            Err(error) => Self {
                 located: Some(located),
-                unreadable: true,
+                unreadable: Some(hledger_conf::read_problem(&error)),
                 ..Self::default()
             },
         }
@@ -118,7 +120,19 @@ impl ConfState {
 
     /// Whether `other` describes a different file, or different bytes.
     pub(crate) fn differs_from(&self, other: &Self) -> bool {
-        self.located != other.located || self.revision != other.revision
+        self.located != other.located
+            || self.revision != other.revision
+            || self.unreadable != other.unreadable
+    }
+
+    /// What it says about `--auto`, as the snapshot applies and lists it.
+    pub(crate) fn auto_setting(&self) -> AutoSetting {
+        AutoSetting {
+            in_force: self.settings.auto,
+            conf: self.located.as_ref().map(LocatedConf::handle),
+            hijacked: self.hijacked_by.is_some(),
+            unreadable: self.unreadable.clone(),
+        }
     }
 
     /// Every real path whose change should re-read this: the file in force,
@@ -215,7 +229,7 @@ struct WireConf {
     /// server has nowhere to create one.
     create_handle: Option<String>,
     /// A write would land. False on a read-only server, a symlinked or
-    /// oversized file, or a hijacked one.
+    /// oversized file, one that isn't UTF-8, or a hijacked one.
     editable: bool,
     /// Why not, when `editable` is false. `null` otherwise.
     read_only_reason: Option<String>,
@@ -340,10 +354,10 @@ fn target(location: &JournalLocation, conf: &ConfState) -> Target {
 
 fn body(state: &AppState, location: Option<&JournalLocation>, conf: &ConfState) -> WireConf {
     let target = location.map(|location| target(location, conf));
-    let refusal = if !state.editing_enabled() {
+    let refusal = if conf.unreadable.is_some() {
+        conf.unreadable.clone()
+    } else if !state.editing_enabled() {
         Some("editing is not enabled on this server".to_string())
-    } else if conf.unreadable {
-        Some("the config file in force could not be read".to_string())
     } else {
         match &target {
             None => {
@@ -445,9 +459,9 @@ fn run_put(state: &AppState, request: &WireConfUpdate) -> Result<WireConf, AppEr
     if conf.revision != request.revision {
         return Err(stale(&handle));
     }
-    if conf.unreadable {
+    if let Some(reason) = &conf.unreadable {
         return Err(AppError::BadRequest(format!(
-            "{handle} could not be read, so nothing was written"
+            "{handle} cannot be edited: {reason}"
         )));
     }
     let target = target(&location, &conf);
@@ -517,7 +531,7 @@ fn run_put(state: &AppState, request: &WireConfUpdate) -> Result<WireConf, AppEr
             settings: ConfSettings::read(&next),
             hijacked_by: hledger_conf::hijacks_command(&next),
             text: next,
-            unreadable: false,
+            unreadable: None,
         }
     };
     state.republish_with_conf(answer.clone());

@@ -283,6 +283,41 @@ async fn a_hijacked_file_is_shown_and_never_written() {
     );
 }
 
+/// hledger refuses a config file that isn't UTF-8, in every locale, so none of
+/// its options apply; writing the decoded text back would damage the file.
+#[tokio::test]
+async fn a_file_that_is_not_utf8_applies_nothing_and_is_never_written() {
+    let tree = Tree::new();
+    let latin1 = b"# caf\xe9\n--auto\n--depth 2\n";
+    std::fs::write(tree.path("books/hledger.conf"), latin1).unwrap();
+    let (status, body) = tree.get().await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["handle"], "hledger.conf");
+    assert_eq!(body["auto"], false, "{body}");
+    assert_eq!(body["depth"]["general"]["all"], Value::Null, "{body}");
+    assert_eq!(body["editable"], false);
+    assert!(
+        body["readOnlyReason"].as_str().unwrap().contains("UTF-8"),
+        "{body}"
+    );
+
+    let (status, message) = tree
+        .put(json!({"revision": body["revision"], "auto": true}))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{message}");
+    assert!(message.as_str().unwrap().contains("UTF-8"), "{message}");
+    assert_eq!(
+        std::fs::read(tree.path("books/hledger.conf")).unwrap(),
+        latin1
+    );
+
+    // Saved as UTF-8, it applies.
+    tree.write("books/hledger.conf", "# caf\u{e9}\n--auto\n");
+    let (_, body) = tree.get().await;
+    assert_eq!(body["auto"], true, "{body}");
+    assert_eq!(body["editable"], true, "{body}");
+}
+
 #[tokio::test]
 async fn an_explicit_general_section_is_read_and_written_as_hledger_reads_it() {
     // hledger 1.52 reads the last `[general]` as the general section and

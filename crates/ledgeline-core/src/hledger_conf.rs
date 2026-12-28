@@ -66,6 +66,9 @@
 //! * The general section's options are applied **before** a command section's,
 //!   and `--alias` options compose in order, so the first one to match an account
 //!   wins.
+//! * **The file must be UTF-8.** hledger refuses one that is not, whatever the
+//!   locale, and then every command fails (verified, 2.0.99): [`read`] and
+//!   [`read_in`] refuse it too, and nothing in it applies.
 //! * hledger searches for `hledger.conf` in the working directory and **every
 //!   directory above it**, nearest first, then `$HOME/.hledger.conf`, then
 //!   `$XDG_CONFIG_HOME/hledger/hledger.conf` — and uses exactly one file.
@@ -371,9 +374,10 @@ pub fn locate(directory: &Path) -> Option<PathBuf> {
 
 /// Read a config file located by [`locate_in`].
 ///
-/// Lossy rather than strict UTF-8: a config file is read to find `--alias`
-/// values, and refusing the whole file — and with it the account mapping an
-/// import depends on — over one stray byte in a comment would be the wrong trade.
+/// Strict UTF-8, because hledger is: one stray byte, even in a comment and
+/// whatever the locale, and it refuses the whole file and so every command
+/// (verified, 2.0.99). A lossy decode would apply options hledger doesn't, and
+/// hand a writer text that damages the file. [`read_problem`] says so.
 ///
 /// Bounded by [`MAX_CONF_BYTES`] here, at the read, and not only in
 /// [`locate_in`]: the write path finds its file by name rather than through
@@ -382,26 +386,60 @@ pub fn locate(directory: &Path) -> Option<PathBuf> {
 ///
 /// # Errors
 /// Whatever the vault reports, or [`std::io::ErrorKind::InvalidData`] when the
-/// file is larger than [`MAX_CONF_BYTES`].
+/// file is larger than [`MAX_CONF_BYTES`] or is not UTF-8.
 pub fn read_in(vault: &dyn Vault, path: &VaultPath) -> std::io::Result<String> {
     match vault.read_pinned(path, Some(MAX_CONF_BYTES)) {
-        Ok((bytes, _)) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
-        Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "the config file is larger than Ledgeline reads",
-        )),
+        Ok((bytes, _)) => decode(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => Err(too_large()),
         Err(error) => Err(std::io::Error::from(error)),
+    }
+}
+
+/// A config file's text, or an [`std::io::ErrorKind::InvalidData`] error for
+/// one that is not UTF-8.
+///
+/// # Errors
+/// As above.
+pub fn decode(bytes: Vec<u8>) -> std::io::Result<String> {
+    String::from_utf8(bytes).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "it isn't UTF-8 text, so hledger can't read it and every hledger command fails. Save \
+             it as UTF-8 to fix this",
+        )
+    })
+}
+
+fn too_large() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        format!(
+            "it is larger than the {} KiB Ledgeline reads",
+            MAX_CONF_BYTES / 1024
+        ),
+    )
+}
+
+/// Why [`read_in`] or [`read`] failed, as a clause about the file ("it isn't
+/// UTF-8 text, …") for the person reading the screen. Never names a path.
+#[must_use]
+pub fn read_problem(error: &std::io::Error) -> String {
+    match error.kind() {
+        std::io::ErrorKind::InvalidData => error.to_string(),
+        std::io::ErrorKind::WouldBlock => "it isn't downloaded to this device yet".to_string(),
+        kind => format!("it could not be read ({kind})"),
     }
 }
 
 /// Read a config file named by a real path — one [`locate_conf`] found ABOVE a
 /// local vault's root. Plain filesystem I/O, exactly as before the vault seam:
-/// such a file is outside the vault by definition. Same lossy decode and the
+/// such a file is outside the vault by definition. Same strict decode and the
 /// same [`MAX_CONF_BYTES`] bound at the read as [`read_in`].
 ///
 /// # Errors
 /// Whatever opening or reading the file reports, or
-/// [`std::io::ErrorKind::InvalidData`] when it is larger than [`MAX_CONF_BYTES`].
+/// [`std::io::ErrorKind::InvalidData`] when it is larger than [`MAX_CONF_BYTES`]
+/// or is not UTF-8.
 pub fn read(path: &Path) -> std::io::Result<String> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -409,12 +447,9 @@ pub fn read(path: &Path) -> std::io::Result<String> {
         .take(MAX_CONF_BYTES + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_CONF_BYTES {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "the config file is larger than Ledgeline reads",
-        ));
+        return Err(too_large());
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    decode(bytes)
 }
 
 /// Where [`locate_conf`] found the config file in force.
@@ -1878,6 +1913,23 @@ mod tests {
             std::io::ErrorKind::InvalidData
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_is_refused_as_hledger_refuses_it() {
+        let scratch = Scratch::new("latin1");
+        let path = scratch.0.join(CONF_NAME);
+        std::fs::write(&path, b"# caf\xe9\n--alias=a=b\n").unwrap();
+        let vault = LocalVault::new(&scratch.0);
+        for error in [
+            read(&path).unwrap_err(),
+            read_in(&vault, &VaultPath::new(CONF_NAME).unwrap()).unwrap_err(),
+        ] {
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+            assert!(read_problem(&error).contains("UTF-8"), "{error}");
+        }
+        // Still the file in force: hledger refuses it rather than look further.
+        assert!(locate_conf(&vault, &VaultPath::root()).is_some());
     }
 
     #[test]

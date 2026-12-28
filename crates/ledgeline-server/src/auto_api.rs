@@ -20,7 +20,7 @@
 //! What Settings › Automatic postings lists:
 //!
 //! ```json
-//! { "inForce": true, "conf": "hledger.conf", "confHijacked": false,
+//! { "inForce": true, "conf": "hledger.conf", "confHijacked": false, "confUnreadable": null,
 //!   "rules": [ { "index": 0, "file": "main.journal", "line": 3,
 //!                "query": "revenue:sales", "raw": "= revenue:sales\n    (tax)  *0.1\n",
 //!                "unsupported": null, "generated": 12,
@@ -95,6 +95,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::auto_wire::{AutoRuleFormIn, WireAutoRuleForm, form_from_wire, rule_from_text};
 use crate::budget_api::{read_journal, stale, unresolved};
+use crate::conf_api::ConfState;
 use crate::edit_api::json_body;
 use crate::error::{AppError, editing_disabled};
 use crate::location::JournalLocation;
@@ -111,6 +112,9 @@ pub(crate) struct AutoSetting {
     /// Whether that file replaces hledger's command word, so none of its
     /// options reach any command — `--auto` included.
     pub(crate) hijacked: bool,
+    /// Why that file can't be read, so none of its options apply; see
+    /// [`hledger_conf::read_problem`].
+    pub(crate) unreadable: Option<String>,
 }
 
 /// Whether `--auto` is in force for the journal at `location`: the GENERAL
@@ -118,31 +122,13 @@ pub(crate) struct AutoSetting {
 /// directory and each parent, then `~/.hledger.conf`, then the XDG file
 /// (`user` supplies those two; empty in tests and on a sandboxed vault). A
 /// command section's `--auto` applies to that command alone in hledger, and a
-/// hijacked file reaches no command at all, so neither turns rules on here
-/// ([`hledger_conf::auto_enabled`]).
+/// hijacked or unreadable file reaches no command at all, so none of them
+/// turns rules on here ([`hledger_conf::ConfSettings`]).
 pub(crate) fn auto_setting(
     location: Option<&JournalLocation>,
     user: &hledger_conf::UserConfDirs,
 ) -> AutoSetting {
-    let Some(location) = location else {
-        return AutoSetting::default();
-    };
-    let vault = location.vault();
-    let Some(found) = hledger_conf::locate_conf_for(&**vault, &location.root_dir(), user) else {
-        return AutoSetting::default();
-    };
-    let conf = Some(found.handle());
-    let Ok(text) = found.read(&**vault) else {
-        return AutoSetting {
-            conf,
-            ..AutoSetting::default()
-        };
-    };
-    AutoSetting {
-        in_force: hledger_conf::auto_enabled(&text),
-        conf,
-        hijacked: hledger_conf::hijacks_command(&text).is_some(),
-    }
+    ConfState::read(location, user).auto_setting()
 }
 
 /// `GET /api/auto-rules`.
@@ -152,6 +138,7 @@ pub(crate) struct WireAutoRules {
     in_force: bool,
     conf: Option<String>,
     conf_hijacked: bool,
+    conf_unreadable: Option<String>,
     /// Whether this server writes the journal at all.
     editable: bool,
     /// Where a new rule goes: the main journal file, or `null` when it cannot
@@ -265,6 +252,7 @@ fn wire_rules(
         in_force: setting.in_force,
         conf: setting.conf.clone(),
         conf_hijacked: setting.hijacked,
+        conf_unreadable: setting.unreadable.clone(),
         editable,
         new_rule: files.main(),
         rules: journal

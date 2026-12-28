@@ -1016,7 +1016,11 @@ fn rank_stage(state: &AppState, staged: &Stage, data: &Tabular) -> Ranked {
     // a lie about the very thing this feature exists to make visible.
     let aliases = AliasArguments::merge(
         aliases::arguments(&snapshot.journal),
+        // One that can't be read stops the dry run, which says why; the
+        // upload itself has nothing to refuse.
         conf_in_force(&location, &state.app_dirs().hledger_conf)
+            .ok()
+            .flatten()
             .map(|conf| conf.aliases)
             .unwrap_or_default(),
     )
@@ -3113,7 +3117,8 @@ fn run_write_conf(
     if !target.writable {
         return Err(AppError::BadRequest(format!(
             "{} cannot be written: a config file must be a readable regular file in your \
-             journal's own directory, not a symlink or a directory, and no larger than {} KiB",
+             journal's own directory, not a symlink or a directory, UTF-8 text, and no larger than \
+             {} KiB",
             quoted(&target.id),
             hledger_conf::MAX_CONF_BYTES / 1024
         )));

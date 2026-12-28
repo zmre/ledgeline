@@ -4164,6 +4164,58 @@ async fn an_oversized_config_is_neither_read_nor_written() {
     );
 }
 
+/// hledger refuses a config that isn't UTF-8, so the alias fix must not write
+/// one back with each bad byte replaced.
+#[tokio::test]
+async fn a_config_that_is_not_utf8_is_not_written() {
+    let tree = conf_tree(&format!(
+        "alias PW Roth IRA - 3077 = assets:morganstanley:pw-roth-ira\n\n{OPENING}"
+    ));
+    let latin1 = b"# caf\xe9\n--alias=a=b\n";
+    std::fs::write(tree.path("hledger.conf"), latin1).expect("write conf");
+
+    let (status, body) = post(&tree, "/api/import/hledger-conf", json!({"revision": ""})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(as_text(&body).contains("UTF-8"), "{body}");
+    assert_eq!(
+        std::fs::read(tree.path("hledger.conf")).expect("conf"),
+        latin1
+    );
+}
+
+/// An import beside one stops, as `hledger import` does, rather than post to
+/// accounts the file's aliases would have renamed.
+#[tokio::test]
+async fn an_import_stops_at_a_config_that_is_not_utf8() {
+    require_hledger!();
+    let tree = alias_tree();
+    std::fs::write(
+        tree.path("hledger.conf"),
+        [
+            b"# caf\xe9\n--alias=".as_slice(),
+            CONF_ALIAS.as_bytes(),
+            b"\n",
+        ]
+        .concat(),
+    )
+    .expect("write conf");
+    let (status, staged) = upload(&tree, "bank.csv", ALIAS_STATEMENT.as_bytes().to_vec()).await;
+    assert_eq!(status, StatusCode::OK, "{staged}");
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let (status, body) = post(
+        &tree,
+        "/api/import/dry-run",
+        dry_run_body(id, "import/bank.csv.rules"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let message = as_text(&body);
+    assert!(
+        message.contains("hledger.conf") && message.contains("UTF-8"),
+        "{message}"
+    );
+}
+
 /// The config write's blast radius is exactly one file.
 #[tokio::test]
 async fn installing_aliases_writes_one_file_and_nothing_else() {
