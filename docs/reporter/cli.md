@@ -56,7 +56,7 @@ Checks every report under the folder without writing anything: frontmatter, bloc
 ledgeline-reporter render FILE.md [--block ID] [-o OUT.svg | --dir DIR] [--width N] [--today DATE] [--live] [--root DIR]
 ```
 
-Writes each block's chart as SVG: one file with `-o`, or `ID.svg` for every chart into `--dir`. Tables have no chart and are skipped with a note. `--width` is the layout width in pixels (default 640). `--today` pins the date that streaks, pace and calendars count from. By default the SVGs carry their own light and dark colours, like snapshots; `--live` writes the theme's CSS variables instead, for inlining in a page that defines them.
+Writes each block's chart as SVG: one file with `-o`, or `ID.svg` for every chart into `--dir`. Tables have no chart and are skipped with a note. `--width` is the layout width in pixels (default 640). `--today` sets the day the report counts as today: relative periods such as `thismonth`, how old open items are, streaks, pace and calendars all use it. A block's own `--today` still wins for that block's numbers. By default the SVGs carry their own light and dark colours, like snapshots; `--live` writes the theme's CSS variables instead, for inlining in a page that defines them.
 
 `render` reads [template blocks](templates.md) as `embed` and the app do. A template is HTML, not a chart, so it writes no SVG and says so with a note; a template that can't be read or rendered warns why and falls back to the table.
 
@@ -70,6 +70,7 @@ Runs every block and writes [snapshots](snapshots.md) into the reports. A failed
 
 - `--check` writes nothing and exits 1 if any report would change.
 - `--prune` also removes orphan `NAME.snapshots/` folders beside the reports, deleting only `lr-*.svg` files.
+- `--today` works as it does for [`render`](#render), so you can make a day's snapshots again later.
 - `--images` beats the frontmatter's `snapshot-images:` and `ledgeline.toml`.
 - `--inside-only` refuses a report whose journals, or anything they include, are outside the folder or behind a link that leads out of it. Those files aren't opened, and the report isn't written. [The folder](#finding-the-folder-and-journal) depends on where the report is; add `--root` to set it yourself.
 - `--json` prints the outcome as JSON on stdout, for a program that runs `embed`. Messages still go to stderr.

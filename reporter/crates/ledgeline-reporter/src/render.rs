@@ -37,7 +37,7 @@ pub fn run(args: &RenderArgs) -> ExitCode {
         Some(day) => return usage(&format!("--today {day}: expected YYYY-MM-DD")),
         None => local_today(),
     };
-    let session = Session::new(dir);
+    let session = Session::new(dir).with_today(args.today.as_deref());
     let Some(path) = session.vault_path(&file) else {
         return usage("the report is not inside --root");
     };

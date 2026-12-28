@@ -30,6 +30,8 @@ pub struct Session {
     engine: OnceCell<Result<HledgerEngine, EngineError>>,
     /// Reporter's own commands: no hledger needed.
     native: NativeEngine,
+    /// The day the blocks count from, when it isn't the real one.
+    today: Option<String>,
 }
 
 impl Session {
@@ -51,6 +53,21 @@ impl Session {
             dir,
             engine: OnceCell::new(),
             native: NativeEngine::new(local_today),
+            today: None,
+        }
+    }
+
+    /// This session with `today` (`--today`, `YYYY-MM-DD`) as today for the
+    /// blocks it runs, on both engines; the real day when `None`.
+    #[must_use]
+    pub fn with_today(self, today: Option<&str>) -> Self {
+        match today {
+            Some(day) => Self {
+                native: NativeEngine::fixed(day),
+                today: Some(day.to_string()),
+                ..self
+            },
+            None => self,
         }
     }
 
@@ -67,7 +84,9 @@ impl Session {
     /// The engine, found the first time it is asked for: `$LEDGELINE_HLEDGER`,
     /// the hledger beside this binary, then `hledger` on `$PATH`.
     pub fn engine(&self) -> Result<&HledgerEngine, &EngineError> {
-        self.engine.get_or_init(find_engine).as_ref()
+        self.engine
+            .get_or_init(|| find_engine(self.today.as_deref()))
+            .as_ref()
     }
 
     /// Whether running `spec` needs hledger: an hledger command the native
@@ -108,12 +127,16 @@ pub(crate) fn local_today() -> String {
 }
 
 #[cfg(feature = "hledger")]
-fn find_engine() -> Result<HledgerEngine, EngineError> {
-    HledgerEngine::resolve(candidates())
+fn find_engine(today: Option<&str>) -> Result<HledgerEngine, EngineError> {
+    let engine = HledgerEngine::resolve(candidates())?;
+    Ok(match today {
+        Some(day) => engine.with_today(day),
+        None => engine,
+    })
 }
 
 #[cfg(not(feature = "hledger"))]
-fn find_engine() -> Result<HledgerEngine, EngineError> {
+fn find_engine(_today: Option<&str>) -> Result<HledgerEngine, EngineError> {
     Err(EngineError::Hledger(
         ledgeline_core::hledger::HledgerError::Disabled,
     ))

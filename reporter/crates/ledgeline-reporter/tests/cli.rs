@@ -403,7 +403,83 @@ mod refused {
         let line = runs.lines().next().unwrap_or_default();
         assert_eq!(line.matches("--no-conf").count(), 1, "{line}");
         assert!(line.contains("--pager=n --color=n -O json -f "), "{line}");
+        assert!(!line.contains("--today"), "{line}");
     }
+
+    #[test]
+    fn today_reaches_hledger_too() {
+        for command in ["embed", "render"] {
+            let tools = tempfile::tempdir().expect("tempdir");
+            let (script, log) = fake_hledger(tools.path());
+            let (_dir, report) = spring(&["bal inacct:a --today 2026-05-20"]);
+            let (code, stdout, stderr) = run(reporter()
+                .arg(command)
+                .arg(&report)
+                .args(["--today", "2026-03-10"])
+                .env("LEDGELINE_HLEDGER", &script));
+            assert_eq!(code, 0, "{stdout}{stderr}");
+            let runs = std::fs::read_to_string(&log).expect("hledger ran");
+            // hledger takes the last one: the block's own.
+            assert!(
+                runs.contains("balance --today=2026-03-10 --today=2026-05-20 inacct:a "),
+                "{runs}"
+            );
+        }
+    }
+}
+
+/// A folder with one entry in March and one in May, and a report of `blocks`.
+fn spring(blocks: &[&str]) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("ledgeline.toml"), "[reporter]\n").expect("write");
+    std::fs::write(
+        dir.path().join("all.journal"),
+        "2026-03-02 Seeds\n    expenses:garden  $5.00\n    assets:checking\n\n\
+         2026-05-04 Compost\n    expenses:garden  $7.00\n    assets:checking\n",
+    )
+    .expect("write");
+    let fences: String = blocks
+        .iter()
+        .map(|block| format!("\n```ledgeline-report\n{block}\n```\n"))
+        .collect();
+    let report = dir.path().join("r.md");
+    std::fs::write(
+        &report,
+        format!("---\ntype: report\njournal: all.journal\n---\n{fences}"),
+    )
+    .expect("write");
+    (dir, report)
+}
+
+#[test]
+fn today_sets_the_day_the_numbers_use() {
+    let (_dir, report) = spring(&[
+        "bal expenses -p thismonth",
+        // A block's own `--today` is nearer, so it wins.
+        "bal expenses -p thismonth --today 2026-05-20\n\nBar title=\"May\"\nTable",
+    ]);
+    let (code, stdout, stderr) = run(reporter()
+        .arg("embed")
+        .arg(&report)
+        .args(["--today", "2026-03-10"])
+        .env("LEDGELINE_HLEDGER", "/no/such/hledger")
+        .env("PATH", ""));
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    let text = std::fs::read_to_string(&report).expect("read");
+    let (march, may) = text.split_once("--today 2026-05-20").expect("two blocks");
+    assert!(march.contains("| expenses:garden | $5.00 |"), "{text}");
+    assert!(may.contains("| expenses:garden | $7.00 |"), "{text}");
+
+    // `render` says the same day's numbers.
+    let (_dir, report) = spring(&["bal expenses -p thismonth\n\nValue"]);
+    let (code, stdout, stderr) = run(reporter()
+        .arg("render")
+        .arg(&report)
+        .args(["--today", "2026-05-10"])
+        .env("LEDGELINE_HLEDGER", "/no/such/hledger")
+        .env("PATH", ""));
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("$7"), "{stdout}{stderr}");
 }
 
 /// A folder whose journal reaches a CSV rules file that runs a shell command
