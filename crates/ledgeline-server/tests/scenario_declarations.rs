@@ -570,6 +570,36 @@ account liabilities:fee
     assert!(spelling[0].contains("`expenses:tpyo`"), "{spelling:?}");
 }
 
+#[tokio::test]
+async fn a_plain_number_in_a_rule_is_not_an_unpriced_currency() {
+    let main = format!("P 2025-12-01 EUR $1.10\n{MAIN}");
+    let scenario = |amount: &str| {
+        format!(
+            "~ monthly from 2026-02-01
+    expenses:rent     $4200
+    assets:checking
+
+= expenses:rent tag:_generated-transaction
+    (expenses:rent:fee)     {amount}
+"
+        )
+    };
+    let plain = Books::new(&main, &scenario("2"));
+    let run = plain.run_file(FILE).await;
+    assert!(
+        !warnings(&run).iter().any(|text| text.contains("partly in")),
+        "{run}"
+    );
+    let stranger = Books::new(&main, &scenario("2 XYZ"));
+    let run = stranger.run_file(FILE).await;
+    assert!(
+        warnings(&run)
+            .iter()
+            .any(|text| text.contains("partly in XYZ,")),
+        "{run}"
+    );
+}
+
 /// The declarations are text from a client, so nothing but the four
 /// directives gets as far as the parser.
 #[tokio::test]

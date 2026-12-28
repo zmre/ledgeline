@@ -1638,7 +1638,8 @@ fn warn_on_commodity_mismatch(
     };
     let strangers: Vec<&str> = commodities
         .iter()
-        .filter(|commodity| *commodity != target)
+        // A number with no currency has nothing to convert.
+        .filter(|commodity| *commodity != target && !commodity.0.is_empty())
         .filter(|commodity| {
             let mut meta = ValuationMeta::default();
             let unit = MixedAmount::single((*commodity).clone(), Dec::new(1, 0));
