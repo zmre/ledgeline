@@ -1487,6 +1487,35 @@ pub struct Journal {
 }
 
 impl Journal {
+    /// A copy of everything but the transactions, for a journal of the same
+    /// declarations and prices over others: copying a journal's own only to
+    /// replace them is most of the cost of copying it.
+    #[must_use]
+    pub fn without_transactions(&self) -> Self {
+        Self {
+            transactions: Vec::new(),
+            source_name: self.source_name.clone(),
+            source_files: self.source_files.clone(),
+            data_files: self.data_files.clone(),
+            time_transactions: self.time_transactions.clone(),
+            periodic_transactions: self.periodic_transactions.clone(),
+            auto_rules: self.auto_rules.clone(),
+            accounts: self.accounts.clone(),
+            aliases: self.aliases.clone(),
+            commodity_styles: self.commodity_styles.clone(),
+            commodity_tags: self.commodity_tags.clone(),
+            commodity_aliases: self.commodity_aliases.clone(),
+            declared_commodities: self.declared_commodities.clone(),
+            assert_rules: self.assert_rules.clone(),
+            findings: self.findings.clone(),
+            prices: self.prices.clone(),
+            default_commodity: self.default_commodity.clone(),
+            decimal_mark: self.decimal_mark,
+            leading_comment: self.leading_comment.clone(),
+            joined_types: self.joined_types.clone(),
+        }
+    }
+
     /// The CSV data file `file` is, when transactions were read from it: the
     /// one question to ask before writing to a transaction's file. An entry
     /// from CSV data is made afresh on every read, so it is read-only.

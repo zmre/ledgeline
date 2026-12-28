@@ -507,6 +507,9 @@ fn widget_asset(name: &str, content_type: &'static str) -> Response {
 mod tests;
 
 #[cfg(test)]
+mod timing;
+
+#[cfg(test)]
 mod identity_tests {
     use ledgeline_shell::security::in_spa;
 

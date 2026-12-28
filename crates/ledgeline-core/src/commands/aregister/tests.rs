@@ -5,11 +5,16 @@
 //! split), the change and the balance.
 
 use super::*;
+use crate::commands::over;
 use crate::commands::register::tests::{SECONDARY, amounts, journal, options};
 use crate::report_options::Command;
 
 fn run(text: &str, words: &[&str]) -> Result<Vec<json::AregisterRow>, CommandError> {
-    aregister(&[&journal(text)], &options(Command::Aregister, words))
+    over(
+        aregister,
+        &[&journal(text)],
+        &options(Command::Aregister, words),
+    )
 }
 
 fn rows(text: &str, words: &[&str]) -> Vec<String> {

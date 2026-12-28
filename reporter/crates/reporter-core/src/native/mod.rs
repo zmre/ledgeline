@@ -52,10 +52,9 @@ mod summaries;
 #[cfg(test)]
 mod tests;
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 
-use ledgeline_core::commands::{Answer, CommandError, load};
+use ledgeline_core::commands::{Answer, CommandError};
 use ledgeline_core::model::{Journal, Posting, Status, Transaction};
 use ledgeline_core::parse::ParsedJournal;
 use ledgeline_core::query::Query;
@@ -79,10 +78,10 @@ enum Clock {
 }
 
 /// Computes Reporter's own report commands, and hledger's
-/// ([`Self::run_hledger`]). Stateless apart from its clock, with no cache:
-/// each run is a few passes over the already parsed journals, which for
-/// hledger's commands includes the reading steps hledger does (lots, costs,
-/// auto postings, checks), so its time grows with the journal.
+/// ([`Self::run_hledger`]). Stateless apart from its clock: each run is a few
+/// passes over the journals, so its time grows with them. What hledger does
+/// on reading a journal (lots, costs, auto postings, checks) is done once for
+/// all the blocks over one [`Inputs`] that ask for it the same way.
 #[derive(Debug, Clone)]
 pub struct NativeEngine {
     clock: Clock,
@@ -127,12 +126,10 @@ impl NativeEngine {
     /// (a flag it doesn't take, no receivable account, a bad setting), or
     /// [`EngineError::TooManyCells`].
     pub fn run_native(&self, spec: &NativeSpec, inputs: &Inputs) -> Result<DataTable, EngineError> {
-        let journal = merged(inputs.parsed())
+        let journal = inputs
+            .joined()
             .ok_or_else(|| EngineError::Command("these books have no journal".into()))?;
-        // hledger infers the cost of an entry balanced by two commodities on
-        // every read, and values at cost through it.
-        let journal = ledgeline_core::implied_costs::apply_cow(journal);
-        let ctx = Ctx::new(spec, &journal, inputs.parsed(), &self.today())
+        let ctx = Ctx::new(spec, journal, inputs.parsed(), &self.today())
             .map_err(EngineError::Command)?;
         let table = match &spec.command {
             NativeCommand::Aging {
@@ -202,8 +199,7 @@ impl NativeEngine {
         let options = spec
             .report_options(&self.today())
             .map_err(|error| refusal(error.into()))?;
-        let files: Vec<&Journal> = inputs.parsed().iter().map(|p| &p.journal).collect();
-        let table = match ledgeline_core::commands::run(&files, &options).map_err(refusal)? {
+        let table = match inputs.run(&options).map_err(refusal)? {
             Answer::Transactions(transactions) => DataTable::from_transactions(&transactions),
             Answer::Balance(report) => DataTable::from_balance(&report, Show::of_spec(spec)),
             Answer::PeriodicBalance(report) => {
@@ -274,22 +270,6 @@ fn table(
         show: Show::default(),
         styles: ctx.styles.clone(),
         converted: None,
-    }
-}
-
-/// The journals as one ([`load::join`]): each file's transactions,
-/// declarations and prices in order, every file's declarations counting for
-/// all of them. One journal is borrowed as it is; `None` for none (pre-flight
-/// never makes that).
-fn merged(parsed: &[ParsedJournal]) -> Option<Cow<'_, Journal>> {
-    match parsed {
-        [] => None,
-        [only] => Some(Cow::Borrowed(&only.journal)),
-        [first, rest @ ..] => Some(Cow::Owned(
-            rest.iter().fold(first.journal.clone(), |all, next| {
-                load::join(all, next.journal.clone())
-            }),
-        )),
     }
 }
 

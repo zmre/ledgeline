@@ -61,25 +61,24 @@ use super::balance::posting_date;
 use super::register::{Matcher, Running, Tags, json_amount, json_posting, json_status};
 use super::value::Valuer;
 
-/// `hledger aregister` over `files` (one per `-f`, in order): one row per
-/// line of hledger's `areg -O json`.
+/// `hledger aregister` over `journal`, as [`super::load`] read it for
+/// `options`: one row per line of hledger's `areg -O json`.
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for an option this engine doesn't compute
 /// for `aregister` yet (see [`refuse_options`]); [`CommandError::Invalid`]
 /// with no account pattern, or one that matches no account, as hledger
-/// refuses; otherwise what [`super::load`] refuses.
+/// refuses.
 pub fn aregister(
-    files: &[&Journal],
+    journal: &Journal,
     options: &ReportOptions,
 ) -> Result<Vec<json::AregisterRow>, CommandError> {
     refuse_options(options)?;
-    let journal = super::load(files, options)?;
-    let mut matcher = Matcher::new(&journal, options);
+    let mut matcher = Matcher::new(journal, options);
     // `cur:` and `amt:` only pick amounts; the rest reads them as shown.
     matcher.query = Cow::Owned(options.query.without_amount_terms());
-    let named = named_postings(&journal, &matcher)?;
-    let account = chosen_account(&journal, &named, options.account.as_deref())?;
+    let named = named_postings(journal, &matcher)?;
+    let account = chosen_account(journal, &named, options.account.as_deref())?;
     let in_account = |names: &Names| names.iter().any(|name| is_within(name, &account));
     let account_txns: Vec<_> = journal
         .transactions
@@ -93,7 +92,7 @@ pub fn aregister(
             })
         })
         .collect();
-    let valuer = Valuer::over(&journal, options, account_txns.iter().map(|(txn, _)| *txn))?;
+    let valuer = Valuer::over(journal, options, account_txns.iter().map(|(txn, _)| *txn))?;
     let mut items = Vec::new();
     let mut prior = Prior::default();
     let cutoff = prior_cutoff(options);
@@ -110,7 +109,7 @@ pub fn aregister(
     } else {
         Running::starting(options.average, MixedAmount::new(), 0)?
     };
-    let styles = Styles::of(&journal);
+    let styles = Styles::of(journal);
     let show_empty = options.empty || options.average;
     // The query's `change:` and `balance:` terms pick the rows shown, each
     // by its change to the account and the account's balance after it,

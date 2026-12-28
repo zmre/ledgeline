@@ -15,6 +15,7 @@
 //! writes from it. Every report, view and check reads the processed one.
 
 use crate::model::{Journal, Transaction};
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// `raw` processed as hledger reads it (see the module docs), with `--auto`
@@ -34,27 +35,36 @@ pub fn processed(raw: &Arc<Journal>, auto: bool) -> Arc<Journal> {
 /// [`processed`] for a journal held by value.
 #[must_use]
 pub fn processed_journal(raw: &Journal, auto: bool) -> Journal {
-    after_lots(raw, &crate::lots::apply_journal(raw), auto)
+    processed_cow(Cow::Borrowed(raw), auto, false).into_owned()
 }
 
-/// [`processed_journal`] as hledger reads with `--infer-costs`: lot
-/// tracking gives a posting its equity conversion postings stand for the
-/// cost they record ([`crate::lots::apply_journal_inferring_costs`]).
+/// [`processed_journal`] over a borrowed or owned journal, which no pass that
+/// changes nothing copies: most books come back as they were given. With
+/// `infer_costs`, as hledger reads with `--infer-costs`: lot tracking gives a
+/// posting its equity conversion postings stand for the cost they record
+/// ([`crate::lots::apply_cow`]).
 #[must_use]
-pub fn processed_journal_inferring_costs(raw: &Journal, auto: bool) -> Journal {
-    after_lots(raw, &crate::lots::apply_journal_inferring_costs(raw), auto)
+pub fn processed_cow(raw: Cow<'_, Journal>, auto: bool, infer_costs: bool) -> Cow<'_, Journal> {
+    let auto = auto && !raw.auto_rules.is_empty();
+    let costed = crate::implied_costs::apply_cow(crate::lots::apply_cow(raw, infer_costs));
+    if auto {
+        crate::implied_costs::apply_cow(Cow::Owned(crate::auto::apply_journal(&costed)))
+    } else {
+        costed
+    }
 }
 
 /// `raw` with its timedot and timeclock entries among its transactions, in
 /// the order hledger read them (see [`Journal::time_transactions`]), as
 /// hledger's commands read them: its reports and its checks. Ledgeline's own
-/// views never count hours as money, so only those read this.
+/// views never count hours as money, so only those read this. Borrowed when
+/// it has none.
 #[must_use]
-pub fn with_time_entries(raw: &Journal) -> Journal {
-    let mut file = raw.clone();
-    if file.time_transactions.is_empty() {
-        return file;
+pub fn with_time_entries(raw: &Journal) -> Cow<'_, Journal> {
+    if raw.time_transactions.is_empty() {
+        return Cow::Borrowed(raw);
     }
+    let mut file = raw.clone();
     let regular = std::mem::take(&mut file.transactions);
     let mut time = std::mem::take(&mut file.time_transactions)
         .into_iter()
@@ -69,17 +79,7 @@ pub fn with_time_entries(raw: &Journal) -> Journal {
     }
     read_order.extend(time);
     file.transactions = read_order;
-    file
-}
-
-/// Steps 2 and 3 on the `lotted` journal.
-fn after_lots(raw: &Journal, lotted: &Journal, auto: bool) -> Journal {
-    let costed = crate::implied_costs::apply_journal(lotted);
-    if auto && !raw.auto_rules.is_empty() {
-        crate::implied_costs::apply_journal(&crate::auto::apply_journal(&costed))
-    } else {
-        costed
-    }
+    Cow::Owned(file)
 }
 
 #[cfg(test)]

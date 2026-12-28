@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::Dec;
+use crate::commands::over;
 use crate::report_options::{Command, FlagUse, flags, interpret};
 
 const TODAY: &str = "2026-12-19";
@@ -29,7 +30,7 @@ fn run(text: &str, words: &[&str]) -> Result<Answer, CommandError> {
         })
         .collect();
     let options = interpret(Command::Balance, &flags, &query, TODAY).expect("options");
-    balance(&[&journal], &options)
+    over(balance, &[&journal], &options)
 }
 
 fn rows(text: &str, words: &[&str]) -> Vec<String> {

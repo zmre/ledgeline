@@ -6,8 +6,8 @@
 use crate::hledger::json;
 use crate::report_options::Command;
 
-use super::super::print::print;
 use super::super::register::tests::{journal, options, rows};
+use super::super::{over, print::print};
 
 /// Two lots bought (one at a `{{total}}`), then a sale from both.
 const LOTS: &str = "\
@@ -115,7 +115,7 @@ fn the_query_sees_the_amounts_as_written() {
 /// Each printed posting of `account`: the account, then each amount as
 /// `print` writes it, and `/` its display precision.
 fn printed(text: &str, words: &[&str], account: &str) -> Vec<String> {
-    print(&[&journal(text)], &options(Command::Print, words))
+    over(print, &[&journal(text)], &options(Command::Print, words))
         .unwrap_or_else(|e| panic!("{e}"))
         .iter()
         .flat_map(|txn| &txn.postings)

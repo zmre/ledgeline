@@ -92,21 +92,21 @@ use super::{clip, declared_accounts, posting_date};
 /// report still has a cell, dated before any other.
 const NO_PERIOD: &str = "0000-01-01";
 
-/// `hledger balance --budget[=pattern]` over `files` (one per `-f`, in
-/// order): an [`Answer::Budget`], whatever the interval.
+/// `hledger balance --budget[=pattern]` over `journal`, as
+/// [`super::super::load`] read it for `options`: an [`Answer::Budget`],
+/// whatever the interval.
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for a rule this engine can't place exactly
-/// (see the module docs); otherwise what [`super::super::load`] refuses.
+/// (see the module docs).
 pub(super) fn budget(
-    files: &[&Journal],
+    journal: &Journal,
     options: &ReportOptions,
     pattern: Option<&str>,
 ) -> Result<Answer, CommandError> {
-    let mut journal = super::super::load(files, options)?;
     refuse_rules(&journal.periodic_transactions)?;
     let actual_span = options.span(&JournalDates::of_journal(
-        &journal,
+        journal,
         options.date2,
         &options.today,
     ))?;
@@ -119,8 +119,8 @@ pub(super) fn budget(
         actual_columns,
         historical || options.query.rows().has_balance(),
     );
-    let types = super::super::load::account_types(&journal);
-    let journal_styles = Styles::of(&journal);
+    let types = super::super::load::account_types(journal);
+    let journal_styles = Styles::of(journal);
     let shape = Shape {
         tree: options.layout == Layout::Tree,
         empty: options.empty,
@@ -133,9 +133,9 @@ pub(super) fn budget(
     let renamed = |account: &str| rename(account, &budgeted, options.empty);
     // Both sides are valued at the actual report's period ends, as hledger
     // values each side's postings over the actual report's span.
-    let valuer = super::valuer(&journal, options, actual_columns);
+    let valuer = super::valuer(journal, options, actual_columns);
     let actual_postings = count(
-        &journal,
+        journal,
         options,
         &renamed,
         actual_window.as_ref(),
@@ -167,7 +167,7 @@ pub(super) fn budget(
         actual_columns,
         options,
         &shape,
-        &journal,
+        journal,
         valuer.as_ref(),
     )?;
 
@@ -177,17 +177,20 @@ pub(super) fn budget(
         .iter()
         .filter(|rule| rule.header().2.to_lowercase().contains(&pattern))
         .collect();
-    let goals = goal_transactions(&journal, &goal_rules, window.as_ref())?;
-    // From here on the journal is hledger's budget journal: the same one
-    // with the goal transactions in place of its own.
-    journal.transactions = goals;
-    check_goal_assertions(&journal)?;
+    let goals = goal_transactions(journal, &goal_rules, window.as_ref())?;
+    // hledger's budget journal: the same one with the goal transactions in
+    // place of its own.
+    let budget = Journal {
+        transactions: goals,
+        ..journal.without_transactions()
+    };
+    check_goal_assertions(&budget)?;
     let styles = Looks {
         journal: journal_styles,
-        goals: Styles::of(&journal),
+        goals: Styles::of(&budget),
     };
     let goal_span = options.span(&JournalDates::of_journal(
-        &journal,
+        &budget,
         options.date2,
         &options.today,
     ))?;
@@ -202,7 +205,7 @@ pub(super) fn budget(
     };
     let same_name = |account: &str| account.to_string();
     let goal_postings = count(
-        &journal,
+        &budget,
         &goal_options,
         &same_name,
         window.as_ref(),
@@ -216,7 +219,7 @@ pub(super) fn budget(
         goal_columns,
         &goal_options,
         &shape,
-        &journal,
+        &budget,
         valuer.as_ref(),
     )?;
 

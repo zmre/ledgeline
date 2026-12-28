@@ -6,6 +6,7 @@
 //! commodity and number without trailing zeros, `0` for none.
 
 use super::*;
+use crate::commands::over;
 use crate::report_options::{Command, FlagUse, flags, interpret};
 
 const TODAY: &str = "2026-12-20";
@@ -36,7 +37,11 @@ pub(crate) fn journal(text: &str) -> Journal {
 }
 
 fn run(text: &str, words: &[&str]) -> Result<Vec<json::RegisterRow>, CommandError> {
-    register(&[&journal(text)], &options(Command::Register, words))
+    over(
+        register,
+        &[&journal(text)],
+        &options(Command::Register, words),
+    )
 }
 
 pub(crate) fn rows(text: &str, words: &[&str]) -> Vec<String> {

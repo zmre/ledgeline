@@ -68,28 +68,26 @@ use super::balance::amounts::{self, Precisions, Styles};
 use super::balance::{Pivot, clip, posting_date};
 use super::value::{Periods, Valuer};
 
-/// `hledger register` over `files` (one per `-f`, in order): one row per
-/// line of hledger's `reg -O json`.
+/// `hledger register` over `journal`, as [`super::load`] read it for
+/// `options`: one row per line of hledger's `reg -O json`.
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for an option this engine doesn't compute
-/// for `register` yet (see [`refuse_options`]); otherwise what
-/// [`super::load`] refuses.
+/// for `register` yet (see [`refuse_options`]).
 pub fn register(
-    files: &[&Journal],
+    journal: &Journal,
     options: &ReportOptions,
 ) -> Result<Vec<json::RegisterRow>, CommandError> {
     refuse_options(options)?;
-    let journal = super::load(files, options)?;
-    let dates = both_dates(&journal, &options.today);
+    let dates = both_dates(journal, &options.today);
     let span = options.span(&dates)?;
     let columns = span.columns();
     let (Some(first), Some(last)) = (columns.first(), columns.last()) else {
         return Ok(Vec::new());
     };
-    let matcher = Matcher::new(&journal, options);
-    let valuer = valuer(&journal, options, &dates, &last.end)?;
-    let lines = select(&journal, &matcher, &last.end, valuer.as_ref())?;
+    let matcher = Matcher::new(journal, options);
+    let valuer = valuer(journal, options, &dates, &last.end)?;
+    let lines = select(journal, &matcher, &last.end, valuer.as_ref())?;
     // A prefix, not a filter: the rows are in date order, which needn't be
     // the order of the dates the span selects by.
     let (before, during) = lines.split_at(
@@ -120,7 +118,7 @@ pub fn register(
         historical,
         before.iter().map(|l| &l.amount),
     )?;
-    let styles = Styles::of(&journal);
+    let styles = Styles::of(journal);
     // A `balance:` term tests the running balance from the start, `-H` or
     // not.
     let row_query = options.query.rows();

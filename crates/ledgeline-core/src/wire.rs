@@ -192,6 +192,15 @@ pub fn journal_to_transactions(journal: &Journal) -> Vec<WireTransaction> {
 /// serves, the same tags, costs and postings, built without a JSON round trip.
 #[must_use]
 pub fn journal_to_print(journal: &Journal) -> Vec<crate::hledger::json::Transaction> {
+    transactions_to_print(journal, &journal.transactions)
+}
+
+/// [`journal_to_print`] of `transactions`, read from (or made from) those of
+/// `journal`, whose declarations they inherit tags by.
+pub(crate) fn transactions_to_print(
+    journal: &Journal,
+    transactions: &[Transaction],
+) -> Vec<crate::hledger::json::Transaction> {
     use crate::hledger::json;
     let (account_tags, commodity_tags) = inherited_tag_maps(journal);
     let status = |status: Status| match status {
@@ -199,8 +208,7 @@ pub fn journal_to_print(journal: &Journal) -> Vec<crate::hledger::json::Transact
         Status::Pending => json::Status::Pending,
         Status::Cleared => json::Status::Cleared,
     };
-    journal
-        .transactions
+    transactions
         .iter()
         .map(|txn| json::Transaction {
             index: u64::from(txn.index.0),

@@ -31,7 +31,6 @@ use crate::model::{
     Amount, AmountStyle, Commodity, CostKind, Generated, Journal, LotMarks, Posting, PostingType,
     Transaction,
 };
-use crate::report_options::{CostMode, ReportOptions};
 
 use super::CommandError;
 
@@ -43,13 +42,7 @@ const CONVERSION: &str = "equity:conversion";
 ///
 /// # Errors
 /// [`CommandError::Invalid`] on decimal overflow.
-pub(super) fn add_conversion_postings(
-    journal: &mut Journal,
-    options: &ReportOptions,
-) -> Result<(), CommandError> {
-    if !options.infer_equity || options.cost == Some(CostMode::Cost) {
-        return Ok(());
-    }
+pub(super) fn add_conversion_postings(journal: &mut Journal) -> Result<(), CommandError> {
     let types = super::load::account_types(journal);
     let base = super::load::account_for_type(journal, &types, AcctType::Conversion, CONVERSION);
     for txn in &mut journal.transactions {

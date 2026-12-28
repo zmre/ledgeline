@@ -12,6 +12,7 @@ use super::super::super::Answer;
 use super::super::balance;
 use crate::Dec;
 use crate::commands::CommandError;
+use crate::commands::over;
 use crate::hledger::json;
 use crate::report_options::{Command, FlagUse, flags, interpret};
 
@@ -53,7 +54,7 @@ fn run_files(texts: &[&str], words: &[&str]) -> Result<Answer, CommandError> {
         .collect();
     let options = interpret(Command::Balance, &flags, &query, TODAY).expect("options");
     let files: Vec<_> = journals.iter().collect();
-    balance(&files, &options)
+    over(balance, &files, &options)
 }
 
 fn report(text: &str, words: &[&str]) -> Vec<String> {

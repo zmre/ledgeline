@@ -600,6 +600,11 @@ bench-save name="baseline":
 bench-compare name="baseline":
     LEDGELINE_BENCH_SIZES=5000,50000,200000 cargo bench -p ledgeline-core -- --baseline-lenient {{name}}
 
+# How long Reporter takes over large books: open a folder, draw a 20-block page,
+# save an entry. Release build; see docs/development/perf-baseline.md §10.
+reporter-timing sizes="50000,200000":
+    LEDGELINE_BENCH_SIZES={{sizes}} cargo test --release -p ledgeline-reporter --lib timing::large_books -- --ignored --nocapture
+
 # The invoicer's benches (table engine, and the document engine on the
 # invoicer/ARCHITECTURE.md §5.6 corpus of 5,000 invoices), then the gate: any
 # bench more than 20% slower than invoicer/crates/invoicer-core/benches/baseline.json

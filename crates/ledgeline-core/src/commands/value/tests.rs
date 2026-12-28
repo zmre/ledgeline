@@ -9,8 +9,8 @@ use crate::report_options::Command;
 
 use super::super::Answer;
 use super::super::balance::balance;
-use super::super::print::print;
 use super::super::register::tests::{amounts, journal, options, rows};
+use super::super::{over, print::print};
 
 /// AAPL priced monthly, € once, and a price far in the future, which never
 /// moves a report's end.
@@ -36,8 +36,12 @@ P 3000-01-01 AAPL $999
 
 /// Each row of a balance report: its name, then its amounts per column.
 fn balances(words: &[&str]) -> Vec<String> {
-    let answer = balance(&[&journal(BOOKS)], &options(Command::Balance, words))
-        .unwrap_or_else(|e| panic!("{e}"));
+    let answer = over(
+        balance,
+        &[&journal(BOOKS)],
+        &options(Command::Balance, words),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
     let line = |name: &str, cells: &[json::MixedAmount]| {
         let cells: Vec<String> = cells.iter().map(amounts).collect();
         format!("{name}: {}", cells.join(" | "))
@@ -151,7 +155,8 @@ fn a_commodity_priced_only_later_is_left_as_it_is() {
 
 #[test]
 fn print_writes_a_value_at_every_place_it_has() {
-    let printed = print(
+    let printed = over(
+        print,
         &[&journal(BOOKS)],
         &options(Command::Print, &["--market", "date:2026-02-20"]),
     )
@@ -196,7 +201,7 @@ P 2026-05-01 € $1.20
 
 /// Each printed amount: its quantity (normalized) and the places it shows.
 fn printed(books: &str, words: &[&str]) -> Vec<(String, u32)> {
-    print(&[&journal(books)], &options(Command::Print, words))
+    over(print, &[&journal(books)], &options(Command::Print, words))
         .unwrap_or_else(|e| panic!("{e}"))
         .iter()
         .flat_map(|txn| &txn.postings)

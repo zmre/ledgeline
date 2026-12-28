@@ -51,6 +51,7 @@
 //!   output, so they change nothing here. hledger refuses `--invert`, `-r`,
 //!   `--transpose` and `--budget` for these commands.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::hledger::json;
@@ -174,10 +175,10 @@ fn statement(command: Command) -> Result<(&'static [Section], &'static str), Com
 /// for these commands yet (see [`refuse_options`]); [`CommandError::Invalid`]
 /// where hledger refuses too (a flag these commands don't take, `-%` over
 /// several commodities); otherwise what [`super::load`] refuses.
-pub fn compound(files: &[&Journal], options: &ReportOptions) -> Result<Answer, CommandError> {
+pub fn compound(journal: &Journal, options: &ReportOptions) -> Result<Answer, CommandError> {
     refuse_options(options)?;
     let (sections, name) = statement(options.command)?;
-    let mut journal = super::load(files, options)?;
+    let mut journal = Cow::Borrowed(journal);
     let span = options.span(&JournalDates::of_journal(
         &journal,
         options.date2,
@@ -192,13 +193,13 @@ pub fn compound(files: &[&Journal], options: &ReportOptions) -> Result<Answer, C
         .map(|t| t.postings.len())
         .collect();
     if sections.iter().any(|s| s.kind == Kind::Equity) && options.calculation == Calculation::Sum {
-        add_retained_earnings(&mut journal, &types, options);
+        add_retained_earnings(journal.to_mut(), &types, options);
         if options
             .valuation
             .as_ref()
             .is_some_and(|valuation| valuation.date != ValuationDate::Then)
         {
-            add_unrealised_gains(&mut journal, &types, sections, options, &own)?;
+            add_unrealised_gains(journal.to_mut(), &types, sections, options, &own)?;
         }
     }
     let valuer = balance::valuer(&journal, options, columns);

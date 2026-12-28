@@ -36,19 +36,17 @@ use super::CommandError;
 use super::balance::{Pivot, posting_date};
 use super::value::Valuer;
 
-/// `hledger print` over `files` (one per `-f`, in order).
+/// `hledger print` over `journal`, as [`super::load`] read it for `options`.
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for an option this engine doesn't compute
-/// for `print` yet (an unsupported query); otherwise what
-/// [`super::load`] refuses.
+/// for `print` yet (an unsupported query).
 pub fn print(
-    files: &[&Journal],
+    journal: &Journal,
     options: &ReportOptions,
 ) -> Result<Vec<json::Transaction>, CommandError> {
     refuse_options(options)?;
-    let journal = super::load(files, options)?;
-    let selector = Selector::new(&journal, options);
+    let selector = Selector::new(journal, options);
     let mut selected: Vec<Transaction> = journal
         .transactions
         .iter()
@@ -56,7 +54,7 @@ pub fn print(
         .cloned()
         .collect();
     selected.sort_by(|a, b| sort_date(options, a).cmp(sort_date(options, b)));
-    if let Some(pivot) = Pivot::of(&journal, options) {
+    if let Some(pivot) = Pivot::of(journal, options) {
         for txn in &mut selected {
             rename(txn, &pivot, &|posting| selector.tags_of(posting));
         }
@@ -66,16 +64,12 @@ pub fn print(
             to_cost(txn, mode)?;
         }
     }
-    if let Some(valuer) = Valuer::over(&journal, options, &selected)? {
+    if let Some(valuer) = Valuer::over(journal, options, &selected)? {
         for txn in &mut selected {
             value(txn, &valuer, options.date2)?;
         }
     }
-    let printed = Journal {
-        transactions: selected,
-        ..journal
-    };
-    let mut transactions = crate::wire::journal_to_print(&printed);
+    let mut transactions = crate::wire::transactions_to_print(journal, &selected);
     if options.invert {
         transactions.iter_mut().for_each(invert);
     }
