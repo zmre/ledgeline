@@ -39,7 +39,7 @@ The defaults come from today's date. The Balance Sheet starts at today. The P&L 
 
 Insights and Subscriptions don't use this bar. Insights has its own comparison picker, and Subscriptions always scans the last 24 months.
 
-The Balance Sheet and P&L have no depth control. They group accounts into lines, and you expand a line to see the accounts inside it. Their pages explain how the grouping works.
+The Balance Sheet has no depth control, and the P&L's starts at all depths whatever `hledger.conf` says. Both group accounts into lines, and you expand a line to see the accounts inside it. Their pages explain how the grouping works.
 
 ### One end date across tabs
 
