@@ -414,9 +414,10 @@ describe("UNIT hledger.conf depth defaults", () => {
     const none = {all: null, perRegex: []};
     const effective = {balancesheet: {all: 1, perRegex: []}, incomestatement: none, cashflow: {all: 4, perRegex: []}, balance: {all: 0, perRegex: []}};
 
-    it("seeds Cash Flow from [cashflow] and Net Worth from [balance], clamped to the control", () => {
+    it("seeds Cash Flow from [cashflow], and Net Worth and Accounts from [balance], clamped to the control", () => {
         expect(confDepthDefault("cf", effective)).toBe(4);
         expect(confDepthDefault("nw", effective)).toBe(1);
+        expect(confDepthDefault("accounts", {...effective, balance: {all: 2, perRegex: []}})).toBe(2);
         expect(confDepthDefault("cf", {...effective, cashflow: none})).toBeNull();
     });
 

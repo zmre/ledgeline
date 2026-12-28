@@ -158,6 +158,18 @@ async fn without_auto_the_rules_are_listed_but_never_applied() {
 }
 
 #[tokio::test]
+async fn a_conf_that_is_not_utf8_applies_no_rules_and_the_list_says_why() {
+    let dir = fixture_copy(true);
+    std::fs::write(dir.join("hledger.conf"), b"# caf\xe9\n--auto\n").expect("write conf");
+    let state = state_in(&dir);
+    let listed = get(&state, "/api/auto-rules").await;
+    assert_eq!(listed["inForce"], false);
+    assert_eq!(listed["conf"], "hledger.conf");
+    let why = listed["confUnreadable"].as_str().expect("a reason");
+    assert!(why.contains("UTF-8"), "{why}");
+}
+
+#[tokio::test]
 async fn the_rule_list_names_files_relatively_and_counts_what_each_rule_did() {
     let dir = fixture_copy(true);
     let state = state_in(&dir);

@@ -711,12 +711,13 @@ export function budgetRedirect(search: string): string | null {
 
 /**
  * The hledger command whose `--depth` seeds each tab's depth control: Cash
- * Flow's `[cashflow]`, and Net Worth's `[balance]` — net worth is hledger's
- * `balance --historical` over assets and liabilities. The other tabs have no
- * depth control (the Balance Sheet and P&L use their section's depth to decide
- * which groups start open instead — see `confDepth.ts`).
+ * Flow's `[cashflow]`, and `[balance]` for Accounts (hledger's `balance`) and
+ * Net Worth (its `balance --historical` over assets and liabilities). The
+ * P&L's own depth has its own seed (`confIsDepth`), and the Balance Sheet has
+ * no depth control: its section's depth decides which groups start open (see
+ * `confDepth.ts`).
  */
-const CONF_DEPTH_COMMAND: Partial<Record<ReportTab, DepthCommand>> = {cf: "cashflow", nw: "balance"};
+const CONF_DEPTH_COMMAND: Partial<Record<ReportTab, DepthCommand>> = {cf: "cashflow", nw: "balance", accounts: "balance"};
 
 /**
  * The depth control's default on `tab` from the config file in force: its

@@ -333,6 +333,10 @@
                         <code>--auto</code> included. Rules are not applied.
                     </span>
                 </div>
+            {:else if loaded.confUnreadable !== null}
+                <div class="alert py-2 text-sm alert-warning" role="alert" data-testid="settings-auto-unreadable">
+                    <span>Rules are not applied: <code>{loaded.conf}</code> can't be used because {loaded.confUnreadable}.</span>
+                </div>
             {:else if loaded.inForce}
                 <div class="alert py-2 text-sm alert-success" role="status" data-testid="settings-auto-in-force">
                     <span>Applied: <code>--auto</code> is set in <code>{loaded.conf}</code>, so these rules add postings to your journal.</span>

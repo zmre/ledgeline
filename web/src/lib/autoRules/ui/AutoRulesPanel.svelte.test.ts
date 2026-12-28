@@ -74,6 +74,14 @@ describe("COMPONENT AutoRulesPanel", () => {
         expect(screen.getAllByTestId("settings-auto-rule")[0].textContent).not.toContain("generated postings");
     });
 
+    it("says why a config file that can't be read turns the rules off", async () => {
+        await serve({...AUTO_RULES_LISTING, inForce: false, confUnreadable: "it isn't UTF-8 text"});
+        render(AutoRulesPanel, {});
+        const alert = await screen.findByTestId("settings-auto-unreadable");
+        expect(alert.textContent).toContain("hledger.conf can't be used because it isn't UTF-8 text.");
+        expect(screen.queryByTestId("settings-auto-off")).toBeNull();
+    });
+
     describe("editing", () => {
         /** Every PUT body; the PUT answers `answer` (the listing by default), after `onPut` (the file changing underneath). */
         function capturePuts(answer?: Response, onPut?: () => void): unknown[] {

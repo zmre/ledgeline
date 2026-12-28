@@ -50,6 +50,7 @@ export const AUTO_RULES_LISTING = {
     inForce: true,
     conf: "hledger.conf",
     confHijacked: false,
+    confUnreadable: null,
     editable: true,
     newRule: {journalId: "main.journal", revision: "rev-main"},
     rules: [
