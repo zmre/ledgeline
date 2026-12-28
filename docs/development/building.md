@@ -577,7 +577,7 @@ too). The jobs are:
 | `build`        | ubuntu    | `nix build -L .#linuxDist` (all three apps) (+ pushes the Linux release, invoicer and Reporter deps layers; pushes and pins release artifacts on `main`)                                                                       |
 | `macos`        | macos-15  | one `nix build -L --no-link --keep-going .#tests .#clippy .#macDistNoTimer` (all three apps, without Ledgeline Timer.app, which only a release and `just pre-push` build) (+ pushes the four darwin deps layers; pushes and pins release artifacts on `main`) |
 | `spa`          | ubuntu    | `bun install --frozen-lockfile`, then `bun run build`, `bun run test:unit`, `bun run check` and `bun run lint` in `web/`, `invoicer/web/` and `reporter/web/`, and `test:unit`, `check` and `lint` in `packages/ui/`             |
-| `e2e`          | ubuntu    | one `nix build -L .#ledgelineWithSpa .#invoicerWithSpa`, then the vitest contract suites against a live engine, `bun run test:e2e` in `web/` and `bun run test:e2e` in `invoicer/web/` (`timeout-minutes: 120`) |
+| `e2e`          | ubuntu    | one `nix build -L .#ledgelineWithSpa .#linuxDist .#reporterForE2e`, then the vitest contract suites against a live engine and `bun run test:e2e` in `web/`, `invoicer/web/` and `reporter/web/` (`timeout-minutes: 120`) |
 
 No job builds the placeholder-SPA `.#ledgeline`. It is a separate release-profile
 LTO compile from `ledgelineWithSpa`, and `linuxDist` / `macDist` already prove the GUI deps
@@ -589,13 +589,15 @@ macOS is a single job because GitHub's free macOS runners are slow (an M1 with 3
 
 `clippy`, `tests`, `build`, and `macos` depend on `format-check` and share the crane
 dependency layer (populated once, then pulled from Cachix on later runs). The
-`e2e` job builds `.#ledgelineWithSpa` and `.#invoicerWithSpa` in one invocation (they
-share the release deps layer), runs the vitest contract suites against the engine, then
-Ledgeline's Playwright specs and then the invoicer's (`invoicer/web/e2e`, what
-`just invoicer-e2e` runs locally, on ports 5197–5199 and 4273). The invoicer's suite runs
-even when Ledgeline's failed, so one red suite does not hide the other. Its 120-minute
-timeout covers a cold release deps layer plus both suites. The invoicer's suite is in CI
-only, not `just pre-push`. `versions`, plus `audit` and `spa-audit` (called from `audit.yml`),
+`e2e` job builds `.#ledgelineWithSpa`, `.#linuxDist` and `.#reporterForE2e` in one invocation
+(they share the release deps layers), runs the vitest contract suites against the engine, then
+the Playwright specs of Ledgeline, the invoicer (`invoicer/web/e2e`, what `just invoicer-e2e`
+runs locally, on ports 5197–5199 and 4273) and Reporter (`reporter/web/e2e`, `just
+reporter-e2e`, ports 5181–5189). `reporterForE2e` is Reporter with the test fakes on, so the
+assistant's specs have a scripted model; it is never shipped. Each suite runs even when
+another failed, so one red suite does not hide the others. The 120-minute
+timeout covers a cold release deps layer plus the suites. The invoicer's and Reporter's suites
+are in CI only, not `just pre-push`. `versions`, plus `audit` and `spa-audit` (called from `audit.yml`),
 make up the rest of the ten jobs. All of them run on `pull_request` and none is conditional, so all of them gate merges.
 
 `.github/workflows/ci-rerun.yml` runs every 30 minutes and re-runs CI runs that failed only
@@ -609,7 +611,7 @@ from the default branch, so it does nothing on an unmerged branch; trigger it by
 functions) and `components` (jsdom, mounted `*.svelte.test.ts`). Neither needs an
 engine or a browser. See [`web/README.md`](https://github.com/zmre/ledgeline/blob/main/web/README.md) for which to write and why.
 
-`just pre-push` is the local version of that gate. It runs `version-check`, `spa-hash-check`, `audit`, `engine-check`, `lint`, `check`, `test`, `test-integration`, `engine-test`, `timer-check` and `e2e`, cheapest first so it fails fast. `timer-check` goes beyond the PR gate: no PR job builds Ledgeline Timer, so on a Mac it runs clippy and the tests of `invoicer-ffi`'s `timer` feature and builds the app (`apple/timer/dev.sh --no-run`). On Linux it does nothing. `e2e` is Ledgeline's browser suite only: run `just invoicer-e2e` (part of CI's `e2e` job) and `just reporter-e2e` (which nothing runs for you) by hand after touching those apps. The whole gate takes a couple of minutes on a warm cargo cache and several on a cold one, which is less than waiting twenty minutes for a red PR to report the same failure. The pre-push hook runs it (see above). `just lint` (prettier plus eslint over `web/`, `packages/ui`, `invoicer/web` and `reporter/web`) is also gated by CI's `spa` job.
+`just pre-push` is the local version of that gate. It runs `version-check`, `spa-hash-check`, `audit`, `engine-check`, `lint`, `check`, `test`, `test-integration`, `engine-test`, `timer-check` and `e2e`, cheapest first so it fails fast. `timer-check` goes beyond the PR gate: no PR job builds Ledgeline Timer, so on a Mac it runs clippy and the tests of `invoicer-ffi`'s `timer` feature and builds the app (`apple/timer/dev.sh --no-run`). On Linux it does nothing. `e2e` is Ledgeline's browser suite only: run `just invoicer-e2e` and `just reporter-e2e` (both part of CI's `e2e` job) by hand after touching those apps. The whole gate takes a couple of minutes on a warm cargo cache and several on a cold one, which is less than waiting twenty minutes for a red PR to report the same failure. The pre-push hook runs it (see above). `just lint` (prettier plus eslint over `web/`, `packages/ui`, `invoicer/web` and `reporter/web`) is also gated by CI's `spa` job.
 
 Two kinds of failure used to reach CI because a laptop couldn't see them:
 

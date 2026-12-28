@@ -722,9 +722,8 @@ jobs:
         run: bun run lint
 
       # Ledgeline Reporter's SPA and report-page widget (reporter/web), in
-      # the same bun workspace and gated the same way. Its Playwright suite (reporter/web/e2e, `just
-      # reporter-e2e`) is not in CI yet: it needs a `--features test-fakes`
-      # build for the assistant spec, which no flake output provides.
+      # the same bun workspace and gated the same way. Its Playwright suite
+      # (reporter/web/e2e) runs in the `e2e` job.
       - name: Reporter SPA build
         working-directory: reporter/web
         run: bun run build
@@ -742,7 +741,7 @@ jobs:
         run: bun run lint
 
   # The suites that need a REAL server behind an SPA, sharing one Nix build of
-  # both binaries:
+  # the three binaries:
   #   * the round-trip contract tests (vitest, `describe.runIf(LEDGELINE_API_URL)`)
   #   * Ledgeline's Playwright e2e specs, which assert hledger-verified fixture
   #     numbers and are the only guard against wire drift between the engine
@@ -750,15 +749,18 @@ jobs:
   #   * Ledgeline Invoicer's Playwright specs (invoicer/web/e2e), the only
   #     browser-level coverage of the invoicer: keyboard navigation, the
   #     document editor, and its shell booting under its own CSP.
+  #   * Ledgeline Reporter's Playwright specs (reporter/web/e2e): reports, the
+  #     editors, Track, sync and the assistant with a scripted model.
   #
-  # One job, not a sibling: the two binaries share the release deps layer
-  # (`.#cargoArtifactsInvoicer` is chained on `.#cargoArtifacts`), so one job
-  # fetches it, or on a cold Cargo.lock bump builds it, once; and the browser
-  # download and `bun install` happen once. The suites use disjoint ports
-  # (Ledgeline 5092–5099 and 4173, the invoicer 5197–5199 and 4273).
+  # One job, not three: the binaries share the release deps layers
+  # (`.#cargoArtifactsInvoicer` is chained on `.#cargoArtifacts`, and
+  # `.#cargoArtifactsReporter` on that), so one job fetches them, or on a cold
+  # Cargo.lock bump builds them, once; and the browser download and `bun
+  # install` happen once. The suites use disjoint ports (Ledgeline 5092–5099
+  # and 4173, the invoicer 5197–5199 and 4273, Reporter 5181–5189).
   #
   # The timeout covers a cold release deps layer (45+ minutes on these
-  # runners, see `tests`) plus both suites; a warm run is far inside it.
+  # runners, see `tests`) plus the suites; a warm run is far inside it.
   # Without one a wedged webServer or browser would hold the runner for
   # GitHub's default six hours.
   e2e:
@@ -799,14 +801,20 @@ jobs:
       # needs to render the PDF export under Xvfb (below); the bare binary
       # aborts in EGL on a stock runner. ONE invocation, so Nix schedules both compiles on top of the
       # shared release layer in parallel; the out-links are made afterwards
-      # (instant, both are in the store) so neither depends on the
+      # (instant, all are in the store) so none depends on the
       # `result`/`result-1` numbering of a multi-installable build.
-      - name: Build ledgeline and ledgeline-invoicer (real SPAs embedded)
+      #
+      # `reporterForE2e`, not linuxDist's Reporter: the assistant's specs need
+      # its scripted model, which a shipped binary doesn't have. `hledger2` is
+      # what Reporter's blocks run; it is in linuxDist's closure already.
+      - name: Build the three apps (real SPAs embedded)
         id: bins
         run: |
-          nix build -L --no-link .#ledgelineWithSpa .#linuxDist
+          nix build -L --no-link .#ledgelineWithSpa .#linuxDist .#reporterForE2e
           nix build --out-link result .#ledgelineWithSpa
           nix build --out-link result-linux .#linuxDist
+          nix build --out-link result-reporter .#reporterForE2e
+          nix build --out-link result-hledger .#hledger2
 
       # Same pin as the `spa` job's, for the same reason.
       - name: Setup Bun
@@ -818,11 +826,10 @@ jobs:
         working-directory: web
         run: bun install --frozen-lockfile
 
-      # Neither playwright.config.ts names a browser (the invoicer's
-      # `projects` only order its specs), so both suites run on the default,
-      # chromium — the only one worth downloading. One @playwright/test, hoisted
-      # to the workspace root, serves both, so this one install covers the
-      # invoicer's suite too.
+      # No playwright.config.ts names a browser (the invoicer's `projects`
+      # only order its specs), so every suite runs on the default, chromium —
+      # the only one worth downloading. One @playwright/test, hoisted to the
+      # workspace root, serves them all, so this one install does too.
       - name: Install Playwright chromium
         id: browsers
         working-directory: web
@@ -905,7 +912,23 @@ jobs:
           xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24"
           bun run test:e2e
 
-      # Neither playwright.config.ts sets a `reporter`, so there is no
+      # Reporter's suite: what `just reporter-e2e` runs, against the Nix
+      # binary. Its playwright.config.ts starts its servers itself (5181–5189),
+      # each over a fresh scratch copy of a fixture under target/.
+      # REQUIRE_SCRIPTED_MODEL=1 makes the assistant's specs fail on a binary
+      # without the test fakes instead of skipping. No Xvfb: Reporter then
+      # reports no PDF export, and export.e2e.ts checks it isn't offered.
+      # Runs when another suite failed, for the invoicer's reason above.
+      - name: Reporter E2E (Playwright)
+        if: ${{ !cancelled() && steps.bins.outcome == 'success' && steps.browsers.outcome == 'success' }}
+        working-directory: reporter/web
+        env:
+          LEDGELINE_REPORTER_BIN: ${{ github.workspace }}/result-reporter/bin/ledgeline-reporter
+          LEDGELINE_HLEDGER: ${{ github.workspace }}/result-hledger/bin/hledger
+          REQUIRE_SCRIPTED_MODEL: "1"
+        run: bun run test:e2e
+
+      # No playwright.config.ts sets a `reporter`, so there is no
       # playwright-report/ to collect — but a failing spec still drops its
       # error context (page snapshot, console) under test-results/, which is
       # what makes a red headless run debuggable after the fact.
@@ -917,6 +940,7 @@ jobs:
           path: |
             web/test-results/
             invoicer/web/test-results/
+            reporter/web/test-results/
           if-no-files-found: ignore
           retention-days: 7
 

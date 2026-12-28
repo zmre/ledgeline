@@ -208,9 +208,9 @@ git-journal:
 # and its Rust half's tests run before a push. Elsewhere it does nothing.
 #
 # `e2e` is Ledgeline's browser suite only. Two more are left out to keep a push
-# short: `invoicer-e2e`, which CI runs on every PR, and `reporter-e2e`, which
-# nothing runs for you. Run them by hand after touching those apps.
-# What CI gates a PR on, except the Invoicer's browser tests; plus the Timer on a Mac
+# short, `invoicer-e2e` and `reporter-e2e`: CI runs both on every PR. Run them
+# by hand after touching those apps.
+# What CI gates a PR on, except the other two apps' browser tests; plus the Timer on a Mac
 pre-push: version-check spa-hash-check audit engine-check lint check test test-integration engine-test timer-check e2e
 
 # Regenerate the sample books both apps open ("Try with sample data", the

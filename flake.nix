@@ -808,7 +808,8 @@
       # `app/blocks.rs`), so baking one in would change nothing. The bundle
       # ships hledger beside it (`reporterMacApp`), and `linuxDist` sets a
       # default $LEDGELINE_HLEDGER in its wrapper.
-      reporterWithSpa = craneLib.buildPackage (commonArgs
+      reporterArgs =
+        commonArgs
         // {
           pname = "ledgeline-reporter";
           cargoArtifacts = cargoArtifactsReporter;
@@ -821,6 +822,17 @@
               description = "Ledgeline Reporter — reports and trackers over hledger journals (desktop app and CLI)";
               mainProgram = "ledgeline-reporter";
             };
+        };
+      reporterWithSpa = craneLib.buildPackage reporterArgs;
+
+      # `reporterWithSpa` with the test fakes on (LEDGELINE_AI_FAKE, the
+      # scripted model reporter/web/e2e/assistant.e2e.ts needs), for CI's `e2e`
+      # job. Never shipped. `test-fakes` turns on features of workspace crates
+      # only, so Reporter's dependency layer is reused as it is.
+      reporterForE2e = craneLib.buildPackage (reporterArgs
+        // {
+          pname = "ledgeline-reporter-e2e";
+          cargoExtraArgs = "${reporterOnly} --features test-fakes";
         });
 
       # 4. Icon: assets/ledgeline.png (1024²) → a multi-resolution
@@ -1820,7 +1832,7 @@
           inherit linuxDist spaNodeModules spaBuild ledgelineWithSpa;
           inherit invoicerSpaBuild invoicerWithSpa;
           # Reporter's pieces (linuxDist installs it).
-          inherit reporterSpaBuild reporterWithSpa;
+          inherit reporterSpaBuild reporterWithSpa reporterForE2e;
           default = linuxDist;
         }
         # macOS-only: the app bundle, the combined `macDist` install, and the
@@ -1843,7 +1855,7 @@
           inherit invoicerMacAppNoTimer macDistNoTimer;
           # Ledgeline Reporter.app
           # (`result/Applications/Ledgeline Reporter.app`), likewise.
-          inherit reporterMacApp reporterWithSpa reporterSpaBuild reporterIcns;
+          inherit reporterMacApp reporterWithSpa reporterForE2e reporterSpaBuild reporterIcns;
           default = macDist;
         }
         # Ledgeline Timer.app alone (`result/Ledgeline Timer.app`) and its Rust
