@@ -109,10 +109,13 @@ fn log_takes_the_decimal_mark_the_books_write() {
             .current_dir(dir.path())
             .args(["--no-conf", "-f", "main.journal", "bal", "-N", "bike"])
             .env_remove("LEDGER_FILE")
+            // The books hold a `€`, and CI's sandbox has no locale of its own.
+            .env("LC_ALL", "C.UTF-8")
             .output()
             .expect("hledger runs");
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("1256,7 km"), "{stdout}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stdout.contains("1256,7 km"), "{stdout}{stderr}");
     }
 }
 
