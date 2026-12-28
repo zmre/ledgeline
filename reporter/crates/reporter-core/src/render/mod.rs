@@ -52,10 +52,13 @@
 //!   or under pace, warning ahead of pace, bad over the goal; `better=up`
 //!   (earning, training) is good when on or ahead of pace and info (calm,
 //!   never red) when behind.
+//! - **Value, ValueChange, Average, Top `by=last`, Line and Calendar** leave
+//!   out the periods at the table's end that start after today and hold
+//!   nothing ([`data::Frame::drop_empty_ahead`]). Bar and the totals keep
+//!   every period.
 //! - **Calendar**: one column per week (Monday first unless
 //!   `week-start=sunday`), `weeks=` columns ending with the week holding
-//!   today (or the table's last day, if later). Days after today aren't
-//!   drawn. With a goal a day is full colour when it meets it and lighter in
+//!   today, or the last day after it with something on it. With a goal a day is full colour when it meets it and lighter in
 //!   three steps below (above, for a `better: down` account's limit);
 //!   without one, the non-zero days are split into quartiles.
 

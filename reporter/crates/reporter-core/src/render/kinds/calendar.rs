@@ -1,6 +1,7 @@
 //! `Calendar`: a GitHub / Loop style day heatmap. One column per week,
 //! weekdays down (Monday first unless `week-start=sunday`), `weeks=`
-//! columns ending with the week holding today. One hue, lighter to darker
+//! columns ending with the week holding today (or a later day with
+//! something on it). One hue, lighter to darker
 //! (dataviz: sequential), the empty track for a day with nothing; a legend
 //! from "Less" to "More" (or to the goal).
 
@@ -98,7 +99,7 @@ pub(super) fn draw(
     ctx: &RenderContext,
     warnings: &mut Vec<Warning>,
 ) -> Drawn {
-    let frame = Frame::build(table, common, warnings);
+    let mut frame = Frame::build(table, common, warnings);
     if frame.is_empty() {
         return empty(ctx, common.title.as_deref(), "Calendar", "No data");
     }
@@ -117,6 +118,7 @@ pub(super) fn draw(
             )
         };
     }
+    frame.drop_empty_ahead(ctx.today());
     let days: BTreeMap<Day, (Dec, Option<Dec>)> = frame
         .points
         .iter()

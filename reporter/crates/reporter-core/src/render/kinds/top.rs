@@ -22,9 +22,12 @@ pub(super) fn draw(
     ctx: &RenderContext,
     warnings: &mut Vec<Warning>,
 ) -> Drawn {
-    let frame = Frame::build(table, common, warnings);
+    let mut frame = Frame::build(table, common, warnings);
     if frame.series.is_empty() {
         return empty(ctx, common.title.as_deref(), "Top", "No rows");
+    }
+    if o.by_last {
+        frame.drop_empty_ahead(ctx.today());
     }
     let count = common.limit.map_or(o.count, |l| l.min(o.count));
     let rank = |s: &super::super::data::Series| if o.by_last { s.last() } else { s.total };
