@@ -60,6 +60,8 @@ export interface SyncApi {
     appleRules(path: string): Promise<string>;
     /** Allow a fetcher on this device, as `fingerprint` (the one shown) describes it. 409 when the recipe changed since. */
     approveSource(id: string, fingerprint: string): Promise<WireSourceStatus>;
+    /** Turn on the `dedup uid` line a fetcher's rules have commented out. 409 when the rules changed since `revision`. */
+    useSourceIds(id: string, revision: string): Promise<WireSourceStatus>;
     /** Hide or bring back a "Not set up on this device" notice. The answer is not needed: the status is re-read. */
     dismiss(body: WireDismiss): Promise<void>;
 }
@@ -94,6 +96,7 @@ export function liveSyncApi(serverUrl: string): SyncApi {
         sourceFiles: async (kind) => decodeSourceFiles(await api.syncSourceFiles(kind)),
         appleRules: async (path) => decodeAppleRules(await api.syncAppleRules(path), path),
         approveSource: async (id, fingerprint) => decodeSource(await api.syncApproveSource(id, {fingerprint})),
+        useSourceIds: async (id, revision) => decodeSource(await api.syncUseSourceIds(id, {revision})),
         dismiss: async (body) => void (await api.syncDismiss(body)),
     };
 }

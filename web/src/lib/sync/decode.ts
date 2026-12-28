@@ -340,6 +340,8 @@ export function decodeSource(raw: unknown, ctx = "sync source"): WireSourceStatu
     }
     const dismissed = maybe(s.dismissed, (v) => bool(v, `${ctx} dismissed`));
     if (dismissed !== undefined) out.dismissed = dismissed;
+    const offer = maybe(s.idOffer, (v) => obj(v, `${ctx} idOffer`));
+    if (offer !== undefined) out.idOffer = {line: str(offer.line, `${ctx} idOffer line`), revision: str(offer.revision, `${ctx} idOffer revision`)};
     return {...out, ...optElsewhere(s.syncingElsewhere, ctx)};
 }
 

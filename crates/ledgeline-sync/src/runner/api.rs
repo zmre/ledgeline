@@ -430,6 +430,7 @@ mod tests {
             problem: None,
             dismissed: false,
             syncing_elsewhere: None,
+            id_offer: None,
         }
     }
 

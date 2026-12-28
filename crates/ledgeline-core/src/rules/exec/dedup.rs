@@ -13,6 +13,10 @@
 //! other, the first import still goes by the file that is there, then writes
 //! the new kind and removes the old one ([`fresh`], [`after`]).
 //!
+//! hledger refuses the import when the file it goes by has a line it can't
+//! read. [`check`] says so; the functions here pass such a line over, so check
+//! first.
+//!
 //! These are plain functions over text and dates; reading and writing the
 //! files is the caller's business.
 
@@ -90,6 +94,124 @@ pub fn after(conversion: &Conversion, before: &State) -> State {
     }
 }
 
+/// Which of the two state files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateFile {
+    Latest,
+    Seen,
+}
+
+/// A line of a state file that says nothing hledger can read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BadLine {
+    pub file: StateFile,
+    /// 1-based.
+    pub line: usize,
+    pub text: String,
+}
+
+/// Whether an import by `dedup` can go by `before`. hledger stops at a line
+/// it can't read: skipping it would import that line's row again. It reads
+/// only the file it goes by (as [`fresh`] does), so a broken line in the
+/// other one is no trouble.
+///
+/// # Errors
+/// The first such line.
+pub fn check(dedup: Dedup, before: &State) -> Result<(), BadLine> {
+    let latest = || {
+        before.latest.as_deref().map_or(Ok(()), |text| {
+            first_bad(StateFile::Latest, text, latest_lines(text))
+        })
+    };
+    let seen = |text: &str| first_bad(StateFile::Seen, text, seen_lines(text));
+    match (dedup, before.seen.as_deref()) {
+        (Dedup::None, _) => Ok(()),
+        (Dedup::Uid, Some(text)) => seen(text),
+        (Dedup::Uid, None) | (Dedup::Date, None) => latest(),
+        (Dedup::Date, Some(text)) => {
+            latest()?;
+            if before.latest.as_deref().and_then(read_latest).is_none() {
+                seen(text)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+fn first_bad<T>(
+    file: StateFile,
+    text: &str,
+    lines: impl Iterator<Item = (usize, Option<T>)>,
+) -> Result<(), BadLine> {
+    let mut lines = lines;
+    match lines.find(|(_, read)| read.is_none()) {
+        None => Ok(()),
+        Some((line, _)) => Err(BadLine {
+            file,
+            line,
+            text: text
+                .lines()
+                .nth(line - 1)
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+        }),
+    }
+}
+
+/// The lines of a state file that aren't blank, trimmed, with their 1-based
+/// numbers.
+fn entries(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    text.strip_prefix('\u{feff}')
+        .unwrap_or(text)
+        .lines()
+        .enumerate()
+        .map(|(index, line)| (index + 1, line.trim()))
+        .filter(|(_, line)| !line.is_empty())
+}
+
+/// Each line of a `.latest` file, as its date; `None` when it isn't one.
+fn latest_lines(text: &str) -> impl Iterator<Item = (usize, Option<String>)> {
+    entries(text).map(|(line, date)| (line, state_date(date)))
+}
+
+/// Each line of a `.seen` file, as its date and key; `None` when it isn't one.
+fn seen_lines(text: &str) -> impl Iterator<Item = (usize, Option<(String, &str)>)> {
+    entries(text).map(|(line, entry)| (line, seen_entry(entry)))
+}
+
+/// One line of a `.seen` file: a date (answered as `YYYY-MM-DD`), a space and
+/// a key.
+#[must_use]
+pub fn seen_entry(line: &str) -> Option<(String, &str)> {
+    let (date, key) = line.trim().split_once(' ')?;
+    Some((state_date(date)?, key.trim()))
+}
+
+/// A state file's date as `YYYY-MM-DD`. hledger writes that, and also reads
+/// `/`, `.` or nothing between the parts; the month and day are two digits.
+fn state_date(text: &str) -> Option<String> {
+    let parts: Vec<&str> = match text.find(['-', '/', '.']) {
+        Some(at) => text.split(char::from(text.as_bytes()[at])).collect(),
+        None => {
+            let month = text.len().checked_sub(4)?;
+            vec![
+                text.get(..month)?,
+                text.get(month..month + 2)?,
+                text.get(month + 2..)?,
+            ]
+        }
+    };
+    let [year, month, day] = parts[..] else {
+        return None;
+    };
+    if !(1..=4).contains(&year.len()) || month.len() != 2 || day.len() != 2 {
+        return None;
+    }
+    let iso = format!("{year:0>4}-{month}-{day}");
+    super::dates::parse_default(&iso).map(|_| iso)
+}
+
 /// A transaction's `.seen` key.
 fn seen_key(origin: &Origin) -> &str {
     origin.key.as_deref().unwrap_or_default()
@@ -139,14 +261,10 @@ pub fn record_key<'a>(rows: impl IntoIterator<Item = &'a [String]>) -> String {
 /// A `.latest` file's date and how many times it is listed.
 #[must_use]
 pub fn read_latest(text: &str) -> Option<(String, usize)> {
-    let dates: Vec<&str> = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
+    let dates: Vec<String> = latest_lines(text).filter_map(|(_, date)| date).collect();
     let latest = dates.iter().max()?;
     let count = dates.iter().filter(|d| *d == latest).count();
-    Some(((*latest).to_string(), count))
+    Some((latest.clone(), count))
 }
 
 /// Which of `dates` (the transactions' dates, in order) are new since the
@@ -191,21 +309,17 @@ pub fn latest_text(old: Option<&str>, dates: &[&str]) -> Option<String> {
 /// The keys a `.seen` file lists.
 #[must_use]
 pub fn seen_keys(text: &str) -> HashSet<String> {
-    text.lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| {
-            line.split_once(' ')
-                .map_or(line, |(_, key)| key)
-                .to_string()
-        })
+    seen_lines(text)
+        .filter_map(|(_, entry)| entry)
+        .map(|(_, key)| key.to_string())
         .collect()
 }
 
 /// The dates a `.seen` file lists, one a line, as a `.latest` file has them.
 fn seen_dates(text: &str) -> String {
-    text.lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .map(|date| format!("{date}\n"))
+    seen_lines(text)
+        .filter_map(|(_, entry)| entry)
+        .map(|(date, _)| format!("{date}\n"))
         .collect()
 }
 
@@ -402,6 +516,94 @@ mod tests {
         assert_eq!(kept.seen.map(|seen| seen.lines().count()), Some(5));
         let before = state(Some("2026-01-02\n"), Some("2026-01-01 a1\n"));
         assert_eq!(after(&converted("dedup none"), &before), before);
+    }
+
+    /// What hledger 2.0.99 does with each line of a `.seen` file.
+    #[test]
+    fn a_seen_line_is_a_date_a_space_and_a_key() {
+        for (line, read) in [
+            ("2026-01-01 a1", Some(("2026-01-01", "a1"))),
+            ("  2026-01-01   a 1  ", Some(("2026-01-01", "a 1"))),
+            ("2026-01-01 a1\r", Some(("2026-01-01", "a1"))),
+            ("2026/01/01 a1", Some(("2026-01-01", "a1"))),
+            ("2026.01.01 a1", Some(("2026-01-01", "a1"))),
+            ("20260101 a1", Some(("2026-01-01", "a1"))),
+            ("26-01-01 a1", Some(("0026-01-01", "a1"))),
+            ("2026-01-01", None),
+            ("2026-01-01 ", None),
+            ("2026-01-01\ta1", None),
+            ("2026-02-30 a1", None),
+            ("2026-1-1 a1", None),
+            ("2026-01/01 a1", None),
+            ("2026-01-01T00:00 a1", None),
+            ("hello", None),
+        ] {
+            let text = format!("2026-01-01 a0\n\n   \n{line}\n");
+            let before = state(None, Some(&text));
+            let refused = check(Dedup::Uid, &before);
+            match read {
+                Some((date, key)) => {
+                    assert_eq!(refused, Ok(()), "{line:?}");
+                    let last = seen_lines(&text).last().and_then(|(_, entry)| entry);
+                    assert_eq!(last, Some((date.to_string(), key)), "{line:?}");
+                }
+                None => {
+                    let bad = refused.expect_err(line);
+                    assert_eq!((bad.file, bad.line), (StateFile::Seen, 4), "{line:?}");
+                    assert_eq!(bad.text, line.trim());
+                }
+            }
+        }
+        // A byte order mark, as Notepad adds, is no part of the first line.
+        assert_eq!(
+            check(Dedup::Uid, &state(None, Some("\u{feff}2026-01-01 a1\n"))),
+            Ok(())
+        );
+    }
+
+    /// hledger reads only the file it goes by, so only that one can stop it.
+    #[test]
+    fn a_broken_line_counts_in_the_file_the_rules_go_by() {
+        let good = "2026-01-01 a1\n";
+        let latest = "2026-01-01\n";
+        let refused = |dedup, latest, seen| {
+            check(dedup, &state(latest, seen))
+                .err()
+                .map(|bad| (bad.file, bad.line))
+        };
+        assert_eq!(
+            refused(Dedup::Uid, Some("x"), Some("x")),
+            Some((StateFile::Seen, 1))
+        );
+        assert_eq!(refused(Dedup::Uid, Some("x"), Some(good)), None);
+        assert_eq!(
+            refused(Dedup::Uid, Some("2026-01-01\nx\n"), None),
+            Some((StateFile::Latest, 2))
+        );
+        assert_eq!(refused(Dedup::Date, Some(latest), Some("x")), None);
+        assert_eq!(
+            refused(Dedup::Date, Some("x"), None),
+            Some((StateFile::Latest, 1))
+        );
+        // With nothing in `.latest`, dates come from `.seen`.
+        for latest in [None, Some(""), Some("\n \n")] {
+            assert_eq!(
+                refused(Dedup::Date, latest, Some("2026-01-01 a1\nx\n")),
+                Some((StateFile::Seen, 2))
+            );
+        }
+        assert_eq!(refused(Dedup::None, Some("x"), Some("x")), None);
+        assert_eq!(refused(Dedup::Uid, None, None), None);
+    }
+
+    /// Dates are compared as dates, however the file writes them.
+    #[test]
+    fn a_state_file_may_write_dates_with_slashes() {
+        assert_eq!(
+            new_since_latest(Some("2026/01/02\n"), &["2026-01-02", "2026-01-03"]),
+            [false, true]
+        );
+        assert_eq!(new_since_seen(Some("2026/01/02   a1\n"), &["a1"]), [false]);
     }
 
     #[test]

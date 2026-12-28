@@ -43,7 +43,7 @@ use crate::model::Status;
 use crate::qb_journal::{self, ImportSource, QbJournal};
 use crate::redact::Redactor;
 use crate::reimport::{self, RowClassification};
-use crate::rules::exec::{Conversion, ExecError, dedup};
+use crate::rules::exec::{Conversion, Dedup, ExecError, dedup};
 use crate::rules::{self, RulesDoc, RulesPath};
 use crate::sort;
 use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
@@ -2229,7 +2229,7 @@ pub fn propose(plan: &Plan, against: Run, aliases: &[String]) -> Result<Proposed
             };
             let before = match against {
                 Run::Bare => dedup::State::default(),
-                Run::WithState | Run::AtDestination => native_state(plan)?,
+                Run::WithState | Run::AtDestination => native_state(plan, conversion.dedup)?,
             };
             native_proposal(plan, native, conversion, &before, aliases)
         }
@@ -2315,18 +2315,20 @@ pub fn propose_with_rules(plan: &Plan, rules_text: &str) -> Result<Proposed, Imp
         plan,
         native,
         &conversion,
-        &native_state(plan)?,
+        &native_state(plan, conversion.dedup)?,
         &plan.aliases.merged,
     )
 }
 
-/// The import state beside the destination, as the native engine reads it.
+/// The import state beside the destination, as the native engine reads it for
+/// rules that go by `by`.
 ///
 /// # Errors
 /// A state file is there but can't be used: the same refusal
 /// [`refuse_unusable_dedup_state`] gives, since going ahead without it would
-/// treat every row as new.
-pub fn native_state(plan: &Plan) -> Result<dedup::State, ImportError> {
+/// treat every row as new. The file `by` goes by has a line that isn't one of
+/// its entries: hledger refuses that too.
+pub fn native_state(plan: &Plan, by: Dedup) -> Result<dedup::State, ImportError> {
     let (vault, dir) = plan.latest_dir();
     let read = |state: stage::Latest, file: String| match state {
         stage::Latest::Absent => Ok(None),
@@ -2335,7 +2337,7 @@ pub fn native_state(plan: &Plan) -> Result<dedup::State, ImportError> {
             .map_err(|_| unusable_state(&file, "is not text", &plan.csv_name)),
         stage::Latest::Unusable(reason) => Err(unusable_state(&file, reason, &plan.csv_name)),
     };
-    Ok(dedup::State {
+    let state = dedup::State {
         latest: read(
             stage::latest_state(vault, &dir, &plan.csv_name),
             stage::latest_name(&plan.csv_name),
@@ -2344,7 +2346,26 @@ pub fn native_state(plan: &Plan) -> Result<dedup::State, ImportError> {
             stage::seen_state(vault, &dir, &plan.csv_name),
             stage::seen_name(&plan.csv_name),
         )?,
-    })
+    };
+    dedup::check(by, &state).map_err(|bad| broken_state(&bad, &plan.csv_name))?;
+    Ok(state)
+}
+
+/// The `409` for a line of an import state file that can't be read.
+fn broken_state(bad: &dedup::BadLine, csv: &str) -> ImportError {
+    let (file, entry) = match bad.file {
+        dedup::StateFile::Latest => (stage::latest_name(csv), "a date"),
+        dedup::StateFile::Seen => (stage::seen_name(csv), "a date, a space and an id"),
+    };
+    ImportError::Conflict(format!(
+        "{} records which rows of {} have already been imported, and line {} of it isn't {entry}: \
+         {}. Going ahead could import a row again, so nothing was done. Correct or delete that \
+         line, or move the file aside to start this statement's de-duplication over.",
+        quoted(&file),
+        quoted(csv),
+        bad.line,
+        quoted(&bad.text),
+    ))
 }
 
 /// The `409` for an import state file that is there but can't be used.
@@ -2390,7 +2411,7 @@ pub fn catch_up(plan: &Plan) -> Result<Option<String>, ImportError> {
                 Ok(conversion) => conversion,
                 Err(error) => return Ok(Some(error.to_string())),
             };
-            let before = match native_state(plan) {
+            let before = match native_state(plan, conversion.dedup) {
                 Ok(before) => before,
                 Err(error) => return Ok(Some(error.to_string())),
             };
@@ -3437,6 +3458,13 @@ pub fn run_commit(
     }
     if !request.journal_edits.is_empty() {
         preflight_journal_edits(state, &request.journal_edits)?;
+    }
+
+    // A broken import state stops the import here, before the CSV is written.
+    if let PlanEngine::Native(native) = &plan.engine
+        && let Ok(conversion) = &native.conversion
+    {
+        native_state(&plan, conversion.dedup)?;
     }
 
     // Sequencing rule 2: the CSV goes to its FINAL destination first, so the

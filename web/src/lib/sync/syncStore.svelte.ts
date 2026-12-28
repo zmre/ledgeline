@@ -426,6 +426,13 @@ export const syncStore = {
         await refreshAfterWrite();
         return outcome;
     },
+    /** Have a fetcher's rules go by id: turns on the line `idOffer` showed, as of its `revision`. */
+    async useSourceIds(id: string, revision: string): Promise<SyncOutcome<WireSourceStatus>> {
+        const outcome = await attempt((a) => a.useSourceIds(id, revision));
+        // Refused or not, the status is re-read: rules that changed show the offer they have now.
+        await refreshAfterWrite();
+        return outcome;
+    },
     /** Hide (or bring back) a "Not set up on this device" notice, on this device only. */
     async dismiss(kind: "connection" | "source", id: string, dismissed: boolean): Promise<SyncOutcome<void>> {
         const outcome = await attempt((a) => a.dismiss({kind, id, dismissed}));

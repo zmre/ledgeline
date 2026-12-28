@@ -1052,7 +1052,7 @@ description of how rules are evaluated:
 | `template.rs` | Field values: `%N`, `%name`, `%(name)`, `\N` match groups and `%{...}` expressions with hledger's functions (`upper`, `replace`, `substr` and the rest). |
 | `eval.rs` | Applies `skip`/`end`/`merge` and matches `if` rules (OR of AND groups, `!`, comparisons, `day`/`month`), then works out each hledger field's value. A field's own earlier value is visible to a later assignment; the last assignment wins. The same evaluation runs an `each row` level for one row of a group. |
 | `build.rs` | Turns the values into journal text: amounts and their sign rules, currency, unknown accounts, balance assertions, comments, status, code; then the `each row` postings, after the numbered ones. |
-| `dedup.rs` | The import state files, `.latest.NAME` and `.seen.NAME`, as plain functions over text. |
+| `dedup.rs` | The import state files, `.latest.NAME` and `.seen.NAME`, as plain functions over text. A line hledger can't read stops the import here too. |
 
 The generated text is read back by core's journal parser. That is where hledger reads it too: a
 CSV amount goes through hledger's journal amount parser, and the entry is balanced, its

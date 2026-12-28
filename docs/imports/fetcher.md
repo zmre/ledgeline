@@ -152,6 +152,10 @@ Rows imported before are dropped, exactly as with `hledger import` in a terminal
 
 A row the service adds late, dated before the newest one you have, is imported only **by id**. In Ledgeline, a fetch starts where the last one ended, and reaches back by the recipe's `--lookback` only when the rules file has a `dedup uid` line. By date, a late row fetched again would make hledger import a row it already has a second time. The date check also can't go past a row dated in the future, such as a scheduled payment: the source stops until that date, and says so. A new source that starts out with `dedup uid` has neither problem.
 
+When a fetcher's rules go by date and have the line commented out, as the bundled ones do, its row in Imports → Accounts offers to turn it on. **Go by id** removes the comment mark from that one line in your rules file, and the rows you already have stay known. Nothing changes unless you press it. Leave it if you also import with a released hledger 2.0, which refuses the whole rules file once the line is on. To stop the offer, delete the commented-out line.
+
+Two things to check after changing a source that has run before. Rows dated before the newest one you have that were missed before the change stay missed, so add them by hand. And if another device did the earlier syncs, or the last one was over 30 days ago, look for a repeated or missing row on the last date you had imported.
+
 On the command line, `--since=latest` reads hledger's progress for `x.rules` beside `x.largs` (`.latest.x.rules`). The fetcher reads those files but never writes them; `hledger import` does.
 
 ## Using it from a terminal

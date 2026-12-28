@@ -87,6 +87,7 @@ use toml_edit::{
 use super::config::{check_books_path, check_connection_id, check_source_id};
 use super::sanitize;
 use crate::reports::periods::{civil_from_days, days_from_civil};
+use crate::rules::exec::dedup;
 
 /// The format version this module reads and writes.
 pub const VERSION: i64 = 1;
@@ -110,9 +111,6 @@ pub const REQUEST_DAYS_KEPT: i64 = 3;
 /// The most request timestamps read or kept per connection. SimpleFIN allows
 /// a few dozen a day, so this only bounds a hostile file.
 pub const MAX_REQUESTS: usize = 1_000;
-
-/// The longest `seen` entry kept.
-const MAX_SEEN_BYTES: usize = 1_024;
 
 /// The most warnings one parse reports; the rest are counted.
 const MAX_WARNINGS: usize = 50;
@@ -1484,16 +1482,17 @@ impl DeviceFile {
 // hledger's dedup files
 // ---------------------------------------------------------------------------
 
-/// A `seen` entry: `DATE ID`, trimmed, with a real date, a non-empty id, no
-/// control characters and at most [`MAX_SEEN_BYTES`].
+/// A `seen` entry, `DATE ID`: what hledger reads as a line of its `.seen`.
+/// Dropping one would import its row again, so nothing else about the id is
+/// checked.
 fn seen_entry(text: &str) -> Option<String> {
-    let entry = text.trim();
-    let (date, id) = entry.split_once(' ')?;
-    let ok = entry.len() <= MAX_SEEN_BYTES
-        && SyncDate::from_iso(date).is_some()
-        && !id.trim().is_empty()
-        && !entry.chars().any(char::is_control);
-    ok.then(|| entry.to_string())
+    // It becomes a line of its own.
+    if text.contains('\n') {
+        return None;
+    }
+    let (date, id) = dedup::seen_entry(text)?;
+    SyncDate::from_iso(&date)?;
+    Some(format!("{date} {id}"))
 }
 
 /// `.seen.<csv>` as hledger writes it for `dedup uid`: one `DATE ID` line per

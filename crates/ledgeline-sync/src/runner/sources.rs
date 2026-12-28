@@ -55,11 +55,13 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ledgeline_core::edit::Fingerprint;
 use ledgeline_core::feeds::config::{SourceKind, SourceLink, SyncConfig};
 use ledgeline_core::feeds::watch::{self, WatchError};
 use ledgeline_core::import::engine as import_engine;
 use ledgeline_core::rules::RulesPath;
 use ledgeline_core::rules::exec::program::{self, DedupMode};
+use ledgeline_core::rules::id_line::{self, IdLine};
 use ledgeline_core::vault::{Entry, VaultPath};
 use serde::{Deserialize, Serialize};
 
@@ -201,6 +203,20 @@ pub struct SourceStatus {
     /// Another device is running it right now. Quiet: not a problem.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub syncing_elsewhere: Option<WireElsewhere>,
+    /// A fetcher whose rules could go by id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id_offer: Option<IdOffer>,
+}
+
+/// A fetcher's rules go by date, and have a `dedup uid` line commented out
+/// that would make them go by id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdOffer {
+    /// The line as it would be: `dedup uid %id`.
+    pub line: String,
+    /// The rules file the offer is about, as it was read.
+    pub revision: String,
 }
 
 // ===========================================================================
@@ -294,9 +310,13 @@ pub fn statuses<H: SyncHost>(
         .sources
         .iter()
         .map(|source| {
-            let live = check(state, ctx, source, &approved).err();
+            let (live, id_offer) = match check(state, ctx, source, &approved) {
+                Ok(ready) => (None, offer_ids(&ready)),
+                Err(problem) => (Some(problem), None),
+            };
             SourceStatus {
                 syncing_elsewhere: elsewhere(&source.id),
+                id_offer,
                 ..status_of(
                     source,
                     &remembered(state, memory, &source.id),
@@ -331,7 +351,26 @@ fn status_of(
         problem: live.or_else(|| remembered.problem.clone().filter(|p| !p.code.is_state())),
         dismissed: dismissed.contains(&dismissed_key("source", &source.id)),
         syncing_elsewhere: None,
+        id_offer: None,
     }
+}
+
+fn offer_ids(ready: &Ready) -> Option<IdOffer> {
+    if ready.source.kind != SourceKind::Fetcher {
+        return None;
+    }
+    let text = ready.rules.read_text()?;
+    let found = commented_out_ids(&ready.rules, &text)?;
+    Some(IdOffer {
+        line: found.directive,
+        revision: Fingerprint::of_bytes(text.as_bytes()).token(),
+    })
+}
+
+/// The `dedup uid` line commented out in `text`, read from `rules`.
+pub fn commented_out_ids(rules: &RulesPath, text: &str) -> Option<IdLine> {
+    let path = rules.local_path()?;
+    id_line::commented_out(&path, text, &mut import_engine::read_from_disk)
 }
 
 // ===========================================================================
@@ -1117,6 +1156,9 @@ async fn run_ready<H: SyncHost>(
     };
     // The CSVs to import, in order.
     let mut inputs: Vec<Csv> = Vec::new();
+    // This source's earlier fetches, when its rules now go by id for the
+    // first time.
+    let mut earlier: Vec<PathBuf> = Vec::new();
     let files;
     match &ready.input {
         Input::Recipe { path, recipe } => {
@@ -1154,6 +1196,9 @@ async fn run_ready<H: SyncHost>(
                     warnings.extend(notes);
                     files = 1;
                     let unit = format!("{SOURCES_FOLDER}/{id}");
+                    if changes_to_ids(&seed, by) {
+                        earlier = engine::kept_fetches(state, &unit);
+                    }
                     engine::keep_fetched(state, settings, &unit, &csv, now);
                     inputs.push(Csv {
                         name: format!("{id}.csv"),
@@ -1222,7 +1267,7 @@ async fn run_ready<H: SyncHost>(
     // come between the journal's new rows and the record of them.
     let imported = state
         .blocking(move || {
-            let mut done = import_all(&worker, &source, &csv_dir, seed, by, inputs);
+            let mut done = import_all(&worker, &source, &csv_dir, seed, by, inputs, &earlier);
             // Kept even when a later file failed: the commits before it
             // landed.
             if let Some(dedup) = done.dedup.take() {
@@ -1504,29 +1549,55 @@ fn stage<H: SyncHost>(state: &H, csv_name: &str, csv: &Csv) -> Result<String, su
     }
 }
 
-/// The state to start from when `rules` changed from dedup by date to ids and
-/// several files are read: the ids of every row `seed`'s date counts as
-/// imported already, whichever file it is in. hledger records only the ids in
-/// the first file with something new, so the others' rows would all be
-/// imported again. `seed` itself when nothing changed over, and with a
-/// warning when `known` can't tell.
+/// Whether rules that dedup `by` start from a `seed` of dates: they changed
+/// from dedup by date to ids since the last import.
+fn changes_to_ids(seed: &DedupState, by: DedupBy) -> bool {
+    matches!(by, DedupBy::Uid | DedupBy::Record) && seed.seen.is_none() && seed.latest.is_some()
+}
+
+/// The state to start from when `rules` changed from dedup by date to ids:
+/// the ids of every row `seed`'s date counts as imported already. `known`
+/// answers those in one CSV, as `.seen` lines. `seed` itself when nothing
+/// changed over, and with a warning when `known` can't tell.
+///
+/// hledger's own change of kind falls short in two ways:
+/// - Of several files, it records only the ids in the first with something
+///   new, so the others' rows would all be imported again.
+/// - On the newest date imported it takes the first rows it reads for the ones
+///   it has. A fetch that now reaches back over the recipe's `--lookback` may
+///   read a late row there first, and would import the other one again. The
+///   source's `earlier` fetches (newest first) say which rows those were.
 fn changed_over(
     seed: DedupState,
     by: DedupBy,
     inputs: &[Csv],
+    earlier: impl Iterator<Item = Csv>,
     known: impl Fn(&Csv, &str) -> Option<String>,
 ) -> (DedupState, Option<String>) {
-    let changes = matches!(by, DedupBy::Uid | DedupBy::Record) && seed.seen.is_none();
     let Some(latest) = seed
         .latest
-        .as_deref()
-        .filter(|_| changes && inputs.len() > 1)
+        .clone()
+        .filter(|_| changes_to_ids(&seed, by) && !inputs.is_empty())
     else {
         return (seed, None);
     };
+    let newest = devices::parse_latest(&latest)
+        .value
+        .map(|latest| format!("{} ", latest.date));
+    let on_newest = |line: &str| {
+        newest
+            .as_deref()
+            .is_some_and(|newest| line.starts_with(newest))
+    };
+    let imported_then = earlier
+        .filter_map(|csv| known(&csv, &latest))
+        .find(|seen| seen.lines().any(on_newest));
+    if inputs.len() == 1 && imported_then.is_none() {
+        return (seed, None);
+    }
     let Some(seen) = inputs
         .iter()
-        .map(|csv| known(csv, latest))
+        .map(|csv| known(csv, &latest))
         .collect::<Option<String>>()
     else {
         return (
@@ -1537,6 +1608,15 @@ fn changed_over(
                     .to_string(),
             ),
         );
+    };
+    let seen = match imported_then {
+        Some(then) => seen
+            .lines()
+            .filter(|line| !on_newest(line))
+            .chain(then.lines())
+            .map(|line| format!("{line}\n"))
+            .collect(),
+        None => seen,
     };
     if seen.is_empty() {
         return (seed, None);
@@ -1551,7 +1631,8 @@ fn changed_over(
 }
 
 /// Import each CSV as `<csv_dir>/<id>.csv`, in order, starting from
-/// hledger's state `seed`. The caller holds `import_writes`.
+/// hledger's state `seed`. `earlier` is for [`changed_over`]. The caller
+/// holds `import_writes`.
 fn import_all<H: SyncHost>(
     state: &H,
     source: &SourceLink,
@@ -1559,6 +1640,7 @@ fn import_all<H: SyncHost>(
     seed: DedupState,
     by: DedupBy,
     inputs: Vec<Csv>,
+    earlier: &[PathBuf],
 ) -> Imported {
     let mut done = Imported::default();
     let csv_name = format!("{}.csv", source.id);
@@ -1570,7 +1652,14 @@ fn import_all<H: SyncHost>(
         csv_name: csv_name.clone(),
         seed,
     };
-    let (seed, warning) = changed_over(seed, by, &inputs, |csv, latest| {
+    let earlier = earlier.iter().filter_map(|path| {
+        Some(Csv {
+            name: csv_name.clone(),
+            bytes: std::fs::read(path).ok()?,
+            ours: true,
+        })
+    });
+    let (seed, warning) = changed_over(seed, by, &inputs, earlier, |csv, latest| {
         // A file that can't be staged has no rows to import either.
         let Ok(stage_id) = stage(state, &csv_name, csv) else {
             return Some(String::new());

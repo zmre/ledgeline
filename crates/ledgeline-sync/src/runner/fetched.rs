@@ -61,6 +61,28 @@ fn free_name(stamp: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
         .find(|name| !taken(name))
 }
 
+/// `<cache>/sync/fetched/<books>/<unit>`.
+fn unit_dir(cache: &Path, books: &BooksKey, unit: &str) -> PathBuf {
+    unit.split('/')
+        .filter(|part| !part.is_empty() && *part != "." && *part != "..")
+        .fold(fetched_dir(cache, books), |dir, part| dir.join(part))
+}
+
+/// The CSVs of `unit` still in the cache, newest first.
+#[must_use]
+pub fn kept_in_cache(cache: &Path, books: &BooksKey, unit: &str) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(unit_dir(cache, books, unit)) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .collect();
+    files.sort_by(|a, b| b.cmp(a));
+    files.into_iter().map(|(_, path)| path).collect()
+}
+
 /// Keep `bytes` in the cache as `<books>/<unit>/<stamp>.csv` (`unit` is a
 /// slug: `sources/<id>`, `<connection>/<account>`). Answers the file.
 ///
@@ -74,10 +96,7 @@ pub fn keep_in_cache(
     now: i64,
     offset: i32,
 ) -> io::Result<PathBuf> {
-    let dir = unit
-        .split('/')
-        .filter(|part| !part.is_empty() && *part != "." && *part != "..")
-        .fold(fetched_dir(cache, books), |dir, part| dir.join(part));
+    let dir = unit_dir(cache, books, unit);
     std::fs::create_dir_all(&dir)?;
     let name = free_name(&stamp(now, offset), |name| dir.join(name).exists())
         .ok_or_else(|| io::Error::other("too many fetches this minute"))?;
