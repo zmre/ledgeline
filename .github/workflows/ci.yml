@@ -799,18 +799,21 @@ jobs:
       # `linuxDist` for the invoicer's suite: its `bin/ledgeline-invoicer` is
       # `invoicerWithSpa` wrapped with Mesa's EGL/GBM paths, which WebKitGTK
       # needs to render the PDF export under Xvfb (below); the bare binary
-      # aborts in EGL on a stock runner. ONE invocation, so Nix schedules both compiles on top of the
+      # aborts in EGL on a stock runner. ONE invocation, so Nix schedules their compiles on top of the
       # shared release layer in parallel; the out-links are made afterwards
       # (instant, all are in the store) so none depends on the
       # `result`/`result-1` numbering of a multi-installable build.
       #
       # `reporterForE2e`, not linuxDist's Reporter: the assistant's specs need
       # its scripted model, which a shipped binary doesn't have. `hledger2` is
-      # what Reporter's blocks run; it is in linuxDist's closure already.
+      # what Reporter's blocks run; it is in linuxDist's closure already. It is
+      # built after the others, not beside them: each app ends in a fat LTO
+      # link, and with four at once the runner went away an hour in.
       - name: Build the three apps (real SPAs embedded)
         id: bins
         run: |
-          nix build -L --no-link .#ledgelineWithSpa .#linuxDist .#reporterForE2e
+          nix build -L --no-link .#ledgelineWithSpa .#linuxDist
+          nix build -L --no-link .#reporterForE2e
           nix build --out-link result .#ledgelineWithSpa
           nix build --out-link result-linux .#linuxDist
           nix build --out-link result-reporter .#reporterForE2e
