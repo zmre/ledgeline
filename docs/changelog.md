@@ -9,7 +9,9 @@ tags: []
 
 What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Reporter, newest first. Downloads are on the [GitHub releases page](https://github.com/zmre/ledgeline/releases), and [Install](index.md#install) has instructions for your system. This list starts at 0.4.0.
 
-## 0.5.1 (unreleased)
+## 0.5.1
+
+Released 2026-12-29.
 
 ### Highlights
 
