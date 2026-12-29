@@ -36,6 +36,12 @@ export function cardSummary(tracker: Tracker): string {
     return `${withUnit(card.value, unit)} ${label}`;
 }
 
+/**
+ * Whether a check is done today, as its last dot says. `card.done` is the
+ * whole period's: with a weekly goal, that is the week.
+ */
+export const doneToday = (card: Card | null): boolean => card?.days.at(-1)?.done === true;
+
 /** `3 days`, `1 week`, or null when there's no streak to speak of. */
 export function streakText(card: Card | null): string | null {
     const streak = card?.streak;

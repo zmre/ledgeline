@@ -6,7 +6,7 @@
      field, `o`/`Enter` the detail, `f` the filter, `s` the sort, `mod+z`
      undo, `N` a new tracker. Cards always log for today. -->
 <script lang="ts">
-    import {untrack} from "svelte";
+    import {onMount, untrack} from "svelte";
     import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {activateFocused} from "#ui/keys/activateFocused.js";
     import ActionButton from "#lib/components/ActionButton.svelte";
@@ -22,6 +22,9 @@
     let order = $state<string[]>([]);
     /** Bumped when the grid's size changes (a new width re-flows the cards). */
     let layout = $state(0);
+
+    // Opened, or back from a tracker's detail.
+    onMount(() => track.settleOrder());
 
     /** The cards as drawn, with their keys. */
     function cards(): {key: string; rect: DOMRect}[] {

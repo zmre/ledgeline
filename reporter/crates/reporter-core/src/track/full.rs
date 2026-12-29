@@ -42,7 +42,7 @@ use super::entry::{
     Format, LogOptions, Logged, Outside, Target, Why, amount_in, latest_posting_file, plain,
     read_back_one, target_fitting, write_transaction,
 };
-use super::model::{Trackers, effective_tags, posting_date};
+use super::model::{Trackers, check_unit, effective_tags, posting_date};
 use super::{TrackError, check_account, check_date, check_tags};
 
 /// The most rows one entry holds.
@@ -518,13 +518,14 @@ pub fn entry_accounts(journal: &Journal) -> Vec<EntryAccount> {
         .into_iter()
         .take(MAX_ACCOUNTS)
         .map(|(account, seen)| {
-            let tagged = effective_tags(account, &tag_map)
-                .remove("unit")
-                .map(|(value, _)| value)
-                .filter(|v| !v.is_empty());
-            let unit = tagged
-                .or_else(|| seen.map(|(_, c)| c.to_string()))
-                .filter(|c| !c.is_empty());
+            let mut tags = effective_tags(account, &tag_map);
+            let unit = check_unit(&tags).unwrap_or_else(|| {
+                tags.remove("unit")
+                    .map(|(value, _)| value)
+                    .filter(|v| !v.is_empty())
+                    .or_else(|| seen.map(|(_, c)| c.to_string()))
+                    .filter(|c| !c.is_empty())
+            });
             EntryAccount {
                 account: account.to_string(),
                 unit,

@@ -151,7 +151,9 @@ impl ReporterApp {
     ) -> Result<Arc<Self>, MobileError> {
         let main = main_file.as_deref().map(journal_path).transpose()?;
         let folder = open_folder(&root_path, coordinator, &located)?;
-        let dirs = mobile_dirs(cache_dir.as_deref(), config_dir.as_deref());
+        let mut dirs = mobile_dirs(cache_dir.as_deref(), config_dir.as_deref());
+        // The report viewed last in each folder is kept there.
+        dirs.data_dir.clone_from(&dirs.config_dir);
         Self::with_vault(Arc::new(folder), main, dirs, host)
     }
 

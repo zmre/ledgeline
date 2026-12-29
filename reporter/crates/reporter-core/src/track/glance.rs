@@ -52,7 +52,9 @@ pub struct Glance {
     pub period: Option<&'static str>,
     /// Its goal for the period, or a level's target.
     pub goal: Option<Toward>,
-    /// Whether the period is done (never for a level).
+    /// Whether the period is done (never for a level). A check's is today,
+    /// whatever its goal's period: that is what its button logs. Whether a
+    /// weekly goal is met is [`Toward::met`].
     pub done: bool,
     /// What was logged today.
     pub today: Option<String>,
@@ -169,7 +171,11 @@ pub fn glance(path: &str, journal: &Journal, tracker: &Tracker, card: &Card) -> 
             Some(span) => toward_goal(tracker, card, goal, span, &words),
             None => toward_target(tracker.better, card.value, goal, &words),
         }),
-        done: card.done,
+        done: if tracker.kind == Kind::Check {
+            card.done_today()
+        } else {
+            card.done
+        },
         today: card.today.map(|v| words.day(v)),
         last: card.last.clone(),
         streak: card.streak.map(|s| Run {
@@ -413,6 +419,57 @@ account habits:read  ; track: check
         assert_eq!(tomorrow.streak.map(|s| s.current), Some(2));
         assert_eq!(tomorrow.dots.last().map(|d| d.state), Some(Dot::NotYet));
         assert_eq!(tomorrow.dots[5].state, Dot::Done);
+    }
+
+    #[test]
+    fn a_weekly_check_is_done_by_the_day() {
+        // Four days of a week whose goal is met; the next Monday starts over.
+        let books = "\
+account habits:vitamins  ; track: check
+
+~ weekly
+    (habits:vitamins)  3
+
+2026-12-23
+    (habits:vitamins)  1
+2026-12-24
+    (habits:vitamins)  1
+2026-12-25
+    (habits:vitamins)  1
+2026-12-26
+    (habits:vitamins)  1
+2026-12-28
+    (habits:vitamins)  1
+";
+        let days = ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29"];
+        let got: Vec<_> = on(books, "habits:vitamins", &days)
+            .iter()
+            .map(|g| {
+                let today = g.dots.last().expect("today").state;
+                (g.done, today, g.goal.as_ref().expect("a goal").met)
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (true, Dot::Done, true),
+                (false, Dot::NotYet, true),
+                (true, Dot::Done, false),
+                (false, Dot::NotYet, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_check_wanted_twice_a_day_is_done_after_the_second() {
+        let books = |times: usize| {
+            format!(
+                "account habits:floss  ; track: check\n\n~ daily\n    (habits:floss)  2\n\n{}",
+                "2026-12-28\n    (habits:floss)  1\n".repeat(times)
+            )
+        };
+        assert!(!one(&books(1), "habits:floss", "2026-12-28").done);
+        assert!(one(&books(2), "habits:floss", "2026-12-28").done);
     }
 
     #[test]

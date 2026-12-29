@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {breadcrumb, browseGroups, inFolder, shortFolder, tabOf, tabQuery} from "./shell";
+import {breadcrumb, browseGroups, inFolder, shortFolder, startQuery, tabOf, tabQuery} from "./shell";
 import type {ReportSummary} from "./types";
 
 const report = (path: string, title: string): ReportSummary => ({
@@ -25,6 +25,13 @@ describe("tabs", () => {
 
     it("show Reports while the folder loads", () => {
         expect(tabOf(new URLSearchParams(""), null)).toBe("reports");
+    });
+
+    it("start on the last report, else Metrics on a phone", () => {
+        expect(startQuery("a.md", true)).toEqual({tab: "reports", params: {report: "a.md"}});
+        expect(startQuery("a.md", false)).toEqual({tab: "reports", params: {report: "a.md"}});
+        expect(startQuery(null, true)).toEqual({tab: "metrics", params: {}});
+        expect(startQuery(null, false)).toBeNull();
     });
 
     it("build their query", () => {

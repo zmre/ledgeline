@@ -506,66 +506,78 @@
                 </p>
             {/if}
 
-            <div id="quick-log-status" aria-live="polite" class="min-h-6 text-sm">
-                {#if problem !== null && found.length === 0}
-                    <p class="text-error" data-testid="quick-log-error">{problem}</p>
-                {:else if currentAsk !== null}
-                    <div data-testid="quick-log-ask">
-                        <p>
-                            <code>{currentAsk.value.word}</code> could be any of these: <kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd> and
-                            <kbd class="kbd kbd-xs">Enter</kbd> pick one.
+            <div class="flex items-start gap-2">
+                <div id="quick-log-status" aria-live="polite" class="min-h-6 min-w-0 flex-1 text-sm">
+                    {#if problem !== null && found.length === 0}
+                        <p class="text-error" data-testid="quick-log-error">{problem}</p>
+                    {:else if currentAsk !== null}
+                        <div data-testid="quick-log-ask">
+                            <p>
+                                <code>{currentAsk.value.word}</code> could be any of these: <kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd> and
+                                <kbd class="kbd kbd-xs">Enter</kbd> pick one.
+                            </p>
+                            <ul class="menu w-full p-0" role="listbox" aria-label="Accounts for {currentAsk.value.word}">
+                                {#each currentAsk.value.candidates as candidate, i (candidate)}
+                                    <li role="option" aria-selected={i === currentAsk.selected}>
+                                        <button type="button" data-control class:menu-active={i === currentAsk.selected} onclick={() => answer(candidate)}>
+                                            {candidate}
+                                        </button>
+                                    </li>
+                                {/each}
+                            </ul>
+                        </div>
+                    {:else if currentWhich !== null}
+                        <div data-testid="quick-log-which">
+                            <p>
+                                Several journals can take this: <kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd> and
+                                <kbd class="kbd kbd-xs">Enter</kbd> pick one.
+                            </p>
+                            <ul class="menu w-full p-0" role="listbox" aria-label="Journals">
+                                {#each currentWhich.value as place, i (place.journal)}
+                                    <li role="option" aria-selected={i === currentWhich.selected}>
+                                        <button
+                                            type="button"
+                                            data-control
+                                            class:menu-active={i === currentWhich.selected}
+                                            title={place.journal}
+                                            onclick={() => choosePlace(place)}
+                                        >
+                                            {place.name}
+                                        </button>
+                                    </li>
+                                {/each}
+                            </ul>
+                        </div>
+                    {:else if current !== null && current.type === "money"}
+                        <div data-testid="quick-log-preview" data-type="money">
+                            <pre class="rounded-box bg-base-200 p-2 text-xs" data-testid="quick-log-entry">{current.text}</pre>
+                            <p class="text-base-content/60"><kbd class="kbd kbd-xs">Enter</kbd> writes this entry{inPlace(current)}</p>
+                        </div>
+                    {:else if current !== null && current.type === "tracker"}
+                        <p data-testid="quick-log-preview" data-type="tracker">
+                            <strong>{current.tracker}</strong>
+                            {current.value} on {current.date}{inPlace(current)}{#each current.tags as tag (tag.name)}&ensp;<code>
+                                    {tag.name}:{tag.value}
+                                </code>{/each}{#if current.note !== ""}&ensp;“{current.note}”{/if}
+                            <span class="text-base-content/60">— <kbd class="kbd kbd-xs">Enter</kbd> logs it</span>
                         </p>
-                        <ul class="menu w-full p-0" role="listbox" aria-label="Accounts for {currentAsk.value.word}">
-                            {#each currentAsk.value.candidates as candidate, i (candidate)}
-                                <li role="option" aria-selected={i === currentAsk.selected}>
-                                    <button type="button" data-control class:menu-active={i === currentAsk.selected} onclick={() => answer(candidate)}>
-                                        {candidate}
-                                    </button>
-                                </li>
-                            {/each}
-                        </ul>
-                    </div>
-                {:else if currentWhich !== null}
-                    <div data-testid="quick-log-which">
-                        <p>
-                            Several journals can take this: <kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd> and
-                            <kbd class="kbd kbd-xs">Enter</kbd> pick one.
+                    {:else}
+                        <p class="text-base-content/60">
+                            A tracker and a value (<code>3.1 run</code>), or money (<code>cash $5 coffee</code>); tags (<code>name:value</code>), a date and
+                            <code>; a note</code>, in any order.
                         </p>
-                        <ul class="menu w-full p-0" role="listbox" aria-label="Journals">
-                            {#each currentWhich.value as place, i (place.journal)}
-                                <li role="option" aria-selected={i === currentWhich.selected}>
-                                    <button
-                                        type="button"
-                                        data-control
-                                        class:menu-active={i === currentWhich.selected}
-                                        title={place.journal}
-                                        onclick={() => choosePlace(place)}
-                                    >
-                                        {place.name}
-                                    </button>
-                                </li>
-                            {/each}
-                        </ul>
-                    </div>
-                {:else if current !== null && current.type === "money"}
-                    <div data-testid="quick-log-preview" data-type="money">
-                        <pre class="rounded-box bg-base-200 p-2 text-xs" data-testid="quick-log-entry">{current.text}</pre>
-                        <p class="text-base-content/60"><kbd class="kbd kbd-xs">Enter</kbd> writes this entry{inPlace(current)}</p>
-                    </div>
-                {:else if current !== null && current.type === "tracker"}
-                    <p data-testid="quick-log-preview" data-type="tracker">
-                        <strong>{current.tracker}</strong>
-                        {current.value} on {current.date}{inPlace(current)}{#each current.tags as tag (tag.name)}&ensp;<code>
-                                {tag.name}:{tag.value}
-                            </code>{/each}{#if current.note !== ""}&ensp;“{current.note}”{/if}
-                        <span class="text-base-content/60">— <kbd class="kbd kbd-xs">Enter</kbd> logs it</span>
-                    </p>
-                {:else}
-                    <p class="text-base-content/60">
-                        A tracker and a value (<code>3.1 run</code>), or money (<code>cash $5 coffee</code>); tags (<code>name:value</code>), a date and
-                        <code>; a note</code>, in any order.
-                    </p>
-                {/if}
+                    {/if}
+                </div>
+                <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    data-control
+                    disabled={busy || current === null}
+                    onclick={() => void submit()}
+                    data-testid="quick-log-submit"
+                >
+                    Log
+                </button>
             </div>
 
             {#if found.length > 0}

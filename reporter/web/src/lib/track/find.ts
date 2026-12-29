@@ -4,7 +4,7 @@
 import {slotLabel} from "./quicklog.js";
 import type {Tracker} from "./types.js";
 
-export const SORTS = ["name", "recent", "kind"] as const;
+export const SORTS = ["recent", "name", "kind"] as const;
 export type TrackerSort = (typeof SORTS)[number];
 
 export const SORT_LABELS: Record<TrackerSort, string> = {name: "Name", recent: "Recently logged", kind: "Kind"};
@@ -35,10 +35,12 @@ export function filterTrackers(trackers: readonly Tracker[], query: string): Tra
     });
 }
 
-/** `trackers` in `sort` order (stable; ties by account). */
-export function sortTrackers(trackers: readonly Tracker[], sort: TrackerSort): Tracker[] {
+/** The day `t` was last logged; "" when never. */
+export const lastLogged = (t: Tracker): string => t.card?.last ?? "";
+
+/** `trackers` in `sort` order (stable; ties by account); `last` gives the day each was logged. */
+export function sortTrackers(trackers: readonly Tracker[], sort: TrackerSort, last: (t: Tracker) => string = lastLogged): Tracker[] {
     const byName = (a: Tracker, b: Tracker): number => a.account.localeCompare(b.account);
-    const last = (t: Tracker): string => t.card?.last ?? "";
     const compare: Record<TrackerSort, (a: Tracker, b: Tracker) => number> = {
         name: byName,
         recent: (a, b) => last(b).localeCompare(last(a)) || byName(a, b),

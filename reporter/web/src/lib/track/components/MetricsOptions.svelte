@@ -79,7 +79,7 @@
             aria-label="Sort trackers (s)"
             title="Sort (s)"
             value={track.sort}
-            onchange={(event) => (track.sort = event.currentTarget.value as TrackerSort)}
+            onchange={(event) => track.sortBy(event.currentTarget.value as TrackerSort)}
             data-testid="metrics-sort"
         >
             {#each SORTS as sort (sort)}<option value={sort}>{SORT_LABELS[sort]}</option>{/each}

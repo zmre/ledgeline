@@ -337,6 +337,16 @@
             </div>
         {/if}
     </div>
+    <button
+        type="button"
+        class="btn self-end btn-primary btn-sm"
+        data-control
+        disabled={busy || current === null}
+        onclick={() => void submit()}
+        data-testid="full-entry-submit"
+    >
+        Log
+    </button>
     <p class="text-xs text-base-content/60">
         <kbd class="kbd kbd-xs">{keysText("mod+Enter")}</kbd> adds a row · <kbd class="kbd kbd-xs">{keysText("mod+Backspace")}</kbd> removes it ·
         <kbd class="kbd kbd-xs">{keysText("alt+ArrowUp")}</kbd><kbd class="kbd kbd-xs">{keysText("alt+ArrowDown")}</kbd> move it. Rows are virtual unless Real; real

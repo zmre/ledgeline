@@ -21,13 +21,13 @@ The **☰** menu goes to Reports, Metrics and Settings, and holds what the deskt
 
 While a dashboard fills the screen and the device is charging, the screen stays on, so a phone or an iPad on a stand can show one all day. **Keep Screen On** in the menu turns this on or off until you close the books.
 
-Reporter opens the books and the report you had open last. A report updates when its files change, and at midnight.
+Reporter opens the books and the report you had open last, or Metrics if there is no report to reopen. A report updates when its files change, and at midnight.
 
 ## Logging
 
 Tap **+**, or **Log…** in the menu. The sheet opens with the keyboard up:
 
-- Your [favourites](trackers.md#quick-log) are buttons. A check is logged by the tap. Any other tracker gets an input that suits it: a number, hours and minutes, a start and an end, or a row of scores. A level starts from its last reading.
+- Your [favourites](trackers.md#quick-log) are buttons. A check is logged by the tap; one already done that day opens first, and **Log** adds another. Any other tracker gets an input that suits it: a number, hours and minutes, a start and an end, or a row of scores. A level starts from its last reading.
 - Or type a quick log line, such as `3.1 run ; easy` or `$5 coffee`. The sheet shows what it will write before you tap **Log**. If your folder has several journals and the line fits more than one, it asks [which journal](trackers.md#several-journals).
 - **Day** logs to an earlier day.
 - **Full Entry…** under **⋯** opens the [full entry](trackers.md#full-entry) form, for several postings or a template.
@@ -64,7 +64,7 @@ Add them as any other widget: touch and hold the Home Screen, tap **Edit**, then
 
 The small ones also work in StandBy. Tables, pies and template blocks can't be shown in a widget, so they aren't offered. A tap on a graph opens its dashboard.
 
-A check has a button to log it. On iOS 27 the tap logs it and the app stays closed. On iOS 26, and for every other tracker, the button opens the log sheet on that tracker.
+A check has a button to log it, and shows a checkmark once today is done. With a weekly goal it also says how far the week is, such as `2 of 5 this week`. On iOS 27 the tap logs it and the app stays closed. On iOS 26, and for every other tracker, the button opens the log sheet on that tracker.
 
 **How current they are.** The app renews its widgets when you log, when it finds a change in your files, and when you leave it. Daily values start over at midnight without the app. iOS also lets it look for changes in the background now and then, but decides when. An entry you make on your Mac can take hours to show if you don't open the app. A widget whose numbers are from an earlier day says so.
 

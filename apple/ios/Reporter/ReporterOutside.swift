@@ -78,6 +78,11 @@ final class ReporterOutside: ReporterActions {
                 return LogLine.leaf(account)
             }
             let what = try await self.withEngine(books) { engine in
+                if unlessDone {
+                    // Another device may have logged it since the files were written.
+                    await self.reread(books, engine: engine)
+                    if self.files?.trackers(id)?.isDone(tracker, on: LogLine.iso(.now)) == true { return LogLine.leaf(account) }
+                }
                 let client = TrackClient(engine: engine, origin: self.model.config.origin)
                 let pick = TrackClient.Pick(account: account, from: nil, commodity: nil, journal: tracker.journal)
                 let answer = try await client.quick(line: line, date: LogLine.iso(.now), pick: pick, log: true)
@@ -92,6 +97,17 @@ final class ReporterOutside: ReporterActions {
             if self.model.session?.ledgerID == id { await ReporterRouter.desk.load() }
             return what
         }
+    }
+
+    /// Reads what changed on disk, for the page too when it is open, and
+    /// renews the widgets' files.
+    private func reread(_ books: SavedBooks, engine: any Engine) async {
+        if let session = self.model.session, session.ledgerID == books.id {
+            await session.refresh(reason: "widget")
+        } else {
+            _ = try? await engine.refresh()
+        }
+        await self.update(books, engine: engine)
     }
 
     private func withEngine<T>(_ books: SavedBooks, _ use: (any Engine) async throws -> T) async throws -> T {

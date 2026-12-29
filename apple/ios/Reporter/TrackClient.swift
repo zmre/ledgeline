@@ -53,6 +53,13 @@ struct TrackClient: Sendable {
         struct Card: Decodable {
             /// A level's latest reading, a bare number (`last` is its date).
             let value: String?
+            /// The last seven days, oldest first.
+            let days: [Day]?
+        }
+
+        struct Day: Decodable {
+            let date: String
+            let done: Bool
         }
 
         let journal: String

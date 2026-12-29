@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {
     cardSummary,
+    doneToday,
     chosenTags,
     complete,
     completions,
@@ -156,5 +157,29 @@ describe("entries from CSV data", () => {
         expect(noTemplate(entry)).toBeNull();
         expect(noTemplate(fromCsv)).toContain("CSV");
         expect(noTemplate({...entry, file: "day.timedot"})).toContain("time file");
+    });
+});
+
+describe("a check done today", () => {
+    const day = (date: string, done: boolean) => ({date, value: done ? "1" : null, done, rest: false});
+    const week = (done: boolean, days: Card["days"]): Card => ({
+        span: "week",
+        label: "this week",
+        start: null,
+        end: null,
+        value: "1",
+        goal: "3",
+        goalPeriod: "weekly",
+        done,
+        today: null,
+        last: null,
+        streak: null,
+        days,
+    });
+
+    it("follows today's dot, not the week's goal", () => {
+        expect(doneToday(week(true, [day("2026-12-26", true), day("2026-12-27", false)]))).toBe(false);
+        expect(doneToday(week(false, [day("2026-12-27", false), day("2026-12-28", true)]))).toBe(true);
+        expect(doneToday(null)).toBe(false);
     });
 });

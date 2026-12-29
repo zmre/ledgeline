@@ -177,6 +177,14 @@ final class LogDesk {
         self.pick.flatMap { self.tracker($0.account, in: $0.journal) }
     }
 
+    /// A check already done on the sheet's day. Not said of locked books, nor
+    /// known of a day more than a week back.
+    func isDone(_ slot: TrackClient.Slot) -> Bool {
+        guard self.access == .open, slot.tracker == .check else { return false }
+        let day = LogLine.iso(self.date)
+        return self.tracker(slot.account, in: slot.journal)?.card?.days?.contains { $0.date == day && $0.done } ?? false
+    }
+
     private func startInput() {
         self.number = ""
         self.filledIn = nil

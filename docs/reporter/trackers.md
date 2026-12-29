@@ -28,7 +28,7 @@ account expenses:coffee    ; track: money, from: assets:cash
 | Tag | Means |
 | --- | --- |
 | `track:` | The kind: `sum`, `level`, `check`, `duration`, `score` or `money`. `none` keeps an account out of Metrics, and its subaccounts too unless they have a kind of their own. |
-| `unit:` | The commodity entries are written in and totals count. Without it, the commodity most of the account's amounts use (a tie goes to the default commodity from a `D` directive, then to the latest). Amounts in any other commodity are left out of the totals, and a warning names them. |
+| `unit:` | The commodity entries are written in and totals count. Without it, the commodity most of the account's amounts use (a tie goes to the default commodity from a `D` directive, then to the latest). Amounts in any other commodity are left out of the totals, and a warning names them. An account tagged `track: check` never takes a unit from its entries, or from a parent account that isn't tagged a check itself: each check is a plain `1`, and entries in any commodity count. |
 | `better:` | `up` or `down`: which way is good. Charts colour changes and goals by it. |
 | `target:` | A level to reach, such as `175`. hledger can't express it as a budget, so it's shown, not checked. |
 | `tags:` | Which tag names to offer as chips when you log, separated by spaces. |
@@ -74,7 +74,7 @@ If an entry's unit has no `commodity` directive, Reporter writes the entry and t
 
 ## The Metrics tab
 
-Metrics (<kbd>g</kbd> <kbd>m</kbd>) has a card per tracker: its value for the period, a ring toward the goal, the streak, and the last seven days as dots. A card's period is its goal's period, else a day for a check and a week (from Monday) for the rest.
+Metrics (<kbd>g</kbd> <kbd>m</kbd>) has a card per tracker: its value for the period, a ring toward the goal, the streak, and the last seven days as dots. A card's period is its goal's period, else a day for a check and a week (from Monday) for the rest. A check's button always says whether *today* is done: with a weekly goal, the ring and the summary show the week.
 
 | Key | Does |
 | --- | --- |
@@ -84,7 +84,7 @@ Metrics (<kbd>g</kbd> <kbd>m</kbd>) has a card per tracker: its value for the pe
 | <kbd>Space</kbd> | Check off a check tracker for today. |
 | <kbd>i</kbd> | Type a value; <kbd>Enter</kbd> logs it for today. |
 | <kbd>o</kbd> or <kbd>Enter</kbd> | Open the tracker's detail. |
-| <kbd>s</kbd> | Change the sort: name, recently logged, kind. |
+| <kbd>s</kbd> | Change the sort: recently logged (how Metrics opens), name, kind. Cards keep their places while you log. |
 | <kbd>⌘Z</kbd> | Undo the last entry. |
 | <kbd>N</kbd> | New tracker. |
 

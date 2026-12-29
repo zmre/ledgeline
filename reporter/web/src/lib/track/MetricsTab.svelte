@@ -37,7 +37,7 @@
         const root = app.folder?.open === true ? app.folder.root : null;
         untrack(() => {
             track.useFolder(root);
-            void track.load();
+            void track.load(true);
         });
     });
 </script>

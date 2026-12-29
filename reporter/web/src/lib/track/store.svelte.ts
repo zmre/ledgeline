@@ -10,7 +10,7 @@ import {app} from "#lib/app.svelte.js";
 import {localToday} from "#ui/format/localToday.js";
 import {problems, type Problem} from "#lib/problems.svelte.js";
 import {declareCommodity, fetchEntryData, fetchSlots, fetchTrackers, logEntry, TrackRequestError, undoEntry, type LogInput} from "./api.js";
-import {filterTrackers, nextSort, sortTrackers, type TrackerSort} from "./find.js";
+import {filterTrackers, lastLogged, nextSort, sortTrackers, type TrackerSort} from "./find.js";
 import {chosenTags} from "./format.js";
 import type {EntryData, Logged, Slot, Tracker, TrackList} from "./types.js";
 
@@ -47,7 +47,15 @@ export class TrackStore {
     /** The Metrics filter field's text. */
     filter = $state("");
     /** The cards' order. */
-    sort = $state<TrackerSort>("name");
+    sort = $state<TrackerSort>("recent");
+    /**
+     * The day each card ({@link cardKey}) was last logged when the order was
+     * settled. Logging changes the day, not the order: a card that moved
+     * would leave another one under the finger.
+     */
+    #settled = $state.raw<Readonly<Record<string, string>>>({});
+    /** The next list read settles the order. */
+    #settleNext = true;
     /** Bumped to make the filter field take the focus. */
     filterFocus = $state(0);
     /** The quick logger's slots (1–5 pinned, 6–0 recent), once loaded. */
@@ -96,6 +104,8 @@ export class TrackStore {
         if (first) return false;
         this.#loadSeq += 1;
         this.list = null;
+        this.#settled = {};
+        this.#settleNext = true;
         this.error = null;
         this.loading = false;
         this.focused = null;
@@ -126,7 +136,16 @@ export class TrackStore {
 
     /** The cards shown: filtered, in the chosen order. */
     get shown(): Tracker[] {
-        return sortTrackers(filterTrackers(this.trackers, this.filter), this.sort);
+        return this.#ordered(filterTrackers(this.trackers, this.filter));
+    }
+
+    #ordered(trackers: readonly Tracker[]): Tracker[] {
+        return sortTrackers(trackers, this.sort, (t) => this.#settled[cardKey(t)] ?? lastLogged(t));
+    }
+
+    /** Put the cards in order by what is logged now. */
+    settleOrder(): void {
+        this.#settled = Object.fromEntries(this.trackers.map((t) => [cardKey(t), lastLogged(t)]));
     }
 
     /** The date a card's entry goes to: always today. */
@@ -134,7 +153,9 @@ export class TrackStore {
         return this.today();
     }
 
-    async load(): Promise<void> {
+    /** Read the trackers; `settle` puts the cards in order by what is read. */
+    async load(settle = false): Promise<void> {
+        if (settle) this.#settleNext = true;
         const seq = ++this.#loadSeq;
         this.loading = true;
         try {
@@ -143,9 +164,13 @@ export class TrackStore {
             if (seq !== this.#loadSeq) return;
             this.list = list;
             this.error = null;
+            if (this.#settleNext) {
+                this.settleOrder();
+                this.#settleNext = false;
+            }
             this.publishProblems();
             if (this.focused === null || !this.trackers.some((t) => cardKey(t) === this.focused)) {
-                const first = this.trackers[0];
+                const first = this.#ordered(this.trackers)[0];
                 this.focused = first === undefined ? null : cardKey(first);
             }
         } catch (error) {
@@ -206,7 +231,13 @@ export class TrackStore {
     }
 
     cycleSort(): void {
-        this.sort = nextSort(this.sort);
+        this.sortBy(nextSort(this.sort));
+    }
+
+    /** Sort the cards by `sort`, as they stand now. */
+    sortBy(sort: TrackerSort): void {
+        this.sort = sort;
+        this.settleOrder();
     }
 
     /** Open the quick logger, with slot `slot` picked when given (`⌘⌥N`), or as a full entry (`Q`). */

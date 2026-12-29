@@ -1,8 +1,9 @@
 // The quick logger's full entry asks before it throws away a filled-in form.
-import {fireEvent, render, screen} from "@testing-library/svelte";
+import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import {tick} from "svelte";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {keymap} from "#ui/keys/keymap.svelte.js";
+import {fullEntry, quickLog} from "../api.js";
 import {track} from "../store.svelte.js";
 import type {EntryData, Slot} from "../types.js";
 import QuickLog from "./QuickLog.svelte";
@@ -83,5 +84,35 @@ describe("a filled-in full entry", () => {
         expect(screen.queryByTestId("full-entry")).toBeNull();
         expect(screen.getByTestId("quick-log-pick").textContent).toContain("run");
         expect(track.quickOpen).toBe(true);
+    });
+});
+
+describe("the Log button", () => {
+    it("writes the quick line once it has been read back", async () => {
+        track.quickFull = false;
+        vi.mocked(quickLog).mockResolvedValue({
+            preview: {type: "tracker", tracker: "habits:run", value: "1", date: "2026-12-08", tags: [], note: "", journal: "main.journal"},
+        } as unknown as Awaited<ReturnType<typeof quickLog>>);
+        await open();
+        const button = screen.getByTestId("quick-log-submit") as HTMLButtonElement;
+        expect(button.disabled).toBe(true);
+        await fireEvent.input(screen.getByTestId("quick-log-input"), {target: {value: "run"}});
+        await waitFor(() => expect(button.disabled).toBe(false));
+        await fireEvent.click(button);
+        expect(vi.mocked(quickLog).mock.lastCall?.[0]).toMatchObject({line: "run", log: true});
+    });
+
+    it("writes the full entry once it has been read back", async () => {
+        vi.mocked(fullEntry).mockResolvedValue({
+            preview: {text: "x", date: "2026-12-08", file: "main.journal", journal: "main.journal", why: ""},
+        } as unknown as Awaited<ReturnType<typeof fullEntry>>);
+        await open();
+        const button = screen.getByTestId("full-entry-submit") as HTMLButtonElement;
+        expect(button.disabled).toBe(true);
+        await fireEvent.input(screen.getByTestId("full-entry-account"), {target: {value: "habits:run"}});
+        await fireEvent.input(screen.getByTestId("full-entry-amount"), {target: {value: "1"}});
+        await waitFor(() => expect(button.disabled).toBe(false));
+        await fireEvent.click(button);
+        expect(vi.mocked(fullEntry).mock.lastCall?.[0]).toMatchObject({log: true});
     });
 });

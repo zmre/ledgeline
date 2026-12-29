@@ -30,11 +30,18 @@ function card(page: Page, account: string) {
     return page.locator(`[data-testid="tracker-card"][data-account="${account}"]`);
 }
 
-/** Leave the filter (focused when Metrics opens) for the cards. */
+/**
+ * Leave the filter (focused when Metrics opens) for the cards, sorted by
+ * name: by default the one logged last is first, which depends on what the
+ * tests before logged.
+ */
 async function toCards(page: Page): Promise<void> {
     await expect(page.getByTestId("metrics-filter")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.locator('[data-testid="tracker-card"]:focus')).toHaveCount(1);
+    const sort = page.getByTestId("metrics-sort");
+    if ((await sort.inputValue()) === "recent") await page.keyboard.press("s");
+    await expect(sort).toHaveValue("name");
 }
 
 /** How many times `needle` appears in `file` of the books. */
@@ -87,6 +94,23 @@ test("a number logs with Enter, and mod+z takes it out again", async ({page}) =>
     await page.keyboard.press("ControlOrMeta+z");
     await expect(run.getByTestId("tracker-summary")).toHaveText("0 / 20 mi this week");
     expect(books("log.journal")).not.toContain("3.1 mi");
+});
+
+test("the cards start with the one logged last, and stay put while logging", async ({page}) => {
+    await openTrack(page);
+    await expect(page.getByTestId("metrics-sort")).toHaveValue("recent");
+    const accounts = () => page.getByTestId("tracker-card").evaluateAll((cards) => cards.map((c) => (c as HTMLElement).dataset.account));
+    // The floss was checked off today; nothing else was logged this week.
+    await expect.poll(async () => (await accounts())[0]).toBe("habits:floss");
+    const before = await accounts();
+    const run = card(page, "fitness:run");
+    await run.getByTestId("tracker-value").fill("1");
+    await run.getByTestId("tracker-value").press("Enter");
+    await expect(run.getByTestId("tracker-summary")).toHaveText("1 / 20 mi this week");
+    expect(await accounts()).toEqual(before);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(run.getByTestId("tracker-summary")).toHaveText("0 / 20 mi this week");
 });
 
 test("quick log refuses a unit that isn't the tracker's, then logs", async ({page}) => {

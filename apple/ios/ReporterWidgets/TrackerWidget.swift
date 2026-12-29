@@ -24,6 +24,10 @@ struct TrackerShown: Identifiable {
     let name: String
     var tracker: WidgetTrackers.Tracker
     let logsDirectly: Bool
+    /// The numbers are an earlier day's: a check done then isn't done today.
+    var isStale = false
+
+    var isDone: Bool { self.tracker.done && !self.isStale }
 
     var id: String { self.address.id }
 
@@ -31,7 +35,7 @@ struct TrackerShown: Identifiable {
         AppRequest.log(.account(self.address.account, from: nil, journal: self.address.journal)).widgetLink(self.address.books)
     }
 
-    var value: String { self.tracker.isCheck ? (self.tracker.done ? "Done" : "Not yet") : (self.tracker.value ?? "–") }
+    var value: String { self.tracker.isCheck ? (self.isDone ? "Done" : "Not yet") : (self.tracker.value ?? "–") }
 }
 
 struct TrackersEntry: TimelineEntry {
@@ -54,7 +58,10 @@ struct TrackersEntry: TimelineEntry {
             return day.shown.trackers
         }
         let shown = { (one: ListedTracker) in
-            TrackerShown(address: one.address, name: one.name, tracker: one.tracker, logsDirectly: one.books.logsDirectly)
+            TrackerShown(
+                address: one.address, name: one.name, tracker: one.tracker, logsDirectly: one.books.logsDirectly,
+                isStale: asOf[one.address.books] != nil
+            )
         }
         if !ids.isEmpty {
             entry.trackers = ids.compactMap { TrackerAddress(id: $0)?.find(in: listed).map(shown) }
@@ -190,7 +197,7 @@ private struct LogButton: View {
     var titled = false
 
     var body: some View {
-        if self.shown.tracker.isCheck, self.shown.tracker.done {
+        if self.shown.tracker.isCheck, self.shown.isDone {
             self.face("checkmark.circle.fill", "Done").foregroundStyle(.green).accessibilityLabel("\(self.shown.name) done")
         } else if #available(iOS 27.0, *), self.shown.tracker.isCheck, self.shown.logsDirectly {
             Button(intent: CheckOff(tracker: self.shown.address)) { self.face("circle", "Check Off") }
@@ -239,7 +246,7 @@ private struct TrackerWidgetView: View {
                 ZStack {
                     AccessoryWidgetBackground()
                     VStack(spacing: 0) {
-                        Image(systemName: shown.tracker.done ? "checkmark" : "circle").font(.title3.weight(.semibold))
+                        Image(systemName: shown.isDone ? "checkmark" : "circle").font(.title3.weight(.semibold))
                         Text(shown.name).font(.system(size: 9)).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6)
                     }
                 }
@@ -293,7 +300,7 @@ private struct TrackerWidgetView: View {
             Text(shown.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
             Text(shown.value).font(.system(.title, design: .rounded, weight: .semibold))
                 .lineLimit(1).minimumScaleFactor(0.45).invalidatableContent()
-            if let line = tracker.goal.map({ $0.words ?? $0.text }) ?? tracker.period, !tracker.isCheck {
+            if let line = tracker.isCheck ? tracker.progress : tracker.goal.map({ $0.words ?? $0.text }) ?? tracker.period {
                 Text(line).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
             }
             Spacer(minLength: 0)
@@ -322,7 +329,7 @@ private struct TrackerWidgetView: View {
     }
 
     private func words(_ shown: TrackerShown) -> String {
-        [shown.name, shown.value, shown.tracker.goal?.words, self.entry.asOf.map { WidgetDay.asOf($0, now: self.entry.date) }]
+        [shown.name, shown.value, shown.tracker.progress ?? shown.tracker.goal?.words, self.entry.asOf.map { WidgetDay.asOf($0, now: self.entry.date) }]
             .compactMap(\.self).joined(separator: ", ")
     }
 }
@@ -361,7 +368,13 @@ private struct TrackersWidgetView: View {
                 if let goal = shown.tracker.goal, !shown.tracker.isCheck {
                     Meter(share: goal.share, tone: goal.tone).frame(height: 5)
                 } else if !shown.tracker.dots.isEmpty {
-                    Dots(states: shown.tracker.dots.map(\.state), color: .accentColor, side: 6)
+                    HStack {
+                        Dots(states: shown.tracker.dots.map(\.state), color: .accentColor, side: 6)
+                        if let progress = shown.tracker.progress {
+                            Spacer(minLength: 4)
+                            Text(progress).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                    }
                 }
             }
             LogButton(shown: shown)

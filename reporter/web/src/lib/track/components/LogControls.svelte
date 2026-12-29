@@ -8,7 +8,7 @@
     import {imeComposing} from "#ui/keys/ime.js";
     import {untrack} from "svelte";
     import {cardKey, track} from "../store.svelte.js";
-    import {cardChips, placeholderFor, toggleChip} from "../format.js";
+    import {cardChips, doneToday, placeholderFor, toggleChip} from "../format.js";
     import type {Tracker} from "../types.js";
 
     let {tracker, active, onEscape}: {tracker: Tracker; active: boolean; onEscape?: () => void} = $props();
@@ -51,13 +51,13 @@
     {#if tracker.kind === "check"}
         <button
             type="button"
-            class="btn btn-sm {tracker.card?.done ? 'btn-success' : 'btn-primary'}"
+            class="btn btn-sm {doneToday(tracker.card) ? 'btn-success' : 'btn-primary'}"
             data-control
             disabled={busy}
             onclick={() => void track.check(tracker)}
             data-testid="check-off"
         >
-            {tracker.card?.done ? "Done ✓ · log again" : "Check off"}
+            {doneToday(tracker.card) ? "Done today ✓ · log again" : "Check off"}
             <kbd class="kbd kbd-xs">␣</kbd>
         </button>
     {:else}
