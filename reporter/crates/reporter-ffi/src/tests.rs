@@ -176,6 +176,38 @@ fn a_refresh_finds_another_devices_edit() {
 }
 
 #[test]
+fn the_last_report_is_there_when_the_folder_opens_again() {
+    let f = fixture();
+    let last =
+        |app: &ReporterApp| api(app, "GET", "/api/folder/last-report", None).json()["path"].clone();
+    assert_eq!(last(&f.app), Value::Null);
+    let seen = api(
+        &f.app,
+        "PUT",
+        "/api/folder/last-report",
+        Some(&json!({"path": f.report})),
+    );
+    assert_eq!(seen.status, 204, "{}", seen.text());
+
+    let again = ReporterApp::open(
+        f.books.to_string_lossy().into_owned(),
+        None,
+        None,
+        Some(
+            f.books
+                .with_file_name("config")
+                .to_string_lossy()
+                .into_owned(),
+        ),
+        None,
+        None,
+        HashMap::new(),
+    )
+    .expect("opens again");
+    assert_eq!(last(&again), json!(f.report));
+}
+
+#[test]
 fn widget_files_are_written_and_then_left_alone() {
     let f = fixture();
     let out = f.books.with_file_name("widgets").join("health");

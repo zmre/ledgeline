@@ -11,7 +11,7 @@
     import ReportsBar from "#lib/components/ReportsBar.svelte";
     import {goto} from "$app/navigation";
     import {tabHref} from "#lib/nav.js";
-    import {tabOf} from "#lib/shell.js";
+    import {startQuery, tabOf} from "#lib/shell.js";
     import {shell} from "#lib/shell.svelte.js";
     import MetricsTab from "#lib/track/MetricsTab.svelte";
     // First-run starters.
@@ -27,14 +27,16 @@
     });
     // A folder reopens the report viewed last in it on this machine, once,
     // when the app starts on it with no report (or tab) named in the URL.
+    // With none to reopen, the phone's app starts on Metrics.
     $effect(() => {
         const open = app.folder?.open === true;
-        const bare = !page.url.searchParams.has("report") && !page.url.searchParams.has("tab");
-        if (!open || !bare) return;
+        const bare = (): boolean => !page.url.searchParams.has("report") && !page.url.searchParams.has("tab") && !page.url.searchParams.has("tracker");
+        if (!open || !bare()) return;
         untrack(() => {
             void app.lastReportToRestore().then((path) => {
+                const start = startQuery(path, isNative());
                 // eslint-disable-next-line svelte/no-navigation-without-resolve -- tabHref resolve()s the path; only the query is added
-                if (path !== null && !page.url.searchParams.has("report")) void goto(tabHref("reports", {report: path}), {replaceState: true});
+                if (start !== null && bare()) void goto(tabHref(start.tab, start.params), {replaceState: true});
             });
         });
     });

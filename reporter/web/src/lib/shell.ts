@@ -27,6 +27,15 @@ export function tabOf(params: Pick<URLSearchParams, "get" | "has">, reports: num
     return reports === 0 ? "metrics" : "reports";
 }
 
+/**
+ * Where a start that names no page goes: the report viewed last, else (in
+ * the phone's app, whose bar has no Browse or Find) Metrics. Null stays.
+ */
+export function startQuery(last: string | null, native: boolean): {tab: Tab; params: Record<string, string>} | null {
+    if (last !== null) return {tab: "reports", params: {report: last}};
+    return native ? {tab: "metrics", params: {}} : null;
+}
+
 /** The query for `tab` with `params` (`?tab=metrics&tracker=…`). */
 export function tabQuery(tab: Tab, params: Record<string, string> = {}): string {
     return `?${new URLSearchParams({tab, ...params}).toString()}`;
