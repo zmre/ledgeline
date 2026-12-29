@@ -60,4 +60,4 @@ Reporter also keeps the quick logger's pinned favourites (`reporter.favourites`)
 
 When you open a folder you've used before, or start the app on it, Reporter reopens the report or dashboard you last viewed there, if it still exists. A link that names a report opens that one instead. This is kept per computer, in `reporter-last-reports.toml` in the app's local data folder (`~/Library/Application Support/ledgeline` on macOS, `~/.local/share/ledgeline` on Linux, `%LOCALAPPDATA%\ledgeline` on Windows). It isn't a setting and isn't written into the folder or either settings file.
 
-The assistant's profiles are under `[ai]`, shared with Ledgeline. See the [assistant](../assistant.md).
+The assistant's profiles are under `[ai]`, shared with Ledgeline. See the [assistant](../assistant/index.md).

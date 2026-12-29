@@ -335,6 +335,8 @@ and the P&L remembers it for each ledger.
 Ledgeline does **not** drop a commodity it can't convert. It stays on its line
 as a secondary figure, and a warning banner above the report names it.
 
+![The P&L by month shown in ₹: dollar and euro spending converted at each transaction's date, and unpriced reward points beside the total](images/commodities-income-statement.png)
+
 `?value=cost` and `?value=none` are available on the API for the cost basis and
 for raw, unvalued commodities.
 

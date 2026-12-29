@@ -57,13 +57,19 @@ A link that names the tab's end date opens on that date, and that date becomes t
 
 ## Commodities and valuation
 
-The Balance Sheet, P&L, Accounts and Cash Flow open **as recorded**: every amount stays in the commodity it was written in, one line per commodity, as `hledger bs` and `hledger is` print it without `-V`. A journal in one currency shows one figure per line, as before.
+Every report can be shown in one currency, or narrowed to some of the commodities it holds. The Balance Sheet, P&L, Accounts and Cash Flow open **as recorded**: every amount stays in the commodity it was written in, one line per commodity, as `hledger bs` and `hledger is` print it without `-V`. A journal in one currency shows one figure per line, as before.
 
 When the report holds two or more commodities, the controls bar has a **Commodities** button. Its label is the current choice, such as "As recorded", "In ₹", "In $ · 2 hidden" or "AAPL only", and it opens a panel with three parts:
 
 - **Show in** converts every amount into one commodity, using the journal's `P` directives and the prices implied by `@` and `@@` costs, as hledger's `-X ₹ --infer-market-prices` does. Balances are converted at the report date, or at each column's end. Money that moved (the P&L, its Money in and Money out diagrams, and the Accounts change columns) is converted at each transaction's date, so a past month's figures don't change when rates do. **As recorded** turns conversion off. It lists the currencies your books use and the ones your prices are written in. When there are currencies to offer, it never offers a share or a fund, even when a cost written in shares (a share swap, say) makes one reachable.
 - **At cost** shows amounts at what they cost, as hledger's `-B` does, before any conversion, so At cost with Show in ₹ reads "what it cost me, in ₹". It's offered only when the report has costs.
 - **Include** has a box for every commodity in the report. Untick reward points to leave them out, or press **only** beside one to keep it alone. **All** brings the rest back, and the last ticked box can't be unticked. A commodity the choice names but the report doesn't hold (from another date range, or a link) is listed too, so you can untick it, but it never counts as the last box. A commodity left out is removed before any conversion, so the totals add up what's left.
+
+![The Balance Sheet of a book with dollars, rupees, euros and shares, as recorded, with the Commodities panel open on Show in, At cost and Include](images/commodities-panel.png)
+
+The same balance sheet with Show in set to ₹. The reward points have no price, so they stay on their own line and the yellow banner names them:
+
+![The Balance Sheet in ₹: the Commodities button circled, a yellow banner naming POINTS, a blue banner naming purchase prices, and the assets in rupees](images/commodities-in-rupees.png)
 
 Amounts written as bare numbers, such as `2,500.00`, are one commodity, listed as "bare numbers" (see [How amounts look](../journal/index.md#how-amounts-look)). Include can keep them alone or leave them out, and Show in offers them when a price converts into them, such as `P $ 1.35`.
 
@@ -77,7 +83,7 @@ Net Worth always values, because a total of a house, a mortgage and a share coun
 
 The journal's insights panel has a Commodities button of its own. See [The insights panel](../journal/index.md#the-insights-panel).
 
-Insights and Subscriptions have the button too, and so do the Budget and Projections pages. See [Insights](insights.md#commodities), [Subscriptions](subscriptions.md#commodities), [the Budget](../budget.md#spending-in-another-currency) and [Projections](../projections/index.md#commodities) for what it does there. The other tabs don't have the button yet and work as before.
+Insights and Subscriptions have the button too, and so do the Budget and Projections pages. See [Insights](insights.md#commodities), [Subscriptions](subscriptions.md#commodities), [the Budget](../budget.md#spending-in-another-currency) and [Projections](../projections/index.md#commodities) for what it does there. [Holdings](../holdings/index.md#holdings-in-more-than-one-currency) has it in its scope bar.
 
 ### Missing prices
 
@@ -95,9 +101,9 @@ An old bookmark that points at the Budget tab, which used to live here, forwards
 
 ## Exporting to Excel
 
-The **Export .xlsx** button sits to the right of the tabs on the Balance Sheet, P&L, Cash Flow and Net Worth tabs. Insights has it only when the journal has recurring revenue, and then it exports the [startup metrics](startup-metrics.md#export). Subscriptions has no export.
+The **Export .xlsx** button sits to the right of the tabs on the Balance Sheet, P&L, Cash Flow, Net Worth and Accounts tabs. Insights has it only when the journal has recurring revenue, and then it exports the [startup metrics](startup-metrics.md#export). Subscriptions has no export.
 
-On those four tabs, the workbook holds the report you are looking at, with a title and a line stating the parameters:
+On those five tabs, the workbook holds the report you are looking at, with a title and a line stating the parameters:
 
 | Tab | Parameters line | File name |
 | --- | --- | --- |
@@ -105,6 +111,7 @@ On those four tabs, the workbook holds the report you are looking at, with a tit
 | P&L | `2026-01-01 to 2026-12-31, total` | `income-statement-2026-01-01-to-2026-12-31-total.xlsx` |
 | Cash Flow | `2025-08-01 to 2026-07-08, monthly, depth 3` | `cash-flow-2025-08-01-to-2026-07-08-monthly.xlsx` |
 | Net Worth | the period span and depth | `net-worth-<end>.xlsx` |
+| Accounts | `2026-01-01 to 2026-06-30, monthly, depth 3` | `accounts-2026-01-01-to-2026-06-30-monthly.xlsx` |
 
 A Commodities choice other than as recorded is added to the parameters line, such as `as of 2026-07-08, in $` or `2026-01-01 to 2026-12-31, total, in ₹, without POINTS`.
 

@@ -13,6 +13,12 @@ The invoicer writes your invoices, turns them into PDFs, and books them into the
 
 Every invoice is a markdown file in your books folder, and so is every customer. You can open them in any text editor, keep them in git, or search them with `grep`. The money is recorded in the journal as ordinary hledger transactions, so `hledger` and Ledgeline report on your invoices without any extra step.
 
+<video autoplay loop muted playsinline poster="images/demo-poster.png" width="1280" style="max-width:100%;height:auto" aria-label="The Invoicer from the keyboard: what is owed, an invoice written and sent, the page the customer gets, its markdown file and journal entry, and tracked hours billed">
+  <source src="images/demo.webm" type="video/webm">
+  <source src="images/demo.mp4" type="video/mp4">
+  <img src="images/demo.webp" alt="Ledgeline Invoicer demo">
+</video>
+
 ## What it does
 
 - Writes invoices with a bill table that does its own arithmetic: quantities, rates, discounts, subtotals, sales tax and deposits.
@@ -54,6 +60,8 @@ cargo install ledgeline-invoicer --no-default-features --features server  # no w
 On Linux, the desktop build needs webkitgtk-4.1, gtk3, libsoup-3 and libxdo (Debian/Ubuntu: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev`). The build without a window serves the app to your browser. Run `ledgeline-invoicer --server ~/books/books.journal` and open the address it prints. Exporting a PDF needs the window.
 
 It doesn't need hledger installed, because it reads and writes the journal itself.
+
+**iPhone and iPad.** Build it from a checkout for now. See [Mobile apps](../mobile/index.md#building-and-installing).
 
 ## Opening your books
 

@@ -120,13 +120,21 @@ Press <kbd>?</kbd> to see the keyboard shortcuts for the tab you're in. The full
 
 It has a bill table that does its own discounts, subtotals, tax and deposits; PDF export through templates you can [customize](https://zmre.github.io/ledgeline/invoicer/templates/) without writing a whole page; a receivables [dashboard](https://zmre.github.io/ledgeline/invoicer/dashboard/) with aging, DSO and what was paid recently; Ledgeline's keyboard shortcuts; and a [command line](https://zmre.github.io/ledgeline/invoicer/cli/) that does nearly everything the app does, with JSON output for [scripts](https://zmre.github.io/ledgeline/invoicer/scripting/). It shares Ledgeline's themes and settings file.
 
+<a href="https://zmre.github.io/ledgeline/invoicer/"><img src="docs/invoicer/images/demo.webp" alt="The Invoicer from the keyboard: what is owed, an invoice written and sent, the page the customer gets, its markdown file and journal entry, and tracked hours billed" width="800"></a>
+
 You don't need the invoicer to use Ledgeline. [Install](#install) covers getting it.
 
 ## Reporter
 
 [Ledgeline Reporter](https://zmre.github.io/ledgeline/reporter/) is a companion app for reports and dashboards. A report is a markdown note with blocks of hledger arguments in it, and Reporter draws each block as a table, chart, number or calendar. View a report as a document, a dashboard or slides, and [export](https://zmre.github.io/ledgeline/reporter/export/) it to PDF or Excel. Its Metrics tab logs anything you track, such as runs, habits or reading, as hledger entries with [goals and streaks](https://zmre.github.io/ledgeline/reporter/trackers/). A [command line](https://zmre.github.io/ledgeline/reporter/cli/) runs the same reports from scripts.
 
+<a href="https://zmre.github.io/ledgeline/reporter/"><img src="docs/reporter/images/demo.webp" alt="A markdown report becomes a dashboard in Reporter; then the entries behind a number, a chart changed, slides, and a run logged from the keyboard" width="800"></a>
+
 You don't need Ledgeline to use Reporter, or Reporter to use Ledgeline.
+
+## iPhone and iPad
+
+All three apps run on iPhone and iPad, on the same files as the desktop apps. They aren't in the App Store, so you build and install them from this repository with Xcode. [Mobile apps](https://zmre.github.io/ledgeline/mobile/) has the steps and what each app does there. Android versions are planned.
 
 ## Documentation
 

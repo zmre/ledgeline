@@ -1,0 +1,130 @@
+{
+    "conversations": [
+        {
+            "when": "eating out",
+            "turns": [
+                {
+                    "calls": [
+                        {
+                            "name": "transactions",
+                            "arguments": {
+                                "account": ["expenses:food"],
+                                "from": "2026-01-01",
+                                "to": "2026-06-01",
+                                "sort": "oldest",
+                                "limit": 100
+                            }
+                        }
+                    ]
+                },
+                {
+                    "calls": [
+                        {
+                            "name": "transform",
+                            "arguments": {
+                                "dataset": "d1",
+                                "steps": [
+                                    {
+                                        "op": "bucket_dates",
+                                        "column": "date",
+                                        "unit": "month"
+                                    },
+                                    {
+                                        "op": "group_by",
+                                        "by": ["date", "account"],
+                                        "aggregates": [
+                                            {
+                                                "column": "amount",
+                                                "func": "sum"
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "op": "pivot",
+                                        "row": "date",
+                                        "column": "account",
+                                        "value": "sum amount"
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "calls": [
+                        {
+                            "name": "show_chart",
+                            "arguments": {
+                                "dataset": "d2",
+                                "kind": "stacked_bar",
+                                "x": "date",
+                                "y": ["expenses:food:groceries", "expenses:food:restaurants"],
+                                "title": "Food spending by month"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "Groceries stay close to $200 a month: the lowest was $190.37 in January and the highest $221.48 in May. Eating out comes and goes. It was $118.75 in January, $91.35 in March and $107.90 in May, with nothing in February or April."
+                }
+            ]
+        },
+        {
+            "when": "net worth",
+            "turns": [
+                {
+                    "calls": [
+                        {
+                            "name": "ledgeline_report",
+                            "arguments": {
+                                "report": "net_worth",
+                                "params": {
+                                    "count": 8,
+                                    "end": "2026-07-08"
+                                }
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "It's up by about $29,000. It was $181,352.88 at the end of December, and most of the rise came in June, when the price of your home went up. The months from January to May added about $2,000 each."
+                }
+            ]
+        },
+        {
+            "when": "coffee",
+            "turns": [
+                {
+                    "calls": [
+                        {
+                            "name": "propose_changes",
+                            "arguments": {
+                                "title": "Add this morning's coffee",
+                                "rationale": "You asked to record a $6.75 coffee paid with the Visa card.",
+                                "edits": [
+                                    {
+                                        "kind": "add_transaction",
+                                        "date": "2026-07-08",
+                                        "description": "Blue Bottle | coffee",
+                                        "postings": [
+                                            {
+                                                "account": "expenses:food:restaurants",
+                                                "amount": "$6.75"
+                                            },
+                                            {
+                                                "account": "liabilities:cc:visa"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "text": "I've proposed the coffee as one new transaction. Nothing is written until you approve it."
+                }
+            ]
+        }
+    ]
+}

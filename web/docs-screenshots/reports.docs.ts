@@ -112,3 +112,61 @@ test.describe("cash flow", () => {
         await shot(page, SECTION, "cash-flow", {clip: [page.getByRole("tablist", {name: "Report"}), operating, drawn], padding: 8});
     });
 });
+
+// The Commodities control on every report, over rupee books that also hold
+// dollars, euros, shares and reward points.
+test.describe("commodities", () => {
+    test.use({journal: "currencies", settings: {flowsInOpen: false, flowsOutOpen: false, cashFlowChartOpen: false}});
+
+    const RUPEES = encodeURIComponent("₹");
+    const openPanel = async (page: Page) => {
+        const control = page.getByTestId("commodities");
+        await expect(control).toBeVisible();
+        await page.keyboard.press("c");
+        await expect(control).toHaveAttribute("open", "");
+        return control.locator(".dropdown-content");
+    };
+
+    test("the panel, as recorded", async ({page}) => {
+        await page.goto("/reports?tab=bs");
+        await expect(page.getByTestId("bs-section-assets")).toBeVisible();
+        await openPanel(page);
+        await shot(page, SECTION, "commodities-panel");
+    });
+
+    test("the same sheet in rupees", async ({page}) => {
+        await page.goto(`/reports?tab=bs&in=${RUPEES}`);
+        await expect(page.getByTestId("bs-section-assets")).toBeVisible();
+        const drawn = await annotate(page, [
+            {kind: "circle", target: await around([page.getByText("Commodities", {exact: true}), page.getByTestId("commodities")])},
+        ]);
+        await shot(page, SECTION, "commodities-in-rupees", {
+            clip: [page.getByRole("tablist", {name: "Report"}), page.getByTestId("bs-section-assets"), drawn],
+            padding: 8,
+        });
+    });
+
+    test("income statement in rupees", async ({page}) => {
+        await page.goto(`/reports?tab=is&from=2026-01-01&to=2026-06-30&interval=monthly&in=${RUPEES}`);
+        await expect(page.getByTestId("is-section-revenue")).toBeVisible();
+        await shot(page, SECTION, "commodities-income-statement");
+    });
+
+    test("cash flow in rupees", async ({page}) => {
+        await page.goto(`/reports?tab=cf&from=2026-01-01&to=2026-06-30&interval=monthly&in=${RUPEES}`);
+        await expect(page.getByTestId("cf-section-operating")).toBeVisible();
+        await shot(page, SECTION, "commodities-cash-flow");
+    });
+});
+
+test("net worth", async ({page}) => {
+    await page.goto("/reports?tab=nw");
+    await expect(page.getByTestId("commodities")).toBeVisible();
+    await shot(page, SECTION, "net-worth");
+});
+
+test("accounts", async ({page}) => {
+    await page.goto("/reports?tab=accounts&from=2026-01-01&to=2026-06-30&interval=monthly&depth=3");
+    await expect(page.getByTestId("accounts-table")).toBeVisible();
+    await shot(page, SECTION, "accounts");
+});

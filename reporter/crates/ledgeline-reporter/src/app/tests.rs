@@ -898,6 +898,21 @@ async fn nix_and_browser_prefs_never_check_for_updates() {
     assert_eq!(status["state"], "unavailable");
 }
 
+/// The page keeps what the answer says, so it has to hold what was saved even
+/// when nothing is written (the e2e suites' browser mode).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_prefs_save_answers_with_what_was_saved() {
+    let h = harness_of("books", |dirs| {
+        let browser = ledgeline_core::ui_prefs::UiPrefsSession::browser();
+        AppState::with_ui_prefs(dirs, None, false, browser)
+    });
+    let body = Some(json!({"autoSync": true}));
+    let (status, body) = json_of(&h.router, request("PATCH", "/api/ui-prefs", body, true)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["storage"], "browser");
+    assert_eq!(body["prefs"]["autoSync"], true);
+}
+
 async fn editor_status(router: &Router) -> Value {
     let (status, body) = json_of(router, request("GET", "/api/external-editor", None, true)).await;
     assert_eq!(status, StatusCode::OK, "{body}");

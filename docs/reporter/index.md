@@ -11,6 +11,12 @@ Ledgeline Reporter is a separate, optional app beside Ledgeline and [Ledgeline I
 
 Everything it uses is a plain file in a folder you choose. A report is a markdown note. A tracker is an hledger `account` directive with a tag. A goal is an hledger budget rule. You can read, edit and version all of them without the app.
 
+<video autoplay loop muted playsinline poster="images/demo-poster.png" width="1280" style="max-width:100%;height:auto" aria-label="A markdown report becomes a dashboard in Reporter; then the entries behind a number, a chart changed, slides, and a run logged from the keyboard">
+  <source src="images/demo.webm" type="video/webm">
+  <source src="images/demo.mp4" type="video/mp4">
+  <img src="images/demo.webp" alt="Ledgeline Reporter demo">
+</video>
+
 ## What it does
 
 - Reports mix prose with tables and charts. Each chart comes from a `ledgeline-report` block that holds hledger arguments, so you can paste the same question into a terminal. See [Report blocks](blocks.md).
@@ -37,7 +43,7 @@ Reporter is released with Ledgeline, on the same [GitHub releases page](https://
   ```
 
 - **Cargo.** `cargo install ledgeline-reporter`, with the same Linux libraries as Ledgeline. Install hledger 2 as well. For a build with no window, add `--no-default-features --features server` and run it with `--server`. It has no PDF export.
-- **iPhone and iPad.** Build it from a checkout for now. See [Reporter on iPhone and iPad](iphone.md).
+- **iPhone and iPad.** Build it from a checkout for now. See [Mobile apps](../mobile/index.md#building-and-installing) for the steps, and [Reporter on iPhone and iPad](iphone.md) for what it does.
 
 Reporter runs hledger 2 for most reports. It looks for `$LEDGELINE_HLEDGER`, then an `hledger` beside its own program, then `hledger` on your `PATH`. Reporter's own [report commands](commands.md#commands-reporter-computes), the Metrics tab and [some hledger commands](commands.md#computed-without-hledger) work without hledger.
 
@@ -93,7 +99,7 @@ New transactions reach the dashboards the way any change to the journal does: Re
 
 ## The assistant
 
-If you have set up Ledgeline's [assistant](../assistant.md), <kbd>⌘J</kbd> opens it in Reporter too. It knows the block format, the report commands and your trackers. It can run a block's source, propose a new block or report, propose tracker entries, and suggest tags for accounts that should be trackers. Every change is a proposal you approve, and you can undo it.
+If you have set up Ledgeline's [assistant](../assistant/index.md), <kbd>⌘J</kbd> opens it in Reporter too. It knows the block format, the report commands and your trackers. It can run a block's source, propose a new block or report, propose tracker entries, and suggest tags for accounts that should be trackers. Every change is a proposal you approve, and you can undo it.
 
 ## Keyboard
 

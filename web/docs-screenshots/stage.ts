@@ -29,6 +29,8 @@ type FixtureSet = Readonly<{
     /** Literal text swaps in a copied file, applied before `append`. */
     replace?: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>;
     append?: Readonly<Record<string, string>>;
+    /** Swaps in sample.journal after `append`: a declaration line gains its tags. */
+    tagged?: ReadonlyArray<readonly [string, string]>;
 }>;
 
 // Directives appended to the COPY only. They rename account names no posting
@@ -82,6 +84,17 @@ P 2026-06-30 COST $1,012.40
 P 2026-06-30 GLD $214.60
 `;
 
+// The Holdings shots' portfolio: the demo's cleaned-up holdings, with every
+// commodity tagged, so the pie divides by category without asking Yahoo.
+const PORTFOLIO_TAGS = [
+    ["commodity 1.0000 AAPL", "commodity 1.0000 AAPL  ; assetclass: equity, type: stock, sector: Technology, industry: Consumer Electronics"],
+    ["commodity 1.0 VTI", "commodity 1.0 VTI  ; assetclass: equity, type: etf, sector: Diversified, category: Large Blend, risk: Average"],
+    ["commodity 1.0 GLD", "commodity 1.0 GLD  ; assetclass: Commodities, type: etf, sector: Gold, category: Commodities Focused, risk: Average"],
+    ["commodity 1.0 GOOGL", "commodity 1.0 GOOGL  ; assetclass: equity, type: stock, sector: Communication Services, industry: Internet Content"],
+    ["commodity 1.0 BRKB", "commodity 1.0 BRKB  ; assetclass: equity, type: stock, sector: Financials, industry: Insurance"],
+    ["commodity 1.0 COST", "commodity 1.0 COST  ; assetclass: equity, type: stock, sector: Consumer Staples, industry: Discount Stores"],
+] as const;
+
 const SYNC_BROKEN_TOML = `# Staged by web/docs-screenshots/stage.ts for the bank sync problem shot.
 [[sync.connection]]
 id = "docs-bridge"
@@ -117,6 +130,23 @@ const SETS: Readonly<Record<string, FixtureSet>> = {
             ["rules/simple/creditcard1.csv", "imports/creditcard1.csv"],
         ],
         append: {"sample.journal": DOCS_ALIASES},
+    },
+    // Holdings: demo's portfolio, tagged (PORTFOLIO_TAGS).
+    portfolio: {
+        files: [["sample.journal", "sample.journal"]],
+        append: {"sample.journal": DEMO_CLEANUP},
+        replace: {"sample.journal": DEMO_SWAPS},
+        tagged: PORTFOLIO_TAGS,
+    },
+    // Rupee books with dollar and euro cash and shares: every report's Commodities button.
+    currencies: {files: [["conversions/multi-currency.journal", "books.journal"]]},
+    // The assistant, answering from docs-screenshots/assistant-script.json. It has its
+    // own copy of the books.
+    // `expenses:unknown` is the one account the sample never declares; declared here so that
+    // the proposal's `hledger check accounts` has a clean start.
+    assistant: {
+        files: [["sample.journal", "sample.journal"]],
+        replace: {"sample.journal": [["account expenses:shopping\n", "account expenses:shopping\naccount expenses:unknown\n"]]},
     },
     budget: {files: [["budget/basic.journal", "basic.journal"]]},
     subscriptions: {files: [["subscriptions/basic.journal", "basic.journal"]]},
@@ -207,6 +237,16 @@ const stage = (name: string): string => {
         );
     }
     for (const [file, text] of Object.entries(set.append ?? {})) appendFileSync(join(dest, file), text);
+    if (set.tagged) {
+        const path = join(dest, "sample.journal");
+        const lines = readFileSync(path, "utf8").split("\n");
+        for (const [from, to] of set.tagged) {
+            const at = lines.indexOf(from);
+            if (at < 0) throw new Error(`no line "${from}" to tag in ${path}`);
+            lines[at] = to;
+        }
+        writeFileSync(path, lines.join("\n"));
+    }
     return dest;
 };
 

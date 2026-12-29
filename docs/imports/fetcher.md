@@ -177,7 +177,7 @@ On a command line, single-quote a flag that has a `${...}` placeholder so the sh
 
 ## Asking the assistant to write one
 
-If the [assistant](../assistant.md) is set up with permission to propose changes, it can write a new recipe and its rules file for you: "Set up an import of my Stripe payouts", or "Write a fetcher recipe for this API" with the API's documentation attached. It reads this page and the bundled recipes, then shows a proposal with each new file in full.
+If the [assistant](../assistant/index.md) is set up with permission to propose changes, it can write a new recipe and its rules file for you: "Set up an import of my Stripe payouts", or "Write a fetcher recipe for this API" with the API's documentation attached. It reads this page and the bundled recipes, then shows a proposal with each new file in full.
 
 Nothing is written until you approve it, and **Undo** removes the files again while they still hold what was written. Before showing the proposal, Ledgeline checks it:
 

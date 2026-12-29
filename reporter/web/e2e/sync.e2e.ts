@@ -51,7 +51,10 @@ test("Settings has the one toggle, Keep dashboards updated", async ({page}) => {
     const toggle = page.getByTestId("keep-updated");
     await expect(toggle).not.toBeChecked();
     await expect(toggle).toBeEnabled();
+    // Checked at once, and still checked when the save has answered.
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/ui-prefs") && r.request().method() === "PATCH");
     await toggle.check();
+    expect((await (await saved).json()).prefs.autoSync).toBe(true);
     await expect(toggle).toBeChecked();
     await expect(page.getByTestId("keep-updated-none")).toHaveCount(0);
 });

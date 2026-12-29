@@ -1,11 +1,11 @@
-import {defineConfig} from "@playwright/test";
+import {defineConfig, type PlaywrightTestConfig} from "@playwright/test";
 
 // The README / docs-home demo video.
 //
 //     just demo-video
 //
-// Not a test and not part of e2e or the docs screenshots: its one spec lives in
-// demo-video/ and ends in `.demo.ts`. It drives the real app over staged copies
+// Not a test and not part of e2e or the docs screenshots: its spec is
+// demo-video/demo.demo.ts (invoicer.demo.ts and reporter.demo.ts have configs of their own). It drives the real app over staged copies
 // of fixtures (docs-screenshots/stage.ts `demo` and `demoReview`), records each
 // shot's frames with demo-video/recorder.ts, and scripts/demo-video.sh turns
 // them into docs/images/demo.{webp,mp4,webm,gif}.
@@ -37,8 +37,8 @@ const engine = (set: DemoJournal) => ({
     reuseExistingServer: false,
 });
 
-export default defineConfig({
-    webServer: (Object.keys(DEMO_ENGINES) as DemoJournal[]).map(engine),
+/** How every demo is recorded; the Invoicer's and Reporter's configs share it. */
+export const DEMO_RECORDING = {
     use: {
         timezoneId: "America/Denver",
         locale: "en-US",
@@ -46,13 +46,20 @@ export default defineConfig({
         viewport: {width: 1280, height: 720},
         deviceScaleFactor: 2,
         colorScheme: "dark",
+        // A missing element fails its shot at once, not at the test timeout.
+        actionTimeout: 5_000,
     },
     testDir: "demo-video",
-    testMatch: "**/*.demo.ts",
     // One shot after another, in file order: the video is cut in that order.
     workers: 1,
     fullyParallel: false,
     retries: 0,
-    timeout: 120_000,
+    timeout: 60_000,
     reporter: [["list"]],
+} satisfies PlaywrightTestConfig;
+
+export default defineConfig({
+    ...DEMO_RECORDING,
+    testMatch: "**/demo.demo.ts",
+    webServer: (Object.keys(DEMO_ENGINES) as DemoJournal[]).map(engine),
 });

@@ -67,6 +67,9 @@ export class UiPrefs implements AppearancePrefs {
     #checkForUpdates = $state<CheckPref>(CHECK_PREF_DEFAULT);
     readonly #api: UiPrefsApi;
     #timer: ReturnType<typeof setTimeout> | undefined;
+    /** Saves still going, and a count that moves when one starts or ends. */
+    #saving = 0;
+    #saveMoves = 0;
 
     constructor(api: UiPrefsApi = httpUiPrefsApi) {
         this.#api = api;
@@ -108,7 +111,7 @@ export class UiPrefs implements AppearancePrefs {
         const was = this.#autoSync;
         this.#autoSync = on;
         try {
-            this.#adopt(await this.#api.patch({[AUTO_SYNC]: on}));
+            this.#adopt(await this.#save({[AUTO_SYNC]: on}));
         } catch (error) {
             this.#autoSync = was;
             throw error;
@@ -118,7 +121,8 @@ export class UiPrefs implements AppearancePrefs {
     /** Read `autoSync` and its pin again (another folder may pin it). */
     async refreshAutoSync(): Promise<void> {
         try {
-            this.#adopt(await this.#api.load());
+            const {wire, current} = await this.#read();
+            if (current) this.#adopt(wire);
         } catch (error) {
             console.warn("ui prefs:", error);
         }
@@ -139,7 +143,7 @@ export class UiPrefs implements AppearancePrefs {
         const was = this.#externalEditor;
         this.#externalEditor = on;
         try {
-            this.#adopt(await this.#api.patch({[EXTERNAL_EDITOR_KEY]: on}));
+            this.#adopt(await this.#save({[EXTERNAL_EDITOR_KEY]: on}));
         } catch (error) {
             this.#externalEditor = was;
             throw error;
@@ -150,7 +154,7 @@ export class UiPrefs implements AppearancePrefs {
         const was = this.#externalEditorCommand;
         this.#externalEditorCommand = command;
         try {
-            this.#adopt(await this.#api.patch({[EXTERNAL_EDITOR_COMMAND_KEY]: command}));
+            this.#adopt(await this.#save({[EXTERNAL_EDITOR_COMMAND_KEY]: command}));
         } catch (error) {
             this.#externalEditorCommand = was;
             throw error;
@@ -169,12 +173,33 @@ export class UiPrefs implements AppearancePrefs {
      */
     async setCheckForUpdates(pref: CheckPref): Promise<void> {
         this.#checkForUpdates = pref;
-        this.#adopt(await this.#api.patch({checkForUpdates: pref}));
+        this.#adopt(await this.#save({checkForUpdates: pref}));
     }
 
     /** "Skip this version". The engine compares it, so it isn't kept here. */
     async setSkippedUpdateVersion(version: string): Promise<void> {
-        this.#adopt(await this.#api.patch({skippedUpdateVersion: version}));
+        this.#adopt(await this.#save({skippedUpdateVersion: version}));
+    }
+
+    async #save(values: Record<string, unknown>): Promise<UiPrefsWire> {
+        this.#saving += 1;
+        this.#saveMoves += 1;
+        try {
+            return await this.#api.patch(values);
+        } finally {
+            this.#saving -= 1;
+            this.#saveMoves += 1;
+        }
+    }
+
+    /**
+     * Read the preferences. Not `current` when a save overlapped the read: it
+     * may hold the values from before the save, whose own answer is newer.
+     */
+    async #read(): Promise<{wire: UiPrefsWire; current: boolean}> {
+        const moves = this.#saveMoves;
+        const wire = await this.#api.load();
+        return {wire, current: this.#saving === 0 && moves === this.#saveMoves};
     }
 
     #adopt(wire: UiPrefsWire): void {
@@ -192,11 +217,11 @@ export class UiPrefs implements AppearancePrefs {
 
     async load(): Promise<void> {
         try {
-            const wire = await this.#api.load();
+            const {wire, current} = await this.#read();
             const prefs = wire.prefs;
             if (typeof prefs.theme === "string") this.#theme = prefs.theme;
             if (typeof prefs.uiScale === "number") this.#uiScale = prefs.uiScale;
-            this.#adopt(wire);
+            if (current) this.#adopt(wire);
         } catch (error) {
             console.warn("ui prefs:", error);
         } finally {

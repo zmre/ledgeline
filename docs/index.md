@@ -52,6 +52,8 @@ Ledgeline doesn't need hledger installed, imports included. A few rules-file fea
 
 Since 0.5.0, Ledgeline reads every journal the way hledger 2 does. A journal without lots reads the same as before. See [hledger 2](hledger-2.md) for what changed.
 
+**iPhone and iPad.** All three apps run on both. For now, you build them from a checkout. See [Mobile apps](mobile/index.md). Android is planned.
+
 ## Opening a journal
 
 Pass the journal on the command line, as in the `nix run` example above. Ledgeline follows its `include` directives, so open your main file, not one of the files it includes.
@@ -114,11 +116,13 @@ The top bar has a tab for each part of the app. You can do most things from the 
 - [Holdings](holdings/index.md): stocks and other assets, the [`holdings:` and `valuation:` tags](holdings/tags.md), [price updates](holdings/prices.md), [allocation](holdings/allocation.md), [benchmarks](holdings/benchmarks.md) and [lots](holdings/lots.md).
 - [Budget](budget.md): goals written as hledger `~` rules, and how you're tracking against them.
 - [Projections](projections/index.md): what-if scenarios for cash runway and net worth.
-- [Assistant](assistant.md): the optional AI assistant, which answers questions, reads your books, builds tables and charts, and proposes changes you approve and can undo. Off until you set it up.
+- [AI Assistant](assistant/index.md): the optional AI assistant, which answers questions, reads your books, builds tables and charts, and proposes changes you approve and can undo. Off until you set it up.
 - [Accounting basics](accounting/index.md): a plain-language bookkeeping guide with hledger examples: [double entry and signs](accounting/double-entry.md), [cash and accrual](accounting/cash-and-accrual.md), [accruals and deferrals](accounting/accruals-and-deferrals.md), [depreciation](accounting/fixed-assets.md), [reconciliation and closing the year](accounting/reconciliation-and-closing.md), inventory, equity, loans, sales tax, payroll, investments and a [glossary](accounting/glossary.md). General education, not professional advice.
 - [Settings](settings/index.md): [declaring accounts and their types](settings/accounts.md), and [account aliases](settings/account-aliases.md).
 - [Invoicer](invoicer/index.md): Ledgeline Invoicer, the companion app that writes invoices as plain-text notes, books them into your journal and shows what you are owed.
 - [Reporter](reporter/index.md): Ledgeline Reporter, the companion app for reports and dashboards written as markdown over your journals, with charts, PDF and Excel export, and a Metrics tab for tracking runs, habits, reading and anything else.
+- [Mobile apps](mobile/index.md): all three apps on iPhone and iPad, what each does there, and how to build and install them. Android is planned.
+- [Command line](cli/index.md): using Ledgeline from a terminal, with pages on [the `ledgeline` command](cli/ledgeline.md), [helper programs](cli/tools.md) for APIs, Apple receipts and git repositories, and [recipes](cli/recipes.md) for scheduled imports, reminders and CI.
 - [Time tracking](time/index.md): the Invoicer's time tracker, with hours in hledger timedot and timeclock files, a dashboard, and billing time to invoices or paying contractors for it.
 - [Changelog](changelog.md): what changed in each release, including what to know when upgrading.
 - [Development](development/index.md): building, releasing, and how the internals work.

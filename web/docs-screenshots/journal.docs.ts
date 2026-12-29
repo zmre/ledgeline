@@ -152,11 +152,16 @@ test.describe("debit and credit", () => {
 test("calendar", async ({page}) => {
     // July 2024. 1 July holds four transactions, one a BUY; the
     // list/calendar toggle is boxed.
+    await page.setViewportSize({width: 1280, height: 1100});
     await page.goto("/?from=2024-07-01&to=2024-07-31&cal=1");
     const calendar = page.getByTestId("journal-calendar");
     await expect(calendar.getByTestId("calendar-month")).toHaveText("July 2024");
     await expect(page.locator('[data-day="2024-07-01"] [data-testid=calendar-trade]')).toBeVisible();
     const toggle = page.getByRole("group", {name: "Journal view"});
     const drawn = await annotate(page, [{kind: "box", target: toggle}]);
-    await shot(page, SECTION, "calendar", {clip: [calendar, drawn], padding: 8});
+    // The calendar is as tall as the window, so toggle and month never fit
+    // together: keep the page where the toggle is, and show the weeks in view.
+    const month = await calendar.boundingBox();
+    if (month === null) throw new Error("no calendar");
+    await shot(page, SECTION, "calendar", {clip: [month, drawn], padding: 8});
 });

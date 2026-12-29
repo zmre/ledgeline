@@ -150,7 +150,12 @@ pub(crate) fn current(state: &AppState) -> WireUiPrefs {
 
 /// Save `patch` to the global file; answers the effective values after.
 pub(crate) fn apply(state: &AppState, patch: &Patch) -> Result<WireUiPrefs, UiPrefsError> {
-    with_context(state, false, |ctx| core::apply(ctx, patch))?;
+    let saved = with_context(state, false, |ctx| core::apply(ctx, patch))?;
+    // Read again for the folder's pins, which a save doesn't see. Browser mode
+    // has none and keeps nothing to read back: only `saved` has the new values.
+    if state.ui_prefs().is_browser() {
+        return Ok(saved);
+    }
     Ok(current(state))
 }
 

@@ -849,18 +849,18 @@ async fn auto_snapshots_follow_the_data() {
             .contains("ledgeline-report:begin")
     );
     // Wait for the write to be released, then: inside the window, the next
-    // change is queued for its end, not written now.
+    // change is queued for its end, not written now. Waiting with `claim` would
+    // count as a change during the write, which queues another.
     let auto = VaultPath::new("reports/auto.md").unwrap();
-    let mut decision = Decision::Queued;
     for _ in 0..100 {
-        decision = folder
-            .auto_snapshots()
-            .claim(&auto, std::time::Instant::now(), AUTO_INTERVAL);
-        if decision != Decision::Queued {
+        if !folder.auto_snapshots().is_busy(&auto) {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+    let decision = folder
+        .auto_snapshots()
+        .claim(&auto, std::time::Instant::now(), AUTO_INTERVAL);
     assert!(matches!(decision, Decision::Later(_)), "{decision:?}");
     folder.auto_snapshots().release(&auto, None);
 }

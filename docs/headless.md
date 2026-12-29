@@ -8,6 +8,8 @@ order: 7
 
 Ledgeline can run without a window and serve the app to your web browser instead. This is useful on a machine without a desktop, such as a home server you reach over SSH, or when you'd rather keep Ledgeline in a browser tab. The browser gets the same app as the desktop window, and the journal is read and written in the same way.
 
+For jobs with no browser either, such as imports and exports from a script, see [Command line](cli/index.md).
+
 ## Starting it
 
 Every build does this with `--server` (or `-s`):
@@ -24,7 +26,7 @@ The build from crates.io without the window needs no GUI libraries, which suits 
 cargo install ledgeline --no-default-features --features watcher,external-tools
 ```
 
-That build always runs headless. Without `--server` it says so once and carries on. It also leaves out the [assistant](assistant.md), connecting a bank for [bank sync](imports/bank-sync.md), which keeps its credentials in the system keychain, and the [update check](settings/updates.md). Add the ones you want to the feature list: `ai`, `keychain` and `update-check`. On Linux, `keychain` needs a running Secret Service, such as GNOME Keyring.
+That build always runs headless. Without `--server` it says so once and carries on. It also leaves out the [assistant](assistant/index.md), connecting a bank for [bank sync](imports/bank-sync.md), which keeps its credentials in the system keychain, and the [update check](settings/updates.md). Add the ones you want to the feature list: `ai`, `keychain` and `update-check`. On Linux, `keychain` needs a running Secret Service, such as GNOME Keyring.
 
 The journal works as it does in the desktop app: open your main file, and Ledgeline follows its `include` directives. With no journal named, Ledgeline serves the last journal you opened, in either mode. If there is none, it looks for `fixtures/sample.journal` in the current folder, which exists only in a copy of Ledgeline's source code, so name a journal the first time.
 

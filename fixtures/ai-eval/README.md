@@ -24,7 +24,7 @@ Invented data only. Never point a task at real books.
 
 When a model has been run on the whole task set, copy its result file
 here and add a column to both tables in
-[`docs/assistant-models.md`](../../docs/assistant-models.md). Pass
+[`docs/assistant/models.md`](../../docs/assistant/models.md). Pass
 `--machine "<machine>; <server and version>"` so the file says what ran it
 (the server's address is never written). The summary takes the context
 window, passes, average time and calls per task, refused calls, empty

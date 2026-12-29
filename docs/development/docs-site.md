@@ -33,7 +33,7 @@ This regenerates every PNG under `docs/**/images/` from the Playwright harness i
 
 Images live next to the page that uses them, in an `images/` folder, and are linked with relative paths.
 
-## The demo video
+## The demo videos
 
 The loop at the top of the manual's home page and the README comes from
 `just demo-video`. It drives the real app over staged copies of the fixtures
@@ -47,6 +47,22 @@ screencast, and `scripts/demo-video.sh` joins them into
 - `demo.gif`: a fallback for places that take nothing else.
 
 Re-run it after a UI change that the video shows, look at the result, and commit the five files together.
+
+The Invoicer's and Reporter's pages have one each, made the same way and without the GIF:
+
+| Command                    | Script                            | Writes                              |
+| -------------------------- | --------------------------------- | ----------------------------------- |
+| `just demo-video`          | `web/demo-video/demo.demo.ts`     | `docs/images/demo*`                 |
+| `just demo-video-invoicer` | `web/demo-video/invoicer.demo.ts` | `docs/invoicer/images/demo*`        |
+| `just demo-video-reporter` | `web/demo-video/reporter.demo.ts` | `docs/reporter/images/demo*`        |
+
+`web/demo-video/cards.ts` draws the text editor and the end card, which aren't part of the app. Reporter's video runs on the real date, because its reports ask hledger for "this month".
+
+## The iPhone and iPad pictures
+
+`just ios-docs-shots` makes everything under `docs/mobile/images/`. It builds the three apps for the simulator, then `scripts/ios-docs-shots.sh` opens each on its own sample. It uses two simulators it creates, "Ledgeline Docs iPhone" and "Ledgeline Docs iPad", so nobody's saved books are in the pictures. The samples are dated to the day of the run, so the numbers change each time.
+
+`simctl` can't tap, so for the video a script per app (`apple/ios/docs-shots/`) runs in the app's page and draws a dot where a finger would be. Once the apps are built, `scripts/ios-docs-shots.sh stills` or `video` makes just that part.
 
 ## How the site is laid out
 

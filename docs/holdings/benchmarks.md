@@ -28,6 +28,8 @@ Switching back to Value hides the benchmark lines; your ticks are kept.
 Each ticked benchmark is a dashed line in its own colour, which stays the same
 whichever others are showing. The legend under the chart names it. Ledgeline saves your choices with your other view settings (see [Settings files](../settings/settings-files.md)). None are ticked by default.
 
+![The Performance chart with an S&P 500 fund as a dashed line beside the portfolio's own, and both named in the legend](images/benchmark.png)
+
 When the chart is narrowed to some holdings (see
 [the Holdings menu](index.md#the-value-over-time-chart)), your line is the
 return of those holdings alone. That makes "how did my tech stocks do against

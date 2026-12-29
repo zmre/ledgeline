@@ -15,8 +15,8 @@ at the changed PNGs and commit them with the UI change that moved them.
 
 ## How it works
 
-- `playwright.docs.config.ts` starts one engine per fixture set (`sample`,
-  `budget`, `subscriptions`, `review`, `matching`) on ports 5211–5215. Each engine serves the SPA it
+- `playwright.docs.config.ts` starts one engine per fixture set (`DOCS_ENGINES`
+  lists the sets and their ports, from 5211 up). Each engine serves the SPA it
   embeds, same-origin, so `just docs-screenshots` builds the SPA before the
   binary.
 - `stage.ts` copies each set into `target/docs-screenshots/<set>/` first. The
