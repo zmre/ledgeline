@@ -189,8 +189,9 @@ pub struct Tracker {
     pub kind: Kind,
     /// Where the kind came from.
     pub source: Source,
-    /// `unit:`, else the commodity of its latest posting (`h` for
+    /// `unit:`, else the commodity most of its amounts carry (`h` for
     /// timeclock); `None` for a bare number (timedot hours, check counts).
+    /// A tagged check has only a `unit:` of its own ([`check_unit`]).
     pub unit: Option<String>,
     /// `better:`.
     pub better: Option<Better>,
@@ -421,6 +422,21 @@ pub(crate) fn effective_tags<'a>(
     out
 }
 
+/// What an account tagged `track: check` counts in, by its [`effective_tags`]:
+/// a `unit:` from where the `track:` is or nearer, else nothing. `None` when
+/// it isn't tagged a check. Never read from its entries: a check is done or
+/// not, and one stray `1 glasses` must not name the ones after it. A `unit:`
+/// from further up is about the accounts beside it.
+pub(crate) fn check_unit(tags: &BTreeMap<String, (String, String)>) -> Option<Option<String>> {
+    let (kind, tagged) = tags.get("track")?;
+    (Kind::parse(kind)? == Kind::Check).then(|| {
+        tags.get("unit")
+            // Both are the account or above it: the longer name is nearer.
+            .filter(|(unit, carrier)| !unit.is_empty() && carrier.len() >= tagged.len())
+            .map(|(unit, _)| unit.clone())
+    })
+}
+
 fn source_of(account: &str, carrier: &str) -> Source {
     if carrier == account {
         Source::Declared
@@ -502,7 +518,10 @@ fn tracker(
         scale
     });
     let default = journal.default_commodity.as_ref().map(|c| c.0.as_str());
-    let unit = text("unit").or_else(|| seen.and_then(|s| s.usual_commodity(default)));
+    let unit = match check_unit(tags) {
+        Some(own) => own,
+        None => text("unit").or_else(|| seen.and_then(|s| s.usual_commodity(default))),
+    };
     let unit_aliases: Vec<String> = unit
         .as_deref()
         .map(|unit| {

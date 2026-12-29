@@ -516,6 +516,15 @@ pub fn card(journal: &Journal, tracker: &Tracker, goals: &Goals, today: &str) ->
     cards(journal, tracker, goals, &[today]).pop().flatten()
 }
 
+impl Card {
+    /// Whether today's dot is filled. [`Self::done`] is the whole period's:
+    /// with a weekly goal, that is the week.
+    #[must_use]
+    pub fn done_today(&self) -> bool {
+        self.days.last().is_some_and(|day| day.done)
+    }
+}
+
 /// [`card`] as of each of `days`, reading the postings once.
 #[must_use]
 pub fn cards(

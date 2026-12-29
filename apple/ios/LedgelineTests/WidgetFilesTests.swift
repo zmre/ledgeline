@@ -67,6 +67,22 @@ final class WidgetFilesTests: XCTestCase {
         XCTAssertFalse(isDone("personal.journal"))
     }
 
+    func testACheckSaysHowFarItsWeekIs() throws {
+        let check = { (period: String, goal: [String: Any]?, plain: String?) in
+            var tracker: [String: Any] = [
+                "account": "habits:vitamins", "label": "vitamins", "kind": "check", "done": true, "dots": [String](), "period": period
+            ]
+            tracker["goal"] = goal
+            tracker["plain"] = plain
+            return try JSONDecoder().decode(WidgetTrackers.Tracker.self, from: JSONSerialization.data(withJSONObject: tracker))
+        }
+        let goal: [String: Any] = ["text": "5", "plain": "5", "share": 0.4, "met": false, "tone": "none"]
+        XCTAssertEqual(try check("this week", goal, "2").progress, "2 of 5 this week")
+        XCTAssertEqual(try check("this week", goal, nil).progress, "0 of 5 this week")
+        XCTAssertNil(try check("today", goal, "1").progress)
+        XCTAssertNil(try check("this week", nil, "1").progress)
+    }
+
     func testTheSameNameInTwoBooksSaysWhose() throws {
         let store = WidgetStore(root: root)
         try self.save(self.books, "Business", [("time:admin", "main.journal", nil), ("time:sales", "main.journal", nil)], in: store)

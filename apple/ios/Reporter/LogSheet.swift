@@ -132,14 +132,16 @@ struct LogSheet: View {
         }
     }
 
-    /// A check is done with the one tap; a template is the web form's.
+    /// A check is done with the one tap, unless it is done already: then Log
+    /// adds another. A template is the web form's.
     private func choose(_ slot: TrackClient.Slot) {
         if slot.template != nil {
             self.fullEntry(slot)
             return
         }
+        let again = self.desk.isDone(slot)
         self.desk.pick = slot
-        if slot.tracker == .check { Task { await self.desk.log() } }
+        if slot.tracker == .check, !again { Task { await self.desk.log() } }
     }
 
     private static func symbol(_ slot: TrackClient.Slot) -> String {
@@ -177,7 +179,11 @@ struct LogSheet: View {
         Section {
             switch pick.tracker {
             case .check:
-                Label("Done", systemImage: "checkmark.circle.fill")
+                if self.desk.isDone(pick) {
+                    Label("Already checked off. Log adds another.", systemImage: "checkmark.circle.fill")
+                } else {
+                    Label("Tap Log to check it off.", systemImage: "circle")
+                }
             case .score where !scale.isEmpty:
                 HStack {
                     ForEach(scale, id: \.self) { score in
@@ -328,7 +334,9 @@ struct LogSheet: View {
             if self.desk.busy {
                 ProgressView()
             } else {
-                Button("Log") { Task { await self.desk.log() } }.disabled(!self.desk.canLog)
+                Button("Log") { Task { await self.desk.log() } }
+                    .buttonStyle(.glassProminent)
+                    .disabled(!self.desk.canLog)
             }
         }
         ToolbarItem(placement: .secondaryAction) {

@@ -122,6 +122,13 @@ struct WidgetTrackers: Decodable {
 
         var isCheck: Bool { self.kind == "check" }
 
+        /// How far a check is toward a goal longer than a day: `2 of 5 this
+        /// week`. `done` says only whether today is.
+        var progress: String? {
+            guard self.isCheck, let goal, let period, period != "today" else { return nil }
+            return "\(self.plain ?? "0") of \(goal.plain ?? goal.text) \(period)"
+        }
+
         /// Where it comes: the favourites first.
         var slot: Int { self.pinned ?? .max }
     }
@@ -130,8 +137,8 @@ struct WidgetTrackers: Decodable {
     /// Why some may be missing.
     let problem: String?
 
-    /// Whether the tracker is done for its period on `day`. A widget has no
-    /// button for one that is.
+    /// Whether the tracker is done on `day` (a check), or for its period. A
+    /// widget has no button for a check that is.
     func isDone(_ tracker: TrackerAddress, on day: String) -> Bool {
         self.days.first { $0.day == day }?.trackers.contains {
             $0.account == tracker.account && (tracker.journal == nil || $0.journal == tracker.journal) && $0.done

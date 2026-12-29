@@ -94,6 +94,71 @@ fn a_tag_listed_twice_is_offered_once() {
     assert_eq!(mood.chips, ["when", "mood"]);
 }
 
+/// The unit `account` counts in, and full entry's for it, in `text`.
+fn units(text: &str, account: &str) -> (Option<String>, Option<String>) {
+    let journal = parsed(&MemVault::new().with_file("main.journal", text));
+    let tracker = Trackers::read(&journal)
+        .get(account)
+        .map(|t| t.unit.clone())
+        .expect("a tracker");
+    let entry = entry_accounts(&journal)
+        .into_iter()
+        .find(|a| a.account == account)
+        .expect("an account");
+    (tracker, entry.unit)
+}
+
+#[test]
+fn a_tagged_check_takes_no_unit_from_its_entries_or_its_siblings() {
+    let none = (None, None);
+    let glasses = (Some("glasses".to_string()), Some("glasses".to_string()));
+    let past = "\n2026-12-25\n    (habits:vitamins)  1\n\
+                2026-12-26\n    (habits:vitamins)  1 glasses\n";
+    let with = |accounts: &str| units(&format!("{accounts}{past}"), "habits:vitamins");
+    assert_eq!(with("account habits:vitamins  ; track: check\n"), none);
+    assert_eq!(
+        with("account habits  ; unit: glasses\naccount habits:vitamins  ; track: check\n"),
+        none,
+        "a unit from above is about the others"
+    );
+    assert_eq!(
+        with("account habits:vitamins  ; track: check, unit: glasses\n"),
+        glasses
+    );
+    assert_eq!(
+        with("account habits  ; track: check, unit: glasses\n"),
+        glasses,
+        "the unit comes with the kind"
+    );
+    // Untagged, the entries are all there is to go by.
+    assert_eq!(with(""), glasses);
+}
+
+#[test]
+fn a_check_with_old_units_counts_them_all_and_writes_a_bare_one() {
+    let vault = Arc::new(MemVault::new().with_file(
+        "main.journal",
+        "account habits:vitamins  ; track: check\n\n~ weekly\n    (habits:vitamins)  5 glasses\n\n\
+         2026-12-07\n    (habits:vitamins)  1 glasses\n",
+    ));
+    log_it(
+        &vault,
+        &request("habits:vitamins", Value::Check, "2026-12-08"),
+    )
+    .expect("logs");
+    assert!(
+        read(&vault, "main.journal").ends_with("2026-12-08\n    (habits:vitamins)  1\n"),
+        "{}",
+        read(&vault, "main.journal")
+    );
+    let journal = parsed(&vault);
+    let trackers = Trackers::read(&journal);
+    let vitamins = trackers.get("habits:vitamins").expect("vitamins");
+    let card = summary::card(&journal, vitamins, &goals(&journal, vitamins), "2026-12-08")
+        .expect("a card");
+    assert_eq!((card.value, card.goal), (Some(dec("2")), Some(dec("5"))));
+}
+
 #[test]
 fn declared_inherited_and_inferred_trackers() {
     let vault = vault();
