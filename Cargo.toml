@@ -34,7 +34,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 authors = ["Patrick Walsh"]
 license = "AGPL-3.0-or-later"
@@ -57,24 +57,24 @@ itertools = "0.15"
 # dependency's own version field — which makes it the one place the version is
 # duplicated. `scripts/release.sh` owns keeping it in step, and
 # `scripts/release.sh check` (a CI job) fails if it ever drifts.
-ledgeline-core = { path = "crates/ledgeline-core", version = "0.5.0" }
+ledgeline-core = { path = "crates/ledgeline-core", version = "0.5.1" }
 # The same arrangement for the shell `ledgeline` (and the invoicer) build on.
-ledgeline-shell = { path = "crates/ledgeline-shell", version = "0.5.0" }
+ledgeline-shell = { path = "crates/ledgeline-shell", version = "0.5.1" }
 # And for `ledgeline-invoicer` on invoicer-core, published
 # as `ledgeline-invoicer-core`. Both are on crates.io since 0.4.0.
-ledgeline-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.5.0" }
+ledgeline-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.5.1" }
 # The assistant, which `ledgeline` and `ledgeline-reporter` host.
-ledgeline-assistant = { path = "crates/ledgeline-assistant", version = "0.5.0" }
+ledgeline-assistant = { path = "crates/ledgeline-assistant", version = "0.5.1" }
 # The Apple receipt email parser, which `ledgeline` uses for dropped `.eml` and
 # mbox files and watched receipt folders. Library only here: its CLI and IMAP
 # source are features.
-ledgeline-apple-email-import = { path = "crates/ledgeline-apple-email-import", version = "0.5.0", default-features = false }
+ledgeline-apple-email-import = { path = "crates/ledgeline-apple-email-import", version = "0.5.1", default-features = false }
 # Bank sync and the sync sources (fetcher recipes, CSVs, Apple receipt emails),
 # run by Ledgeline's server and Reporter; the assistant checks the recipes it
 # proposes with it too (library only, no CLI).
-ledgeline-sync = { path = "crates/ledgeline-sync", version = "0.5.0", default-features = false }
+ledgeline-sync = { path = "crates/ledgeline-sync", version = "0.5.1", default-features = false }
 # And for `ledgeline-reporter` on reporter-core, published as `ledgeline-reporter-core`.
-ledgeline-reporter-core = { path = "reporter/crates/reporter-core", version = "0.5.0" }
+ledgeline-reporter-core = { path = "reporter/crates/reporter-core", version = "0.5.1" }
 
 # Windows display/hand-off paths: `fs::canonicalize` answers `\\?\C:\…`
 # verbatim paths there, which hledger, menus and the SPA should see as `C:\…`.

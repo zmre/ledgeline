@@ -2732,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "invoicer-ffi"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3056,7 +3056,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "ledgeline"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -3100,7 +3100,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-apple-email-import"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "apple-native-keyring-store",
  "async-imap",
@@ -3129,7 +3129,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-assistant"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -3158,7 +3158,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "base64 0.23.1",
  "calamine",
@@ -3187,7 +3187,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-ffi"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "axum",
  "futures",
@@ -3204,7 +3204,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-invoicer"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "arc-swap",
  "axum",
@@ -3239,7 +3239,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-invoicer-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "chrono",
  "criterion",
@@ -3260,7 +3260,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-repo-journal"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "chrono",
  "clap",
@@ -3273,7 +3273,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-reporter"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -3306,7 +3306,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-reporter-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
@@ -3330,7 +3330,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-shell"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3372,7 +3372,7 @@ dependencies = [
 
 [[package]]
 name = "ledgeline-sync"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "apple-native-keyring-store",
  "async-trait",
@@ -5041,7 +5041,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "reporter-ffi"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "futures",
