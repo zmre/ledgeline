@@ -1,13 +1,13 @@
 ---
 title: Mobile apps
-description: "Ledgeline, Ledgeline Invoicer and Ledgeline Reporter on iPhone and iPad: what each one does, what still needs a computer, how to build and install them with Xcode, and what is planned for Android and the App Store."
+description: "Ledgeline, Ledgeline Invoicer and Ledgeline Reporter on mobile: what we support, how to use them, and what's still to come."
 order: 83
 tags: [ledgeline, invoicer, reporter]
 ---
 
 # Mobile apps
 
-Ledgeline, [Ledgeline Invoicer](../invoicer/index.md) and [Ledgeline Reporter](../reporter/index.md) all run on iPhone and iPad. They open the same plain-text files as the desktop apps, from iCloud Drive or any other place the Files app shows, and save to them where they are. They need no account or server, and keep no other copy of your books.
+Ledgeline, [Ledgeline Invoicer](../invoicer/index.md) and [Ledgeline Reporter](../reporter/index.md) all run on iPhone and iPad. They open the same plain-text files as the desktop apps, from iCloud Drive or any other place the Files app shows, and save them where they are. They need no account or server, and keep no other copy of your books.
 
 <video autoplay loop muted playsinline poster="images/demo-poster.png" width="1260" style="max-width:100%;height:auto" aria-label="Three iPhones side by side. Ledgeline scrolls through transactions, swipes one open to edit or delete it, and shows the holdings. The Invoicer lists the invoices and opens one. Reporter logs a run, and the fitness dashboard counts it">
   <source src="images/demo.webm" type="video/webm">
@@ -18,7 +18,7 @@ Ledgeline, [Ledgeline Invoicer](../invoicer/index.md) and [Ledgeline Reporter](.
 | Platform        | Ledgeline       | Invoicer        | Reporter        | How to get it                                                 |
 | --------------- | --------------- | --------------- | --------------- | ------------------------------------------------------------- |
 | iPhone and iPad | iOS 26 or later | iOS 26 or later | iOS 26 or later | [Build and install](#building-and-installing) them from a Mac |
-| Android         | Planned         | Planned         | Planned         | Not yet. [Use the browser](#android) for now.                 |
+| Android         | Possible        | Possible        | Possible        | Not yet. [Use the browser](#android) for now.                 |
 
 > [!NOTE]
 > The apps aren't in the App Store. See [The App Store](#the-app-store) for what would change that.
@@ -37,7 +37,7 @@ Books ask for Face ID, Touch ID or your passcode when you open them. To change t
 
 <img src="images/ledgeline.png" alt="The journal as a list of transactions, and the holdings page with market value and a pie chart, on an iPhone" width="600">
 
-The phone has the Journal, Holdings, Budget, Projections, Reports and [AI Assistant](../assistant/setup.md#on-iphone-and-ipad) pages, with the same numbers as the desktop. The **☰** button moves between them, and holds the page's own actions, such as [exporting](../journal/export.md) to the share sheet.
+The phone has the Journal, Holdings, Budget, Projections, Reports and [AI Assistant](../assistant/setup.md#on-iphone-and-ipad) pages, with the same numbers as the desktop. The **☰** button moves between them, and lists the page's available actions, such as [exporting](../journal/export.md) to the share sheet.
 
 On an iPhone, transactions are cards. Swipe one left to edit or delete it. Swipe right to mark it reviewed, or to edit it if it doesn't need a review. Pinch to change the text size.
 
@@ -61,7 +61,7 @@ The [menu bar timer](../time/menu-bar-timer.md) and the [`ledgeline-invoicer` co
 
 Dashboards and slides fill the screen, and logging something takes a tap or two. Reporter also has Home Screen and Lock Screen [widgets](../reporter/iphone.md#widgets), works with Siri and Shortcuts, and can bring [Apple Health](../reporter/apple-health.md) data into your books. [Reporter on iPhone and iPad](../reporter/iphone.md) covers all of it.
 
-On an iPad the dashboards fill the wider screen. The screen stays on while the iPad charges, so an iPad on a stand can show one all day.
+On an iPad, the dashboards fill the wider screen. The screen stays on while the iPad charges, so an iPad on a stand can show a dashboard all day.
 
 <img src="images/ipad.png" alt="A fitness dashboard on an iPad: miles this week, a streak, miles a week, and lifting volume" width="600">
 
@@ -85,7 +85,7 @@ The first build compiles everything, so it takes much longer than later ones.
 
 ### In the simulator
 
-The simulator needs no Apple account, so it's the quickest way to try the apps. Each command builds one app, starts the "iPhone 17" simulator and opens the app there:
+The simulator doesn't need an Apple account, so it's the quickest way to try the apps. Each command builds one app, starts the "iPhone 17" simulator and opens the app there:
 
 ```sh
 ./apple/ios/build.sh --app ledgeline run
@@ -128,14 +128,14 @@ To update later, run `git pull` and step 5 again. Your list of books and setting
 
 [The iOS app](../development/ios.md) has the rest: how the build fits together, tests, and known problems.
 
-## The App Store
+## The Apple App Store
 
-We could put the apps in the App Store. It takes a listing, a review for each release and support for people who don't build software, so it depends on whether enough people want them there. If you do, [open an issue](https://github.com/zmre/ledgeline/issues) that says which app, or comment on one that's already there.
-
-The license allows it. Ledgeline is AGPL software, with an [added permission for app stores](https://github.com/zmre/ledgeline/blob/main/APP_STORE_PERMISSION.md).
+The effort required to list and maintain an app in the Apple App Store is high. We could absolutely put it there, but won't bother unless quite a few people are asking for it.  There's a [GitHub issue](https://github.com/zmre/ledgeline/issues/250) tracking this. If you'd like to see it, please react to the issue and/or comment on it.
 
 ## Android
 
-Android versions of the apps are planned, with no date yet. The part that reads, writes and reports on your books is Rust and doesn't depend on iOS, so an Android app can use it as it is. The Android-specific code around it is still to be written.
+Android versions of the apps are possible: most of the logic is in Rust and could be wrapped in a native Android shell. A hindrance here is that I don't have an Android device so I'd likely need some volunteers who can test on real devices (vs. simulators).
 
-Until then, Ledgeline works in an Android phone's browser while it runs on a computer you can reach. The safe way is an SSH tunnel, from an SSH app on the phone. See [Running without a window](../headless.md#staying-on-this-computer).
+If you'd like to see an Android app or if you're willing to volunteer, please react to the [GitHub issue](https://github.com/zmre/ledgeline/issues/249) and/or comment on it.
+
+Until a native option exists, Ledgeline works in an Android phone's browser while it runs on a computer you can reach. The safe way is an SSH tunnel, from an SSH app on the phone or using something like [Tailscale](https://tailscale.com). See [Running without a window](../headless.md#staying-on-this-computer).
