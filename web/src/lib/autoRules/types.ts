@@ -53,6 +53,8 @@ export interface AutoRulesListing {
     conf: string | null;
     /** The file replaces hledger's command word, so none of its options apply. */
     confHijacked: boolean;
+    /** Why the file can't be read ("it isn't UTF-8 text, …"), so none of its options apply; null when it can. */
+    confUnreadable: string | null;
     /** Whether this server writes the journal at all. */
     editable: boolean;
     /** Where a new rule is appended (the main journal), or null when it cannot be written. */

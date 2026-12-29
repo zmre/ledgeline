@@ -385,7 +385,7 @@ fn csv_preview(
     location: &crate::location::JournalLocation,
     run: CsvRun<'_>,
 ) -> Result<WireJournalRulePreview, AppError> {
-    let aliases = import_api::csv_aliases(state, location);
+    let aliases = import_api::csv_aliases(state, location)?;
     let outputs = match native_preview(state, location, &run, &aliases)? {
         NativePreview::Ran(outputs) => outputs,
         NativePreview::Hledger(hledger) => {

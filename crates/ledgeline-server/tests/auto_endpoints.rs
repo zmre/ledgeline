@@ -158,6 +158,18 @@ async fn without_auto_the_rules_are_listed_but_never_applied() {
 }
 
 #[tokio::test]
+async fn a_conf_that_is_not_utf8_applies_no_rules_and_the_list_says_why() {
+    let dir = fixture_copy(true);
+    std::fs::write(dir.join("hledger.conf"), b"# caf\xe9\n--auto\n").expect("write conf");
+    let state = state_in(&dir);
+    let listed = get(&state, "/api/auto-rules").await;
+    assert_eq!(listed["inForce"], false);
+    assert_eq!(listed["conf"], "hledger.conf");
+    let why = listed["confUnreadable"].as_str().expect("a reason");
+    assert!(why.contains("UTF-8"), "{why}");
+}
+
+#[tokio::test]
 async fn the_rule_list_names_files_relatively_and_counts_what_each_rule_did() {
     let dir = fixture_copy(true);
     let state = state_in(&dir);
@@ -545,6 +557,102 @@ async fn an_added_rule_is_appended_to_the_main_journal() {
     assert_eq!(rules[3]["generated"], 1);
 }
 
+/// A main file that only includes others, or holds older transactions than
+/// one it includes, is still where a new rule goes.
+#[tokio::test]
+async fn a_new_rule_goes_to_the_main_file_whatever_the_included_ones_hold() {
+    let year = "2026-01-05 food\n    expenses:food     $10\n    assets:checking\n";
+    for main in [
+        "include 2026.journal\n",
+        "include 2026.journal\n\n2020-01-05 old\n    expenses:food  $1\n    assets:checking\n",
+    ] {
+        let dir = journal_dir(&[("main.journal", main), ("2026.journal", year)]);
+        let state = state_in(&dir);
+        let target = get(&state, "/api/auto-rules").await["newRule"].clone();
+        assert_eq!(target["journalId"], "main.journal", "{main}");
+        let (status, body) = put(
+            &state,
+            json!({
+                "journalId": target["journalId"],
+                "revision": target["revision"],
+                "change": {"kind": "add", "rule": {"raw": "= expenses:food\n    (budget:food)  *-1"}},
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            read(&dir, "main.journal"),
+            format!("{main}\n= expenses:food\n    (budget:food)  *-1\n")
+        );
+        assert_eq!(read(&dir, "2026.journal"), year);
+    }
+}
+
+/// With the main file unwritable (replaced by a folder here), no other file
+/// stands in for it.
+#[tokio::test]
+async fn an_unwritable_main_file_takes_no_new_rule() {
+    let dir = journal_dir(&[
+        ("main.journal", "include 2026.journal\n"),
+        (
+            "2026.journal",
+            "2026-01-05 food\n    expenses:food     $10\n    assets:checking\n",
+        ),
+    ]);
+    let state = state_in(&dir);
+    std::fs::remove_file(dir.join("main.journal")).expect("remove");
+    std::fs::create_dir(dir.join("main.journal")).expect("mkdir");
+    let listed = get(&state, "/api/auto-rules").await;
+    assert_eq!(listed["newRule"], Value::Null, "{listed}");
+}
+
+/// A rule whose posting has only a balance is listed as not applied, with
+/// hledger's reason, and stays as it is while the rule beside it is edited.
+/// Ledgeline doesn't write such a rule itself.
+#[tokio::test]
+async fn a_rule_with_only_a_balance_is_listed_and_left_as_written() {
+    let assigning = "= expenses:food   ; odd\n    assets:cash        = $-11\n";
+    let text = format!(
+        "2026-01-01 lunch\n    expenses:food   $11\n    assets:cash\n\n{assigning}\n\
+         = expenses:food\n    (budget:food)  *1\n"
+    );
+    let dir = journal_dir(&[("main.journal", &text)]);
+    let state = state_in(&dir);
+    let listed = get(&state, "/api/auto-rules").await;
+    let rules = listed["rules"].as_array().expect("rules");
+    assert_eq!(rules[0]["raw"], assigning);
+    assert!(rules[0]["unsupported"].is_string(), "{listed}");
+    assert_eq!(rules[0]["generated"], 0);
+    assert_eq!(rules[0]["problems"][0]["kind"], "refused");
+    assert_eq!(rules[1]["generated"], 1);
+
+    let (status, body) = put(
+        &state,
+        json!({
+            "journalId": "main.journal",
+            "revision": rules[1]["revision"],
+            "change": {"kind": "replace", "block": 1, "was": rules[1]["raw"],
+                       "rule": {"raw": "= expenses:food\n    (budget:food)  *2"}},
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let after = text.replace("*1", "*2");
+    assert_eq!(read(&dir, "main.journal"), after);
+
+    let (status, body) = put(
+        &state,
+        json!({
+            "journalId": "main.journal",
+            "revision": body["rules"][0]["revision"],
+            "change": {"kind": "add", "rule": {"raw": "= x\n    a  = $1"}},
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(read(&dir, "main.journal"), after);
+}
+
 #[tokio::test]
 async fn a_removed_rule_is_gone_and_stops_applying() {
     let dir = fixture_copy(true);
@@ -868,6 +976,15 @@ async fn a_rule_that_can_never_balance_is_refused_and_writes_nothing() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{change}: {body}");
         assert!(body.to_string().contains("do not balance"), "{body}");
     }
+    // Two postings without an amount: hledger takes one.
+    let (status, body) = put(
+        &state,
+        json!({"journalId": "main.journal", "revision": listed["newRule"]["revision"],
+               "change": {"kind": "add", "rule": {"raw": "= revenue:sales\n    liabilities:tax\n    assets:checking"}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("all but one"), "{body}");
     assert_eq!(read(&dir, "main.journal"), main);
     assert_eq!(read(&dir, "rules.journal"), rules);
 

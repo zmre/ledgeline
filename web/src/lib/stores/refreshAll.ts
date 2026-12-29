@@ -49,6 +49,7 @@
 // one of those is how you write a button that does nothing.
 
 import {accountsStore} from "#lib/accounts/accountsStore.svelte.js";
+import {reloadAutoRules} from "#lib/autoRules/store.svelte.js";
 import {aliasStore} from "#lib/imports/aliasStore.svelte.js";
 import {importStore} from "#lib/imports/importStore.svelte.js";
 import {openRules, rulesStore} from "#lib/imports/rulesStore.svelte.js";
@@ -68,6 +69,7 @@ export const REFRESH_TARGETS = [
     "aliases",
     "accounts",
     "hledgerConf",
+    "autoRules",
     "prices",
     "holdings",
 ] as const;
@@ -151,6 +153,10 @@ async function reload(name: RefreshTargetName, serverUrl: string, state: Refresh
             return accountsStore.reload(serverUrl);
         case "hledgerConf":
             return hledgerConfStore.reload(serverUrl);
+        case "autoRules":
+            // An open edit of a rule survives this: the panel keeps it on its
+            // rule while that rule's text is what was opened.
+            return reloadAutoRules(serverUrl, journal.generation);
         case "prices":
             // Which symbols need a quote, and where prices already live. Its
             // own `ensureStatus` key is set the first time /holdings is

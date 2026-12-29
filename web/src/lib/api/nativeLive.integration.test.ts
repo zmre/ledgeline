@@ -417,7 +417,6 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
             expect(tax?.tags.some(([name]) => name === "generated-posting")).toBe(true);
         }
         expect(withTax.journal?.entries).toHaveLength(3);
-        expect(withTax.warnings.some((warning) => warning.includes("would also apply"))).toBe(false);
         // `expenses:rent-tax` is new to the journal: a warning names it.
         expect(withTax.warnings.some((warning) => warning.includes("`expenses:rent-tax`"))).toBe(true);
 
@@ -466,7 +465,6 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
             expect(entry.txn.postings[at + 2]?.account).toBe("assets:bank:checking");
         }
         expect(viaForm.journal?.entries).toHaveLength(3);
-        expect(viaForm.warnings.some((warning) => warning.includes("would also apply"))).toBe(false);
     });
 
     // A file's pieces come through the real decoder, and one

@@ -53,7 +53,8 @@
 //!   argument and hijacks nothing (both verified). A hijacked config file breaks every hledger command the user runs,
 //!   so none of its options reach anything — which is why [`alias_arguments`]
 //!   answers with none, and [`hijacks_command`] exists to say why.
-//! * `[name]` opens a section. The *general* section applies to every command;
+//! * `[name]` at the start of a line opens a section, and anything after the
+//!   `]` is that section's first options: `[balancesheet] --depth 1`. The *general* section applies to every command;
 //!   a `[name]` section applies only to that command. An import therefore sees
 //!   general + `[import]`, and [`Section::applies_to`] is that rule.
 //! * **The general section is the last `[general]` heading, if there is one;
@@ -66,6 +67,9 @@
 //! * The general section's options are applied **before** a command section's,
 //!   and `--alias` options compose in order, so the first one to match an account
 //!   wins.
+//! * **The file must be UTF-8.** hledger refuses one that is not, whatever the
+//!   locale, and then every command fails (verified, 2.0.99): [`read`] and
+//!   [`read_in`] refuse it too, and nothing in it applies.
 //! * hledger searches for `hledger.conf` in the working directory and **every
 //!   directory above it**, nearest first, then `$HOME/.hledger.conf`, then
 //!   `$XDG_CONFIG_HOME/hledger/hledger.conf` — and uses exactly one file.
@@ -104,7 +108,7 @@
 //! or refuses; it never writes a mapping that does not match. See that function
 //! for the two deliberate widenings and the four refusals.
 
-use crate::vault::{EntryKind, LocalVault, Vault, VaultPath};
+use crate::vault::{EntryKind, LocalVault, Vault, VaultError, VaultPath};
 use std::path::{Path, PathBuf};
 
 /// The file name hledger looks for in a directory.
@@ -121,8 +125,8 @@ pub const IMPORT_COMMAND: &str = "import";
 /// the same spirit as the rules scan's own budgets.
 pub const MAX_CONF_BYTES: u64 = 256 * 1024;
 
-/// How many directories, starting with the journal's own, [`locate_conf`] (and
-/// [`locate_in`], which never passes the vault root) will look at.
+/// How many directories, starting with the journal's own, [`locate_conf`]
+/// will look at.
 ///
 /// Deep enough for any real layout, finite so a pathological symlinked tree
 /// cannot make the walk unbounded.
@@ -201,16 +205,19 @@ pub fn parse(text: &str) -> Vec<ConfOption> {
     let in_force = InForce::of(&lines);
     lines
         .iter()
-        .filter(|line| !line.heading && in_force.includes(&line.section))
-        .flat_map(|line| options(line.body, &line.section.section))
+        .filter(|line| in_force.includes(&line.section))
+        .flat_map(|line| options(line.options, &line.section.section))
         .collect()
 }
 
-/// The section name if `line` is a `[heading]`, trimmed.
-fn heading(line: &str) -> Option<String> {
-    line.strip_prefix('[')
-        .and_then(|rest| rest.strip_suffix(']'))
-        .map(|name| name.trim().to_string())
+/// The section name, trimmed, and whatever follows the `]` if `line` (without
+/// its comment) starts with a `[heading]`. hledger reads what follows, space
+/// or no space before it, as that section's first options (verified, 2.0.99).
+fn heading(line: &str) -> Option<(&str, &str)> {
+    line.trim_start()
+        .strip_prefix('[')?
+        .split_once(']')
+        .map(|(name, options)| (name.trim(), options))
 }
 
 /// The options on one already-decommented line.
@@ -272,8 +279,8 @@ pub fn hijacks_command(text: &str) -> Option<String> {
     let general = InForce::of(&lines).section(&Section::General);
     lines
         .iter()
-        .filter(|line| !line.heading && Some(&line.section) == general.as_ref())
-        .flat_map(|line| line.body.split_whitespace())
+        .filter(|line| Some(&line.section) == general.as_ref())
+        .flat_map(|line| line.options.split_whitespace())
         .next()
         .filter(|token| !token.starts_with('-'))
         .map(str::to_string)
@@ -327,34 +334,44 @@ pub fn forwarded(mut arguments: Vec<String>) -> (Vec<String>, usize) {
     (arguments, unforwarded)
 }
 
-/// The nearest `hledger.conf` at or above `directory` **within the vault**, if
-/// there is one — the first part of hledger's lookup.
+/// The `hledger.conf` in the vault directory `dir`, `levels` above the
+/// journal's, if hledger would read it.
 ///
-/// The walk starts at the JOURNAL's directory (the module docs' one deliberate
-/// difference) and stops at the vault root. [`locate_conf`] continues above the
-/// root on a vault with a real directory behind it, and [`locate_conf_for`]
-/// adds hledger's `$HOME` and XDG fallbacks after that.
+/// Only a regular file of at most [`MAX_CONF_BYTES`] counts. A `hledger.conf`
+/// that is a directory or a FIFO is skipped rather than opened, because opening
+/// the second one never returns. A symlink counts when it resolves to such a
+/// file:
 ///
-/// Only a regular file counts. A `hledger.conf` that is a directory or a FIFO is
-/// skipped rather than opened, because opening the second one never returns. A
-/// symlink counts only when it resolves to a regular file inside the vault, and
-/// then its resolved path is what is returned (and later read).
-#[must_use]
-pub fn locate_in(vault: &dyn Vault, directory: &VaultPath) -> Option<VaultPath> {
-    directory.ancestors().take(MAX_ANCESTORS).find_map(|dir| {
-        let candidate = dir.child(CONF_NAME).ok()?;
-        let entry = vault.stat(&candidate).ok()??;
-        let resolved = match entry.kind {
-            EntryKind::File => candidate,
-            EntryKind::Symlink => {
-                let target = vault.canonicalize(&candidate).ok()?;
-                vault.is_file(&target).then_some(target)?
+/// * inside the vault, and then its resolved path is what is returned (and
+///   later read);
+/// * outside it, only on a vault that [follows links
+///   out](Vault::follows_links_out), the desktop's. Then the link's own native
+///   path is returned: [`read`] follows it, and a pinned write refuses it.
+///
+/// A dangling link is no file at all, for hledger too.
+fn in_directory(vault: &dyn Vault, dir: &VaultPath, levels: usize) -> Option<ConfFile> {
+    let candidate = dir.child(CONF_NAME).ok()?;
+    let entry = vault.stat(&candidate).ok()??;
+    let resolved = match entry.kind {
+        EntryKind::File => candidate,
+        EntryKind::Symlink => match vault.canonicalize(&candidate) {
+            Ok(target) => target,
+            Err(VaultError::OutsideRoot { .. }) if vault.follows_links_out() => {
+                let path = vault.local_path(&candidate)?;
+                return is_conf(&path).then_some(ConfFile::Outside { path, levels });
             }
-            EntryKind::Dir | EntryKind::Other => return None,
-        };
-        let size = vault.stat(&resolved).ok()??.size;
-        (size <= MAX_CONF_BYTES).then_some(resolved)
-    })
+            Err(_) => return None,
+        },
+        EntryKind::Dir | EntryKind::Other => return None,
+    };
+    let entry = vault.stat(&resolved).ok()??;
+    (entry.is_file() && entry.size <= MAX_CONF_BYTES).then_some(ConfFile::InVault(resolved))
+}
+
+/// Whether the real path `path` is, or links to, a regular file of at most
+/// [`MAX_CONF_BYTES`].
+fn is_conf(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_CONF_BYTES)
 }
 
 /// The nearest `hledger.conf` at or above the real directory `directory`: the
@@ -362,46 +379,81 @@ pub fn locate_in(vault: &dyn Vault, directory: &VaultPath) -> Option<VaultPath> 
 /// continues above it exactly as it always did.
 #[must_use]
 pub fn locate(directory: &Path) -> Option<PathBuf> {
-    let vault = LocalVault::new(directory);
+    let vault = LocalVault::new(directory).following_links_out();
     locate_conf(&vault, &VaultPath::root()).map(|found| match found {
         ConfFile::InVault(path) => vault.native(&path),
-        ConfFile::AboveVault { path, .. } => path,
+        ConfFile::Outside { path, .. } => path,
     })
 }
 
-/// Read a config file located by [`locate_in`].
+/// Read a config file [`locate_conf`] found inside the vault.
 ///
-/// Lossy rather than strict UTF-8: a config file is read to find `--alias`
-/// values, and refusing the whole file — and with it the account mapping an
-/// import depends on — over one stray byte in a comment would be the wrong trade.
+/// Strict UTF-8, because hledger is: one stray byte, even in a comment and
+/// whatever the locale, and it refuses the whole file and so every command
+/// (verified, 2.0.99). A lossy decode would apply options hledger doesn't, and
+/// hand a writer text that damages the file. [`read_problem`] says so.
 ///
 /// Bounded by [`MAX_CONF_BYTES`] here, at the read, and not only in
-/// [`locate_in`]: the write path finds its file by name rather than through
-/// `locate_in`, and a file that grows between a `stat` and the read would get
+/// [`locate_conf`]: the write path finds its file by name rather than through
+/// the lookup, and a file that grows between a `stat` and the read would get
 /// past a size check made beforehand anyway.
 ///
 /// # Errors
 /// Whatever the vault reports, or [`std::io::ErrorKind::InvalidData`] when the
-/// file is larger than [`MAX_CONF_BYTES`].
+/// file is larger than [`MAX_CONF_BYTES`] or is not UTF-8.
 pub fn read_in(vault: &dyn Vault, path: &VaultPath) -> std::io::Result<String> {
     match vault.read_pinned(path, Some(MAX_CONF_BYTES)) {
-        Ok((bytes, _)) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
-        Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "the config file is larger than Ledgeline reads",
-        )),
+        Ok((bytes, _)) => decode(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => Err(too_large()),
         Err(error) => Err(std::io::Error::from(error)),
     }
 }
 
-/// Read a config file named by a real path — one [`locate_conf`] found ABOVE a
-/// local vault's root. Plain filesystem I/O, exactly as before the vault seam:
-/// such a file is outside the vault by definition. Same lossy decode and the
+/// A config file's text, or an [`std::io::ErrorKind::InvalidData`] error for
+/// one that is not UTF-8.
+///
+/// # Errors
+/// As above.
+pub fn decode(bytes: Vec<u8>) -> std::io::Result<String> {
+    String::from_utf8(bytes).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "it isn't UTF-8 text, so hledger can't read it and every hledger command fails. Save \
+             it as UTF-8 to fix this",
+        )
+    })
+}
+
+fn too_large() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        format!(
+            "it is larger than the {} KiB Ledgeline reads",
+            MAX_CONF_BYTES / 1024
+        ),
+    )
+}
+
+/// Why [`read_in`] or [`read`] failed, as a clause about the file ("it isn't
+/// UTF-8 text, …") for the person reading the screen. Never names a path.
+#[must_use]
+pub fn read_problem(error: &std::io::Error) -> String {
+    match error.kind() {
+        std::io::ErrorKind::InvalidData => error.to_string(),
+        std::io::ErrorKind::WouldBlock => "it isn't downloaded to this device yet".to_string(),
+        kind => format!("it could not be read ({kind})"),
+    }
+}
+
+/// Read a config file named by a real path — one [`locate_conf`] found outside
+/// a local vault's root. Plain filesystem I/O that follows a symlink, exactly
+/// as before the vault seam: such a file is outside the vault by definition. Same strict decode and the
 /// same [`MAX_CONF_BYTES`] bound at the read as [`read_in`].
 ///
 /// # Errors
 /// Whatever opening or reading the file reports, or
-/// [`std::io::ErrorKind::InvalidData`] when it is larger than [`MAX_CONF_BYTES`].
+/// [`std::io::ErrorKind::InvalidData`] when it is larger than [`MAX_CONF_BYTES`]
+/// or is not UTF-8.
 pub fn read(path: &Path) -> std::io::Result<String> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -409,12 +461,9 @@ pub fn read(path: &Path) -> std::io::Result<String> {
         .take(MAX_CONF_BYTES + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_CONF_BYTES {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "the config file is larger than Ledgeline reads",
-        ));
+        return Err(too_large());
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    decode(bytes)
 }
 
 /// Where [`locate_conf`] found the config file in force.
@@ -422,14 +471,15 @@ pub fn read(path: &Path) -> std::io::Result<String> {
 pub enum ConfFile {
     /// Inside the vault: read it with [`read_in`].
     InVault(VaultPath),
-    /// Above the vault root, on a vault with a real directory behind it: read it
-    /// with [`read`]. `levels` is how many directories above the starting
-    /// directory it sits — what a relative `../hledger.conf` handle needs.
-    AboveVault { path: PathBuf, levels: usize },
+    /// Outside the vault, on a vault with a real directory behind it: above its
+    /// root, or in it as a link that leads out. Read it with [`read`]. `levels`
+    /// is how many directories above the starting directory it sits — what a
+    /// relative `../hledger.conf` handle needs.
+    Outside { path: PathBuf, levels: usize },
 }
 
 /// The config file in force for `directory`, the way a terminal `hledger` run
-/// beside the journal finds it: [`locate_in`] inside the vault, then — only
+/// beside the journal finds it: each directory inside the vault, then — only
 /// when the vault has a real directory behind it ([`Vault::local_path`] of its
 /// root, i.e. the desktop) — the real directories ABOVE the vault root, nearest
 /// first, by plain filesystem `metadata` as before the vault seam. A vault with
@@ -443,8 +493,13 @@ pub enum ConfFile {
 /// here. [`locate_conf_for`] is the full lookup, and what the server uses.
 #[must_use]
 pub fn locate_conf(vault: &dyn Vault, directory: &VaultPath) -> Option<ConfFile> {
-    if let Some(found) = locate_in(vault, directory) {
-        return Some(ConfFile::InVault(found));
+    let inside = directory
+        .ancestors()
+        .take(MAX_ANCESTORS)
+        .enumerate()
+        .find_map(|(levels, dir)| in_directory(vault, &dir, levels));
+    if inside.is_some() {
+        return inside;
     }
     let native_root = vault.local_path(&VaultPath::root())?;
     let depth = directory.segments().count();
@@ -454,11 +509,8 @@ pub fn locate_conf(vault: &dyn Vault, directory: &VaultPath) -> Option<ConfFile>
         .take(MAX_ANCESTORS.saturating_sub(depth + 1))
         .enumerate()
         .map(|(above, dir)| (depth + above + 1, dir.join(CONF_NAME)))
-        .find(|(_, candidate)| {
-            std::fs::metadata(candidate)
-                .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_CONF_BYTES)
-        })
-        .map(|(levels, path)| ConfFile::AboveVault { path, levels })
+        .find(|(_, candidate)| is_conf(candidate))
+        .map(|(levels, path)| ConfFile::Outside { path, levels })
 }
 
 /// The user-level directories hledger falls back to when no `hledger.conf`
@@ -580,8 +632,8 @@ impl ConfOrigin {
 pub enum ConfSource {
     /// Inside the journal's vault: [`read_in`].
     InVault(VaultPath),
-    /// A real path outside it — above the vault root, or a user-level file:
-    /// [`read`].
+    /// A real path outside it — above the vault root, a link in it that leads
+    /// out, or a user-level file: [`read`].
     Native(PathBuf),
 }
 
@@ -645,7 +697,7 @@ pub fn locate_conf_for(
                     source: ConfSource::InVault(path),
                 }
             }
-            ConfFile::AboveVault { path, levels } => LocatedConf {
+            ConfFile::Outside { path, levels } => LocatedConf {
                 source: ConfSource::Native(path),
                 origin: ConfOrigin::Ledger { levels },
             },
@@ -659,12 +711,10 @@ pub fn locate_conf_for(
     .into_iter()
     .find_map(|(candidate, origin)| {
         let candidate = candidate?;
-        std::fs::metadata(&candidate)
-            .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_CONF_BYTES)
-            .then_some(LocatedConf {
-                source: ConfSource::Native(candidate),
-                origin,
-            })
+        is_conf(&candidate).then_some(LocatedConf {
+            source: ConfSource::Native(candidate),
+            origin,
+        })
     })
 }
 
@@ -886,7 +936,7 @@ pub fn conf_line(argument: &str) -> String {
 fn top_section_end(text: &str) -> usize {
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
-        let content = line.split('#').next().unwrap_or_default().trim();
+        let content = line.split('#').next().unwrap_or_default();
         if heading(content).is_some() {
             return offset;
         }
@@ -966,8 +1016,9 @@ pub enum DepthCommand {
     IncomeStatement,
     /// `[cashflow]` — the Cash Flow tab's depth control.
     CashFlow,
-    /// `[balance]` — the Net Worth tab's depth control (net worth is hledger's
-    /// `balance --historical` over assets and liabilities).
+    /// `[balance]` — the Accounts tab's depth control, and the Net Worth tab's
+    /// (net worth is hledger's `balance --historical` over assets and
+    /// liabilities).
     Balance,
 }
 
@@ -1282,8 +1333,7 @@ pub fn auto_enabled(text: &str) -> bool {
 ///
 /// A config file has no quoting, so whitespace and `#` cannot be written; a
 /// leading `-` would read as another option; an `=` makes the split ambiguous;
-/// and a regex hledger cannot compile makes it refuse every command — so one
-/// the `regex` crate rejects is refused here too.
+/// and a regex hledger cannot compile makes it refuse every command.
 #[must_use]
 pub fn regex_refusal(regex: &str) -> Option<&'static str> {
     if regex.is_empty() {
@@ -1303,12 +1353,8 @@ pub fn regex_refusal(regex: &str) -> Option<&'static str> {
     if regex.contains('=') {
         return Some("the account pattern contains `=`, which separates it from the depth");
     }
-    if regex::RegexBuilder::new(regex)
-        .case_insensitive(true)
-        .build()
-        .is_err()
-    {
-        return Some("the account pattern is not a valid regular expression");
+    if crate::rules::exec::regex::HRegex::compile(regex).is_err() {
+        return Some("the account pattern is not a regular expression hledger can read");
     }
     None
 }
@@ -1457,7 +1503,8 @@ pub fn with_option(
 /// `text` with every occurrence of `slot` removed from `section` (its last
 /// heading, for a command). A line left with nothing but whitespace is removed
 /// whole, its trailing comment with it; otherwise only the option's tokens go.
-/// Nothing to remove returns `text` byte-identical.
+/// Nothing to remove returns `text` byte-identical. A `[heading]` is never
+/// removed, only the option beside it.
 ///
 /// # Errors
 /// [`ConfWriteError::Hijacked`] or [`ConfWriteError::BadSection`].
@@ -1467,36 +1514,42 @@ pub fn without_option(
     slot: &ConfSlot,
 ) -> Result<String, ConfWriteError> {
     guard(text, section)?;
-    let lines = scan(text);
     let mut out = text.to_string();
-    // Back to front, so every earlier span is still where it was.
-    for found in in_section(text, &lines, section)
-        .into_iter()
-        .filter(|found| slot.holds(&found.what))
-        .rev()
-    {
-        let line = &lines[found.line];
-        let body_end = line.start + line.body.len();
-        let rest_blank = text[line.start..found.span.start].trim().is_empty()
-            && text[found.span.end..body_end].trim().is_empty();
-        let range = if rest_blank {
-            line.start..line.end
-        } else {
-            // The option and the whitespace after it — or, at the end of the
-            // body, the whitespace before it.
-            let after = text[found.span.end..body_end].len()
-                - text[found.span.end..body_end].trim_start().len();
-            if after > 0 && found.span.end + after < body_end {
-                found.span.start..found.span.end + after
-            } else {
-                let before = text[line.start..found.span.start].len()
-                    - text[line.start..found.span.start].trim_end().len();
-                found.span.start - before..found.span.end
-            }
-        };
+    // One at a time, each found in what the last removal left: two on one
+    // line would otherwise both claim the space between them.
+    while let Some(range) = removal(&out, section, slot) {
         out.replace_range(range, "");
     }
     Ok(out)
+}
+
+/// The bytes [`without_option`] removes for the last occurrence of `slot` in
+/// `section`, or `None` when there is none.
+fn removal(text: &str, section: &Section, slot: &ConfSlot) -> Option<std::ops::Range<usize>> {
+    let lines = scan(text);
+    let found = in_section(text, &lines, section)
+        .into_iter()
+        .rfind(|found| slot.holds(&found.what))?;
+    let line = &lines[found.line];
+    let body_end = line.start + line.body.len();
+    // A heading's own text is not blank, so its line stays.
+    let rest_blank = text[line.start..found.span.start].trim().is_empty()
+        && text[found.span.end..body_end].trim().is_empty();
+    Some(if rest_blank {
+        line.start..line.end
+    } else {
+        // The option and the whitespace after it — or, at the end of the
+        // body, the whitespace before it.
+        let after = text[found.span.end..body_end].len()
+            - text[found.span.end..body_end].trim_start().len();
+        if after > 0 && found.span.end + after < body_end {
+            found.span.start..found.span.end + after
+        } else {
+            let before = text[line.start..found.span.start].len()
+                - text[line.start..found.span.start].trim_end().len();
+            found.span.start - before..found.span.end
+        }
+    })
 }
 
 fn guard(text: &str, section: &Section) -> Result<(), ConfWriteError> {
@@ -1579,8 +1632,11 @@ struct Line<'a> {
     end: usize,
     /// The part before any `#` comment, without the terminator.
     body: &'a str,
+    /// The part of `body` that holds options: all of it, or what follows the
+    /// `]` of a heading.
+    options: &'a str,
     section: SectionAt,
-    /// It is a `[heading]` (and belongs to the section it opens).
+    /// It starts with a `[heading]` (and belongs to the section it opens).
     heading: bool,
 }
 
@@ -1598,9 +1654,9 @@ fn scan(text: &str) -> Vec<Line<'_>> {
             let raw = chunk.strip_suffix('\n').unwrap_or(chunk);
             let raw = raw.strip_suffix('\r').unwrap_or(raw);
             let body = raw.split('#').next().unwrap_or_default();
-            let opened = heading(body.trim());
-            if let Some(name) = &opened {
-                let section = Section::of_heading(name.clone());
+            let opened = heading(body);
+            if let Some((name, _)) = opened {
+                let section = Section::of_heading(name.to_string());
                 let count = seen.entry(section.clone()).or_insert(0);
                 *count += 1;
                 current = SectionAt {
@@ -1612,6 +1668,7 @@ fn scan(text: &str) -> Vec<Line<'_>> {
                 start,
                 end: offset,
                 body,
+                options: opened.map_or(body, |(_, options)| options),
                 section: current.clone(),
                 heading: opened.is_some(),
             }
@@ -1687,11 +1744,8 @@ struct Occurrence {
 fn occurrences(text: &str, lines: &[Line<'_>]) -> Vec<Occurrence> {
     let mut out = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        if line.heading {
-            continue;
-        }
         let tokens: Vec<(usize, &str)> = line
-            .body
+            .options
             .split_whitespace()
             .map(|token| (token.as_ptr() as usize - text.as_ptr() as usize, token))
             .collect();
@@ -1828,17 +1882,12 @@ mod tests {
         std::fs::write(outer.join(CONF_NAME), "--alias=a=b\n").unwrap();
         let vault = LocalVault::new(&books);
         match locate_conf(&vault, &VaultPath::root()) {
-            Some(ConfFile::AboveVault { path, levels }) => {
+            Some(ConfFile::Outside { path, levels }) => {
                 assert_eq!(levels, 1);
                 assert_eq!(read(&path).unwrap(), "--alias=a=b\n");
             }
             other => panic!("expected the parent's config, got {other:?}"),
         }
-        assert_eq!(
-            locate_in(&vault, &VaultPath::root()),
-            None,
-            "not in the vault"
-        );
         // One beside the journal wins over the one above.
         std::fs::write(books.join(CONF_NAME), "").unwrap();
         assert_eq!(
@@ -1878,6 +1927,40 @@ mod tests {
             std::io::ErrorKind::InvalidData
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// hledger refuses every command under a pattern it can't read (2.0.99).
+    #[test]
+    fn a_depth_pattern_is_refused_when_hledger_cannot_read_it() {
+        for refused in ["inv(?:a)", "(?i)inv", "a*?", "a|", "a{2", "("] {
+            assert!(regex_refusal(refused).is_some(), "{refused}");
+        }
+        for read in [
+            "inv",
+            "assets:[[:alpha:]]+:inv",
+            "^a(:|$)",
+            r"\<inv\>",
+            "{a",
+        ] {
+            assert_eq!(regex_refusal(read), None, "{read}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_is_refused_as_hledger_refuses_it() {
+        let scratch = Scratch::new("latin1");
+        let path = scratch.0.join(CONF_NAME);
+        std::fs::write(&path, b"# caf\xe9\n--alias=a=b\n").unwrap();
+        let vault = LocalVault::new(&scratch.0);
+        for error in [
+            read(&path).unwrap_err(),
+            read_in(&vault, &VaultPath::new(CONF_NAME).unwrap()).unwrap_err(),
+        ] {
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+            assert!(read_problem(&error).contains("UTF-8"), "{error}");
+        }
+        // Still the file in force: hledger refuses it rather than look further.
+        assert!(locate_conf(&vault, &VaultPath::root()).is_some());
     }
 
     #[test]
@@ -2138,6 +2221,52 @@ mod tests {
         assert_eq!(locate_conf_for(&vault, &VaultPath::root(), &user), None);
     }
 
+    /// hledger follows a link beside the journal wherever it leads; a dangling
+    /// one, or one to a directory, it passes over (verified, 2.0.99).
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_books_folder_is_followed_on_the_desktop_only() {
+        use std::os::unix::fs::symlink;
+        let scratch = Scratch::new("link-out");
+        let books = scratch.0.join("books");
+        let dotfiles = scratch.0.join("dotfiles");
+        std::fs::create_dir_all(books.join("2026")).unwrap();
+        std::fs::create_dir_all(&dotfiles).unwrap();
+        std::fs::write(dotfiles.join("h.conf"), "--auto\n").unwrap();
+        std::fs::write(scratch.0.join(CONF_NAME), "--depth 9\n").unwrap();
+        let link = books.join(CONF_NAME);
+        symlink("../dotfiles/h.conf", &link).unwrap();
+        let desktop = LocalVault::new(&books).following_links_out();
+        let year = VaultPath::new("2026").unwrap();
+        let find = |vault: &dyn Vault| locate_conf_for(vault, &year, &UserConfDirs::default());
+
+        let found = find(&desktop).unwrap();
+        assert_eq!(found.handle(), "../hledger.conf");
+        assert_eq!(found.read(&desktop).unwrap(), "--auto\n");
+        assert!(matches!(found.source, ConfSource::Native(_)));
+
+        // A vault that keeps to its folder (a phone's) passes over the link.
+        let kept = LocalVault::new(&books);
+        assert_eq!(find(&kept).unwrap().handle(), "../../hledger.conf");
+
+        // Nearest first: a file nearer the journal than the link wins…
+        std::fs::write(books.join("2026").join(CONF_NAME), "").unwrap();
+        assert_eq!(find(&desktop).unwrap().handle(), "hledger.conf");
+        std::fs::remove_file(books.join("2026").join(CONF_NAME)).unwrap();
+
+        // …and what isn't a readable config is passed over for the next.
+        for target in ["../dotfiles", "../dotfiles/missing.conf"] {
+            std::fs::remove_file(&link).unwrap();
+            symlink(target, &link).unwrap();
+            assert_eq!(find(&desktop).unwrap().handle(), "../../hledger.conf");
+        }
+        std::fs::remove_file(&link).unwrap();
+        symlink("../dotfiles/h.conf", &link).unwrap();
+        let cap = usize::try_from(MAX_CONF_BYTES).unwrap();
+        std::fs::write(dotfiles.join("h.conf"), "#".repeat(cap + 1)).unwrap();
+        assert_eq!(find(&desktop).unwrap().handle(), "../../hledger.conf");
+    }
+
     #[test]
     fn an_above_root_file_reports_its_levels_as_a_relative_handle() {
         let scratch = Scratch::new("levels");
@@ -2302,6 +2431,46 @@ mod tests {
         );
     }
 
+    /// Each line verified against hledger 2.0.99: the first `]` ends the
+    /// heading, whose name is trimmed, and the rest of the line is the
+    /// section's first options.
+    #[test]
+    fn options_on_a_heading_line_belong_to_its_section() {
+        let depth_of = |text: &str| {
+            let settings = ConfSettings::read(text);
+            (
+                settings.general.all,
+                settings.written(Some(DepthCommand::Balance)).all,
+            )
+        };
+        for text in [
+            "[balance] --depth 1\n",
+            "[balance]--depth 1\n",
+            "[balance]\t--depth 1 # x\n",
+            " [ balance ] --depth=1\r\n",
+            "[balance] [cashflow] --depth 1\n",
+            "[balance]# --auto\n--depth 1\n",
+        ] {
+            assert_eq!(depth_of(text), (None, Some(1)), "{text:?}");
+            assert_eq!(hijacks_command(text), None, "{text:?}");
+            assert!(!auto_enabled(text), "{text:?}");
+        }
+        // Not a heading: brackets after something else on the line.
+        assert_eq!(depth_of("--auto [balance] --depth 1\n"), (Some(1), None));
+        // A name ends at the first `]`, so this section is `[bal]`.
+        assert_eq!(depth_of("[bal]ance] --depth 1\n"), (None, None));
+        // The last heading of a name is still the one read.
+        assert_eq!(depth_of("[balance] --depth 1\n[balance]\n"), (None, None));
+
+        assert!(auto_enabled("[general] --auto\n"));
+        assert_eq!(hijacks_command("[general] bs\n").as_deref(), Some("bs"));
+        assert_eq!(hijacks_command("--auto\n[balance] foo\n"), None);
+        assert_eq!(
+            alias_arguments("[import] --alias a=b\n--alias=c=d\n", IMPORT_COMMAND),
+            vec!["a=b", "c=d"]
+        );
+    }
+
     #[test]
     fn an_explicit_general_heading_discards_the_options_above_it() {
         // hledger: depth 1 and NO generated postings (assets 100, not 200).
@@ -2394,6 +2563,82 @@ mod tests {
 
     fn command(name: &str) -> Section {
         Section::Command(name.to_string())
+    }
+
+    #[test]
+    fn options_beside_a_heading_are_edited_there_and_the_heading_stays() {
+        let depth = |n| ManagedOption::Depth(n);
+        let text = "--pretty\n[balancesheet] --depth 1 # mine\n";
+        assert_eq!(
+            with_option(text, &command("balancesheet"), &depth(2)).unwrap(),
+            "--pretty\n[balancesheet] --depth 2 # mine\n"
+        );
+        assert_eq!(
+            without_option(text, &command("balancesheet"), &ConfSlot::Depth).unwrap(),
+            "--pretty\n[balancesheet] # mine\n"
+        );
+        // The general section's depth is another option: not there to clear,
+        // and added above the heading.
+        assert_eq!(
+            without_option(text, &general(), &ConfSlot::Depth).unwrap(),
+            text
+        );
+        assert_eq!(
+            with_option(text, &general(), &depth(3)).unwrap(),
+            "--pretty\n--depth 3\n[balancesheet] --depth 1 # mine\n"
+        );
+        // Nothing but the option is on the line, and the heading still stays.
+        for (before, after) in [
+            ("[balance]--depth 1\n", "[balance]\n"),
+            ("[balance] --depth 1\n", "[balance]\n"),
+            (
+                "[balance] --depth 1 --depth 2 --tree\r\n",
+                "[balance] --tree\r\n",
+            ),
+            ("  [ balance ]\t--depth 1", "  [ balance ]"),
+        ] {
+            assert_eq!(
+                without_option(before, &command("balance"), &ConfSlot::Depth).unwrap(),
+                after,
+                "{before:?}"
+            );
+        }
+        // A new option goes on its own line under the heading.
+        assert_eq!(
+            with_option(
+                "[balance] --tree\n\n[cashflow]\n",
+                &command("balance"),
+                &depth(1)
+            )
+            .unwrap(),
+            "[balance] --tree\n--depth 1\n\n[cashflow]\n"
+        );
+        assert_eq!(
+            with_aliases("[general] --auto\n[import] --alias a=b\n", &["c=d".into()]),
+            "[general] --auto\n--alias=c=d\n[import] --alias a=b\n"
+        );
+    }
+
+    #[test]
+    fn removing_two_of_an_option_from_one_line_keeps_the_next_line() {
+        for (before, after) in [
+            ("--auto --depth 1 --depth 2\n--tree\n", "--auto\n--tree\n"),
+            ("--depth 1 --depth 2\n--tree\n", "--tree\n"),
+        ] {
+            assert_eq!(
+                without_option(before, &general(), &ConfSlot::Depth).unwrap(),
+                after
+            );
+        }
+        assert_eq!(
+            without_option(
+                "[balance] --depth 1 --depth 2\n[cashflow]\n",
+                &command("balance"),
+                &ConfSlot::Depth
+            )
+            .unwrap(),
+            "[balance]\n[cashflow]\n"
+        );
     }
 
     #[test]

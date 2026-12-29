@@ -1016,7 +1016,11 @@ fn rank_stage(state: &AppState, staged: &Stage, data: &Tabular) -> Ranked {
     // a lie about the very thing this feature exists to make visible.
     let aliases = AliasArguments::merge(
         aliases::arguments(&snapshot.journal),
+        // One that can't be read stops the dry run, which says why; the
+        // upload itself has nothing to refuse.
         conf_in_force(&location, &state.app_dirs().hledger_conf)
+            .ok()
+            .flatten()
             .map(|conf| conf.aliases)
             .unwrap_or_default(),
     )
@@ -1791,7 +1795,7 @@ fn compare_previews(
     // The rows THIS import would write, as the dry run counts them: what the
     // journal already holds by id taken out.
     let snapshot = state.snapshot();
-    let index = reimport::build_index(&snapshot.journal, reimport::ID_TAG);
+    let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
     let importable = |proposal: &str| -> Result<(String, ledgeline_core::Journal), String> {
         let parsed = ledgeline_core::parse_journal(proposal, "proposed")
             .map_err(|error| error.to_string())?;
@@ -2626,7 +2630,7 @@ fn cli_import_qb_journal(
         .as_deref()
         .map(cli_account_list)
         .transpose()?;
-    let journal = Arc::clone(&state.snapshot().journal);
+    let journal = Arc::clone(&state.snapshot().raw);
     let mode = crate::qb_journal_api::mode_for(&parsed, &journal, requested)?;
     let list_ref = list.as_ref().map(|(_, list)| list);
     let (batch, declaring) = cli_declare_batch(&journal, &parsed, mode, list_ref)?;
@@ -3113,7 +3117,8 @@ fn run_write_conf(
     if !target.writable {
         return Err(AppError::BadRequest(format!(
             "{} cannot be written: a config file must be a readable regular file in your \
-             journal's own directory, not a symlink or a directory, and no larger than {} KiB",
+             journal's own directory, not a symlink or a directory, UTF-8 text, and no larger than \
+             {} KiB",
             quoted(&target.id),
             hledger_conf::MAX_CONF_BYTES / 1024
         )));

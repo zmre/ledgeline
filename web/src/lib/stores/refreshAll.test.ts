@@ -15,12 +15,15 @@
 import {describe, expect, it, vi, beforeEach, afterEach} from "vitest";
 import {readFileSync} from "node:fs";
 import {accountListing, accountsStore} from "#lib/accounts/accountsStore.svelte.js";
+import {autoRules, ensureAutoRules} from "#lib/autoRules/store.svelte.js";
 import {aliasListing, aliasStore} from "#lib/imports/aliasStore.svelte.js";
 import {importStore} from "#lib/imports/importStore.svelte.js";
 import {openRules, rulesIndex, rulesStore} from "#lib/imports/rulesStore.svelte.js";
 import {CAPABILITIES} from "#lib/testing/importFixtures.js";
+import {AUTO_RULES_LISTING} from "#lib/testing/autoRow.js";
 import {FAKE_ENGINE, journalInfoBody} from "#lib/testing/fakeEngine.js";
 import {holdingsData, holdingsScope} from "./holdings.svelte";
+import {journal} from "./journal.svelte";
 import {pricesStore} from "./prices.svelte";
 import {settings} from "./settings.svelte";
 import {currentRefreshState, holdUnsavedEdits, REFRESH_TARGETS, refreshEverything, refreshPlan} from "./refreshAll";
@@ -129,6 +132,7 @@ function respond(url: string): Response {
     // route), which would otherwise swallow this one too.
     if (url.split("?")[0]?.endsWith("/api/accounts")) return json(ACCOUNT_LISTING);
     if (url.endsWith("/api/hledger-conf")) return json(HLEDGER_CONF);
+    if (url.endsWith("/api/auto-rules")) return json(AUTO_RULES_LISTING);
     if (url.endsWith("/api/rules")) return json(RULES_INDEX);
     // The preview is decoration and `loadPreview` swallows its failure, so it is
     // deliberately left to 404 — a document that loaded must not be lost with it.
@@ -181,13 +185,14 @@ describe("UNIT refreshAll — the plan", () => {
         expect(refreshPlan({openRulesId: "a.rules", unsaved: []})).toEqual([...REFRESH_TARGETS]);
     });
 
-    it("names the journal, the rules index, the open document, the aliases, the accounts, the hledger config, the capabilities, the import's dry run, the prices and the holdings", () => {
+    it("names the journal, the rules index, the open document, the aliases, the accounts, the hledger config, the capabilities, the import's dry run, the automatic posting rules, the prices and the holdings", () => {
         // The list IS the definition of "everything". Pinning it is what makes
         // dropping one a failing test rather than a quiet regression — the exact
         // shape of the bug this module was written for.
         expect([...REFRESH_TARGETS].sort()).toEqual([
             "accounts",
             "aliases",
+            "autoRules",
             "hledgerConf",
             "holdings",
             "importCapabilities",
@@ -230,6 +235,10 @@ describe("UNIT refreshAll — a press, against an app that has already loaded", 
         // status's own (nonce, url) key and loads the report behind the table.
         await pricesStore.ensureStatus(FAKE_ENGINE, settings.serverNonce);
         await holdingsData.load(FAKE_ENGINE, holdingsScope.value);
+        // …and Settings › Automatic postings, keyed on the journal's generation.
+        await journal.refresh({force: true});
+        ensureAutoRules(FAKE_ENGINE, journal.generation);
+        await vi.waitFor(() => expect(autoRules.status).toBe("ready"));
         seen = [];
     }
 
@@ -241,6 +250,7 @@ describe("UNIT refreshAll — a press, against an app that has already loaded", 
         await aliasStore.ensureListing(FAKE_ENGINE, settings.serverNonce);
         await accountsStore.ensureListing(FAKE_ENGINE, settings.serverNonce);
         await pricesStore.ensureStatus(FAKE_ENGINE, settings.serverNonce);
+        ensureAutoRules(FAKE_ENGINE, journal.generation);
 
         expect(seen).toEqual([]);
     });
@@ -259,6 +269,7 @@ describe("UNIT refreshAll — a press, against an app that has already loaded", 
         expect(hits("/api/aliases")).toBe(1);
         expect(hits("/api/accounts")).toBe(1);
         expect(hits("/api/hledger-conf")).toBe(1);
+        expect(hits("/api/auto-rules")).toBe(1);
         expect(hits("/api/import/capabilities")).toBe(1);
         expect(hits("/api/journal")).toBe(1);
     });

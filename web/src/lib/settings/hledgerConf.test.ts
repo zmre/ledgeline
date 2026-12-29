@@ -67,6 +67,15 @@ describe("UNIT hledgerConfModel", () => {
         expect(errors.some((e) => e.includes("listed twice"))).toBe(true);
     });
 
+    it("says which row a problem is on, so no two messages are the same", () => {
+        const form = toForm(conf);
+        form.sections.balancesheet.overrides = [{regex: "x", depth: "1"}, blankOverride(), blankOverride()];
+        const errors = validateForm(form);
+        expect(errors).toHaveLength(4);
+        expect(new Set(errors).size).toBe(4);
+        expect(errors[0]).toBe("Balance Sheet, per-account depth 2: the account pattern is empty.");
+    });
+
     it("mirrors the engine's regex refusals", () => {
         for (const bad of ["", "a b", "a#b", "-a", "a=b", "("]) expect(regexProblem(bad), bad).not.toBeNull();
         expect(regexProblem("^assets:inv(:|$)")).toBeNull();

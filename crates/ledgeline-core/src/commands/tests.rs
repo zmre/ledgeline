@@ -130,6 +130,24 @@ fn what_hledger_refuses_on_every_read_refuses_the_report() {
 }
 
 #[test]
+fn a_rule_with_only_a_balance_refuses_a_report_under_auto_alone() {
+    // hledger 2.0.99, 2026-12-28.
+    let a = journal(
+        "a.journal",
+        "2026-01-01 lunch\n    expenses:food  $11\n    assets:cash\n\n\
+         = expenses:food\n    assets:cash  = $-11\n",
+    );
+    assert_eq!(descriptions(&printed(&[&a], &[], &[])), ["lunch"]);
+    let error =
+        over(print, &[&a], &options(&["--auto"], &[]).expect("options")).expect_err("refused");
+    assert!(
+        matches!(&error, CommandError::Invalid(message)
+            if message.contains("Balance assignments and auto postings may not be combined")),
+        "{error}"
+    );
+}
+
+#[test]
 fn csv_data_that_was_not_read_refuses_the_report() {
     // As hledger does when it can't convert the data either; as something
     // this engine can't answer when hledger might.

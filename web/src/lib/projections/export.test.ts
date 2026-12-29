@@ -60,6 +60,21 @@ describe("UNIT projections/export", () => {
         expect(projectionExport("journal", projectionFixture(), CONTEXT)).toBeNull();
     });
 
+    it("names the sheet after the reading, and keeps any scenario name whole in the title row", async () => {
+        const ready = projectionFixture({accounts: accountsFixture(), journal: journalFixture()});
+        const scenarioName = "Plan A/B: raise? [draft] *with* O'Brien\\Co";
+        for (const compare of [null, compareFixture({accounts: accountsFixture()})]) {
+            for (const tab of PROJECTION_TABS) {
+                if (compare !== null && tab === "journal") continue;
+                const {title, build} = projectionExport(tab, ready, {...CONTEXT, scenarioName, compare})!;
+                const [ws] = (await build()).worksheets;
+                expect(title, tab).toContain(` — ${scenarioName}`);
+                expect(ws!.getCell("A1").value, tab).toBe(title);
+                expect(ws!.name, tab).toBe(tab === "journal" ? "Journal" : title.split(" — ")[0]);
+            }
+        }
+    });
+
     it("writes the balance sheet with its forecast columns marked, actuals not", async () => {
         const {workbook} = await built("bs");
         // The money columns: the extras column's heading quotes the last one.
@@ -82,15 +97,38 @@ describe("UNIT projections/export", () => {
         }
     });
 
-    it("writes the runway: the real opening balance, then each forecast period's closing cash", async () => {
+    it("writes the runway the chart shows: the actual months, the opening balance, then the projected ones", async () => {
         const {workbook, download} = await built("cash");
         const ws = workbook.worksheets[0]!;
         expect(ws.getCell("A2").value).toBe(CONTEXT.runwaySentence);
         expect(download.params).toBe(CONTEXT.runwaySentence);
+        // The file name's months are the sheet's: June to September.
+        expect(download.filename).toContain("runway-2026-06-01-to-2026-09-30");
         expect(headers(ws)).toEqual(["Period", "Cash ($)"]);
-        expect([ws.getCell("A5").value, ws.getCell("B5").value]).toEqual(["Opening balance (actual)", 10000]);
-        expect([ws.getCell("A6").value, ws.getCell("B6").value]).toEqual(["2026-08", 14800]);
-        expect([ws.getCell("A7").value, ws.getCell("B7").value]).toEqual(["2026-09", 19600]);
+        const rows = [5, 6, 7, 8, 9].map((row) => [ws.getCell(row, 1).value, ws.getCell(row, 2).value]);
+        expect(rows).toEqual([
+            ["Jun 2026", 8000],
+            ["Jul 2026", 10000],
+            ["Opening balance (actual)", 10000],
+            [`Aug 2026${PROJECTED_SUFFIX}`, 14800],
+            [`Sep 2026${PROJECTED_SUFFIX}`, 19600],
+        ]);
+        expect(ws.rowCount).toBe(9);
+    });
+
+    it("starts the runway at the opening balance when no actual months are shown", async () => {
+        const full = projectionFixture();
+        const {workbook, download} = await built("cash", CONTEXT, {
+            projectedFrom: 0,
+            cash: {...full.cash, history: []},
+            balanceSheet: {...full.balanceSheet, columns: full.balanceSheet.columns.slice(2)},
+        });
+        expect(download.filename).toContain("runway-2026-08-01-to-2026-09-30");
+        expect(texts(workbook).filter((text) => /2026|Opening/.test(text))).toEqual([
+            "Opening balance (actual)",
+            `Aug 2026${PROJECTED_SUFFIX}`,
+            `Sep 2026${PROJECTED_SUFFIX}`,
+        ]);
     });
 
     it("writes the accounts, each section read its own way, the Δ a number", async () => {

@@ -1297,6 +1297,8 @@ export interface WireScenarioIn {
     autoRules: ({block: number | null; key: string; raw: string} | {block: number | null; key: string; form: WireAutoRuleFormIn})[];
     /** The scenario file's own account types, handed back as the engine served them. Optional for older bodies. */
     accountTypes?: Record<string, string>;
+    /** The scenario file's own directives, handed back as the engine served them. Optional for older bodies. */
+    declarations?: string;
     /**
      * The file's pieces in order. ABSENT means "derive it", which
      * keeps every comment, disabled entry and piece of file text where it is in

@@ -168,10 +168,26 @@ pub(super) fn shown(
     depth: usize,
     columns: usize,
 ) -> Vec<PeriodRow> {
+    shown_where(rows, known, depth, columns, &has_a_figure)
+}
+
+/// Whether any of `row`'s columns is non-zero.
+pub(super) fn has_a_figure(row: &PeriodRow) -> bool {
+    row.values.iter().any(|ma| !ma.is_zero())
+}
+
+/// [`shown`], with `live` deciding which rows are shown for themselves.
+pub(super) fn shown_where(
+    rows: Vec<PeriodRow>,
+    known: Option<&[String]>,
+    depth: usize,
+    columns: usize,
+    live: &dyn Fn(&PeriodRow) -> bool,
+) -> Vec<PeriodRow> {
     let Some(known) = known else {
         let live: BTreeSet<String> = rows
             .iter()
-            .filter(|row| row.values.iter().any(|ma| !ma.is_zero()))
+            .filter(|row| live(row))
             .flat_map(|row| ancestors(&row.account, depth))
             .collect();
         return rows

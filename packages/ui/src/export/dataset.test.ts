@@ -67,5 +67,9 @@ describe("UNIT buildDatasetWorkbook", () => {
         expect(sheetName("x".repeat(40))).toHaveLength(31);
         expect(sheetName("***")).toBe("Result");
         expect(sheetName("Notes")).toBe("Result");
+        // Excel keeps "History" for itself, and takes no quotation mark at either end.
+        expect(sheetName("History")).toBe("Result");
+        expect(sheetName("'Rent' and 'food'")).toBe("Rent' and 'food");
+        expect(sheetName("Projected Income Statement — O'Brien")).toBe("Projected Income Statement — O");
     });
 });

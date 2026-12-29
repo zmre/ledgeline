@@ -13,6 +13,7 @@
 // live here so the screen and the workbook can never disagree about which
 // transactions match or what a posting came from.
 
+import type {MixedAmount} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import {
     buildBalanceSheetWorkbook,
@@ -23,6 +24,7 @@ import {
     buildRunwayCompareWorkbook,
     buildRunwayWorkbook,
     downloadWorkbook,
+    type RunwayRow,
 } from "#lib/export/xlsx.js";
 import {accountsCompareRows, balanceSheetCompareRows, cashFlowCompareRows, incomeStatementCompareRows} from "./compareExport";
 import type {ProjectionTab} from "./params";
@@ -142,11 +144,13 @@ export function projectionExport(tab: ProjectionTab, projection: Projection, con
     const named = context.scenarioName.trim() === "" ? "" : ` — ${context.scenarioName.trim()}`;
     const title = `${TAB_TITLES[tab]}${named}`;
     const actuals = projection.projectedFrom;
+    // The sheet is named for the reading alone: Excel cuts a name at 31
+    // characters, and the title row holds the scenario's in full.
+    const meta = (params: string) => ({title, params, sheet: TAB_TITLES[tab]});
     const window =
         columns.length === 0
             ? ""
             : `${columns[0]!.from} to ${columns.at(-1)!.to}; ${actuals} actual period${actuals === 1 ? "" : "s"}, then projected (columns marked "${PROJECTED_SUFFIX.trim()}")`;
-    const meta = (params: string) => ({title, params});
     const finish = (params: string, build: () => Promise<import("exceljs").Workbook>): ProjectionExport => ({
         title,
         params,
@@ -157,18 +161,7 @@ export function projectionExport(tab: ProjectionTab, projection: Projection, con
 
     switch (tab) {
         case "cash":
-            return finish(context.runwaySentence, () =>
-                buildRunwayWorkbook(
-                    {
-                        buckets: projection.buckets,
-                        opening: projection.cash.opening,
-                        closing: projection.cash.values,
-                        openingLabel: "Opening balance (actual)",
-                    },
-                    meta(context.runwaySentence),
-                    context.base
-                )
-            );
+            return finish(context.runwaySentence, () => buildRunwayWorkbook(runwayRows(projection), meta(context.runwaySentence), context.base));
         case "bs":
             return finish(window, () =>
                 buildBalanceSheetWorkbook({...projection.balanceSheet, columns: markProjected(projection.balanceSheet.columns, actuals)}, meta(window))
@@ -193,6 +186,14 @@ export function projectionExport(tab: ProjectionTab, projection: Projection, con
         case "journal":
             return projection.journal === null ? null : journalExport(projection.journal, context, title, "", finish);
     }
+}
+
+/** The runway chart's columns as rows, under its labels: the actual periods, the opening balance, then the projected ones. */
+function runwayRows(projection: Projection): RunwayRow[] {
+    const {history, opening, values} = projection.cash;
+    const labels = markProjected(projection.balanceSheet.columns, projection.projectedFrom).map((column) => column.label);
+    const row = (cash: MixedAmount, at: number): RunwayRow => ({label: labels[at] ?? "", cash});
+    return [...history.map(row), {label: "Opening balance (actual)", cash: opening, bold: true}, ...values.map((cash, i) => row(cash, history.length + i))];
 }
 
 /** The Journal reading's download: the listed generated transactions, `note` added to the period line. */
@@ -242,7 +243,7 @@ function compareExport(tab: ProjectionTab, compare: Comparison, context: ExportC
     const named = context.scenarioName.trim() === "" ? "" : ` — ${context.scenarioName.trim()}`;
     const title = `${COMPARE_TITLES[tab]}${named}`;
     const window = `${split} actual period${split === 1 ? "" : "s"} from ${compare.from}, compared with the scenario projected on ${compare.from}`;
-    const meta = (params: string) => ({title, params});
+    const meta = (params: string) => ({title, params, sheet: COMPARE_TITLES[tab]});
     const finish = (params: string, build: () => Promise<import("exceljs").Workbook>): ProjectionExport => ({
         title,
         params,

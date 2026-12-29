@@ -156,10 +156,17 @@ export function labelCell(ws: Worksheet, rowIx: number, label: string, indent: n
 /** Characters Excel refuses in a sheet name. */
 const SHEET_NAME_FORBIDDEN = /[[\]:*?/\\]/g;
 
-/** A title as a sheet name: Excel's forbidden characters dropped, at most 31 characters, never empty. */
+/** Sheet names taken already: a dataset's own Notes sheet, and the one Excel keeps for itself. */
+const SHEET_NAME_RESERVED = new Set(["notes", "history"]);
+
+/**
+ * A title as a sheet name: Excel's forbidden characters dropped, at most 31
+ * characters, no quotation mark at either end, never empty.
+ */
 export function sheetName(title: string, fallback = "Result"): string {
-    const name = title.replace(SHEET_NAME_FORBIDDEN, " ").replace(/\s+/g, " ").trim().slice(0, 31).trim();
-    return name === "" || name.toLowerCase() === "notes" ? fallback : name;
+    const short = title.replace(SHEET_NAME_FORBIDDEN, " ").replace(/\s+/g, " ").trim().slice(0, 31);
+    const name = short.replace(/^['\s]+|['\s]+$/g, "");
+    return name === "" || SHEET_NAME_RESERVED.has(name.toLowerCase()) ? fallback : name;
 }
 
 /**

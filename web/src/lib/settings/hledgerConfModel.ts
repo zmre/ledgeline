@@ -5,6 +5,7 @@
 // set", which a number cannot say), and a section is only sent when it
 // changed, so a save touches exactly the lines the user touched.
 
+import {hledgerRegExp} from "./hledgerRegex";
 import {CONF_SECTIONS, type ConfSection, type DepthSpec, type HledgerConf, type RegexDepth, type SaveHledgerConfBody} from "./hledgerConfTypes";
 
 /** The deepest depth the engine writes (`conf_api::MAX_DEPTH`). */
@@ -32,7 +33,7 @@ export const SECTION_LABELS: Record<ConfSection, string> = {
     balancesheet: "Balance Sheet",
     incomestatement: "P&L",
     cashflow: "Cash Flow",
-    balance: "Net Worth",
+    balance: "Net Worth and Accounts",
 };
 
 /** What a section's depth does on screen — BS/P&L have no depth control, so it opens their groups instead. */
@@ -43,7 +44,7 @@ export const SECTION_EFFECT: Record<ConfSection, string> = {
     cashflow:
         "The Cash Flow tab's default depth (a depth in the URL still wins). Per-account depths are written for hledger; the tab's single depth control uses the plain one.",
     balance:
-        "The Net Worth tab's default depth (hledger's `balance` command; a depth in the URL still wins). Per-account depths are written for hledger; the tab uses the plain one.",
+        "The Net Worth and Accounts tabs' default depth (hledger's `balance` command; a depth in the URL still wins). Per-account depths are written for hledger; the tabs use the plain one.",
 };
 
 function sectionForm(spec: DepthSpec): SectionForm {
@@ -80,15 +81,10 @@ export function regexProblem(regex: string): string | null {
     if (regex.includes("#")) return "contains #, which starts a comment in a config file";
     if (regex.startsWith("-")) return "starts with -, which hledger would read as an option";
     if (regex.includes("=")) return "contains =, which separates it from the depth";
-    try {
-        new RegExp(regex, "i");
-    } catch {
-        return "is not a valid regular expression";
-    }
-    return null;
+    return hledgerRegExp(regex) === null ? "is not a regular expression hledger can read" : null;
 }
 
-/** Every reason the form cannot be saved as it stands, one sentence each. */
+/** Every reason the form cannot be saved as it stands, one sentence each, naming the row it is about. */
 export function validateForm(form: ConfForm): string[] {
     const errors: string[] = [];
     for (const section of CONF_SECTIONS) {
@@ -96,13 +92,14 @@ export function validateForm(form: ConfForm): string[] {
         const label = SECTION_LABELS[section];
         if (all.trim() !== "" && parseDepth(all) === null) errors.push(`${label}: the depth must be a whole number from 0 to ${MAX_CONF_DEPTH}, or empty.`);
         const seen = new Set<string>();
-        for (const override of overrides) {
+        for (const [at, override] of overrides.entries()) {
+            const row = `${label}, per-account depth ${at + 1}`;
             const regex = override.regex.trim();
             const problem = regexProblem(regex);
-            if (problem !== null) errors.push(`${label}: the account pattern ${JSON.stringify(regex)} ${problem}.`);
-            if (parseDepth(override.depth) === null)
-                errors.push(`${label}: the depth for ${JSON.stringify(regex)} must be a whole number from 0 to ${MAX_CONF_DEPTH}.`);
-            if (seen.has(regex)) errors.push(`${label}: the account pattern ${JSON.stringify(regex)} is listed twice.`);
+            const pattern = regex === "" ? "the account pattern" : `the account pattern ${JSON.stringify(regex)}`;
+            if (problem !== null) errors.push(`${row}: ${pattern} ${problem}.`);
+            if (parseDepth(override.depth) === null) errors.push(`${row}: the depth must be a whole number from 0 to ${MAX_CONF_DEPTH}.`);
+            if (regex !== "" && seen.has(regex)) errors.push(`${row}: ${pattern} is listed twice.`);
             seen.add(regex);
         }
     }

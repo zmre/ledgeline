@@ -2,12 +2,15 @@
 //! `MemVault`, the read and edit routes through it, and `refresh()` — the
 //! change check a host with no file watcher calls.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use ledgeline::{AppState, Refreshed, router_with_state};
-use ledgeline_core::vault::{Availability, MemVault, Vault, VaultPath};
+use ledgeline_core::vault::{
+    Availability, Entry, MemVault, Revision, Vault, VaultError, VaultPath,
+};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -141,4 +144,100 @@ async fn a_journal_still_in_the_cloud_cannot_be_opened_until_downloaded() {
     assert!(error.to_string().contains("not downloaded"), "{error}");
     vault.request_download(&[vp("books/2026.journal")]);
     AppState::from_vault(shared, vp("books/main.journal")).expect("opens once local");
+}
+
+/// The books of a sync app that replaces `2026.journal` with a half-written
+/// copy right after Ledgeline writes the main file.
+#[derive(Debug)]
+struct Syncing(MemVault);
+
+impl Vault for Syncing {
+    fn root(&self) -> &Path {
+        self.0.root()
+    }
+    fn stat(&self, path: &VaultPath) -> Result<Option<Entry>, VaultError> {
+        self.0.stat(path)
+    }
+    fn list_dir(&self, dir: &VaultPath, cap: Option<usize>) -> Result<Vec<Entry>, VaultError> {
+        self.0.list_dir(dir, cap)
+    }
+    fn canonicalize(&self, path: &VaultPath) -> Result<VaultPath, VaultError> {
+        self.0.canonicalize(path)
+    }
+    fn read_prefix(&self, path: &VaultPath, max_len: u64) -> Result<Vec<u8>, VaultError> {
+        self.0.read_prefix(path, max_len)
+    }
+    fn read_pinned(
+        &self,
+        path: &VaultPath,
+        cap: Option<u64>,
+    ) -> Result<(Vec<u8>, Revision), VaultError> {
+        self.0.read_pinned(path, cap)
+    }
+    fn replace(
+        &self,
+        path: &VaultPath,
+        bytes: &[u8],
+        expected: &Revision,
+    ) -> Result<Revision, VaultError> {
+        let written = self.0.replace(path, bytes, expected)?;
+        self.0
+            .write_atomic(&vp("books/2026.journal"), b"2026-01-02 cof\n    exp  $3x\n")?;
+        Ok(written)
+    }
+    fn write_atomic(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        self.0.write_atomic(path, bytes)
+    }
+    fn create_new(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        self.0.create_new(path, bytes)
+    }
+    fn create_dir_all(&self, path: &VaultPath) -> Result<(), VaultError> {
+        self.0.create_dir_all(path)
+    }
+    fn remove_file(&self, path: &VaultPath) -> Result<(), VaultError> {
+        self.0.remove_file(path)
+    }
+}
+
+/// A rule saved just before the journal stops reading is answered as saved,
+/// not as it was.
+#[tokio::test]
+async fn a_saved_rule_is_shown_as_saved_when_the_journal_then_fails_to_reload() {
+    let rule = "= expenses:food\n    (budget:food)  *-1\n";
+    let vault: Arc<dyn Vault> = Arc::new(Syncing(
+        MemVault::new()
+            .with_file("books/main.journal", format!("{MAIN}\n{rule}"))
+            .with_file("books/2026.journal", TXNS),
+    ));
+    let state = AppState::from_vault(Arc::clone(&vault), vp("books/main.journal")).expect("opens");
+    let (_, listed) = request(&state, "GET", "/api/auto-rules", None).await;
+    let (status, saved) = request(
+        &state,
+        "PUT",
+        "/api/auto-rules",
+        Some(json!({
+            "journalId": "main.journal",
+            "revision": listed["rules"][0]["revision"],
+            "change": {"kind": "replace", "block": 0, "was": rule,
+                       "rule": {"raw": rule.replace("*-1", "*-2")}},
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let written = vault
+        .read_to_string(&vp("books/main.journal"))
+        .expect("reads");
+    assert!(written.contains("*-2"), "{written}");
+    assert_eq!(
+        saved["rules"][0]["raw"],
+        rule.replace("*-1", "*-2"),
+        "{saved}"
+    );
+    assert_ne!(
+        saved["rules"][0]["revision"], listed["rules"][0]["revision"],
+        "the revision is the file's own now"
+    );
+    // The books shown are the last ones that read, and say so.
+    let (_, info) = request(&state, "GET", "/api/journal", None).await;
+    assert_ne!(info["reloadError"], Value::Null, "{info}");
 }

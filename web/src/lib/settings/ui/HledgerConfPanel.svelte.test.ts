@@ -3,8 +3,9 @@
 // can show it does not feed itself.
 
 import {hledgerConfStore} from "#lib/settings/hledgerConfStore.svelte.js";
+import {journal} from "#lib/stores/journal.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
-import {connectFakeEngine, FAKE_ENGINE} from "#lib/testing/fakeEngine.js";
+import {connectFakeEngine, FAKE_ENGINE, journalInfoBody} from "#lib/testing/fakeEngine.js";
 import {hledgerConfBody} from "#lib/testing/hledgerConfFixture.js";
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import {flushSync} from "svelte";
@@ -68,6 +69,45 @@ describe("COMPONENT HledgerConfPanel", () => {
         await fireEvent.click(screen.getByTestId("settings-hledger-conf-save"));
         await vi.waitFor(() => expect(screen.getByTestId("settings-hledger-conf-saved")).toBeDefined());
         expect(sent).toEqual([{revision: "rev-1", auto: true}]);
+    });
+
+    it("lists the problems of two blank rows, and stays open", async () => {
+        await mountWith(hledgerConfBody());
+        const add = screen.getByTestId("settings-hledger-conf-add-override-cashflow");
+        await fireEvent.click(add);
+        await fireEvent.click(add);
+        await fireEvent.click(screen.getByTestId("settings-hledger-conf-save"));
+        const listed = screen.getByTestId("settings-hledger-conf-client-errors").querySelectorAll("li");
+        expect([...listed].map((li) => li.textContent)).toHaveLength(4);
+        expect(screen.getByTestId("settings-hledger-conf-save")).toBeDefined();
+    });
+
+    it("starts its own journal refresh on a save, whatever round is already running", async () => {
+        await mountWith(hledgerConfBody());
+        let rounds = 0;
+        let release: (() => void) | undefined;
+        const answer = (body: unknown): Response => new Response(JSON.stringify(body), {status: 200, headers: {"Content-Type": "application/json"}});
+        vi.stubGlobal("fetch", (input: unknown) => {
+            const url = String(input);
+            if (url.endsWith("/api/journal")) {
+                rounds += 1;
+                // The first round was asked before the save, and answers after it.
+                if (rounds > 1) return Promise.resolve(answer(journalInfoBody({generation: "after"})));
+                return new Promise<Response>((resolve) => {
+                    release = () => resolve(answer(journalInfoBody({generation: "before"})));
+                });
+            }
+            if (url.endsWith("/api/diagnostics")) return Promise.resolve(answer({count: 0, maxSeverity: null, diagnostics: []}));
+            return Promise.resolve(answer(hledgerConfBody({auto: true, revision: "rev-2"})));
+        });
+        const running = journal.refresh();
+        await fireEvent.click(screen.getByTestId("settings-hledger-conf-auto"));
+        await fireEvent.click(screen.getByTestId("settings-hledger-conf-save"));
+        await vi.waitFor(() => expect(journal.generation).toBe("after"));
+        release?.();
+        await running;
+        expect(rounds).toBe(2);
+        expect(journal.generation).toBe("after");
     });
 
     it("refuses an unwritable pattern before a round trip", async () => {

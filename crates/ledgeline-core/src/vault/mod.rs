@@ -42,7 +42,9 @@
 //!   when it admits an `include`. From then on reads and [`Vault::replace`] of
 //!   THAT path go to the target. A file the app reads by name — `ledgeline.toml`,
 //!   `hledger.conf` — is never followed, so a dotfile manager's link there is
-//!   still read-refused or write-refused exactly as the settings code says.
+//!   still read-refused or write-refused exactly as the settings code says
+//!   ([`crate::hledger_conf`] reads its link itself, as hledger does, and asks
+//!   only [`Vault::follows_links_out`]).
 //! - **Reads and [`Vault::replace`] go through to the target.** The read is
 //!   pinned exactly as any other (`O_NOFOLLOW` on the resolved file, which has
 //!   no link left in it), and the replace writes its temp file in the TARGET's
@@ -449,6 +451,13 @@ pub trait Vault: Send + Sync + fmt::Debug {
         Err(VaultError::OutsideRoot {
             path: path.to_string(),
         })
+    }
+
+    /// Whether this vault reads what a symlink in the tree leads to OUTSIDE
+    /// the root — the desktop's capability ([`LocalVault::following_links_out`]).
+    /// Unlike [`Vault::follow_link_out`], asking follows nothing.
+    fn follows_links_out(&self) -> bool {
+        false
     }
 
     /// The whole file, never through a symlink at `path` (refused as an

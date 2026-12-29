@@ -899,16 +899,19 @@ pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
     journal
         .findings
         .iter()
-        .map(|finding| {
+        .filter_map(|finding| {
             let (rule, severity) = match finding.kind {
                 FindingKind::Strict => ("strict-syntax", DIAGNOSTIC_ERROR),
                 FindingKind::CsvInclude => ("csv-include", DIAGNOSTIC_ERROR),
                 FindingKind::CsvUnread => ("csv-include", DIAGNOSTIC_WARNING),
                 FindingKind::IncludeSkipped => ("include-skipped", DIAGNOSTIC_WARNING),
                 FindingKind::Lots => ("lots", DIAGNOSTIC_ERROR),
+                // Reported with the rule's other problems
+                // ([`journal_to_auto_diagnostics`]).
+                FindingKind::AutoRule => return None,
                 FindingKind::CommodityTag => ("commodity-tag", DIAGNOSTIC_WARNING),
             };
-            WireDiagnostic {
+            Some(WireDiagnostic {
                 txn_index: finding.transaction,
                 account: finding.account.clone(),
                 rule,
@@ -919,7 +922,7 @@ pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
                     finding.line,
                     finding.message
                 ),
-            }
+            })
         })
         .collect()
 }
@@ -938,7 +941,8 @@ pub fn journal_to_auto_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
             let message = finding.message(journal);
             match finding.problem {
                 RuleProblem::Refused { position, .. }
-                | RuleProblem::Unbalanced { position, .. } => WireDiagnostic {
+                | RuleProblem::Unbalanced { position, .. }
+                | RuleProblem::Assignment { position } => WireDiagnostic {
                     txn_index: Some(position),
                     account: None,
                     rule: "auto-rule",

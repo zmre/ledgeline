@@ -407,7 +407,7 @@ fn run_declare(
     let requested = parse_mode(Some(&request.mode))?;
     let list = stage.account_list();
     let snapshot = state.snapshot();
-    let mode = mode_for(stage.journal(), &snapshot.journal, requested)?;
+    let mode = mode_for(stage.journal(), &snapshot.raw, requested)?;
     match mode {
         NameMode::Keep => {
             let mut chosen = Vec::new();
@@ -584,7 +584,7 @@ fn declare_kept(
     list: Option<&AccountList>,
     chosen: &[(String, AccountType)],
 ) -> Result<WireQbDeclared, AppError> {
-    let batch = keep_batch(&state.snapshot().journal, parsed, list, chosen)?;
+    let batch = keep_batch(&state.snapshot().raw, parsed, list, chosen)?;
     write_batch(state, batch)
 }
 
@@ -595,7 +595,7 @@ fn declare_renamed(
     list: &AccountList,
     sources: &[String],
 ) -> Result<WireQbDeclared, AppError> {
-    let batch = rename_batch(&state.snapshot().journal, parsed, list, sources);
+    let batch = rename_batch(&state.snapshot().raw, parsed, list, sources);
     write_batch(state, batch)
 }
 

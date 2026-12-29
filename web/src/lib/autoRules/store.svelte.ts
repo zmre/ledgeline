@@ -1,7 +1,8 @@
 // Settings › Automatic postings' data: one read of `GET /api/auto-rules`,
 // keyed on the journal's generation as well as the server, so a journal edit
 // or an `--auto` toggle (both republish the snapshot) re-reads the list and
-// its generated-posting counts. And the editor's one write, `saveAutoRule`.
+// its generated-posting counts, and on whether the journal on disk still reads,
+// which editing depends on. And the editor's one write, `saveAutoRule`.
 
 import {classify, type EditFailure} from "#lib/api/editFailure.js";
 import {LedgelineApi} from "#lib/api/native.js";
@@ -14,18 +15,24 @@ export const autoRules = createResource<string, AutoRulesListing>(async (serverU
 
 let loadedKey: string | null = null;
 
-/** Load the listing for (server, generation), at most once per pair. */
-export function ensureAutoRules(serverUrl: string, generation: string | null): void {
-    const key = `${generation ?? ""}|${serverUrl}`;
-    if (key === loadedKey) return;
-    loadedKey = key;
-    void autoRules.load(serverUrl, key);
+/**
+ * What a listing answers for. Whether the journal on disk still reads is part
+ * of it: once it doesn't, the engine keeps serving what it last read, under
+ * the same generation, but stops editing it.
+ */
+function keyOf(serverUrl: string, generation: string | null): string {
+    return `${generation ?? ""}|${journal.reloadError === null ? "" : "unreadable"}|${serverUrl}`;
 }
 
-/** Re-read unconditionally (Retry). */
-export function reloadAutoRules(serverUrl: string, generation: string | null): void {
-    loadedKey = null;
-    ensureAutoRules(serverUrl, generation);
+/** Load the listing for (server, generation), at most once per pair. */
+export function ensureAutoRules(serverUrl: string, generation: string | null): void {
+    if (keyOf(serverUrl, generation) !== loadedKey) void reloadAutoRules(serverUrl, generation);
+}
+
+/** Re-read unconditionally (Retry, and the app-wide Refresh). */
+export async function reloadAutoRules(serverUrl: string, generation: string | null): Promise<void> {
+    loadedKey = keyOf(serverUrl, generation);
+    await autoRules.load(serverUrl, loadedKey);
 }
 
 export type SaveOutcome = {ok: true} | {ok: false; failure: EditFailure};
@@ -42,11 +49,11 @@ export async function saveAutoRule(serverUrl: string, body: SaveAutoRuleBody): P
         // the panel renders.
         decodeAutoRules(await new LedgelineApi(serverUrl).saveAutoRule(body));
         void journal.refresh({force: true});
-        reloadAutoRules(serverUrl, journal.generation);
+        void reloadAutoRules(serverUrl, journal.generation);
         return {ok: true};
     } catch (error) {
         const failure = classify(error);
-        if (failure.kind === "conflict") reloadAutoRules(serverUrl, journal.generation);
+        if (failure.kind === "conflict") void reloadAutoRules(serverUrl, journal.generation);
         return {ok: false, failure};
     }
 }

@@ -20,10 +20,13 @@
 //! - An escaped ordinary character is that character: `\d` is `d`, `\n` is
 //!   `n`, `\1` is `1`. Inside brackets a backslash is literal: `[\d]` is a
 //!   backslash or a `d`.
-//! - A `{` that does not open a well-formed bound (`x{,2}`) is literal.
+//! - A `{` that no digit follows (`x{,2}`, `{gift`) is literal. One that a
+//!   digit follows must open a well-formed bound: hledger refuses `x{2`.
 //! - Captures follow the POSIX rule: the whole match is the longest at the
 //!   leftmost position, then each group in order takes the earliest start and
 //!   the longest text left to it. `^(a|ab)` on `ab` captures `ab`.
+//!
+//! Queries and depth options are read the same way ([`matcher`]).
 //!
 //! What is refused, because hledger rejects it or reads it in a way this
 //! module does not reproduce: `(?` groups (`(?i)`, `(?:`), a quantifier
@@ -87,6 +90,63 @@ pub struct HRegex {
 /// A captured span, as byte offsets into the searched text.
 pub type Span = Option<(usize, usize)>;
 
+/// `pattern`, read as [`HRegex::compile`] reads it, as a plain
+/// [`regex::Regex`] for callers that only ask whether it matches: the terms of
+/// a query, a depth option. Its text is a rendering, not `pattern`.
+///
+/// # Errors
+///
+/// As [`HRegex::compile`], and for a pattern whose program is larger than
+/// `size_limit` bytes.
+pub fn matcher(pattern: &str, size_limit: usize) -> Result<regex::Regex, RegexError> {
+    parsed(pattern).and_then(|(tree, _)| compiled(pattern, &tree, Some(size_limit)))
+}
+
+/// `pattern`'s tree, and how many match groups it has.
+fn parsed(pattern: &str) -> Result<(Node, usize), RegexError> {
+    let mut parser = Parser {
+        chars: pattern.chars().collect(),
+        at: 0,
+        groups: 0,
+        nesting: 0,
+    };
+    let tree = parser
+        .alternation()
+        .map_err(|reason| refused(pattern, &reason))?;
+    if parser.at < parser.chars.len() {
+        return Err(refused(pattern, "a `)` has no `(` to close"));
+    }
+    Ok((tree, parser.groups))
+}
+
+/// `tree`, which `pattern` was read as, compiled by the `regex` crate.
+fn compiled(
+    pattern: &str,
+    tree: &Node,
+    size_limit: Option<usize>,
+) -> Result<regex::Regex, RegexError> {
+    let mut rust = String::new();
+    render(tree, &mut rust);
+    let mut builder = regex::RegexBuilder::new(&rust);
+    builder.case_insensitive(true).multi_line(true);
+    if let Some(limit) = size_limit {
+        builder.size_limit(limit);
+    }
+    builder.build().map_err(|_| {
+        refused(
+            pattern,
+            "it is not a regular expression this engine can run",
+        )
+    })
+}
+
+fn refused(pattern: &str, reason: &str) -> RegexError {
+    RegexError {
+        pattern: pattern.to_string(),
+        reason: reason.to_string(),
+    }
+}
+
 impl HRegex {
     /// Compile a pattern as hledger reads it in a rules file.
     ///
@@ -95,32 +155,12 @@ impl HRegex {
     /// A [`RegexError`] for a pattern hledger refuses or one whose meaning this
     /// module does not reproduce (see the module docs).
     pub fn compile(pattern: &str) -> Result<Self, RegexError> {
-        let fail = |reason: &str| RegexError {
-            pattern: pattern.to_string(),
-            reason: reason.to_string(),
-        };
-        let mut parser = Parser {
-            chars: pattern.chars().collect(),
-            at: 0,
-            groups: 0,
-            nesting: 0,
-        };
-        let tree = parser.alternation().map_err(|reason| fail(&reason))?;
-        if parser.at < parser.chars.len() {
-            return Err(fail("a `)` has no `(` to close"));
-        }
-        let mut rust = String::new();
-        render(&tree, &mut rust);
-        let compiled = regex::RegexBuilder::new(&rust)
-            .case_insensitive(true)
-            .multi_line(true)
-            .build()
-            .map_err(|_| fail("it is not a regular expression this engine can run"))?;
+        let (tree, groups) = parsed(pattern)?;
         Ok(Self {
             source: pattern.to_string(),
-            rust: compiled,
+            rust: compiled(pattern, &tree, None)?,
             tree,
-            groups: parser.groups,
+            groups,
         })
     }
 
@@ -373,7 +413,7 @@ impl Parser {
             '^' => Node::LineStart,
             '$' => Node::LineEnd,
             '*' | '+' | '?' => return Err(format!("`{c}` has nothing to repeat")),
-            '{' if self.bound_ahead().is_some() => {
+            '{' if self.digit_ahead() => {
                 return Err("a `{` bound has nothing to repeat".into());
             }
             '\\' => {
@@ -391,8 +431,13 @@ impl Parser {
         })
     }
 
+    /// A digit is at the cursor. After a `{`, that makes it a bound.
+    fn digit_ahead(&self) -> bool {
+        self.peek().is_some_and(|c| c.is_ascii_digit())
+    }
+
     /// A well-formed `{n}`, `{n,}` or `{n,m}` at the cursor (just after the
-    /// `{`): its bounds and its length. Anything else is a literal `{`.
+    /// `{`): its bounds and its length.
     fn bound_ahead(&self) -> Option<(u32, Option<u32>, usize)> {
         let rest: String = self.chars[self.at..].iter().collect();
         let close = rest.find('}')?;
@@ -435,6 +480,9 @@ impl Parser {
                         Some((min, max, len)) => {
                             self.at += len;
                             (min, max)
+                        }
+                        None if self.digit_ahead() => {
+                            return Err("a `{` bound is not `{n}`, `{n,}` or `{n,m}`".into());
                         }
                         None => {
                             self.at = saved;
@@ -896,6 +944,9 @@ mod tests {
         assert!(matches(r"[a\]", r"\"));
         assert!(!matches(r"x{,2}$", "xx"));
         assert!(matches(r"x{,2}", "x{,2}"));
+        assert!(matches("{gift", "{gift} card"));
+        assert!(matches("x{y", "x{y"));
+        assert!(matches("x{", "x{"));
         assert!(matches(r"\<bar\>", "food bar"));
         assert!(!matches(r"\bfoo\b", "food bar"));
         assert!(matches("[[:digit:]]", "9"));
@@ -912,7 +963,8 @@ mod tests {
     #[test]
     fn what_hledger_refuses_is_refused() {
         for bad in [
-            "(?i)x", "x**", "x+?", "a|", "*x", "(x", "x)", "x\\", "[[.a.]]",
+            "(?i)x", "x**", "x+?", "a|", "*x", "(x", "x)", "x\\", "[[.a.]]", "x{2", "x{2y}",
+            "x{3,2}", "{2}",
         ] {
             assert!(HRegex::compile(bad).is_err(), "{bad}");
         }

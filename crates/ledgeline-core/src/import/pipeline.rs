@@ -833,8 +833,11 @@ pub struct ConfInForce {
     pub hijacked_by: Option<String>,
 }
 
-/// Find and read the config file in force, if any. Never an error: a config file
-/// that cannot be read is a config file we do not have.
+/// Find and read the config file in force, if any.
+///
+/// One that is there and cannot be read (it isn't UTF-8, say) is an error, not
+/// a config we do not have: its aliases would silently not apply and the import
+/// would post to the accounts they rename. `hledger import` stops there too.
 ///
 /// The search ([`hledger_conf::locate_conf_for`]) looks inside the vault, then —
 /// on the desktop, where the vault has a real directory — upward from the
@@ -848,20 +851,40 @@ pub struct ConfInForce {
 pub fn conf_in_force(
     location: &JournalLocation,
     user: &hledger_conf::UserConfDirs,
-) -> Option<ConfInForce> {
-    let located = hledger_conf::locate_conf_for(&**location.vault(), &location.root_dir(), user)?;
-    let text = located.read(&**location.vault()).ok()?;
+) -> Result<Option<ConfInForce>, ImportError> {
+    let Some(located) =
+        hledger_conf::locate_conf_for(&**location.vault(), &location.root_dir(), user)
+    else {
+        return Ok(None);
+    };
+    let text = match located.read(&**location.vault()) {
+        Ok(text) => text,
+        // Removed since it was found.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(ImportError::unless_not_downloaded(
+                &error,
+                ImportError::BadRequest(String::new()),
+            )
+            .with_message(format!(
+                "{} is hledger's config file for these books, and {}. Until then its account \
+                 aliases can't be applied, so Ledgeline stopped here.",
+                located.handle(),
+                hledger_conf::read_problem(&error)
+            )));
+        }
+    };
     let (aliases, unforwarded) = hledger_conf::forwarded(hledger_conf::alias_arguments(
         &text,
         hledger_conf::IMPORT_COMMAND,
     ));
-    Some(ConfInForce {
+    Ok(Some(ConfInForce {
         id: located.handle(),
         outside: located.origin != (hledger_conf::ConfOrigin::Ledger { levels: 0 }),
         aliases,
         unforwarded,
         hijacked_by: hledger_conf::hijacks_command(&text),
-    })
+    }))
 }
 
 /// The config file this server may write: `hledger.conf` in the journal's **own**
@@ -931,16 +954,13 @@ pub fn resolve_conf(location: &JournalLocation) -> ConfTarget {
     let Ok(path) = directory.child(hledger_conf::CONF_NAME) else {
         return absent(root, false);
     };
-    // Guard 3. Lossy, as `hledger_conf::read_in` is: the revision stays a hash
-    // of the text, and the read revision holds the raw bytes' fingerprint for
-    // the write.
+    // Guard 3.
     match location
         .vault()
         .read_pinned(&path, Some(hledger_conf::MAX_CONF_BYTES))
     {
-        Ok((bytes, read)) => {
-            let text = String::from_utf8_lossy(&bytes).into_owned();
-            ConfTarget {
+        Ok((bytes, read)) => match hledger_conf::decode(bytes) {
+            Ok(text) => ConfTarget {
                 revision: Fingerprint::of_bytes(text.as_bytes()).token(),
                 id: hledger_conf::CONF_NAME.to_string(),
                 exists: true,
@@ -948,8 +968,14 @@ pub fn resolve_conf(location: &JournalLocation) -> ConfTarget {
                 text,
                 path,
                 read: Some(read),
-            }
-        }
+            },
+            // Not UTF-8: hledger can't read it, and writing it back decoded
+            // would damage it.
+            Err(_) => ConfTarget {
+                exists: true,
+                ..absent(path, false)
+            },
+        },
         Err(error) if error.is_not_found() => absent(path, true),
         // Past `hledger_conf::MAX_CONF_BYTES`: there is a file here, so a write
         // must not treat it as absent and replace it.
@@ -1781,11 +1807,14 @@ pub fn reconcile(statement: &str, computed: Option<String>) -> WireBalance {
 /// the journal's own `alias` directives — and the `--alias` arguments they
 /// give an invocation that reads a CSV. See [`AliasArguments::merge`] for why
 /// the config's come first.
+///
+/// # Errors
+/// As [`conf_in_force`]: a config file that is there and cannot be read.
 pub fn alias_sources(
     state: &dyn ImportHost,
     location: &JournalLocation,
-) -> (Option<ConfInForce>, Vec<aliases::Forwarded>, AliasArguments) {
-    let conf = conf_in_force(location, state.hledger_conf_dirs());
+) -> Result<(Option<ConfInForce>, Vec<aliases::Forwarded>, AliasArguments), ImportError> {
+    let conf = conf_in_force(location, state.hledger_conf_dirs())?;
     let declared = aliases::forward(&state.books().journal);
     let arguments = AliasArguments::merge(
         declared
@@ -1796,13 +1825,19 @@ pub fn alias_sources(
             .map(|conf| conf.aliases.clone())
             .unwrap_or_default(),
     );
-    (conf, declared, arguments)
+    Ok((conf, declared, arguments))
 }
 
 /// The `--alias` arguments every invocation that reads a CSV gets, for a
 /// caller outside the import's [`Plan`] (the Journal view's rule preview).
-pub fn csv_aliases(state: &dyn ImportHost, location: &JournalLocation) -> Vec<String> {
-    alias_sources(state, location).2.merged
+///
+/// # Errors
+/// As [`alias_sources`].
+pub fn csv_aliases(
+    state: &dyn ImportHost,
+    location: &JournalLocation,
+) -> Result<Vec<String>, ImportError> {
+    alias_sources(state, location).map(|(_, _, arguments)| arguments.merged)
 }
 
 /// Everything a dry-run and a commit both have to resolve, resolved once.
@@ -1951,7 +1986,7 @@ impl Plan {
         )?;
         // Both homes an account alias can live in — see `AliasArguments::merge`
         // for why the config's come first.
-        let (conf, declared, aliases) = alias_sources(state, &location);
+        let (conf, declared, aliases) = alias_sources(state, &location)?;
         let engine = PlanEngine::choose(state, &staged, &rules, &csv_name, skip, &aliases.merged)?;
 
         let redactor = request
@@ -2912,7 +2947,9 @@ pub fn reconcile_ids(
         .map_or(&proposed.transactions, |journal| &journal.transactions);
 
     let snapshot = state.books();
-    let index = reimport::build_index(&snapshot.journal, reimport::ID_TAG);
+    // As written: a posting a rule or lot tracking adds is not in the file, so
+    // a row already imported would look changed.
+    let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
     let Some(rows) = reimport::reconcile(&index, classified, reimport::ID_TAG) else {
         return IdOutcome::Off;
     };

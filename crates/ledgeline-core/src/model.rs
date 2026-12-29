@@ -921,6 +921,10 @@ pub enum FindingKind {
     /// sell, an ambiguous selector, a wrong gain amount, …). Ledgeline reads
     /// the entry without its lot processing and says why ([`crate::lots`]).
     Lots,
+    /// Under `--auto`, a transaction matched by an `=` rule holding a balance
+    /// assignment, which hledger refuses the journal for. Ledgeline doesn't
+    /// apply the rule ([`crate::auto::apply_journal`]). `line` is the rule's.
+    AutoRule,
     /// A `commodity` directive tag Ledgeline reads and hledger ignores, with
     /// a value Ledgeline can't use: a `currency:` that isn't a currency code,
     /// or one contradicting an earlier directive's
@@ -1299,6 +1303,8 @@ pub enum AutoAmount {
     },
     /// No amount: it balances the rule's other generated postings of its own
     /// balance group (regular, or balanced-virtual), as hledger infers it.
+    /// With a balance assertion it is an assignment instead
+    /// ([`AutoPosting::is_balance_assignment`]).
     Inferred,
 }
 
@@ -1321,6 +1327,16 @@ pub struct AutoPosting {
     pub comment: String,
     /// Its own tags.
     pub tags: Vec<(String, String)>,
+}
+
+impl AutoPosting {
+    /// A posting with only a balance (`assets:cash  = $5`), like
+    /// [`Posting::is_balance_assignment`]. hledger reads one, and refuses the
+    /// journal under `--auto` once its rule matches a transaction.
+    #[must_use]
+    pub fn is_balance_assignment(&self) -> bool {
+        self.amount == AutoAmount::Inferred && self.balance_assertion.is_some()
+    }
 }
 
 /// An `= QUERY` auto-posting rule (hledger's "Auto postings"): wherever
@@ -1350,6 +1366,25 @@ pub struct AutoPostingRule {
     /// The directives in force where it stands, which say how its amounts are
     /// read ([`crate::parse::JournalStyles::at_rule`]).
     pub read_under: ReadUnder,
+}
+
+impl AutoPostingRule {
+    /// Why this rule never fires, or `None` when it can: its query can't be
+    /// evaluated, or one of its postings is a balance assignment.
+    #[must_use]
+    pub fn unsupported(&self) -> Option<&str> {
+        self.query.unsupported().or_else(|| {
+            self.assigns_a_balance().then_some(
+                "one of its postings has a balance but no amount, which hledger doesn't allow in a rule",
+            )
+        })
+    }
+
+    /// Whether one of its postings is a balance assignment.
+    #[must_use]
+    pub fn assigns_a_balance(&self) -> bool {
+        self.postings.iter().any(AutoPosting::is_balance_assignment)
+    }
 }
 
 /// The number directives in force at one place in a journal: a later

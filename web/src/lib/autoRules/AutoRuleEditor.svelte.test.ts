@@ -92,6 +92,27 @@ describe("COMPONENT AutoRuleEditor", () => {
         expect(onChange).toHaveBeenCalledTimes(2);
     });
 
+    it("keeps the other postings' unreadable numbers and waiting commodities when one is removed", async () => {
+        const posting = (account: string) => ({account, kind: "percent" as const, percent: {m: 3n, p: 0}, amount: null});
+        const {form} = mount({...commission(), postings: [posting("expenses:gone"), posting("expenses:commission"), posting("expenses:fee")]});
+        await commit("Percent for posting 1 of rule 1", "9.9.9");
+        await commit("Percent for posting 2 of rule 1", "12.5.3");
+        await fireEvent.change(screen.getByLabelText("Amount kind for posting 3 of rule 1"), {target: {value: "fixed"}});
+        await tick();
+        await commit("Commodity for posting 3 of rule 1", "EUR");
+
+        await fireEvent.click(screen.getByLabelText("Remove posting 1 of rule 1"));
+        await tick();
+        expect(form.postings.map((left) => left.account)).toEqual(["expenses:commission", "expenses:fee"]);
+        const box = screen.getByLabelText("Percent for posting 1 of rule 1") as HTMLInputElement;
+        expect(box.value).toBe("12.5.3");
+        expect(box.getAttribute("aria-invalid")).toBe("true");
+        expect((screen.getByLabelText("Commodity for posting 2 of rule 1") as HTMLInputElement).value).toBe("EUR");
+        expect(screen.getByLabelText("Amount for posting 2 of rule 1").getAttribute("aria-invalid")).toBe("false");
+        await commit("Amount for posting 2 of rule 1", "25");
+        expect(form.postings[1]!.amount?.commodity).toBe("EUR");
+    });
+
     it("edits the matched account, the counter-account and the comment", async () => {
         const {form, onChange} = mount(commission());
         await commit("Matched account for rule 1", "revenue:services");

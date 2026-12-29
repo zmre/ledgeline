@@ -24,6 +24,10 @@ because adding balances to movements means nothing. Accounts with no type
 declared and none that can be inferred are listed under **Other accounts** and
 read as movements.
 
+An account is listed when it holds or moves anything in a period. So a card
+paid down to zero shows zeros with its Δ, while an account that money only
+passed through within one period, or that nothing touched, is left out.
+
 Amounts are shown as recorded, one line per commodity, unless you pick a
 commodity to show them in. Signs are hledger's: revenue and liabilities are
 negative.
@@ -36,7 +40,8 @@ keeps it. Accounts offers two intervals Cash flow doesn't, **Daily** and
 **Weekly** (Monday to Sunday), for journals that count things like commits or
 reps. A report holds at most 1,200 columns, so a long range needs a coarser
 interval. The **depth** slider rolls the
-tree up to fewer levels. It never changes a section's totals. **Show empty accounts** adds every
+tree up to fewer levels. It starts at 3, or at the depth a `[balance] --depth`
+line in `hledger.conf` sets. It never changes a section's totals. **Show empty accounts** adds every
 account the journal declares or has ever posted to, as zero rows where nothing
 moved.
 

@@ -20,7 +20,7 @@
 //! What Settings › Automatic postings lists:
 //!
 //! ```json
-//! { "inForce": true, "conf": "hledger.conf", "confHijacked": false,
+//! { "inForce": true, "conf": "hledger.conf", "confHijacked": false, "confUnreadable": null,
 //!   "rules": [ { "index": 0, "file": "main.journal", "line": 3,
 //!                "query": "revenue:sales", "raw": "= revenue:sales\n    (tax)  *0.1\n",
 //!                "unsupported": null, "generated": 12,
@@ -58,8 +58,9 @@
 //! `{raw}`, never both. `was` is the block's text as the client last saw it:
 //! a rule moved underneath the client is a `409` even when the revision
 //! somehow still matches. A rule whose postings can never balance
-//! ([`unbalanced_group`]) is a `400`: hledger would refuse the whole journal
-//! under `--auto` the first time it fired.
+//! ([`unbalanced_group`]), one with two amountless postings, or one with a
+//! posting that has only a balance, is a `400`: hledger would refuse the whole
+//! journal under `--auto` the first time it fired.
 //!
 //! The write is the budget editor's pipeline (`budget_api`'s module docs):
 //! the handle resolves by membership in the journal's own files, the file is
@@ -73,6 +74,7 @@
 //! applies to every transaction.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
@@ -95,6 +97,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::auto_wire::{AutoRuleFormIn, WireAutoRuleForm, form_from_wire, rule_from_text};
 use crate::budget_api::{read_journal, stale, unresolved};
+use crate::conf_api::ConfState;
 use crate::edit_api::json_body;
 use crate::error::{AppError, editing_disabled};
 use crate::location::JournalLocation;
@@ -111,6 +114,9 @@ pub(crate) struct AutoSetting {
     /// Whether that file replaces hledger's command word, so none of its
     /// options reach any command — `--auto` included.
     pub(crate) hijacked: bool,
+    /// Why that file can't be read, so none of its options apply; see
+    /// [`hledger_conf::read_problem`].
+    pub(crate) unreadable: Option<String>,
 }
 
 /// Whether `--auto` is in force for the journal at `location`: the GENERAL
@@ -118,31 +124,13 @@ pub(crate) struct AutoSetting {
 /// directory and each parent, then `~/.hledger.conf`, then the XDG file
 /// (`user` supplies those two; empty in tests and on a sandboxed vault). A
 /// command section's `--auto` applies to that command alone in hledger, and a
-/// hijacked file reaches no command at all, so neither turns rules on here
-/// ([`hledger_conf::auto_enabled`]).
+/// hijacked or unreadable file reaches no command at all, so none of them
+/// turns rules on here ([`hledger_conf::ConfSettings`]).
 pub(crate) fn auto_setting(
     location: Option<&JournalLocation>,
     user: &hledger_conf::UserConfDirs,
 ) -> AutoSetting {
-    let Some(location) = location else {
-        return AutoSetting::default();
-    };
-    let vault = location.vault();
-    let Some(found) = hledger_conf::locate_conf_for(&**vault, &location.root_dir(), user) else {
-        return AutoSetting::default();
-    };
-    let conf = Some(found.handle());
-    let Ok(text) = found.read(&**vault) else {
-        return AutoSetting {
-            conf,
-            ..AutoSetting::default()
-        };
-    };
-    AutoSetting {
-        in_force: hledger_conf::auto_enabled(&text),
-        conf,
-        hijacked: hledger_conf::hijacks_command(&text).is_some(),
-    }
+    ConfState::read(location, user).auto_setting()
 }
 
 /// `GET /api/auto-rules`.
@@ -152,6 +140,7 @@ pub(crate) struct WireAutoRules {
     in_force: bool,
     conf: Option<String>,
     conf_hijacked: bool,
+    conf_unreadable: Option<String>,
     /// Whether this server writes the journal at all.
     editable: bool,
     /// Where a new rule goes: the main journal file, or `null` when it cannot
@@ -195,7 +184,9 @@ struct WireRule {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireProblem {
-    /// `refused` | `unbalanced` | `unknownAccount`.
+    /// `refused` | `unbalanced` | `unknownAccount`. `refused` is what hledger
+    /// refuses for the rule's shape: its amountless postings, or a posting with
+    /// only a balance.
     kind: &'static str,
     message: String,
     /// The transaction's 0-based position, for the first two.
@@ -244,6 +235,12 @@ fn wire_rules(
                 txn_index: Some(position),
                 account: None,
             },
+            RuleProblem::Assignment { position } => WireProblem {
+                kind: "refused",
+                message,
+                txn_index: Some(position),
+                account: None,
+            },
             RuleProblem::Unbalanced { position, .. } => WireProblem {
                 kind: "unbalanced",
                 message,
@@ -265,6 +262,7 @@ fn wire_rules(
         in_force: setting.in_force,
         conf: setting.conf.clone(),
         conf_hijacked: setting.hijacked,
+        conf_unreadable: setting.unreadable.clone(),
         editable,
         new_rule: files.main(),
         rules: journal
@@ -283,7 +281,7 @@ fn wire_rules(
                     line: rule.source_span.0.line,
                     query: rule.query.raw().to_string(),
                     raw: rule.raw.clone(),
-                    unsupported: rule.query.unsupported().map(ToString::to_string),
+                    unsupported: rule.unsupported().map(ToString::to_string),
                     generated: counts.get(index).copied().unwrap_or(0),
                     problems,
                     journal_id: file.map(|file| file.journal_id.clone()),
@@ -301,8 +299,11 @@ fn wire_rules(
 /// The journal's writable files, each with its handle and current revision,
 /// read once per listing.
 struct Files {
-    /// `(the parse's key, the file)`, in the parse's order: the main file first.
+    /// `(the parse's key, the file)`, in no order to rely on: the targets are
+    /// ranked for an import, the file with the newest transactions first.
     writable: Vec<(std::path::PathBuf, WireFileRevision)>,
+    /// The main journal file's handle, writable or not.
+    root: Option<String>,
 }
 
 impl Files {
@@ -310,10 +311,15 @@ impl Files {
         let Some(location) = location else {
             return Self {
                 writable: Vec::new(),
+                root: None,
             };
         };
-        let writable = location
-            .targets(journal)
+        let targets = location.targets(journal);
+        let root = targets
+            .iter()
+            .find(|target| target.is_root)
+            .map(|target| target.id.clone());
+        let writable = targets
             .into_iter()
             .filter(|target| target.writable)
             .filter_map(|target| {
@@ -328,7 +334,7 @@ impl Files {
                 ))
             })
             .collect();
-        Self { writable }
+        Self { writable, root }
     }
 
     fn of(&self, key: &std::path::Path) -> Option<&WireFileRevision> {
@@ -340,10 +346,14 @@ impl Files {
 
     /// The main journal file, when it is writable.
     fn main(&self) -> Option<WireFileRevision> {
-        self.writable.first().map(|(_, file)| WireFileRevision {
-            journal_id: file.journal_id.clone(),
-            revision: file.revision.clone(),
-        })
+        let root = self.root.as_deref()?;
+        self.writable
+            .iter()
+            .find(|(_, file)| file.journal_id == root)
+            .map(|(_, file)| WireFileRevision {
+                journal_id: file.journal_id.clone(),
+                revision: file.revision.clone(),
+            })
     }
 }
 
@@ -530,6 +540,17 @@ fn save_rule(state: &AppState, request: &SaveRule) -> Result<WireAutoRules, AppE
     // Re-open so the next edit, and the listing below, see the new journal.
     if let Some(Err(error)) = state.reopen_editor() {
         eprintln!("ledgeline: the journal could not be re-read after a rule edit: {error}");
+        // The write landed, but the snapshot is the one from before it: answer
+        // from the journal the write was checked against, which holds the rule
+        // as saved. The next re-read that works brings the snapshot up to date.
+        let processed =
+            ledgeline_core::pipeline::processed(&Arc::new(reparsed), snapshot.auto.in_force);
+        return Ok(wire_rules(
+            &processed,
+            Some(&location),
+            &snapshot.auto,
+            state.editing_enabled(),
+        ));
     }
     Ok(listing(state))
 }
@@ -593,6 +614,25 @@ fn block_text(
             ));
         }
     };
+    if parsed.assigns_a_balance() {
+        return Err(AppError::BadRequest(
+            "one of this rule's postings has a balance but no amount, and hledger refuses the whole \
+             journal under --auto as soon as such a rule fires, so nothing was written: give that \
+             posting an amount"
+                .to_string(),
+        ));
+    }
+    if auto::AMOUNTLESS_GROUPS
+        .into_iter()
+        .any(|group| auto::amountless(&parsed, group) > 1)
+    {
+        return Err(AppError::BadRequest(
+            "more than one of this rule's postings has no amount, and hledger refuses the whole \
+             journal under --auto as soon as such a rule fires, so nothing was written: give all \
+             but one of them an amount"
+                .to_string(),
+        ));
+    }
     if let Some(group) = unbalanced_group(&parsed) {
         return Err(AppError::BadRequest(unbalanced_message(group)));
     }

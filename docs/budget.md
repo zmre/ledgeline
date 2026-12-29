@@ -176,6 +176,9 @@ the next.
 
 Ledgeline follows these hledger rules exactly. They are easy to get wrong:
 
+- **A unit is plural after a number.** `every 2 weeks` and `every 1 weeks`
+  read, `every 2 week` doesn't. Without a number it's `every week`. A day of
+  the month needs its ending: `every 15th day of month`, not `every 15 day`.
 - **`from` sets the schedule's start day, not just a cutoff.** `~ monthly from
   2026-01-15` falls on the 15th of every month, not the 1st.
 - **`to` is exclusive.** `~ monthly from 2026 to 2028` is 24 goals, January

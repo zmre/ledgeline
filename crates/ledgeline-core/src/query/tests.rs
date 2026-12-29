@@ -824,3 +824,45 @@ fn quotes_group_words_only_where_hledger_reads_them() {
         assert_eq!(days(query), *expected, "= {query}");
     }
 }
+
+/// Patterns are hledger's regular expressions, not the `regex` crate's: an
+/// escaped letter is that letter, a `{` that no digit follows is a plain
+/// character, and `cur:` anchors its pattern without grouping it. Each
+/// expectation is what hledger 2.0.99 `print` shows (2026-12-28).
+#[test]
+fn patterns_are_read_as_hledger_reads_them() {
+    let books = "\
+2026-01-01 {gift} card
+    assets:401k      $10
+    assets:cash
+
+2026-01-02 lunch
+    expenses:food    10 EUR
+    assets:cash
+";
+    let cases: &[(&str, &[&str])] = &[
+        (r"acct:\d", &["02 expenses:food"]),
+        (r"acct:\w", &[]),
+        ("acct:[[:digit:]]", &["01 assets:401k"]),
+        (r"acct:\<food\>", &["02 expenses:food"]),
+        (r"desc:\d not:acct:cash", &["01 assets:401k"]),
+        ("desc:{gift not:acct:cash", &["01 assets:401k"]),
+        ("desc:un{1,2} not:acct:cash", &["02 expenses:food"]),
+        (
+            r"cur:EU|\$",
+            &[
+                "01 assets:401k",
+                "01 assets:cash",
+                "02 expenses:food",
+                "02 assets:cash",
+            ],
+        ),
+        ("cur:EU", &[]),
+    ];
+    for (query, expected) in cases {
+        assert_eq!(matched_in(books, query), *expected, "{query}");
+    }
+    for refused in ["desc:(?:gift)", "desc:gift{2", "desc:gif*?", "desc:gift|"] {
+        assert!(Query::parse(refused).unsupported().is_some(), "{refused}");
+    }
+}

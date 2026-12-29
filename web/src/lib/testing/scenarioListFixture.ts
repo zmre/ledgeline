@@ -52,6 +52,7 @@ export const SEED_WIRE = {
     cash: null,
     autoRules: [] as unknown[],
     accountTypes: {},
+    declarations: "",
     // A seed's layout is derived by the engine, every entry new.
     layout: ["income:salary", "income:dividends", "expenses:housing", "expenses:taxes"].map((account) => newItem("rule", `gap:${account}:$`)),
     comments: [],
@@ -129,6 +130,7 @@ export const FILE_WIRE = {
         {raw: "= expenses:rent\n    (budget:rent)  *-1\n", query: "expenses:rent", unsupported: null, form: null, block: 1, key: "auto:1"},
     ],
     accountTypes: {},
+    declarations: "",
     layout: [
         {kind: "fixed", key: "fixed:0", origin: 0, disabled: false, attached: "", raw: "account equity:gains  ; type: E\n"},
         {kind: "comment", key: "comment:0", origin: 1, disabled: false, attached: "", raw: ";;;;;;;;;;;;;;;;;;;;;;\n;; Income\n"},
@@ -208,6 +210,7 @@ export const TYPES_WIRE = {
         },
     ],
     accountTypes: {hmrc: "liability"},
+    declarations: "account hmrc  ; type: L\n",
     layout: [
         newItem("rule", "rule:d"),
         newItem("rule", "rule:c"),

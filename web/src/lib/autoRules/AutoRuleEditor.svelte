@@ -26,6 +26,7 @@
     import {decToInput, parseAmountInput} from "#lib/api/editMapping.js";
     import type {AmountStyle} from "#lib/domain/types.js";
     import {untrack} from "svelte";
+    import {SvelteMap} from "svelte/reactivity";
     import AccountInput from "#ui/components/AccountInput.svelte";
     import {blankPosting, ruleFormNeedsCounter, rulePreview, ruleFormToWire, type AutoRuleForm, type AutoRuleFormPosting, type RuleAmount} from "./ruleForm";
 
@@ -60,16 +61,16 @@
     const showAdvanced = $derived(advanced || form.extraQuery.trim() !== "");
 
     /** The text of a number box the user left unreadable, per posting, so the box keeps it and says so. */
-    let invalid = $state<Record<number, string>>({});
+    const invalid = new SvelteMap<AutoRuleFormPosting, string>();
     /** A commodity typed before its posting's number, per posting. */
-    let pendingCommodity = $state<Record<number, string>>({});
+    const pendingCommodity = new SvelteMap<AutoRuleFormPosting, string>();
 
     /** The commodity a fixed posting is in, or will be once it has a number. */
-    const commodityOf = (posting: AutoRuleFormPosting, at: number): string => posting.amount?.commodity ?? pendingCommodity[at] ?? commodity;
+    const commodityOf = (posting: AutoRuleFormPosting): string => posting.amount?.commodity ?? pendingCommodity.get(posting) ?? commodity;
 
     const preview = $derived(rulePreview(form, sample, styles));
-    /** A journal rule is applied to recorded transactions, where an unbalanced one stops hledger reading the journal at all. */
-    const needsCounter = $derived(scope === "journal" && ruleFormNeedsCounter(form));
+    /** hledger stops reading at the first transaction an unbalanced rule fires on. */
+    const needsCounter = $derived(ruleFormNeedsCounter(form));
 
     const written = (): string => JSON.stringify(ruleFormToWire(form));
     /** The form as the host last had it. */
@@ -80,8 +81,9 @@
     });
 
     function changed(): void {
-        told = written();
         onChange();
+        // After: the host may settle the form further (a scenario's rule becomes forecast-only).
+        told = written();
     }
 
     /** An account field also commits when it is only left: that is no edit, and must not have the rule rewritten. */
@@ -94,34 +96,34 @@
         changed();
     }
 
-    function setKind(posting: AutoRuleFormPosting, at: number, kind: "percent" | "fixed"): void {
+    function setKind(posting: AutoRuleFormPosting, kind: "percent" | "fixed"): void {
         if (posting.kind === kind) return;
         posting.kind = kind;
         // The other mode's number means something else; start this one empty.
         posting.percent = null;
         posting.amount = null;
-        delete invalid[at];
+        invalid.delete(posting);
         changed();
     }
 
-    function setNumber(posting: AutoRuleFormPosting, at: number, text: string): void {
+    function setNumber(posting: AutoRuleFormPosting, text: string): void {
         const parsed = parseAmountInput(text);
         if (parsed === null && text.trim() !== "") {
-            invalid[at] = text;
+            invalid.set(posting, text);
             return;
         }
-        delete invalid[at];
+        invalid.delete(posting);
         if (posting.kind === "percent") {
             posting.percent = parsed;
         } else {
-            posting.amount = parsed === null ? null : {commodity: commodityOf(posting, at), quantity: parsed, precision: parsed.p};
+            posting.amount = parsed === null ? null : {commodity: commodityOf(posting), quantity: parsed, precision: parsed.p};
         }
         changed();
     }
 
-    function setCommodity(posting: AutoRuleFormPosting, at: number, text: string): void {
+    function setCommodity(posting: AutoRuleFormPosting, text: string): void {
         if (posting.amount === null) {
-            pendingCommodity[at] = text.trim();
+            pendingCommodity.set(posting, text.trim());
             return;
         }
         posting.amount.commodity = text.trim();
@@ -135,13 +137,12 @@
 
     function dropPosting(at: number): void {
         form.postings.splice(at, 1);
-        invalid = {};
-        pendingCommodity = {};
         changed();
     }
 
-    function numberText(posting: AutoRuleFormPosting, at: number): string {
-        if (invalid[at] !== undefined) return invalid[at];
+    function numberText(posting: AutoRuleFormPosting): string {
+        const unread = invalid.get(posting);
+        if (unread !== undefined) return unread;
         if (posting.kind === "percent") return posting.percent === null ? "" : decToInput(posting.percent);
         return posting.amount === null ? "" : decToInput(posting.amount.quantity);
     }
@@ -185,10 +186,10 @@
                 />
                 forecasts only
             </label>
-        {:else}
+        {:else if form.forecastOnly}
             <span
                 class="badge badge-ghost badge-xs"
-                title="The rule is written with tag:_generated-transaction, so `hledger --auto --forecast` applies it to forecast transactions only, as Ledgeline does."
+                title="The rule is written with tag:_generated-transaction, so `hledger --auto` applies it to forecast transactions only, as Ledgeline does, even if your main journal includes this file."
             >
                 forecasts only
             </span>
@@ -240,21 +241,21 @@
                             class="select w-full select-xs"
                             value={posting.kind}
                             aria-label="Amount kind for posting {at + 1} of {name}"
-                            onchange={(e) => setKind(posting, at, e.currentTarget.value === "fixed" ? "fixed" : "percent")}
+                            onchange={(e) => setKind(posting, e.currentTarget.value === "fixed" ? "fixed" : "percent")}
                         >
                             <option value="percent">% of matched</option>
                             <option value="fixed">fixed amount</option>
                         </select>
                     </td>
                     <td>
-                        <label class="input flex items-center gap-1 input-xs" class:input-error={invalid[at] !== undefined}>
+                        <label class="input flex items-center gap-1 input-xs" class:input-error={invalid.has(posting)}>
                             {#if posting.kind === "fixed"}
                                 <input
                                     type="text"
                                     class="w-10 text-muted"
-                                    value={commodityOf(posting, at)}
+                                    value={commodityOf(posting)}
                                     aria-label="Commodity for posting {at + 1} of {name}"
-                                    onchange={(e) => setCommodity(posting, at, e.currentTarget.value)}
+                                    onchange={(e) => setCommodity(posting, e.currentTarget.value)}
                                 />
                             {/if}
                             <input
@@ -262,10 +263,10 @@
                                 inputmode="decimal"
                                 class="w-full grow"
                                 placeholder={posting.kind === "percent" ? "3.5" : "0.00"}
-                                value={numberText(posting, at)}
+                                value={numberText(posting)}
                                 aria-label="{posting.kind === 'percent' ? 'Percent' : 'Amount'} for posting {at + 1} of {name}"
-                                aria-invalid={invalid[at] !== undefined}
-                                onchange={(e) => setNumber(posting, at, e.currentTarget.value)}
+                                aria-invalid={invalid.has(posting)}
+                                onchange={(e) => setNumber(posting, e.currentTarget.value)}
                             />
                             {#if posting.kind === "percent"}
                                 <span class="text-muted">%</span>
@@ -311,7 +312,7 @@
     {#if needsCounter}
         <p class="text-warning" data-testid="auto-rule-needs-counter">
             Choose the account this rule is balanced against. A posting with nothing to balance it leaves every matched transaction unbalanced, and hledger then
-            refuses the whole journal under <code>--auto</code>.
+            refuses the {scope === "journal" ? "whole journal" : "scenario"} under <code>--auto</code>.
         </p>
     {/if}
     {#if preview !== null}

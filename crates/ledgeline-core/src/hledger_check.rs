@@ -394,14 +394,26 @@ fn autobalanced(journal: &Journal) -> Outcome {
     // In file order, named at the entry's first line, as hledger does.
     match check_transaction_balances(journal) {
         Err(_) => Outcome::Unchecked("an entry's sum is too large to check".to_string()),
-        Ok(failures) => Outcome::failing(failures.first().map(|failure| {
-            Problem::at(
-                Stage::Autobalanced,
-                &failure.source_file,
-                Some(failure.position.line),
-                failure.message(),
-            )
-        })),
+        Ok(failures) => Outcome::failing(
+            failures
+                .first()
+                .map(|failure| {
+                    Problem::at(
+                        Stage::Autobalanced,
+                        &failure.source_file,
+                        Some(failure.position.line),
+                        failure.message(),
+                    )
+                })
+                // Only a report under `--auto` has one.
+                .or_else(|| {
+                    journal
+                        .findings
+                        .iter()
+                        .find(|finding| finding.kind == FindingKind::AutoRule)
+                        .map(|finding| Problem::finding(Stage::Autobalanced, finding))
+                }),
+        ),
     }
 }
 

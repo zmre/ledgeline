@@ -153,6 +153,10 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **A journal that is really a rules or CSV file is refused.** Opening a `.rules` or `.csv` file as the main journal, or a link that leads to one, now says to include it from a journal instead. hledger reads such a file by its extension and would run a `source … |` command in it.
 - **An account declared twice no longer crashes Settings → Accounts, and Problems says where.** hledger allows the same `account` directive in two files (each year's file declaring its accounts, say) or twice in one file. Ledgeline now reads them the way hledger does: one account, every declaration's tags, and the type hledger picks when they disagree. Before, Ledgeline used the last declaration's type and the editor wrote to the last one. A new warning, [Account declared more than once](journal/problems.md#account-declared-more-than-once), names the account and every file and line. The editor changes the first declaration and lists the others. The accounts table also no longer crashes when one declaration repeats the same tag.
 - **Problems lists what hledger 2 refuses.** Syntax hledger 2 refuses, lot tracking errors, an included CSV Ledgeline doesn't read, and an `assert` directive that failed or can't be checked were never shown in the Problems drawer or counted in the top bar. They are now. One about a line outside any transaction starts with its file and line, and an `assert` rule with a period such as `this month` is checked against your computer's date. See [Where problems show up](journal/problems.md#where-problems-show-up).
+- **Settings for hledger are read as hledger reads them.** In `hledger.conf`, options on the same line as a heading (`[balancesheet] --depth 1`) now belong to that section, and a link to a file outside your books folder is followed, though not edited. A file that isn't UTF-8 text, which hledger refuses, is reported instead of half-applied and damaged by a save; imports stop and say why. An account pattern hledger can't read, such as `inv(?:a)`, is refused. See [hledger config](settings/hledger-config.md).
+- **Saving hledger settings no longer overwrites another program's change** made to `hledger.conf` at the same moment. Reports pick up what you saved right away, and saving with two unfinished per-account depths lists what to fix instead of failing.
+- **Queries read patterns as hledger does.** To hledger, `\d` is the letter `d`, not a digit; write `[0-9]`. An automatic rule using `\d` or `\w` matched other transactions than hledger's. See [hledger queries](journal/filtering.md#hledger-queries).
+- **iPhone and iPad: `--auto` turned on or off elsewhere is noticed** when you come back to Ledgeline.
 
 #### Accounts and `=` rules
 
@@ -161,8 +165,13 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **Auto postings that multiply part of an amount.** An `=` rule whose query has a `cur:` or `amt:` term now multiplies only the amounts it matched: `= assets cur:USD` with `*1`, on a posting of `10 EUR` and `10 USD`, adds `10 USD`, as hledger does, instead of both.
 - **`amt:` queries can name a commodity.** An auto posting rule such as `= expenses amt:>$50`, or `amt:<200 EUR`, was never applied, because its query was read as unreadable. Such a term now compares only the amounts in that commodity, as hledger does, so the rule applies.
 - **Saving an `=` rule keeps the accounts it matches.** Opening `= revenue:sales` in the rule form and saving it rewrote the query as `= ^revenue:sales(:|$)`, so the rule stopped firing on accounts such as `revenue:sales-tax`. The form now says when a rule matches a name anywhere, and changes that only when you ask. Saving a rule you didn't change leaves its text alone. See [Editing a rule](journal/automatic-postings.md#editing-a-rule).
-- **Saving an `=` rule keeps its percentage when the decimal mark changes later in the journal.** With a `decimal-mark ,` below the rule, or in a file included after it, a 10% rule was written `*0,1`, which reads as 100% where the rule stands. Numbers are now written the way the journal reads them at the rule. In a projection file with its own `decimal-mark ,`, a save that would misread a rule this way is refused.
+- **Saving an `=` rule keeps its percentage when the decimal mark changes later in the journal.** With a `decimal-mark ,` below the rule, or in a file included after it, a 10% rule was written `*0,1`, which reads as 100% where the rule stands. Numbers are now written the way the journal reads them at the rule.
 - **`=` rules with an apostrophe.** `= desc:O'Brien` never applied, because the apostrophe was read as a quote left open. Quotes now group words where hledger reads them: around a whole term, or right after its prefix.
+- **A new rule goes to your main journal**, not to an included file with newer transactions.
+- **A rule with only a balance no longer stops the journal opening.** With `assets:cash  = $5` in an `=` rule, the journal now opens and the rule is listed as not applied.
+- **Rules that add two postings without an amount are reported.** hledger refuses a transaction that gets more than one, from one rule or from two, and Ledgeline gave each the full balancing amount without a word. See [Automatic postings](journal/automatic-postings.md).
+- **A cost written in a rule is kept**, as in `*2 EUR @ $3`.
+- **Editing rules.** A save no longer closes another rule you opened meanwhile, or shows its error there. Removing a posting leaves what you typed in the others. Refresh re-reads the list, and editing waits while the journal can't be read. A rule in a file with Windows line endings keeps them, and a rule's highlight goes once you leave it.
 
 #### Budget
 
@@ -171,6 +180,7 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **A `~ every 5th friday` rule fires in the months hledger fires it.** In a month with no fifth Friday, hledger fires such a rule in the next month, on its first Friday: from January 2026, on January 30th, March 6th, April 3rd, May 1st and May 29th. Ledgeline skipped those months, so projections, budgets and forecasts left those dates out. They now match hledger.
 - **Every-two-weeks goals on the P&L.** When a posting's own `date:` is the earliest date in the books, the P&L's Budget column could put a `~ every 2 weeks` goal a week off the Budget tab and hledger.
 - **The budget goal window shows the history of the account and period on the form.** It showed the previous ones until the new figures arrived. An amount it cannot read now says why.
+- **Periods hledger can't read are shown as unreadable.** Ledgeline took `~ every 2 week` and `~ every 15 day` and budgeted with them, while hledger refused the whole file. Write `every 2 weeks` and `every 15th day`.
 
 #### Projections
 
@@ -178,6 +188,12 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **Saving a projection keeps costs and lots.** Saving a projection file from Projections rewrote every rule and one-off written with a cost or a lot without it, even ones you hadn't touched: `€40.00 @ $1.15` became `€40.00` and `2 VTI {$250.00}` became `VTI2`. A save now keeps each `@`, `@@` and `{…}` as written. When you change the amount it is on, an `@@` or `{{…}}` total keeps its price per unit, as it does when a rule grows. The Projections page uses them before you save, too: its figures, **Show in** $ and the **Writes:** preview price the amount at its cost, and **Duplicate** copies the cost or lot.
 - **Status and code on forecast transactions.** A `~` rule written `~ monthly  * (U1) utilities` now forecasts cleared transactions with code `U1` and the description `utilities`, as hledger does, instead of a description starting with `* (U1)`. `--budget=DESC` matches the description alone.
 - **Projections keep the scenario you opened and the edits you made.** Opening a saved scenario while the starting one was still loading could replace it, and an edit made while a save was running was marked as saved, so opening another file dropped it without asking.
+- **A scenario's own declarations count.** Accounts whose type only the scenario declares now appear in the projected statements, its rules can match tags on its own accounts, and a scenario with a decimal comma or its own currency format runs and saves with the right amounts. **Save as** keeps those lines, which it used to drop. See [Scenario files](projections/file-format.md).
+- **Saving a scenario declares every currency it uses**, also one used only in a rule or a cost. Without that, hledger read `€1,500` as 1.50. Whole-number currencies such as yen are declared in a form hledger reads.
+- **A rule has to balance.** Projections now asks for the account a rule is balanced against, instead of saving a file hledger refuses.
+- **Fewer wrong warnings about rules.** Accounts the scenario declares are no longer called misspelled, a plain number is no longer an unpriced currency, and the warning that hledger would apply the rule to recorded transactions is gone. The "forecasts only" badge shows only on rules that say so, and a rule's preview ignores upper and lower case.
+- **Exports.** A scenario name with `/`, `:` or brackets no longer stops the Excel download, and the Runway sheet has the actual months the chart shows.
+- **The documented hledger commands include `--auto`**, so they match the tab when a scenario has rules.
 
 #### Reports and Insights
 
@@ -189,6 +205,8 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **Yearly subscriptions that renew around New Year** are found when one renewal falls in December and the next in January.
 - **A P&L range that ends before it starts** is refused with a message instead of showing an empty statement.
 - **The startup metrics Excel export leaves gross margin blank in a month with negative revenue**, as the screen does.
+- **The Accounts report lists an account paid down to zero**, with its change. It was hidden, though its parent's total counted it.
+- **The Accounts report starts at the depth `hledger.conf` sets for `[balance]`**, as Net Worth does, and a depth you pick while the page loads stays.
 
 #### Holdings and prices
 
@@ -215,6 +233,7 @@ What changed in each release of Ledgeline, Ledgeline Invoicer and Ledgeline Repo
 - **Connecting a bank survives a closed window.** Closing the tab or window while Ledgeline exchanged a SimpleFIN setup token used up the token without saving the connection.
 - **A bank sync no longer evicts a statement you are reviewing**, and opening an iCloud journal that isn't downloaded yet asks you to retry instead of failing.
 - **Bank sync's status no longer goes back to an older one.** Right after a change, such as unlinking an account, the screen could show the settings from before it.
+- **With `--auto` on, importing a statement or QuickBooks export again no longer reports conflicts** caused by the postings your rules add.
 
 #### Review, invoices and matching
 

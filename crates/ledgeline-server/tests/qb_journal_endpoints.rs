@@ -676,6 +676,45 @@ async fn a_hand_edited_transaction_is_reported_conflicting_and_never_overwritten
     );
 }
 
+/// Under `--auto`, the posting a rule adds is not in the file, so what was
+/// imported before is still unchanged.
+#[tokio::test]
+async fn an_imported_transaction_is_unchanged_with_a_rule_applied_to_it() {
+    let tree = Tree::bare();
+    let id = staged(&tree, "simple.xlsx").await;
+    map_every_unmapped_account(&tree, &id).await;
+    let commit = || {
+        post(
+            &tree,
+            "/api/import/qb-journal/commit",
+            json!({ "stageId": id }),
+        )
+    };
+    let (status, first) = commit().await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+
+    std::fs::write(
+        tree.dir.path().join("main.journal"),
+        format!("{}\n= desc:.\n    (budget:all)  *1\n", tree.journal_text()),
+    )
+    .expect("add a rule");
+    std::fs::write(tree.dir.path().join("hledger.conf"), "--auto\n").expect("conf");
+    tree.state
+        .rebind_editor(tree.dir.path().join("main.journal"))
+        .expect("rebind after the external edit");
+    let (_, rules) = get(&tree, "/api/auto-rules").await;
+    assert_ne!(rules["rules"][0]["generated"], 0, "the rule fires: {rules}");
+
+    let (status, preview) = get(&tree, &format!("/api/import/qb-journal/{id}")).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let (status, second) = commit().await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    for answer in [preview, second] {
+        assert_eq!(answer["idMatches"]["unchanged"], 2, "{answer}");
+        assert_eq!(answer["idMatches"]["conflictingTotal"], 0, "{answer}");
+    }
+}
+
 /// The opt-in half of the policy above: with `updateChanged`, a transaction
 /// QuickBooks now shows differently is replaced in place with the export's
 /// version. Its status and header comment are not something QuickBooks

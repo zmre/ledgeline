@@ -574,6 +574,7 @@ export function cloneScenario(scenario: Scenario): Scenario {
         cash: scenario.cash,
         autoRules: scenario.autoRules.map((rule) => ({...rule, form: rule.form === null ? null : cloneRuleForm(rule.form)})),
         ...(scenario.accountTypes === undefined ? {} : {accountTypes: {...scenario.accountTypes}}),
+        ...(scenario.declarations === undefined ? {} : {declarations: scenario.declarations}),
         layout: scenario.layout.map((item) => ({...item})),
         comments: scenario.comments.map((comment) => ({...comment})),
         fixed: scenario.fixed.map((fixed) => ({...fixed})),
@@ -725,6 +726,8 @@ export function scenarioToWire(full: Scenario): WireScenarioIn {
         // The types every form above was served under, so the engine renders
         // an edited percentage with the sign the user saw.
         accountTypes: {...scenario.accountTypes},
+        // The file's own directives, so its amounts and rules read as they do there.
+        declarations: scenario.declarations ?? "",
         // The file's pieces in the list's order: the order IS the
         // file's, every disabled flag and attached comment travels on its item,
         // and file text goes back by key alone (the engine writes the file's
@@ -779,9 +782,10 @@ export function blankAutoRule(counter: string | null): AutoRule {
  * when the scenario posts nothing there.
  */
 export function ruleSample(scenario: Scenario, account: string): RuleAmount | null {
-    const match = account.trim();
+    const match = account.trim().toLowerCase();
     if (match === "") return null;
-    const under = (name: string): boolean => name === match || name.startsWith(`${match}:`);
+    // Whatever the case, as the rule itself matches.
+    const under = (name: string): boolean => `${name.toLowerCase()}:`.startsWith(`${match}:`);
     const line = scenario.lines.find((candidate) => candidate.role === "flow" && under(candidate.account) && !isZero(candidate.amount.quantity));
     if (line !== undefined) return line.amount;
     for (const event of scenario.events) {

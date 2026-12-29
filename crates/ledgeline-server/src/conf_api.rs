@@ -23,11 +23,12 @@
 //! 1. **Editing must be enabled.**
 //! 2. **No path comes from the client.** The target is whatever the locator
 //!    found, or one fixed name in the journal's directory.
-//! 3. **Regular files only.** The read before the write is pinned
-//!    ([`Vault::read_pinned`], which does not follow links): a symlinked config
-//!    (a dotfile manager's) is shown but reported read-only, never written
-//!    through.
-//! 4. **Revision / 409**, re-checked by the pinned replace itself.
+//! 3. **Regular files only.** The read is pinned ([`Vault::read_pinned`], which
+//!    does not follow links): a symlinked config (a dotfile manager's) is shown
+//!    but reported read-only, never written through.
+//! 4. **Revision / 409**, re-checked by the pinned replace itself. The text the
+//!    edit starts from, its revision and that replace's guard come from ONE
+//!    read; with no file, the create is exclusive.
 //! 5. **Surgical.** [`hledger_conf::with_option`] / [`without_option`] change one
 //!    option line each and leave every other byte alone; the result is re-read
 //!    and must say exactly what was asked, or nothing is written. A hijacked
@@ -39,6 +40,7 @@
 //! client re-reads its reports — and the `--auto` application re-runs.
 
 use crate::AppState;
+use crate::auto_api::AutoSetting;
 use crate::edit_api::json_body;
 use crate::error::AppError;
 use crate::location::JournalLocation;
@@ -74,7 +76,7 @@ const GENERAL: &str = "general";
 pub(crate) struct ConfState {
     /// Where it is, or `None` when no tier of the lookup found one.
     pub(crate) located: Option<LocatedConf>,
-    /// Its text (lossy UTF-8), or empty.
+    /// Its text, or empty.
     pub(crate) text: String,
     /// A fingerprint of `text`, or `""` when there is no file — the revision a
     /// write must echo.
@@ -83,8 +85,13 @@ pub(crate) struct ConfState {
     pub(crate) settings: ConfSettings,
     /// The command word it forces on every hledger invocation, if any.
     pub(crate) hijacked_by: Option<String>,
-    /// It was found but could not be read (past the size cap, vanished).
-    pub(crate) unreadable: bool,
+    /// Why it was found but could not be read (not UTF-8, vanished), as
+    /// [`hledger_conf::read_problem`] says it.
+    pub(crate) unreadable: Option<String>,
+    /// The file those bytes were read from, pinned: what a write replaces, and
+    /// only while it still holds them. `None` when no write can land — no
+    /// file, one that could not be read, or one read through a symlink.
+    pin: Option<Revision>,
 }
 
 impl ConfState {
@@ -99,26 +106,57 @@ impl ConfState {
         else {
             return Self::default();
         };
-        match located.read(&**location.vault()) {
-            Ok(text) => Self {
-                revision: Fingerprint::of_bytes(text.as_bytes()).token(),
-                settings: ConfSettings::read(&text),
-                hijacked_by: hledger_conf::hijacks_command(&text),
+        // One pinned read supplies the text, its revision and the guard a
+        // write is held to, so no change can slip in between them.
+        let pinned = place(location, &located).and_then(|(vault, path)| {
+            vault
+                .read_pinned(&path, Some(hledger_conf::MAX_CONF_BYTES))
+                .ok()
+        });
+        let read = match pinned {
+            Some((bytes, pin)) => hledger_conf::decode(bytes).map(|text| (text, Some(pin))),
+            // A symlink, which a pinned read refuses; or a file that can't be
+            // read, and this says why.
+            None => located.read(&**location.vault()).map(|text| (text, None)),
+        };
+        match read {
+            Ok((text, pin)) => Self::of(Some(located), text, pin),
+            Err(error) => Self {
                 located: Some(located),
-                text,
-                unreadable: false,
-            },
-            Err(_) => Self {
-                located: Some(located),
-                unreadable: true,
+                unreadable: Some(hledger_conf::read_problem(&error)),
                 ..Self::default()
             },
         }
     }
 
+    /// The state `text` describes.
+    fn of(located: Option<LocatedConf>, text: String, pin: Option<Revision>) -> Self {
+        Self {
+            revision: Fingerprint::of_bytes(text.as_bytes()).token(),
+            settings: ConfSettings::read(&text),
+            hijacked_by: hledger_conf::hijacks_command(&text),
+            located,
+            text,
+            unreadable: None,
+            pin,
+        }
+    }
+
     /// Whether `other` describes a different file, or different bytes.
     pub(crate) fn differs_from(&self, other: &Self) -> bool {
-        self.located != other.located || self.revision != other.revision
+        self.located != other.located
+            || self.revision != other.revision
+            || self.unreadable != other.unreadable
+    }
+
+    /// What it says about `--auto`, as the snapshot applies and lists it.
+    pub(crate) fn auto_setting(&self) -> AutoSetting {
+        AutoSetting {
+            in_force: self.settings.auto,
+            conf: self.located.as_ref().map(LocatedConf::handle),
+            hijacked: self.hijacked_by.is_some(),
+            unreadable: self.unreadable.clone(),
+        }
     }
 
     /// Every real path whose change should re-read this: the file in force,
@@ -215,7 +253,7 @@ struct WireConf {
     /// server has nowhere to create one.
     create_handle: Option<String>,
     /// A write would land. False on a read-only server, a symlinked or
-    /// oversized file, or a hijacked one.
+    /// oversized file, one that isn't UTF-8, or a hijacked one.
     editable: bool,
     /// Why not, when `editable` is false. `null` otherwise.
     read_only_reason: Option<String>,
@@ -252,105 +290,85 @@ pub(crate) struct WireConfUpdate {
 // Where a write lands
 // ---------------------------------------------------------------------------
 
-/// The file a write would replace or create, read pinned.
+/// The vault and path `located` is read and replaced through. `None` for a
+/// name no vault can hold.
+///
+/// A native file gets a vault rooted at its own directory, so the same pinned
+/// read and replace guard it as guard every in-vault write: no symlink
+/// followed, no FIFO opened, no file swapped in between the read and the
+/// rename.
+fn place(location: &JournalLocation, located: &LocatedConf) -> Option<(Arc<dyn Vault>, VaultPath)> {
+    match &located.source {
+        ConfSource::InVault(path) => Some((Arc::clone(location.vault()), path.clone())),
+        ConfSource::Native(path) => {
+            let name = VaultPath::new(path.file_name()?.to_str()?).ok()?;
+            Some((Arc::new(LocalVault::new(path.parent()?)), name))
+        }
+    }
+}
+
+/// Where a write lands.
 struct Target {
     vault: Arc<dyn Vault>,
     path: VaultPath,
-    /// Present. A write replaces it (pinned to `read`); absent, it is created.
-    exists: bool,
-    /// What a pinned read saw — identity and bytes — for the replace.
-    read: Option<Revision>,
-    /// Why no write can land here, or `None`.
-    refusal: Option<String>,
+    /// The file `conf` was read from, which a write replaces only while it is
+    /// still that file and those bytes. `None`: there was no file, so a write
+    /// creates one, and only while there still is none.
+    replaces: Option<Revision>,
 }
 
-fn target(location: &JournalLocation, conf: &ConfState) -> Target {
-    let (vault, path): (Arc<dyn Vault>, Option<VaultPath>) = match &conf.located {
-        None => (
-            Arc::clone(location.vault()),
-            location.root_dir().child(hledger_conf::CONF_NAME).ok(),
-        ),
-        Some(located) => match &located.source {
-            ConfSource::InVault(path) => (Arc::clone(location.vault()), Some(path.clone())),
-            ConfSource::Native(path) => {
-                // A vault rooted at the file's own directory, so the same
-                // pinned read and replace guard it as guard every in-vault
-                // write: no symlink followed, no FIFO opened, no file swapped
-                // in between the read and the rename.
-                let directory = path.parent().map(LocalVault::new);
-                let name = path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .and_then(|name| VaultPath::new(name).ok());
-                match (directory, name) {
-                    (Some(directory), Some(name)) => (Arc::new(directory), Some(name)),
-                    _ => (Arc::clone(location.vault()), None),
-                }
-            }
-        },
-    };
-    let Some(path) = path else {
-        return Target {
-            vault,
-            path: VaultPath::root(),
-            exists: false,
-            read: None,
-            refusal: Some("this journal has no directory a config file can be written in".into()),
-        };
-    };
-    let not_regular = || {
-        Some(
-            "it is not a regular file (a symlink — as a dotfile manager makes — a directory, or \
-             something else), so Ledgeline will not write through it. Edit it where it points."
-                .to_string(),
-        )
-    };
-    let (exists, read, refusal) = match vault.read_pinned(&path, Some(hledger_conf::MAX_CONF_BYTES))
-    {
-        Ok((_, read)) => (true, Some(read), None),
-        Err(error) if error.is_not_found() && conf.located.is_none() => (false, None, None),
-        Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => (
-            true,
-            None,
-            Some(format!(
+/// Where a write of `conf` lands, or why none can.
+fn target(location: &JournalLocation, conf: &ConfState) -> Result<Target, String> {
+    const NOT_REGULAR: &str = "it is not a regular file (a symlink — as a dotfile manager makes — \
+                               a directory, or something else), so Ledgeline will not write \
+                               through it. Edit it where it points.";
+    const NOWHERE: &str = "this journal has no directory a config file can be written in";
+    if let Some(reason) = &conf.unreadable {
+        return Err(reason.clone());
+    }
+    if let Some(word) = &conf.hijacked_by {
+        return Err(hledger_conf::hijack_sentence(word));
+    }
+    let Some(located) = &conf.located else {
+        let path = location
+            .root_dir()
+            .child(hledger_conf::CONF_NAME)
+            .map_err(|_| NOWHERE.to_string())?;
+        // Something the lookup passes over may still hold the name: a dangling
+        // link, a directory, a file past the size cap.
+        return match location.vault().stat(&path) {
+            Ok(Some(entry)) if !entry.is_file() => Err(NOT_REGULAR.to_string()),
+            Ok(Some(entry)) if entry.size > hledger_conf::MAX_CONF_BYTES => Err(format!(
                 "it is larger than the {} KiB Ledgeline reads",
                 hledger_conf::MAX_CONF_BYTES / 1024
             )),
-        ),
-        Err(error) if error.is_not_regular_file() => (true, None, not_regular()),
-        Err(error) => (
-            true,
-            None,
-            Some(format!("it could not be read ({})", error.kind())),
-        ),
+            Ok(_) => Ok(Target {
+                vault: Arc::clone(location.vault()),
+                path,
+                replaces: None,
+            }),
+            Err(error) => Err(format!("it could not be read ({})", error.kind())),
+        };
     };
-    let refusal = refusal.or_else(|| {
-        conf.hijacked_by
-            .as_deref()
-            .map(hledger_conf::hijack_sentence)
-    });
-    Target {
-        vault,
-        path,
-        exists,
-        read,
-        refusal,
+    match (place(location, located), &conf.pin) {
+        (Some((vault, path)), Some(pin)) => Ok(Target {
+            vault,
+            path,
+            replaces: Some(pin.clone()),
+        }),
+        (None, _) => Err(NOWHERE.to_string()),
+        (_, None) => Err(NOT_REGULAR.to_string()),
     }
 }
 
 fn body(state: &AppState, location: Option<&JournalLocation>, conf: &ConfState) -> WireConf {
     let target = location.map(|location| target(location, conf));
-    let refusal = if !state.editing_enabled() {
-        Some("editing is not enabled on this server".to_string())
-    } else if conf.unreadable {
-        Some("the config file in force could not be read".to_string())
-    } else {
-        match &target {
-            None => {
-                Some("this journal has no directory a config file can be written in".to_string())
-            }
-            Some(target) => target.refusal.clone(),
-        }
+    let writable = target.as_ref().is_some_and(Result::is_ok);
+    let refusal = match target {
+        _ if conf.unreadable.is_some() => conf.unreadable.clone(),
+        _ if !state.editing_enabled() => Some("editing is not enabled on this server".to_string()),
+        None => Some("this journal has no directory a config file can be written in".to_string()),
+        Some(target) => target.err(),
     };
     let settings = &conf.settings;
     let depth = std::iter::once((GENERAL, WireDepth::from(&settings.general)))
@@ -368,9 +386,8 @@ fn body(state: &AppState, location: Option<&JournalLocation>, conf: &ConfState) 
     WireConf {
         handle: conf.located.as_ref().map(LocatedConf::handle),
         origin: conf.located.as_ref().map(|located| located.origin.code()),
-        create_handle: (conf.located.is_none()
-            && target.as_ref().is_some_and(|t| t.refusal.is_none()))
-        .then(|| hledger_conf::CONF_NAME.to_string()),
+        create_handle: (conf.located.is_none() && writable)
+            .then(|| hledger_conf::CONF_NAME.to_string()),
         editable: refusal.is_none(),
         read_only_reason: refusal,
         hijacked: conf
@@ -437,7 +454,28 @@ fn run_put(state: &AppState, request: &WireConfUpdate) -> Result<WireConf, AppEr
         .snapshot()
         .storage()
         .ok_or_else(|| AppError::NotFound("no journal is open".to_string()))?;
-    let conf = ConfState::read(Some(&location), &state.app_dirs().hledger_conf);
+    let user = &state.app_dirs().hledger_conf;
+    let conf = ConfState::read(Some(&location), user);
+    let Some(written) = save(&location, &conf, user, request)? else {
+        return Ok(body(state, Some(&location), &conf));
+    };
+    // Republish so reports and the `--auto` application see the new file.
+    state.republish_with_conf(written.clone());
+    Ok(body(state, Some(&location), &written))
+}
+
+/// Write `request`'s edits over `conf`, and only over `conf`: a file that has
+/// changed, or appeared, since it was read is a `409`. `None` when there is
+/// nothing to change.
+///
+/// The answer describes the bytes WRITTEN — a re-read could pick up somebody
+/// else's write and hand this client a revision for bytes it never saw.
+fn save(
+    location: &JournalLocation,
+    conf: &ConfState,
+    user: &UserConfDirs,
+    request: &WireConfUpdate,
+) -> Result<Option<ConfState>, AppError> {
     let handle = conf
         .located
         .as_ref()
@@ -445,83 +483,38 @@ fn run_put(state: &AppState, request: &WireConfUpdate) -> Result<WireConf, AppEr
     if conf.revision != request.revision {
         return Err(stale(&handle));
     }
-    if conf.unreadable {
-        return Err(AppError::BadRequest(format!(
-            "{handle} could not be read, so nothing was written"
-        )));
-    }
-    let target = target(&location, &conf);
-    if let Some(reason) = &target.refusal {
-        return Err(AppError::BadRequest(format!(
-            "{handle} cannot be edited: {reason}"
-        )));
-    }
+    let target = target(location, conf)
+        .map_err(|reason| AppError::BadRequest(format!("{handle} cannot be edited: {reason}")))?;
 
-    let base = if target.exists {
-        conf.text.clone()
-    } else {
-        hledger_conf::new_file_header()
+    let base = match &target.replaces {
+        Some(_) => conf.text.clone(),
+        None => hledger_conf::new_file_header(),
     };
     let next = edited(&base, request)?;
     if next == base {
         // Nothing to change writes NOTHING, not even identical bytes: a
         // rewrite still bumps mtime and wakes somebody's watcher.
-        return Ok(body(state, Some(&location), &conf));
+        return Ok(None);
     }
 
-    let written = if target.exists {
-        match &target.read {
-            Some(read) => target
-                .vault
-                .replace(&target.path, next.as_bytes(), read)
-                .map(|_| ()),
-            None => Err(VaultError::Changed {
-                path: target.path.to_string(),
-            }),
-        }
-    } else {
-        target
-            .vault
-            .create_new(&target.path, next.as_bytes())
-            .map(|_| ())
-            .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::AlreadyExists {
-                    VaultError::Changed {
-                        path: target.path.to_string(),
-                    }
-                } else {
-                    error
-                }
-            })
+    let written = match &target.replaces {
+        Some(read) => target.vault.replace(&target.path, next.as_bytes(), read),
+        None => target.vault.create_new(&target.path, next.as_bytes()),
     };
-    written.map_err(|error| match error {
+    let pin = written.map_err(|error| match error {
         VaultError::Changed { .. } => stale(&handle),
+        error if error.kind() == std::io::ErrorKind::AlreadyExists => stale(&handle),
         // Only the kind: a write error can carry a temp path.
         other => AppError::Internal(format!(
             "{handle} could not be written: {}. Nothing else was changed.",
             other.kind()
         )),
     })?;
-
-    // Republish so reports and the `--auto` application see the new file, then
-    // answer from the bytes WRITTEN — a re-read could pick up somebody else's
-    // write and hand this client a revision for bytes it never saw.
-    let written = ConfState::read(Some(&location), &state.app_dirs().hledger_conf);
-    let mine = Fingerprint::of_bytes(next.as_bytes()).token();
-    let answer = if written.revision == mine {
-        written
-    } else {
-        ConfState {
-            located: written.located,
-            revision: mine,
-            settings: ConfSettings::read(&next),
-            hijacked_by: hledger_conf::hijacks_command(&next),
-            text: next,
-            unreadable: false,
-        }
-    };
-    state.republish_with_conf(answer.clone());
-    Ok(body(state, Some(&location), &answer))
+    let located = conf
+        .located
+        .clone()
+        .or_else(|| hledger_conf::locate_conf_for(&**location.vault(), &location.root_dir(), user));
+    Ok(Some(ConfState::of(located, next, Some(pin))))
 }
 
 fn stale(handle: &str) -> AppError {
@@ -723,6 +716,45 @@ mod tests {
             .unwrap(),
             "--auto\n[general]\n--depth 2\n--auto\n"
         );
+    }
+
+    /// Another program's write between the read a save starts from and the
+    /// save itself: refused, never overwritten.
+    #[test]
+    fn a_change_since_the_read_is_refused_and_kept() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir(dir.path().join("books")).unwrap();
+        let journal = dir.path().join("books/main.journal");
+        std::fs::write(&journal, "").unwrap();
+        let (vault, main) = LocalVault::for_journal(&journal).unwrap();
+        let location = JournalLocation::new(Arc::new(vault), main);
+        let user = UserConfDirs::default();
+        let theirs = "--depth 2\n--alias a=b\n";
+        // (where the file is, what the save read there: nothing, or a file)
+        for (file, read) in [
+            ("books/hledger.conf", None),
+            ("books/hledger.conf", Some("--depth 2\n")),
+            ("hledger.conf", Some("--depth 2\n")),
+        ] {
+            let path = dir.path().join(file);
+            if let Some(text) = read {
+                std::fs::write(&path, text).unwrap();
+            }
+            let conf = ConfState::read(Some(&location), &user);
+            std::fs::write(&path, theirs).unwrap();
+            let request = WireConfUpdate {
+                revision: conf.revision.clone(),
+                auto: Some(true),
+                depth: BTreeMap::new(),
+            };
+            let refused = save(&location, &conf, &user, &request);
+            assert!(
+                matches!(&refused, Err(AppError::Conflict(message)) if message.contains("changed on disk")),
+                "{file} {read:?}: {refused:?}"
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
+            std::fs::remove_file(&path).unwrap();
+        }
     }
 
     #[test]

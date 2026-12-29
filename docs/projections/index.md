@@ -62,10 +62,10 @@ the actual periods with the scenario as it would have projected them; see
 [Comparing with actuals](compare.md).
 
 **Export .xlsx**, beside the tabs, downloads the reading you're looking at as an
-Excel workbook. In the statements and Accounts, every projected column's heading
-says **(projected)**, so nobody reading the file can mistake a forecast for an
-actual. The
-Runway workbook starts from the real opening balance. The Journal downloads in
+Excel workbook. Every projected period is labelled **(projected)**, so nobody
+reading the file can mistake a forecast for an actual. The Runway workbook lists
+the periods the chart shows: the actual ones, the real opening balance the
+projection starts from, then the projected ones. The Journal downloads in
 the same accountant-ready layout as the Journal tab's own export, holding exactly
 the transactions your search lists.
 
@@ -142,8 +142,8 @@ commands for both readings and for the Journal, and the three ways they differ.
 ### Journal
 
 This reading lists only the generated transactions, never your real ones. It is
-`hledger print --forecast=<cutoff>..<end> tag:generated`, in hledger's order:
-by date, then by where each rule sits in the file. Each transaction shows
+`hledger print --forecast=<cutoff>..<end> --auto tag:generated`, in hledger's
+order: by date, then by where each rule sits in the file. Each transaction shows
 its date, its description (the rule's note, or `projection`), and a badge for
 what produced it: the rule's period (`~ monthly`), `event` for a dated event,
 or `growth` for an asset row's appreciation. Click the badge to go to that
@@ -446,6 +446,10 @@ you the resulting path **before** it writes.
   endings all survive. An entry you did not edit is written back byte for byte,
   even if you moved it, and a save that changes nothing writes nothing at
   all.
+- **A copy under a new name keeps what the file declares**: its `account`
+  lines, except those your main journal already has, its `decimal-mark`, and
+  its `commodity` formats for the currencies it uses. Other file text, such as
+  transactions, isn't copied.
 - **The header is rewritten on every save**: `created:` is carried forward from
   the file, and `updated:` is set to today by the engine's clock, not your
   browser's.

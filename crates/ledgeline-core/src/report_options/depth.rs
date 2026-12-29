@@ -17,9 +17,10 @@
 //!   lists the other accounts at full depth (hledger #1448), so its
 //!   [`DepthSpec`] is always unlimited.
 
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 
 use super::OptionsError;
+use crate::rules::exec::regex::matcher;
 
 /// The largest compiled program one depth regex may build.
 const REGEX_SIZE_LIMIT: usize = 1 << 20;
@@ -48,13 +49,9 @@ impl DepthRule {
     /// # Errors
     /// [`OptionsError::Unsupported`] for a regex this engine can't compile.
     pub fn new(pattern: &str, depth: usize) -> Result<Self, OptionsError> {
-        let regex = RegexBuilder::new(pattern)
-            .case_insensitive(true)
-            .size_limit(REGEX_SIZE_LIMIT)
-            .build()
-            .map_err(|_| {
-                OptionsError::Unsupported(format!("the depth regex `{}`", pattern.escape_debug()))
-            })?;
+        let regex = matcher(pattern, REGEX_SIZE_LIMIT).map_err(|_| {
+            OptionsError::Unsupported(format!("the depth regex `{}`", pattern.escape_debug()))
+        })?;
         Ok(Self {
             pattern: pattern.to_string(),
             regex,

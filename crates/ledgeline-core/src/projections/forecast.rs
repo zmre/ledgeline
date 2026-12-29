@@ -1083,16 +1083,23 @@ pub(super) fn expand_from(
     } else {
         let rules = scenario.auto_posting_rules();
         warnings.extend(auto_rule_warnings(&rules));
-        let mut refused = vec![false; rules.len()];
+        let mut refused = vec![None; rules.len()];
+        // A `tag:` query sees the tags of the scenario file's own `account`
+        // directives, and never the main journal's: hledger gives a posting
+        // the tags its own file declares.
+        let account_tags = crate::wire::account_tag_map(&scenario.declares.accounts);
+        let inherited = |posting: &Posting| {
+            crate::wire::inherited_account_tags(&posting.account, &account_tags)
+        };
         let applied = txns
             .into_iter()
             .zip(&origins)
             .map(|(txn, origin)| match origin {
                 ForecastOrigin::Growth(_) => Ok(txn),
                 ForecastOrigin::Rule(_) | ForecastOrigin::Event(_) => {
-                    let (txn, fired) = crate::auto::apply_counted(&rules, &txn)?;
-                    for ((rule, count), flag) in rules.iter().zip(fired).zip(&mut refused) {
-                        *flag |= crate::auto::hledger_refuses(rule, count);
+                    let (txn, fired) = crate::auto::apply_counted_with(&rules, &txn, &inherited)?;
+                    for (rule, amountless) in crate::auto::refused_amountless(&rules, &fired) {
+                        refused[rule].get_or_insert(amountless);
                     }
                     Ok(txn)
                 }
@@ -1102,14 +1109,18 @@ pub(super) fn expand_from(
             rules
                 .iter()
                 .zip(refused)
-                .filter(|(_, refused)| *refused)
-                .map(|(rule, _)| {
+                .filter_map(|(rule, refused)| Some((rule, refused?)))
+                .map(|(rule, amountless)| {
+                    let query = rule.query.raw();
+                    if amountless.written > 1 || amountless.fired == 1 {
+                        return amountless
+                            .explain(&format!("auto rule `= {query}`"), "a projected transaction");
+                    }
                     format!(
-                        "auto rule `= {}` matches more than one posting of a projected transaction, so \
+                        "auto rule `= {query}` matches more than one posting of a projected transaction, so \
                          its amountless posting is added once per match; Ledgeline balances each one, \
                          but `hledger --auto` refuses the file. Give that posting the opposite \
-                         multiplier (for example `assets:checking  *-0.1`) and hledger reads it the same way",
-                        rule.query.raw()
+                         multiplier (for example `assets:checking  *-0.1`) and hledger reads it the same way"
                     )
                 }),
         );
@@ -1835,26 +1846,18 @@ fn comment_tags(comment: &str) -> Vec<(String, String)> {
     comment.lines().flat_map(crate::parse::parse_tags).collect()
 }
 
-/// What a scenario's `=` rules need said about them: one that can never fire,
-/// and one that applies here to the forecast only but that stock
-/// `hledger --auto` would apply to recorded transactions too.
+/// What a scenario's `=` rules need said about them: one that can never fire.
+/// (One without `tag:_generated-transaction` needs nothing said: hledger given
+/// the scenario as its own `-f` keeps its rules to its own forecasts, as here.)
 fn auto_rule_warnings(rules: &[crate::model::AutoPostingRule]) -> Vec<String> {
     rules
         .iter()
         .filter_map(|rule| {
-            let query = rule.query.raw();
-            if let Some(why) = rule.query.unsupported() {
-                return Some(format!(
-                    "auto rule `= {query}`: {why}, so it generates nothing"
-                ));
-            }
-            (!query.contains("_generated-transaction") && !query.contains("tag:generated-transaction")).then(|| {
-                format!(
-                    "auto rule `= {query}` applies only to projected transactions here, but `hledger --auto` \
-                     would also apply it to recorded ones; add `tag:_generated-transaction` to its query \
-                     to make the file say so"
-                )
-            })
+            let why = rule.unsupported()?;
+            Some(format!(
+                "auto rule `= {}`: {why}, so it generates nothing",
+                rule.query.raw()
+            ))
         })
         .collect()
 }

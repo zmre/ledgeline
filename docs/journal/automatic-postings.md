@@ -40,6 +40,7 @@ When `--auto` is on, Ledgeline uses the transactions with the rules' postings ad
 - Rules apply in file order, and a later rule can match postings an earlier rule added. A rule never matches its own postings.
 - Rules in an `include`d file apply to the whole journal.
 - `*0.1` multiplies the matched amount exactly, so `$-333.33` becomes `$-33.333`. Reports still round to the precision your journal writes, so `$-33.33` shows in a balance.
+- `*2 EUR` replaces the matched commodity, and takes the cost the rule writes after it, as in `*2 EUR @ $3`. Without a commodity, the matched posting's own cost is kept.
 - An amountless posting balances the rule's other postings at cost. A rule matching `1 EUR @ $1.10` balances with `$-1.10`, not `-1 EUR`.
 - A `tag:` query also matches tags a posting inherits from its account's `account` directive.
 - [Balance assertions](problems.md#balance-assertion) are checked after the rules apply, as in hledger. An assertion written on a rule's own posting, such as `assets:savings  $10 = $500`, is checked on every posting the rule adds, and a failure points at the rule's line.
@@ -62,7 +63,7 @@ This tab lists every rule in your journal and its included files. For each rule 
 
 - Its file and line, such as `rules.journal:5`, its query, and its text as written.
 - How many postings it added, while `--auto` is on.
-- A lock if Ledgeline can't read its query, such as an `expr:` with a `date:` inside it. A locked rule never applies here, so Ledgeline and hledger can disagree about it.
+- A lock if Ledgeline can't apply it, with the reason: either it can't read the rule's query, such as an `expr:` with a `date:` inside it, or a posting has only a balance and no amount, such as `assets:cash  = $5`. A locked rule never applies here, so Ledgeline and hledger can disagree about it.
 - Any problem it causes, listed below.
 
 The tab also says whether `--auto` is on, and which config file says so. Change that on the [hledger config](../settings/hledger-config.md) tab or in the file.
@@ -85,7 +86,7 @@ Leave **forecasts only** unticked for a rule about your recorded transactions. W
 
 Some rules can't be shown as a form: a `tag:` or `desc:` query with no account, virtual postings, posting comments, balance assertions. These open as text instead, and so does **Edit as text** on any rule. What you type is written exactly as typed.
 
-A rule's postings must balance, or hledger refuses the whole journal under `--auto` as soon as the rule fires. So a form with one posting needs the account it is **balanced against**, and Ledgeline won't save a rule whose postings can never balance, such as a lone `*0.1` or `$10`. Postings in parentheses, such as `(budget:food)  *-1`, don't need to balance and are saved as typed.
+A rule's postings must balance, or hledger refuses the whole journal under `--auto` as soon as the rule fires. So a form with one posting needs the account it is **balanced against**, and Ledgeline won't save a rule whose postings can never balance, such as a lone `*0.1` or `$10`, or one with two postings without an amount. Postings in parentheses, such as `(budget:food)  *-1`, don't need to balance and are saved as typed.
 
 **+ Add a rule** appends a new rule to the end of your main journal file. hledger applies a rule to every transaction, wherever the rule sits in the file. **Delete** asks once more, then removes the rule and the blank line above it.
 
@@ -98,12 +99,15 @@ Ledgeline never refuses to open a journal because of a rule. It reports these in
 | Problem | Severity | What hledger does |
 | --- | --- | --- |
 | The rule's postings don't balance, such as a fixed `$10` with no amountless posting to balance it | error, on the transaction | refuses the journal under `--auto` |
-| The rule has an amountless posting and fires twice in one transaction, for example on two child accounts | error, on the transaction | refuses the journal under `--auto` ("there can't be more than one real posting with no amount") |
+| A transaction gets more than one amountless posting: the rule has two, or it fires twice, for example on two child accounts, or another rule adds one too | error, on the transaction | refuses the journal under `--auto` ("There can't be more than one real posting with no amount"). `[Balanced virtual]` postings are counted apart, and `(virtual)` ones aren't counted |
+| The rule matches a transaction, and one of its postings has a balance but no amount (`assets:cash  = $5`) | error, on the transaction | refuses the journal under `--auto` ("Balance assignments and auto postings may not be combined") |
 | The rule posts to an account nothing else in the journal declares or uses | warning, on the account | accepts it |
 
-For the second case, Ledgeline balances each firing on its own. To make hledger agree, give the posting an explicit amount such as `*-0.1` in place of leaving it blank.
+For the second case, give all but one of the rule's own amountless postings an amount. When the rule fires twice, or two rules match, Ledgeline balances each firing on its own. To make hledger agree, give the posting an explicit amount such as `*-0.1` in place of leaving it blank.
 
-The third is usually a typo, like `expesnes:payroll-tax`. If the account is new on purpose, declare it with an `account` directive and the warning goes away.
+For a posting with only a balance, Ledgeline leaves the whole rule out. Give the posting an amount.
+
+An account nothing else names is usually a typo, like `expesnes:payroll-tax`. If the account is new on purpose, declare it with an `account` directive and the warning goes away.
 
 ## Related pages
 

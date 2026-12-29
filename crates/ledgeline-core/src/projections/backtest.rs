@@ -29,6 +29,8 @@
 //! as ONE report of each type, so every reading renders them with the code it
 //! already has.
 
+use std::sync::Arc;
+
 use crate::model::{Commodity, Journal, Transaction};
 use crate::reports::ReportError;
 use crate::reports::account_periods::before;
@@ -74,6 +76,7 @@ impl RealKey {
             interval: self.interval,
             lookback: 0,
             value_in: self.value_in.clone(),
+            declares: Arc::clone(&self.declares),
         }))
     }
 }

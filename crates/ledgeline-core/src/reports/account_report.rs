@@ -24,12 +24,18 @@
 //! it. [`account_report_converted`] filters and converts them as a
 //! [`Conversion`] says. Each column's figures come from
 //! [`super::account_periods`]' own pass ([`pivot`], [`cumulative`],
-//! [`shown`]), so this report and that one cannot disagree.
+//! [`shown_where`]), so this report and that one cannot disagree.
+//!
+//! An account is listed when any column or any period's change is non-zero, so
+//! one paid down to zero still shows the change its parent's Δ includes, as
+//! `hledger balance` lists it. `hledger balance -H` leaves it out, but has no
+//! change column. Money that comes and goes within one period changes
+//! nothing, and is left out by both (hledger 2.0.99, 2026-12-28).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::ReportError;
-use super::account_periods::{before, cumulative, shown};
+use super::account_periods::{before, cumulative, has_a_figure, shown_where};
 use super::account_types::{AccountType, AccountTypes, is_category};
 use super::aggregate::{effective_date, slot_mut};
 use super::cash_flow::{bucket_totals, pivot, sum};
@@ -38,7 +44,7 @@ use super::conversion::{
 };
 use super::mixed_amount::MixedAmount;
 use super::periods::{Interval, add_days, range_buckets};
-use super::types::ReportMeta;
+use super::types::{PeriodRow, ReportMeta};
 use crate::model::Transaction;
 
 /// Which kind of account a section holds, in the order sections are shown.
@@ -266,6 +272,11 @@ pub(crate) fn account_report_restarting(
             .iter()
             .map(|row| (row.account.clone(), row.total.clone().unwrap_or_default()))
             .collect();
+        let moved: BTreeSet<String> = change_rows
+            .iter()
+            .filter(|row| has_a_figure(row))
+            .map(|row| row.account.clone())
+            .collect();
         let summary = sum(&change_totals)?;
         let (rows, totals) = match section.reading() {
             Reading::Change => (change_rows, change_totals),
@@ -291,15 +302,17 @@ pub(crate) fn account_report_restarting(
                 pivot(&balances, opts.depth)?
             }
         };
-        let rows: Vec<AccountReportRow> = shown(rows, known.as_deref(), opts.depth, buckets.len())
-            .into_iter()
-            .map(|row| AccountReportRow {
-                summary: summaries.get(&row.account).cloned().unwrap_or_default(),
-                account: row.account,
-                depth: row.depth,
-                values: row.values,
-            })
-            .collect();
+        let live = |row: &PeriodRow| has_a_figure(row) || moved.contains(&row.account);
+        let rows: Vec<AccountReportRow> =
+            shown_where(rows, known.as_deref(), opts.depth, buckets.len(), &live)
+                .into_iter()
+                .map(|row| AccountReportRow {
+                    summary: summaries.get(&row.account).cloned().unwrap_or_default(),
+                    account: row.account,
+                    depth: row.depth,
+                    values: row.values,
+                })
+                .collect();
         if rows.is_empty() {
             continue;
         }
@@ -585,6 +598,71 @@ mod tests {
         let assets = &report.sections[0];
         assert_eq!(assets.totals, [usd_ma(14_000_000), usd_ma(18_000_000)]);
         assert_eq!(assets.summary, usd_ma(-2_000_000));
+    }
+
+    /// A card paid off in the first month, zero at every period's end, is
+    /// listed with its change, as `hledger bal -M` lists it; an account money
+    /// only passed through within a month is not, as `bal -M` leaves it out.
+    #[test]
+    fn an_account_paid_down_to_zero_is_listed_with_its_change() {
+        let txns = [
+            txn(
+                1,
+                "2026-05-01",
+                vec![
+                    ("liabilities:card", vec![usd(-50_000)]),
+                    ("assets:checking", vec![usd(200_000)]),
+                    ("equity:opening", vec![usd(-150_000)]),
+                ],
+            ),
+            txn(
+                2,
+                "2026-06-10",
+                vec![
+                    ("liabilities:card", vec![usd(50_000)]),
+                    ("assets:checking", vec![usd(-50_000)]),
+                ],
+            ),
+            txn(
+                3,
+                "2026-06-11",
+                vec![
+                    ("assets:clearing", vec![usd(500)]),
+                    ("assets:clearing", vec![usd(-500)]),
+                ],
+            ),
+        ];
+        let types = types();
+        for (interval, depth, name, zeros) in [
+            (Some(Interval::Monthly), 3, "liabilities:card", 2),
+            (Some(Interval::Monthly), 1, "liabilities", 2),
+            (None, 3, "liabilities:card", 1),
+        ] {
+            let report = account_report(
+                &txns,
+                &AccountReportOpts {
+                    from: "2026-06-01",
+                    to: "2026-07-31",
+                    interval,
+                    depth,
+                    known: None,
+                    types: &types,
+                },
+            )
+            .expect("report");
+            let card = row(&report, name);
+            assert_eq!(card.values, vec![MixedAmount::new(); zeros]);
+            assert_eq!(card.summary, usd_ma(50_000));
+            assert_eq!(report.sections[1].section, AccountSection::Liabilities);
+            assert_eq!(report.sections[1].summary, usd_ma(50_000));
+            assert!(
+                report
+                    .sections
+                    .iter()
+                    .flat_map(|section| &section.rows)
+                    .all(|row| row.account != "assets:clearing")
+            );
+        }
     }
 
     /// Equity, revenue and expenses read as each period's change, with a Total.

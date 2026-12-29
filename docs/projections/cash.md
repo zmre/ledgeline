@@ -173,12 +173,15 @@ The same view in hledger, for a monthly projection starting 2026-10-01 with
 the default two months of actuals before it:
 
 ```console
-$ hledger -f main.journal -f projection-x.journal bs --forecast=2026-10-01..2027-10-01 \
+$ hledger -f main.journal -f projection-x.journal bs --forecast=2026-10-01..2027-10-01 --auto \
     -M -b 2026-08-01 -e 2027-10-01 expr:"NOT (date:2026-10-01.. AND NOT tag:generated)"
 ```
 
 `--forecast=` starts on the cutoff and `-b` on the first actual period. Both
-end dates are exclusive, so they are the day after the last projected day. The
+end dates are exclusive, so they are the day after the last projected day.
+`--auto` applies the scenario's [automatic postings](file-format.md),
+which the tab always does. It also applies any `=` rules in your main journal,
+which the tab does only when `--auto` is in your `hledger.conf`. The
 `expr:` leaves out real transactions dated on or after the cutoff and keeps the
 forecast. Use `-Q`, `-Y` or `-W` instead of `-M` for other intervals, and `is`
 or `cf` instead of `bs` for the other statements. If you hold other
@@ -192,7 +195,7 @@ cutoff.
 
 With **Compare vs actuals** ticked, the as-projected columns are the same
 command with the first actual day in place of the cutoff and the cutoff as the
-end: `--forecast=2026-08-01..2026-10-01 -b 2026-08-01 -e 2026-10-01
+end: `--forecast=2026-08-01..2026-10-01 --auto -b 2026-08-01 -e 2026-10-01
 expr:"NOT (date:2026-08-01.. AND NOT tag:generated)"`. [Comparing with
 actuals](compare.md#checking-it-with-hledger) gives it in full, with the one
 caveat about prices it adds.
@@ -210,7 +213,7 @@ as written. Its equity, revenue and expense rows, and every row's last column,
 are:
 
 ```console
-$ hledger -f main.journal -f projection-x.journal balance --forecast=2026-10-01..2027-10-01 \
+$ hledger -f main.journal -f projection-x.journal balance --forecast=2026-10-01..2027-10-01 --auto \
     -M -b 2026-08-01 -e 2027-10-01 expr:"NOT (date:2026-10-01.. AND NOT tag:generated)" \
     --tree --no-elide --depth 2 -T
 ```
@@ -222,7 +225,7 @@ above. For Show empty accounts, add
 tab does, and `--depth` is the depth slider. **Journal** is:
 
 ```console
-$ hledger -f main.journal -f projection-x.journal print --forecast=2026-10-01..2027-10-01 tag:generated
+$ hledger -f main.journal -f projection-x.journal print --forecast=2026-10-01..2027-10-01 --auto tag:generated
 ```
 
 It lists the same transactions in the same order, with the same dates,

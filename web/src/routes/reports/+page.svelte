@@ -104,8 +104,7 @@
         // A link's Commodities choice wins for its tab; the other tabs keep
         // the remembered ones.
         if (search !== "") Object.assign(params, searchToParams(search, startingParams()));
-        urlDepth = searchNamesDepth(search);
-        urlIsDepth = params.tab === "is" && urlDepth;
+        if (searchNamesDepth(search)) depthChosen.add(params.tab);
         activeTab = params.tab; // the restored/initial tab keeps its (URL or default) interval/count
         // A URL end wins (and is remembered); otherwise the session's end applies.
         Object.assign(params, endSync.restore(params, search));
@@ -133,45 +132,44 @@
     });
     const conf = $derived(hledgerConf.value);
 
-    // Cash Flow and Net Worth take the config's depth as their control's
+    // Cash Flow, Net Worth and Accounts take the config's depth as their control's
     // default — once per tab and config revision, so it never fights a depth
     // the user then picks, and switching tabs back and forth leaves it alone.
-    // A URL `depth=` wins for the tab it was opened on. Plain `let`s, not
-    // `$state`: the effect must not depend on its own latch.
-    let urlDepth = false;
+    //
+    // The tabs whose depth was chosen before the file's was known: by a URL
+    // `depth=`, or on the slider while the file was loading. Each wins over the
+    // first seed.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a latch: the effect must not depend on it
+    const depthChosen = new Set<ReportTab>();
+    function chooseDepth(tab: ReportTab): void {
+        if (conf === null) depthChosen.add(tab);
+    }
     // Every tab|revision already seeded, not just the
     // last one — a single latch re-seeded on each return to the tab.
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a latch: the effect must not depend on it
     const confApplied = new Set<string>();
     $effect(() => {
         const tab = params.tab;
-        if (!restored || conf === null) return;
+        // The P&L's own depth is seeded below.
+        if (!restored || conf === null || tab === "is") return;
         const key = `${tab}|${conf.handle ?? ""}|${conf.revision}`;
         if (confApplied.has(key)) return;
         confApplied.add(key);
-        if (urlDepth) {
-            urlDepth = false;
-            return;
-        }
+        if (depthChosen.delete(tab)) return;
         const depth = confDepthDefault(tab, conf.effectiveDepth);
         if (depth !== null) params.depth = depth;
     });
 
     // `[incomestatement] --depth` seeds the P&L's own
     // depth once per config revision — not per tab activation, so switching
-    // away and back never undoes a depth the user picked. A P&L link's
-    // `depth=` wins over the first seed.
-    let urlIsDepth = false;
+    // away and back never undoes a depth the user picked.
     let isConfApplied: string | null = null;
     $effect(() => {
         if (!restored || conf === null) return;
         const key = `${conf.handle ?? ""}|${conf.revision}`;
         if (key === isConfApplied) return;
         isConfApplied = key;
-        if (urlIsDepth) {
-            urlIsDepth = false;
-            return;
-        }
+        if (depthChosen.delete("is")) return;
         const depth = confIsDepth(conf.effectiveDepth);
         if (depth !== null) params.isDepth = depth;
     });
@@ -493,6 +491,7 @@
             commodities={commodityOffer.offer}
             commoditiesRefusal={commodityOffer.refusal}
             onCommodities={chooseCommodities}
+            onDepth={chooseDepth}
         />
     {/if}
 

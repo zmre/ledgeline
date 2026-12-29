@@ -206,16 +206,12 @@ fn chosen_account(
             "{HELP}.\nPlease provide an account name or a (case-insensitive, infix, regexp) pattern."
         )));
     };
-    let regex = regex::RegexBuilder::new(pattern)
-        .case_insensitive(true)
-        .size_limit(1 << 20)
-        .build()
-        .map_err(|_| {
-            CommandError::Unsupported(format!(
-                "the aregister account pattern `{}`",
-                pattern.escape_debug()
-            ))
-        })?;
+    let regex = crate::rules::exec::regex::matcher(pattern, 1 << 20).map_err(|_| {
+        CommandError::Unsupported(format!(
+            "the aregister account pattern `{}`",
+            pattern.escape_debug()
+        ))
+    })?;
     let mut names: BTreeSet<&str> = journal
         .accounts
         .iter()
