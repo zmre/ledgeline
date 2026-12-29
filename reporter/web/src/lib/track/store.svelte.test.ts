@@ -94,6 +94,64 @@ describe("per-card state", () => {
     });
 });
 
+describe("the cards' order", () => {
+    const names = (): string[] => store.shown.map((t) => t.journal);
+    const card = (last: string | null): Tracker["card"] => ({
+        span: "day",
+        label: "today",
+        start: null,
+        end: null,
+        value: null,
+        goal: null,
+        goalPeriod: null,
+        done: false,
+        today: null,
+        last,
+        streak: null,
+        days: [],
+    });
+    const answer = (homeLast: string | null, workLast: string | null): void => {
+        vi.mocked(api.fetchTrackers).mockResolvedValue({
+            journals: ["home.journal", "work.journal"],
+            today: "2026-12-08",
+            autoSort: false,
+            trackers: [
+                {...home, card: card(homeLast)},
+                {...work, card: card(workLast)},
+            ],
+            warnings: [],
+        });
+    };
+
+    it("starts with the one logged last, and focuses it", async () => {
+        answer("2026-12-01", "2026-12-07");
+        await store.load(true);
+        expect(names()).toEqual(["work.journal", "home.journal"]);
+        expect(store.focused).toBe(cardKey(work));
+    });
+
+    it("stays put while logging, until Metrics is opened again or sorted", async () => {
+        answer("2026-12-01", "2026-12-07");
+        await store.load(true);
+        answer("2026-12-08", "2026-12-07");
+        await store.load();
+        expect(names()).toEqual(["work.journal", "home.journal"]);
+        store.settleOrder();
+        expect(names()).toEqual(["home.journal", "work.journal"]);
+        answer("2026-12-01", "2026-12-08");
+        await store.load(true);
+        expect(names()).toEqual(["work.journal", "home.journal"]);
+    });
+
+    it("settles by the newest list when an opening read is overtaken", async () => {
+        answer("2026-12-01", "2026-12-07");
+        await store.load(true);
+        answer("2026-12-08", "2026-12-07");
+        await Promise.all([store.load(true), store.load()]);
+        expect(names()).toEqual(["home.journal", "work.journal"]);
+    });
+});
+
 describe("undo", () => {
     beforeEach(() => {
         vi.mocked(api.undoEntry).mockReset();

@@ -63,9 +63,9 @@ describe("sortTrackers", () => {
     });
 
     it("cycles", () => {
-        expect(nextSort("name")).toBe("recent");
-        expect(nextSort("recent")).toBe("kind");
-        expect(nextSort("kind")).toBe("name");
+        expect(nextSort("recent")).toBe("name");
+        expect(nextSort("name")).toBe("kind");
+        expect(nextSort("kind")).toBe("recent");
     });
 });
 
