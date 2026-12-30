@@ -46,6 +46,8 @@
 //!   ledger always ends in the current month
 //! - `sample_books` — the sample books both apps open (the household and its
 //!   invoiced side business), embedded and moved to the current month
+//! - `session_dir` — a process's private temp folder, removed when it ends or by
+//!   the next start
 //! - `title` — the derived "what am I looking at" title for the open journal
 //! - `accounts` — `account NAME  ; tags...` declarations: the format-preserving
 //!   span editor over them (Account list editor)
@@ -126,6 +128,7 @@ pub mod reports;
 pub mod review;
 pub mod rules;
 pub mod sample_books;
+pub mod session_dir;
 pub mod single_entry;
 pub mod sort;
 pub mod text;

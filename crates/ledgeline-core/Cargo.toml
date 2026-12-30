@@ -66,8 +66,10 @@ getrandom = { version = "0.4", features = ["std"] }
 base64 = "0.23"
 url = "2"
 
+# `process` and `time` are for `session_dir`: who owns a leftover temp folder,
+# and when the computer last started. Features of a crate already here.
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true }
+rustix = { workspace = true, features = ["process", "time"] }
 
 [dev-dependencies]
 # This crate's own `oracle` feature, for its oracle suites.
