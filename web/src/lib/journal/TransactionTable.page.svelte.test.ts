@@ -1,5 +1,6 @@
 // The list inside a page that scrolls too (Insights open on a laptop): a cursor
-// move brings the page along. jsdom has no layout, so the boxes are stood in for; the real layout
+// move brings the page along, and the list's own scroll survives its rows being
+// swapped. jsdom has no layout, so the boxes are stood in for; the real layout
 // is `e2e/journalHeight.e2e.ts`.
 
 import {render} from "@testing-library/svelte";
@@ -64,6 +65,12 @@ afterEach(() => {
 
 const press = (key: string): void => void keymap.handle(new KeyboardEvent("keydown", {key, cancelable: true}));
 
+const scroller = (): HTMLElement => {
+    const box = document.querySelector("table")?.parentElement;
+    if (!box) throw new Error("no list");
+    return box;
+};
+
 describe("COMPONENT TransactionTable in a scrolling page", () => {
     it("scrolls the page to the list when the cursor's row is below the window", async () => {
         listTop = 790;
@@ -84,5 +91,20 @@ describe("COMPONENT TransactionTable in a scrolling page", () => {
         await tick();
 
         expect(scrollBy).not.toHaveBeenCalled();
+    });
+
+    it("REGRESSION: G reaches the end though the browser cut the scroll while the rows were swapped", async () => {
+        listTop = 100;
+        render(TransactionTable);
+
+        press("G");
+        const wanted = scroller().scrollTop;
+        expect(wanted).toBeGreaterThan(0);
+        // What WebKit does while the new rows go in, with no scroll event yet.
+        scroller().scrollTop = wanted - 500;
+        await tick();
+        await tick();
+
+        expect(scroller().scrollTop).toBe(wanted);
     });
 });

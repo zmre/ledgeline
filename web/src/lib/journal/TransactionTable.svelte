@@ -27,7 +27,7 @@
     // From `md` up the list scrolls inside its own box. The page around it fits
     // the window, except with Insights open (routes/+page.svelte): then it
     // scrolls as well, and a cursor move brings both along (`reveal`).
-    import {untrack} from "svelte";
+    import {tick, untrack} from "svelte";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {statusPatch} from "#lib/api/editMapping.js";
     import type {Transaction} from "#lib/domain/types.js";
@@ -405,12 +405,24 @@
     function scrollListTo(top: number): void {
         applyScroll(top);
         scrollTop = top;
+        void holdScroll(top);
     }
 
     function applyScroll(top: number): void {
         if (scroller === null) return;
         if (pageScroll) window.scrollTo({top: window.scrollY + scroller.getBoundingClientRect().top - topCover() + top});
         else scroller.scrollTop = top;
+    }
+
+    /**
+     * Scroll to `top` again once its rows are in. While they are swapped the
+     * list is briefly shorter, and WebKit cuts the scroll to that length: `G`
+     * stopped rows short of the end. Skipped when something else has scrolled
+     * the list since.
+     */
+    async function holdScroll(top: number): Promise<void> {
+        await tick();
+        if (scrollTop === top) applyScroll(top);
     }
 
     /** Where slot `position` is in the window, or null with no list to be in. */
