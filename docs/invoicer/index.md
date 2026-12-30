@@ -116,7 +116,7 @@ Web and email links in notes and invoices open in your browser and mail app.
 
 ## An invoice's life
 
-1. **Draft.** You pick a customer and a template, fill the bill table, and save. The app copies the customer's billing name, address, email and payment terms into the invoice, so later changes to the customer don't change it. Nothing is booked.
+1. **Draft.** You pick a customer and a template, fill the bill table, and save. The app copies the customer's billing name, address, email and payment terms into the invoice, so later changes to the customer don't change it. Nothing is booked. A draft's PDF is a temporary file that the app removes when you quit, so to keep one, save a copy from your PDF viewer.
 2. **Sent.** **Send…** marks the invoice sent and books it. You can export the PDF at the same time. If the customer takes invoices through a vendor portal, the send step shows the portal's instructions and a button to open it.
 3. **Paid.** You record the payment the way you always do in Ledgeline, by importing or syncing your bank. The invoicer sees the payment in the books and updates the invoice to show it paid, partly paid or unpaid.
 4. **Void**, if it was a mistake. **Void…** reverses the booking on a date you choose and marks the invoice void. The file stays.

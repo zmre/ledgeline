@@ -111,7 +111,7 @@ Then open the printed `http://127.0.0.1:5000/#token=…` address on your own com
 
 ## Stopping it
 
-Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal, or send the process `SIGTERM`. Ledgeline finishes the requests in progress, then exits. Once it has stopped, the browser tab can't reach it, and the token it used no longer works.
+Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal, or send the process `SIGTERM`. Ledgeline finishes the requests in progress, removes its temporary copies of the statements you dropped on Imports, then exits. If the process is killed another way, or its terminal window is closed, the next start removes them. Once it has stopped, the browser tab can't reach it, and the token it used no longer works.
 
 ## On Windows
 

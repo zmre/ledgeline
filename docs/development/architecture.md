@@ -83,7 +83,14 @@ This crate has the code that turns a router and a built SPA into a hardened loca
 - **`spa`.** `spa::fallback::<E>(&APP)` serves a `RustEmbed`-ed SPA with the embedded marker and a per-response CSP.
 - **`app_dirs`, `recents`.** One config directory for every app, so recents and `ui-prefs.toml` are shared.
 - **`gui`** (feature). `spawn_server`, `AppMenu`, `RecentMenu`, `build_window`, `build_webview` and the Linux and macOS glue code. An app's own `gui` module combines them around its state.
+  Quitting ends in `process::exit` inside tao, so no destructor runs. What has to happen first goes in the `QuitStep` list the app hands to `run_quit_steps` on `Event::LoopDestroyed`. Steps run on their own thread and the quit waits two seconds at most.
   The webview's navigation policy has two layers. Every frame stays on the app's own origin, and an allowlisted external link opens in the system browser instead. The main frame may show only the SPA under `AppIdentity::spa_base`. If it commits to any other page, even one on the same origin (an MBR page in the invoicer), the last SPA page is loaded back. wry's navigation handler can't tell frames apart, so the main-frame rule runs on commit, and the invoicer's sandboxed MBR iframes still load. The token's init script (`security::token_init_script`) checks the origin and, for a base other than `/`, `location.pathname` too, so a non-SPA page never receives the token.
+
+## Private temp folders
+
+Statements staged for an import (`import::stage`) and Invoicer's temporary PDFs hold the user's own data, so each process keeps them in a `0700` folder from `ledgeline_core::session_dir`. The folder goes when the process ends in an orderly way: from the quit steps in a window, and on SIGTERM or Ctrl-C in a headless server. A start sweeps the folders of processes that were killed. It tells them from live ones by a file each process keeps locked, which the system unlocks when the process dies. A folder with no lock file, from a version before there was one, goes only if it dates from more than a day before the computer last started.
+
+Only the apps' start-up code sweeps. The e2e and live-contract servers (`LEDGELINE_UI_PREFS_IN_BROWSER`) don't, and a Rust test that runs a real server gives it its own `TMPDIR`, so a test run never deletes from the machine's own temp folder.
 
 ## Hosts
 

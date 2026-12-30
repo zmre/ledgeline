@@ -144,7 +144,10 @@ What portable mode deliberately does not move:
   There is no plaintext fallback, so a portable copy on a new PC needs them
   entered again. The README and the user docs say so.
 - **`hledger.conf`.** Still read from the user's profile, as hledger does.
-- **The temp folder.** Nothing in it outlives a session.
+- **The temp folder.** What the apps put there (staged statements, a draft
+  invoice's PDF) goes when they quit, or at the next start after a crash.
+  `ledgeline-invoicer pdf` is the exception: it prints the path of a draft's
+  PDF and leaves the file.
 
 Recent files on the portable folder's drive are stored without the drive
 letter (`recents.rs`), so a USB stick that changes letters keeps its list. A
