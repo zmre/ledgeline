@@ -47,7 +47,7 @@ serde = { version = "1", features = ["derive"] }
 # `ledgeline_core::hledger::json`), so a wide one stays exact.
 serde_json = { version = "1", features = ["raw_value"] }
 thiserror = "2"
-itertools = "0.15"
+itertools = "0.16"
 # `version` alongside `path` is what makes `ledgeline-server` PUBLISHABLE:
 # `cargo publish` rejects a path dependency with no version, because a consumer
 # downloading the .crate has no `crates/ledgeline-core` to point at. Inside the
@@ -123,7 +123,7 @@ csv = "1"
 # July 2026 asking for help, so an unattended minor bump is a real risk to a
 # money app. `dates` is what makes `as_datetime()` available — reading a date
 # cell as f64 and dividing is how you land a transaction on the wrong day.
-calamine = { version = "=0.40.0", features = ["dates"] }
+calamine = { version = "=0.41.0", features = ["dates"] }
 
 # Text decoding for bank CSVs, which are routinely not UTF-8. `encoding_rs` is
 # the WHATWG-spec decoder (the one Firefox ships); `encoding_rs_io` wraps it in a
