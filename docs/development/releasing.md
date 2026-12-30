@@ -482,14 +482,18 @@ just package-crates   # builds the three SPAs, packages the ten crates, counts e
 The DMG's hledger is **built from source** in `flake.nix` (`hledger2`, de-nixed
 by `bundledHledger`), not hledger's own macOS release binary. hledger's 2.0
 mac-arm64 binary needs macOS 26, and ours targets macOS 14 like the rest of the
-app. The source is a pinned commit of hledger's `main` (the `hledger-src`
-flake input), read with cabal2nix. To move to a newer commit:
+app. The `hledger-src` flake input is hledger's own flake
+(`github:hledgerorg/hledger`), pinned to a commit on its `main` and built with
+our nixpkgs. It is `main` and not a release because no release up to 2.0.3 has
+the `merge by`, `merge while` and `each row` rules or `bse`'s retained
+earnings line; `just hledger-checks` fails on 2.0.3 for both. To move to a
+newer commit:
 
 1. Set the commit in `hledger-src`'s URL in `flake.nix`, run
    `nix flake update hledger-src`, and set `bundledHledgerVersion` to what
    `nix build .#hledger2 && result/bin/hledger --version` reports. If the new
-   commit's bounds need newer Haskell deps than the pinned nixpkgs set has,
-   override them there too.
+   commit needs newer Haskell deps than our nixpkgs has, run
+   `nix flake update nixpkgs` too.
 2. `nix build .#macApp`. `bundledHledger` vendors whatever non-system dylibs the
    build links and fails if any load path would not resolve on a stock Mac.
    Check `otool -l result/Applications/Ledgeline.app/Contents/MacOS/hledger | grep minos`
@@ -502,11 +506,8 @@ flake input), read with cabal2nix. To move to a newer commit:
    hledger's new or changed lot tests to the lot corpus, and
    `scripts/extract-upstream-report-tests.sh` refreshes the report cases.
 
-To go back to a release, point `hledger-src` at that release's tag commit the
-same way.
-
-Once nixpkgs' own `hledger` reaches 2.x, the `haskellPackages` override can go
-and `hledger2` can be `pkgs.hledger`.
+To move to a release once one has those rules, point `hledger-src` at its tag's
+commit the same way.
 
 Keep it at or above `MIN_HLEDGER` in `crates/ledgeline-core/src/hledger/process.rs`
 (currently 1.40, the release that renamed `--rules-file` to `--rules`).

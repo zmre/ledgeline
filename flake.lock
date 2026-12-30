@@ -71,19 +71,26 @@
       }
     },
     "hledger-src": {
-      "flake": false,
+      "inputs": {
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
       "locked": {
-        "lastModified": 1797795794,
-        "narHash": "sha256-Nd6GEBeDBAKlUeV2OxgN5SsiAFCr+vba4ua2lhmH/DQ=",
-        "owner": "simonmichael",
+        "lastModified": 1798525793,
+        "narHash": "sha256-5aQw4G0Wo6RpoDFDCWVJlrs85vEtKmMn5GKLyMuI3Bc=",
+        "owner": "hledgerorg",
         "repo": "hledger",
-        "rev": "923c00eff14c32d76a43a1591c09cb27b350a3b0",
+        "rev": "c90e424615583fa3e9c52def982e4fbb7f17988a",
         "type": "github"
       },
       "original": {
-        "owner": "simonmichael",
+        "owner": "hledgerorg",
         "repo": "hledger",
-        "rev": "923c00eff14c32d76a43a1591c09cb27b350a3b0",
+        "rev": "c90e424615583fa3e9c52def982e4fbb7f17988a",
         "type": "github"
       }
     },

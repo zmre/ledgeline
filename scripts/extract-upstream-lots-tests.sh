@@ -34,7 +34,7 @@ if [ -z "${HLEDGER_SRC:-}" ]; then
 fi
 TESTS=$HLEDGER_SRC/hledger/test
 [ -d "$TESTS" ] || { echo "ERROR: no $TESTS (set HLEDGER_SRC)" >&2; exit 1; }
-HLEDGER_REV=${HLEDGER_REV:-$(grep -o 'github:simonmichael/hledger/[0-9a-f]*' flake.nix | head -1 | sed 's#.*/##')}
+HLEDGER_REV=${HLEDGER_REV:-$(grep -o 'github:hledgerorg/hledger/[0-9a-f]*' flake.nix | head -1 | sed 's#.*/##')}
 short=${HLEDGER_REV:0:9}
 
 out=fixtures/corpus/hledger2/lots

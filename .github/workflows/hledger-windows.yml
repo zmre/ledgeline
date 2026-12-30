@@ -24,7 +24,7 @@ jobs:
     name: hledger.exe (x64)
     runs-on: windows-2025
     env:
-      HLEDGER_REV: "923c00eff14c32d76a43a1591c09cb27b350a3b0"
+      HLEDGER_REV: "c90e424615583fa3e9c52def982e4fbb7f17988a"
       # Short: GHC builds on Windows trip over MAX_PATH under the default root.
       STACK_ROOT: C:\sr
     defaults:

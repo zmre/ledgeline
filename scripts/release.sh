@@ -234,7 +234,7 @@ cmd_check() {
     # flake.nix's `hledger-src` input for the DMG, the workflow's HLEDGER_REV
     # for the MSIs. Not the app's version, so its own check.
     local flake_rev wf_rev workflow=.github/workflows/hledger-windows.yml
-    flake_rev=$(sed -n -E 's#^[[:space:]]*url = "github:simonmichael/hledger/([0-9a-f]{40})";.*#\1#p' flake.nix)
+    flake_rev=$(sed -n -E 's#^[[:space:]]*url = "github:hledgerorg/hledger/([0-9a-f]{40})";.*#\1#p' flake.nix)
     wf_rev=$(sed -n -E 's/^[[:space:]]*HLEDGER_REV: "([0-9a-f]{40})".*/\1/p' "$workflow")
     if [ -z "$flake_rev" ] || [ -z "$wf_rev" ] || [ "$wf_rev" != "$flake_rev" ]; then
         echo "  DRIFT    $workflow HLEDGER_REV = ${wf_rev:-missing} (flake.nix hledger-src = ${flake_rev:-missing})" >&2

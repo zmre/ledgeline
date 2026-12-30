@@ -330,7 +330,7 @@ in the Nix sandbox), so it runs by hand on a Mac rather than in the flake.
 ### The bundled `hledger`
 
 The bundle ships hledger 2.0.99, **built from source** by `flake.nix` (`hledger2`,
-from the commit of hledger's `main` pinned by the `hledger-src` input,
+through hledger's own flake, at the commit of its `main` pinned by the `hledger-src` input,
 de-nixed by `bundledHledger`), as a **sibling** of our binary. That is where
 `hledger::sibling_hledger`, resolution step 4, looks for it.
 
