@@ -121,9 +121,12 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
             .await
             .map_err(|e| e.to_string())??
     };
-    // The auto sync loop.
+    // The auto sync loop, and what an earlier run's left in the temp folder.
     #[cfg(feature = "sync")]
-    super::sync::spawn(&state, &tokio::runtime::Handle::current());
+    {
+        super::sync::sweep_abandoned(&state);
+        super::sync::spawn(&state, &tokio::runtime::Handle::current());
+    }
     // One check for a newer release, only when the user said yes
     // (`checkForUpdates = "on"`) and this isn't a nix install. Unavailable
     // with browser-kept prefs (e2e).
@@ -149,6 +152,7 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
         },
     );
     drop(opened);
+    let closing = state.clone();
     let app = router(
         state,
         security,
@@ -157,7 +161,16 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
         extra_origins,
     );
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            // Now, not after the drain, which waits for every open page's
+            // event stream. A sync cut short here has imported nothing from
+            // the file it lost, and the next one fetches it again.
+            #[cfg(feature = "sync")]
+            closing.sync().close_staging();
+            #[cfg(not(feature = "sync"))]
+            drop(closing);
+        })
         .await
         .map_err(|e| format!("serving HTTP: {e}"))
 }

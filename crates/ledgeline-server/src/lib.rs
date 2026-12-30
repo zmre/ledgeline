@@ -1235,6 +1235,12 @@ impl AppState {
         &self.stages
     }
 
+    /// Remove this session's staged files from the temp folder, for good: the
+    /// host calls it as the process ends ([`stage::StageArea::close`]).
+    pub fn close_staging(&self) {
+        self.stages.close();
+    }
+
     /// This session's staged QuickBooks Journal uploads, shared by all clones.
     /// See the field's docs.
     pub(crate) fn qb_stages(&self) -> &qb_journal_api::QbStageArea {

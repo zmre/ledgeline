@@ -916,6 +916,9 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
     let state = if prefs_in_browser {
         state.with_ui_prefs_in_browser()
     } else {
+        // Not for those harnesses either: a test run must not delete anything
+        // from the real temp folder.
+        ledgeline_core::import::stage::sweep_abandoned(&state.app_dirs().temp_dir);
         state
     };
     let state = state
@@ -996,10 +999,12 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
             }
         };
 
-        axum::serve(listener, router_with_security(state, security))
+        let served = axum::serve(listener, router_with_security(state.clone(), security))
             .with_graceful_shutdown(shutdown_signal())
-            .await
-            .map_err(AppError::Serve)
+            .await;
+        // After the drain: an import still being answered reads its file.
+        state.close_staging();
+        served.map_err(AppError::Serve)
     })
 }
 

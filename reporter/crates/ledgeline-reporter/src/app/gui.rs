@@ -88,9 +88,12 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
         }
     }
     perf::stamp("folder_opened");
-    // The auto sync loop.
+    // The auto sync loop, and what an earlier run's left in the temp folder.
     #[cfg(feature = "sync")]
-    super::sync::spawn(&state, runtime.handle());
+    {
+        super::sync::sweep_abandoned(&state);
+        super::sync::spawn(&state, runtime.handle());
+    }
     // One check for a newer release, only when the user said yes
     // (`checkForUpdates = "on"`) and this isn't a nix install.
     let _update_check = runtime.spawn(super::update::run_at_startup(state.clone()));
@@ -412,9 +415,30 @@ fn run_event_loop(
                 shell::stop_web_process(&webview);
                 *control_flow = ControlFlow::Exit;
             }
+            // Every way of quitting ends here, and then in `process::exit`.
+            Event::LoopDestroyed => shell::run_quit_steps(&APP, quit_steps(&state)),
             _ => {}
         }
     });
+}
+
+/// What Reporter puts away as it quits.
+fn quit_steps(state: &AppState) -> Vec<shell::QuitStep> {
+    #[cfg(feature = "sync")]
+    {
+        let state = state.clone();
+        vec![shell::QuitStep::new(
+            "remove staged statements",
+            move || {
+                state.sync().close_staging();
+            },
+        )]
+    }
+    #[cfg(not(feature = "sync"))]
+    {
+        let _ = state;
+        Vec::new()
+    }
 }
 
 #[cfg(test)]

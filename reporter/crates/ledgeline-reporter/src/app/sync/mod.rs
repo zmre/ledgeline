@@ -113,6 +113,12 @@ impl SyncState {
         self.forget();
     }
 
+    /// Remove the statements staged for an import from the temp folder, for
+    /// good: called as the process ends.
+    pub(crate) fn close_staging(&self) {
+        self.common.stages.close();
+    }
+
     /// Drop the hosts (File → Open: they hold the old folder).
     pub(crate) fn forget(&self) {
         *self.books.lock().unwrap_or_else(PoisonError::into_inner) = None;
@@ -281,6 +287,16 @@ pub(crate) async fn run_forever(state: AppState) {
             () = tokio::time::sleep(auto::WAKE_EVERY) => {}
             () = wake() => {}
         }
+    }
+}
+
+/// Remove the staged statements of runs that crashed or were killed. Not in
+/// browser mode: the e2e harness must not delete anything from the real temp
+/// folder.
+#[cfg(feature = "server")]
+pub(crate) fn sweep_abandoned(state: &AppState) {
+    if !state.ui_prefs().is_browser() {
+        ledgeline_core::import::stage::sweep_abandoned(&state.app_dirs().temp_dir);
     }
 }
 

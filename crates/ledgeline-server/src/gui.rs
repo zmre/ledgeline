@@ -161,6 +161,7 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
     // printed here, and it is not in the served shell either: the WebView gets
     // it out of band, from `token_init_script`.
     let (process_token, security_plan) = crate::plan_security(cli)?;
+    ledgeline_core::import::stage::sweep_abandoned(&app_dirs.temp_dir);
     // Built before the server so the server's File → New routes can reach the
     // loop through a proxy. Still on the main thread.
     let event_loop = shell::build_event_loop::<UserEvent>();
@@ -831,6 +832,19 @@ fn run_event_loop(
                 #[cfg(target_os = "linux")]
                 shell::stop_web_process(&webview);
                 *control_flow = ControlFlow::Exit;
+            }
+            // Every way of quitting ends here, and then in `process::exit`.
+            Event::LoopDestroyed => {
+                let state = state.clone();
+                shell::run_quit_steps(
+                    &APP,
+                    vec![shell::QuitStep::new(
+                        "remove staged statements",
+                        move || {
+                            state.close_staging();
+                        },
+                    )],
+                );
             }
             _ => {}
         }
