@@ -32,8 +32,8 @@ test.beforeEach(async ({page}) => {
     await page.clock.setFixedTime(FIXED_NOW);
     await page.addInitScript(
         ([url, token]) => {
-            // insightsOpen: false — see keys.e2e.ts: the expanded charts squeeze
-            // the table at this viewport.
+            // insightsOpen: false: these tests are about the table, which then
+            // starts on screen (e2e/journalHeight.e2e.ts covers it open).
             localStorage.setItem("ledgeline.settings.v1", JSON.stringify({serverUrl: url, serverToken: token, insightsOpen: false}));
             // The keymap records every keystroke and what it did with it
             // (packages/ui/src/keys/trace.ts), printed below when a test fails.

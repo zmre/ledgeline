@@ -174,13 +174,14 @@
 
 <svelte:head><title>Ledgeline — Journal</title></svelte:head>
 
-<!-- From `md` the page is exactly one window tall and only the transaction
-     list scrolls: the window less the chrome above <main> (`--ll-chrome-top`:
-     the HTML header, or the iOS app's native bar) and 4rem of padding and gaps.
+<!-- From `md` the page is at least one window tall (`--ll-journal-page`): the
+     window less the chrome above <main> (`--ll-chrome-top`: the HTML header, or
+     the iOS app's native bar) and 4rem of padding and gaps. With Insights closed
+     it is exactly that, and only the transaction list scrolls.
      Below `md` the filter bar and insights alone are taller than a phone, and
      a fixed height squeezed the list to nothing; there the page scrolls and the
-     list (TransactionTable) takes a screenful of its own. -->
-<div class="flex min-h-0 flex-col gap-3 md:h-[calc(100dvh-4rem-var(--ll-chrome-top))]">
+     list (TransactionTable) scrolls with it. -->
+<div class="flex flex-col gap-3 [--ll-journal-page:calc(100dvh-4rem-var(--ll-chrome-top))] md:min-h-(--ll-journal-page)">
     <FilterBar accountNames={journal.accountNames} />
 
     <!-- The summaries are suppressed rather than fed an empty journal: zeroes
@@ -190,35 +191,40 @@
         <InsightsPanel />
     {/if}
 
-    {#if loadFailed}
-        <div class="flex grow items-center justify-center" data-testid="journal-error">
-            <!-- `flex` before `flex-col`: `.alert` is a grid with
+    <!-- The list and its totals. Open, Insights takes most of a laptop's window,
+         so from `md` they get a window's height of their own and the page
+         scrolls to them; closed, they fill what the page has left. -->
+    <div class={["flex shrink-0 grow flex-col gap-3", settings.insightsOpen && !loadFailed && "md:min-h-(--ll-journal-page)"]} data-testid="journal-list-frame">
+        {#if loadFailed}
+            <div class="flex grow items-center justify-center" data-testid="journal-error">
+                <!-- `flex` before `flex-col`: `.alert` is a grid with
                  `grid-auto-flow:column`, so `flex-col` alone leaves the
                  headline, the message and the button as three thin columns.
                  See `routes/alertStacking.test.ts`. -->
-            <div class="alert flex max-w-xl flex-col items-start gap-2 rounded-box px-4 py-3 text-sm alert-error" role="alert">
-                <span class="font-semibold">Couldn't load the journal — no transactions were read.</span>
-                <span class="break-words">{journal.error ?? "unknown error"}</span>
-                <button type="button" class="btn btn-sm" onclick={() => void journal.refresh({force: true})}>Retry</button>
+                <div class="alert flex max-w-xl flex-col items-start gap-2 rounded-box px-4 py-3 text-sm alert-error" role="alert">
+                    <span class="font-semibold">Couldn't load the journal — no transactions were read.</span>
+                    <span class="break-words">{journal.error ?? "unknown error"}</span>
+                    <button type="button" class="btn btn-sm" onclick={() => void journal.refresh({force: true})}>Retry</button>
+                </div>
             </div>
-        </div>
-    {:else if journal.generation === null}
-        <div class="flex grow items-center justify-center" aria-label="Loading transactions">
-            <span class="loading loading-lg loading-spinner"></span>
-        </div>
-    {:else}
-        <TransactionTable bind:debitCreditShown />
-    {/if}
+        {:else if journal.generation === null}
+            <div class="flex grow items-center justify-center" aria-label="Loading transactions">
+                <span class="loading loading-lg loading-spinner"></span>
+            </div>
+        {:else}
+            <TransactionTable bind:debitCreditShown />
+        {/if}
 
-    {#if !loadFailed}
-        <TotalsFooter {count} {period} {total} {noun} {hiddenRecognition} {debitCredit}>
-            {#snippet actions()}
-                {#if count > 0}
-                    <ExportMenu runXlsx={exportJournal} runJournal={exportHledgerJournal} />
-                {/if}
-            {/snippet}
-        </TotalsFooter>
-    {/if}
+        {#if !loadFailed}
+            <TotalsFooter {count} {period} {total} {noun} {hiddenRecognition} {debitCredit}>
+                {#snippet actions()}
+                    {#if count > 0}
+                        <ExportMenu runXlsx={exportJournal} runJournal={exportHledgerJournal} />
+                    {/if}
+                {/snippet}
+            </TotalsFooter>
+        {/if}
+    </div>
 </div>
 
 <!-- The review overlay: mounted while a run is open, so its modal key layer exists exactly then.

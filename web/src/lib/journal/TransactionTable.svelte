@@ -24,7 +24,9 @@
     // Below `md` the list has no scroller of its own: the page
     // scrolls, and the window is worked out from where the list sits in the
     // viewport, so a phone has ONE scroll, not a list nested inside a page.
-    // From `md` up the list scrolls inside its own box under a fixed page.
+    // From `md` up the list scrolls inside its own box. The page around it fits
+    // the window, except with Insights open (routes/+page.svelte): then it
+    // scrolls as well, and a cursor move brings both along (`reveal`).
     import {untrack} from "svelte";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {statusPatch} from "#lib/api/editMapping.js";
@@ -67,6 +69,7 @@
     import {txnModal} from "./edit/modalState.svelte";
     import {rowActions} from "./rowAction.svelte";
     import {ENTRY_MOVED} from "./sameEntry";
+    import {listInPlace, pageShift, type Band} from "./listInPage";
     import {buildLineLayout, lineGeometry, runLinesAt, type LineGeometry, type PositionOverride, type RowsMode} from "./lineGeometry";
     import {canGroup, legRowCount, transactionLegs} from "./legs";
     import {
@@ -103,11 +106,22 @@
     /** Below `md`: the page scrolls and the list scrolls with it (no inner scroller). */
     const pageScroll = $derived(belowMd());
 
+    let section = $state<HTMLElement | null>(null);
     let scroller = $state<HTMLDivElement | null>(null);
     let scrollTop = $state(0);
     let viewportHeight = $state(600);
     let containerWidth = $state(1024);
     let headHeight = $state(0);
+    // The page around the list's own scroller (from `md`): with Insights open
+    // it is taller than the window, so it scrolls too.
+    let pageY = $state(0);
+    let pageLength = $state(0);
+    /**
+     * Whether the page has brought the list as far up as it goes. Until then
+     * the list does not take the wheel or a finger: they move the page first,
+     * and nobody is left scrolling a strip of list at the window's edge.
+     */
+    let inPlace = $state(true);
 
     // Rem row geometry at the live root size (`listGeometry`), so a zoom
     // re-derives the window, and EFFECT 2 re-anchors the cursor.
@@ -359,6 +373,12 @@
      * context around the target is what you want.
      */
     function reveal(position: number, how: "center" | "nearest"): void {
+        revealInList(position, how);
+        revealInPage(position);
+    }
+
+    /** `reveal`'s first half: the list's own scroll (below `md`, the page's). */
+    function revealInList(position: number, how: "center" | "nearest"): void {
         if (position < 0) return;
         const top =
             how === "center"
@@ -383,11 +403,105 @@
 
     /** Scroll so that list offset `top` sits at the top of what is visible: the list's box, or the page. */
     function scrollListTo(top: number): void {
-        if (scroller !== null) {
-            if (pageScroll) window.scrollTo({top: window.scrollY + scroller.getBoundingClientRect().top - topCover() + top});
-            else scroller.scrollTop = top;
-        }
+        applyScroll(top);
         scrollTop = top;
+    }
+
+    function applyScroll(top: number): void {
+        if (scroller === null) return;
+        if (pageScroll) window.scrollTo({top: window.scrollY + scroller.getBoundingClientRect().top - topCover() + top});
+        else scroller.scrollTop = top;
+    }
+
+    /** Where slot `position` is in the window, or null with no list to be in. */
+    function bandOf(position: number): Band | null {
+        if (scroller === null || position < 0) return null;
+        // Below `md` the box itself moves with the page, and has no scroll of its own.
+        const scrolled = pageScroll ? 0 : scrollTop;
+        const top = scroller.getBoundingClientRect().top + topInset + headroom + slotGeometry.offsetOf(position) - scrolled;
+        return {top, bottom: top + slotGeometry.heightOf(position)};
+    }
+
+    /**
+     * `reveal`'s second half: the list shows the row, so make sure the window
+     * shows the list. Below `md` this is what brings up a list that starts
+     * under the fold; its own arithmetic counts from a list already at the top.
+     */
+    function revealInPage(position: number): void {
+        const row = bandOf(position);
+        if (row === null || scroller === null || section === null) return;
+        // A row taller than the list ends, on screen, where the list does.
+        const bottom = Math.min(row.bottom, scroller.getBoundingClientRect().bottom);
+        const shift = pageShift({top: row.top, bottom}, section.getBoundingClientRect().top, topCover(), window.innerHeight);
+        if (shift === 0) return;
+        window.scrollBy({top: shift});
+        readPage();
+    }
+
+    /** Read the page's scroll: where it is, and whether the list has reached its place. */
+    function readPage(): void {
+        if (section === null) return;
+        pageY = window.scrollY;
+        const pageLeft = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+        inPlace = listInPlace(section.getBoundingClientRect().top, topCover(), pageLeft);
+    }
+
+    $effect(() => {
+        if (pageScroll || scroller === null) return;
+        untrack(readPage);
+        window.addEventListener("scroll", readPage, {passive: true});
+        window.addEventListener("resize", readPage);
+        // <body> is as long as the page: it grows when Insights' figures land
+        // or its rows wrap, which moves the list with no scroll event.
+        const observer =
+            typeof ResizeObserver === "undefined"
+                ? null
+                : new ResizeObserver(() => {
+                      pageLength = document.body.clientHeight;
+                      readPage();
+                  });
+        observer?.observe(document.body);
+        return () => {
+            window.removeEventListener("scroll", readPage);
+            window.removeEventListener("resize", readPage);
+            observer?.disconnect();
+        };
+    });
+
+    // A cursor on screen stays on screen when the layout moves under it: the
+    // window resized, Insights loaded or wrapped above the list. One the reader
+    // had scrolled away from is left where it is. `cursorSeen` is therefore
+    // read BEFORE the effect below brings it up to date.
+    let cursorSeen = false;
+    $effect(() => {
+        void viewportHeight;
+        void pageLength;
+        untrack(() => {
+            if (!pageScroll && cursorSeen) reveal(cursor.index, "nearest");
+        });
+    });
+    $effect(() => {
+        void cursor.index;
+        void scrollTop;
+        void pageY;
+        untrack(() => {
+            const row = pageScroll ? null : bandOf(cursor.index);
+            const box = scroller?.getBoundingClientRect();
+            if (row === null || box === undefined) {
+                cursorSeen = false;
+                return;
+            }
+            // The row's first line: a tall band counts from its header.
+            const top = Math.max(topCover(), box.top + headroom);
+            const bottom = Math.min(window.innerHeight, box.bottom);
+            cursorSeen = row.top >= top - 1 && row.top + rowHeight <= bottom + 1;
+        });
+    });
+
+    /** Keep the cursor's row in the list's view after its rows changed height, and in the window's if it was on screen. */
+    function resettleCursor(): void {
+        if (cursorSeen) reveal(cursor.index, "nearest");
+        else revealInList(cursor.index, "nearest");
     }
 
     // Page-scroll mode: the window follows the page's scroll, in list
@@ -959,10 +1073,7 @@
     // to make fixable: with a cursor there is finally a "here" to return to.
     $effect(() => {
         void pitch;
-        reveal(
-            untrack(() => cursor.index),
-            "nearest"
-        );
+        untrack(resettleCursor);
     });
 
     // A new rows mode (`d`, the View menu, Settings) is a new way to read the
@@ -995,7 +1106,7 @@
             if (anchor < 0) return;
             const top = Math.max(0, next.geometry.offsetOf(anchor) - (before.geometry.offsetOf(anchor) - scrollTop));
             if (top !== scrollTop) scrollListTo(top);
-            if (cursor.index !== -1) reveal(cursor.index, "nearest");
+            if (cursor.index !== -1) resettleCursor();
         });
     });
 
@@ -1123,13 +1234,17 @@
     />
 {/snippet}
 
-<!-- `min-h-40`, not `min-h-0`: on a window short in rem (a big interface
-     scale, or the insights panel open on a small screen) the table keeps a few
-     rows and the page scrolls, rather than squeezing to nothing and leaving its
-     toolbar to spill under the totals footer. -->
+<!-- From `md` the list starts from nothing (`basis-0`) and grows into what its
+     frame has (routes/+page.svelte), never below 16rem: on a window short in rem
+     (a big interface scale, a small screen) the page scrolls, rather than the
+     table squeezing to nothing and its toolbar spilling under the totals. -->
 <!-- The calendar's weeks are a fixed height, so in it the section is as tall as
      its content (the page scrolls) rather than a share of the window. -->
-<section class={["flex grow flex-col", calendar ? "shrink-0" : "min-h-40"]} bind:clientWidth={null, (width) => (sectionWidth = width ?? null)}>
+<section
+    bind:this={section}
+    class={["flex grow flex-col", calendar ? "shrink-0" : "min-h-40 md:min-h-64 md:basis-0"]}
+    bind:clientWidth={null, (width) => (sectionWidth = width ?? null)}
+>
     {#if pageScroll}
         <!-- Below `md`: Add, one Review menu and the column menu on
              one line (wrapping at a big interface scale). The menu holds the
@@ -1436,8 +1551,9 @@
     {#if calendar}
         <CalendarView pulse={pulseIndex} />
     {:else}
-        <!-- From `md` the list is its own scroller and takes what the fixed-height
-             page leaves. Below `md` the page scrolls (routes/+page.svelte) and the
+        <!-- From `md` the list is its own scroller and fills the section; until
+             the page has brought it into place (`inPlace`) it leaves scrolling to
+             the page, its scrollbar's room kept so the columns hold still. Below `md` the page scrolls (routes/+page.svelte) and the
              list is simply as tall as its rows: the window comes from the page's
              scroll (the effect above), not from this box. -->
         <div
@@ -1453,7 +1569,10 @@
             onfocusin={(event) => syncCursorFromTarget(event.target)}
             class={pageScroll
                 ? "rounded-lg border border-base-300"
-                : "h-[calc(100dvh-9rem-var(--ll-chrome-top))] min-h-64 grow overflow-y-auto rounded-lg border border-base-300 md:h-auto md:min-h-0"}
+                : [
+                      "h-[calc(100dvh-9rem-var(--ll-chrome-top))] min-h-64 grow rounded-lg border border-base-300 md:h-auto md:min-h-0",
+                      inPlace ? "overflow-y-auto" : "[scrollbar-gutter:stable] overflow-y-hidden",
+                  ]}
         >
             {#if journalView.rowsError !== null}
                 <!-- A failed rows request never answers: without this the

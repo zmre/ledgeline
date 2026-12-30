@@ -232,6 +232,8 @@ There are two ways to delete:
 
 The panel above the table has two tabs. Click the panel's header to collapse it. The header keeps showing the active tab's headline figure, and Ledgeline remembers whether you left it open.
 
+On a wide window, the table keeps nearly a window's height of its own while the panel is open, and the page scrolls down to it. Moving the cursor (<kbd>j</kbd>, <kbd>k</kbd>, <kbd>G</kbd>) brings the table into view. With the panel collapsed, the whole page fits the window.
+
 **Activity** summarizes the filtered transactions:
 
 - Income, Expenses and Net for the period, in the currency most of its income and expense accounts hold, or in the one you show it in. Shares, tokens and reward points never lead.

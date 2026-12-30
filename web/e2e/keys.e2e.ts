@@ -20,15 +20,7 @@ test.beforeEach(async ({page}) => {
     await page.clock.setFixedTime(FIXED_NOW);
     await page.addInitScript(
         ([url, token]) => {
-            // `insightsOpen: false` is load-bearing, not tidiness. It defaults to
-            // TRUE, and at this viewport (1280x720) the expanded charts panel
-            // fills the journal's `calc(100dvh - 7rem)` container — squeezing the
-            // table to a sliver and leaving the totals footer over the toolbar,
-            // so "Add transaction" is not clickable and a cursored row is not in
-            // the browser viewport. That is a real layout problem, but it is a
-            // pre-existing one about chart sizing; these are keyboard tests and
-            // should fail for keyboard reasons.
-            localStorage.setItem("ledgeline.settings.v1", JSON.stringify({serverUrl: url, serverToken: token, insightsOpen: false}));
+            localStorage.setItem("ledgeline.settings.v1", JSON.stringify({serverUrl: url, serverToken: token}));
         },
         [API_URL, API_TOKEN]
     );
