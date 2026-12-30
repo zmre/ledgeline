@@ -15,7 +15,6 @@
 // lifetime, so `<svelte:window>` is the right home — an `$effect` +
 // `addEventListener` would reimplement it with a manual teardown to get wrong.
 
-import {untrack} from "svelte";
 import {fieldBindings, handleKey, helpSections, inScope, resolveBindings, type HelpSection} from "./dispatch";
 import {isAltLetter} from "./chord";
 import {imeComposing} from "./ime";
@@ -23,7 +22,13 @@ import {isTypingTarget, type TargetLike} from "./target";
 import {keyTrace, recordKey} from "./trace";
 import {CHORD_TIMEOUT_MS, type KeyGroup, type Layer, type RegisteredLayer, type ResolvedBinding} from "./types";
 
-let layers = $state<RegisteredLayer[]>([]);
+// The list itself, kept outside runes state: `registerKeys` changes it from
+// effect teardowns, where Svelte (since 5.58.1) reads state as it was BEFORE
+// the flush. A teardown that filtered `layers` would write that old list back,
+// dropping a layer another component had registered in the same flush
+// (sveltejs/svelte#19360). `layers` is only what the deriveds read.
+let registered: readonly RegisteredLayer[] = [];
+let layers = $state.raw<readonly RegisteredLayer[]>(registered);
 let pending = $state("");
 let helpOpen = $state(false);
 // The app's help-sheet section order (`setGroupOrder`). Empty: sections in
@@ -35,6 +40,11 @@ let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 
 const active = $derived.by(() => resolveBindings(layers));
 const help = $derived.by(() => helpSections(active, groupOrder));
+
+function setLayers(next: readonly RegisteredLayer[]): void {
+    registered = next;
+    layers = next;
+}
 
 function disarm(): void {
     if (pendingTimer !== undefined) {
@@ -69,26 +79,11 @@ export function registerKeys(layer: Layer): void {
         // must close over THIS registration's number, not read the counter later.
         const id = seq;
         const entry: RegisteredLayer = {...layer, seq: id};
-        // `untrack` is load-bearing, not decoration. Without it this effect READS
-        // `layers` (to copy it) and WRITES `layers`, which is precisely the
-        // self-feeding shape that produced `effect_update_depth_exceeded` and
-        // froze the app in AliasPanel — see the comment at AliasPanel.svelte:54.
-        // Here it froze every keymap test instead, which is the better place to
-        // find out. The effect must run exactly once per mount; nothing it reads
-        // should re-trigger it.
-        untrack(() => {
-            layers = [...layers, entry];
-        });
-        return () => {
-            untrack(() => {
-                // Filter on `seq`, NOT on object identity (`!== entry`). `$state`
-                // hands back a PROXY of each element, so the proxy is never
-                // reference-equal to the raw object we pushed and an
-                // identity filter silently removes nothing — layers accumulate
-                // forever and an unmounted component's bindings keep firing.
-                layers = layers.filter((candidate) => candidate.seq !== id);
-            });
-        };
+        // Written from `registered`, never from `layers`: reading `layers` here
+        // would make this effect feed itself (`effect_update_depth_exceeded`),
+        // and in the teardown it would read a stale list (see above).
+        setLayers([...registered, entry]);
+        return () => setLayers(registered.filter((candidate) => candidate.seq !== id));
     });
 }
 
@@ -209,7 +204,7 @@ export const keymap = {
      * suite that registers layers outside a component must clear them.
      */
     reset(): void {
-        layers = [];
+        setLayers([]);
         groupOrder = [];
         helpOpen = false;
         disarm();

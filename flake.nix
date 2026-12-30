@@ -533,8 +533,8 @@
       # on EVERY system (macDist on darwin, linuxDist on Linux), so a stale hash
       # here breaks `nix build github:zmre/ledgeline` with no attribute at all.
       spaNodeModulesHashes = {
-        aarch64-darwin = "sha256-GNKB7fRxNpdjEnXQk9x/iPOQhxqTLRk2HHjUxYjlZa8=";
-        x86_64-linux = "sha256-26IrjnA71iaeTExnMHA5ALR+llYW2sF5PAiJ2++aBsA=";
+        aarch64-darwin = "sha256-/w9Y+xoFQxg3RR2IGVH7oikKbxeaPcTVWKhBR+wn7yw=";
+        x86_64-linux = "sha256-VvT37Aw8P8gO/flaVFYyCj0NdMYmRFMDOIXsFAbIWE8=";
       };
 
       # Whether this system can build anything with a real SPA in it. Every
