@@ -73,6 +73,7 @@ enum UserEvent {
 pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
     perf::start();
     let (process_token, security_plan) = plan_security(args)?;
+    crate::pdf::own_temp_pdfs(true);
     let event_loop = shell::build_event_loop::<UserEvent>();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -658,6 +659,14 @@ fn run_event_loop(
                 shell::stop_web_process(&webview);
                 *control_flow = ControlFlow::Exit;
             }
+            // Every way of quitting ends here, and then in `process::exit`.
+            Event::LoopDestroyed => shell::run_quit_steps(
+                &APP,
+                vec![shell::QuitStep::new(
+                    "remove temporary PDFs",
+                    crate::pdf::remove_temp_pdfs,
+                )],
+            ),
             _ => {}
         }
     });

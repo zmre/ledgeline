@@ -139,6 +139,9 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
     // Never recorded in recents: `--server` runs over fixtures (e2e).
     let state = AppState::with_native(books.clone(), app_dirs, native)
         .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
+    // No sweep for the e2e harness: a test run must not delete anything from
+    // the real temp folder.
+    crate::pdf::own_temp_pdfs(!state.ui_prefs().is_browser());
     if let Some(unopened) = unopened {
         state.set_unopened(unopened);
     }
@@ -179,7 +182,12 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
         });
     let app = router(state, security, process_token.token.clone(), bound);
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async {
+            shutdown_signal().await;
+            // Now, not after the drain, which waits for every open page's
+            // event stream.
+            crate::pdf::remove_temp_pdfs();
+        })
         .await
         .map_err(|e| format!("serving HTTP: {e}"))
 }
