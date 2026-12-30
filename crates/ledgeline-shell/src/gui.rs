@@ -19,6 +19,8 @@
 //!     [`Shortcut`]. (On Windows the keyboard reaches the menu itself; see
 //!     `gui/win32.rs`.) The Tokio runtime keeps serving on its worker
 //!     threads meanwhile.
+//!  5. The loop's last event, `Event::LoopDestroyed`, runs the app's
+//!     [`run_quit_steps`]. The process then exits without dropping anything.
 //!
 //! The webview's navigation policy has two layers, because wry's navigation
 //! handler sees every frame's navigations and cannot tell them apart (on
@@ -65,6 +67,7 @@ use crate::{AppDirs, AppIdentity, recents};
 pub mod companion;
 #[cfg(target_os = "macos")]
 pub mod file_assoc;
+mod quit;
 #[cfg(any(target_os = "windows", test))]
 mod win32;
 
@@ -876,6 +879,7 @@ pub fn open_in_browser(app: &AppIdentity, url: &str) {
 /// [`crate::child::spawn_reaped`], here for the callers that reach it
 /// through the GUI module.
 pub use crate::child::spawn_reaped;
+pub use quit::{QuitStep, run_quit_steps};
 
 /// Pick the one document to open from the URLs macOS delivered with a document
 /// launch (tao's `Event::Opened`).
