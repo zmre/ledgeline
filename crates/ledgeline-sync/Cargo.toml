@@ -73,7 +73,7 @@ futures = "0.3"
 url = "2"
 sha2 = "0.11"
 dirs = "7"
-rpassword = { version = "7", optional = true }
+rpassword = { version = "8", optional = true }
 # Bank sync: the OS keychain (the `keychain` feature). keyring 4's
 # shape: `keyring-core` for the API plus only the native store per platform,
 # picked by hand rather than through the `keyring` facade (whose `v1` feature

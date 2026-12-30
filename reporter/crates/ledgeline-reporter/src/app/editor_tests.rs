@@ -562,8 +562,11 @@ async fn a_root_based_journal_is_flagged_and_made_relative() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_report_without_a_journal_says_so_once() {
     let h = harness();
-    std::fs::remove_file(h.root.join("ledgeline.toml")).expect("rm");
+    // In this order: opening the folder reads its journals in the background,
+    // and without `ledgeline.toml` that lists and caches them. `other.journal`
+    // has to be there by then, or the folder seems to have only one.
     write_file(&h, "other.journal", "");
+    std::fs::remove_file(h.root.join("ledgeline.toml")).expect("rm");
     write_file(
         &h,
         "reports/none.md",

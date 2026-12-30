@@ -1,8 +1,8 @@
 // The shared inflow/outflow/net chart, mounted.
 //
-// Same constraint as `PeriodLineChart.svelte.test.ts`: jsdom has no layout
-// engine, the chart renders into a 0×0 box, and every coordinate it emits is
-// meaningless. So nothing here asks whether the green bars are ABOVE the red
+// jsdom has no layout engine, so the box the chart measures is stubbed below:
+// at its own 0×0 every mark collapses onto one point, and two different charts
+// draw the same paths. Still nothing here asks whether the green bars are ABOVE the red
 // ones — that is the one claim this chart makes that a mount cannot check, and
 // pretending otherwise with a coordinate comparison would be asserting on
 // jsdom's degenerate arithmetic rather than on the chart.
@@ -20,11 +20,19 @@
 // ink), no bar wears a stroke, and the legend names all three marks.
 
 import {render} from "@testing-library/svelte";
-import {describe, expect, it} from "vitest";
+import {afterAll, beforeAll, describe, expect, it} from "vitest";
 import {chartColors} from "#lib/format/chartColors.svelte.js";
 import PeriodFlowChart from "./PeriodFlowChart.svelte";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const BOX = {clientWidth: 600, clientHeight: 200};
+beforeAll(() => {
+    for (const [name, px] of Object.entries(BOX)) Object.defineProperty(HTMLElement.prototype, name, {configurable: true, get: () => px});
+});
+afterAll(() => {
+    for (const name of Object.keys(BOX)) Reflect.deleteProperty(HTMLElement.prototype, name);
+});
+
 const money = (n: number): string => `$${n.toFixed(2)}`;
 
 const fill = (labels: readonly string[], n: number): number[] => labels.map(() => n);

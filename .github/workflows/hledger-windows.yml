@@ -24,7 +24,7 @@ jobs:
     name: hledger.exe (x64)
     runs-on: windows-2025
     env:
-      HLEDGER_REV: "923c00eff14c32d76a43a1591c09cb27b350a3b0"
+      HLEDGER_REV: "c90e424615583fa3e9c52def982e4fbb7f17988a"
       # Short: GHC builds on Windows trip over MAX_PATH under the default root.
       STACK_ROOT: C:\sr
     defaults:
@@ -58,12 +58,19 @@ jobs:
       # `--system-ghc`: the runner's GHC when it is the one stack.yaml names,
       # otherwise stack installs that one. Only the hledger CLI (and so
       # hledger-lib), not hledger-ui or hledger-web.
+      # Tried again when it fails: Windows sometimes refuses `ghc-pkg` its own
+      # package database for a moment ("you don't have permission to modify
+      # this file"). The packages already built are kept.
       - name: Build hledger
         if: steps.exe.outputs.cache-hit != 'true'
         working-directory: hledger-src
         run: |
           set -euo pipefail
-          stack --system-ghc --stack-yaml stack.yaml build hledger --copy-bins --local-bin-path ../hledger-bin
+          for try in 1 2 3; do
+            stack --system-ghc --stack-yaml stack.yaml build hledger --copy-bins --local-bin-path ../hledger-bin && break
+            [ "$try" -lt 3 ] || exit 1
+            echo "::warning::stack build failed (try $try of 3), going on from where it stopped"
+          done
           stack --system-ghc --stack-yaml stack.yaml exec -- strip ../hledger-bin/hledger.exe
 
       - name: Smoke-test hledger.exe

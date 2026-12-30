@@ -36,13 +36,16 @@
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # hledger's source, for `hledger2` below: an unreleased commit on its
-    # `main` branch, pinned by rev in the URL so `nix flake update` cannot
-    # move it. `flake = false`: hledger's repo has no flake.nix; only the
-    # hledger-lib/ and hledger/ package directories are read.
+    # hledger, for `hledger2` below: upstream's own flake, at a commit on its
+    # `main`, pinned by rev in the URL so `nix flake update` cannot move it.
+    # `main` rather than a release tag because no release up to 2.0.3 has the
+    # `merge by`, `merge while` and `each row` rules or `bse`'s retained
+    # earnings, which we rely on; move to a tag once one does. `follows`: built
+    # with our nixpkgs, whose darwin stdenv sets the DMG's macOS 14 floor.
     hledger-src = {
-      url = "github:simonmichael/hledger/923c00eff14c32d76a43a1591c09cb27b350a3b0";
-      flake = false;
+      url = "github:hledgerorg/hledger/c90e424615583fa3e9c52def982e4fbb7f17988a";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-utils.follows = "flake-utils";
     };
   };
 
@@ -56,8 +59,8 @@
     hledger-src,
     ...
   }:
-  # aarch64-darwin, aarch64-linux, x86_64-linux. No Intel Macs since 0.4.0:
-  # nixpkgs 26.11 dropped x86_64-darwin.
+    # aarch64-darwin, aarch64-linux, x86_64-linux. No Intel Macs since 0.4.0:
+    # nixpkgs 26.11 dropped x86_64-darwin.
     flake-utils.lib.eachDefaultSystem (system: let
       overlays = [(import rust-overlay)];
       pkgs = import nixpkgs {inherit system overlays;};
@@ -530,8 +533,8 @@
       # on EVERY system (macDist on darwin, linuxDist on Linux), so a stale hash
       # here breaks `nix build github:zmre/ledgeline` with no attribute at all.
       spaNodeModulesHashes = {
-        aarch64-darwin = "sha256-GNKB7fRxNpdjEnXQk9x/iPOQhxqTLRk2HHjUxYjlZa8=";
-        x86_64-linux = "sha256-26IrjnA71iaeTExnMHA5ALR+llYW2sF5PAiJ2++aBsA=";
+        aarch64-darwin = "sha256-/w9Y+xoFQxg3RR2IGVH7oikKbxeaPcTVWKhBR+wn7yw=";
+        x86_64-linux = "sha256-VvT37Aw8P8gO/flaVFYyCj0NdMYmRFMDOIXsFAbIWE8=";
       };
 
       # Whether this system can build anything with a real SPA in it. Every
@@ -912,41 +915,22 @@
       #    Apple Silicon only: there has been no Intel Mac build since 0.4.0.
       bundledHledgerVersion = "2.0.99";
 
-      # hledger 2, BUILT FROM SOURCE with the pinned nixpkgs Haskell set.
-      # The point is the macOS floor: hledger's own 2.0 mac-arm64
-      # binary is `minos 26.0`, while nixpkgs' darwin stdenv targets 14.0, so
-      # a nix build of the same source keeps Ledgeline on macOS 14.
+      # hledger 2, BUILT FROM SOURCE by hledger's own flake (the `hledger-src`
+      # input) with our nixpkgs' Haskell set. The point is the macOS floor:
+      # hledger's own 2.0 mac-arm64 binary is `minos 26.0`, while nixpkgs'
+      # darwin stdenv targets 14.0, so a nix build of the same source keeps
+      # Ledgeline on macOS 14. The commit is on `main`, so it reports itself
+      # as the development version 2.0.99.
       #
-      # The source is hledger's GitHub `main` (the `hledger-src` input), not
-      # a Hackage release, so it reports itself as the development version
-      # 2.0.99 rather than `bundledHledgerVersion`. hledger-lib and hledger
-      # are read straight from that checkout with cabal2nix, and their
-      # bounds are met by the pinned set as-is (GHC 9.12, aeson 2.2.5.1,
-      # megaparsec 9.7), so this is just the two packages swapped in: no
-      # jailbreaks, no bumped deps, and the test suites still run, as they do
-      # for nixpkgs' 1.52.
+      # Upstream's package is only `bin/hledger`, with the Haskell libraries
+      # linked in (`justStaticExecutables`). The C libraries (gmp, ffi,
+      # ncurses, zlib, iconv) stay dynamic, store-linked; `bundledHledger`
+      # below depends on that.
       #
-      # An `override` builds a SEPARATE package set, so nothing else built from
-      # `pkgs.haskellPackages` moves. This is THE hledger of this flake: the
-      # baked `hledgerPath`, the nix tests, the dev shell's `hledger`, and (de-
-      # nixed) the DMG's. nixpkgs' 1.52 stays in the dev shell as `hledger1`
-      # for the dual-version checks. Drop the override once nixpkgs' `hledger`
-      # is 2.x (its bump is automated; expected around 2027-01) AND a release
-      # carries what we need from `main`.
-      hledger2SrcHaskell = pkgs.haskellPackages.override {
-        overrides = self: _super: {
-          hledger-lib = self.callCabal2nix "hledger-lib" "${hledger-src}/hledger-lib" {};
-          # `--subpath`, not `"${hledger-src}/hledger"`: the package's
-          # embeddedfiles/ (the manuals and tldr pages it compiles in) are
-          # symlinks up into the repo's doc/, so the build needs the whole
-          # checkout as its source, rooted in hledger/.
-          hledger = self.callCabal2nixWithOptions "hledger" hledger-src "--subpath hledger" {};
-        };
-      };
-      # `justStaticExecutables`: only `bin/hledger`, with the Haskell
-      # libraries linked in (as nixpkgs does for its own `pkgs.hledger`). The C
-      # libraries (gmp, ffi, ncurses, zlib, iconv) stay dynamic, store-linked.
-      hledger2 = pkgs.haskell.lib.compose.justStaticExecutables hledger2SrcHaskell.hledger;
+      # This is THE hledger of this flake: the baked `hledgerPath`, the nix
+      # tests, the dev shell's `hledger`, and (de-nixed) the DMG's. nixpkgs'
+      # 1.52 stays in the dev shell as `hledger1` for the dual-version checks.
+      hledger2 = hledger-src.packages.${system}.hledger;
 
       # Dev-shell names for the two hledgers: `hledger1` is nixpkgs' 1.52,
       # `hledger2` is `hledger2` again. Plain `hledger` comes from `hledger2`.

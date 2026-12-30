@@ -56,4 +56,4 @@ tempfile = "3"
 # Attachments: PDF text, email, HTML to text.
 pdf-extract = "0.12.1"
 mail-parser = "1.0.2"
-html2text = "0.17.4"
+html2text = "0.17.5"

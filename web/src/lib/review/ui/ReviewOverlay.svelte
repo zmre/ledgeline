@@ -203,9 +203,14 @@
     let root = $state<HTMLDivElement | null>(null);
     let stack = $state<HTMLDivElement | null>(null);
     type SimilarHandle = {toggleAll: () => void; setAll: (on: boolean) => void; allChecked: () => boolean};
-    let similarSection = $state<SimilarHandle | null>(null);
-    let stagedSection = $state<SimilarHandle | null>(null);
-    let ruleBuilder = $state<{currentRule: () => RuleSpec | null} | null>(null);
+    // Not `$state`: two cards overlap while the deck turns, both binding here.
+    // The leaving card's `bind:this` clears its slot only if it is still the
+    // one in it, and Svelte (since 5.58.1) answers that from state as it was
+    // before the flush, so it cleared the NEW card's and ⇧A went dead
+    // (sveltejs/svelte#19360). Nothing renders from these.
+    const similarSections: {journal: SimilarHandle | null; staged: SimilarHandle | null} = {journal: null, staged: null};
+    /** The card's rule builder, in a plain object for the same reason. */
+    const ruleBuilder: {current: {currentRule: () => RuleSpec | null} | null} = {current: null};
     let form = $state<ReviewForm>({date: today, date2: "", status: "unmarked", code: "", description: "", comment: "", tags: [], postings: []});
     let selected = $state<number | null>(null);
     let similarOpen = $state(false);
@@ -502,7 +507,7 @@
             ruleError = "choose a rules file for it first, or turn Remember as a rule off.";
             return;
         }
-        const rule = ruleBuilder?.currentRule() ?? null;
+        const rule = ruleBuilder.current?.currentRule() ?? null;
         if (rule === null) {
             ruleError = "give it a pattern and something to set, or turn it off.";
             return;
@@ -728,7 +733,7 @@
 
     /** ⇧A: check every similar row on the card — both groups in a staged run — or, when all are checked, none. */
     function toggleAllSimilar(): void {
-        const sections = [similarSection, stagedSection].filter((section): section is SimilarHandle => section !== null);
+        const sections = [similarSections.journal, similarSections.staged].filter((section): section is SimilarHandle => section !== null);
         const on = !sections.every((section) => section.allChecked());
         for (const section of sections) section.setAll(on);
     }
@@ -1244,7 +1249,7 @@
                                     <!-- Two sources, two groups, each with its own count and check-all. -->
                                     {#if stagedRows.length > 0}
                                         <SimilarSection
-                                            bind:this={stagedSection}
+                                            bind:this={similarSections.staged}
                                             rows={stagedRows}
                                             bind:checked={checkedStaged}
                                             bind:open={stagedOpen}
@@ -1255,7 +1260,7 @@
                                     {/if}
                                     {#if rows.length > 0}
                                         <SimilarSection
-                                            bind:this={similarSection}
+                                            bind:this={similarSections.journal}
                                             {rows}
                                             bind:checked
                                             bind:open={similarOpen}
@@ -1265,7 +1270,13 @@
                                         />
                                     {/if}
                                 {:else if rows.length > 0}
-                                    <SimilarSection bind:this={similarSection} {rows} bind:checked bind:open={similarOpen} applying={changeSummary(change)} />
+                                    <SimilarSection
+                                        bind:this={similarSections.journal}
+                                        {rows}
+                                        bind:checked
+                                        bind:open={similarOpen}
+                                        applying={changeSummary(change)}
+                                    />
                                 {/if}
                                 {#if single !== null && accrual.enabled}
                                     {#key cardIndex}
@@ -1327,7 +1338,7 @@
                                 {/if}
                                 {#if ruleOffered && change !== null}
                                     <RuleBuilder
-                                        bind:this={ruleBuilder}
+                                        bind:this={ruleBuilder.current}
                                         bind:on={ruleOn}
                                         source={ruleSource}
                                         item={current.item}

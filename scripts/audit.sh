@@ -44,16 +44,6 @@ spa_audit() {
   # its first release. Re-check all shipped bundles,
   # web/, invoicer/web/ and reporter/web/, when this list is touched.
   #
-  #   glob  GHSA-c6wh-w8c3-cv3g (moderate, published 2026-12)
-  #     An absolute `ignore` pattern is bypassed when `root`/`cwd` contains
-  #     braces, glob <= 14.0.5. Our only copy is glob@7.2.3 under
-  #     `exceljs > archiver > archiver-utils > glob`. archiver globs only
-  #     when adding a directory from disk, which Ledgeline never does, and it passes no `ignore`. Not
-  #     in the bundle (`archiver-utils` / `readdir-glob` / `fs.realpath` /
-  #     `GLOBSTAR` absent from web/build/_app, checked 2026-12-04). The fix is
-  #     14.0.6; there is no 7.x backport (7.2.3 is the last 7.x) and glob 14
-  #     is not API-compatible with archiver-utils.
-  #
   #   unzipper  GHSA-2756-j7rr-9464 (high, published 2026-12-07)
   #     Zip Slip arbitrary file write in unzipper <= 0.12.3. Our only copy is
   #     unzipper@0.10.14 under `exceljs > unzipper`, used solely by exceljs's
@@ -61,9 +51,13 @@ spa_audit() {
   #     extracts nothing to disk and which we never call: Ledgeline only
   #     WRITES workbooks, in the browser, from exceljs's browser build. Not in
   #     the bundle (`unzipper` / `fstream` / `bluebird` / `big-integer` /
-  #     `buffer-indexof` absent from web/build/_app, checked 2026-12-07). The
+  #     `buffer-indexof` absent from web/build/_app, checked 2026-12-07;
+  #     all three apps' bundles rechecked 2026-12-29). The
   #     fix is 0.12.4; exceljs 4.4.0 (still the latest) wants ^0.10.11 and
   #     there is no 0.10.x backport.
+  #
+  #   (glob GHSA-c6wh-w8c3-cv3g was DROPPED on 2026-12-29: it no longer
+  #   matches our glob@7.2.3, though the lockfile's copy hasn't changed.)
   #
   #   (minimatch GHSA-3924-r96c-gp9w, low, 11.0.6–11.0.9 under invoicer's
   #   eslint, was FIXED, not ignored: bun.lock hand-edited to 11.0.10 on
@@ -75,9 +69,8 @@ spa_audit() {
   #   >=7.0.0 <11.0.1, which leaves our 3.1.5/5.1.9 out and the 10.x copies
   #   are gone.)
   #
-  #   WHAT WOULD MAKE THESE ACTIONABLE: exceljs/archiver moving off glob 7
-  #   (then drop the glob --ignore); exceljs moving to unzipper >= 0.12.4
-  #   (drop the unzipper --ignore).
+  #   WHAT WOULD MAKE THIS ACTIONABLE: exceljs moving to unzipper >= 0.12.4
+  #   (then drop the unzipper --ignore).
   #   Re-check whenever this list is touched, and drop any --ignore whose
   #   package has since been bumped past the advisory (the postcss and nanoid
   #   ignores went that way on 2026-10-14, cookie GHSA-pxg6-pf52-xh8x with
@@ -94,7 +87,6 @@ spa_audit() {
   #   registry.npmjs.org/<pkg>/<ver> — then `bun install --frozen-lockfile`
   #   to prove bun accepts it, then `just audit`.
   nix develop -L .#spaAudit -c bash -c 'bun audit \
-    --ignore=GHSA-c6wh-w8c3-cv3g \
     --ignore=GHSA-2756-j7rr-9464'
 }
 

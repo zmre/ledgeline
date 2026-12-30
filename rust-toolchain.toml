@@ -2,5 +2,5 @@
 # the Windows runners, which with "stable" got a newer one the day it came out.
 # To move to a newer Rust, see "Updating Rust" in docs/development/building.md.
 [toolchain]
-channel = "1.100.1"
+channel = "1.101.0"
 components = ["rustfmt", "clippy", "rust-src"]
