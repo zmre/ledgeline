@@ -1,0 +1,773 @@
+//! Does each account come to what it does in the app the file is from?
+//!
+//! A register is everything an account did, so the totals of its records, the
+//! opening balance among them, add up to its balance in that app. The entries
+//! those records become put money in the journal's account for it, and so do
+//! the entries of the other registers that have a transfer with it. When the two
+//! differ, something is in the journal twice, or isn't there, whatever ids the
+//! entries have.
+//!
+//! The totals are the file's own lines, as [`super::audit`] counts them, and
+//! nothing the reader made of them. Which entry a record became only says where a
+//! difference comes from.
+//!
+//! # What is compared
+//!
+//! - A register's records with everything that the journal has in its account from
+//!   the first of their days to the last. That is what the entries of this file
+//!   have there, and what is there besides: what a person typed is money too. What
+//!   is dated before or after is of a time that the file says nothing about.
+//!   Accounts under it are apart: they hold an investment's shares.
+//! - Several registers that go to one account are one sum. A transfer between two
+//!   of them comes to nothing in both.
+//! - An investment account's cash. What an action does to that is worked out here
+//!   again, and an action that moves its money through another account (`BuyX`)
+//!   does nothing to it.
+//! - An account without records of its own has nothing to compare with.
+//!
+//! An entry that was in the books already can have been changed since, and one can
+//! be changed as it is reviewed. What that makes of a balance is said, and is no
+//! fault ([`Sum::is_known`]). Nor is a record that can't be read and is left out, or
+//! an entry the file doesn't have. One with the amount of an entry of the file's is:
+//! it may be the same one, twice.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use serde::Serialize;
+
+use super::audit::{Entries, Known, RawFile, RawRecord, only_quantity};
+use crate::decimal::{Dec, DecError};
+use crate::import::lookalikes::WINDOW_DAYS;
+use crate::model::{Commodity, Transaction};
+use crate::qb_journal::{
+    QbJournal, QbPosting, QbTransaction, RecordPlace, SourceAccountKind, SourceRole,
+};
+use crate::reports::periods::days_between;
+
+/// How many records are listed for an account. All of them are counted.
+const LISTED: usize = 50;
+
+/// Why a record makes an account's balance another one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Why {
+    /// A transfer that each of its two accounts has an entry of its own for.
+    Twice,
+    /// Another account has this transfer with it, and its own register doesn't.
+    OneSided,
+    /// An entry of another account in a category that goes to this account.
+    Category,
+    /// It can't be read, and is left out.
+    LeftOut,
+    /// It isn't there, or not with its amount.
+    Lost,
+    /// An entry that isn't of this file, with the amount of one that is, from about
+    /// the same day.
+    Again,
+    /// An entry that isn't of this file.
+    Other,
+}
+
+impl Why {
+    /// Whether it is something the person has done or been told.
+    fn is_known(self) -> bool {
+        matches!(self, Self::LeftOut | Self::Other)
+    }
+}
+
+/// One record, or one entry of the journal's, that makes a difference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Odd {
+    /// Where it is in the file, 1-based. `None` for an entry of the journal's.
+    pub line: Option<usize>,
+    /// As the file has them, or the journal.
+    pub date: String,
+    pub payee: String,
+    /// What it does to the difference.
+    pub amount: String,
+    pub why: Why,
+}
+
+/// One account of the journal, and what the file says it should come to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sum {
+    /// What the file calls it. Several when they became one.
+    pub names: Vec<String>,
+    /// The journal's account.
+    pub account: String,
+    /// What its records add up to.
+    pub in_file: String,
+    /// What the journal has in it for those days.
+    pub in_books: String,
+    /// How much more that is. `None` when they are the same.
+    pub difference: Option<String>,
+    /// Whether the person knows all that makes the difference: what they changed,
+    /// and what is left out.
+    pub is_known: bool,
+    /// The records it comes from, up to [`LISTED`].
+    pub records: Vec<Odd>,
+    pub records_total: usize,
+    /// Whether the file has where it starts, so that `in_file` is its balance in that
+    /// app and not only what its records there add up to.
+    pub from_start: bool,
+    /// How much of it, and why, in a sentence or a few. Empty when there is none.
+    pub message: String,
+}
+
+/// A record of a register.
+struct Record<'a> {
+    raw: &'a RawRecord,
+    /// The register, and the journal's account for it.
+    name: &'a str,
+    account: &'a str,
+    /// What it moves there. `None` when it can't be read.
+    amount: Option<Dec>,
+    place: Option<&'a RecordPlace>,
+    is_skipped: bool,
+}
+
+/// Where a [`Loose`] is.
+#[derive(Clone, Copy)]
+enum At<'a> {
+    Record(usize),
+    Journal(&'a Transaction),
+}
+
+/// A line that no record of its account explains, or a record that no line does.
+struct Loose<'a> {
+    account: &'a str,
+    /// The account of the register its entry is from.
+    from: &'a str,
+    at: At<'a>,
+    amount: Dec,
+    why: Why,
+}
+
+/// An entry of the journal, by which one it is.
+type EntryAt = *const Transaction;
+
+/// What each account with a register in `parsed` comes to in `entries`, by the
+/// journal's name. `entries` are `among` all that the journal will have. `saved` says
+/// whether they are in the books or about to be, `commodity` is the file's money, and
+/// `money` writes an amount of that.
+///
+/// Empty for a source whose lines aren't counted.
+///
+/// # Errors
+/// When a sum overflows.
+pub fn compare(
+    parsed: &QbJournal,
+    entries: &Entries<'_>,
+    known: &Known<'_>,
+    saved: bool,
+    commodity: &Commodity,
+    money: &dyn Fn(Dec) -> String,
+) -> Result<Vec<Sum>, DecError> {
+    let Some(raw) = &parsed.raw else {
+        return Ok(Vec::new());
+    };
+    let records = records(parsed, raw, known);
+    let is_opening = |line: &QbPosting| {
+        let source = parsed.sources.get(&line.account);
+        source.is_some_and(|source| source.kind == SourceAccountKind::OpeningBalance)
+    };
+    let read = parsed.transactions.iter();
+    let opens: HashSet<&str> = read
+        .filter(|read| read.postings.iter().any(is_opening))
+        .map(|read| read.id.as_str())
+        .collect();
+    let mut names: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let mut in_file: BTreeMap<&str, Dec> = BTreeMap::new();
+    for record in &records {
+        names.entry(record.account).or_default().insert(record.name);
+        let sum = in_file.entry(record.account).or_insert_with(Dec::zero);
+        *sum = sum.add(record.amount.unwrap_or_else(Dec::zero))?;
+    }
+    let books = Books::of(parsed, entries, known, &records);
+    let mut in_books: BTreeMap<&str, Dec> =
+        in_file.keys().map(|&name| (name, Dec::zero())).collect();
+    let mut changed: BTreeMap<&str, Dec> = BTreeMap::new();
+    let mut loose: Vec<Loose<'_>> = Vec::new();
+    for entry in books.entries.values() {
+        for (&account, sum) in &mut in_books {
+            let there = entry.lines_in(account);
+            let own = entry.records.iter().copied();
+            let own: Vec<usize> = own.filter(|&at| records[at].account == account).collect();
+            if there.is_empty() && own.is_empty() {
+                continue;
+            }
+            let is = there.iter().copied().try_fold(Dec::zero(), Dec::add)?;
+            let mut amounts = own.iter().filter_map(|&at| records[at].amount);
+            let should_be = amounts.try_fold(Dec::zero(), Dec::add)?;
+            *sum = sum.add(is)?;
+            if is == should_be {
+                continue;
+            }
+            if entry.is_the_persons && (!own.is_empty() || !entry.names(account, known)) {
+                let all = changed.entry(account).or_insert_with(Dec::zero);
+                *all = all.add(is.sub(should_be)?)?;
+                continue;
+            }
+            loose.extend(entry.loose(account, there, &own, &records, known)?);
+        }
+    }
+    for (at, record) in records.iter().enumerate() {
+        if books.has.contains(&at) {
+            continue;
+        }
+        if let Some(amount) = record.amount {
+            loose.push(Loose {
+                account: record.account,
+                from: record.account,
+                at: At::Record(at),
+                amount: amount.neg()?,
+                why: if record.is_skipped {
+                    Why::LeftOut
+                } else {
+                    Why::Lost
+                },
+            });
+        }
+    }
+    pair(&mut loose);
+    for other in books.others(parsed, entries, &records, commodity) {
+        let sum = in_books.entry(other.account).or_insert_with(Dec::zero);
+        *sum = sum.add(other.amount)?;
+        loose.push(other);
+    }
+
+    let opened: HashSet<&str> = records
+        .iter()
+        .filter(|record| {
+            let id = record.place.map_or("", |place| place.id.as_str());
+            opens.contains(id)
+        })
+        .map(|record| record.account)
+        .collect();
+    let unread = |account: &str| {
+        let unread = records.iter().filter(|record| record.amount.is_none());
+        unread.filter(|record| record.account == account).count()
+    };
+    in_books
+        .iter()
+        .map(|(&account, &is)| {
+            let should_be = in_file[account];
+            let difference = is.sub(should_be)?;
+            let (names, unread) = (&names[account], unread(account));
+            let loose = loose.iter().filter(|loose| loose.account == account);
+            let mut loose: Vec<&Loose<'_>> = loose.collect();
+            if difference.is_zero() {
+                loose.clear();
+            }
+            loose.sort_by_key(|loose| match loose.at {
+                At::Record(at) => (0, records[at].raw.first),
+                At::Journal(entry) => (1, entry.index.0 as usize),
+            });
+            let changed = changed.get(account).copied().unwrap_or_else(Dec::zero);
+            let odd = loose.iter().take(LISTED).map(|loose| {
+                let (line, date, payee) = match loose.at {
+                    At::Record(at) => {
+                        let raw = records[at].raw;
+                        (Some(raw.first), &raw.date, &raw.payee)
+                    }
+                    At::Journal(entry) => (None, &entry.date, &entry.description),
+                };
+                Odd {
+                    line,
+                    date: date.clone(),
+                    payee: payee.clone(),
+                    amount: money(loose.amount),
+                    why: loose.why,
+                }
+            });
+            Ok(Sum {
+                names: names.iter().map(ToString::to_string).collect(),
+                account: account.to_string(),
+                in_file: money(should_be),
+                in_books: money(is),
+                difference: (!difference.is_zero()).then(|| money(difference)),
+                is_known: loose.iter().all(|loose| loose.why.is_known()),
+                records: odd.collect(),
+                records_total: loose.len(),
+                from_start: opened.contains(account),
+                message: message(names, difference, changed, &loose, unread, saved, money)?,
+            })
+        })
+        .collect()
+}
+
+/// The records of `raw` whose account the journal has a name for.
+fn records<'a>(parsed: &'a QbJournal, raw: &'a RawFile, known: &'a Known<'_>) -> Vec<Record<'a>> {
+    let places: HashMap<usize, &RecordPlace> = parsed.places.iter().map(|p| (p.line, p)).collect();
+    let mut problems: Vec<usize> = parsed.problems.iter().map(|p| p.line).collect();
+    problems.sort_unstable();
+    let only = match parsed.registers.in_file.iter().collect::<Vec<_>>()[..] {
+        [only] => Some(only.as_str()),
+        _ => None,
+    };
+    raw.records
+        .iter()
+        .filter(|record| record.unread_section.is_none())
+        .filter_map(|record| {
+            let place = places.get(&record.first).copied();
+            let named = record.account.as_deref();
+            // A file of one account needn't say its name.
+            let name = named
+                .filter(|name| known.accounts.contains_key(name))
+                .or(place.map(|place| place.account.as_str()))
+                .or(only)?;
+            let (name, account) = known.accounts.get_key_value(name)?;
+            let at = problems.partition_point(|line| *line < record.first);
+            Some(Record {
+                raw: record,
+                name,
+                account,
+                amount: record.moves(raw.mark, place.map(|place| place.amount)),
+                place,
+                is_skipped: problems.get(at).is_some_and(|line| *line <= record.last),
+            })
+        })
+        .collect()
+}
+
+/// The entries that the file's records became.
+struct Books<'a> {
+    entries: BTreeMap<usize, Entry<'a>>,
+    /// The records that are in one.
+    has: HashSet<usize>,
+}
+
+struct Entry<'a> {
+    entry: &'a Transaction,
+    /// The records in it, those of a transfer's second copy as well.
+    records: Vec<usize>,
+    /// What the file has for it.
+    read: Vec<&'a QbTransaction>,
+    /// It was there, or a person changed it, or typed it.
+    is_the_persons: bool,
+    parsed: &'a QbJournal,
+}
+
+impl Sum {
+    /// All of it in words, and then the records it comes from, a line each.
+    /// `None` when there is nothing to say.
+    pub(super) fn report(&self) -> Option<Vec<String>> {
+        if self.message.is_empty() {
+            return None;
+        }
+        let records = self.records.iter().map(|odd| {
+            let about = [&odd.date, &odd.payee].map(String::as_str);
+            let about: Vec<&str> = about.into_iter().filter(|text| !text.is_empty()).collect();
+            let place = match odd.line {
+                Some(line) => format!("line {line}"),
+                None => "yours".to_string(),
+            };
+            format!("  {place} ({}): {}", about.join(", "), odd.amount)
+        });
+        let more = self.records_total - self.records.len();
+        let more = (more > 0).then(|| format!("  and {more} more"));
+        let said = std::iter::once(self.message.clone());
+        Some(said.chain(records).chain(more).collect())
+    }
+}
+
+impl<'a> Books<'a> {
+    fn of(
+        parsed: &'a QbJournal,
+        entries: &Entries<'a>,
+        known: &Known<'_>,
+        records: &[Record<'_>],
+    ) -> Self {
+        let is_the_persons = |id: &str| {
+            known.earlier.contains(id) || known.edited.contains(id) || known.matched.contains(id)
+        };
+        let mut seen: HashMap<EntryAt, usize> = HashMap::new();
+        let mut found: BTreeMap<usize, Entry<'a>> = BTreeMap::new();
+        let mut has: HashSet<usize> = HashSet::new();
+        for read in &parsed.transactions {
+            let id = read.id.as_str();
+            for entry in entries.with_id(id) {
+                let count = seen.len();
+                let at = *seen.entry(std::ptr::from_ref(entry)).or_insert(count);
+                let entry = found.entry(at).or_insert_with(|| Entry {
+                    entry,
+                    records: Vec::new(),
+                    read: Vec::new(),
+                    is_the_persons: true,
+                    parsed,
+                });
+                if !entry.read.iter().any(|known| known.id == read.id) {
+                    entry.read.push(read);
+                    entry.is_the_persons &= is_the_persons(id);
+                }
+            }
+        }
+        for (at, record) in records.iter().enumerate() {
+            let Some(place) = record.place else { continue };
+            let holders: Vec<usize> = entries
+                .with_id(&place.id)
+                .filter_map(|entry| seen.get(&std::ptr::from_ref(entry)).copied())
+                .collect();
+            // More than one can have an id. It is the one that says so.
+            let says_so = |at: &&usize| {
+                let there = found[*at].lines_in(record.account);
+                record.amount.is_some_and(|amount| there.contains(&amount))
+            };
+            if let Some(holder) = holders.iter().find(says_so).or(holders.first()) {
+                has.insert(at);
+                if let Some(entry) = found.get_mut(holder) {
+                    entry.records.push(at);
+                }
+            }
+        }
+        Self {
+            entries: found,
+            has,
+        }
+    }
+
+    /// What the journal has in each account with a register that isn't of the file,
+    /// for the days of its records.
+    fn others<'b>(
+        &self,
+        parsed: &QbJournal,
+        entries: &Entries<'b>,
+        records: &[Record<'b>],
+        commodity: &Commodity,
+    ) -> Vec<Loose<'b>> {
+        let read = parsed.transactions.iter();
+        let dates: HashMap<&str, &str> = read.map(|txn| (&*txn.id, &*txn.date)).collect();
+        let mut days: BTreeMap<&'b str, (&str, &str)> = BTreeMap::new();
+        for record in records {
+            let date = record.place.and_then(|place| dates.get(&*place.id));
+            let Some(&date) = date else { continue };
+            let (first, last) = days.entry(record.account).or_insert((date, date));
+            (*first, *last) = ((*first).min(date), (*last).max(date));
+        }
+        // The lines of the file's own entries, each of which one other can be.
+        let mut open: HashMap<(&str, (i128, u32)), Vec<&str>> = HashMap::new();
+        for entry in self.entries.values().map(|entry| entry.entry) {
+            for line in &entry.postings {
+                let amount = only_quantity(line).filter(|_| days.contains_key(&*line.account.0));
+                if let Some(amount) = amount {
+                    let date = line.date.as_deref().unwrap_or(&entry.date);
+                    open.entry((&line.account.0, digits(amount)))
+                        .or_default()
+                        .push(date);
+                }
+            }
+        }
+        let of_file: HashSet<EntryAt> = self
+            .entries
+            .values()
+            .map(|entry| std::ptr::from_ref(entry.entry))
+            .collect();
+        let others = entries.others().filter(|entry| {
+            // An entry that is about to be written again has an id of the file's.
+            let mut ids = crate::reimport::ids_of(entry, "id").into_iter();
+            !of_file.contains(&std::ptr::from_ref(*entry)) && !ids.any(|id| dates.contains_key(id))
+        });
+        let mut found = Vec::new();
+        for entry in others {
+            for line in &entry.postings {
+                let Some((&account, (first, last))) = days.get_key_value(&*line.account.0) else {
+                    continue;
+                };
+                let date = line.date.as_deref().unwrap_or(&entry.date);
+                let is_money = line
+                    .amounts
+                    .iter()
+                    .all(|amount| amount.commodity == *commodity);
+                let amount = only_quantity(line).filter(|amount| is_money && !amount.is_zero());
+                let Some(amount) = amount.filter(|_| (*first..=*last).contains(&date)) else {
+                    continue;
+                };
+                let alike = open.get_mut(&(account, digits(amount)));
+                let nearest = alike.and_then(|dates| {
+                    let days = |other: &str| days_between(other, date).abs();
+                    let at = (0..dates.len())
+                        .filter(|at| days(dates[*at]) <= WINDOW_DAYS)
+                        .min_by_key(|at| days(dates[*at]))?;
+                    Some(dates.swap_remove(at))
+                });
+                found.push(Loose {
+                    account,
+                    from: account,
+                    at: At::Journal(entry),
+                    amount,
+                    why: if nearest.is_some() {
+                        Why::Again
+                    } else {
+                        Why::Other
+                    },
+                });
+            }
+        }
+        found
+    }
+}
+
+/// An amount as its digits, the same however many zeros it was written with.
+fn digits(amount: Dec) -> (i128, u32) {
+    let amount = amount.normalized();
+    (amount.mantissa, amount.places)
+}
+
+impl<'a> Entry<'a> {
+    /// What each of its lines for `account` moves.
+    fn lines_in(&self, account: &str) -> Vec<Dec> {
+        let lines = self.entry.postings.iter();
+        let lines = lines.filter(|line| line.account.0 == account);
+        lines.filter_map(only_quantity).collect()
+    }
+
+    /// The names of the file's that its records move something in, that go to
+    /// `account`.
+    fn names(&self, account: &str, known: &Known<'_>) -> bool {
+        let mut lines = self.read.iter().flat_map(|read| &read.postings);
+        lines.any(|line| {
+            let known = known.names.get(line.account.as_str());
+            known.is_some_and(|known| known == account)
+        })
+    }
+
+    /// Which of its lines `there`, in `account`, no record of `own` moves, and
+    /// which of those records no line does.
+    fn loose<'b>(
+        &self,
+        account: &'b str,
+        mut there: Vec<Dec>,
+        own: &[usize],
+        records: &[Record<'b>],
+        known: &Known<'_>,
+    ) -> Result<Vec<Loose<'b>>, DecError> {
+        let mut found: Vec<Loose<'b>> = Vec::new();
+        for &at in own {
+            let Some(amount) = records[at].amount else {
+                continue;
+            };
+            match there.iter().position(|line| *line == amount) {
+                Some(line) => {
+                    there.swap_remove(line);
+                }
+                None if amount.is_zero() => {}
+                None => found.push(Loose {
+                    account,
+                    from: account,
+                    at: At::Record(at),
+                    amount: amount.neg()?,
+                    why: Why::Lost,
+                }),
+            }
+        }
+        // The entry is from the register that has the first of its records.
+        let from = self.records.iter().copied().find(|&at| {
+            let place = records[at].place;
+            place.is_some_and(|place| !place.copy)
+        });
+        let Some(from) = from.or(self.records.first().copied()) else {
+            return Ok(found);
+        };
+        let names = self
+            .read
+            .iter()
+            .flat_map(|read| &read.postings)
+            .any(|line| {
+                let known = known.accounts.get(line.account.as_str());
+                known.is_some_and(|known| known == account)
+            });
+        // A transfer can name an account the file doesn't have, which a person then
+        // says is this one.
+        let is_transfer = |amount: Dec| {
+            let mut lines = self.read.iter().flat_map(|read| &read.postings);
+            lines.any(|line| {
+                let source = self.parsed.sources.get(&line.account);
+                let role = source.map(|source| source.role);
+                line.amount == amount && role == Some(SourceRole::TransferTarget)
+            })
+        };
+        found.extend(there.into_iter().map(|amount| Loose {
+            account,
+            from: records[from].account,
+            at: At::Record(from),
+            amount,
+            why: if names || is_transfer(amount) {
+                Why::OneSided
+            } else {
+                Why::Category
+            },
+        }));
+        Ok(found)
+    }
+}
+
+/// What moves between two accounts: from, to, and the amount as its digits.
+type Way<'a> = (&'a str, &'a str, (i128, u32));
+
+/// Find the two entries of each transfer that is there twice: one from each of its
+/// registers, neither of which has the other's record.
+fn pair(loose: &mut [Loose<'_>]) {
+    let mut open: HashMap<Way<'_>, Vec<usize>> = HashMap::new();
+    let mut twice: Vec<usize> = Vec::new();
+    for (at, line) in loose.iter().enumerate() {
+        if line.why != Why::OneSided {
+            continue;
+        }
+        let Ok(back) = line.amount.neg() else {
+            continue;
+        };
+        let other = open.get_mut(&(line.from, line.account, digits(back)));
+        match other.and_then(Vec::pop) {
+            Some(other) => twice.extend([at, other]),
+            None => open
+                .entry((line.account, line.from, digits(line.amount)))
+                .or_default()
+                .push(at),
+        }
+    }
+    for at in twice {
+        loose[at].why = Why::Twice;
+    }
+}
+
+fn message(
+    names: &BTreeSet<&str>,
+    difference: Dec,
+    changed: Dec,
+    loose: &[&Loose<'_>],
+    unread: usize,
+    saved: bool,
+    money: &dyn Fn(Dec) -> String,
+) -> Result<String, DecError> {
+    let names = names.iter().copied().collect::<Vec<_>>().join(" and ");
+    let mut said = Vec::new();
+    if !difference.is_zero() {
+        said.push(format!(
+            "{names} {} {} {} than in the app it came from.",
+            if saved { "shows" } else { "will show" },
+            money(difference.abs()?),
+            if difference < Dec::zero() {
+                "less"
+            } else {
+                "more"
+            }
+        ));
+    }
+    let count = |why: Why| loose.iter().filter(|loose| loose.why == why).count();
+    let one_or = |count: usize, one: &str, many: &str| match count {
+        0 => None,
+        1 => Some(one.to_string()),
+        count => Some(many.replace("{}", &count.to_string())),
+    };
+    said.extend(
+        [
+            one_or(
+                count(Why::Twice),
+                "1 transfer is in it twice, because its two halves don't match.",
+                "{} transfers are in it twice, because their two halves don't match.",
+            ),
+            one_or(
+                count(Why::OneSided),
+                "1 transfer that another account has with it isn't in its own list in the file.",
+                "{} transfers that other accounts have with it aren't in its own list in the file.",
+            ),
+            one_or(
+                count(Why::Category),
+                "1 entry of another account is in a category that goes to this account.",
+                "{} entries of other accounts are in a category that goes to this account.",
+            ),
+            one_or(
+                count(Why::Lost),
+                "1 of its records isn't there, or has another amount.",
+                "{} of its records aren't there, or have another amount.",
+            ),
+            one_or(
+                count(Why::Again),
+                "1 entry that isn't from the file has the amount of one that is, so it may be in it twice.",
+                "{} entries that aren't from the file have the amounts of ones that are, so they may be in it twice.",
+            ),
+            one_or(
+                count(Why::Other),
+                "1 entry in it isn't in the file.",
+                "{} entries in it aren't in the file.",
+            ),
+            one_or(
+                count(Why::LeftOut),
+                "1 of its records can't be read and is left out.",
+                "{} of its records can't be read and are left out.",
+            ),
+        ]
+        .into_iter()
+        .flatten(),
+    );
+    if !changed.is_zero() && !difference.is_zero() {
+        said.push(match changed == difference {
+            true => "That is what you changed in its entries.".to_string(),
+            false => format!(
+                "What you changed in its entries is {} of that.",
+                money(changed)
+            ),
+        });
+    }
+    said.extend(one_or(
+        unread,
+        "The amount of 1 more record can't be read, so its balance can be another one.",
+        "The amounts of {} more records can't be read, so its balance can be another one.",
+    ));
+    Ok(said.join(" "))
+}
+
+/// What an investment's action does to the account's own cash: puts money in, takes
+/// it out, or nothing. `None` when its amount says which.
+fn cash_of(action: &str) -> Option<i8> {
+    let action = action.trim().to_ascii_lowercase();
+    // `XIn` and `XOut` move cash to or from another account, as these do.
+    match action.as_str() {
+        "xin" | "contrib" | "contribx" => return Some(1),
+        "xout" | "withdrw" | "withdrwx" => return Some(-1),
+        "cash" => return None,
+        _ => {}
+    }
+    Some(match action.as_str() {
+        "sell" | "shtsell" | "div" | "intinc" | "cglong" | "cgmid" | "cgshort" | "miscinc"
+        | "rtrncap" => 1,
+        "buy" | "cvrshrt" | "margint" | "miscexp" => -1,
+        // Any other that ends in `X` moves its money through another account.
+        _ => 0,
+    })
+}
+
+impl RawRecord {
+    /// What it moves in its register's account, from its own lines. `read` is what
+    /// the reader made of it, for a total that can be read in more than one way or
+    /// isn't there.
+    fn moves(&self, mark: Option<char>, read: Option<Dec>) -> Option<Dec> {
+        let totals = self.totals_of(mark);
+        let sure = |amounts: Vec<Dec>| match amounts.as_slice() {
+            [] => read,
+            [only] => Some(*only),
+            several => read.filter(|read| several.contains(read)),
+        };
+        if !self.investment {
+            return sure(totals);
+        }
+        let action = self.action.as_ref().map_or("", |action| &action.text);
+        match cash_of(action) {
+            None => sure(totals),
+            Some(0) => Some(Dec::zero()),
+            Some(way) => {
+                let signed = totals.into_iter().filter_map(|total| {
+                    let total = total.abs().ok()?;
+                    if way < 0 {
+                        total.neg().ok()
+                    } else {
+                        Some(total)
+                    }
+                });
+                sure(signed.collect())
+            }
+        }
+    }
+}

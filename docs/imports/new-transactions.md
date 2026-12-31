@@ -166,8 +166,8 @@ New transactions can belong to a period you have already [reconciled](../journal
 
 A statement that didn't match before the import is handled this way:
 
-- If the new transactions are what it was missing and it matches with them, they go on that statement. They aren't tagged, and the balance recorded for that day is corrected to include them.
-- If it still doesn't match, the new transactions are tagged as usual and the statement stays off by the same amount. The balance recorded for that day (the amount after `=`) is corrected only if it was right for your journal before the import. One that was already wrong isn't changed. It is corrected once you [put the statement right](../journal/reconciling.md#changing-something-already-reconciled).
+- If the new transactions are what it was missing and it matches with them, they go on that statement. They aren't tagged, and the balance recorded for that day is corrected to include them, even if it was wrong before.
+- If it still doesn't match, the new transactions are tagged as usual and the statement stays off by the same amount. The balance recorded for that day (the amount after `=`) is corrected only if it was right for your journal before the import. One that was already wrong isn't changed until the statement matches. It is corrected once you [put the statement right](../journal/reconciling.md#changing-something-already-reconciled).
 
 If you wrote a balance in the journal yourself (`= $500.00`) and the new transactions would make it wrong, nothing is imported, and the message says which balance it is. hledger would refuse to read the journal otherwise. This includes a balance on a line with no amount (`assets:checking    = $500.00`). When such a line belongs to an entry on a statement you have reconciled, the message also gives the amount to write there instead.
 

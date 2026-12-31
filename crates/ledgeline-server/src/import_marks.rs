@@ -4,6 +4,7 @@
 //! an export's entries up with the journal's for it, and says the result in
 //! words, the same ones for the preview, the commit and the command line.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -28,6 +29,7 @@ use crate::edit_api::{ImportWrite, Replacement};
 use crate::error::AppError;
 use crate::import_details;
 use crate::import_transfers::{Join, Side};
+use crate::import_typed::{Typed, as_typed};
 use crate::qb_journal_api::{Classified, UpdateScope, replaced_lines, replacement_for};
 use crate::redact::Redactor;
 
@@ -508,27 +510,43 @@ pub(crate) fn plan(
     refused: &BTreeSet<String>,
 ) -> Result<(ImportWrite, PlannedMarks), AppError> {
     let mut additions: Vec<(Transaction, &Classified)> = Vec::new();
-    let mut replacements: Vec<(Replacement, &Classified)> = Vec::new();
+    let mut replacements: Vec<(Replacement, Cow<'_, Classified>)> = Vec::new();
     let mut held: Vec<(usize, &Classified)> = Vec::new();
     let mut removed: Vec<usize> = Vec::new();
+    let mut named: Vec<(Tindex, &str)> = Vec::new();
     for row in rows {
+        if let Some(same) = &row.same {
+            let position = same.position_in(journal)?;
+            let typed = &journal.transactions[position];
+            let elsewhere = same.fit.elsewhere.iter();
+            named.extend(elsewhere.filter_map(|there| Some((there.index, there.id.as_deref()?))));
+            match as_typed(row, typed, &same.fit).ok_or_else(crate::import_similar::changed)? {
+                Typed::Named => held.push((position, row)),
+                Typed::Written(row) => {
+                    let (replacement, others) = joined(journal, &row)?;
+                    replacements.push((replacement, Cow::Owned(*row)));
+                    removed.extend(others);
+                }
+            }
+            continue;
+        }
         match &row.join {
             Some(Join::Into) => {
                 let position = place_of(journal, index, row);
-                held.push((position.ok_or_else(crate::import_similar::changed)?, row));
+                let position = position.filter(|&at| {
+                    let line = row.part_of.as_ref().map(|part| &part.line);
+                    line.is_some_and(|line| line.place_in(&journal.transactions[at]).is_some())
+                });
+                held.push((position.ok_or_else(|| other_side_changed(row))?, row));
                 continue;
             }
-            Some(Join::Over(sides)) => {
-                let (replacement, others) = joined(journal, index, row, sides)?;
-                replacements.push((replacement, row));
+            Some(Join::Over(_)) => {
+                let (replacement, others) = joined(journal, row)?;
+                replacements.push((replacement, Cow::Borrowed(row)));
                 removed.extend(others);
                 continue;
             }
             None => {}
-        }
-        if let Some(same) = &row.same {
-            held.push((same.position_in(journal)?, row));
-            continue;
         }
         if row.classification == RowClassification::New {
             additions.push((row.transaction.clone(), row));
@@ -536,10 +554,10 @@ pub(crate) fn plan(
         }
         let replacement = scope
             .writes(row)
-            .then(|| replacement_for(index, &row.id, &row.transaction))
+            .then(|| replacement_for(index, row))
             .flatten();
         if let Some(replacement) = replacement {
-            replacements.push((replacement, row));
+            replacements.push((replacement, Cow::Borrowed(row)));
         } else if marks.is_some() || fill {
             held.extend(place_of(journal, index, row).map(|position| (position, row)));
         }
@@ -581,6 +599,9 @@ pub(crate) fn plan(
             return Err(crate::import_similar::changed());
         }
         add_id(tags.entry(entry.index.0).or_default(), &row.id);
+    }
+    for (index, id) in named {
+        add_id(tags.entry(index.0).or_default(), id);
     }
     let closed = if replacements.is_empty() {
         Checkpoints::default()
@@ -624,23 +645,25 @@ pub(crate) fn plan(
         // One entry can be both sides of a transfer, or a split's several.
         let mut flags: BTreeMap<usize, Vec<Option<bool>>> = BTreeMap::new();
         for &(position, row) in &held {
-            let postings = &journal.transactions[position].postings;
+            let entry = &journal.transactions[position];
+            let postings = &entry.postings;
             let known = flags
                 .entry(position)
                 .or_insert_with(|| vec![None; postings.len()]);
             let before = claims(known);
             let mut flags = row.flags.clone();
             let mut wanted = claims(&flags);
-            if let Some(part) = &row.part_of
-                && let Some(own) = own_line(row, &postings[part.line])
+            let part = row.part_of.as_ref();
+            if let Some(line) = part.and_then(|part| part.line.place_in(entry))
+                && let Some(own) = own_line(row, &postings[line])
                 && let Some(flag) = flags.get_mut(own).and_then(Option::take)
             {
                 // What is several of the file's lines is reconciled if they all
                 // are.
-                if known[part.line] == Some(true) && flag {
+                if known[line] == Some(true) && flag {
                     wanted -= 1;
                 }
-                known[part.line] = Some(known[part.line].unwrap_or(true) && flag);
+                known[line] = Some(known[line].unwrap_or(true) && flag);
             }
             add_flags(known, &row.transaction.postings, &flags, postings);
             planned.unmatched += (before + wanted).saturating_sub(claims(known));
@@ -753,11 +776,13 @@ pub(crate) fn told(
 ) -> BTreeMap<usize, Transaction> {
     let mut told: BTreeMap<usize, Transaction> = BTreeMap::new();
     for &(position, row) in held {
-        if let (Some(Join::Into), Some(part)) = (&row.join, &row.part_of) {
+        if let (Some(Join::Into), Some(part)) = (&row.join, &row.part_of)
+            && let Some(line) = part.line.place_in(&journal.transactions[position])
+        {
             let entry = told
                 .entry(position)
                 .or_insert_with(|| journal.transactions[position].clone());
-            entry.postings[part.line].comment = with_side(entry, part.line, &row.transaction);
+            entry.postings[line].comment = with_side(entry, line, &row.transaction);
         }
     }
     told
@@ -797,33 +822,21 @@ fn all_of(checkpoints: &Checkpoints, sides: &[Side], lines: &[Posting]) -> Optio
     Some(all)
 }
 
-/// `row`, a split, over the first of `sides`, and the places of the others.
+/// `row` over the first of the entries it is joined with, and the places of the
+/// others.
 ///
 /// # Errors
 /// `409` when one of them isn't as it was when they were joined.
-fn joined(
-    journal: &Journal,
-    index: &IdIndex<'_>,
-    row: &Classified,
-    sides: &[Side],
-) -> Result<(Replacement, Vec<usize>), AppError> {
+fn joined(journal: &Journal, row: &Classified) -> Result<(Replacement, Vec<usize>), AppError> {
+    let sides = match &row.join {
+        Some(Join::Over(sides)) => sides.as_slice(),
+        _ => &[],
+    };
     let places = sides
         .iter()
-        .map(|side| {
-            let (entry, _) = index.get(&side.id)?;
-            (format_transaction(entry) == format_transaction(&side.entry))
-                .then(|| position_of(journal, entry.index))?
-        })
+        .map(|side| place_of_copy(journal, &side.entry))
         .collect::<Option<Vec<usize>>>()
-        .ok_or_else(|| {
-            AppError::Conflict(format!(
-                "The other side of {} {} is in your journal, and it has changed since the file was \
-                 read, so nothing was written. If you changed it in this review, undo that. \
-                 Otherwise import the file again.",
-                readable_date(&row.transaction.date),
-                row.transaction.description
-            ))
-        })?;
+        .ok_or_else(|| other_side_changed(row))?;
     let (&first, others) = places
         .split_first()
         .ok_or_else(|| AppError::Internal("a transfer was joined with nothing".to_string()))?;
@@ -834,6 +847,28 @@ fn joined(
         transaction: written.clone(),
     };
     Ok((replacement, others.to_vec()))
+}
+
+/// Where `entry` is, if the journal still has it as it was.
+fn place_of_copy(journal: &Journal, entry: &Transaction) -> Option<usize> {
+    let text = format_transaction(entry);
+    let is_it = |at: &usize| {
+        let now = &journal.transactions[*at];
+        now.date == entry.date && format_transaction(now) == text
+    };
+    position_of(journal, entry.index)
+        .filter(is_it)
+        .or_else(|| (0..journal.transactions.len()).find(is_it))
+}
+
+fn other_side_changed(row: &Classified) -> AppError {
+    AppError::Conflict(format!(
+        "The other side of {} {} is in your journal, and it has changed since the file was read, \
+         so nothing was written. If you changed it in this review, undo that. Otherwise import \
+         the file again.",
+        readable_date(&row.transaction.date),
+        row.transaction.description
+    ))
 }
 
 /// Give the entry `ops` are for the id `id`: in the comment they write, when they

@@ -3503,6 +3503,43 @@ async fn a_row_a_statement_was_missing_is_on_it() {
     assert!(text.contains("outstanding:2026-01-31"), "{text}");
 }
 
+/// Its balance check can fail by then: the row was there when it was written,
+/// and was taken out in another editor. With the row back it is what the
+/// journal holds there, also when the row goes below the check of its own day.
+#[tokio::test]
+async fn a_row_that_comes_back_puts_a_failing_check_right() {
+    require_hledger!();
+    let january = closed("2026-01-31", "1050.00", "");
+    let february = closed("2026-02-28", "1050.00", "");
+    let late = "\n2026-01-12 Late\n    assets:bank:checking  $-10.00  ; outstanding:2026-01-31\n    \
+                expenses:x\n";
+    for (books, day, now) in [
+        (format!("{OPENING}{january}"), "01/31/2026", "= $1000.00\n"),
+        (
+            format!("{OPENING}{january}{february}"),
+            "01/31/2026",
+            "= $1000.00\n",
+        ),
+        (
+            format!("{OPENING}{late}{january}"),
+            "01/20/2026",
+            "= $1040.00\n",
+        ),
+    ] {
+        let tree = tree_of(&books);
+        let said = said_of_periods(&tree, &deposits(&[(day, "50.00")])).await;
+        assert_eq!(
+            said,
+            [
+                "assets:bank:checking: this adds the entries your statement of Jan 31, 2026 was \
+              missing, so it matches now, and the balance check of that day is corrected."
+            ]
+        );
+        let text = sound(&tree);
+        assert!(text.contains(now), "{text}");
+    }
+}
+
 /// Each statement that gets rows is named, and one that counts only tagged
 /// entries isn't said to have had any marked.
 #[tokio::test]

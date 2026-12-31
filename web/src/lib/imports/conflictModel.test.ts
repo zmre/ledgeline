@@ -71,6 +71,7 @@ describe("UNIT conflictModel — choices", () => {
             /More than one/
         );
         expect(notUpdatableReason(conflict({updatable: false, diffs: [{field: "status", existing: "*", incoming: ""}]}))).toMatch(/status/);
+        expect(notUpdatableReason(conflict({updatable: false, diffs: [{field: "postings", existing: "2", incoming: "3"}]}))).toMatch(/twice/);
     });
 
     it("summarises what Import will do", () => {

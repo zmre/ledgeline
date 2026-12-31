@@ -325,8 +325,11 @@ fn a_line_says_what_the_other_side_of_its_transfer_does() {
     );
     let said = |held: &Transaction, other: &Transaction| with_side(held, 0, other);
     let other = side("(12) From checking  ; Pay day, id: q-2", "Roof, class: Sea");
-    // Not what the entry says already, whoever it says it of, nor a second class.
-    assert_eq!(said(&held, &other), "House / Roof / No. 12, class: Lake\n");
+    // Not what the entry says already, whoever it says it of.
+    assert_eq!(
+        said(&held, &other),
+        "House / Roof / No. 12, class: Lake, class: Sea\n"
+    );
     let again = entry(
         "2024-03-05 (12) Acme  ; id: q-1\n    assets:savings  $50.00  ; House / Roof\n    a\n",
     );
@@ -353,6 +356,22 @@ fn two_comments_become_one_and_keep_every_word() {
             "House / Roof\nmine\ntheirs\n",
         ),
         ("class: Lake", "House, class: Lake", "House, class: Lake\n"),
+        // A tag can have the words of the note.
+        (
+            "House, class: Lake House",
+            "Roof",
+            "House / Roof, class: Lake House\n",
+        ),
+        (
+            "class: Lake House, House",
+            "Roof",
+            "class: Lake House, House / Roof\n",
+        ),
+        (
+            "class: Lake House, House, note: x",
+            "Roof",
+            "Roof, class: Lake House, House, note: x\n",
+        ),
     ] {
         assert_eq!(both(own, more), all, "{own:?} and {more:?}");
     }

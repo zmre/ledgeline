@@ -315,6 +315,25 @@ describe("COMPONENT BookMap: reconciled totals", () => {
         expect(screen.queryByTestId("book-matches-yes")).toBeNull();
     });
 
+    it("tells what is reconciled apart from the whole balance", async () => {
+        const whole = {
+            names: ["Everyday"],
+            account: "assets:bank:everyday",
+            inFile: "$2400.00",
+            inBooks: "$2400.00",
+            difference: null,
+            isKnown: true,
+            records: [],
+            recordsTotal: 0,
+            fromStart: true,
+            message: "",
+        };
+        await mount("match-whole", {reconciled: [entry], arrival: bookArrival({balances: [whole]})});
+        expect(screen.getByTestId("book-reconciled").textContent).toContain("Reconciled in the QIF file through May 31, 2025, balance $980.00.");
+        const [said] = screen.getAllByTestId("book-sum").map((row) => row.textContent?.trim());
+        expect(said).toMatch(/^Counting everything, reconciled or not, its balance is the same as in .*: \$2,400\.00\.$/);
+    });
+
     it("asks about each account's own total, first, and y says it matches", async () => {
         await mount("match-1", {reconciled: [entry]});
         expect(current()).toBe("Everyday");
@@ -517,6 +536,43 @@ describe("COMPONENT BookMap: after Import", () => {
         const result = await screen.findByTestId("qb-result");
         expect(within(result).getByTestId("arrival-headline").textContent).toContain("1 thing didn't arrive");
         expect(within(result).getByTestId("arrival-missing").textContent).toContain("Line 71");
+    });
+
+    it("says which account won't have the balance it has in the app, and why", async () => {
+        const message = "Everyday will show $1200.00 less than in the app it came from. 1 transfer is in it twice, because its two halves don't match.";
+        const same = {
+            account: "",
+            inFile: "$5.00",
+            inBooks: "$5.00",
+            difference: null,
+            isKnown: true,
+            records: [],
+            recordsTotal: 0,
+            fromStart: true,
+            message: "",
+        };
+        const off = {
+            ...same,
+            names: ["Everyday"],
+            account: "assets:bank:everyday",
+            inFile: "$2400.00",
+            inBooks: "$1200.00",
+            difference: "$-1200.00",
+            isKnown: false,
+            records: [{line: 88, date: "1/7'25", payee: "Transfer", amount: "$-1200.00", why: "twice"}],
+            recordsTotal: 1,
+            message,
+        };
+        const balances = [off, {...same, names: ["Penny Jar"], account: "assets:Penny Jar"}];
+        await mount("balance-1", {arrival: bookArrival({balances})});
+        expect(screen.getByTestId("arrival-headline").textContent).toContain("1 account won't have the balance it has in the app");
+        const [listed, ...others] = screen.getAllByTestId("arrival-balance");
+        expect(others).toEqual([]);
+        expect(listed.textContent).toContain("Everyday will show $1,200.00 less than in the app it came from.");
+        expect(within(listed).getByTestId("arrival-odd").textContent).toContain("Line 88");
+        const said = screen.getAllByTestId("book-sum").map((row) => row.textContent?.trim());
+        expect(said).toContain(message.replace("1200", "1,200"));
+        expect(said.some((words) => words?.startsWith("Its balance is the same as in"))).toBe(true);
     });
 
     it("tells apart what entries from an earlier import lack", async () => {

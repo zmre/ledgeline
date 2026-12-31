@@ -555,6 +555,46 @@ fn a_record_whose_entry_has_no_line_left_for_it_is_missing() {
     );
 }
 
+/// Two transfers of one day and amount can stand in for each other, and a person
+/// can have put one of them somewhere else since. Neither is missing.
+#[test]
+fn a_record_that_is_there_as_another_entry_is_not_missing() {
+    let transfer = "D1/5/26\nT-100.00\nPMoved\nL[Savings]\n^\n";
+    let text = format!("!Account\nNChecking\nTBank\n^\n!Type:Bank\n{transfer}{transfer}");
+    let parsed = parse_and_import("x.qif", text.as_bytes()).expect("imports");
+    let ids: Vec<&str> = parsed.places.iter().map(|at| at.id.as_str()).collect();
+    let against = |others: &str, is_earlier: bool| {
+        let known = Known {
+            accounts: HashMap::from([("Checking", "assets:checking".to_string())]),
+            earlier: ids.iter().copied().filter(|_| is_earlier).collect(),
+            ..Known::default()
+        };
+        let head = format!("2026-01-05 Moved  ; id: {}, id: {}\n", ids[0], ids[1]);
+        let text = format!("{head}{others}");
+        let journal = parse_journal(&text, "a.journal").expect("parses");
+        let entries = journal.transactions.iter();
+        let known_by_id = Entries::new(entries.clone().take(1)).among(entries);
+        let check = check(&parsed, &known_by_id, &known).expect("counted");
+        check.transactions.missing
+    };
+    let one = "    assets:checking  $-100.00\n    assets:savings\n";
+    let alike = format!("{one}\n2026-01-05 Moved\n{one}");
+    assert_eq!(against(&alike, false), 0);
+    assert_eq!(
+        against(&alike.replace("\n2026-01-05", "\n2026-01-06"), false),
+        1
+    );
+    // Its line is for something else by now, or a part of it is.
+    let elsewhere =
+        "    assets:checking  $-100.00\n    expenses:food  $-100.00\n    assets:savings\n";
+    let part = "    assets:checking  $-100.00\n    assets:checking:joint  $-60.00\n    \
+                expenses:food  $-40.00\n    assets:savings\n";
+    for lines in [elsewhere, part] {
+        assert_eq!(against(lines, true), 0, "{lines}");
+        assert_eq!(against(lines, false), 1, "{lines}");
+    }
+}
+
 proptest::proptest! {
     /// Whatever the lines are, the reader and the count agree that everything
     /// is somewhere.

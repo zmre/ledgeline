@@ -2761,7 +2761,8 @@ fn missing_sentence(missing: &[&str]) -> String {
 /// does this go on to call `commit_journal`, which is the one function that
 /// actually writes. See `classify_report`'s own doc comment for why this is a
 /// second function rather than a `write: bool` parameter threaded through
-/// `commit_journal`.
+/// `commit_journal`. With `--dry-run`, `qb_journal_api::check_commit` makes the
+/// edit on a copy, so what would be refused fails here too.
 fn cli_import_qb_journal(
     state: &AppState,
     args: &CliImport,
@@ -2880,6 +2881,15 @@ fn cli_import_qb_journal(
     let date_format_ambiguous = parsed.date_format.ambiguous;
 
     if args.dry_run {
+        crate::qb_journal_api::check_commit(
+            state,
+            &parsed,
+            mode,
+            &naming,
+            &scope,
+            args.into_reconciled,
+        )
+        .map_err(cli_asks)?;
         return Ok(CliQbReport {
             command,
             transaction_count,

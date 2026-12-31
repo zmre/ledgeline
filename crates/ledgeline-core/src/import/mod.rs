@@ -21,6 +21,7 @@ pub mod headless;
 pub mod host;
 pub mod lookalikes;
 pub mod pipeline;
+pub mod register_sums;
 pub mod review;
 pub mod sources;
 pub mod stage;
