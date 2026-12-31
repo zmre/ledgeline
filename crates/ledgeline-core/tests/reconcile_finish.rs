@@ -11,7 +11,8 @@ use ledgeline_core::model::{Commodity, Status, Tindex};
 use ledgeline_core::reconcile::periods::{PeriodState, check_periods};
 use ledgeline_core::reconcile::{
     Adjust, Ask, Books, Checkpoints, Finish, Finished, Group, Locked, ReconcileError, Session,
-    Touched, adjust, affected, finish, open, remove, set_aside, settle, usual_account,
+    Touched, adjust, affected, changes_reconciled, finish, into_reconciled, open, remove,
+    set_aside, settle, usual_account,
 };
 use ledgeline_core::{Dec, Journal};
 use proptest::prelude::*;
@@ -1263,6 +1264,222 @@ fn the_account_offered_is_the_one_these_books_use() {
 }
 
 // ---------------------------------------------------------------------------
+// An account in two currencies
+// ---------------------------------------------------------------------------
+
+const PAYPAL: &str = "assets:paypal";
+
+fn paypal(commodity: &str, date: &str) -> Ask {
+    Ask {
+        commodity: self::commodity(commodity),
+        ..ask(PAYPAL, date)
+    }
+}
+
+/// March, reconciled in both, with a fee in euros that isn't on the statement.
+fn two_currencies() -> Folder {
+    let mut books = Folder::one(
+        "2026-03-02 In\n    assets:paypal  $40.00\n    income:a\n\n\
+         2026-03-03 In euros\n    assets:paypal  30.00 EUR\n    income:a\n\n\
+         2026-03-04 Fee\n    assets:paypal  -2.00 EUR\n    expenses:fees\n",
+    );
+    books
+        .finish(&paypal("EUR", "2026-03-31"), "30", &["In euros"])
+        .expect("finishes in euros");
+    books
+        .finish(&paypal("$", "2026-03-31"), "40", &["In"])
+        .expect("finishes in dollars");
+    books
+}
+
+/// Open a statement again and finish it as it was.
+fn again(books: &mut Folder, ask: &Ask, statement: &str) {
+    let session = open(&books.editor, ask, Some(&ask.date)).expect("reopens");
+    let request = Finish {
+        ask: ask.clone(),
+        reopen: Some(ask.date.clone()),
+        statement: dec(statement),
+        ticked: session.suggested(),
+        revision: session.revision,
+        mark_cleared: true,
+    };
+    finish(&mut books.editor, &request, PLAIN).expect("finishes again");
+    books.save();
+}
+
+#[test]
+fn reopening_one_currency_leaves_the_other_alone() {
+    let mut books = two_currencies();
+    let done = books.read("books.journal");
+    again(&mut books, &paypal("$", "2026-03-31"), "40");
+    assert_eq!(books.read("books.journal"), done);
+    again(&mut books, &paypal("EUR", "2026-03-31"), "30");
+    assert_eq!(books.states(), [PeriodState::Matches; 2]);
+
+    remove(
+        &mut books.editor,
+        PAYPAL,
+        &commodity("$"),
+        "2026-03-31",
+        PLAIN,
+    )
+    .expect("takes back the dollars");
+    books.save();
+    assert_eq!(books.states(), [PeriodState::Matches]);
+    assert!(books.editor.text().contains("; outstanding:2026-03-31"));
+}
+
+/// The fee is on April's statement in euros, and April in dollars is redone.
+#[test]
+fn what_cleared_in_the_other_currency_stays_cleared() {
+    let mut books = two_currencies();
+    books
+        .finish(&paypal("EUR", "2026-04-30"), "28", &["Fee"])
+        .expect("finishes in euros");
+    books
+        .finish(&paypal("$", "2026-04-30"), "40", &[])
+        .expect("finishes in dollars");
+    let done = books.read("books.journal");
+    again(&mut books, &paypal("$", "2026-04-30"), "40");
+    assert_eq!(books.read("books.journal"), done);
+    remove(
+        &mut books.editor,
+        PAYPAL,
+        &commodity("$"),
+        "2026-04-30",
+        PLAIN,
+    )
+    .expect("takes back the dollars");
+    books.save();
+    assert_eq!(books.states(), [PeriodState::Matches; 3]);
+    assert!(books.editor.text().contains("; reconciled:2026-04-30\n"));
+}
+
+/// One line that moves both has one tag for both, and both statements left it
+/// off.
+#[test]
+fn a_line_in_both_currencies_keeps_the_tag_the_other_one_needs() {
+    let mut books = Folder::one(
+        "2026-03-02 In\n    assets:paypal  $40.00\n    income:a\n\n\
+         2026-03-03 In euros\n    assets:paypal  30.00 EUR\n    income:a\n\n\
+         2026-03-04 Both\n    expenses:a  $1.00\n    expenses:b  2.00 EUR\n    assets:paypal\n",
+    );
+    let before = books.read("books.journal");
+    let (usd, eur) = (paypal("$", "2026-03-15"), paypal("EUR", "2026-03-31"));
+    books
+        .finish_as(&usd, "40", &["In"], false, PLAIN)
+        .expect("dollars");
+    books
+        .finish_as(&eur, "30", &["In euros"], false, PLAIN)
+        .expect("euros");
+    again(&mut books, &usd, "40");
+    assert_eq!(books.states(), [PeriodState::Matches; 2]);
+    // Taken back in the order they were made, and the last leaves nothing.
+    remove(&mut books.editor, PAYPAL, &usd.commodity, &usd.date, PLAIN).expect("dollars back");
+    books.save();
+    assert_eq!(books.states(), [PeriodState::Matches]);
+    remove(&mut books.editor, PAYPAL, &eur.commodity, &eur.date, PLAIN).expect("euros back");
+    books.save();
+    assert_eq!(bare(&books.read("books.journal")), bare(&before));
+    assert!(!books.read("books.journal").contains("outstanding"));
+}
+
+#[test]
+fn an_entry_s_note_on_a_second_line_does_not_keep_its_tag() {
+    let mut books = Folder::one(&MARCH.replace(
+        "    assets:bank:checking    $-300.00\n",
+        "    assets:bank:checking    $-300.00  ; rent\n    ; ask Sam\n",
+    ));
+    let before = books.read("books.journal");
+    let march = ask(CHECKING, "2026-03-31");
+    books
+        .finish_as(&march, "690.00", &ON_MARCH, false, PLAIN)
+        .expect("finishes");
+    assert!(
+        books
+            .read("books.journal")
+            .contains("; rent, outstanding:2026-03-31\n    ; ask Sam\n")
+    );
+    remove(
+        &mut books.editor,
+        CHECKING,
+        &commodity("$"),
+        "2026-03-31",
+        PLAIN,
+    )
+    .expect("removes");
+    books.save();
+    assert_eq!(books.read("books.journal"), before);
+}
+
+/// Only what the statement wrote goes with it.
+#[test]
+fn a_tag_from_somewhere_else_outlives_the_statement() {
+    let text = MARCH.replace("; thanks", "; reconciled:2026-03-25");
+    let mut books = Folder::one(&text);
+    let march = ask(CHECKING, "2026-03-31");
+    books
+        .finish_as(&march, "690.00", &ON_MARCH, false, PLAIN)
+        .expect("finishes");
+    remove(
+        &mut books.editor,
+        CHECKING,
+        &commodity("$"),
+        "2026-03-31",
+        PLAIN,
+    )
+    .expect("removes");
+    books.save();
+    assert_eq!(books.read("books.journal"), text);
+}
+
+#[test]
+fn a_statement_above_a_note_comes_back_out_without_a_trace() {
+    for between in ["", "\n"] {
+        let text = MARCH.replace(
+            "    assets:bank:checking     $-10.00\n\n",
+            &format!("    assets:bank:checking     $-10.00\n{between}; April\n; and on\n\n"),
+        );
+        let mut books = Folder::one(&text);
+        books
+            .finish_as(
+                &ask(CHECKING, "2026-03-31"),
+                "690.00",
+                &ON_MARCH,
+                false,
+                PLAIN,
+            )
+            .expect("finishes");
+        remove(
+            &mut books.editor,
+            CHECKING,
+            &commodity("$"),
+            "2026-03-31",
+            PLAIN,
+        )
+        .expect("removes");
+        assert_eq!(books.editor.text(), text, "{between:?}");
+    }
+}
+
+/// Inside `apply account` a line can't name the account in full.
+#[test]
+fn a_file_section_that_renames_accounts_is_said_plainly() {
+    let mut books = Folder::one(
+        "apply account home\n\n2026-03-02 In\n    bank  $40.00\n    income\n\n\
+         end apply account\n",
+    );
+    let before = books.editor.text();
+    let error = refused(books.finish(&ask("home:bank", "2026-03-31"), "40", &["In"]));
+    assert_eq!(
+        error,
+        "nothing was written: “In” on Mar 2, 2026 is in a part of your file that starts with \
+         `apply account`, and Ledgeline can't record a statement there"
+    );
+    assert_eq!(books.editor.text(), before);
+}
+
+// ---------------------------------------------------------------------------
 // Changing a closed period
 // ---------------------------------------------------------------------------
 
@@ -1438,6 +1655,27 @@ fn only_what_moves_a_reconciled_balance_is_asked_about() {
         (moved[0].statement, moved[0].book),
         (Dec::zero(), dec("300"))
     );
+    // The figure the statement showed, and nothing else.
+    let figure = |value: &str| {
+        let op = EditOp::SetTxnTag {
+            name: "statement".into(),
+            value: Some(value.into()),
+        };
+        setting(&books, "Statement balance", op)
+    };
+    let (mut editor, before, touched) = figure("700.00");
+    let moved = affected(&before, editor.journal()).expect("adds up");
+    assert_eq!(moved.len(), 1);
+    assert_eq!(
+        (moved[0].statement, moved[0].book, moved[0].removed),
+        (dec("-10"), Dec::zero(), false)
+    );
+    let error = refused(settle(&mut editor, &before, &[touched], PLAIN));
+    assert!(
+        error.contains("it changes the balance on the checking statement of Mar 31, 2026"),
+        "{error}"
+    );
+    assert!(asked(figure("about 700"))[0].removed);
     let index = books.index("Statement balance");
     let (editor, before, _) = change(&books, |editor| {
         editor.delete_transaction(index).expect("deletes");
@@ -1447,6 +1685,62 @@ fn only_what_moves_a_reconciled_balance_is_asked_about() {
         }
     });
     assert!(affected(&before, editor.journal()).expect("adds up")[0].removed);
+}
+
+/// What an import is asked about says hledger will refuse the books only when
+/// it will: a balance check comes before whatever is added on its own day.
+#[test]
+fn the_question_says_what_would_become_of_the_books() {
+    let books = two_months_and("");
+    let journal = books.editor.journal();
+    let asked = |added: &str| {
+        let added = ledgeline_core::parse_journal(added, "new.journal").expect("parses");
+        into_reconciled(journal, &added.transactions).expect("a question")
+    };
+    let of = |date: &str, amount: &str| entry(date, "New", amount);
+    for refuses in [
+        of("2026-03-12", "5.00"),
+        // The end of March is before April's check.
+        of("2026-03-31", "5.00"),
+        of("2026-03-12", "5.00") + &of("2026-04-12", "-5.00"),
+    ] {
+        assert!(
+            asked(&refuses).contains("hledger won't read the journal until"),
+            "{refuses}"
+        );
+    }
+    for passes in [
+        of("2026-04-30", "5.00"),
+        of("2026-03-12", "5.00") + &of("2026-03-13", "-5.00"),
+    ] {
+        assert!(
+            asked(&passes).contains("it won't match its statement until"),
+            "{passes}"
+        );
+    }
+
+    let asked = |(editor, before, _): (JournalEditor, Arc<Journal>, Touched)| {
+        changes_reconciled(&affected(&before, editor.journal()).expect("adds up"))
+            .expect("a question")
+    };
+    let to_may = EditOp::SetDate("2026-05-12".into());
+    let question = asked(setting(&books, "Groceries", to_may));
+    assert!(
+        question.contains(
+            "checking through Mar 31, 2026, and hledger won't read the journal until you have put \
+             it right."
+        ),
+        "{question}"
+    );
+    let figure = EditOp::SetTxnTag {
+        name: "statement".into(),
+        value: Some("700.00".into()),
+    };
+    let question = asked(setting(&books, "Statement balance", figure));
+    assert!(
+        question.contains("it won't match its statement"),
+        "{question}"
+    );
 }
 
 #[test]
@@ -1686,6 +1980,93 @@ proptest! {
                 let end = |text: &str| text.trim_end().to_string();
                 prop_assert_eq!(end(&editor.text()), end(&before));
             }
+        }
+    }
+
+    /// Two currencies in one account, closed on days of their own. Finishing
+    /// one again as it was, or taking it back, leaves the other's statements
+    /// saying what they said.
+    #[test]
+    fn one_currency_s_statements_never_touch_the_other_s(
+        lines in prop::collection::vec(
+            (1u8..=60, 1i32..5_000, 0u8..3, any::<[bool; 2]>()),
+            1..12,
+        ),
+        order in any::<bool>(),
+    ) {
+        let mut text = String::new();
+        for (at, (day, cents, which, _)) in lines.iter().enumerate() {
+            let money = format!("{}.{:02}", cents / 100, cents % 100);
+            let (usd, eur) = (format!("    income:a  ${money}\n"), format!("    income:b  {money} EUR\n"));
+            let from = match which {
+                0 => usd,
+                1 => eur,
+                _ => usd + &eur,
+            };
+            text += &format!("{} Entry {at}\n{from}    {PAYPAL}\n\n", date(*day));
+        }
+        let mut editor = JournalEditor::from_text("/reconcile/books.journal", &text).expect("parses");
+        let mut days = [("$", "2026-01-31"), ("EUR", "2026-01-31"), ("$", "2026-02-28"), ("EUR", "2026-02-28")];
+        if order {
+            days.reverse();
+            days.sort_by_key(|(_, day)| *day);
+        }
+        let mut closed: Vec<(Ask, Dec)> = Vec::new();
+        for (month, (symbol, day)) in days.into_iter().enumerate() {
+            let wanted = paypal(symbol, day);
+            let session = match open(&editor, &wanted, None) {
+                Err(ReconcileError::Empty { .. }) => continue,
+                session => session.expect("a session"),
+            };
+            let ticked: HashSet<String> = session
+                .rows
+                .iter()
+                .filter(|row| row.group != Group::After)
+                .filter(|row| {
+                    let name = &editor.journal().transactions[row.position].description;
+                    let at: usize = name.trim_start_matches("Entry ").parse().expect("numbered");
+                    lines[at].3[month / 2]
+                })
+                .map(|row| row.id.clone())
+                .collect();
+            let short = session.difference(Dec::zero(), &ticked).expect("adds up");
+            let statement = Dec::zero().sub(short).expect("negated");
+            let request = Finish {
+                ask: wanted.clone(),
+                reopen: None,
+                statement,
+                ticked,
+                revision: session.revision,
+                mark_cleared: false,
+            };
+            match finish(&mut editor, &request, PLAIN) {
+                Ok(_) => closed.push((wanted, statement)),
+                Err(ReconcileError::Refused(_)) => {}
+                Err(error) => panic!("{error}\n{text}"),
+            }
+            assert_true(editor.journal());
+        }
+        for (wanted, statement) in closed.iter().rev() {
+            // Every statement is there and right, less those taken back.
+            let session = match open(&editor, wanted, Some(&wanted.date)) {
+                Ok(session) => session,
+                Err(error) => panic!("{error}\n{}", editor.text()),
+            };
+            let count = states(editor.journal()).len();
+            let request = Finish {
+                ask: wanted.clone(),
+                reopen: Some(wanted.date.clone()),
+                statement: *statement,
+                ticked: session.suggested(),
+                revision: session.revision,
+                mark_cleared: false,
+            };
+            finish(&mut editor, &request, PLAIN).expect("finishes as it was");
+            assert_true(editor.journal());
+            prop_assert_eq!(states(editor.journal()).len(), count);
+            remove(&mut editor, PAYPAL, &wanted.commodity, &wanted.date, PLAIN).expect("removes");
+            assert_true(editor.journal());
+            prop_assert_eq!(states(editor.journal()).len(), count - 1);
         }
     }
 }

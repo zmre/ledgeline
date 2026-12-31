@@ -9,6 +9,7 @@ use crate::model::{
     AccountName, Amount, BalanceAssertion, Commodity, Journal, LotMarks, Posting, PostingType,
     SourcePos, Status, Tindex, Transaction,
 };
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -46,26 +47,28 @@ impl OwnTag {
         if posting.comment.is_empty() {
             return Self::None;
         }
-        // A posting that was never in a file has only its comment.
-        let parsed;
-        let tags = if posting.tags.is_empty() && posting.comment.contains(':') {
-            parsed = crate::parse::parse_tags(&posting.comment);
-            &parsed
-        } else {
-            &posting.tags
-        };
-        match tag_value(tags, RECONCILED).and_then(date_of) {
+        let tags = own_tags(posting);
+        match tag_value(&tags, RECONCILED).and_then(date_of) {
             Some(date) => Self::Reconciled(date),
-            None if tag_value(tags, OUTSTANDING).is_some() => Self::Outstanding,
+            None if tag_value(&tags, OUTSTANDING).is_some() => Self::Outstanding,
             None => Self::None,
         }
     }
 }
 
+/// `posting`'s own tags. One that was never in a file has only its comment,
+/// which is read as the parser reads it: a line at a time.
+fn own_tags(posting: &Posting) -> Cow<'_, [(String, String)]> {
+    if posting.tags.is_empty() && posting.comment.contains(':') {
+        let lines = posting.comment.lines();
+        return Cow::Owned(lines.flat_map(crate::parse::parse_tags).collect());
+    }
+    Cow::Borrowed(&posting.tags)
+}
+
 /// The date in `posting`'s own tag `name`, if it holds one.
 pub(super) fn own_date(posting: &Posting, name: &str) -> Option<String> {
-    let tags = crate::parse::parse_tags(&posting.comment);
-    tag_value(&tags, name).and_then(date_of)
+    tag_value(&own_tags(posting), name).and_then(date_of)
 }
 
 /// The ISO date `value` holds, if it holds one.

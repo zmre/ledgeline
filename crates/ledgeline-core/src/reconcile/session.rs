@@ -29,6 +29,11 @@ pub const DAYS_AFTER: i64 = 7;
 pub enum ReconcileError {
     #[error("{0:?} is not a date; write it as 2026-03-31")]
     BadDate(String),
+    #[error(
+        "{} hasn't come yet, so no statement can end on it. Check the year",
+        words::date(.0)
+    )]
+    NotYet(String),
     #[error("{account} has nothing in it by {}", words::date(.date))]
     Empty { account: String, date: String },
     #[error(
@@ -370,6 +375,20 @@ impl Session {
 /// `date` as `YYYY-MM-DD`.
 pub(super) fn iso(date: &str) -> Result<String, ReconcileError> {
     normalize_date(date, None).map_err(|_| ReconcileError::BadDate(date.to_string()))
+}
+
+/// Refuse a statement that ends after `today`. A year typed wrong would close
+/// everything until then. One more day is let through: `today` can be another
+/// time zone's.
+///
+/// # Errors
+/// [`ReconcileError::NotYet`], and [`ReconcileError::BadDate`].
+pub fn has_come(date: &str, today: &str) -> Result<(), ReconcileError> {
+    let date = iso(date)?;
+    if date > add_days(today, 1) {
+        return Err(ReconcileError::NotYet(date));
+    }
+    Ok(())
 }
 
 /// Whether what `account` holds is owed.

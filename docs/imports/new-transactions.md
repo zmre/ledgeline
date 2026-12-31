@@ -55,9 +55,10 @@ The **Statement balance** box is optional. Type the closing balance from your st
 Ledgeline adds up the account on that day with the new transactions in it, and says "Everything matches" or how far off it is. This is the same check the [Reconcile page](../journal/reconciling.md) makes:
 
 - An entry the bank hasn't seen yet, such as an uncashed check, doesn't make a correct statement look wrong. Ledgeline can tell when the entry is tagged `outstanding:`, or when it is unmarked and the rest are marked cleared (`*`) or came from the bank. The preview names the entries it left out.
+- An entry tagged `outstanding:` may have reached the bank since. If the statement only adds up with it, the preview names it, and recording the balance marks it as on this statement.
 - When it can't tell, it doesn't guess. If one entry is exactly the difference, the preview asks about it by name.
 - Entries dated after the statement don't count.
-- Money in subaccounts counts if that is what makes it match. Otherwise the account is checked by itself.
+- Money in subaccounts counts if that is what makes it match. Otherwise the account is checked by itself, unless subaccounts are all it has.
 
 An account your journal doesn't have is refused, with the likely name when there is one.
 
@@ -161,7 +162,7 @@ hledger reads `%` followed by a letter, digit, `_` or `-` in a rule's value as a
 
 Press **Write changes**. Ledgeline appends the text you just saw, unaltered, to the journal you chose. It applies any review edits to transactions already in the journal in the same write. It then tells hledger to record the import so the same rows aren't proposed again. If that last step fails, Ledgeline restores the journal to how it was and reports the whole import as failed.
 
-If any of the new transactions belong to a period you have already [reconciled](../journal/reconciling.md), Ledgeline asks first, because they would stop that statement adding up. They are often duplicates.
+If any of the new transactions belong to a period you have already [reconciled](../journal/reconciling.md), or you changed an entry in one, Ledgeline asks first, because that statement would stop adding up. New ones are often duplicates.
 
 The result panel lists every file it wrote.
 

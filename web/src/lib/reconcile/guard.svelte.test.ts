@@ -92,6 +92,17 @@ describe("COMPONENT the guard on a reconciled period", () => {
         expect(guard.question).toBeNull();
     });
 
+    it("asks about the one tag that is the statement's own balance, changed or taken off", async () => {
+        await connect(reaches({canSetAside: false}));
+        for (const value of ["699.00", null]) {
+            const saving = batch({op: "setTxnTag", name: "statement", value});
+            expect((await dialog()).textContent).toContain("March is already reconciled");
+            await press("Escape");
+            expect(await saving).toMatchObject({ok: false, failure: {kind: "cancelled"}});
+        }
+        expect(written()).toEqual([]);
+    });
+
     it("saves at once when the change reaches no statement, a category for instance", async () => {
         await connect(clear);
         const result = await batch({op: "setPostingAccount", posting: 0, account: "expenses:fun"});

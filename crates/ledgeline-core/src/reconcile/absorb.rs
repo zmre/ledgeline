@@ -20,6 +20,7 @@ use crate::assertions::{
 use crate::decimal::Dec;
 use crate::edit::{EditOp, JournalEditor};
 use crate::model::{Commodity, Journal, Tindex, Transaction};
+use crate::reports::periods::add_days;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -30,13 +31,13 @@ pub struct Affected {
     pub commodity: Commodity,
     /// The statement's date.
     pub date: String,
-    /// How much more the entries on the statement would come to. Not zero: the
-    /// period would no longer match.
+    /// How much more the entries on the statement would come to than the figure
+    /// it showed. Not zero: the period would no longer match.
     pub statement: Dec,
     /// How much more the books would hold at the end of it. Not zero: hledger
     /// would refuse the journal.
     pub book: Dec,
-    /// The change takes out the entry that closed it.
+    /// The change takes out the entry that closed it, or the figure in it.
     pub removed: bool,
     /// It is the account's newest statement, so it can be reopened.
     pub newest: bool,
@@ -157,10 +158,17 @@ pub fn affected(before: &Journal, after: &Journal) -> Result<Vec<Affected>, Reco
         if new.holds() {
             continue;
         }
-        let statement = match (old.total, new.total) {
-            (Some(old), Some(new)) => new.sub(old)?,
-            _ => Dec::zero(),
+        // Another figure is as much a change as another entry.
+        let (said, says) = (checkpoint.statement, new.checkpoint.statement);
+        if said.is_some() && says.is_none() {
+            found.push(affected(Dec::zero(), Dec::zero(), true));
+            continue;
+        }
+        let moved = |from: Option<Dec>, to: Option<Dec>| match (from, to) {
+            (Some(from), Some(to)) => to.sub(from),
+            _ => Ok(Dec::zero()),
         };
+        let statement = moved(old.total, new.total)?.sub(moved(said, says)?)?;
         // Against what it asserts, so that asserting something else is one too.
         let book = new
             .held
@@ -187,6 +195,9 @@ pub fn into_reconciled<'a>(
     }
     let mut entries = 0;
     let mut accounts: BTreeMap<String, String> = BTreeMap::new();
+    // How much they move each balance check. One of the check's own day goes in
+    // after it, and only the next one sees it.
+    let mut moved: HashMap<(&str, &Commodity, &str), Option<Dec>> = HashMap::new();
     for txn in added {
         let mut reaches = false;
         for posting in &txn.postings {
@@ -200,6 +211,13 @@ pub fn into_reconciled<'a>(
                     continue;
                 }
                 reaches = true;
+                let next_day = add_days(date, 1);
+                if let Some(next) = checkpoints.first_from(account, &amount.commodity, &next_day) {
+                    let total = moved
+                        .entry((&next.account.0, &next.commodity, &next.date))
+                        .or_insert_with(|| Some(Dec::zero()));
+                    *total = total.and_then(|total| total.add(amount.quantity).ok());
+                }
                 if let Some(newest) = checkpoints.latest(account, &amount.commodity) {
                     accounts.insert(newest.account.0.clone(), newest.date.clone());
                 }
@@ -213,11 +231,15 @@ pub fn into_reconciled<'a>(
         } else {
             ("are", "them")
         };
+        let fails = moved
+            .values()
+            .any(|total| total.is_none_or(|total| !total.is_zero()));
         format!(
             "{entries} of these entries {are} dated in a period you have already reconciled: {}. \
-             Importing {them} changes what the books say about it, and hledger won't read the \
-             journal until you have put it right.",
-            through(&accounts)
+             Importing {them} changes what the books say about it, and {} until you have put it \
+             right.",
+            through(&accounts),
+            consequence(fails),
         )
     })
 }
@@ -231,11 +253,22 @@ pub fn changes_reconciled(affected: &[Affected]) -> Option<String> {
         .collect();
     (!affected.is_empty()).then(|| {
         format!(
-            "This changes entries in a period you have already reconciled: {}. hledger won't \
-             read the journal until you have put it right.",
-            through(&accounts)
+            "This changes entries in a period you have already reconciled: {}, and {} until you \
+             have put it right.",
+            through(&accounts),
+            consequence(affected.iter().any(|one| !one.book.is_zero())),
         )
     })
+}
+
+/// What becomes of a reconciled period that changes: hledger refuses the
+/// journal when a balance check `fails`, and only then.
+fn consequence(fails: bool) -> &'static str {
+    if fails {
+        "hledger won't read the journal"
+    } else {
+        "it won't match its statement"
+    }
 }
 
 /// `checking through Mar 31, 2026 and visa through Mar 28, 2026`
@@ -313,7 +346,20 @@ pub fn settle(
     }
     let edits = unlocked(&scratch, edits)?;
     apply(&mut scratch, &edits)?;
-    verify(before, &scratch, None, books)?;
+    verify(before, &scratch, None, None, books)?;
+    for new in Closed::all(scratch.journal())? {
+        let old = was.iter().find(|old| old.is(&new));
+        if old.is_some_and(|old| old.checkpoint.statement != new.checkpoint.statement)
+            && !new.holds()
+        {
+            return Err(ReconcileError::Refused(format!(
+                "it changes the balance on the {} statement of {}, and the entries on it don't \
+                 come to that",
+                words::name(&new.checkpoint.account.0),
+                words::date(&new.checkpoint.date)
+            )));
+        }
+    }
     if let Some(gone) = was.iter().find(|old| {
         !Checkpoints::find(scratch.journal())
             .all()

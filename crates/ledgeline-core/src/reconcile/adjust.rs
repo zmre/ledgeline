@@ -155,7 +155,7 @@ pub fn adjust(
         .rposition(|txn| txn.date == entry.date && txn.description == entry.description);
     let touched = Touched { old: None, new: at };
     settle(&mut scratch, &before, &[touched], books)?;
-    verify(&before, &scratch, None, books)?;
+    verify(&before, &scratch, None, None, books)?;
     *editor = scratch;
     Ok(entry)
 }

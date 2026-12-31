@@ -373,7 +373,7 @@ use ledgeline_core::pinned::read_held;
 use ledgeline_core::reconcile::draft::{self, Draft, Drafts, Tick};
 use ledgeline_core::reconcile::explain::TIME_LIMIT;
 use ledgeline_core::reconcile::periods::{PeriodState, causes, check_periods};
-use ledgeline_core::reconcile::session::is_owed;
+use ledgeline_core::reconcile::session::{has_come, is_owed};
 use ledgeline_core::reconcile::{
     self, AccountKind, Ask, Books, Checkpoints, Fix, Group, Locked, ReconcileError, Session,
     Touched, words,
@@ -825,6 +825,10 @@ fn session_body(state: &AppState, query: &SessionQuery) -> Result<SessionBody, A
         date: query.date.clone(),
         inclusive: query.inclusive,
     };
+    // One that was finished so can still be opened, to give it another day.
+    if query.reopen.as_ref() != Some(&ask.date) {
+        has_come(&ask.date, &today_utc())?;
+    }
     let session = read.session(&ask, query.reopen.as_deref())?;
     let journal = read.journal();
     let wire = |quantity: Dec| printed(session.owed, quantity).map(WireDec::from);
@@ -1256,6 +1260,7 @@ pub(crate) async fn finish(
 fn finished(state: &AppState, request: &FinishIn) -> Result<FinishBody, AppError> {
     let mut guard = lock_editor(state)?;
     let editor = bound(&mut guard)?;
+    has_come(&request.statement.date, &today_utc())?;
     let owed = is_owed(editor.journal(), &request.statement.account);
     let wanted = reconcile::Finish {
         ask: request.statement.ask(),

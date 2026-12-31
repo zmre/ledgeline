@@ -2181,6 +2181,20 @@ impl JournalEditor {
     /// [`EditError::ParseInvalidAfterEdit`] if (unexpectedly) the result does not
     /// re-parse. On any error `self` is unchanged.
     pub fn delete_transaction(&mut self, index: Tindex) -> Result<(), EditError> {
+        self.delete(index, false)
+    }
+
+    /// Delete an entry [`add_checkpoints`](Self::add_checkpoints) wrote, with
+    /// the blank line it put above it when none was there: when what follows
+    /// it is written right below.
+    ///
+    /// # Errors
+    /// As [`delete_transaction`](Self::delete_transaction).
+    pub(crate) fn delete_checkpoint(&mut self, index: Tindex) -> Result<(), EditError> {
+        self.delete(index, true)
+    }
+
+    fn delete(&mut self, index: Tindex, was_inserted: bool) -> Result<(), EditError> {
         let (source_file, start_span, end_span) = {
             let txn = self
                 .find_transaction(index)
@@ -2204,14 +2218,16 @@ impl JournalEditor {
             end_line0 += 1;
         }
         // (b) consume one following blank separator line, if present.
-        if end_line0 < len_lines && lines.is_blank(end_line0) {
+        let blank_below = end_line0 < len_lines && lines.is_blank(end_line0);
+        if blank_below {
             end_line0 += 1;
         }
         let mut start = lines.line_to_char(start_line0)?;
         let end = lines.line_to_char(end_line0.min(len_lines))?;
         // (c) if the deletion runs to end-of-file, drop one preceding blank so the
         // file does not end on a dangling separator blank.
-        if end == rope.len_chars() && start_line0 > 0 && lines.is_blank(start_line0 - 1) {
+        let alone_below = end == rope.len_chars() || (was_inserted && !blank_below);
+        if alone_below && start_line0 > 0 && lines.is_blank(start_line0 - 1) {
             start = lines.line_to_char(start_line0 - 1)?;
         }
 
@@ -2531,8 +2547,9 @@ impl JournalEditor {
     ///
     /// # Errors
     /// [`EditError::CheckpointRefused`] naming each account whose entry has no
-    /// such place (its last posting is in CSV data or outside the journal's
-    /// folder, or is written under a later date), or whose balance or statement
+    /// such place (its last posting is in CSV data, outside the journal's
+    /// folder, inside an `apply account` block, or is written under a later
+    /// date), or whose balance or statement
     /// figure would be wrong there; otherwise as
     /// [`add_transactions`](Self::add_transactions). On any error `self` is
     /// unchanged.
@@ -2550,6 +2567,11 @@ impl JournalEditor {
                 refused.push(spec.account.0.clone());
                 continue;
             };
+            // The entry names its account in full, and in there it can't.
+            if anchor.account_prefix.is_some() {
+                refused.push(spec.account.0.clone());
+                continue;
+            }
             let style = infer_style(
                 &self.journal,
                 &spec.commodity,
@@ -2590,6 +2612,17 @@ impl JournalEditor {
     /// doesn't.
     pub fn verify_checkpoints(&self, specs: &[CheckpointSpec]) -> Result<(), EditError> {
         checkpoints_hold(&self.journal, specs)
+    }
+
+    /// The entry `spec`'s would go under, when that is inside an `apply
+    /// account` block and so [`add_checkpoints`](Self::add_checkpoints) refuses.
+    pub(crate) fn checkpoint_under_apply_account(
+        &self,
+        spec: &CheckpointSpec,
+    ) -> Option<&Transaction> {
+        let tallies = CheckpointTally::of(&self.journal, std::slice::from_ref(spec)).ok()?;
+        self.checkpoint_anchor(spec, tallies.first()?)
+            .filter(|anchor| anchor.account_prefix.is_some())
     }
 
     /// The transaction `spec`'s entry goes under: the last of its day in the

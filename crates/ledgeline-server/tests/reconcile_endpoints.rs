@@ -983,9 +983,17 @@ async fn a_change_to_what_was_on_the_statement_is_refused_with_the_reason() {
         .await;
     books.finish(&request).await;
     let bookshop = books.entry("Bookshop").await;
+    let closing = books.entry("Statement balance").await;
+    let tag = |name: &str, value: &str| {
+        json!({ "edits": [{
+            "index": closing["index"], "fingerprint": closing["fingerprint"],
+            "ops": [{ "op": "setTxnTag", "name": name, "value": value }],
+        }] })
+    };
     let mut replaced = forgotten("2026-03-20");
     replaced["description"] = json!("Bookshop");
     let changes = [
+        tag("statement", "999.00"),
         json!({ "delete": bookshop }),
         json!({ "replace": {
             "index": bookshop["index"], "fingerprint": bookshop["fingerprint"],
@@ -1023,6 +1031,14 @@ async fn a_change_to_what_was_on_the_statement_is_refused_with_the_reason() {
     }] } });
     let checked = books
         .ok("POST", "/api/reconcile/check", Some(rename.clone()))
+        .await;
+    assert_eq!(checked["affected"], json!([]));
+    let checked = books
+        .ok(
+            "POST",
+            "/api/reconcile/check",
+            Some(json!({ "change": tag("trip", "coast") })),
+        )
         .await;
     assert_eq!(checked["affected"], json!([]));
     let done = books
@@ -1300,4 +1316,38 @@ async fn a_bad_question_is_answered_as_one() {
         let (status, _) = books.refused("GET", &uri, None).await;
         assert_eq!(status, wanted, "{uri}");
     }
+}
+
+/// A mistyped year would close every month until then.
+#[tokio::test]
+async fn a_statement_of_a_day_to_come_is_refused() {
+    let books = Books::open();
+    let uri =
+        |date: &str| format!("/api/reconcile/session?account={CHECKING}&commodity=$&date={date}");
+    let (status, said) = books.refused("GET", &uri("2062-03-31"), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{said}");
+    assert_eq!(
+        said,
+        "Mar 31, 2062 hasn't come yet, so no statement can end on it. Check the year"
+    );
+    // Where it is already tomorrow, tomorrow's statement can be out.
+    let day = |days: i64| {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("after 1970");
+        let today = i64::try_from(now.as_secs() / 86_400).expect("fits");
+        ledgeline_core::reports::periods::add_days("1970-01-01", today + days)
+    };
+    books.ok("GET", &uri(&day(1)), None).await;
+    books.refused("GET", &uri(&day(3)), None).await;
+
+    // Nor is one finished, whatever page asks.
+    let mut request = books
+        .ticking(CHECKING, "2026-03-31", 0, &["Corner Shop"])
+        .await;
+    request["date"] = json!("2062-03-31");
+    let (_, said) = books
+        .refused("POST", "/api/reconcile/finish", Some(request))
+        .await;
+    assert!(said.contains("hasn't come yet"), "{said}");
 }

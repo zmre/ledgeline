@@ -23,6 +23,8 @@ Banks are the accounts whose [type](../settings/accounts.md) is Cash, and cards 
 
 Enter the date the statement ends and the balance on it, then press <kbd>Enter</kbd>.
 
+A date that hasn't come yet is refused. With a mistyped year, everything until then would count as reconciled.
+
 For a card or a loan, enter what you owe as a positive number, as the statement prints it. Ledgeline shows payments and charges the same way round as the statement.
 
 If bank sync knows a recent balance, the page offers it with **Use it**. It is the bank's figure for that day and not a statement, so check it against the paper first.
@@ -105,14 +107,14 @@ A statement you haven't finished is kept in a small file beside your journal, `.
 
 In the journal, a reconciled entry has a tick in a green circle. You can still change its description, category, note or tags, and nothing asks.
 
-If you change its amount, date or account, delete it, or add an entry to a period that's already reconciled, Ledgeline asks before saving, because the statement would stop adding up:
+If you change its amount, date or account, delete it, or add an entry to a period that's already reconciled, Ledgeline asks before saving, because the statement would stop adding up. It also asks when you change the `statement:` tag on the entry that recorded the statement, because that is the balance the rest is checked against:
 
 - **No, it wasn't on that statement** saves the change and corrects the record. The entry waits for the next statement. It's offered when the statement still adds up that way, such as for an entry you're adding.
 - **Yes, check March again** saves the change and opens that statement so you can go through it again.
 - **Save it anyway** appears when neither of those can be done, for example when a later statement was reconciled too. The statement stops matching, hledger may refuse the journal, and [Problems](problems.md#reconciled-period-changed) lists it until you put it right.
 - **Don't save**, or **Don't delete**, leaves everything as it was.
 
-An import that would add to a reconciled period asks as well. From a terminal, [`ledgeline import`](../cli/ledgeline.md#import) refuses unless you give `--into-reconciled`.
+An import that would add to a reconciled period, or change an entry in one, asks as well. From a terminal, [`ledgeline import`](../cli/ledgeline.md#import) refuses unless you give `--into-reconciled`.
 
 Ledgeline can't ask when the change comes from a text editor or bank sync. The account is then marked **Changed since**, and Problems reports it. Open the account to see how far off it is and which entry probably did it. From there you can say that it wasn't on that statement, delete it as a duplicate, or reopen the statement.
 

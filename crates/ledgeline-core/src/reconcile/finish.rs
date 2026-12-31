@@ -6,7 +6,9 @@
 //! check that passed before fails now, read as hledger reads the books. The
 //! caller saves the result as one edit.
 
-use super::checkpoint::{Checkpoint, CheckpointSpec, Checkpoints, OwnTag, covers, own_date};
+use super::checkpoint::{
+    Checkpoint, CheckpointSpec, Checkpoints, OwnTag, covers, own_date, quantity_in,
+};
 use super::session::{Ask, Group, Locked, ReconcileError, Row, Session, apart, iso, named};
 use super::{OUTSTANDING, RECONCILED, words};
 use crate::assertions::{check_balance_assertions, effective_date};
@@ -132,12 +134,17 @@ pub fn finish(
     books: Books,
 ) -> Result<Finished, ReconcileError> {
     let mut scratch = editor.clone();
-    let session = match &finish.reopen {
-        None => Session::of(scratch.journal(), &finish.ask, &locks(&scratch))?,
+    // The books as they are, with the statement this one replaces.
+    let before = Arc::clone(scratch.journal());
+    let (session, replaced) = match &finish.reopen {
+        None => {
+            let session = Session::of(scratch.journal(), &finish.ask, &locks(&scratch))?;
+            (session, None)
+        }
         Some(date) => {
             let ask = &finish.ask;
             let removed = remove_in(&mut scratch, &ask.account, &ask.commodity, date)?;
-            reopened(&scratch, ask, &removed)?
+            (reopened(&scratch, ask, &removed)?, Some(removed))
         }
     };
     if session.revision != finish.revision {
@@ -169,7 +176,6 @@ pub fn finish(
     }
 
     let edits = edits(&session, &scratch, finish)?;
-    let before = Arc::clone(scratch.journal());
     let spec = CheckpointSpec {
         account: AccountName(session.account.clone()),
         commodity: session.commodity.clone(),
@@ -180,10 +186,11 @@ pub fn finish(
     };
     apply(&mut scratch, &edits)?;
     scratch.add_checkpoint(&spec).map_err(|error| match error {
-        EditError::CheckpointRefused { .. } => no_place(&session, &scratch),
+        EditError::CheckpointRefused { .. } => no_place(&session, &scratch, &spec),
         error => error.into(),
     })?;
-    verify(&before, &scratch, Some(&spec), books)?;
+    let taken = replaced.as_ref().map(|removed| &removed.key);
+    verify(&before, &scratch, Some(&spec), taken, books)?;
 
     let due = |row: &&Row| matches!(row.group, Group::Current | Group::Waiting);
     let finished = Finished {
@@ -274,7 +281,14 @@ pub(super) fn apply(editor: &mut JournalEditor, edits: &Edits) -> Result<(), Edi
 }
 
 /// Why the entry that closes the statement has nowhere to go.
-fn no_place(session: &Session, scratch: &JournalEditor) -> ReconcileError {
+fn no_place(session: &Session, scratch: &JournalEditor, spec: &CheckpointSpec) -> ReconcileError {
+    if let Some(txn) = scratch.checkpoint_under_apply_account(spec) {
+        return ReconcileError::Refused(format!(
+            "{} is in a part of your file that starts with `apply account`, and Ledgeline can't \
+             record a statement there",
+            named(txn)
+        ));
+    }
     let account = words::name(&session.account);
     let date = words::date(&session.date);
     let transactions = &scratch.journal().transactions;
@@ -303,6 +317,8 @@ fn no_place(session: &Session, scratch: &JournalEditor) -> ReconcileError {
 
 /// A statement taken back.
 struct Removed {
+    /// Which it was.
+    key: Key,
     /// Where its closing entry was.
     position: usize,
     inclusive: bool,
@@ -326,12 +342,15 @@ pub fn remove(
 ) -> Result<(), ReconcileError> {
     let mut scratch = editor.clone();
     let before = Arc::clone(scratch.journal());
-    remove_in(&mut scratch, account, commodity, date)?;
-    verify(&before, &scratch, None, books)?;
+    let removed = remove_in(&mut scratch, account, commodity, date)?;
+    verify(&before, &scratch, None, Some(&removed.key), books)?;
     *editor = scratch;
     Ok(())
 }
 
+/// Only what the statement wrote is taken out: the tags with its own date, on
+/// lines that move its commodity. Where one of those is also the other
+/// currency's record, it stays.
 fn remove_in(
     editor: &mut JournalEditor,
     account: &str,
@@ -398,7 +417,9 @@ fn remove_in(
     let mut on = HashSet::new();
     for (position, txn) in journal.transactions.iter().enumerate() {
         for (at, posting) in txn.postings.iter().enumerate() {
-            if !covers(account, checkpoint.inclusive, &posting.account.0) {
+            if !covers(account, checkpoint.inclusive, &posting.account.0)
+                || quantity_in(posting, commodity)?.is_zero()
+            {
                 continue;
             }
             if checkpoints.on_statement(txn, posting, commodity, &date) {
@@ -409,18 +430,36 @@ fn remove_in(
                 name: name.to_string(),
                 value: value.map(str::to_string),
             };
+            let day = effective_date(txn, posting);
+            // The line has one tag, and another currency's statement may be
+            // what it is for.
+            let other = posting
+                .amounts
+                .iter()
+                .filter(|amount| amount.commodity != *commodity && !amount.quantity.is_zero())
+                .filter_map(|amount| {
+                    checkpoints.first_from(&posting.account.0, &amount.commodity, day)
+                })
+                .min_by_key(|first| &first.date);
             let ops = match OwnTag::of(posting) {
                 OwnTag::Outstanding
                     if own_date(posting, OUTSTANDING).as_deref() == Some(date.as_str()) =>
                 {
-                    vec![set(OUTSTANDING, None)]
+                    match other {
+                        Some(other) if other.date == date => continue,
+                        other => {
+                            vec![set(OUTSTANDING, other.map(|other| other.date.as_str()))]
+                        }
+                    }
                 }
                 OwnTag::Reconciled(tagged)
-                    if tagged <= date && since.is_none_or(|since| tagged.as_str() > since) =>
+                    if tagged == date
+                        && other.is_none()
+                        && since.is_none_or(|since| tagged.as_str() > since) =>
                 {
                     // Left off the statement before, it is again.
                     let left_off = checkpoints
-                        .first_from(&posting.account.0, commodity, effective_date(txn, posting))
+                        .first_from(&posting.account.0, commodity, day)
                         .filter(|first| first.position != checkpoint.position)
                         .filter(|first| !first.only_tagged);
                     let mut ops = vec![set(RECONCILED, None)];
@@ -436,6 +475,7 @@ fn remove_in(
         }
     }
     let removed = Removed {
+        key: key(checkpoint),
         position: checkpoint.position,
         inclusive: checkpoint.inclusive,
         on,
@@ -445,20 +485,21 @@ fn remove_in(
     if !edits.is_empty() {
         apply(editor, &edits)?;
     }
-    editor.delete_transaction(closing)?;
+    editor.delete_checkpoint(closing)?;
     Ok(removed)
 }
 
 /// Refuse unless what `scratch` holds is true, against what the books said
-/// `before`: `closed` is there and matches, every other statement adds up to
-/// what it did, and no balance check fails that didn't.
+/// `before`: `closed` is there and matches, every other statement but the one
+/// `taken` back adds up to what it did, and no balance check fails that didn't.
 pub(super) fn verify(
     before: &Arc<Journal>,
     scratch: &JournalEditor,
     closed: Option<&CheckpointSpec>,
+    taken: Option<&Key>,
     books: Books,
 ) -> Result<(), ReconcileError> {
-    holds(before, scratch.journal(), closed, books)?;
+    holds(before, scratch.journal(), closed, taken, books)?;
     if !books.sorted {
         return Ok(());
     }
@@ -475,13 +516,14 @@ pub(super) fn verify(
     if moved == 0 {
         return Ok(());
     }
-    holds(before, sorted.journal(), closed, books)
+    holds(before, sorted.journal(), closed, taken, books)
 }
 
 fn holds(
     before: &Arc<Journal>,
     after: &Arc<Journal>,
     closed: Option<&CheckpointSpec>,
+    taken: Option<&Key>,
     books: Books,
 ) -> Result<(), ReconcileError> {
     let mut now = totals(after);
@@ -499,10 +541,19 @@ fn holds(
             ));
         }
     }
-    for (key, was) in totals(before) {
+    let mut were = totals(before);
+    if let Some(taken) = taken
+        && let Some(was) = were.get_mut(taken)
+    {
+        was.pop();
+        if was.is_empty() {
+            were.remove(taken);
+        }
+    }
+    for (key, was) in were {
         let is = now.get(&key);
-        // Removing one leaves it out; nothing else may.
-        let gone = closed.is_none() && is.is_none();
+        // A change can take one out, and its caller looks for that.
+        let gone = closed.is_none() && taken.is_none() && is.is_none();
         if !gone && is != Some(&was) {
             let (account, _, date, _) = key;
             return Err(ReconcileError::Refused(format!(
@@ -551,7 +602,9 @@ pub(super) fn still_pass(
     Ok(())
 }
 
-type Key = (String, String, String, bool);
+/// Which statement: its account, commodity, date and whether it takes in
+/// subaccounts.
+pub(super) type Key = (String, String, String, bool);
 
 /// What each statement's entries add up to, by which statement it is.
 fn totals(journal: &Journal) -> BTreeMap<Key, Vec<Option<Dec>>> {
