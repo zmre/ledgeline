@@ -24,6 +24,8 @@ const similar = (id: string): Record<string, unknown> => ({
     account: "assets:bank",
     existing: {index: 4, date: "2024-02-02", description: "Corner Market", amount: "$-12.00"},
     same: ["amount", "payee"],
+    leftOut: true,
+    ifSame: "Nothing is added, and yours gets the file's id.",
 });
 
 const page = (body: unknown): Response => new Response(JSON.stringify(body), {headers: {"Content-Type": "application/json"}});
@@ -90,6 +92,7 @@ describe("COMPONENT SameEntries", () => {
             existing: {index, date: "2024-02-03", description: "Savings", amount: "$-12.00"},
             same: ["transfer"],
             replaces,
+            leftOut: false,
         });
         // One new split may be the other side of two transfers.
         const entries = [similar("a"), transfer("b", 5, false), transfer("c", 6, true), transfer("c", 7, true)];
@@ -123,6 +126,23 @@ describe("COMPONENT SameEntries", () => {
         expect(text("qb-joined")).toBe("2 transfers were joined with their other sides.");
         expect(text("qb-same")).toContain("1 entry wasn't added");
         expect(within(screen.getByTestId("same-left-out")).getAllByRole("listitem")).toHaveLength(1);
+    });
+
+    it("adds one that does more than the entry it looks like, unless its tick is cleared", async () => {
+        const ifSame = "Yours gets a line, assets:savings $100.00.";
+        const entries = [similar("a"), {...similar("b"), leftOut: false, ifSame}];
+        const asked = await mount("same-part", {"/similar": {total: 2, entries}});
+        const rows = await screen.findAllByTestId("same-entry");
+        expect(rows.map((row) => within(row).getByRole<HTMLInputElement>("checkbox").checked)).toEqual([false, true]);
+        expect(text("same-offer")).toContain("One new entry looks like one you have already");
+        expect(text("same-parts")).toContain("One new entry has a line like one of yours.");
+        expect(screen.queryByTestId("same-transfers")).toBeNull();
+        const answers = rows.map((row) => within(row).getByTestId("same-answer").textContent?.trim());
+        expect(answers).toEqual(["Nothing is added, and yours gets the file's id.", `Ticked, it is added and yours stays as it is. Cleared: ${ifSame}`]);
+        await fireEvent.click(within(rows[1]).getByRole("checkbox"));
+        await fireEvent.click(importButton());
+        await screen.findByTestId("qb-result");
+        expect(sent(asked, "/commit")[0].same).toHaveLength(2);
     });
 
     it("reads all of a long list before Import can be pressed", async () => {

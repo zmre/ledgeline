@@ -72,14 +72,15 @@ pub(crate) fn before(
         let (entry, _) = index.get(&row.id)?;
         Some(entry_at(position_of(journal, entry.index)?))
     });
-    let mut entries = Entries::new(text.current().transactions.iter().chain(in_books));
+    let mut entries = Entries::new(text.current().transactions.iter().chain(in_books))
+        .among((0..journal.transactions.len()).map(entry_at));
     for row in &matched {
         if let Some(same) = &row.same {
             entries.know_as(&row.id, &journal.transactions[same.position_in(journal)?]);
         }
     }
     for &(position, row) in &places {
-        if row.join == Some(Join::Into) {
+        if row.join == Some(Join::Into) || row.part_of.is_some() {
             entries.know_as(&row.id, entry_at(position));
         }
     }
@@ -131,7 +132,8 @@ pub(crate) fn after(
     };
     let ids = parsed.places.iter().map(|place| place.id.as_str());
     let earlier: HashSet<&str> = ids.filter(|id| !written.contains(id)).collect();
-    let entries = Entries::new(&reopened.journal().transactions);
+    let entries = &reopened.journal().transactions;
+    let entries = Entries::new(entries).among(entries);
     let known = Known {
         earlier,
         edited: edited.clone(),

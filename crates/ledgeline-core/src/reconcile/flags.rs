@@ -393,6 +393,9 @@ pub fn plan_flags_with(
     }
     add_unknown_lines(existing, entries, &mut groups)?;
 
+    for group in groups.values_mut() {
+        group.settle_alike(&checkpoints);
+    }
     let standing = Before::of(existing, &checkpoints, &groups)?;
     let restated = standing.completed.restated.iter();
     let mut plan = FlagPlan {
@@ -582,6 +585,52 @@ impl<'a> Group<'a> {
             .filter(|&at| !checkpoints.all()[at].only_tagged)
     }
 
+    /// Whether the journal says that `line` is reconciled.
+    fn is_recorded(&self, line: &Line<'_>, checkpoints: &Checkpoints) -> bool {
+        let account = self.account.0.as_str();
+        match &line.own {
+            OwnTag::Reconciled(_) => true,
+            _ if line.is_new() => false,
+            own => checkpoints
+                .latest(account, self.commodity)
+                .is_some_and(|on| {
+                    is_on(own, line.date, &on.date, || {
+                        let covering = checkpoints.first_from(account, self.commodity, line.date);
+                        covering.map(|checkpoint| checkpoint.only_tagged)
+                    })
+                }),
+        }
+    }
+
+    /// Among lines of one day and amount that the journal has, give the source's
+    /// marks to those that are reconciled already. They can stand in for each other:
+    /// two equal transfers can be the other way round in the next file. As many are
+    /// reconciled as the source says, so there is nothing to change.
+    fn settle_alike(&mut self, checkpoints: &Checkpoints) {
+        let mut alike: HashMap<(&str, i128, u32), Vec<usize>> = HashMap::new();
+        for (at, line) in self.lines.iter().enumerate() {
+            if !line.is_new() {
+                let Dec { mantissa, places } = line.quantity.normalized();
+                let key = (line.date, mantissa, places);
+                alike.entry(key).or_default().push(at);
+            }
+        }
+        for alike in alike.into_values().filter(|at| at.len() > 1) {
+            let (said, others): (Vec<usize>, Vec<usize>) = alike
+                .into_iter()
+                .partition(|&at| self.lines[at].flag == Some(true));
+            if said.is_empty() {
+                continue;
+            }
+            let is_recorded = |at: &usize| self.is_recorded(&self.lines[*at], checkpoints);
+            let open = said.into_iter().filter(|at| !is_recorded(at));
+            let has_it = others.into_iter().filter(is_recorded);
+            for (open, has_it) in open.zip(has_it).collect::<Vec<_>>() {
+                self.lines[open].flag = self.lines[has_it].flag.replace(true);
+            }
+        }
+    }
+
     fn plan(
         &self,
         checkpoints: &Checkpoints,
@@ -602,11 +651,7 @@ impl<'a> Group<'a> {
         let since = |line: &Line<'_>| previous.is_none_or(|date| line.date > date);
 
         // What the journal already says is reconciled needs nothing more.
-        let recorded = |line: &Line<'_>| match &line.own {
-            OwnTag::Reconciled(_) => true,
-            _ if line.is_new() => false,
-            own => previous.is_some_and(|on| is_on(own, line.date, on, || covering(line.date))),
-        };
+        let recorded = |line: &Line<'_>| self.is_recorded(line, checkpoints);
         let claimed = || self.lines.iter().filter(|line| line.flag == Some(true));
         let pending: Vec<&Line<'_>> = claimed().filter(|line| !recorded(line)).collect();
         let last = claimed().map(|line| line.date).max();

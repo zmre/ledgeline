@@ -104,7 +104,7 @@ use crate::import_fixes::{ProblemIds, WireFix, WireProblems};
 use crate::import_marks::{self, Marks, PlannedMarks, WireMarks};
 use crate::import_review::{StagedEdit, StagedText, WireQbOverride};
 use crate::import_similar::{self, SameAs, WireSame, WireSimilar};
-use crate::import_transfers::{self, Join, Maybe, PartOf};
+use crate::import_transfers::{self, Around, Join, Maybe, PartOf};
 use crate::qb_accounts_api::{DeclareBatch, WireQbDeclared};
 use crate::redact::Redactor;
 use crate::review_api::BatchEditIn;
@@ -1188,13 +1188,8 @@ fn preview_of(
     let (id_matches, review, marks, fill, similar, refused, arrival) = if unmapped.is_empty() {
         let (declaring, _) = naming.declarations(journal, original, mode);
         let mut built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
-        let known = import_transfers::join(
-            parsed,
-            |name| names.resolve(name),
-            journal,
-            import_marks::editable_from(&snapshot),
-            &mut built,
-        );
+        let known =
+            import_transfers::join(parsed, |name| names.resolve(name), &snapshot, &mut built);
         let similar = import_similar::find(&snapshot, original.source, &built, &known);
         import_similar::mark_all(journal, &mut built, &similar);
         let built = built;
@@ -1593,6 +1588,11 @@ pub(crate) struct Classified {
     pub(crate) part_of: Option<PartOf>,
     /// What can be the other side, though nothing shows that it is.
     pub(crate) maybe: Vec<Maybe>,
+    /// What it is of, when it has a line for another account with a register.
+    pub(crate) around: Option<Around>,
+    /// The journal has a transfer in it as another entry, and its own has no line
+    /// for that.
+    pub(crate) is_apart: bool,
 }
 
 impl Classified {
@@ -1651,7 +1651,7 @@ fn build_and_classify(
             // own. Those wrote them as one line.
             if matches!(classification, RowClassification::Conflicting { .. }) {
                 let earlier = as_earlier_versions_read(qb_txn);
-                let whole = (transfers.len() > 1).then(|| qb_txn.clone());
+                let whole = (!transfers.is_empty()).then(|| qb_txn.clone());
                 for earlier in whole.into_iter().chain(earlier) {
                     let earlier = build(&earlier, &[])?.transaction;
                     let read = classify(index, &qb_txn.id, &earlier, parsed.source);
@@ -1670,6 +1670,8 @@ fn build_and_classify(
                 join: None,
                 part_of: None,
                 maybe: Vec::new(),
+                around: None,
+                is_apart: false,
                 flags: reconciled
                     .into_iter()
                     .map(|flag| parsed.source.marks_reconciled().then_some(flag))
@@ -1770,7 +1772,7 @@ fn wire_id_matches(
                     description: held
                         .map(|txn| reported(redactor, &txn.description))
                         .unwrap_or_default(),
-                    updatable: replacement_for(index, &row.id, &row.transaction).is_some(),
+                    updatable: replacement_for(index, row).is_some(),
                     diffs: diffs
                         .iter()
                         .map(|diff| WireQbFieldDiff {
@@ -2595,9 +2597,12 @@ fn commit_scoped(
 /// taken from the export.
 pub(crate) fn replacement_for(
     index: &reimport::IdIndex<'_>,
-    id: &str,
-    incoming: &Transaction,
+    row: &Classified,
 ) -> Option<edit_api::Replacement> {
+    let (id, incoming) = (row.id.as_str(), &row.transaction);
+    if row.is_apart {
+        return None;
+    }
     let (existing, 1) = index.get(id)? else {
         return None;
     };
@@ -2808,7 +2813,7 @@ pub(crate) fn classify_report(
     let updatable = built
         .iter()
         .filter(|row| matches!(row.classification, RowClassification::Conflicting { .. }))
-        .filter(|row| replacement_for(&index, &row.id, &row.transaction).is_some())
+        .filter(|row| replacement_for(&index, row).is_some())
         .count();
     let conflicts = built
         .into_iter()
@@ -2881,13 +2886,7 @@ pub(crate) fn classify_parsed(
     }
     let (declaring, _) = naming.declarations(&snapshot.raw, original, mode);
     let mut built = build_and_classify(&snapshot.raw, &index, &names, parsed, &declaring.declare)?;
-    let known = import_transfers::join(
-        parsed,
-        |name| names.resolve(name),
-        &snapshot.raw,
-        import_marks::editable_from(&snapshot),
-        &mut built,
-    );
+    let known = import_transfers::join(parsed, |name| names.resolve(name), &snapshot, &mut built);
     let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
     drop(names);
     Ok(ClassifiedExport {

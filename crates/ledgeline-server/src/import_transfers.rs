@@ -25,7 +25,11 @@
 //! other, so it is enough that there is one for each.
 //!
 //! What only looks like the other side ([`Maybe`]) is written, and listed with
-//! what is "probably the same" for the person to say.
+//! what is "probably the same" for the person to say. So is one whose id says that
+//! it is of the other register, whatever its lines are by now.
+//!
+//! The first id of an entry is its own, and says which record it is. Those after
+//! it are of what was joined to it, and only say that those are there.
 //!
 //! # What becomes of the two
 //!
@@ -35,6 +39,7 @@
 //! with the id of each side: importing any of the files again finds it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use ledgeline_core::Dec;
 use ledgeline_core::accrual::tag_value;
@@ -42,16 +47,23 @@ use ledgeline_core::edit::upsert_tag;
 use ledgeline_core::import::details::both;
 use ledgeline_core::import::lookalikes::WINDOW_DAYS;
 use ledgeline_core::journal_text;
-use ledgeline_core::model::{Amount, Commodity, CostKind, Journal, Posting, Status, Transaction};
+use ledgeline_core::model::{
+    AccountName, Amount, Commodity, CostKind, Journal, Posting, PostingType, Status, Transaction,
+};
 use ledgeline_core::qb_import::plain_aliases;
 use ledgeline_core::qb_journal::{ImportSource, Origin, QbJournal, QbTransaction};
-use ledgeline_core::qif_import::{is_record_id, is_transfer_id};
+use ledgeline_core::qif_import::{is_record_id, is_transfer_id, transfer_ids};
 use ledgeline_core::reconcile::checkpoint::is_checkpoint;
-use ledgeline_core::reconcile::{OUTSTANDING, RECONCILED, set_tag};
+use ledgeline_core::reconcile::{OUTSTANDING, RECONCILED, set_tag, words::date as readable_date};
 use ledgeline_core::reimport::{self, ID_TAG, RowClassification};
+use ledgeline_core::reports::account_types::AccountType;
 use ledgeline_core::reports::periods::add_days;
 use ledgeline_core::source_names::ORIGINAL;
+use ledgeline_core::view::Classes;
 
+use crate::Snapshot;
+use crate::error::AppError;
+use crate::import_marks::editable_from;
 use crate::qb_journal_api::{Classified, commodity_for};
 
 /// How an entry of the export goes with the other side of its transfer.
@@ -68,9 +80,37 @@ pub(crate) enum Join {
 /// An entry of the journal that a split replaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Side {
-    pub(crate) id: String,
     /// It as it was when it was joined.
     pub(crate) entry: Transaction,
+    /// The split's line that it is.
+    pub(crate) line: usize,
+}
+
+/// A line of an entry of the journal, as it was when it was found. The entry can
+/// be changed before anything is written to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Line {
+    at: usize,
+    account: AccountName,
+    amounts: Vec<Amount>,
+}
+
+impl Line {
+    pub(crate) fn of(entry: &Transaction, at: usize) -> Self {
+        let line = entry.postings.get(at);
+        Self {
+            at,
+            account: line.map_or_else(|| AccountName(String::new()), |line| line.account.clone()),
+            amounts: line.map_or_else(Vec::new, |line| line.amounts.clone()),
+        }
+    }
+
+    /// Where it is in `entry`, if that still has it.
+    pub(crate) fn place_in(&self, entry: &Transaction) -> Option<usize> {
+        let line = entry.postings.get(self.at)?;
+        (line.account == self.account && is_same_amounts(&line.amounts, &self.amounts))
+            .then_some(self.at)
+    }
 }
 
 /// The line of an entry of the journal that a transfer is.
@@ -79,7 +119,16 @@ pub(crate) struct PartOf {
     /// An id that only that entry has.
     pub(crate) id: String,
     /// Its line for the account the transfer was read from.
-    pub(crate) line: usize,
+    pub(crate) line: Line,
+}
+
+impl PartOf {
+    fn new(id: String, entry: &Transaction, line: usize) -> Self {
+        Self {
+            id,
+            line: Line::of(entry, line),
+        }
+    }
 }
 
 /// An entry of the journal that can be the other side of a new one, though
@@ -91,24 +140,31 @@ pub(crate) struct Maybe {
     /// The line of each that moves the same amount.
     pub(crate) legs: (usize, usize),
     /// The new one does more than this transfer, so it takes the entry's place.
-    over: Option<Around>,
+    is_over: bool,
 }
 
 impl Maybe {
     /// Whether the new entry takes the place of the journal's, if they are the
     /// same.
     pub(crate) fn replaces(&self) -> bool {
-        self.over.is_some()
+        self.is_over
     }
 }
 
-/// What a split is of, besides its lines.
+/// What an entry with a transfer in it is of, besides its lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Around {
+pub(crate) struct Around {
     /// The account whose register it is in.
     own: String,
+    /// Its line for that.
+    pub(crate) own_line: Option<usize>,
     /// That and the accounts it transfers with: those a mark is about.
-    accounts: HashSet<String>,
+    pub(crate) accounts: HashSet<String>,
+    /// The lines of a split that are transfers.
+    pub(crate) transfers: Vec<usize>,
+    /// The line of a plain transfer for the other account, where the file has the
+    /// register of that too. Otherwise a file of that one says what it has.
+    pub(crate) other_line: Option<usize>,
 }
 
 /// What [`join`] found out about the journal, besides what it says of each row.
@@ -117,6 +173,48 @@ pub(crate) struct Known {
     /// Entries nobody imported, by place, that have the id of a transfer in
     /// them: a paycheck somebody typed, say. The lines are the ones that have one.
     pub(crate) typed: HashMap<usize, HashSet<usize>>,
+    /// Where the journal can have what a line of a new entry moves, by the row and
+    /// that line.
+    pub(crate) there: HashMap<(usize, usize), InBooks>,
+    /// The accounts that the source has a name for.
+    sources: HashSet<String>,
+}
+
+impl Known {
+    /// Whether `line` is for `account`, or for a part of it that a person put it in.
+    pub(crate) fn is_there(&self, line: &str, account: &str) -> bool {
+        line == account || (is_or_is_under(line, account) && !self.sources.contains(line))
+    }
+}
+
+/// Where the journal can have what a line of a new entry moves.
+#[derive(Debug, Default)]
+pub(crate) struct InBooks {
+    /// The nearest in time first.
+    pub(crate) places: Vec<There>,
+    /// The id that the register of the line's account has it under, for a line of a
+    /// split.
+    pub(crate) id: Option<String>,
+}
+
+/// A line of the journal's with the account and amount of one of a new entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct There {
+    pub(crate) position: usize,
+    pub(crate) line: usize,
+    /// Nothing else of the person's moves with it: it is a deposit, and says less
+    /// than the split about where it is from.
+    pub(crate) is_deposit: bool,
+    is_editable: bool,
+    /// Its id says that it is this transfer.
+    is_known: bool,
+}
+
+impl There {
+    /// Whether it can get an id.
+    pub(crate) fn is_editable(&self) -> bool {
+        self.is_editable
+    }
 }
 
 /// The accounts of the journal, by what the source calls them.
@@ -177,7 +275,22 @@ struct Moved<'a> {
     from_account: &'a str,
 }
 
-/// An entry that an earlier file wrote, or that has the id of one.
+impl Moved<'_> {
+    /// The same transfer, as the other register has it.
+    fn other(&self) -> Option<Self> {
+        Some(Self {
+            date: self.date,
+            name: self.from,
+            account: self.from_account,
+            amount: self.amount.neg().ok()?,
+            from: self.name,
+            from_account: self.account,
+        })
+    }
+}
+
+/// An entry that an earlier file wrote, or that has the id of one. Or one with no
+/// id that has only two lines.
 struct Held<'a> {
     position: usize,
     entry: &'a Transaction,
@@ -188,38 +301,68 @@ struct Held<'a> {
 }
 
 impl Held<'_> {
-    /// Whether it was read from `register` and is more than a transfer with an id
-    /// of its own.
-    fn is_record_of(&self, register: &str) -> bool {
-        let Some(amount) = self.entry.postings.first().and_then(worth) else {
+    /// Whether `id` is its own. That is the first. Those of what it was joined
+    /// with come after that.
+    fn is_own(&self, id: &str) -> bool {
+        self.ids.first() == Some(&id)
+    }
+
+    /// Whether it moves something from one place to one other, whatever a person
+    /// put in an envelope beside that.
+    fn is_two_lines(&self) -> bool {
+        let lines = self.entry.postings.iter();
+        lines
+            .filter(|line| line.ptype == PostingType::Regular)
+            .count()
+            == 2
+    }
+
+    /// Whether both its sides are in it already.
+    fn is_joined(&self) -> bool {
+        self.ids.len() > 1 && self.is_two_lines()
+    }
+
+    /// Whether its own id proves that it is what `register` has of `date`, other
+    /// than a transfer with an id of its own.
+    fn is_record_of(&self, register: &str, date: &str) -> bool {
+        let Some(id) = self.ids.first() else {
             return false;
         };
         let payees: BTreeSet<&str> = [self.entry.description.as_str(), ""].into();
-        self.ids.iter().any(|id| {
+        // The line for its register is the first, unless a person moved it. A split
+        // that all goes elsewhere has none.
+        let amounts = self.entry.postings.iter().filter_map(worth);
+        amounts.chain([Dec::zero()]).any(|amount| {
             payees
                 .iter()
-                .any(|payee| is_record_id(id, &self.entry.date, register, amount, payee))
+                .any(|payee| is_record_id(id, date, register, amount, payee))
         })
     }
 
-    fn has_transfer_id(&self, name: &str, other: &str, amount: Dec) -> bool {
+    /// Whether its own id proves that it is `moved`, from either register.
+    fn is_transfer(&self, moved: &Moved<'_>) -> bool {
         self.ids
-            .iter()
-            .any(|id| is_transfer_id(id, &self.entry.date, name, other, amount))
+            .first()
+            .is_some_and(|id| is_transfer_id(id, moved.date, moved.name, moved.from, moved.amount))
     }
 
-    /// Its line that `moved` is, if it is nothing but the two lines of that, with
-    /// the one for `first` first: an entry has the account it was read from
-    /// there.
-    fn plain_line(&self, moved: &Moved<'_>, first: &str, commodity: &Commodity) -> Option<usize> {
-        let postings = self.entry.postings.as_slice();
-        let back = moved.amount.neg().ok()?;
-        let line = usize::from(first != moved.account);
-        (postings.len() == 2
-            && moves(&postings[line], moved.account, moved.amount, commodity)
-            && moves(&postings[1 - line], moved.from_account, back, commodity))
-        .then_some(line)
+    /// Whether it is nothing but the two lines of `moved`.
+    fn is_only(&self, moved: &Moved<'_>, commodity: &Commodity) -> bool {
+        let is = |line: &Posting| moves(line, moved.account, moved.amount, commodity);
+        let back = moved.other();
+        let is_back = |line: &Posting| {
+            back.is_some_and(|back| moves(line, back.account, back.amount, commodity))
+        };
+        match self.entry.postings.as_slice() {
+            [first, second] => (is(first) && is_back(second)) || (is(second) && is_back(first)),
+            _ => false,
+        }
     }
+}
+
+/// Whether something else than a QIF import wrote `entry`, such as bank sync.
+fn is_of_another_source(entry: &Transaction) -> bool {
+    reimport::ids_of(entry, ID_TAG).len() > ids_of(entry).len()
 }
 
 /// What a posting comes to in money.
@@ -238,10 +381,11 @@ fn worth(posting: &Posting) -> Option<Dec> {
 }
 
 /// The days on which a person can have dated what a bank dates `date`, the
-/// nearest first.
-fn near(date: &str) -> impl Iterator<Item = String> {
+/// nearest first, with how many days off each is.
+fn near(date: &str) -> impl Iterator<Item = (i64, String)> {
     let days = (1..=WINDOW_DAYS).flat_map(|days| [days, -days]);
-    [0].into_iter().chain(days).map(|days| add_days(date, days))
+    let days = [0].into_iter().chain(days);
+    days.map(|days| (days.abs(), add_days(date, days)))
 }
 
 fn is_out(amount: Dec) -> bool {
@@ -253,7 +397,7 @@ fn moves(posting: &Posting, account: &str, amount: Dec, commodity: &Commodity) -
 }
 
 /// What `posting` moves, if that is only `commodity` and has no cost.
-fn plain_money(posting: &Posting, commodity: &Commodity) -> Option<Dec> {
+pub(crate) fn plain_money(posting: &Posting, commodity: &Commodity) -> Option<Dec> {
     let is_money = |amount: &Amount| !amount.is_annotated() && amount.commodity == *commodity;
     match posting.amounts.as_slice() {
         [only] if is_money(only) => Some(only.quantity),
@@ -270,17 +414,33 @@ fn is_or_is_under(account: &str, above: &str) -> bool {
 struct Row<'a> {
     at: usize,
     origin: &'a Origin,
+    /// What it moves in its own account, for a split of one line: that is a
+    /// transfer too, but its id says so only of the register it is in.
+    one: Option<RowSide<'a>>,
     /// What it moves in its own account, for a transfer. What each of its lines
     /// for another account moves there, for a split.
     sides: Vec<RowSide<'a>>,
 }
 
+#[derive(Clone, Copy)]
 struct RowSide<'a> {
     moved: Moved<'a>,
     /// The line of the entry built from it.
     line: usize,
     /// The id of the other copy, when the file has that.
     copy: Option<&'a str>,
+}
+
+impl<'a> Row<'a> {
+    /// Whether it is only a transfer, whether or not it was written as a split.
+    fn is_transfer(&self) -> bool {
+        self.origin.is_transfer || self.one.is_some()
+    }
+
+    /// What it moves in its own account, for one that is only a transfer.
+    fn own(&self) -> RowSide<'a> {
+        self.one.unwrap_or(self.sides[0])
+    }
 }
 
 struct Joining<'a> {
@@ -301,26 +461,38 @@ struct Joining<'a> {
     copy_ids: HashSet<&'a str>,
     /// Lines of new splits, a row and its line, that are written over an entry.
     joined: HashSet<(usize, usize)>,
+    classes: Arc<Classes>,
 }
 
-/// Join each new entry of `built` with the other side of its transfer in
-/// `journal`, where an earlier file wrote that and `editable` allows it.
-/// `built` has one entry for each of `parsed`, in order.
+/// Join each new entry of `built` with the other side of its transfer in the
+/// journal, where an earlier file wrote that. `built` has one entry for each of
+/// `parsed`, in order.
 pub(crate) fn join(
     parsed: &QbJournal,
     resolve: impl Fn(&str) -> Option<String>,
-    journal: &Journal,
-    editable: impl Fn(&Transaction) -> bool,
+    snapshot: &Snapshot,
     built: &mut [Classified],
 ) -> Known {
     if parsed.source != ImportSource::Qif {
         return Known::default();
     }
+    let journal = &snapshot.raw;
+    let editable = editable_from(snapshot);
     let names = Names::of(parsed, journal, resolve);
-    let rows = rows(parsed, &names, &commodity_for(journal), built);
+    let commodity = commodity_for(journal);
+    let rows = rows(parsed, &names, &commodity, built);
+    for (txn, row) in parsed.transactions.iter().zip(built.iter_mut()) {
+        row.around = around(parsed, &names, txn, &row.transaction);
+    }
+    for row in &rows {
+        if let (false, None, Some(around)) =
+            (row.origin.is_transfer, row.one, &mut built[row.at].around)
+        {
+            around.transfers = row.sides.iter().map(|side| side.line).collect();
+        }
+    }
     let ids: HashSet<&str> = rows
         .iter()
-        .filter(|row| row.origin.is_transfer)
         .map(|row| parsed.transactions[row.at].id.as_str())
         .collect();
     let within = within(parsed, &names);
@@ -328,7 +500,11 @@ pub(crate) fn join(
         .iter()
         .map(|row| parsed.transactions[row.at].date.as_str())
         .collect();
-    let dates: HashSet<String> = dates.into_iter().flat_map(near).collect();
+    let dates: HashSet<String> = dates
+        .into_iter()
+        .flat_map(near)
+        .map(|(_, date)| date)
+        .collect();
     let mut holders: HashMap<&str, usize> = HashMap::new();
     let mut held: Vec<Held<'_>> = Vec::new();
     for (position, entry) in journal.transactions.iter().enumerate() {
@@ -342,9 +518,12 @@ pub(crate) fn join(
                 built[at].classification = RowClassification::Unchanged;
             }
         }
-        let wanted =
-            dates.contains(entry.date.as_str()) || ids_here.iter().any(|id| ids.contains(id));
-        if wanted && !ids_here.is_empty() && !is_checkpoint(entry) {
+        let is_near = dates.contains(entry.date.as_str());
+        let is_wanted = match ids_here.is_empty() {
+            true => is_near && entry.postings.len() == 2,
+            false => is_near || ids_here.iter().any(|id| ids.contains(id)),
+        };
+        if is_wanted && !is_checkpoint(entry) {
             held.push(Held {
                 position,
                 entry,
@@ -363,7 +542,6 @@ pub(crate) fn join(
             by_id.entry(id).or_default().push(at);
         }
     }
-    let commodity = commodity_for(journal);
     let typed = typed(&held, &names, &commodity);
     let copies = parsed.registers.origins.values();
     let copies = copies.flat_map(|origin| &origin.copies);
@@ -378,29 +556,39 @@ pub(crate) fn join(
         settled: HashSet::new(),
         copy_ids: copies.map(|(_, id)| id.as_str()).collect(),
         joined: HashSet::new(),
+        classes: snapshot.classes(),
     };
-    joining.settle(built);
+    joining.settle(&rows, built);
+    // First what the journal has under its own id: nothing else says as much.
     let mut unmatched: Vec<&Row<'_>> = rows
         .iter()
-        .filter(|row| row.origin.is_transfer)
+        .filter(|row| row.is_transfer())
         .filter(|row| !joining.is_known(row, &mut built[row.at]))
         .collect();
-    for row in rows.iter().filter(|row| !row.origin.is_transfer) {
+    // Then the splits, which can only go over a transfer that is there by itself.
+    // A plain transfer can be any that is like it.
+    let wanted: HashSet<&str> = unmatched
+        .iter()
+        .map(|row| parsed.transactions[row.at].id.as_str())
+        .collect();
+    for row in rows.iter().filter(|row| !row.is_transfer()) {
         if built[row.at].classification == RowClassification::New {
-            joining.join_over(row, &rows, built);
+            joining.join_over(row, &wanted, &mut built[row.at]);
         }
     }
-    let open = joining.open(&rows, built);
-    unmatched.retain(|row| !joining.is_alike(row, &open, &mut built[row.at]));
     unmatched.retain(|row| !joining.join_into(row, &mut built[row.at]));
     joining.join_sums(&mut unmatched, built);
     for row in &unmatched {
         built[row.at].classification = RowClassification::New;
     }
-    for row in &rows {
-        joining.look(row, &rows, &typed, &mut built[row.at]);
+    joining.look(&rows, &typed, built);
+    let there = joining.there(&rows, built, journal, &editable);
+    joining.keep_apart(&there, built);
+    Known {
+        typed,
+        there,
+        sources: names.by_account.into_keys().collect(),
     }
-    Known { typed }
 }
 
 /// The rows of `parsed` that move money between two of its accounts.
@@ -458,7 +646,19 @@ fn rows<'a>(
             })
         });
         let sides: Vec<_> = sides.collect();
-        (!sides.is_empty()).then_some(Row { at, origin, sides })
+        let one = match (sides.as_slice(), postings.len()) {
+            ([side], 2) if !origin.is_transfer => own_side(side).filter(|own| {
+                let moved = &own.moved;
+                moves(&postings[own.line], moved.account, moved.amount, commodity)
+            }),
+            _ => None,
+        };
+        (!sides.is_empty()).then_some(Row {
+            at,
+            origin,
+            one,
+            sides,
+        })
     };
     parsed
         .transactions
@@ -466,6 +666,15 @@ fn rows<'a>(
         .enumerate()
         .filter_map(row)
         .collect()
+}
+
+/// The other line of an entry that has two, of which `side` is one.
+fn own_side<'a>(side: &RowSide<'a>) -> Option<RowSide<'a>> {
+    Some(RowSide {
+        moved: side.moved.other()?,
+        line: 1 - side.line,
+        copy: side.copy,
+    })
 }
 
 /// The transfers of `parsed` between two accounts that are one in the journal, by
@@ -505,12 +714,9 @@ fn typed(
     names: &Names,
     commodity: &Commodity,
 ) -> HashMap<usize, HashSet<usize>> {
-    let line_of = |held: &Held<'_>, id: &str| {
+    let is_line_of = |held: &Held<'_>, id: &str, line: &Posting| {
         let postings = &held.entry.postings;
-        postings.iter().position(|line| {
-            let Some(amount) = plain_money(line, commodity) else {
-                return false;
-            };
+        plain_money(line, commodity).is_some_and(|amount| {
             let others = postings
                 .iter()
                 .filter(|other| other.account != line.account);
@@ -518,7 +724,7 @@ fn typed(
                 .flat_map(|other| names.for_account(&other.account.0))
                 .collect();
             // The bank dates an entry later than the person who typed it.
-            let dates: Vec<String> = near(&held.entry.date).collect();
+            let dates: Vec<String> = near(&held.entry.date).map(|(_, date)| date).collect();
             let proves = |name: &String, other: &String| {
                 dates
                     .iter()
@@ -534,36 +740,82 @@ fn typed(
     let is_record = |held: &&Held<'_>| {
         let postings = held.entry.postings.iter();
         let mut names = postings.flat_map(|line| names.for_account(&line.account.0));
-        names.any(|name| held.is_record_of(name))
+        names.any(|name| held.is_record_of(name, &held.entry.date))
     };
     held.iter()
         .filter(|held| held.entry.postings.len() > 2)
         .filter(|held| !is_record(held))
         .filter_map(|held| {
-            let lines = held.ids.iter().map(|id| line_of(held, id));
-            Some((held.position, lines.collect::<Option<HashSet<usize>>>()?))
+            let postings = &held.entry.postings;
+            let mut taken: HashSet<usize> = HashSet::new();
+            for id in &held.ids {
+                let mut open = (0..postings.len()).filter(|at| !taken.contains(at));
+                let line = open.find(|at| is_line_of(held, id, &postings[*at]))?;
+                // An import wrote both its lines, and a person added to them.
+                let back = plain_money(&postings[line], commodity)?.neg().ok()?;
+                let back = open.find(|at| {
+                    let other = &postings[*at];
+                    plain_money(other, commodity) == Some(back)
+                        && !names.for_account(&other.account.0).is_empty()
+                });
+                taken.extend([line].into_iter().chain(back));
+            }
+            Some((held.position, taken))
         })
         .collect()
 }
 
 /// Those of `entry`'s ids that a QIF file's record can have.
-fn ids_of(entry: &Transaction) -> Vec<&str> {
+pub(crate) fn ids_of(entry: &Transaction) -> Vec<&str> {
     let ids = reimport::ids_of(entry, ID_TAG).into_iter();
     ids.filter(|id| ImportSource::Qif.can_have_made(id))
         .collect()
 }
 
 impl<'a> Joining<'a> {
-    fn on(&self, date: &str) -> impl Iterator<Item = &Held<'a>> {
-        let places = self.by_date.get(date).into_iter().flatten();
+    /// The entries from about `date`, and how many days each is from it, the
+    /// nearest first.
+    fn about(&self, date: &str) -> impl Iterator<Item = (i64, &Held<'a>)> {
+        near(date).flat_map(move |(days, date)| {
+            let places = self.by_date.get(date.as_str()).into_iter().flatten();
+            places.map(move |&at| (days, &self.held[at]))
+        })
+    }
+
+    fn holders(&self, id: &str) -> impl Iterator<Item = &Held<'a>> {
+        let places = self.by_id.get(id).into_iter().flatten();
         places.map(|&at| &self.held[at])
+    }
+
+    /// Whether `line` is for `account`, or for a part of it that a person put it
+    /// in. What is another account of the source's is no part of this one.
+    fn is_there(&self, line: &str, account: &str) -> bool {
+        line == account
+            || (is_or_is_under(line, account) && self.names.for_account(line).is_empty())
+    }
+
+    fn starts_with(&self, held: &Held<'_>, account: &str) -> bool {
+        let first = held.entry.postings.first();
+        first.is_some_and(|line| self.is_there(&line.account.0, account))
+    }
+
+    /// Whether the own id of `held` proves that it is what the register of the
+    /// other account of `moved` has. A transfer has one id in both, and starts with
+    /// the account it was read from.
+    fn is_from_other(&self, held: &Held<'_>, moved: &Moved<'_>) -> bool {
+        held.is_record_of(moved.from, moved.date)
+            || (held.is_transfer(moved) && !self.starts_with(held, moved.account))
+    }
+
+    fn is_free(&self, held: &Held<'_>, line: usize) -> bool {
+        !self.used.contains(&(held.position, line))
     }
 
     /// The first line of `held` for `moved`'s account and amount that is no
     /// other transfer's.
     fn free_line(&self, held: &Held<'_>, moved: &Moved<'_>) -> Option<usize> {
-        let is_free = |line: &usize| !self.used.contains(&(held.position, *line));
-        self.lines(held, moved).find(is_free)
+        self.lines(held, moved)
+            .find(|line| self.is_free(held, *line))
     }
 
     fn lines(&self, held: &Held<'_>, moved: &Moved<'_>) -> impl Iterator<Item = usize> {
@@ -581,113 +833,85 @@ impl<'a> Joining<'a> {
         }
     }
 
-    /// Note which entries the file has, besides plain transfers.
-    fn settle(&mut self, built: &[Classified]) {
-        let records: HashSet<&str> = built
+    /// Note which entries the file has, besides plain transfers. A split of one
+    /// line can also be a line of an entry that was written over it: it has that
+    /// line, and says nothing of the others.
+    fn settle(&mut self, rows: &[Row<'_>], built: &[Classified]) {
+        let ones: HashSet<usize> = rows
             .iter()
-            .filter(|row| {
-                let origin = self.parsed.registers.origins.get(&row.id);
-                !origin.is_some_and(|origin| origin.is_transfer)
-            })
-            .map(|row| row.id.as_str())
+            .filter(|row| row.one.is_some())
+            .map(|row| row.at)
             .collect();
-        self.settled = self
-            .held
-            .iter()
-            .filter(|held| held.ids.iter().any(|id| records.contains(id)))
+        let origins = &self.parsed.registers.origins;
+        let is_transfer = |id: &str| origins.get(id).is_some_and(|origin| origin.is_transfer);
+        let records = built.iter().enumerate();
+        let records = records.filter(|(_, row)| !is_transfer(&row.id));
+        self.settled = records
+            .flat_map(|(at, row)| {
+                let holders = self.holders(&row.id);
+                holders.filter({
+                    let is_one = ones.contains(&at);
+                    move |held| !is_one || held.is_own(&row.id)
+                })
+            })
             .map(|held| held.position)
             .collect();
     }
 
-    /// Whether the journal has `row`, a transfer, under its id. An id is one of
-    /// both sides, so an entry with it that is of `row`'s own account and more
-    /// than this transfer has it from the other side.
+    /// Whether `held` is what `register`, of `moved`'s account, has: that has
+    /// each of its records once.
+    fn is_from(&self, held: &Held<'_>, register: &str, moved: &Moved<'_>) -> bool {
+        let own = held.ids.first();
+        let in_file = own.and_then(|id| self.parsed.registers.origins.get(*id));
+        in_file.is_some_and(|origin| !origin.is_transfer && origin.register == register)
+            || held.is_record_of(register, &held.entry.date)
+            || held.is_record_of(register, moved.date)
+            || (held.entry.postings.len() == 2
+                && self.starts_with(held, moved.account)
+                && !held.is_record_of(moved.from, moved.date))
+    }
+
+    /// Whether the journal has `row`, a transfer, under its id: as an entry by
+    /// itself, or in one that was joined with it.
+    ///
+    /// A plain transfer has that id in both registers. One that is there from the
+    /// other register can be the other side of anything like `row`, so it is left
+    /// for later.
     fn is_known(&mut self, row: &Row<'_>, built: &mut Classified) -> bool {
-        let moved = row.sides[0].moved;
-        let is_other_record = |held: &Held<'_>| {
-            let others = held.ids.iter().filter(|id| **id != built.id);
-            let in_file = others.filter_map(|id| self.parsed.registers.origins.get(*id));
-            in_file
-                .filter(|origin| !origin.is_transfer)
-                .any(|origin| origin.register == row.origin.register)
-                || (held.entry.postings.len() > 2 && held.is_record_of(&row.origin.register))
+        let moved = row.own().moved;
+        let is_it = |held: &&Held<'_>| match held.is_own(&built.id) {
+            true => row.one.is_some() || self.starts_with(held, moved.account),
+            false => !self.is_from(held, &row.origin.register, &moved),
         };
-        let places = self.by_id.get(built.id.as_str());
-        let places = places.map_or(&[][..], Vec::as_slice);
-        let holders: Vec<&Held<'_>> = places
-            .iter()
-            .map(|&at| &self.held[at])
-            .filter(|held| !is_other_record(held))
-            .collect();
+        let own = |held: &&&Held<'_>| held.is_own(&built.id);
+        let found: Vec<&Held<'_>> = self.holders(&built.id).filter(is_it).collect();
         let free = |held: &&&Held<'_>| self.free_line(held, &moved).is_some();
-        // One that somebody changed is what it is.
-        let changed = |held: &&&Held<'_>| self.lines(held, &moved).next().is_none();
-        let Some(&held) = holders
+        // One that somebody changed is what it is: an exact id always says so.
+        let Some(&held) = found
             .iter()
-            .find(free)
-            .or_else(|| holders.iter().find(changed))
+            .find(own)
+            .or_else(|| found.iter().find(free))
+            .or_else(|| found.first())
         else {
             return false;
         };
+        // By itself, it is the same or it isn't. Otherwise it says what the other
+        // side's register, or the split, says of it.
+        let is_alone = held.is_own(&built.id)
+            && held.ids.len() == 1
+            && self.holders(&built.id).nth(1).is_none();
+        let (position, count) = (held.position, held.entry.postings.len());
+        let own_id = held.own_id.map(str::to_string);
         let line = self.free_line(held, &moved);
-        let postings = &held.entry.postings;
-        let (position, count) = (held.position, postings.len());
-        let own_id = held.own_id;
-        // It says what the other side's register, or the split, says of it.
-        let is_part = line.map_or_else(
-            || count > 2 && held.ids.first() != Some(&built.id.as_str()),
-            |_| held.ids.len() > 1 || postings[0].account.0 != moved.account,
-        );
-        if is_part
-            || places.len() > 1
-            || !matches!(built.classification, RowClassification::Conflicting { .. })
-        {
+        if !is_alone {
             built.classification = RowClassification::Unchanged;
         }
-        if let (Some(line), Some(id)) = (line, own_id) {
-            built.part_of = (count > 2 || id != built.id).then(|| PartOf {
-                id: id.to_string(),
-                line,
-            });
-        }
         if let Some(line) = line {
+            built.part_of = own_id
+                .filter(|id| count > 2 || *id != built.id)
+                .map(|id| PartOf::new(id, held.entry, line));
             self.take(position, line, count);
         }
-        true
-    }
-
-    /// The ids of the transfers that are in a new split of the file, and that
-    /// the journal can have by themselves.
-    fn open(&self, rows: &[Row<'a>], built: &[Classified]) -> HashSet<&'a str> {
-        rows.iter()
-            .filter(|row| !row.origin.is_transfer)
-            .filter(|row| built[row.at].classification == RowClassification::New)
-            .flat_map(|row| row.sides.iter().map(move |side| (row.at, side)))
-            .filter(|(at, side)| !self.joined.contains(&(*at, side.line)))
-            .filter_map(|(_, side)| side.copy)
-            .collect()
-    }
-
-    /// Whether the journal has `row`, a transfer, under the id of another that is
-    /// just like it. Which of several gets which id depends on which side of each
-    /// the file has first. `open` are ids that are another's.
-    fn is_alike(&mut self, row: &Row<'_>, open: &HashSet<&str>, built: &mut Classified) -> bool {
-        let moved = row.sides[0].moved;
-        let found = self
-            .on(moved.date)
-            .filter(|held| held.entry.postings.len() == 2)
-            .filter(|held| !held.ids.iter().any(|id| open.contains(id)))
-            .filter(|held| held.has_transfer_id(moved.name, moved.from, moved.amount))
-            .find_map(|held| Some((held.position, self.free_line(held, &moved)?, held.own_id)));
-        let Some((position, line, id)) = found else {
-            return false;
-        };
-        self.take(position, line, 2);
-        built.classification = RowClassification::Unchanged;
-        built.part_of = id.map(|id| PartOf {
-            id: id.to_string(),
-            line,
-        });
         true
     }
 
@@ -700,75 +924,92 @@ impl<'a> Joining<'a> {
         }
     }
 
-    /// The entry and the line of it that is `moved`, a transfer in the register
-    /// of its account, read from that of the other.
-    fn other_side_of_transfer(
-        &self,
-        moved: &Moved<'_>,
-        copy: Option<&str>,
-    ) -> Option<(&Held<'a>, usize)> {
-        self.on(moved.date)
-            .filter(|held| held.editable && held.own_id.is_some())
-            .filter(|held| !self.settled.contains(&held.position))
-            .filter(|held| !self.is_ruled_out(held, moved.from, copy))
-            .find_map(|held| {
-                let line = self.free_line(held, moved)?;
-                let is_plain = || {
-                    held.has_transfer_id(moved.name, moved.from, moved.amount)
-                        && held
-                            .plain_line(moved, moved.from_account, &self.commodity)
-                            .is_some()
-                };
-                let is_line = || {
-                    self.names.is_only(moved.name, moved.account) && held.is_record_of(moved.from)
-                };
-                (is_plain() || is_line()).then_some((held, line))
-            })
+    /// Whether `held` can still be the other side of something. `copy` is the id of
+    /// the one that the file has for that.
+    fn is_open(&self, held: &Held<'_>, copy: Option<&str>) -> bool {
+        held.editable
+            && !held.is_joined()
+            && !self.settled.contains(&held.position)
+            && (copy.is_none() || held.ids.iter().any(|id| self.copy_ids.contains(id)))
     }
 
-    /// The entry and the line of it that is `moved`, a line of a split of the
-    /// other account, read from the register of its account.
-    fn other_side_of_line(
+    /// Whether `held` can be the other side of `side`, a line of a split. That is
+    /// no split: all that its register moves is that, whatever lines a person gave
+    /// it.
+    fn can_be_side(&self, held: &Held<'_>, side: &RowSide<'_>) -> bool {
+        let moved = &side.moved;
+        let own = || {
+            let lines = held.entry.postings.iter();
+            lines
+                .filter(|line| self.is_there(&line.account.0, moved.account))
+                .try_fold(Dec::zero(), |sum, line| {
+                    sum.add(plain_money(line, &self.commodity)?).ok()
+                })
+        };
+        held.is_two_lines()
+            || !held.is_record_of(moved.name, moved.date)
+            || own() == Some(moved.amount)
+    }
+
+    /// The entries that are shown to be the other side of `moved`, and the line of
+    /// each that is.
+    fn other_sides(
         &self,
         moved: &Moved<'_>,
         copy: Option<&str>,
-        is_free: impl Fn(&Held<'_>) -> bool,
-    ) -> Option<&Held<'a>> {
-        self.on(moved.date)
-            .filter(|held| held.editable && held.own_id.is_some() && held.ids.len() == 1)
-            .filter(|held| is_free(held) && !self.is_ruled_out(held, moved.name, copy))
-            .find(|held| {
-                let Some(line) = held.plain_line(moved, moved.account, &self.commodity) else {
-                    return false;
+    ) -> impl Iterator<Item = (&Held<'a>, usize)> {
+        self.about(moved.date)
+            .map(|(_, held)| held)
+            .filter(move |held| self.is_open(held, copy) && held.own_id.is_some())
+            .filter(move |held| !self.is_ruled_out(held, moved.from, copy))
+            .filter_map(|held| {
+                let line = self.free_line(held, moved)?;
+                let is_plain = held.is_transfer(moved)
+                    && self.starts_with(held, moved.from_account)
+                    && held.is_only(moved, &self.commodity);
+                let is_line = || {
+                    self.names.is_only(moved.name, moved.account)
+                        && held.is_record_of(moved.from, moved.date)
                 };
-                // The split's line for that account has another amount, so what
-                // is said of this one has no place there.
-                let theirs = &held.entry.postings[1 - line];
-                let is_said = theirs.date.is_some()
-                    || theirs.date2.is_some()
-                    || theirs.balance_assertion.is_some();
-                !is_said
-                    && (held.has_transfer_id(moved.name, moved.from, moved.amount)
-                        || (self.names.is_only(moved.from, moved.from_account)
-                            && held.is_record_of(moved.name)))
+                (is_plain || is_line()).then_some((held, line))
             })
     }
 
     /// Whether `row`, a transfer, is a line of an entry the journal has.
     fn join_into(&mut self, row: &Row<'_>, built: &mut Classified) -> bool {
-        let RowSide { moved, copy, .. } = row.sides[0];
-        let Some((held, line)) = self.other_side_of_transfer(&moved, copy) else {
+        let RowSide { moved, copy, .. } = row.own();
+        // One from the other register that has its id.
+        let same: Vec<&Held<'_>> = self
+            .holders(&built.id)
+            .filter(|held| held.is_own(&built.id) && !self.starts_with(held, moved.account))
+            .collect();
+        let with_line = |held: &&'_ Held<'a>| Some((held.position, self.free_line(held, &moved)?));
+        let known = same.iter().find_map(with_line);
+        // One that somebody changed is what it is.
+        let is_changed = |held: &&Held<'_>| self.lines(held, &moved).next().is_none();
+        if known.is_none() && same.iter().any(is_changed) {
+            built.classification = RowClassification::Unchanged;
+            return true;
+        }
+        let found = known.or_else(|| {
+            let mut found = self.other_sides(&moved, copy);
+            found.next().map(|(held, line)| (held.position, line))
+        });
+        let Some((position, line)) = found else {
             return false;
         };
-        let (position, count) = (held.position, held.entry.postings.len());
-        let id = held.own_id.map(str::to_string);
-        self.take(position, line, count);
-        // One the journal has under its id is another line of the same day.
-        if let (RowClassification::New, Some(id)) = (&built.classification, id) {
-            built.part_of = Some(PartOf { id, line });
+        let Some(held) = self.held.iter().find(|held| held.position == position) else {
+            return false;
+        };
+        let count = held.entry.postings.len();
+        built.part_of = held
+            .own_id
+            .map(|id| PartOf::new(id.to_string(), held.entry, line));
+        if known.is_none() {
             built.join = Some(Join::Into);
         }
         built.classification = RowClassification::Unchanged;
+        self.take(position, line, count);
         true
     }
 
@@ -777,9 +1018,8 @@ impl<'a> Joining<'a> {
     fn join_sums(&mut self, rows: &mut Vec<&Row<'_>>, built: &mut [Classified]) {
         let mut alike: BTreeMap<(&str, &str, &str), Vec<&Row<'_>>> = BTreeMap::new();
         for row in rows.iter() {
-            let RowSide { moved, copy, .. } = row.sides[0];
-            let is_new = built[row.at].classification == RowClassification::New;
-            if copy.is_none() && is_new && !self.parsed.registers.in_file.contains(moved.from) {
+            let RowSide { moved, copy, .. } = row.own();
+            if copy.is_none() && !self.parsed.registers.in_file.contains(moved.from) {
                 let key = (moved.date, moved.name, moved.from);
                 alike.entry(key).or_default().push(row);
             }
@@ -787,27 +1027,28 @@ impl<'a> Joining<'a> {
         for rows_alike in alike.into_values().filter(|rows| rows.len() > 1) {
             let sum = rows_alike
                 .iter()
-                .try_fold(Dec::zero(), |sum, row| sum.add(row.sides[0].moved.amount));
+                .try_fold(Dec::zero(), |sum, row| sum.add(row.own().moved.amount));
             let Ok(amount) = sum else { continue };
             let moved = Moved {
                 amount,
-                ..rows_alike[0].sides[0].moved
+                ..rows_alike[0].own().moved
             };
-            let found = self.other_side_of_transfer(&moved, None);
-            let found = found.filter(|(held, _)| held.entry.postings.len() > 2);
+            let found = self
+                .other_sides(&moved, None)
+                .find(|(held, _)| held.entry.postings.len() > 2);
             let Some((held, line)) = found else { continue };
             let (position, count) = (held.position, held.entry.postings.len());
-            let Some(id) = held.own_id.map(str::to_string) else {
+            let Some(part) = held
+                .own_id
+                .map(|id| PartOf::new(id.to_string(), held.entry, line))
+            else {
                 continue;
             };
             self.take(position, line, count);
             for row in &rows_alike {
                 let row = &mut built[row.at];
                 row.classification = RowClassification::Unchanged;
-                row.part_of = Some(PartOf {
-                    id: id.clone(),
-                    line,
-                });
+                row.part_of = Some(part.clone());
                 row.join = Some(Join::Into);
             }
             rows.retain(|row| !rows_alike.iter().any(|joined| joined.at == row.at));
@@ -815,209 +1056,354 @@ impl<'a> Joining<'a> {
     }
 
     /// Write `row`, a new split, over the transfers in it that the journal has.
-    fn join_over(&mut self, row: &Row<'_>, rows: &[Row<'_>], built: &mut [Classified]) {
-        let mut sides: Vec<(Side, usize)> = Vec::new();
+    /// `wanted` are the ids of transfers of the file: of several that are alike,
+    /// one with such an id is left for that.
+    fn join_over(&mut self, row: &Row<'_>, wanted: &HashSet<&str>, built: &mut Classified) {
+        let mut sides: Vec<Side> = Vec::new();
         for side in &row.sides {
-            let free = |held: &Held<'_>| !self.used.contains(&(held.position, 0));
-            let found = self.other_side_of_line(&side.moved, side.copy, free);
-            let found = found.map(|held| (held.position, held.own_id, held.entry));
-            let found = found.or_else(|| self.trade_for(side, rows, built));
-            let Some((position, Some(id), entry)) = found else {
+            let Some(moved) = side.moved.other() else {
                 continue;
             };
-            self.take(position, 0, 2);
+            // The split's own line has another amount than that, so what is said of
+            // its day and its balance has no place there.
+            let is_whole = |held: &Held<'_>, line: usize| {
+                held.is_only(&moved, &self.commodity)
+                    && !is_said_of_day(&held.entry.postings[line])
+                    && !is_of_another_source(held.entry)
+            };
+            let found = self
+                .other_sides(&moved, side.copy)
+                .filter(|(held, line)| is_whole(held, *line))
+                .min_by_key(|(held, _)| {
+                    let is_copy = side.copy.is_none_or(|copy| held.ids.contains(&copy));
+                    (
+                        !is_copy,
+                        held.ids.first().is_some_and(|id| wanted.contains(id)),
+                    )
+                });
+            // One that somebody dated, or put a part of in a part of the account, is
+            // still what this goes with. Nothing else of the file is.
+            let found = found.or_else(|| {
+                let changed = self.about(moved.date).filter(|(_, held)| {
+                    self.is_open(held, side.copy)
+                        && !self.is_ruled_out(held, moved.from, side.copy)
+                        && self.can_be_side(held, side)
+                });
+                changed
+                    .filter_map(|(days, held)| {
+                        let ((is_guess, off), line) = self.likeness(held, &moved)?;
+                        (!is_guess && off < 2).then_some(((off, days), (held, line)))
+                    })
+                    .min_by_key(|(likeness, _)| *likeness)
+                    .map(|(_, found)| found)
+            });
+            let Some((held, line)) = found else {
+                continue;
+            };
+            let is_whole = is_whole(held, line);
+            let (position, entry) = (held.position, held.entry.clone());
+            self.take(position, line, entry.postings.len());
             self.joined.insert((row.at, side.line));
-            let entry = entry.clone();
-            sides.push((
-                Side {
-                    id: id.to_string(),
-                    entry,
-                },
-                side.line,
-            ));
+            if !is_whole {
+                built.maybe.push(Maybe {
+                    position,
+                    legs: (side.line, line),
+                    is_over: true,
+                });
+                continue;
+            }
+            sides.push(Side {
+                entry,
+                line: side.line,
+            });
         }
         if !sides.is_empty() {
-            let built = &mut built[row.at];
-            take_over(built, &sides, &around(row));
-            let sides = sides.into_iter().map(|(side, _)| side).collect();
+            take_over(built, &sides);
+            say_above(&mut built.transaction.comment, &sides[1..]);
             built.join = Some(Join::Over(sides));
         }
     }
 
-    /// The other side of `moved`, when a transfer of the file has that entry's id
-    /// and another entry of the journal can be that transfer. Two splits in the
-    /// two registers, each with its other side, have one id for both of those.
-    fn trade_for(
-        &mut self,
-        side: &RowSide<'_>,
-        rows: &[Row<'_>],
-        built: &mut [Classified],
-    ) -> Option<(usize, Option<&'a str>, &'a Transaction)> {
-        let wanted = self.other_side_of_line(&side.moved, side.copy, |held| {
-            self.used.contains(&(held.position, 0))
-        })?;
-        let wanted = (wanted.position, wanted.own_id, wanted.entry);
-        let id = ids_of(wanted.2).first().copied()?;
-        let row = rows
-            .iter()
-            .filter(|row| row.origin.is_transfer)
-            .find(|row| built[row.at].id == id && built[row.at].join.is_none())?;
-        let theirs = &row.sides[0];
-        let (held, line) = self.other_side_of_transfer(&theirs.moved, theirs.copy)?;
-        let (position, count) = (held.position, held.entry.postings.len());
-        let part = PartOf {
-            id: held.own_id?.to_string(),
-            line,
-        };
-        self.take(position, line, count);
-        let row = &mut built[row.at];
-        row.classification = RowClassification::Unchanged;
-        row.part_of = Some(part);
-        row.join = Some(Join::Into);
-        Some(wanted)
-    }
-
-    /// Note each entry of the journal that `row`, which is about to be added, can
-    /// be the other side of.
+    /// Note the entry of the journal that each transfer that is about to be added
+    /// can be the other side of. The most alike are paired first. One that is left
+    /// over is still listed, with what it is most like.
     fn look(
-        &mut self,
-        row: &Row<'_>,
+        &self,
         rows: &[Row<'_>],
         typed: &HashMap<usize, HashSet<usize>>,
-        built: &mut Classified,
+        built: &mut [Classified],
     ) {
-        if built.classification != RowClassification::New {
-            return;
-        }
-        for side in &row.sides {
-            if self.joined.contains(&(row.at, side.line)) {
+        let mut sides: Vec<(usize, RowSide<'_>, bool)> = Vec::new();
+        for row in rows {
+            if built[row.at].classification != RowClassification::New {
                 continue;
             }
-            let is_transfer = row.origin.is_transfer;
-            let found = self.candidate(side, is_transfer, typed);
-            let found = found.or_else(|| {
-                let (wanted, instead) = self.candidate_to_trade(side, rows, typed)?;
-                self.take(instead.0, instead.1, instead.2);
-                Some(wanted)
-            });
-            let Some((position, line, count)) = found else {
+            if row.is_transfer() {
+                sides.push((row.at, row.own(), true));
                 continue;
+            }
+            let open = row.sides.iter();
+            let open = open.filter(|side| !self.joined.contains(&(row.at, side.line)));
+            sides.extend(open.map(|side| (row.at, *side, false)));
+        }
+        let mut pairs: Vec<(Likeness, usize, usize, usize)> = Vec::new();
+        for (at, (_, side, is_transfer)) in sides.iter().enumerate() {
+            let other = side.moved.other();
+            let moved = match (is_transfer, &other) {
+                (true, _) => &side.moved,
+                (false, Some(other)) => other,
+                (false, None) => continue,
             };
-            self.take(position, line, count);
-            built.maybe.push(Maybe {
+            pairs.extend(
+                self.about(moved.date)
+                    .filter(|(_, held)| self.is_open(held, side.copy))
+                    // What somebody typed is looked at as a whole.
+                    .filter(|(_, held)| {
+                        !typed.contains_key(&held.position) || held.is_transfer(moved)
+                    })
+                    .filter(|(_, held)| !(*is_transfer && held.ids.is_empty()))
+                    .filter(|(_, held)| *is_transfer || self.can_be_side(held, side))
+                    .filter_map(|(days, held)| {
+                        let (likeness, line) = self.likeness(held, moved)?;
+                        Some(((likeness.0, likeness.1, days), at, held.position, line))
+                    }),
+            );
+        }
+        pairs.sort_unstable();
+        let mut paired: HashSet<usize> = HashSet::new();
+        let mut taken: HashSet<(usize, usize)> = HashSet::new();
+        let mut found: Vec<(usize, usize, usize)> = Vec::new();
+        for is_left_over in [false, true] {
+            for &(_, at, position, line) in &pairs {
+                if !paired.contains(&at) && (is_left_over || taken.insert((position, line))) {
+                    paired.insert(at);
+                    found.push((at, position, line));
+                }
+            }
+        }
+        found.sort_unstable();
+        for (at, position, line) in found {
+            let (row, side, is_transfer) = &sides[at];
+            built[*row].maybe.push(Maybe {
                 position,
                 legs: (side.line, line),
-                over: (!is_transfer).then(|| around(row)),
+                is_over: !is_transfer,
             });
         }
     }
 
-    /// The entry that can be the other side of `side`: its place, the line, and
-    /// how many it has. Where the file has the other side, that can only be the
-    /// journal's copy of it.
-    fn candidate(
-        &self,
-        side: &RowSide<'_>,
-        is_transfer: bool,
-        typed: &HashMap<usize, HashSet<usize>>,
-    ) -> Option<(usize, usize, usize)> {
-        let moved = &side.moved;
-        // One whose own id says what it is has the date of its file.
-        let is_dated = |held: &&Held<'_>| held.entry.date == moved.date || !self.is_as_read(held);
-        let dates: Vec<String> = near(moved.date).collect();
-        dates
-            .iter()
-            .flat_map(|date| self.on(date))
-            .filter(is_dated)
-            .filter(|held| held.editable && !self.settled.contains(&held.position))
-            .filter(|held| !typed.contains_key(&held.position))
-            .filter(|held| {
-                side.copy.is_none() || held.ids.iter().any(|id| self.copy_ids.contains(id))
-            })
-            .find_map(|held| {
-                let line = self.like_line(held, moved, is_transfer)?;
-                let count = held.entry.postings.len();
-                self.may_be(held, moved, is_transfer)
-                    .then_some((held.position, line, count))
-            })
-    }
-
-    /// As [`Joining::trade_for`], where nothing shows that the transfer of the
-    /// file is the other entry: the entry for `side`, and that one.
-    #[expect(clippy::type_complexity, reason = "two of what `candidate` returns")]
-    fn candidate_to_trade(
-        &self,
-        side: &RowSide<'_>,
-        rows: &[Row<'_>],
-        typed: &HashMap<usize, HashSet<usize>>,
-    ) -> Option<((usize, usize, usize), (usize, usize, usize))> {
-        let moved = &side.moved;
-        if side.copy.is_some() {
-            return None;
+    /// Note which entries that differ from the file have no line for a transfer that
+    /// the journal has as another entry. The file's lines would count that twice.
+    fn keep_apart(&self, there: &HashMap<(usize, usize), InBooks>, built: &mut [Classified]) {
+        for (&(at, line), in_books) in there {
+            let row = &built[at];
+            if row.classification == RowClassification::New {
+                continue;
+            }
+            let wanted = &row.transaction.postings[line];
+            let is_apart = self.holders(&row.id).any(|held| {
+                let other = |place: &There| place.is_known && place.position != held.position;
+                !held.entry.postings.iter().any(|line| is_like(line, wanted))
+                    && in_books.places.iter().any(other)
+            });
+            built[at].is_apart |= is_apart;
         }
-        self.on(moved.date)
-            .filter(|held| held.editable && self.used.contains(&(held.position, 0)))
-            .filter(|held| held.has_transfer_id(moved.name, moved.from, moved.amount))
-            .find_map(|held| {
-                let line = held.plain_line(moved, moved.account, &self.commodity)?;
-                let known = rows.iter().find(|row| {
-                    let id = &self.parsed.transactions[row.at].id;
-                    row.origin.is_transfer && held.ids.contains(&id.as_str())
-                })?;
-                let instead = self.candidate(&known.sides[0], true, typed)?;
-                Some(((held.position, line, 2), instead))
-            })
     }
 
-    /// The line of `held` that could be `moved`: one with its amount or, where
-    /// `held` can be a split with several added up, one with more.
-    fn like_line(&self, held: &Held<'_>, moved: &Moved<'_>, is_transfer: bool) -> Option<usize> {
-        self.free_line(held, moved).or_else(|| {
-            let amount = moved.amount;
-            let is_part = |line: &Posting| {
-                line.account.0 == moved.account
-                    && plain_money(line, &self.commodity).is_some_and(|whole| {
-                        is_out(whole) == is_out(amount) && whole.abs().ok() > amount.abs().ok()
-                    })
-            };
-            let postings = &held.entry.postings;
-            (is_transfer && postings.len() > 2 && held.is_record_of(moved.from))
-                .then(|| postings.iter().position(is_part))
-                .flatten()
-                .filter(|line| !self.used.contains(&(held.position, *line)))
+    /// The line of `row`, a split, for its own register.
+    fn own_line(&self, row: &Row<'a>, built: &[Classified]) -> Option<RowSide<'a>> {
+        let side = row.sides.first()?;
+        let built = &built[row.at];
+        let line = built.around.as_ref()?.own_line?;
+        let amount = plain_money(&built.transaction.postings[line], &self.commodity)?;
+        Some(RowSide {
+            moved: Moved {
+                name: side.moved.from,
+                account: side.moved.from_account,
+                amount,
+                // It is with more than one.
+                from: "",
+                from_account: "",
+                ..side.moved
+            },
+            line,
+            copy: None,
         })
     }
 
-    /// Whether `held` has a line for the account at the other end of `moved`, and
-    /// no id that says it is something else.
-    fn may_be(&self, held: &Held<'_>, moved: &Moved<'_>, is_transfer: bool) -> bool {
-        let postings = &held.entry.postings;
-        // A split is written over the entry, which can't be more than a transfer.
-        let plain = held.plain_line(moved, moved.account, &self.commodity);
-        if !is_transfer && plain.is_none() {
-            return false;
+    /// The lines of `journal` that can be what each line of a new entry moves in its
+    /// account, whatever they are from there. The id of one that was imported has to
+    /// say so.
+    fn there(
+        &self,
+        rows: &[Row<'_>],
+        built: &[Classified],
+        journal: &Journal,
+        editable: &dyn Fn(&Transaction) -> bool,
+    ) -> HashMap<(usize, usize), InBooks> {
+        let new = rows
+            .iter()
+            .filter(|row| match built[row.at].classification {
+                RowClassification::New => true,
+                RowClassification::Conflicting { .. } => !row.is_transfer(),
+                _ => false,
+            });
+        let mut given: HashSet<String> = HashSet::new();
+        let mut id_of = |side: &RowSide<'_>| {
+            let Moved {
+                date,
+                name,
+                from,
+                amount,
+                ..
+            } = side.moved;
+            let id = side.copy.map(str::to_string).or_else(|| {
+                let mut ids = transfer_ids(date, name, from, amount);
+                ids.find(|id| !given.contains(id) && !self.by_id.contains_key(id.as_str()))
+            })?;
+            given.insert(id.clone());
+            Some(id)
+        };
+        let mut wanted: Vec<(usize, RowSide<'_>, Option<String>)> = Vec::new();
+        for row in new {
+            if row.is_transfer() {
+                let sides = [Some(row.own()), own_side(&row.own())];
+                wanted.extend(sides.into_iter().flatten().map(|side| (row.at, side, None)));
+                continue;
+            }
+            wanted.extend(row.sides.iter().map(|side| (row.at, *side, id_of(side))));
+            let own = self.own_line(row, built);
+            wanted.extend(own.map(|side| (row.at, side, None)));
         }
-        // Whose record it has to be. A dividend paid into another account has no
-        // line for that.
-        let register = if is_transfer { moved.from } else { moved.name };
-        if held.is_record_of(register) {
-            return true;
+        if wanted.is_empty() {
+            return HashMap::new();
         }
-        let mut accounts = postings.iter().map(|line| &line.account.0);
-        if !accounts.any(|account| is_or_is_under(account, moved.from_account)) {
-            return false;
+        let mut by_date: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (position, entry) in journal.transactions.iter().enumerate() {
+            if !is_checkpoint(entry) {
+                by_date.entry(&entry.date).or_default().push(position);
+            }
         }
-        if held.has_transfer_id(moved.name, moved.from, moved.amount) && postings.len() == 2 {
-            // A transfer in this one's own register is another one.
-            return !(is_transfer && postings[0].account.0 == moved.account);
-        }
-        !self.is_as_read(held)
+        let is_money = |account: &str| {
+            self.classes.is_type(account, AccountType::Asset)
+                || self.classes.is_type(account, AccountType::Liability)
+        };
+        let line_of = |position: usize, moved: &Moved<'_>| {
+            let entry = &journal.transactions[position];
+            let is_it = |line: &Posting| {
+                line.ptype == PostingType::Regular
+                    && self.is_there(&line.account.0, moved.account)
+                    && plain_money(line, &self.commodity) == Some(moved.amount)
+            };
+            let line = entry.postings.iter().position(is_it)?;
+            let is_transfer = |id: &str| {
+                near(&entry.date).any(|(_, date)| {
+                    is_transfer_id(id, &date, moved.name, moved.from, moved.amount)
+                })
+            };
+            let ids = ids_of(entry);
+            let mut others = entry.postings.iter().enumerate();
+            (ids.is_empty() || ids.iter().any(|id| is_transfer(id))).then(|| There {
+                position,
+                line,
+                is_editable: editable(entry),
+                is_known: !ids.is_empty(),
+                is_deposit: !others.any(|(at, other)| at != line && is_money(&other.account.0)),
+            })
+        };
+        wanted
+            .into_iter()
+            .map(|(row, RowSide { moved, line, .. }, id)| {
+                let places = near(moved.date)
+                    .flat_map(|(_, date)| by_date.get(&*date).cloned().unwrap_or_default())
+                    .filter_map(|position| line_of(position, &moved))
+                    .collect();
+                ((row, line), InBooks { places, id })
+            })
+            .collect()
     }
 
-    /// Whether an id of `held` proves which of the source's records it is.
+    /// How much `held` is like the other side of `moved`, less is more, and the
+    /// line of it that would be `moved`. `None` when nothing says that it can be.
+    ///
+    /// Where its id says that it is of the other account's register, its lines can
+    /// be others by now: a person puts part of a transfer somewhere else.
+    fn likeness(&self, held: &Held<'_>, moved: &Moved<'_>) -> Option<((bool, u8), usize)> {
+        // One whose id says that it is this transfer is that, whatever its lines are,
+        // unless it has its other side.
+        let any = || {
+            let mut lines = 0..held.entry.postings.len();
+            let is_all_free = lines.len() > 1 && lines.all(|line| self.is_free(held, line));
+            (is_all_free && held.is_transfer(moved)).then_some((4, 1))
+        };
+        let (off, line) = self.line_like(held, moved).or_else(any)?;
+        if self.is_from_other(held, moved) {
+            return Some(((false, off), line));
+        }
+        // Two that are typed as one transfer are that whichever account is first.
+        let can_be = match held.ids.is_empty() {
+            true => held.is_only(moved, &self.commodity),
+            false => {
+                // Its first line is that of its register, unless a person put that
+                // somewhere else.
+                let mut first = held.entry.postings.iter().take(1);
+                let is_theirs = first.any(|own| {
+                    is_or_is_under(&own.account.0, moved.from_account)
+                        || (off == 0 && self.names.for_account(&own.account.0).is_empty())
+                });
+                is_theirs && !self.is_as_read(held)
+            }
+        };
+        can_be.then_some(((true, off), line))
+    }
+
+    /// The line of `held` that is most like `moved`, and how little it is: 0 for
+    /// the same amount in the same account, 1 for lines of that and what is under
+    /// it that add up to it, 2 for the same amount in something else, and 3 for any
+    /// line there. What a person put in an envelope is none of those.
+    fn line_like(&self, held: &Held<'_>, moved: &Moved<'_>) -> Option<(u8, usize)> {
+        if let Some(line) = self.free_line(held, moved) {
+            return Some((0, line));
+        }
+        let is_own = |line: &Posting| is_or_is_under(&line.account.0, moved.from_account);
+        let open: Vec<(usize, &str, Dec)> = held
+            .entry
+            .postings
+            .iter()
+            .enumerate()
+            .filter(|(at, line)| self.is_free(held, *at) && !(*at == 0 && is_own(line)))
+            .filter(|(_, line)| line.ptype == PostingType::Regular)
+            .filter_map(|(at, line)| {
+                let amount = plain_money(line, &self.commodity)?;
+                (is_out(amount) == is_out(moved.amount)).then_some((at, &*line.account.0, amount))
+            })
+            .collect();
+        let there = open.iter();
+        let there = there.filter(|(_, account, _)| self.is_there(account, moved.account));
+        let sum = there
+            .clone()
+            .try_fold(Dec::zero(), |sum, (_, _, amount)| sum.add(*amount));
+        let is_all = sum.is_ok_and(|sum| sum == moved.amount);
+        let line = there.map(|(at, ..)| *at).next();
+        // Another account of the person's is what another transfer is to.
+        let is_money = |account: &str| {
+            self.classes.is_type(account, AccountType::Asset)
+                || self.classes.is_type(account, AccountType::Liability)
+        };
+        let same = open.iter().find(|(_, account, amount)| {
+            *amount == moved.amount && (held.is_transfer(moved) || !is_money(account))
+        });
+        let whole = line.filter(|_| is_all).map(|line| (1, line));
+        whole
+            .or(same.map(|(at, ..)| (2, *at)))
+            .or(line.map(|line| (3, line)))
+    }
+
+    /// Whether the own id of `held` proves which of the source's records it is.
     fn is_as_read(&self, held: &Held<'_>) -> bool {
+        let date = &held.entry.date;
         let mut names = self.names.accounts.keys();
-        if names.any(|name| held.is_record_of(name)) {
+        if names.any(|name| held.is_record_of(name, date)) {
             return true;
         }
         let [first, second] = held.entry.postings.as_slice() else {
@@ -1031,76 +1417,158 @@ impl<'a> Joining<'a> {
             self.names.for_account(&second.account.0),
         );
         firsts.iter().any(|name| {
-            seconds
-                .iter()
-                .any(|other| held.has_transfer_id(name, other, amount))
+            seconds.iter().any(|other| {
+                held.is_transfer(&Moved {
+                    date,
+                    name,
+                    account: &first.account.0,
+                    amount,
+                    from: other,
+                    from_account: &second.account.0,
+                })
+            })
         })
     }
 }
 
-fn around(row: &Row<'_>) -> Around {
-    // A split's sides are of the accounts it transfers with, and from its own.
-    let own = row.sides[0].moved.from_account.to_string();
-    let others = row.sides.iter().map(|side| side.moved.account.to_string());
-    Around {
+/// How alike two are: whether nothing proves that the journal's is of the other
+/// register, how much its lines differ, and how many days it is off.
+type Likeness = (bool, u8, i64);
+
+/// Whether something is said of the day of `line`, or of the balance after it.
+fn is_said_of_day(line: &Posting) -> bool {
+    line.date.is_some() || line.date2.is_some() || line.balance_assertion.is_some()
+}
+
+/// Where `txn` is from and what it moves, when it has a line for another account
+/// with a register. `built` is the entry made of it.
+fn around(
+    parsed: &QbJournal,
+    names: &Names,
+    txn: &QbTransaction,
+    built: &Transaction,
+) -> Option<Around> {
+    let origin = parsed.registers.origins.get(&txn.id)?;
+    let own = names.accounts.get(&origin.register)?;
+    let other = match origin.others.as_slice() {
+        [(leg, name)] if origin.is_transfer && parsed.registers.in_file.contains(name) => {
+            Some(*leg)
+        }
+        _ => None,
+    };
+    let others = origin.others.iter();
+    let others = others.filter_map(|(_, name)| names.accounts.get(name).cloned());
+    let mut lines = built.postings.iter();
+    Some(Around {
+        other_line: other,
         accounts: others.chain([own.clone()]).collect(),
-        own,
-    }
+        own_line: lines.position(|line| line.account.0 == *own),
+        own: own.clone(),
+        transfers: Vec::new(),
+    })
 }
 
 /// Join `row`, which the person says is the other side of each entry in `said`,
-/// with those. `false`, and nothing is changed, when one of those has no id of its
-/// own to find it by.
-pub(crate) fn join_as_said(row: &mut Classified, journal: &Journal, said: &[Maybe]) -> bool {
-    let holders = |id: &str| {
-        let entries = journal.transactions.iter();
-        entries.filter(|entry| ids_of(entry).contains(&id)).count()
+/// with those.
+///
+/// # Errors
+/// `400` when one of those can't be joined without losing something. Nothing is
+/// written then.
+pub(crate) fn join_as_said(
+    row: &mut Classified,
+    journal: &Journal,
+    said: &[Maybe],
+) -> Result<(), AppError> {
+    let refused = |held: &Transaction, why: &str| {
+        let entry = &row.transaction;
+        AppError::BadRequest(format!(
+            "Ledgeline can't join {} {} with the entry you have from {} {}, because {why}. Say \
+             that it isn't the same, and take one of the two out afterwards.",
+            readable_date(&entry.date),
+            entry.description,
+            readable_date(&held.date),
+            held.description
+        ))
     };
-    let sides: Option<Vec<(Side, &Maybe)>> = said
-        .iter()
-        .map(|maybe| {
-            let entry = &journal.transactions[maybe.position];
-            let id = ids_of(entry).into_iter().find(|id| holders(id) == 1)?;
-            let side = Side {
-                id: id.to_string(),
-                entry: entry.clone(),
+    let mut sides: Vec<Side> = Vec::new();
+    for maybe in said {
+        let entry = &journal.transactions[maybe.position];
+        let (line, theirs) = maybe.legs;
+        if !maybe.is_over {
+            let holders = |id: &str| {
+                let entries = journal.transactions.iter();
+                entries.filter(|entry| ids_of(entry).contains(&id)).count()
             };
-            Some((side, maybe))
-        })
-        .collect();
-    let Some(sides) = sides else {
-        return false;
-    };
-    let Some((first, maybe)) = sides.first() else {
-        return false;
-    };
-    let Some(around) = &maybe.over else {
-        row.part_of = Some(PartOf {
-            id: first.id.clone(),
-            line: maybe.legs.1,
+            let id = ids_of(entry).into_iter().find(|id| holders(id) == 1);
+            let id = id.ok_or_else(|| refused(entry, "another entry has the same id"))?;
+            row.part_of = Some(PartOf::new(id.to_string(), entry, theirs));
+            row.classification = RowClassification::Unchanged;
+            row.join = Some(Join::Into);
+            return Ok(());
+        }
+        let is_whole = match (entry.postings.as_slice(), &row.around) {
+            ([first, second], Some(around)) => {
+                let split = &row.transaction.postings[line];
+                let (own, side) = match theirs {
+                    0 => (first, second),
+                    _ => (second, first),
+                };
+                own.account.0 == around.own && is_like(side, split) && !is_said_of_day(own)
+            }
+            _ => false,
+        };
+        if !is_whole {
+            return Err(refused(
+                entry,
+                "you have changed its lines, or given one a date or a balance check",
+            ));
+        }
+        sides.push(Side {
+            entry: entry.clone(),
+            line,
         });
-        row.classification = RowClassification::Unchanged;
-        row.join = Some(Join::Into);
-        return true;
-    };
-    let around = around.clone();
+    }
+    take_over(row, &sides);
     let mut joined = match row.join.take() {
-        Some(Join::Over(sides)) => sides,
+        Some(Join::Over(joined)) => joined,
         _ => Vec::new(),
     };
-    let sides: Vec<(Side, usize)> = sides
-        .into_iter()
-        .map(|(side, maybe)| (side, maybe.legs.0))
-        .collect();
-    take_over(row, &sides, &around);
-    joined.extend(sides.into_iter().map(|(side, _)| side));
+    // The first of all is written over where it is, under what is above it.
+    let gone = &sides[usize::from(joined.is_empty())..];
+    say_above(&mut row.transaction.comment, gone);
+    joined.extend(sides);
     row.join = Some(Join::Over(joined));
-    true
+    Ok(())
+}
+
+/// Whether two lines move the same amount in the same account.
+pub(crate) fn is_like(line: &Posting, other: &Posting) -> bool {
+    line.account == other.account && is_same_amounts(&line.amounts, &other.amounts)
+}
+
+pub(crate) fn is_same_amounts(ours: &[Amount], theirs: &[Amount]) -> bool {
+    let is_same = |(a, b): (&Amount, &Amount)| {
+        a.quantity == b.quantity
+            && a.commodity == b.commodity
+            && a.cost.is_some() == b.cost.is_some()
+    };
+    ours.len() == theirs.len() && ours.iter().zip(theirs).all(is_same)
+}
+
+/// `comment` with `id` after what its first line says.
+pub(crate) fn with_id(comment: &str, id: &str) -> String {
+    let (first, below) = comment.split_once('\n').unwrap_or((comment, ""));
+    let first = first.trim_end();
+    let between = if first.is_empty() { "" } else { ", " };
+    format!("{first}{between}{ID_TAG}: {id}\n{below}")
 }
 
 /// Give `row`, a split, what the transfers in it say: each its id and its notes,
 /// and its line, given with it, the mark and the statement it is on.
-fn take_over(row: &mut Classified, sides: &[(Side, usize)], around: &Around) {
+pub(crate) fn take_over(row: &mut Classified, sides: &[Side]) {
+    let Some(around) = row.around.clone() else {
+        return;
+    };
     let split = &mut row.transaction;
     let mut accounts = split.postings.iter().map(|line| &line.account.0);
     let own_line = accounts.position(|account| *account == around.own);
@@ -1109,7 +1577,7 @@ fn take_over(row: &mut Classified, sides: &[(Side, usize)], around: &Around) {
         own => own,
     };
     let mut lines: Vec<(usize, Status)> = Vec::new();
-    for (Side { entry, .. }, at) in sides {
+    for Side { entry, line: at } in sides {
         let at = *at;
         for posting in &entry.postings {
             if posting.account != split.postings[at].account {
@@ -1160,21 +1628,11 @@ fn take_over(row: &mut Classified, sides: &[(Side, usize)], around: &Around) {
         });
         say(&mut split.comment, &own);
         for id in ids {
-            let (first, below) = split.comment.split_once('\n').unwrap_or_default();
-            split.comment = format!("{first}, {ID_TAG}: {id}\n{below}");
+            split.comment = with_id(&split.comment, id);
         }
         if split.date2.is_none() {
             split.date2.clone_from(&entry.date2);
         }
-    }
-    // The first is written over where it is, under what is above it.
-    let above = sides.iter().skip(1).flat_map(|(side, _)| {
-        let lines = side.entry.preceding_comment.lines();
-        lines.map(|line| line.trim_start_matches([' ', '\t', ';', '#', '*']))
-    });
-    let above: Vec<&str> = above.filter(|line| !line.trim().is_empty()).collect();
-    if !above.is_empty() {
-        say(&mut split.comment, &format!("\n{}\n", above.join("\n")));
     }
     let ours = split.status;
     if lines.iter().all(|(_, mark)| *mark == ours) {
@@ -1188,6 +1646,19 @@ fn take_over(row: &mut Classified, sides: &[(Side, usize)], around: &Around) {
         } else if ours != Status::Unmarked && around.accounts.contains(&posting.account.0) {
             posting.status = ours;
         }
+    }
+}
+
+/// Keep the lines above each of `gone`, entries that aren't written over where they
+/// are, in `comment`.
+pub(crate) fn say_above(comment: &mut String, gone: &[Side]) {
+    let above = gone.iter().flat_map(|side| {
+        let lines = side.entry.preceding_comment.lines();
+        lines.map(|line| line.trim_start_matches([' ', '\t', ';', '#', '*']))
+    });
+    let above: Vec<&str> = above.filter(|line| !line.trim().is_empty()).collect();
+    if !above.is_empty() {
+        say(comment, &format!("\n{}\n", above.join("\n")));
     }
 }
 

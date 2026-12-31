@@ -174,13 +174,17 @@ pub fn with_side(held: &Transaction, line: usize, side: &Transaction) -> String 
     let theirs = of_side(side, |number| said.has_code(number));
     let notes = theirs.note.split(BETWEEN).filter(|note| !said.says(note));
     let own_tags = Comment::of(own).tags;
-    let has = |name: &str| own_tags.iter().any(|(tag, _)| tag == name);
+    // An entry can be of several classes. Of anything else, it says what it says.
+    let has = |name: &str, value: &str| {
+        let mut own = own_tags.iter().filter(|(tag, _)| tag == name);
+        own.any(|(_, own)| name != "class" || own == value)
+    };
     let theirs = Comment {
         note: notes.collect::<Vec<_>>().join(BETWEEN),
         tags: theirs
             .tags
             .into_iter()
-            .filter(|(name, _)| !has(name))
+            .filter(|(name, value)| !has(name, value))
             .collect(),
     };
     with_first_line(own, &with_comment(own, &theirs))
@@ -211,15 +215,26 @@ pub fn both(own: &str, more: &str) -> String {
     }
 }
 
+/// Where `note`, the note of a comment's first line, ends in it. A tag can say the
+/// same, so that is only at its start or its end.
+fn end_of(line: &str, note: &str) -> Option<usize> {
+    match note {
+        "" => None,
+        note if line.starts_with(note) => Some(note.len()),
+        note if line.ends_with(note) => Some(line.len()),
+        _ => None,
+    }
+}
+
 /// The first line of `own`, a comment, with `theirs` in it.
 fn with_comment(own: &str, theirs: &Comment) -> String {
     let first = own.lines().next().unwrap_or_default().trim();
     let before = Comment::of(first).note;
     // After the note that is there, and before the tags.
-    let text = match first.find(&before) {
+    let text = match end_of(first, &before) {
         _ if theirs.note.is_empty() => first.to_string(),
-        Some(at) if !before.is_empty() => {
-            let (note, tags) = first.split_at(at + before.len());
+        Some(at) => {
+            let (note, tags) = first.split_at(at);
             format!("{note}{BETWEEN}{}{tags}", theirs.note)
         }
         _ => joined(&theirs.note, first),
@@ -547,9 +562,9 @@ fn fill(held: &str, theirs: &Comment, said: &Written) -> Filled {
             line = joined(&theirs.note, tags);
             filled.added.push(detail(&theirs.note));
         } else if let Some(rest) = begun
-            && let Some(at) = line.find(own.note.as_str())
+            && let Some(at) = end_of(&line, &own.note)
         {
-            line.insert_str(at + own.note.len(), rest);
+            line.insert_str(at, rest);
             filled.added.push(detail(&rest[BETWEEN.len()..]));
         } else {
             filled.kept.push(detail(&theirs.note));

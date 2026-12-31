@@ -718,6 +718,34 @@ fn marks_can_be_recorded_on_books_that_hold_every_entry_already() {
     assert_eq!(books.text(), written);
 }
 
+/// Two equal lines of a day can stand in for each other: a file that has the mark
+/// on the other one says nothing new. Another amount or day is another line.
+#[test]
+fn a_mark_that_moves_between_equal_lines_changes_nothing() {
+    let day = |first: &str, second: &str, amount: &str, date: &str| {
+        [
+            entry("2026-01-05", "first", first, "100.00"),
+            entry(date, "second", second, amount),
+        ]
+        .concat()
+    };
+    for (amount, date, is_alike) in [
+        ("100.00", "2026-01-05", true),
+        ("90.00", "2026-01-05", false),
+        ("100.00", "2026-01-04", false),
+    ] {
+        let mut books = editor("commodity $1,000.00\n");
+        import(&mut books, &day("* ", "", amount, date));
+        let written = books.text();
+        import(&mut books, &day("", "* ", amount, date));
+        assert_eq!(books.text() == written, is_alike, "{}", books.text());
+        // A second mark is something new.
+        import(&mut books, &day("* ", "* ", amount, date));
+        assert_eq!(reconciled(books.journal(), CHECKING).len(), 2);
+        assert_checks_pass(books.journal());
+    }
+}
+
 #[test]
 fn a_reconciled_line_of_units_is_tagged_without_a_checkpoint() {
     let mut books = editor("");

@@ -241,6 +241,7 @@ impl Check {
 #[derive(Debug, Default)]
 pub struct Entries<'a> {
     by_id: HashMap<&'a str, Vec<&'a Transaction>>,
+    others: Vec<&'a Transaction>,
 }
 
 impl<'a> Entries<'a> {
@@ -252,7 +253,20 @@ impl<'a> Entries<'a> {
                 by_id.entry(id.trim()).or_default().push(txn);
             }
         }
-        Self { by_id }
+        Self {
+            by_id,
+            others: Vec::new(),
+        }
+    }
+
+    /// These, and all that the journal has: one of several that say the same can
+    /// have the id of another.
+    #[must_use]
+    pub fn among(self, others: impl IntoIterator<Item = &'a Transaction>) -> Self {
+        Self {
+            others: others.into_iter().collect(),
+            ..self
+        }
     }
 
     /// These, and `txn` known by `id` as well.
@@ -403,10 +417,14 @@ pub struct Known<'a> {
 }
 
 /// The records, by their first lines, that have an entry and no line in it: the
-/// one they need is another record's.
+/// one they need is another record's. One of an entry that was there before can
+/// have been moved to another account since, and one that says the same can stand
+/// in for it.
 fn without_a_line(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> HashSet<usize> {
-    let mut used: HashSet<(*const Transaction, usize)> = HashSet::new();
-    let mut unpaired = Vec::new();
+    let mut records: Vec<(usize, Lines<'_>)> = Vec::new();
+    let mut options: Vec<Vec<LineAt>> = Vec::new();
+    let mut moved: Vec<Vec<LineAt>> = Vec::new();
+    let mut wanted: Vec<(&str, &str, Dec)> = Vec::new();
     for place in &parsed.places {
         let id = place.id.as_str();
         let is_changed = known.edited.contains(id) || known.matched.contains(id);
@@ -417,35 +435,101 @@ fn without_a_line(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) 
         ) else {
             continue;
         };
-        let lines: Vec<((*const Transaction, usize), &Posting)> = holders
+        let (lines, elsewhere): (Lines<'_>, Lines<'_>) = holders
             .iter()
             .flat_map(|&entry| {
                 let lines = entry.postings.iter().enumerate();
                 lines.map(move |(at, line)| ((std::ptr::from_ref(entry), at), line))
             })
-            .filter(|(_, line)| line.account.0 == *account)
-            .collect();
-        let free = lines.iter().find(|(at, line)| {
-            let is_all = matches!(line.amounts.as_slice(), [only]
-                if only.cost.is_none() && only.quantity == place.amount);
-            is_all && !used.contains(at)
-        });
-        match free {
-            Some((at, _)) => {
-                used.insert(*at);
-            }
-            None => unpaired.push((place.line, lines)),
-        }
+            .partition(|(_, line)| line.account.0 == *account);
+        let is_all = |line: &Posting| only_quantity(line) == Some(place.amount);
+        let whole = lines.iter().filter(|(_, line)| is_all(line));
+        options.push(whole.map(|(at, _)| *at).collect());
+        // All of it somewhere else, or some of it in a part of the account.
+        let is_out = |amount: Dec| amount < Dec::zero();
+        let is_some = |line: &Posting| {
+            let part = line.account.0.strip_prefix(account.as_str());
+            part.is_some_and(|part| part.starts_with(':'))
+                && only_quantity(line).is_some_and(|part| is_out(part) == is_out(place.amount))
+        };
+        let gone = elsewhere.iter();
+        let gone =
+            gone.filter(|(_, line)| known.earlier.contains(id) && (is_all(line) || is_some(line)));
+        moved.push(gone.map(|(at, _)| *at).collect());
+        let date = holders.first().map_or("", |entry| entry.date.as_str());
+        wanted.push((date, account, place.amount));
+        records.push((place.line, lines));
     }
+    let mut used: HashMap<LineAt, usize> = HashMap::new();
+    let unpaired: Vec<usize> = (0..options.len())
+        .filter(|&at| !give_a_line(at, &options, &mut used, &mut HashSet::new()))
+        .collect();
     // One with an amount of its own there is the record's, and was changed.
-    let is_taken = |lines: &[((*const Transaction, usize), &Posting)]| {
-        !lines.is_empty() && lines.iter().all(|(at, _)| used.contains(at))
-    };
-    let unpaired = unpaired.into_iter();
-    unpaired
-        .filter(|(_, lines)| is_taken(lines))
-        .map(|(line, _)| line)
+    let is_taken =
+        |lines: &Lines<'_>| !lines.is_empty() && lines.iter().all(|(at, _)| used.contains_key(at));
+    let taken: Vec<usize> = unpaired
+        .into_iter()
+        .filter(|&at| is_taken(&records[at].1))
+        .collect();
+    taken
+        .into_iter()
+        .filter(|&at| {
+            if give_a_line(at, &moved, &mut used, &mut HashSet::new()) {
+                return false;
+            }
+            let (date, account, amount) = wanted[at];
+            let same_day = entries.others.iter().filter(|entry| entry.date == date);
+            let mut alike = same_day.flat_map(|&entry| {
+                let lines = entry.postings.iter().enumerate();
+                let lines = lines.filter(|(_, line)| {
+                    line.account.0 == account && only_quantity(line) == Some(amount)
+                });
+                lines.map(move |(at, _)| (std::ptr::from_ref(entry), at))
+            });
+            let free = alike.find(|line| !used.contains_key(line));
+            free.is_none_or(|line| used.insert(line, at).is_some())
+        })
+        .map(|at| records[at].0)
         .collect()
+}
+
+/// What `line` moves, if that is one amount with no cost.
+fn only_quantity(line: &Posting) -> Option<Dec> {
+    match line.amounts.as_slice() {
+        [only] if only.cost.is_none() => Some(only.quantity),
+        _ => None,
+    }
+}
+
+/// A line of an entry, by which entry that is and its place there.
+type LineAt = (*const Transaction, usize);
+type Lines<'a> = Vec<(LineAt, &'a Posting)>;
+
+/// Give record `at` one of its `options` that no other has. One that has it can
+/// take another: several records can have one id, or be in one entry.
+fn give_a_line(
+    at: usize,
+    options: &[Vec<LineAt>],
+    used: &mut HashMap<LineAt, usize>,
+    tried: &mut HashSet<LineAt>,
+) -> bool {
+    if let Some(line) = options[at].iter().find(|line| !used.contains_key(line)) {
+        used.insert(*line, at);
+        return true;
+    }
+    options[at].iter().any(|line| {
+        if !tried.insert(*line) {
+            return false;
+        }
+        let is_free = match used.get(line).copied() {
+            Some(other) => give_a_line(other, options, used, tried),
+            None => true,
+        };
+        if is_free {
+            used.insert(*line, at);
+        }
+        is_free
+    })
 }
 
 /// Compare what `parsed`'s file holds with `entries`.

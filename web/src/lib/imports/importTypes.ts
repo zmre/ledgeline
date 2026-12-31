@@ -504,6 +504,10 @@ export interface SimilarEntry {
     readonly same: readonly ("payee" | "date" | "amount" | "transfer")[];
     /** The new one takes the place of the journal's when they are the same, so it is added all the same. */
     readonly replaces: boolean;
+    /** The new one isn't added unless the user says that it is another. */
+    readonly leftOut: boolean;
+    /** What saying that they are the same does, in a sentence or a few. */
+    readonly ifSame: string;
 }
 
 /** `POST /api/import/qb-journal/{stageId}/similar`: one page of them. */
