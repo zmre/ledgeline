@@ -220,6 +220,27 @@ file holds the right balance) doesn't stop the import. The preview says why.
 The day is the request's `balanceDate`, else the one the file gives (OFX `DTASOF`), else that of
 its newest row.
 
+### New rows in a reconciled period
+
+`statement.rs` runs `reconcile::keep` over the same copy for every import, whether or not there is
+a statement balance to check. A new row dated in a reconciled period is tagged `outstanding:` with
+the first statement that covers it, and the balance check of that day is corrected. Only the
+figure changes (`EditOp::SetAssertedQuantity`), in the number style it had. A statement that was
+already off isn't corrected.
+
+`corrected` on the dry run and the commit lists each such account, the statement's date and a
+sentence to show. `ledgeline import` prints the sentence.
+
+Three things refuse the import, because hledger wouldn't read the journal afterwards:
+
+- a balance somebody wrote would fail;
+- an entry whose amount hledger works out from a balance would stop adding up;
+- the bank's running balance, which a `balance` field puts on the new rows, doesn't match
+  (`KeepError::BankBalance`). Entries the bank hasn't seen can explain that, so the message says
+  so and names the field.
+
+Any error after the journal is locked reads the files from disk again before it returns.
+
 ### Why it reads the root
 
 Reading the target instead caused two failures, and the second is worse:

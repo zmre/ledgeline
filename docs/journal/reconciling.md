@@ -114,7 +114,7 @@ If you change its amount, date or account, delete it, or add an entry to a perio
 - **Save it anyway** appears when neither of those can be done, for example when a later statement was reconciled too. The statement stops matching, hledger may refuse the journal, and [Problems](problems.md#reconciled-period-changed) lists it until you put it right.
 - **Don't save**, or **Don't delete**, leaves everything as it was.
 
-An import never asks about new entries. One dated in a reconciled period wasn't on that statement, so Ledgeline tags it `outstanding:`, corrects the balance recorded for that day, and the entry waits for the next statement. If you know it is a duplicate, delete it. An import that changes an entry on a statement you reconciled does ask first. From a terminal, [`ledgeline import`](../cli/ledgeline.md#import) refuses that unless you give `--into-reconciled`.
+An import never asks about new entries. One dated in a reconciled period wasn't on that statement, so Ledgeline tags it `outstanding:`, corrects the balance recorded for that day, and the entry waits for the next statement. The import names each account it did that to. A statement that already didn't match is left alone. If you know it is a duplicate, delete it. An import that changes an entry on a statement you reconciled does ask first. From a terminal, [`ledgeline import`](../cli/ledgeline.md#import) refuses that unless you give `--into-reconciled`.
 
 Ledgeline can't ask when the change comes from a text editor. The account is then marked **Changed since**, and Problems reports it. Open the account to see how far off it is and which entry probably did it. From there you can say that it wasn't on that statement, delete it as a duplicate, or reopen the statement.
 

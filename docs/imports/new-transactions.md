@@ -162,9 +162,11 @@ hledger reads `%` followed by a letter, digit, `_` or `-` in a rule's value as a
 
 Press **Write changes**. Ledgeline appends the text you just saw, unaltered, to the journal you chose. It applies any review edits to transactions already in the journal in the same write. It then tells hledger to record the import so the same rows aren't proposed again. If that last step fails, Ledgeline restores the journal to how it was and reports the whole import as failed.
 
-New transactions can belong to a period you have already [reconciled](../journal/reconciling.md). They weren't on that statement, so Ledgeline tags them `outstanding:` and corrects the balance recorded for that day. They wait for the next statement, where a duplicate stands out because the bank never has it. If a review edit changes an entry that was on a statement, Ledgeline asks first, because that statement would stop adding up.
+New transactions can belong to a period you have already [reconciled](../journal/reconciling.md). They weren't on that statement, so Ledgeline tags them `outstanding:` and corrects the balance recorded for that day. They wait for the next statement, where a duplicate stands out because the bank never has it. The preview names each account this happens to, and so does the result. A statement that already didn't match is left alone. If a review edit changes an entry that was on a statement, Ledgeline asks first, because that statement would stop adding up.
 
-If you wrote a balance in the journal yourself (`= $500.00`) and the new transactions would make it wrong, nothing is imported, and the message says which balance it is. hledger would refuse to read the journal otherwise.
+If you wrote a balance in the journal yourself (`= $500.00`) and the new transactions would make it wrong, nothing is imported, and the message says which balance it is. hledger would refuse to read the journal otherwise. This includes a balance on a line with no amount (`assets:checking    = $500.00`).
+
+A rules file can also take the running balance from the bank's file, with a `balance` field. hledger then compares it with your journal on every row. Nothing is imported if they differ, and the message says it is the bank's figure. The usual reason is an entry the bank hasn't seen, such as a check that hasn't cleared, or an opening balance your journal doesn't have. To import without comparing the two, take the `balance` field out of the rules file.
 
 The result panel lists every file it wrote.
 
