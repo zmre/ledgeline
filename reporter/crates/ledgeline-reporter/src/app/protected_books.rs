@@ -2,6 +2,7 @@
 //! unlock page opens and closes books in ([`ledgeline_shell::locked_books`]).
 
 use std::path::Path;
+use std::sync::Arc;
 
 use ledgeline_shell::locked_books::{BookDirs, BooksHost, ProtectedBooks};
 
@@ -54,6 +55,8 @@ impl AppState {
     ) -> Self {
         #[cfg(feature = "sync")]
         self.sync().stage_with_the_books(&books);
+        let track = Arc::clone(&self.inner.track);
+        books.on_left(move || track.clear_undo());
         let protected = Protected {
             books,
             runtime: Some(runtime),

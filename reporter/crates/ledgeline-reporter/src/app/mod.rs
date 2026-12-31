@@ -180,6 +180,7 @@ struct Shared {
     /// Books in a file with a password: unavailable unless the boot gives it
     /// them ([`AppState::with_protected_books`]).
     protected: OnceLock<protected_books::Protected>,
+    track: Arc<track::TrackState>,
     theme: ThemeName,
     /// Reporter's MBR page templates, written at startup;
     /// `None` when they couldn't be, and MBR's own (with chrome) are used.
@@ -247,6 +248,7 @@ impl AppState {
                     "CARGO_PKG_VERSION"
                 ))),
                 protected: OnceLock::new(),
+                track: Arc::default(),
                 theme: Arc::new(RwLock::new("default".to_string())),
                 page_templates,
                 gui,
@@ -535,7 +537,7 @@ pub(crate) fn router(
 /// [`router`] around a gate the caller keeps too (the CLI's export mints
 /// its link from it).
 pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<MbrGate>) -> Router {
-    let api = api::token_routes();
+    let api = api::token_routes(Arc::clone(&state.inner.track));
     // `/api/ai/*`, behind the same token.
     #[cfg(feature = "ai")]
     let api = api.merge(crate::ai::routes());

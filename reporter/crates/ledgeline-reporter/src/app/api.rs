@@ -122,7 +122,7 @@ impl From<UiPrefsError> for ApiError {
 pub(crate) type ApiResult = Result<Response, ApiError>;
 
 /// The routes that need the token (state still to be supplied).
-pub(crate) fn token_routes() -> Router<AppState> {
+pub(crate) fn token_routes(track: Arc<super::track::TrackState>) -> Router<AppState> {
     Router::new()
         .route("/api/version", get(version))
         .route("/api/session", post(session))
@@ -148,7 +148,7 @@ pub(crate) fn token_routes() -> Router<AppState> {
         // The dashboard layout editor.
         .merge(super::layout::routes())
         // Track's routes and the accounts editor's.
-        .merge(super::track::routes())
+        .merge(super::track::routes(track))
         // Open sample…
         .merge(super::samples::routes())
         // "Edit markdown" in the user's own editor: the POST starts a

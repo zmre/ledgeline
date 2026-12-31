@@ -217,3 +217,40 @@ async fn an_editor_works_outside_protected_books() {
         .await;
     assert_eq!(editors_folder(), "/");
 }
+
+/// What Track can undo holds what was in the books.
+#[tokio::test(flavor = "multi_thread")]
+async fn locking_forgets_what_track_could_undo() {
+    let app = app();
+    let inside = app
+        .world
+        .root()
+        .join(".locked/Our Books/Books/main.journal");
+    let journal = format!("account fitness:run  ; track:sum\n\n{JOURNAL}");
+    std::fs::write(inside, &journal).expect("a file");
+    app.post("/api/open", json!({ "path": app.file })).await;
+    app.unlock(PASSWORD).await;
+    let run = json!({ "tracker": "fitness:run", "value": "3", "date": "2026-12-07", "today": "2026-12-07" });
+    let log = async || app.post("/api/track/log", run.clone()).await["undo"].clone();
+    let undo = async |token: Value| {
+        let body = Some(json!({ "undo": token }));
+        json_of(&app.router, request("POST", "/api/track/undo", body, true)).await
+    };
+
+    // Not when they stay open.
+    let kept = log().await;
+    let broken = app.world.root().join(".broken");
+    std::fs::write(&broken, "").expect("broken");
+    let failed = app.post("/api/locked-books/lock", json!({})).await;
+    assert_eq!(failed["result"], "failed", "{failed}");
+    std::fs::remove_file(&broken).expect("mended");
+    let (status, answer) = undo(kept).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let gone = log().await;
+    let locked = app.post("/api/locked-books/lock", json!({})).await;
+    assert_eq!(locked["result"], "ok", "{locked}");
+    app.unlock(PASSWORD).await;
+    let (status, answer) = undo(gone).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+}
