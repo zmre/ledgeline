@@ -736,7 +736,14 @@ impl<'a> Naming<'a> {
     ) -> (DeclareBatch, Vec<String>) {
         let mut plan = source_names::plan(journal, parsed, self.list, mode, &self.mapping);
         let left = std::mem::take(&mut plan.not_remembered);
-        (self.batch.clone().with_names(plan), left)
+        let mut batch = self.batch.clone();
+        if mode == NameMode::Keep && self.list.is_some() && batch.changes.is_empty() {
+            // The list's tags for accounts declared already. Only a chosen
+            // account can be refused, and there are none.
+            batch.changes = crate::qb_accounts_api::keep_batch(journal, parsed, self.list, &[])
+                .map_or_else(|_| Vec::new(), |tags| tags.changes);
+        }
+        (batch.with_names(plan), left)
     }
 }
 
