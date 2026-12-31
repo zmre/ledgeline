@@ -286,22 +286,23 @@ test("reports: cash flow takes From/To, adds a Total column, and Interval = Tota
     await expect(page).toHaveURL(/tab=cf&from=2025-08-01&to=2026-07-08&interval=monthly/);
 
     // Twelve months, then a Total summing everything to its left. The
-    // statement reconciles to cash, so its Net change in cash is
-    // the same $17,586.07 the old per-account view's Net row printed —
-    // `hledger bal type:C -b 2025-08-01 -e 2026-07-09`.
+    // statement reconciles to cash in $, the books' main money: $48,435.99 at
+    // the end less $31,292.49 at the start, each at that day's rates —
+    // `hledger bal type:C -e 2026-07-09 --value=2026-07-08,$` and
+    // `hledger bal type:C -e 2025-08-01 --value=2025-07-31,$`.
     const headers = page.getByTestId("cf-section-operating").locator("thead th:not(:first-child)");
     await expect(headers.first()).toHaveText("Aug 2025");
     await expect(headers.nth(11)).toHaveText("Jul 2026");
     await expect(headers.nth(12)).toHaveText("Total");
     const net = page.getByTestId("cf-net-change");
-    await expect(net.locator("td").last()).toContainText("$17,586.07");
+    await expect(net.locator("td").last()).toContainText("$17,143.50");
 
     // Interval = Total: ONE column, and the chart asks for a wider range
     // instead of drawing a single point.
     await page.getByLabel("Interval").selectOption("total");
     await expect(headers).toHaveText(["Amount"]);
     await expect(net.locator("td")).toHaveCount(1);
-    await expect(net.locator("td")).toContainText("$17,586.07");
+    await expect(net.locator("td")).toContainText("$17,143.50");
     await expect(page.getByTestId("cashflow-chart-empty")).toContainText("Only one period");
 
     // Net Worth keeps End + Periods and never offers Total.
@@ -410,16 +411,20 @@ test("reports: net worth and cash flow draw their charts above the tables", asyn
 
     // Cash flow: one stacked series per activity, plus the effect of
     // exchange rates (the May dollars-to-euros change), and no breakdown
-    // toggle. Euros cannot be drawn on the $ axis, and neither can the 5 GLD
-    // that sample.journal moves in from equity with no cost (one of its
-    // deliberate problems); the note names both.
+    // toggle. In $, the books' main money, every amount can be drawn.
     await page.getByRole("tab", {name: "Cash Flow"}).click();
     const cash = page.getByTestId("cashflow-chart-panel");
     await expect(cash.getByTestId("cashflow-chart-legend").locator("li")).toContainText(["Operating", "Investing", "Exchange rates", "Net change in cash"]);
-    await expect(cash.getByTestId("cashflow-chart-omitted")).toContainText("EUR, GLD not shown");
+    await expect(cash.getByTestId("cashflow-chart-omitted")).toHaveCount(0);
     await expect(cash.getByRole("radiogroup")).toHaveCount(0);
     // The cash detail under the statement is open by default.
     await expect(page.locator('[data-testid="cf-cash-ending"] tr[data-account="assets:bank:checking"]')).toBeVisible();
+
+    // As recorded, euros cannot be drawn on the $ axis, and neither can the 5
+    // GLD that sample.journal moves in from equity with no cost (one of its
+    // deliberate problems); the note names both.
+    await page.goto("/reports?tab=cf&show=recorded");
+    await expect(cash.getByTestId("cashflow-chart-omitted")).toContainText("EUR, GLD not shown");
 });
 
 test("reports: the net worth tooltip names the segment under the pointer, else the column top to bottom", async ({page}) => {
