@@ -15,6 +15,7 @@ use crate::AppState;
 use crate::edit_api::lock_editor;
 use crate::error::AppError;
 use crate::import_marks::money;
+use crate::import_transfers::Join;
 use crate::qb_journal_api::{Classified, commodity_for, reported, staged_text};
 use crate::redact::Redactor;
 
@@ -61,6 +62,13 @@ pub(crate) fn before(
     for row in &matched {
         if let Some(same) = &row.same {
             entries.know_as(&row.id, &journal.transactions[same.position_in(journal)?]);
+        }
+    }
+    for row in &held {
+        if let Some(Join::Into(id)) = &row.join
+            && let Some((entry, _)) = index.get(id)
+        {
+            entries.know_as(&row.id, entry);
         }
     }
     let known = Known {

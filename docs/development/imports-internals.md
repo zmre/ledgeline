@@ -1183,6 +1183,8 @@ A commit leaves out only what it names: `"same": [{"id": "qif-2f03a57c7b60d46d",
 
 `import/lookalikes.rs` finds the pairs: the amount and the account have to be equal, and each entry is in one pair at most, the most alike first. `import_similar.rs` says which of the journal's entries it may look at. One with an id that the same source could have made (`ImportSource::can_have_made`) is never one of them, nor is one that can't be edited.
 
+**A transfer from two files.** `import_transfers::join` runs on the built entries of a QIF file, and follows the rule `qif_import::mirrored` has for one file. A plain transfer that is a line of a split in the journal is `Join::Into` it: it counts as unchanged, and the journal's entry gets its id. A split with transfers in it that the journal has is `Join::Over` them: it counts as new, is written over the first and the rest are deleted, all in the one save. The merged entry is made before the preview, so a review shows and edits what will be written. An entry with the ids of several sides is never updated from a plain one, which knows less.
+
 **Problems.** `GET …/problems?offset=200&limit=200` has the next ones after the preview's, in the same two fields, `problemCount` and `problems`. The limits are the same as for entries.
 
 **Reading the file again.** `PUT …` takes the corrected file as the upload that staged it did: its bytes, with its name in `X-Ledgeline-Filename`. The stage keeps its id and its Account List, so the answers made so far still apply.

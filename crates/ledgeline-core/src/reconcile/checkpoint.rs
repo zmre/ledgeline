@@ -279,6 +279,13 @@ pub(crate) fn quantity_in(posting: &Posting, commodity: &Commodity) -> Result<De
         .try_fold(Dec::zero(), |total, amount| total.add(amount.quantity))
 }
 
+/// Whether `posting` says itself which statement it is on, with
+/// `reconciled:DATE`.
+#[must_use]
+pub fn names_its_statement(posting: &Posting) -> bool {
+    matches!(OwnTag::of(posting), OwnTag::Reconciled(_))
+}
+
 /// Whether `txn` closes a statement period, rather than recording money.
 #[must_use]
 pub fn is_checkpoint(txn: &Transaction) -> bool {

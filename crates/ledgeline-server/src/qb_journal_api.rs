@@ -104,6 +104,7 @@ use crate::import_fixes::{ProblemIds, WireFix, WireProblems};
 use crate::import_marks::{self, Marks, PlannedMarks, WireMarks};
 use crate::import_review::{StagedEdit, StagedText, WireQbOverride};
 use crate::import_similar::{self, SameAs, WireSame, WireSimilar};
+use crate::import_transfers::{self, Join};
 use crate::qb_accounts_api::{DeclareBatch, WireQbDeclared};
 use crate::redact::Redactor;
 use crate::review_api::BatchEditIn;
@@ -1158,6 +1159,14 @@ fn preview_of(
     let (id_matches, review, marks, fill, similar, arrival) = if unmapped.is_empty() {
         let (declaring, _) = naming.declarations(journal, original, mode);
         let mut built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
+        import_transfers::join(
+            parsed,
+            |name| names.resolve(name),
+            journal,
+            &index,
+            import_marks::editable_from(&snapshot),
+            &mut built,
+        );
         let similar = import_similar::find(&snapshot, original.source, &built);
         import_similar::mark_all(journal, &mut built, &similar);
         let built = built;
@@ -1481,6 +1490,8 @@ pub(crate) struct Classified {
     /// The journal's entry that this new one is, as the user said: it is known
     /// by this id from then on, and nothing is added.
     pub(crate) same: Option<SameAs>,
+    /// How it goes with the other side of its transfer, which the journal has.
+    pub(crate) join: Option<Join>,
 }
 
 impl Classified {
@@ -1550,6 +1561,7 @@ fn build_and_classify(
                 classification,
                 noted,
                 same: None,
+                join: None,
                 flags: reconciled
                     .into_iter()
                     .map(|flag| parsed.source.marks_reconciled().then_some(flag))
@@ -2398,7 +2410,7 @@ fn commit_scoped(
         arrival,
         arrival_failed,
         balances,
-        imported: written.imported,
+        imported: built.iter().filter(|row| row.is_added()).count(),
         updated: written.replaced_ids.len(),
         updated_ids: written
             .replaced_ids
@@ -2693,7 +2705,15 @@ pub(crate) fn classify_parsed(
         }
     }
     let (declaring, _) = naming.declarations(&snapshot.raw, original, mode);
-    let built = build_and_classify(&snapshot.raw, &index, &names, parsed, &declaring.declare)?;
+    let mut built = build_and_classify(&snapshot.raw, &index, &names, parsed, &declaring.declare)?;
+    import_transfers::join(
+        parsed,
+        |name| names.resolve(name),
+        &snapshot.raw,
+        &index,
+        import_marks::editable_from(&snapshot),
+        &mut built,
+    );
     let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
     drop(names);
     Ok(ClassifiedExport {

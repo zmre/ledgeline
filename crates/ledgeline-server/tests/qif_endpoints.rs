@@ -463,10 +463,7 @@ async fn a_bank_account_is_in_money_after_a_brokerages_file() {
     .expect("written");
     let tree = Tree::with_journal(&tree.journal_text());
     let checking = registers(&[("Checking", &record("1/6/26", "-7.00", "", "Lunch", "Food"))]);
-    for file in [&broker, &checking] {
-        let stage_id = stage_text(&tree, file).await;
-        commit(&tree, &stage_id).await;
-    }
+    import_all(&tree, &[&broker, &checking]).await;
     let text = tree.journal_text();
     assert!(text.contains("7 ACME @ $10.00"), "{text}");
     assert!(text.contains("assets:bank:checking  $-7.00"), "{text}");
@@ -2256,4 +2253,322 @@ async fn an_entry_in_a_file_that_is_not_changed_is_never_the_same() {
     let records = [record("2/12'25", "-30.00", "", "Garden Shop", "Food")];
     assert_eq!(alike(&tree, &records).await, (json!(0), json!(1)));
     drop(outside);
+}
+
+// ---------------------------------------------------------------------------
+// A transfer whose two sides are in two files
+// ---------------------------------------------------------------------------
+
+/// Import each of `files` in turn, and look at the books after each.
+async fn import_all(tree: &Tree, files: &[&str]) -> Vec<Value> {
+    let mut results = Vec::new();
+    for file in files {
+        let stage_id = stage_text(tree, file).await;
+        results.push(commit(tree, &stage_id).await);
+        sound(tree);
+    }
+    results
+}
+
+/// What `account` holds in `tree`'s journal, as `$` cents.
+fn held_in(tree: &Tree, account: &str) -> String {
+    let journal = sound(tree);
+    let postings = journal.transactions.iter().flat_map(|txn| &txn.postings);
+    postings
+        .filter(|posting| posting.account.0 == account)
+        .flat_map(|posting| &posting.amounts)
+        .try_fold(ledgeline_core::Dec::zero(), |sum, a| sum.add(a.quantity))
+        .expect("adds up")
+        .normalized()
+        .plain()
+}
+
+/// Nothing in `files` is new to `tree`, or differs from what it has, even when
+/// each is brought up to date from the file.
+async fn assert_all_there(tree: &Tree, files: &[&str]) {
+    let before = tree.journal_text();
+    for file in files {
+        let stage_id = stage_text(tree, file).await;
+        let shown = preview(tree, &stage_id).await;
+        assert_eq!(shown["idMatches"]["new"], 0, "{shown}\n{before}");
+        assert_eq!(
+            shown["idMatches"]["conflicting"],
+            json!([]),
+            "{shown}\n{before}"
+        );
+        assert_eq!(shown["similar"], 0, "{shown}");
+        let body = json!({"stageId": stage_id, "updateChanged": true});
+        let (status, said) = with_json(tree, "POST", "/api/import/qb-journal/commit", body).await;
+        assert_eq!(status, StatusCode::OK, "{said}");
+        assert_eq!(tree.journal_text(), before);
+    }
+}
+
+/// A paycheck that puts some of itself in savings.
+fn split_paycheck(mark: &str) -> String {
+    format!(
+        "D1/5/26\nT900.00\nC{mark}\nPAcme Payroll\nS[Savings]\nESet aside\n$-100.00\nSSalary\n\
+         $1000.00\n^\n"
+    )
+}
+
+fn into_savings(mark: &str) -> String {
+    record("1/5/26", "100.00", mark, "From checking", "[Checking]")
+}
+
+#[tokio::test]
+async fn a_split_transfer_from_two_files_is_written_once() {
+    let checking = registers(&[("Checking", &split_paycheck(""))]);
+    let savings = registers(&[("Savings", &into_savings(""))]);
+    for files in [[&*checking, &*savings], [&*savings, &*checking]] {
+        let tree = Tree::with_journal(RECONCILE_ALIASES);
+        let results = import_all(&tree, &files).await;
+        let text = tree.journal_text();
+        assert_eq!(held_in(&tree, "assets:bank:savings"), "100", "{text}");
+        assert_eq!(held_in(&tree, "assets:bank:checking"), "900", "{text}");
+        assert_eq!(held_in(&tree, "income:salary"), "-1000", "{text}");
+        assert_eq!(text.matches("2026-01-05").count(), 1, "{text}");
+        assert_eq!(
+            text.matches("id: qif-").count() + text.matches("id:qif-").count(),
+            2
+        );
+        assert!(text.contains("2026-01-05 Acme Payroll"), "{text}");
+        assert!(text.contains("Set aside"), "{text}");
+        for result in &results {
+            assert_eq!(result["updated"], 0, "{result}");
+            assert_eq!(result["same"], 0, "{result}");
+        }
+        assert_all_there(&tree, &files).await;
+    }
+}
+
+/// In one file they are joined too: importing one side's file afterwards adds
+/// nothing.
+#[tokio::test]
+async fn one_side_of_a_transfer_joined_in_one_file_is_known_in_another() {
+    let both = registers(&[
+        ("Checking", &split_paycheck("")),
+        ("Savings", &into_savings("")),
+    ]);
+    let savings = registers(&[("Savings", &into_savings(""))]);
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    import_all(&tree, &[&both, &savings]).await;
+    assert_eq!(held_in(&tree, "assets:bank:savings"), "100");
+    assert_all_there(&tree, &[&both, &savings]).await;
+}
+
+#[tokio::test]
+async fn each_of_two_equal_transfers_on_a_day_is_joined_once() {
+    // One in a paycheck, one by itself.
+    let checking = registers(&[(
+        "Checking",
+        &[
+            split_paycheck(""),
+            record("1/5/26", "-100.00", "", "To savings", "[Savings]"),
+        ]
+        .concat(),
+    )]);
+    let savings = registers(&[("Savings", &into_savings("").repeat(2))]);
+    // Two lines of one paycheck, which say the same.
+    let twice = registers(&[(
+        "Checking",
+        "D1/5/26\nT800.00\nPAcme Payroll\nS[Savings]\n$-100.00\nS[Savings]\n$-100.00\nSSalary\n\
+         $1000.00\n^\n",
+    )]);
+    for checking in [&*checking, &*twice] {
+        for files in [[checking, &*savings], [&*savings, checking]] {
+            let tree = Tree::with_journal(RECONCILE_ALIASES);
+            import_all(&tree, &files).await;
+            let text = tree.journal_text();
+            assert_eq!(held_in(&tree, "assets:bank:savings"), "200", "{text}");
+            assert_eq!(held_in(&tree, "assets:bank:checking"), "800", "{text}");
+            assert_all_there(&tree, &files).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_second_transfer_of_the_same_amount_is_added() {
+    let checking = registers(&[("Checking", &split_paycheck(""))]);
+    // Its other side isn't in the checking file, and one is of another day.
+    let savings = registers(&[(
+        "Savings",
+        &[
+            into_savings("").repeat(2),
+            record("1/6/26", "100.00", "", "From checking", "[Checking]"),
+            record("1/5/26", "100.00", "", "Interest", "Salary"),
+        ]
+        .concat(),
+    )]);
+    for files in [[&*checking, &*savings], [&*savings, &*checking]] {
+        let tree = Tree::with_journal(RECONCILE_ALIASES);
+        import_all(&tree, &files).await;
+        let text = tree.journal_text();
+        assert_eq!(held_in(&tree, "assets:bank:savings"), "400", "{text}");
+        assert_eq!(held_in(&tree, "assets:bank:checking"), "700", "{text}");
+        assert_all_there(&tree, &files).await;
+    }
+}
+
+#[tokio::test]
+async fn a_split_into_two_accounts_is_joined_with_a_file_of_each() {
+    let checking = registers(&[(
+        "Checking",
+        "D1/5/26\nT700.00\nPAcme Payroll\nS[Savings]\n$-100.00\nS[Broker]\n$-200.00\nSSalary\n\
+         $1000.00\n^\n",
+    )]);
+    let savings = registers(&[("Savings", &into_savings(""))]);
+    let broker = registers(&[(
+        "Broker",
+        &record("1/5/26", "200.00", "", "Contribution", "[Checking]"),
+    )]);
+    let journal = format!("alias Broker = assets:broker\n{RECONCILE_ALIASES}");
+    for files in [
+        [&*checking, &*savings, &*broker],
+        [&*savings, &*broker, &*checking],
+        [&*savings, &*checking, &*broker],
+    ] {
+        let tree = Tree::with_journal(&journal);
+        import_all(&tree, &files).await;
+        let text = tree.journal_text();
+        assert_eq!(held_in(&tree, "assets:bank:savings"), "100", "{text}");
+        assert_eq!(held_in(&tree, "assets:broker"), "200", "{text}");
+        assert_eq!(held_in(&tree, "assets:bank:checking"), "700", "{text}");
+        assert_eq!(text.matches("2026-01-05").count(), 1, "{text}");
+        assert_all_there(&tree, &files).await;
+    }
+}
+
+/// The side that was imported first may be reconciled, marked or annotated by
+/// then, and the rest of its account's statement with it.
+#[tokio::test]
+async fn a_joined_transfer_keeps_what_was_said_of_the_side_that_was_there() {
+    let checking = registers(&[(
+        "Checking",
+        &[
+            split_paycheck("X"),
+            record("1/9/26", "-7.00", "", "Not cleared", "Food"),
+        ]
+        .concat(),
+    )]);
+    let savings = registers(&[(
+        "Savings",
+        &[
+            into_savings("X").replace("^", "MRainy day\n^"),
+            record("1/8/26", "1.00", "", "Interest", "Salary"),
+            record("1/9/26", "2.00", "X", "Interest", "Salary"),
+        ]
+        .concat(),
+    )]);
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    import_all(&tree, &[&savings, &checking]).await;
+    let text = tree.journal_text();
+    assert!(text.contains("Rainy day"), "{text}");
+    assert!(text.contains("statement:102.00"), "{text}");
+    assert!(text.contains("statement:900.00"), "{text}");
+    assert!(text.contains("2026-01-05 * Acme Payroll"), "{text}");
+    assert_all_there(&tree, &[&savings, &checking]).await;
+
+    // One is reconciled and the other isn't.
+    let checking = checking.replacen("CX", "C", 1);
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    import_all(&tree, &[&savings, &checking]).await;
+    let text = tree.journal_text();
+    assert!(text.contains("2026-01-05 Acme Payroll"), "{text}");
+    assert!(text.contains("* assets:bank:savings"), "{text}");
+    assert!(text.contains("statement:102.00"), "{text}");
+    assert_all_there(&tree, &[&savings, &checking]).await;
+}
+
+/// A joined entry can be changed in the review as any other new one can.
+#[tokio::test]
+async fn a_joined_transfer_is_shown_whole_in_the_review() {
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    let savings = registers(&[("Savings", &into_savings(""))]);
+    import_all(&tree, &[&savings]).await;
+    let stage_id = stage_text(&tree, &registers(&[("Checking", &split_paycheck(""))])).await;
+    let shown = preview(&tree, &stage_id).await;
+    assert_eq!(shown["idMatches"]["new"], 1, "{shown}");
+    assert_eq!(shown["similar"], 0, "{shown}");
+    let result = commit(&tree, &stage_id).await;
+    assert_eq!(result["imported"], 1, "{result}");
+    assert_eq!(result["updatedIds"], json!([]), "{result}");
+    assert_eq!(held_in(&tree, "assets:bank:savings"), "100");
+}
+
+/// A transfer with an account that has a slash in its name has an id of its own
+/// in each register.
+#[tokio::test]
+async fn a_transfer_with_a_slash_in_a_name_is_joined_too() {
+    let journal = format!("alias Joint A/B = assets:joint\n{RECONCILE_ALIASES}");
+    let transfer = |to: &str, amount: &str| record("1/5/26", amount, "", "Moved", to);
+    let joint = registers(&[("Joint A/B", &transfer("[Savings]", "-100.00").repeat(2))]);
+    let savings = registers(&[("Savings", &transfer("[Joint A/B]", "100.00").repeat(3))]);
+    for files in [[&*joint, &*savings], [&*savings, &*joint]] {
+        let tree = Tree::with_journal(&journal);
+        import_all(&tree, &files).await;
+        assert_eq!(held_in(&tree, "assets:joint"), "-300");
+        assert_all_there(&tree, &files).await;
+    }
+}
+
+/// Entries typed by hand, or that other transfers are, aren't the other side.
+#[tokio::test]
+async fn only_what_an_import_wrote_is_the_other_side_of_a_transfer() {
+    let typed = "2026-01-05 Pay\n    assets:bank:checking  $900.00\n    \
+        assets:bank:savings  $100.00\n    income:salary  $-1000.00\n";
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{typed}"));
+    let savings = registers(&[("Savings", &into_savings(""))]);
+    let results = import_all(&tree, &[&savings]).await;
+    assert_eq!(results[0]["imported"], 1, "{results:?}");
+}
+
+// ---------------------------------------------------------------------------
+
+/// The statement had the old amount, and the file doesn't say the new one is on
+/// it.
+#[tokio::test]
+async fn a_line_an_update_changes_is_off_the_statement_it_was_on() {
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    let file = |amount: &str, mark: &str| {
+        registers(&[(
+            "Checking",
+            &[
+                record("1/5/26", "100.00", "X", "Paycheck", "Salary"),
+                record("1/6/26", amount, mark, "Refund", "Food"),
+            ]
+            .concat(),
+        )])
+    };
+    import_all(&tree, &[&file("5.00", "X")]).await;
+    let text = tree.journal_text();
+    assert!(text.contains("statement:105.00"), "{text}");
+    // The same entry, with another amount in the journal than in the file.
+    std::fs::write(
+        tree.dir.path().join("main.journal"),
+        text.replace("$5.00", "$15.00")
+            .replace("$-5.00", "$-15.00")
+            .replace("105.00", "115.00"),
+    )
+    .expect("written");
+    let tree = Tree::with_journal(&tree.journal_text());
+    let stage_id = stage_text(&tree, &file("5.00", "")).await;
+    let body = json!({"stageId": stage_id, "updateChanged": true});
+    let (status, result) = with_json(&tree, "POST", "/api/import/qb-journal/commit", body).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["updated"], 1, "{result}");
+    let text = tree.journal_text();
+    assert!(
+        text.contains("assets:bank:checking  $5.00  ; outstanding:2026-01-06"),
+        "{text}"
+    );
+    assert_eq!(
+        result["reconciledNotes"],
+        json!([
+            "1 line is no longer marked reconciled: the file has another amount for it. \
+             It is in Jan 6, 2026 Refund."
+        ]),
+        "{result}"
+    );
+    sound(&tree);
 }

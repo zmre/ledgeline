@@ -7,14 +7,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use ledgeline_core::edit::{EditOp, render_amount};
+use ledgeline_core::accrual::tag_value;
+use ledgeline_core::assertions::effective_date;
+use ledgeline_core::edit::{EditOp, format_transaction, render_amount};
 use ledgeline_core::edit_wire::infer_style;
 use ledgeline_core::import::details::{Found, pair_postings};
 use ledgeline_core::model::{Amount, Commodity, Journal, Posting, Tindex, Transaction};
 use ledgeline_core::qb_journal::{ImportSource, QbJournal, SourceRole};
+use ledgeline_core::reconcile::checkpoint::names_its_statement;
 use ledgeline_core::reconcile::{
-    AccountFlags, CheckpointSpec, FlaggedEntry, HeldLines, NoCheckpoint, Place, plan_flags_with,
-    readable_date,
+    AccountFlags, CheckpointSpec, Checkpoints, FlaggedEntry, HeldLines, NoCheckpoint, OUTSTANDING,
+    Place, RECONCILED, plan_flags_with, readable_date, set_tag,
 };
 use ledgeline_core::reimport::{ID_TAG, IdIndex, RowClassification};
 use ledgeline_core::{Dec, JournalEditor};
@@ -24,6 +27,7 @@ use crate::Snapshot;
 use crate::edit_api::{ImportWrite, Replacement};
 use crate::error::AppError;
 use crate::import_details;
+use crate::import_transfers::{Join, Side};
 use crate::qb_journal_api::{Classified, UpdateScope, replaced_lines, replacement_for};
 use crate::redact::Redactor;
 
@@ -272,8 +276,13 @@ pub(crate) fn report(
 
 /// How many of `existing`'s reconciled lines aren't after `incoming` replaces
 /// them, and `flags` don't say that they are.
-fn dropped_marks(existing: &[Posting], incoming: &[Posting], flags: &[Option<bool>]) -> usize {
-    let lines = replaced_lines(existing, incoming);
+fn dropped_marks(
+    checkpoints: &Checkpoints,
+    existing: &Transaction,
+    incoming: &[Posting],
+    flags: &[Option<bool>],
+) -> usize {
+    let lines = replaced_lines(&existing.postings, incoming);
     let kept = |was: usize| {
         lines.iter().enumerate().any(|(at, line)| {
             let is_reconciled = || flags.get(at).copied().flatten() == Some(true);
@@ -281,13 +290,56 @@ fn dropped_marks(existing: &[Posting], incoming: &[Posting], flags: &[Option<boo
         })
     };
     let was_reconciled = |line: &Posting| {
-        ledgeline_core::accrual::tag_value(&line.tags, ledgeline_core::reconcile::RECONCILED)
-            .is_some()
+        tag_value(&line.tags, RECONCILED).is_some()
+            || closed_by(checkpoints, existing, line).is_some()
     };
-    let lines = existing.iter().enumerate();
+    let lines = existing.postings.iter().enumerate();
     lines
         .filter(|(at, line)| was_reconciled(line) && !kept(*at))
         .count()
+}
+
+/// The date of the first statement that `line` of `entry` could be on, when it
+/// is on it.
+fn closed_by(checkpoints: &Checkpoints, entry: &Transaction, line: &Posting) -> Option<String> {
+    let date = effective_date(entry, line);
+    line.amounts.iter().find_map(|amount| {
+        let first = checkpoints.first_from(&line.account.0, &amount.commodity, date)?;
+        checkpoints
+            .on_statement(entry, line, &amount.commodity, &first.date)
+            .then(|| first.date.clone())
+    })
+}
+
+/// Say that each line of `written` is on no statement that would be on a closed
+/// one only for its date. Nobody has seen it there: it is new to the entry, or
+/// was somewhere else, or had another amount in `existing`, and `flags` don't
+/// say that it is reconciled.
+fn keep_off_closed_statements(
+    checkpoints: &Checkpoints,
+    existing: &Transaction,
+    written: &mut Transaction,
+    flags: &[Option<bool>],
+) {
+    let was_there = |from: Option<(usize, bool)>| {
+        from.is_some_and(|(from, same)| {
+            same && closed_by(checkpoints, existing, &existing.postings[from]).is_some()
+        })
+    };
+    let lines = replaced_lines(&existing.postings, &written.postings);
+    let new: Vec<(usize, String)> = lines
+        .into_iter()
+        .enumerate()
+        .filter(|(at, from)| flags.get(*at).copied().flatten() != Some(true) && !was_there(*from))
+        .filter_map(|(at, _)| {
+            let line = &written.postings[at];
+            let closed = closed_by(checkpoints, written, line)?;
+            (!names_its_statement(line)).then_some((at, closed))
+        })
+        .collect();
+    for (at, closed) in new {
+        set_tag(&mut written.postings[at], OUTSTANDING, Some(&closed));
+    }
 }
 
 /// The marks with no line to go on, one sentence per account.
@@ -431,6 +483,19 @@ pub(crate) fn carried_flags(
     carried
 }
 
+/// Add `flags`, which are about `from`, to those `known` of the same lines in
+/// `to`. A line that has one is another entry's.
+fn add_flags(known: &mut [Option<bool>], from: &[Posting], flags: &[Option<bool>], to: &[Posting]) {
+    let free: Vec<usize> = (0..to.len()).filter(|&at| known[at].is_none()).collect();
+    let lines: Vec<Posting> = free.iter().map(|&at| to[at].clone()).collect();
+    for (at, flag) in free
+        .into_iter()
+        .zip(carried_flags(from, flags, &lines, false))
+    {
+        known[at] = flag;
+    }
+}
+
 /// Work out everything an import of `rows` writes to `journal`: the entries
 /// `scope` covers, and what records the source's reconciled marks. With `fill`
 /// the entries it holds also get what they are missing of what the source says.
@@ -457,7 +522,23 @@ pub(crate) fn plan(
     let mut additions: Vec<(Transaction, &Classified)> = Vec::new();
     let mut replacements: Vec<(Replacement, &Classified)> = Vec::new();
     let mut held: Vec<(usize, &Classified)> = Vec::new();
+    let mut removed: Vec<usize> = Vec::new();
     for row in rows {
+        match &row.join {
+            Some(Join::Into(id)) => {
+                let entry = index.get(id).map(|(entry, _)| entry.index);
+                let position = entry.and_then(|index| position_of(journal, index));
+                held.push((position.ok_or_else(crate::import_similar::changed)?, row));
+                continue;
+            }
+            Some(Join::Over(sides)) => {
+                let (replacement, others) = joined(journal, index, row, sides)?;
+                replacements.push((replacement, row));
+                removed.extend(others);
+                continue;
+            }
+            None => {}
+        }
         if let Some(same) = &row.same {
             held.push((same.position_in(journal)?, row));
             continue;
@@ -488,18 +569,25 @@ pub(crate) fn plan(
             tags.insert(entry.index.0, entry.missing.ops.clone());
         }
     }
-    for &(position, row) in held.iter().filter(|(_, row)| row.same.is_some()) {
+    let gains_id = |row: &Classified| row.same.is_some() || row.join.is_some();
+    for &(position, row) in held.iter().filter(|(_, row)| gains_id(row)) {
         let entry = &journal.transactions[position];
         if !editable(entry) {
             return Err(crate::import_similar::changed());
         }
         add_id(tags.entry(entry.index.0).or_default(), &row.id);
     }
-    for (replacement, row) in &replacements {
-        let written = &replacement.transaction;
+    let closed = if replacements.is_empty() {
+        Checkpoints::default()
+    } else {
+        Checkpoints::find(journal)
+    };
+    for (replacement, row) in &mut replacements {
+        let written = &mut replacement.transaction;
         let dropped = position_of(journal, replacement.index).map_or(0, |position| {
-            let existing = &journal.transactions[position].postings;
-            dropped_marks(existing, &written.postings, &row.flags)
+            let existing = &journal.transactions[position];
+            keep_off_closed_statements(&closed, existing, written, &row.flags);
+            dropped_marks(&closed, existing, &written.postings, &row.flags)
         });
         if dropped > 0 {
             planned.dropped += dropped;
@@ -521,25 +609,45 @@ pub(crate) fn plan(
                 position: position_of(journal, replacement.index).unwrap_or(usize::MAX),
             },
         });
-        let known = held.iter().map(|&(position, row)| {
+        let claims = |flags: &[Option<bool>]| flags.iter().filter(|f| **f == Some(true)).count();
+        // One entry can be both sides of a transfer, or a split's several.
+        let mut flags: BTreeMap<usize, Vec<Option<bool>>> = BTreeMap::new();
+        for &(position, row) in &held {
+            let postings = &journal.transactions[position].postings;
+            let known = flags
+                .entry(position)
+                .or_insert_with(|| vec![None; postings.len()]);
+            let before = claims(known);
+            add_flags(known, &row.transaction.postings, &row.flags, postings);
+            planned.unmatched += claims(&row.flags).saturating_sub(claims(known) - before);
+        }
+        let known_at: Vec<usize> = flags.keys().copied().collect();
+        let known = flags.into_iter().map(|(position, flags)| {
             let transaction = &journal.transactions[position];
-            let postings = &transaction.postings;
             FlaggedEntry {
                 transaction,
-                flags: carried_flags(&row.transaction.postings, &row.flags, postings, false),
+                flags,
                 place: Place::Held {
                     position,
                     editable: editable(transaction),
                 },
             }
         });
-        let entries: Vec<FlaggedEntry<'_>> = new.chain(replaced).chain(known).collect();
-        let claims = |flags: &[Option<bool>]| flags.iter().filter(|f| **f == Some(true)).count();
-        planned.unmatched = held
+        // What they hold goes, as what a replaced entry holds does.
+        let emptied: Vec<Transaction> = removed
             .iter()
-            .zip(&entries[additions.len() + replacements.len()..])
-            .map(|((_, row), entry)| claims(&row.flags) - claims(&entry.flags))
-            .sum();
+            .map(|&position| Transaction {
+                postings: Vec::new(),
+                ..journal.transactions[position].clone()
+            })
+            .collect();
+        let gone = removed.iter().zip(&emptied);
+        let gone = gone.map(|(&position, transaction)| FlaggedEntry {
+            transaction,
+            flags: Vec::new(),
+            place: Place::Replaces { position },
+        });
+        let entries: Vec<FlaggedEntry<'_>> = new.chain(replaced).chain(known).chain(gone).collect();
         let held_lines = if fill {
             HeldLines::Record
         } else {
@@ -556,7 +664,7 @@ pub(crate) fn plan(
                     tag.apply(&mut replacements[at].0.transaction.postings[tag.posting]);
                 }
                 Some(at) => {
-                    let (position, _) = held[at - replacements.len()];
+                    let position = known_at[at - replacements.len()];
                     let index = journal.transactions[position].index;
                     tags.entry(index.0).or_default().extend(tag.ops());
                 }
@@ -586,7 +694,15 @@ pub(crate) fn plan(
                 .into_iter()
                 .map(|(index, ops)| (Tindex(index), ops))
                 .collect(),
-            replaced_ids: replacements.iter().map(|(_, row)| row.id.clone()).collect(),
+            replaced_ids: replacements
+                .iter()
+                .filter(|(_, row)| row.join.is_none())
+                .map(|(_, row)| row.id.clone())
+                .collect(),
+            removals: removed
+                .iter()
+                .map(|&position| journal.transactions[position].index)
+                .collect(),
             replacements: replacements.into_iter().map(|(what, _)| what).collect(),
             additions: additions.into_iter().map(|(what, _)| what).collect(),
             labels,
@@ -594,6 +710,45 @@ pub(crate) fn plan(
         },
         planned,
     ))
+}
+
+/// `row`, a split, over the first of `sides`, and the places of the others.
+///
+/// # Errors
+/// `409` when one of them isn't as it was when they were joined.
+fn joined(
+    journal: &Journal,
+    index: &IdIndex<'_>,
+    row: &Classified,
+    sides: &[Side],
+) -> Result<(Replacement, Vec<usize>), AppError> {
+    let places = sides
+        .iter()
+        .map(|side| {
+            let (entry, _) = index.get(&side.id)?;
+            (format_transaction(entry) == format_transaction(&side.entry))
+                .then(|| position_of(journal, entry.index))?
+        })
+        .collect::<Option<Vec<usize>>>()
+        .ok_or_else(|| {
+            AppError::Conflict(format!(
+                "The other side of {} {} is in your journal, and it has changed since the file was \
+                 read, so nothing was written. If you changed it in this review, undo that. \
+                 Otherwise import the file again.",
+                readable_date(&row.transaction.date),
+                row.transaction.description
+            ))
+        })?;
+    let (&first, others) = places
+        .split_first()
+        .ok_or_else(|| AppError::Internal("a transfer was joined with nothing".to_string()))?;
+    let written = &row.transaction;
+    let replacement = Replacement {
+        index: journal.transactions[first].index,
+        label: format!("{} — {} {}", row.id, written.date, written.description),
+        transaction: written.clone(),
+    };
+    Ok((replacement, others.to_vec()))
 }
 
 /// Give the entry `ops` are for the id `id`: in the comment they write, when they

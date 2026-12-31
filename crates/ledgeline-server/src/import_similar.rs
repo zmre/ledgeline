@@ -83,7 +83,9 @@ pub(crate) fn find(
 ) -> Vec<Similar> {
     let journal = &snapshot.raw;
     let new: Vec<usize> = (0..built.len())
-        .filter(|&at| built[at].classification == RowClassification::New)
+        .filter(|&at| {
+            built[at].classification == RowClassification::New && built[at].join.is_none()
+        })
         .collect();
     let dates = || built.iter().map(|row| row.transaction.date.as_str());
     let (Some(first), Some(last), false) = (dates().min(), dates().max(), new.is_empty()) else {

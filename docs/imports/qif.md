@@ -223,7 +223,9 @@ Some investment actions, such as `DivX`, move money through another account and 
 
 A transfer between two accounts that are both in the file appears in both registers; Banktivity always writes it that way. Ledgeline keeps one copy. A plain transfer is dropped when the other account's register has a transaction on the same date moving the same amount back to it: the other copy of the transfer, or a split line `S[Account]`. When both copies are plain transfers, the one earlier in the file is kept. Two identical transfers on the same day stay two, because each copy is matched once. The dropped copy's memo and check number, when they say something else, are written on the posting for its account, as above.
 
-Ledgeline does not recognise a transfer whose two sides have different dates in the file, and writes both.
+It works the same way when each account is in a file of its own, whichever you import first. The transaction in your journal then has the `id:` of both sides, so importing either file again changes nothing. If the first file had only the plain transfer and the second has it as part of a split, such as a paycheck that puts some of itself in savings, the split takes the transfer's place, and keeps its note, its check number and what is reconciled. Only entries that a QIF import wrote are joined: one you typed is listed under [Probably the same](#probably-the-same). An entry in a file Ledgeline doesn't change can't be replaced by a split, so that transfer is written twice; delete one of them.
+
+Ledgeline does not recognise a transfer whose two sides have different dates, and writes both.
 
 ### Opening balances
 
@@ -260,11 +262,11 @@ A trade with no security or no share count is written as the money it moves, wit
 
 ## Importing again
 
-QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including the list of rows your journal holds differently and the **Keep mine** / **Use the export's** choice for each (`--update-changed` from a terminal). A different cleared mark is not a difference: you mark transactions as you reconcile them, and those marks stay, even on a transaction you update. So do the `reconciled:` and `outstanding:` tags. The one exception is a reconciled line that gets another amount: the statement it was on has the old one, so the line is no longer marked, and the result says so.
+QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including the list of rows your journal holds differently and the **Keep mine** / **Use the export's** choice for each (`--update-changed` from a terminal). A different cleared mark is not a difference: you mark transactions as you reconcile them, and those marks stay, even on a transaction you update. So do the `reconciled:` and `outstanding:` tags. The one exception is a reconciled line that gets another amount: the statement it was on has the old one, so unless the file says the line is reconciled it is marked `outstanding:`, and the result says so.
 
 Transactions you have reconciled in the source app since then are recorded as [reconciled](#reconciled-entries) the next time you import its export, along with the new ones. Books that were imported before Ledgeline recorded this are left as they are, unless you fill in missing details.
 
-A transfer's id ignores which side it was read from, so importing one account's file and then the other account's file doesn't write the transfer twice.
+Importing one account's file and then the other account's file doesn't write a transfer between them twice. See [Transfers written twice](#transfers-written-twice).
 
 If you change a transaction's date, amount or payee in the source app and export again, it gets a new id and is written again as a new transaction. Delete the old copy by hand.
 
@@ -303,7 +305,7 @@ The command line adds them all, and says how many there are.
 
 ## What QIF can't carry
 
-- **Currencies.** QIF has no currency field. Every amount is written in your journal's default commodity. For a second currency, import its file into a journal whose default is that currency, or edit the amounts afterwards.
+- **Currencies.** QIF has no currency field. Every amount is written in your journal's default commodity (`D`), or in the currency it uses most, and never in the shares of an investment. For a second currency, import its file into a journal whose default is that currency, or edit the amounts afterwards.
 - **Budgets, scheduled transactions and attachments.** Banktivity and Quicken don't export them.
 - **Past statements.** The file says which entries are [reconciled](#reconciled-entries), not on which statement, so each account is recorded as reconciled once, on its last reconciled day.
 - **Share lots and price history.** Shares come in with their cost (see [Investments](#investments)), but specific lots and stock splits don't, and a `!Type:Prices` list is skipped. hledger can still value holdings from the trade prices with `--infer-market-prices`.

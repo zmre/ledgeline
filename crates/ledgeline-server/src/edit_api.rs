@@ -577,8 +577,11 @@ pub(crate) struct ImportWrite {
     /// Tags to set on entries the journal holds.
     pub(crate) tags: Vec<(Tindex, Vec<EditOp>)>,
     pub(crate) replacements: Vec<Replacement>,
-    /// The export's id of each of `replacements`.
+    /// The export's id of each of `replacements` that is a newer version of what
+    /// it replaces.
     pub(crate) replaced_ids: Vec<String>,
+    /// Entries that are in one of `replacements` now.
+    pub(crate) removals: Vec<Tindex>,
     pub(crate) additions: Vec<Transaction>,
     /// Names each of `additions` in an error. May be shorter.
     pub(crate) labels: Vec<String>,
@@ -591,6 +594,7 @@ impl ImportWrite {
         self.declarations.is_empty()
             && self.tags.is_empty()
             && self.replacements.is_empty()
+            && self.removals.is_empty()
             && self.additions.is_empty()
             && self.checkpoints.is_empty()
     }
@@ -607,7 +611,6 @@ pub(crate) struct ImportWritten {
     pub(crate) touched: Vec<std::path::PathBuf>,
     /// How many transactions the `autoSortJournal` preference moved.
     pub(crate) sorted: usize,
-    pub(crate) imported: usize,
     pub(crate) replaced_ids: Vec<String>,
     pub(crate) declared: crate::qb_accounts_api::WireQbDeclared,
 }
@@ -616,8 +619,8 @@ pub(crate) struct ImportWritten {
 ///
 /// `plan` works out what to write against the journal the editor holds, after
 /// `edits` (a review's edits to entries already there) are in. It goes in as:
-/// account declarations, tags on existing entries, replacements, additions, then the entries that
-/// close a reconciled period, which need everything else in place to know what
+/// account declarations, tags on existing entries, replacements, the entries those
+/// make needless out, additions, then the entries that close a reconciled period, which need everything else in place to know what
 /// the books hold. The ones of earlier periods that it adds entries before are
 /// corrected first ([`reconcile::keep`]). A multi-year import has thousands of additions, so they are
 /// one bulk edit ([`JournalEditor::add_transactions`]), not one reparse each.
@@ -720,6 +723,8 @@ fn apply_import(
         .map_err(|error| labeled(error, "changing the entries you have".to_string()))?;
     apply_replacements(editor, &write.replacements)
         .map_err(|(label, error)| labeled(error, format!("transaction {label}")))?;
+    apply_removals(editor, &write.removals)
+        .map_err(|error| labeled(error, "joining a transfer".to_string()))?;
     apply_additions(editor, &write.additions, position).map_err(|(index, error)| {
         let context = match index {
             Some(index) => {
@@ -767,7 +772,6 @@ fn apply_import(
             .map(std::path::Path::to_path_buf)
             .collect(),
         sorted,
-        imported: write.additions.len(),
         replaced_ids: write.replaced_ids,
         declared,
     })
@@ -838,6 +842,16 @@ fn apply_replacements(
             .replace_transaction(replacement.index, &transaction)
             .map_err(|error| (replacement.label.clone(), error))
     })
+}
+
+/// Take out each of `removals`, the last first: the others keep their place.
+fn apply_removals(editor: &mut JournalEditor, removals: &[Tindex]) -> Result<(), EditError> {
+    let mut removals = removals.to_vec();
+    removals.sort_unstable_by_key(|index| index.0);
+    removals
+        .into_iter()
+        .rev()
+        .try_for_each(|index| editor.delete_transaction(index))
 }
 
 /// Call the core bulk [`JournalEditor::add_transactions`] once and unwrap its
