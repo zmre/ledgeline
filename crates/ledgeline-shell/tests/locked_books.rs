@@ -132,11 +132,20 @@ impl Unlocker for FakeTool {
         if self.is("busy") {
             return Err(LockError::Busy(Vec::new()));
         }
+        if self.is("busy-by-name") {
+            return Err(LockError::Busy(vec![Holder {
+                program: "perl".into(),
+                ..Holder::default()
+            }]));
+        }
         std::fs::remove_file(self.note(&books.file))
             .map_err(|error| LockError::Failed(error.to_string()))
     }
 
     fn holders(&self, _books: &Unlocked) -> Vec<Holder> {
+        if self.is("busy-by-name") {
+            return Vec::new();
+        }
         vec![Holder {
             program: "Microsoft Excel".into(),
             paths: vec![self.at.join("inside/march.xlsx")],
@@ -505,6 +514,10 @@ fn asking_to_lock_says_what_is_in_the_way() {
     );
     assert!(mac.is_unlocked());
     mac.tool.unset("busy");
+    // The tool itself knows one that can't be seen from here.
+    mac.tool.set("busy-by-name");
+    assert_eq!(open.lock(), held("perl", Vec::new()));
+    mac.tool.unset("busy-by-name");
     assert_eq!(open.lock(), Ok(()));
     assert!(!mac.is_unlocked());
     drop(open);

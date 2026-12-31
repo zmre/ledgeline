@@ -338,7 +338,10 @@ impl OpenBooks {
         });
         if let Some(books) = books {
             self.unlocker.lock(books).map_err(|error| match error {
-                LockError::Busy(_) => LockError::Busy(self.unlocker.holders(books)),
+                LockError::Busy(named) => {
+                    let holders = self.unlocker.holders(books);
+                    LockError::Busy(if holders.is_empty() { named } else { holders })
+                }
                 failed => failed,
             })?;
         }

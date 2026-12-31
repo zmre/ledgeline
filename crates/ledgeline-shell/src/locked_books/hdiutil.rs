@@ -1,8 +1,10 @@
 //! Encrypted Mac disk images, through Apple's `hdiutil`.
 //!
-//! `hdiutil` opens every kind Disk Utility makes except ASIF. macOS 27 calls it
-//! deprecated, on stderr, and names a successor. What it does here was checked
-//! on macOS 27.3; the parts worth knowing:
+//! `hdiutil` opens every kind Disk Utility makes except ASIF. It does say whether
+//! one of those needs a password, and lists it once it is open; attaching and
+//! ejecting it are `diskutil`'s, in `diskutil.rs`. macOS 27 calls `hdiutil`
+//! deprecated, on stderr. What it does here was checked on macOS 27.3; the parts
+//! worth knowing:
 //!
 //! - **The password goes in on stdin**, ended by a NUL, never as an argument.
 //!   `-stdinpass` is passed even when there is none, because without it
@@ -25,39 +27,44 @@
 //! - Messages can be in the user's language. The numbers `-verbose` prints
 //!   aren't, so those are read first.
 
-use std::fs::File;
-use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::Output;
 use std::time::{Duration, Instant};
 
-use zeroize::Zeroizing;
-
-use super::plist::{self, Value};
+use super::diskutil::{Diskutil, is_encrypted, is_plain_asif};
+use super::plist::Value;
+use super::tool::{
+    LONGEST_PASSWORD, attached_disks, command, device, last_message, not_started, property_list,
+    refused, repeats, run_with_password,
+};
 use super::{
     Holder, Identity, LockError, Password, Process, ToolError, UnlockError, Unlocked, Unlocker,
     canonical, containing, has_extension,
 };
 
+const NAME: &str = "hdiutil";
 /// Where macOS puts the disks a person can see.
 const VOLUMES: &str = "/Volumes";
-/// Longer than any password that works, and short enough to fit in a pipe, so
-/// writing it can't wait on the tool.
-const LONGEST_PASSWORD: usize = 4096;
 /// `hdiutil detach`'s exit code when something is in use: `EBUSY`.
 const BUSY: i32 = 16;
 /// How long an eject somebody else began may take to finish.
 const LEAVING: Duration = Duration::from_secs(3);
 const BETWEEN_LOOKS: Duration = Duration::from_millis(50);
-/// What separates the device from the process serving it in an
-/// [`Unlocked::instance`].
+/// What separates the parts of an [`Unlocked::instance`]: the device, the process
+/// serving it, and [`NEWER`] for some.
 const INSTANCE_SEPARATOR: char = '#';
+/// The last part of an instance that macOS serves the way it does ASIF. `diskutil`
+/// ejects those. It says nothing about the file's name, which can end in anything.
+const NEWER: &str = "diskimages2";
 
-/// `/usr/bin/hdiutil`, and `/usr/sbin/lsof` to say what holds a disk open.
+/// `/usr/bin/hdiutil`, with `/usr/sbin/diskutil` for the images it can't open, and
+/// `/usr/sbin/lsof` to say what holds a disk open.
 #[derive(Debug, Clone)]
 pub struct Hdiutil {
     hdiutil: PathBuf,
     lsof: PathBuf,
+    /// `None`: ASIF images can't be opened.
+    diskutil: Option<Diskutil>,
     /// Whether a `/dev/disk8` exists.
     is_there: fn(&str) -> bool,
 }
@@ -67,83 +74,113 @@ impl Hdiutil {
     /// same name earlier on `$PATH` would be handed the password.
     #[must_use]
     pub fn system() -> Self {
+        Self::system_with_diskutil(PathBuf::from("/usr/sbin/diskutil"))
+    }
+
+    /// [`Self::system`] with another `diskutil`. The check of the real one, and
+    /// the tests that must not run it, say which.
+    #[must_use]
+    pub fn system_with_diskutil(diskutil: PathBuf) -> Self {
         Self {
+            diskutil: Some(Diskutil::at(diskutil)),
+            ..Self::without_diskutil()
+        }
+    }
+
+    /// [`Self::system`], but for ASIF images. For tests on real images.
+    #[must_use]
+    pub fn without_diskutil() -> Self {
+        Self {
+            diskutil: None,
             hdiutil: PathBuf::from("/usr/bin/hdiutil"),
             lsof: PathBuf::from("/usr/sbin/lsof"),
             is_there: |device| Path::new(device).exists(),
         }
     }
 
-    /// `program`, with nothing of ours in its environment, and working outside
-    /// the books: a program's working folder keeps a disk from being ejected.
-    fn command(program: &Path) -> Command {
-        let mut command = Command::new(program);
-        command
-            .env_clear()
-            .env("LC_ALL", "en_US.UTF-8")
-            .current_dir("/")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        command
-    }
-
     fn run(&self, args: &[&str], file: Option<&Path>) -> Result<Output, ToolError> {
-        Self::command(&self.hdiutil)
+        command(&self.hdiutil)
             .args(args)
             .args(file)
             .output()
-            .map_err(|error| self.not_started(&error))
+            .map_err(|error| not_started(&self.hdiutil.to_string_lossy(), &error))
     }
 
-    fn not_started(&self, error: &std::io::Error) -> ToolError {
-        ToolError(format!("{} didn't run: {error}", self.hdiutil.display()))
-    }
-
-    /// `hdiutil attach`, with the password on its stdin.
-    ///
-    /// Its output goes to files, not pipes. The process it leaves behind to serve
-    /// the disk keeps its stderr for as long as the disk is attached, so a pipe
-    /// would never end, and that process could be stopped by writing to one we
-    /// had closed.
-    fn attach(&self, file: &Path, password: Option<&Password>) -> Result<Output, ToolError> {
-        let not_kept = |error: std::io::Error| {
-            ToolError(format!("there is nowhere to keep its answer: {error}"))
-        };
-        let (mut stdout, mut stderr) = (
-            tempfile::tempfile().map_err(not_kept)?,
-            tempfile::tempfile().map_err(not_kept)?,
-        );
-        let mut child = Self::command(&self.hdiutil)
-            .args(["attach", "-plist", "-verbose", "-noautoopen", "-stdinpass"])
-            .arg(file)
-            .stdin(Stdio::piped())
-            .stdout(stdout.try_clone().map_err(not_kept)?)
-            .stderr(stderr.try_clone().map_err(not_kept)?)
-            .spawn()
-            .map_err(|error| self.not_started(&error))?;
-        if let Some(mut stdin) = child.stdin.take()
-            && let Some(password) = password
-        {
-            let mut line = Zeroizing::new(Vec::with_capacity(LONGEST_PASSWORD + 1));
-            line.extend_from_slice(password.expose().as_bytes());
-            line.push(0);
-            // It can stop reading, for a file it has already refused. What it
-            // says then is the answer.
-            let _ = stdin.write_all(&line);
+    /// `hdiutil attach`, answering with the disks it made.
+    fn attach(&self, file: &Path, password: Option<&Password>) -> Result<Vec<String>, UnlockError> {
+        let output = run_with_password(
+            command(&self.hdiutil)
+                .args(["attach", "-plist", "-verbose", "-noautoopen", "-stdinpass"])
+                .arg(file),
+            password,
+            None,
+        )?;
+        if !output.status.success() {
+            return Err(attach_error(&output, password));
         }
-        let status = child.wait().map_err(|error| self.not_started(&error))?;
-        let all_of = |file: &mut File| -> std::io::Result<Vec<u8>> {
-            let mut said = Vec::new();
-            file.seek(SeekFrom::Start(0))?;
-            file.read_to_end(&mut said)?;
-            Ok(said)
+        Ok(attached_disks(&property_list(NAME, &output)?))
+    }
+
+    /// [`Self::attach`] for the kinds only `diskutil` opens.
+    fn attach_newer(
+        &self,
+        file: &Path,
+        password: Option<&Password>,
+    ) -> Result<Vec<String>, UnlockError> {
+        self.diskutil
+            .as_ref()
+            .ok_or(UnlockError::Unsupported)?
+            .attach(file, password)
+    }
+
+    /// Attach `file` with whichever program knows its kind.
+    ///
+    /// An ASIF image with a password starts like any other encrypted one, so
+    /// under another name it is `hdiutil` that finds out, once the password is
+    /// right. And a name can end in `.asif` over something else.
+    fn attach_any(
+        &self,
+        file: &Path,
+        password: Option<&Password>,
+    ) -> Result<Vec<String>, UnlockError> {
+        let is_other_kind = |error: &UnlockError| match error {
+            UnlockError::Unsupported => true,
+            // What is inside the encryption made no sense to it.
+            UnlockError::NotRecognized => is_encrypted(file),
+            _ => false,
         };
-        Ok(Output {
-            status,
-            stdout: all_of(&mut stdout).map_err(not_kept)?,
-            stderr: all_of(&mut stderr).map_err(not_kept)?,
-        })
+        let newer_first = has_extension(file, "asif") || is_plain_asif(file);
+        let first = if newer_first {
+            self.attach_newer(file, password)
+        } else {
+            self.attach(file, password)
+        };
+        match first {
+            Err(error) if is_other_kind(&error) => {}
+            answer => return answer,
+        }
+        let second = if newer_first {
+            self.attach(file, password)
+        } else {
+            self.attach_newer(file, password)
+        };
+        match second {
+            Err(UnlockError::NotRecognized) => Err(UnlockError::Unsupported),
+            answer => answer,
+        }
+    }
+
+    /// `hdiutil detach`.
+    fn detach(&self, disk: &str) -> Result<(), LockError> {
+        let output = self.run(&["detach", disk], None)?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let message = last_message(NAME, &output);
+        if output.status.code() == Some(BUSY) || message.contains("Resource busy") {
+            return Err(LockError::Busy(Vec::new()));
+        }
+        Err(LockError::Failed(message))
     }
 }
 
@@ -152,11 +189,8 @@ impl Unlocker for Hdiutil {
         if !file.exists() {
             return Err(UnlockError::Missing);
         }
-        if has_extension(file, "asif") {
-            return Err(UnlockError::Unsupported);
-        }
         let output = self.run(&["isencrypted", "-plist"], Some(file))?;
-        let answer = property_list(&output)?;
+        let answer = property_list(NAME, &output)?;
         Ok(Identity {
             id: answer
                 .get("uuid")
@@ -171,7 +205,10 @@ impl Unlocker for Hdiutil {
 
     fn unlocked(&self) -> Result<Vec<Unlocked>, ToolError> {
         let output = self.run(&["info", "-plist"], None)?;
-        Ok(attached_images(&property_list(&output)?, self.is_there))
+        Ok(attached_images(
+            &property_list(NAME, &output)?,
+            self.is_there,
+        ))
     }
 
     fn unlock(&self, file: &Path, password: Option<&Password>) -> Result<Unlocked, UnlockError> {
@@ -181,44 +218,35 @@ impl Unlocker for Hdiutil {
         }) {
             return Err(UnlockError::WrongPassword);
         }
-        let output = self.attach(file, password)?;
-        if !output.status.success() {
-            return Err(attach_error(&output, password));
-        }
-        let devices: Vec<String> = property_list(&output)?
-            .get("system-entities")
-            .map(Value::items)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(device)
-            .map(ToString::to_string)
-            .collect();
+        let devices = self.attach_any(file, password)?;
         // Which image has these devices, rather than which has this name: a file
         // that was renamed while attached is still listed under its old one.
         self.unlocked()?
             .into_iter()
             .find(|image| devices.iter().any(|device| device == disk_of(image)))
-            .ok_or_else(|| UnlockError::Failed("hdiutil opened it, then didn't list it".into()))
+            .ok_or_else(|| UnlockError::Failed("macOS opened it, then didn't list it".into()))
     }
 
     fn lock(&self, books: &Unlocked) -> Result<(), LockError> {
-        let output = self.run(&["detach", disk_of(books)], None)?;
-        let refused = (!output.status.success()).then(|| last_message(&output));
-        if output.status.code() == Some(BUSY)
-            || refused
-                .as_ref()
-                .is_some_and(|m| m.contains("Resource busy"))
-        {
-            return Err(LockError::Busy(Vec::new()));
+        let answer = match self.diskutil.as_ref().filter(|_| is_newer(books)) {
+            Some(diskutil) => diskutil.eject(books, disk_of(books)),
+            None => self.detach(disk_of(books)),
+        };
+        if let Err(LockError::Busy(_)) = answer {
+            return answer;
         }
         // Finder may have ejected it a moment ago, or be doing so now. Then
         // neither answer says that it is gone.
         let give_up = Instant::now() + LEAVING;
         while self.unlocked()?.iter().any(|image| is_same(image, books)) {
+            // `diskutil` may have said so in words that aren't known here.
+            if answer.is_err() && !self.holders(books).is_empty() {
+                return Err(LockError::Busy(Vec::new()));
+            }
             if Instant::now() >= give_up {
-                return Err(LockError::Failed(
-                    refused.unwrap_or_else(|| "it was ejected, and is still there".into()),
-                ));
+                return answer.and(Err(LockError::Failed(
+                    "it was ejected, and is still there".into(),
+                )));
             }
             std::thread::sleep(BETWEEN_LOOKS);
         }
@@ -231,7 +259,7 @@ impl Unlocker for Hdiutil {
         }
         // Given the folder a disk is at, it lists everything open on the disk.
         // The exit code only says whether it could look at every process.
-        Self::command(&self.lsof)
+        command(&self.lsof)
             .args(["-w", "+c", "0", "-F0pRcn", "--"])
             .args(&books.folders)
             .output()
@@ -258,6 +286,11 @@ fn disk_of(image: &Unlocked) -> &str {
         .unwrap_or_default()
 }
 
+/// Whether macOS serves `image` the way it does ASIF.
+fn is_newer(image: &Unlocked) -> bool {
+    image.instance.rsplit(INSTANCE_SEPARATOR).next() == Some(NEWER)
+}
+
 /// Whether `image` is the unlocking `books` names. While it is being ejected its
 /// disks leave the list one by one, so the process serving it is what counts.
 fn is_same(image: &Unlocked, books: &Unlocked) -> bool {
@@ -270,17 +303,6 @@ fn is_same(image: &Unlocked, books: &Unlocked) -> bool {
     image.instance == books.instance
         || (image.file == books.file
             && served_by(books).is_some_and(|process| served_by(image) == Some(process)))
-}
-
-/// What `output` says, if the tool succeeded.
-fn property_list(output: &Output) -> Result<Value, ToolError> {
-    if !output.status.success() {
-        return Err(ToolError(last_message(output)));
-    }
-    std::str::from_utf8(&output.stdout)
-        .ok()
-        .and_then(plist::parse)
-        .ok_or_else(|| ToolError("hdiutil's answer couldn't be read".into()))
 }
 
 /// The images `hdiutil info -plist` lists, but for those that are gone.
@@ -312,9 +334,14 @@ fn attached_images(info: &Value, is_there: fn(&str) -> bool) -> Vec<Unlocked> {
                 .get("hdid-pid")
                 .and_then(Value::text)
                 .unwrap_or_default();
+            let newer = if image.get(NEWER).and_then(Value::bool) == Some(true) {
+                format!("{INSTANCE_SEPARATOR}{NEWER}")
+            } else {
+                String::new()
+            };
             Some(Unlocked {
                 file: PathBuf::from(image.get("image-path")?.text()?),
-                instance: format!("{disk}{INSTANCE_SEPARATOR}{served_by}"),
+                instance: format!("{disk}{INSTANCE_SEPARATOR}{served_by}{newer}"),
                 folders: entities
                     .iter()
                     .filter_map(|entity| entity.get("mount-point")?.text())
@@ -336,13 +363,9 @@ fn attached_images(info: &Value, is_there: fn(&str) -> bool) -> Vec<Unlocked> {
         .collect()
 }
 
-fn device(entity: &Value) -> Option<&str> {
-    entity.get("dev-entry")?.text()
-}
-
 /// Why an `attach` failed.
 fn attach_error(output: &Output, password: Option<&Password>) -> UnlockError {
-    let message = last_message(output);
+    let message = last_message(NAME, output);
     let says = |text: &str| message.contains(text);
     match error_number(output) {
         Some(80) => refused(password),
@@ -353,20 +376,8 @@ fn attach_error(output: &Output, password: Option<&Password>) -> UnlockError {
         _ if says("Authentication error") => refused(password),
         _ if says("not recognized") => UnlockError::NotRecognized,
         _ if says("format not supported") => UnlockError::Unsupported,
-        // It has no reason to repeat the password. If it ever does, it goes no
-        // further.
-        _ if password.is_some_and(|p| !p.expose().is_empty() && says(p.expose())) => {
-            UnlockError::Failed("hdiutil refused the file".into())
-        }
+        _ if repeats(&message, password) => UnlockError::Failed("hdiutil refused the file".into()),
         _ => UnlockError::Failed(message),
-    }
-}
-
-fn refused(password: Option<&Password>) -> UnlockError {
-    if password.is_some() {
-        UnlockError::WrongPassword
-    } else {
-        UnlockError::NeedsPassword
     }
 }
 
@@ -376,18 +387,6 @@ fn error_number(output: &Output) -> Option<i32> {
         .lines()
         .filter_map(|line| line.strip_prefix("DIHLDiskImageAttach() returned "))
         .find_map(|number| number.trim().parse().ok())
-}
-
-/// The last thing the tool said, without its name or its deprecation warning.
-fn last_message(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr)
-        .lines()
-        .map(str::trim)
-        .rfind(|line| !line.is_empty() && !line.contains("WARNING:"))
-        .map_or_else(
-            || format!("hdiutil stopped with {}", output.status),
-            |line| line.trim_start_matches("hdiutil: ").to_string(),
-        )
 }
 
 /// The programs in `lsof -F0pRcn`'s answer. Each field starts with its letter
@@ -419,7 +418,8 @@ fn open_files(listing: &str) -> Vec<Holder> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::testdata::INFO;
+    use super::super::plist;
+    use super::super::testdata::{ASIF_INFO, INFO};
     use super::*;
 
     fn info() -> Vec<Unlocked> {
@@ -503,14 +503,25 @@ mod tests {
         /// folder, then does as `script` says.
         fn stand_in(script: &str) -> (TempDir, Hdiutil) {
             let dir = tempfile::tempdir().expect("a scratch folder");
-            let at = dir.path().display();
             std::fs::write(dir.path().join("info.plist"), INFO).expect("written");
             std::fs::write(dir.path().join("attached.plist"), ATTACHED).expect("written");
-            let program = dir.path().join("tool");
+            let program = write_program(&dir, "tool", script);
+            let tool = Hdiutil {
+                hdiutil: program.clone(),
+                lsof: program,
+                diskutil: None,
+                is_there: |_| true,
+            };
+            (dir, tool)
+        }
+
+        fn write_program(dir: &TempDir, name: &str, script: &str) -> PathBuf {
+            let at = dir.path().display();
+            let program = dir.path().join(name);
             std::fs::write(
                 &program,
                 format!(
-                    "#!/bin/sh\ncd '{at}'\necho \"$@\" >> args\nexport -p >> env\nPATH='{path}'\n\
+                    "#!/bin/sh\ncd '{at}'\necho \"$@\" >> args\necho {name} \"$1\" >> ran\nexport -p >> env\nPATH='{path}'\n\
                      case \"$1\" in info) cat info.plist; exit 0;; esac\n{script}\n",
                     // It is started with none, and `cat` isn't in one place
                     // everywhere.
@@ -520,12 +531,7 @@ mod tests {
             .expect("written");
             std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700))
                 .expect("made executable");
-            let tool = Hdiutil {
-                hdiutil: program.clone(),
-                lsof: program,
-                is_there: |_| true,
-            };
-            (dir, tool)
+            program
         }
 
         fn read(dir: &TempDir, name: &str) -> String {
@@ -735,10 +741,145 @@ mod tests {
                 tool.identify(Path::new("/nowhere/b.dmg")),
                 Err(UnlockError::Missing)
             );
-            let (dir, tool) = answer("");
-            let asif = dir.path().join("b.asif");
-            std::fs::write(&asif, "").expect("a file");
-            assert_eq!(tool.identify(&asif), Err(UnlockError::Unsupported));
+        }
+
+        /// [`stand_in`] with one for `diskutil` too, on a Mac where the ASIF image
+        /// of [`ASIF_INFO`] is attached.
+        fn stand_ins(hdiutil: &str, diskutil: &str) -> (TempDir, Hdiutil) {
+            let (dir, tool) = stand_in(hdiutil);
+            std::fs::write(dir.path().join("info.plist"), ASIF_INFO).expect("written");
+            let program = write_program(&dir, "diskutil", diskutil);
+            let tool = Hdiutil {
+                diskutil: Some(Diskutil::at(program)),
+                ..tool
+            };
+            (dir, tool)
+        }
+
+        const REFUSES_ASIF: &str = "echo 'DIHLDiskImageAttach() returned 124' >&2; exit 1";
+        const ATTACHES: &str = "cat > stdin; cat attached.plist";
+
+        /// Attach a file called `name` that starts with `bytes`, and answer with
+        /// what was run for it.
+        fn attach(
+            (dir, tool): &(TempDir, Hdiutil),
+            name: &str,
+            bytes: &str,
+        ) -> (Result<String, UnlockError>, String) {
+            let file = dir.path().join(name);
+            std::fs::write(&file, bytes).expect("written");
+            let answer = tool.unlock(&file, Some(&password()));
+            (answer.map(|books| books.instance), read(dir, "ran"))
+        }
+
+        const ASIF_INSTANCE: &str = "/dev/disk8#46476#diskimages2";
+
+        #[test]
+        fn an_asif_image_is_known_by_its_name_or_its_first_bytes() {
+            for (name, bytes) in [("b.asif", "encrcdsa"), ("b.ASIF", ""), ("b.dmg", "shdw")] {
+                assert_eq!(
+                    attach(&stand_ins("exit 1", ATTACHES), name, bytes),
+                    (
+                        Ok(ASIF_INSTANCE.into()),
+                        "diskutil image\ntool info\n".into()
+                    ),
+                    "{name} {bytes}"
+                );
+            }
+        }
+
+        #[test]
+        fn an_encrypted_asif_image_under_another_name_is_found_out() {
+            let found = (
+                Ok(ASIF_INSTANCE.into()),
+                "tool attach\ndiskutil image\ntool info\n".to_string(),
+            );
+            let stands = stand_ins(REFUSES_ASIF, ATTACHES);
+            assert_eq!(attach(&stands, "b.dmg", "encrcdsa"), found);
+            assert_eq!(read(&stands.0, "stdin"), format!("{PASSWORD}\0"));
+            // A version that doesn't know what to call it.
+            let unknown = "echo 'DIHLDiskImageAttach() returned 111' >&2; exit 1";
+            let stands = stand_ins(unknown, ATTACHES);
+            assert_eq!(attach(&stands, "b.dmg", "encrcdsa"), found);
+            // But any file at all can be "not recognized".
+            let stands = stand_ins(unknown, ATTACHES);
+            assert_eq!(
+                attach(&stands, "b.dmg", "just text"),
+                (Err(UnlockError::NotRecognized), "tool attach\n".into())
+            );
+            // And a wrong password is one, whatever is inside.
+            let wrong = stand_ins(
+                "echo 'DIHLDiskImageAttach() returned 80' >&2; exit 1",
+                ATTACHES,
+            );
+            assert_eq!(
+                attach(&wrong, "b.dmg", "encrcdsa"),
+                (Err(UnlockError::WrongPassword), "tool attach\n".into())
+            );
+        }
+
+        #[test]
+        fn a_kind_neither_program_opens_is_unsupported() {
+            let not_supported = "echo 'Error: The operation couldn’t be completed. \
+                                 Operation not supported' >&2; exit 1";
+            let stands = stand_ins(REFUSES_ASIF, not_supported);
+            assert_eq!(
+                attach(&stands, "b.asif", "encrcdsa").0,
+                Err(UnlockError::Unsupported)
+            );
+            assert_eq!(
+                attach(&stands, "b.dmg", "encrcdsa").0,
+                Err(UnlockError::Unsupported)
+            );
+            // An older kind that was renamed.
+            let stands = stand_ins(ATTACHES, not_supported);
+            assert_eq!(
+                attach(&stands, "b.asif", "encrcdsa").0,
+                Ok(ASIF_INSTANCE.into())
+            );
+            let (dir, tool) = stand_in(REFUSES_ASIF);
+            assert_eq!(
+                attach(&(dir, tool), "b.asif", "encrcdsa").0,
+                Err(UnlockError::Unsupported),
+                "with no diskutil"
+            );
+        }
+
+        #[test]
+        fn diskutil_ejects_what_it_attached_whatever_the_name() {
+            let gone = "echo '<plist><dict></dict></plist>' > info.plist";
+            let (dir, tool) = stand_ins("exit 1", gone);
+            let books = tool.unlocked().expect("listed").remove(0);
+            assert_eq!(books.instance, ASIF_INSTANCE);
+            assert_eq!(books.folders, [PathBuf::from("/Volumes/Our Books")]);
+            assert_eq!(tool.lock(&books), Ok(()));
+            assert!(read(&dir, "args").contains("eject /Volumes/Our Books\n"));
+            assert!(!read(&dir, "ran").contains("detach"));
+        }
+
+        #[test]
+        fn an_asif_image_in_use_is_busy_in_any_language() {
+            let (_dir, tool) = stand_ins(
+                "",
+                "echo 'Unmount was dissented by PID 7 (/usr/bin/perl)' >&2; exit 1",
+            );
+            let books = tool.unlocked().expect("listed").remove(0);
+            let Err(LockError::Busy(holders)) = tool.lock(&books) else {
+                panic!("it is busy")
+            };
+            assert_eq!(holders[0].program, "perl");
+
+            let lsof_finds_one =
+                "printf 'p61\\0R1\\0cNumbers\\0\\nf3\\0n/Volumes/Our Books/a\\0\\n'";
+            let (_dir, tool) = stand_ins(lsof_finds_one, "echo 'Geht nicht' >&2; exit 1");
+            assert_eq!(tool.lock(&books), Err(LockError::Busy(Vec::new())));
+            assert_eq!(tool.holders(&books)[0].program, "Numbers");
+
+            let (_dir, tool) = stand_ins("", "echo 'Geht nicht' >&2; exit 1");
+            assert_eq!(
+                tool.lock(&books),
+                Err(LockError::Failed("Geht nicht".into()))
+            );
         }
 
         #[test]

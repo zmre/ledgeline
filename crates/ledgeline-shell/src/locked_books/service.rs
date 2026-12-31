@@ -31,8 +31,8 @@ use crate::{AppDirs, AppIdentity, cloud};
 const STORE_FILE: &str = "locked-books.toml";
 /// How long an `hledger` of ours that has the books open may take to finish.
 const OUR_OWN_PROGRAMS: Duration = Duration::from_secs(5);
-/// How long to try again when nobody can be named: it is often a program that is
-/// just letting go.
+/// How long to try again when no program is seen to have a file open: it is
+/// often one that is just letting go.
 const NOBODY_KNOWN: Duration = Duration::from_secs(1);
 const BETWEEN_TRIES: Duration = Duration::from_millis(100);
 
@@ -184,6 +184,9 @@ impl From<UnlockError> for Outcome {
             UnlockError::Missing => Self::Missing,
             UnlockError::Unsupported => Self::Unsupported,
             UnlockError::NotRecognized => Self::failed("There are no books in this file."),
+            UnlockError::Unclear(message) => Self::failed(format!(
+                "These books couldn't be unlocked. The password may be wrong. macOS said: {message}"
+            )),
             UnlockError::Failed(message) => {
                 Self::failed(format!("These books couldn't be unlocked: {message}"))
             }
@@ -667,7 +670,7 @@ impl ProtectedBooks {
         let identity = if identity.id.is_none() {
             match locked.identify(&file) {
                 Ok(identity) => identity,
-                Err(error) => return error.into(),
+                Err(error) => return self.refused(file, error),
             }
         } else {
             identity
@@ -676,8 +679,16 @@ impl ProtectedBooks {
         drop(password);
         match opened {
             Ok(books) => self.settle(host, books, identity),
-            Err(error) => error.into(),
+            Err(error) => self.refused(file, error),
         }
+    }
+
+    /// `file` wasn't unlocked. That it can't be here is a page of its own.
+    fn refused(&self, file: PathBuf, error: UnlockError) -> Outcome {
+        if error == UnlockError::Unsupported {
+            lock(&self.inner.state).question = Some(Question::Unsupported { file });
+        }
+        error.into()
     }
 
     /// The drive that wasn't there at the start is.
@@ -688,7 +699,7 @@ impl ProtectedBooks {
             };
             let identity = match locked.identify(path) {
                 Ok(identity) => identity,
-                Err(error) => return error.into(),
+                Err(error) => return self.refused(path.to_path_buf(), error),
             };
             lock(&self.inner.state).question = Some(Question::Password {
                 file: path.to_path_buf(),
@@ -698,7 +709,7 @@ impl ProtectedBooks {
             });
             return match locked.open(path, None) {
                 Ok(books) => self.settle(host, books, identity),
-                Err(error) => error.into(),
+                Err(error) => self.refused(path.to_path_buf(), error),
             };
         }
         let held = self.hold(path);
@@ -951,16 +962,19 @@ fn lock_patiently(books: &OpenBooks) -> Result<(), LockError> {
             Err(LockError::Busy(holders)) => holders,
             done => return done,
         };
-        if holders.iter().any(|holder| !holder.is_ours()) {
+        let (ours, others): (Vec<_>, Vec<_>) = holders.iter().partition(|one| one.is_ours());
+        // One that is only named, with nothing of its open, may be letting go.
+        if others.iter().any(|holder| !holder.paths.is_empty()) {
             return Err(LockError::Busy(holders));
         }
-        let patience = if holders.is_empty() {
-            NOBODY_KNOWN
-        } else {
+        let only_ours = others.is_empty() && !ours.is_empty();
+        let patience = if only_ours {
             OUR_OWN_PROGRAMS
+        } else {
+            NOBODY_KNOWN
         };
         if started.elapsed() >= patience {
-            if stopped || holders.is_empty() {
+            if stopped || !only_ours {
                 return Err(LockError::Busy(holders));
             }
             holders.iter().for_each(stop_if_started_here);

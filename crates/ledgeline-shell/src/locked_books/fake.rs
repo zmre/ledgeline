@@ -34,6 +34,9 @@ struct Facts {
     read_only: bool,
     /// `busy = Microsoft Excel|march.xlsx`: it can't be locked.
     busy: Option<(String, String)>,
+    /// `unsupported = yes`: of a kind that can't be opened here. With a password,
+    /// that only shows once it is given.
+    unsupported: bool,
     /// `left = 8000000`: the bytes that still fit.
     left: Option<u64>,
 }
@@ -69,6 +72,7 @@ impl FakeUnlocker {
                     "password" => facts.password = Some(value.to_string()),
                     "id" => facts.id = Some(value.to_string()),
                     "read-only" => facts.read_only = value == "yes",
+                    "unsupported" => facts.unsupported = value == "yes",
                     "busy" => {
                         facts.busy = value
                             .split_once('|')
@@ -135,9 +139,6 @@ impl FakeUnlocker {
 
 impl Unlocker for FakeUnlocker {
     fn identify(&self, file: &Path) -> Result<Identity, UnlockError> {
-        if file.extension().is_some_and(|found| found == "asif") {
-            return Err(UnlockError::Unsupported);
-        }
         let facts = Self::facts(file)?;
         Ok(Identity {
             needs_password: facts.password.is_some(),
@@ -160,6 +161,9 @@ impl Unlocker for FakeUnlocker {
         let facts = Self::facts(file)?;
         if facts.password.is_some() && facts.password.as_deref() != password.map(Password::expose) {
             return Err(UnlockError::WrongPassword);
+        }
+        if facts.unsupported {
+            return Err(UnlockError::Unsupported);
         }
         let failed = |error: std::io::Error| UnlockError::Failed(error.to_string());
         let stem = Self::stem(file);

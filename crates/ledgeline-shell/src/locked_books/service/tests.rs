@@ -250,10 +250,49 @@ fn an_empty_file_and_one_that_cannot_be_opened_say_so() {
         Some(app.volumes().join("New"))
     );
 
-    let new_kind = app.world.root().join("Later.asif");
-    std::fs::write(&new_kind, "").expect("a file");
+    let new_kind = app.file("Later", "unsupported = yes", &[]);
     assert_eq!(app.ask(&new_kind), Ok(Page::Unlock));
     assert_eq!(app.state(), StateName::Unsupported);
+}
+
+/// Under another name, what kind it is only shows once the password is right.
+#[test]
+fn a_kind_that_is_found_out_after_the_password_says_so_too() {
+    let app = App::new();
+    let facts = format!("password = {PASSWORD}\nunsupported = yes");
+    let file = app.file("Later", &facts, &[]);
+    assert_eq!(app.ask(&file), Ok(Page::Unlock));
+    assert_eq!(app.state(), StateName::Locked);
+    assert_eq!(app.unlock(PASSWORD), Outcome::Unsupported);
+    assert_eq!(app.state(), StateName::Unsupported);
+    assert_eq!(app.status().name, "Later");
+}
+
+#[test]
+fn words_nobody_understands_are_passed_on_with_care() {
+    let Outcome::Failed { message } = UnlockError::Unclear("Falsches Kennwort".into()).into()
+    else {
+        panic!("it failed")
+    };
+    assert_eq!(
+        message,
+        "These books couldn't be unlocked. The password may be wrong. macOS said: \
+         Falsches Kennwort"
+    );
+}
+
+#[test]
+fn an_asif_file_opens_and_is_remembered_like_any_other() {
+    let app = App::new();
+    let made = app.our_books();
+    let file = made.with_extension("asif");
+    std::fs::rename(made, &file).expect("renamed");
+    assert_eq!(app.ask(&file), Ok(Page::Unlock));
+    assert_eq!(app.unlock(PASSWORD), Outcome::Ok);
+    let main = app.volumes().join("Books/main.journal");
+    assert_eq!(app.protected.recent(&main), file);
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    assert_eq!(app.state(), StateName::Locked);
 }
 
 #[test]

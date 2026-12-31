@@ -200,7 +200,10 @@
                         </div>
                         {@render problem()}
                     {:else if status.state === "unsupported"}
-                        <p class="text-sm">Ledgeline can’t open this kind of protected file yet. Unlock it in Finder, then choose File &gt; Open.</p>
+                        <p class="text-sm">
+                            Ledgeline can’t open this kind of protected file on this Mac. It may need a newer version of macOS. If Finder can open it, unlock it
+                            there, then choose File &gt; Open.
+                        </p>
                         {@render problem()}
                     {:else if status.state === "away"}
                         <p class="text-sm">These books may be in a locked drive. Unlock it, then try again.</p>

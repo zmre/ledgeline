@@ -107,7 +107,7 @@ impl Images {
     /// The images of this folder that are attached: never anybody else's.
     fn attached(&self) -> Vec<Unlocked> {
         let root = self.root();
-        Hdiutil::system()
+        Hdiutil::without_diskutil()
             .unlocked()
             .expect("listed")
             .into_iter()
@@ -150,7 +150,7 @@ fn books_at(root: &Path, app: &'static str) -> LockedBooks {
     let world = root.to_path_buf();
     LockedBooks::new(
         root.join("state"),
-        Arc::new(Hdiutil::system()),
+        Arc::new(Hdiutil::without_diskutil()),
         app,
         move |lease| helper_command("child_helper", ROOT_ENV, &world, lease),
     )
@@ -168,7 +168,7 @@ fn child_app() {
 #[test]
 fn child_helper() {
     support::apps::be_helper(ROOT_ENV, |_root, lease| {
-        finish_when_left(lease, &Hdiutil::system(), Duration::from_secs(30));
+        finish_when_left(lease, &Hdiutil::without_diskutil(), Duration::from_secs(30));
     });
 }
 
@@ -247,7 +247,7 @@ fn wrong_passwords_and_wrong_files_say_so() {
     assert_eq!(refusal(&file, None), Err(UnlockError::NeedsPassword));
     // The tool itself never asks, even if it is not told of the password.
     assert_eq!(
-        Hdiutil::system().unlock(&file, None),
+        Hdiutil::without_diskutil().unlock(&file, None),
         Err(UnlockError::NeedsPassword)
     );
     let not_one = images.root().join("notes.dmg");
@@ -269,7 +269,7 @@ fn what_finder_unlocked_is_joined_and_left_alone() {
         false,
         &images.make("other.dmg", false, &["-fs", "APFS"]),
     );
-    let theirs = Hdiutil::system()
+    let theirs = Hdiutil::without_diskutil()
         .unlock(&file, Some(&password()))
         .expect("attached by hand");
     let open = images
@@ -365,7 +365,7 @@ fn a_file_in_use_is_named_and_never_forced() {
         .stdout(Stdio::null())
         .spawn()
         .expect("tail runs");
-    let tool = Hdiutil::system();
+    let tool = Hdiutil::without_diskutil();
     assert!(eventually(|| {
         !tool.holders(&images.attached()[0]).is_empty()
     }));

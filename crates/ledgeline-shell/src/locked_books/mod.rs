@@ -6,9 +6,9 @@
 //! getting in each other's way over it.
 //!
 //! - [`Unlocker`] is the tool that does it. [`Hdiutil`] opens encrypted Mac
-//!   disk images; [`system_unlocker`] picks one for this computer. Nothing
-//!   outside `hdiutil.rs` knows it is a disk image, so something else can
-//!   supply the folder one day.
+//!   disk images, some of them through `diskutil`; [`system_unlocker`] picks one
+//!   for this computer. Nothing outside `hdiutil.rs`, `diskutil.rs` and `tool.rs`
+//!   knows it is a disk image, so something else can supply the folder one day.
 //! - [`LockedBooks`] opens a file for an app and answers with [`OpenBooks`],
 //!   which holds the books open until it is dropped.
 //! - [`ProtectedBooks`] is what an app's state holds: the question the unlock
@@ -20,6 +20,8 @@
 //! The words the user sees are "locked" and "protected file", never "image",
 //! "mount" or "volume".
 
+#[cfg(any(target_os = "macos", test))]
+mod diskutil;
 #[cfg(any(test, feature = "test-fakes"))]
 mod fake;
 #[cfg(any(target_os = "macos", test))]
@@ -36,6 +38,8 @@ mod space;
 mod testdata;
 #[cfg(any(test, feature = "test-fakes"))]
 pub mod testing;
+#[cfg(any(target_os = "macos", test))]
+mod tool;
 mod writes;
 
 use std::fmt;
@@ -160,9 +164,14 @@ pub enum UnlockError {
     Missing,
     #[error("this isn't a file that can hold protected books")]
     NotRecognized,
-    /// The right sort of file, in a format this tool can't open.
-    #[error("this kind of protected file can't be opened yet")]
+    /// The right sort of file, in a format this tool can't open, or can't on
+    /// this version of the system.
+    #[error("this kind of protected file can't be opened here")]
     Unsupported,
+    /// The tool refused, in words that aren't understood. Perhaps for the
+    /// password.
+    #[error("the books couldn't be unlocked. The password may be wrong. macOS said: {0}")]
+    Unclear(String),
     #[error("the books couldn't be unlocked: {0}")]
     Failed(String),
 }
@@ -227,8 +236,8 @@ pub trait Unlocker: fmt::Debug + Send + Sync {
     /// Never by force: that loses what other programs have yet to save.
     ///
     /// # Errors
-    /// [`LockError::Busy`] with an empty list ([`holders`](Self::holders) fills
-    /// it in), or [`LockError::Failed`].
+    /// [`LockError::Busy`] with the programs the tool itself names, often none
+    /// ([`holders`](Self::holders) knows more), or [`LockError::Failed`].
     fn lock(&self, books: &Unlocked) -> Result<(), LockError>;
 
     /// The programs that have something open in `books`. Best effort.
@@ -270,7 +279,12 @@ pub fn system_unlocker() -> Option<Arc<dyn Unlocker>> {
     }
     #[cfg(target_os = "macos")]
     {
-        Some(Arc::new(Hdiutil::system()))
+        // A test build never runs `diskutil`.
+        Some(Arc::new(if cfg!(any(test, feature = "test-fakes")) {
+            Hdiutil::without_diskutil()
+        } else {
+            Hdiutil::system()
+        }))
     }
     #[cfg(not(target_os = "macos"))]
     {

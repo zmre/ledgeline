@@ -277,7 +277,15 @@ rules-check:
 # Protected books against real encrypted disk images (macOS)
 [macos]
 locked-books-check:
-    LEDGELINE_DISK_IMAGE_CHECK=1 cargo test -p ledgeline-shell --test locked_books_images -- --test-threads 1
+    LEDGELINE_DISK_IMAGE_CHECK=1 cargo test -p ledgeline-shell --test locked_books_images --test locked_books_asif -- --test-threads 1
+
+# For a person, never an agent or CI: it runs the real `diskutil`, on two small
+# images of its own. About a minute, asks for nothing, and ends with PASS or
+# FAIL. The recipe above rehearses the same steps with a stand-in.
+# Protected books against real .asif images (macOS 26 or later; run it by hand)
+[macos]
+locked-books-check-asif:
+    ./scripts/check-asif.sh /usr/sbin/diskutil
 
 # Regenerate the rules-matching goldens in fixtures/import/match/golden/ from
 # real `hledger print -O json` runs. Run this ONLY when a match fixture or the

@@ -127,7 +127,9 @@ describe("COMPONENT the unlock page", () => {
 
     it("says what to do about files and drives it can't open", async () => {
         mount(new FakeUnlocker({state: "unsupported"}), {onUnlockPage: true});
-        expect(await screen.findByText(/Unlock it in Finder, then choose File > Open\./)).toBeTruthy();
+        expect(
+            await screen.findByText(/It may need a newer version of macOS\. If Finder can open it, unlock it there, then choose File > Open\./)
+        ).toBeTruthy();
         cleanup();
         mount(new FakeUnlocker({state: "away"}), {onUnlockPage: true});
         await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("unlock-retry")));
