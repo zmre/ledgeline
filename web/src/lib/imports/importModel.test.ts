@@ -1202,6 +1202,16 @@ describe("UNIT dry run rendering", () => {
         expect(plain.ok && unavailableNotes(plain)).toEqual([]);
     });
 
+    it("reads why writing it would be refused, and leaves the write to the server", () => {
+        const why = "The bank says assets:checking held $990.00 on Jan 20, 2026.";
+        const run = decodeDryRun({...DRY_RUN_JSON, refused: why});
+        expect(run.ok && run.refused).toBe(why);
+        expect(canWrite(run)).toBe(true);
+        const plain = decodeDryRun(DRY_RUN_JSON);
+        expect(plain.ok && plain.refused).toBeNull();
+        expect(() => decodeDryRun({...DRY_RUN_JSON, refused: 4})).toThrow(ApiShapeError);
+    });
+
     it("counts the rows the rules file itself skipped", () => {
         expect(skippedByRulesNote(null)).toBeNull();
         expect(skippedByRulesNote(0)).toBeNull();

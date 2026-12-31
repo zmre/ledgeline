@@ -150,6 +150,12 @@
 
                 <UnusedByRules arrival={run.arrival} saved={false} />
 
+                {#if run.refused !== null}
+                    <div class="alert items-start rounded-box py-2 text-sm alert-warning" role="alert" data-testid="imports-refused">
+                        <span class="break-words">This can't be imported as it is. {run.refused}</span>
+                    </div>
+                {/if}
+
                 {#each run.corrected as period (period.account)}
                     <p class="text-sm" data-testid="imports-corrected">{period.message}</p>
                 {/each}

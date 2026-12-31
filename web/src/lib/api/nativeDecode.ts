@@ -1580,6 +1580,7 @@ interface RawDryRun {
     // The file's own check numbers and memos, against what the rules made.
     arrival?: unknown;
     corrected?: unknown;
+    refused?: string | null;
     // Additive and nullable: why id matching / the review queue is off for a
     // proposal the engine could not read back. See WireProposal.
     idMatchingUnavailable?: string | null;
@@ -5456,6 +5457,7 @@ export function decodeDryRun(raw: unknown): DryRunResult {
         skippedByRules: skippedByRules(run.records),
         arrival: decodeArrival(run.arrival, "dry run arrival"),
         corrected: decodeCorrected(run.corrected, "dry run corrected"),
+        refused: optStr(run.refused, "dry run refused"),
     });
 }
 

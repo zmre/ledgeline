@@ -581,8 +581,14 @@ export interface DryRunOk {
     readonly skippedByRules: number | null;
     /** Which of the file's own check numbers and memos the rules file uses, or null when it has none, or no lines to count. */
     readonly arrival: Arrival | null;
-    /** The reconciled periods new rows come before, whose balance checks a write corrects: the first of each account. */
+    /** The reconciled periods new rows come before, and what a write does there: the first of each account. */
     readonly corrected: readonly CorrectedPeriod[];
+    /**
+     * Why a write would import nothing: a balance would be wrong. Null when
+     * none would. The write is still offered, because the answer can be out of
+     * date and the server looks again.
+     */
+    readonly refused: string | null;
 }
 
 /** A reconciled period whose balance check an import corrects. */
