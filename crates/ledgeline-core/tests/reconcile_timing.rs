@@ -121,7 +121,18 @@ fn a_long_statement_opens_explains_and_finishes() {
         inclusive: None,
     };
     let session = timed("opening", Duration::from_millis(50), || {
-        open(&editor, &ask, None).expect("a session")
+        let session = open(&editor, &ask, None).expect("a session");
+        // As it is served: each entry with the token an edit sends back.
+        let entries: Vec<_> = session
+            .rows
+            .iter()
+            .map(|row| editor.journal().transactions[row.position].index)
+            .collect();
+        assert_eq!(
+            editor.transaction_fingerprints(&entries).len(),
+            entries.len()
+        );
+        session
     });
     let ticked: HashSet<String> = session
         .rows

@@ -20,8 +20,8 @@
 //!
 //! [`checkpoint`] reads and builds these; [`flags`] works out what to write for
 //! the reconciled marks another app exported; [`periods`] tells whether each
-//! still matches its statement. [`session`] is one statement to tick entries
-//! against, [`finish`](mod@finish) closes it and takes it back, and [`absorb`]
+//! still matches its statement. [`overview`](mod@overview) lists the accounts there are
+//! to reconcile. [`session`] is one statement to tick entries against, [`finish`](mod@finish) closes it and takes it back, and [`absorb`]
 //! changes a closed period without making it false. [`explain`](mod@explain)
 //! says what a difference could be, and [`draft`] keeps the ticks of one that
 //! isn't finished.
@@ -34,6 +34,7 @@ pub mod draft;
 pub mod explain;
 pub mod finish;
 pub mod flags;
+pub mod overview;
 pub mod periods;
 pub mod session;
 pub mod words;
@@ -47,6 +48,7 @@ pub use flags::{
     AccountFlags, FlagPlan, FlaggedEntry, LineTag, NoCheckpoint, Place, plan_flags, set_tag,
 };
 
+pub use overview::{AccountKind, Newest, Standing, overview};
 pub use session::{Ask, Group, Locked, Previous, ReconcileError, Row, Session};
 
 /// On a posting: the date of the statement it is on. On a checkpoint: the date

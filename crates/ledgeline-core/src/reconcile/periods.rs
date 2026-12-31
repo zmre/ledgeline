@@ -78,6 +78,7 @@ pub struct Cause {
     /// Its place in [`Journal::transactions`], and the posting's in it.
     pub position: usize,
     pub posting: usize,
+    pub quantity: Dec,
     /// It carries no `*`, so finishing the reconciliation didn't see it.
     pub uncleared: bool,
     /// Another entry it looks like a copy of.
@@ -116,6 +117,7 @@ pub fn causes(journal: &Journal, checkpoints: &Checkpoints, at: usize, off: Dec)
         .map(|(line, like)| Cause {
             position: line.position,
             posting: line.at,
+            quantity: line.quantity,
             uncleared: line.uncleared(),
             like: like.map(|at| lines[at].position),
             whole: line.quantity == off,
