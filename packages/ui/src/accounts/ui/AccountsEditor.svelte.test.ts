@@ -151,7 +151,14 @@ describe("COMPONENT AccountsEditor", () => {
         const names = screen.getAllByTestId("accounts-row").map((row) => row.dataset.account);
         expect(names).toContain("expenses:travel");
         expect(names).toContain("transfers:cc");
-        expect(screen.getByText("$8,412.37")).toBeDefined();
+    });
+
+    it("keeps the balance out of the table, and shows it where one account is open", async () => {
+        mount();
+        expect(screen.getAllByRole("columnheader").map((th) => th.textContent?.trim())).toEqual(["Select", "Account", "Type", "Tracker", "Last used", "Tags"]);
+        expect(screen.getByTestId("accounts-editor-table").textContent).not.toContain("$8,412.37");
+        const sheet = await openRow("assets:bank:checking");
+        expect(within(sheet).getByTestId("accounts-summary").textContent).toContain("$8,412.37");
     });
 
     it("opens a row in place with its summary and type, and closes on Escape", async () => {
