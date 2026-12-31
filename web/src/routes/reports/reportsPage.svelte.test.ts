@@ -9,7 +9,9 @@ import {render} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {replaceState} from "$app/navigation";
 import {settings} from "#lib/stores/settings.svelte.js";
-import {connectFakeEngine, FAKE_ENGINE, routes, uiPrefsBody} from "#lib/testing/fakeEngine.js";
+import type {CommodityChoice} from "#lib/components/commodityChoice.js";
+import {unchosenChoices} from "#lib/reports/ui/params.js";
+import {connectFakeEngine, FAKE_ENGINE, journalInfoBody, routes, uiPrefsBody} from "#lib/testing/fakeEngine.js";
 import Page from "./+page.svelte";
 
 // The URL mirror writes through SvelteKit's router, which a bare mount has not
@@ -26,6 +28,57 @@ afterEach(() => {
     vi.unstubAllGlobals();
     vi.mocked(replaceState).mockClear();
     window.history.replaceState(null, "", "/");
+});
+
+/** A small balance sheet in dollars, as the engine answers `value=main`. */
+const MAIN_SHEET = {
+    asOf: "2026-06-30",
+    groups: [],
+    netWorth: {total: [{commodity: "$", quantity: {m: "100", p: 0}}], label: "Net worth"},
+    commodities: {present: ["$", "STK1", "STK2"], showIn: ["$"], hasCosts: false},
+    mainMoney: "$",
+};
+
+describe("COMPONENT Reports page — with no Commodities choice", () => {
+    /** The balance sheet's requests, in order. */
+    async function asked(prefs: Parameters<typeof uiPrefsBody>[0], search: string): Promise<URLSearchParams[]> {
+        await connectFakeEngine();
+        const table = routes({"/api/ui-prefs": uiPrefsBody(prefs), "/api/journal": journalInfoBody(), "/api/reports/balancesheet/grouped": MAIN_SHEET});
+        const seen: string[] = [];
+        vi.stubGlobal("fetch", (url: string) => {
+            if (url.includes("/api/reports/balancesheet")) seen.push(url);
+            return table(url);
+        });
+        await settings.loadUiPrefs(FAKE_ENGINE);
+        window.history.replaceState(null, "", `/reports?${search}`);
+        render(Page);
+        await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        return seen.map((url) => new URL(url).searchParams);
+    }
+
+    it("asks once, for the main money, and never first as recorded", async () => {
+        const requests = await asked({}, "tab=bs&asof=2026-06-30");
+        expect(requests.map((q) => q.get("value"))).toEqual(["main"]);
+        expect(written().has("in"), "the link still states nothing").toBe(false);
+        expect(written().has("show")).toBe(false);
+    });
+
+    it("asks for what is remembered instead, As recorded too", async () => {
+        const plain = {showIn: null, atCost: false, except: []};
+        const requests = await asked(
+            {reportCommodities: {...unchosenChoices(), bs: {...plain, asRecorded: true} as CommodityChoice}},
+            "tab=bs&asof=2026-06-30"
+        );
+        expect(requests.map((q) => q.get("value"))).toEqual(["none"]);
+        expect(written().get("show")).toBe("recorded");
+    });
+
+    it("a link's As recorded wins over what is remembered", async () => {
+        const euros = {showIn: "€", atCost: false, except: []};
+        const requests = await asked({reportCommodities: {...unchosenChoices(), bs: euros}}, "tab=bs&asof=2026-06-30&show=recorded");
+        expect(requests.map((q) => [q.get("value"), q.get("valueIn")])).toEqual([["none", null]]);
+    });
 });
 
 describe("COMPONENT Reports page — a link's Commodities choice", () => {

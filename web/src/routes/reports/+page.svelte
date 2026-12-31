@@ -24,9 +24,10 @@
     import AccountReportControls from "#lib/reports/ui/AccountReportControls.svelte";
     import AccountReportView from "#lib/reports/ui/AccountReportView.svelte";
     import AccountMetricsChart from "#lib/reports/ui/AccountMetricsChart.svelte";
+    import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
     import {chartCommodity} from "#lib/reports/ui/accountMetrics.js";
     import {filterAccountReport} from "#lib/reports/ui/accountReportRows.js";
-    import {choiceNote, choiceOffer, commodityQuery, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import {choiceNote, choiceOffer, commodityQuery, offersChoice, shownChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import {commodityName} from "#lib/format/amounts.js";
     import InsightsDashboard from "#lib/reports/ui/insights/InsightsDashboard.svelte";
     import BalanceSheetView from "#lib/reports/ui/BalanceSheetView.svelte";
@@ -274,7 +275,7 @@
      */
     const accountsShownIn = $derived.by(() => {
         const held = reports.query;
-        return held?.tab === "accounts" ? held.valueIn : null;
+        return held?.tab === "accounts" ? (held.valueIn ?? reports.report?.mainMoney ?? null) : null;
     });
 
     /**
@@ -286,10 +287,12 @@
         return filterAccountReport(current, accountFilter);
     }
 
-    /** The export's note on the Commodities choice: ", in $, without TOK"; nothing when As recorded. */
+    /** The export's note on the commodities it is in: ", in $, without TOK"; nothing when As recorded, or for books in one commodity. */
     function commodityNote(): string {
         if (!hasCommodityChoice(params.tab)) return "";
-        const note = choiceNote(params.commodities[params.tab]);
+        const choice = params.commodities[params.tab];
+        if (choice === null && !offersChoice(offeredCommodities)) return "";
+        const note = choiceNote(shownChoice(choice, mainMoney));
         return note === "" ? "" : `, ${note}`;
     }
 
@@ -313,6 +316,8 @@
         if (report === null || loadedTab !== params.tab || !("commodities" in report)) return null;
         return report.commodities ?? null;
     });
+    /** What the held report is in when its choice was left to the engine: the books' main money. */
+    const mainMoney = $derived(loadedTab === params.tab ? (report?.mainMoney ?? null) : null);
     /** …and while the engine refuses the tab's choice, still offered, saying why, so it can be changed back. */
     const commodityOffer = $derived(choiceOffer(offeredCommodities, reports.status, reports.error));
 
@@ -384,6 +389,7 @@
     /** Whether the Cash flow choice leaves commodities out, which can keep its statement from reconciling. */
     const cfFiltered = $derived.by(() => {
         const choice = params.commodities.cf;
+        if (choice === null) return false;
         return "only" in choice ? choice.only.length > 0 : choice.except.length > 0;
     });
 
@@ -521,10 +527,12 @@
             {maxDepth}
             commodities={commodityOffer.offer}
             commoditiesRefusal={commodityOffer.refusal}
+            {mainMoney}
             onCommodities={chooseCommodities}
             onDepth={chooseDepth}
         />
     {/if}
+    <ChoiceNotKept />
 
     {#if unpriced.length > 0}
         <div class="alert rounded-box px-3 py-2 text-sm alert-warning" role="alert" data-testid="unpriced-warning">

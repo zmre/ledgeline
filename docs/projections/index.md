@@ -78,10 +78,10 @@ the transactions your search lists.
 
 ### Commodities
 
-The income statement reads as the Reports tab's P&L does: **as recorded** by
-default, each amount in the commodity it was written in, one line per
-commodity. Its actual columns are the Reports P&L for the same months, figure
-for figure, under the same choice. The balance sheet, the cash flow statement
+The income statement opens **as recorded**: each amount in the commodity it was
+written in, one line per commodity. Its actual columns are the Reports P&L for
+the same months, figure for figure, under the same choice (the Reports P&L
+opens in your books' main currency, so pick the same one on both to compare). The balance sheet, the cash flow statement
 and the runway are valued at market in one commodity, as before.
 
 When the income statement holds two or more commodities, the controls bar has

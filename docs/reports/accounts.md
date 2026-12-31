@@ -28,8 +28,8 @@ An account is listed when it holds or moves anything in a period. So a card
 paid down to zero shows zeros with its Δ, while an account that money only
 passed through within one period, or that nothing touched, is left out.
 
-Amounts are shown as recorded, one line per commodity, unless you pick a
-commodity to show them in. Signs are hledger's: revenue and liabilities are
+Amounts are shown in your books' main currency unless you pick something else
+under **Commodities**. Signs are hledger's: revenue and liabilities are
 negative.
 
 ## Controls
@@ -52,8 +52,8 @@ groceries and restaurants. Sections with nothing ticked drop out, and each
 total becomes **Total selected …**, summed over the ticked accounts alone. The
 export holds what the table shows.
 
-When the report holds more than one commodity, the **Commodities** button in the
-controls bar starts on **As recorded**. It's the same control as on the Balance Sheet
+When the report holds more than one commodity, the controls bar has a
+**Commodities** button, which starts on your books' main currency. It's the same control as on the Balance Sheet
 and P&L (see [Commodities and valuation](index.md#commodities-and-valuation)).
 **Show in** converts every cell into one commodity: balances at each period's
 end, and the change columns at each transaction's date. **only** beside `$`,

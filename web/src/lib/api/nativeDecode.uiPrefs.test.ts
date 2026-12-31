@@ -123,6 +123,21 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
         expect(decodeUiPrefsState({...body, prefs: older}).prefs.reportCommodities).toEqual(defaultUiPrefs().reportCommodities);
     });
 
+    it("tells As recorded from nothing chosen on a tab that opens in the main money", () => {
+        const body = golden("ui-prefs");
+        const plain = {showIn: null, atCost: false, except: []};
+        const prefs = body.prefs as {reportCommodities: Record<string, unknown>};
+        const decode = (choices: Record<string, unknown>) =>
+            decodeUiPrefsState({...body, prefs: {...prefs, reportCommodities: {...prefs.reportCommodities, ...choices}}}).prefs.reportCommodities;
+        // Every view was saved like this whenever any was, so it is nobody's choice.
+        const {bs, cf, nw} = decode({bs: plain, cf: {...plain, asRecorded: true}, nw: plain});
+        expect(bs).toBeNull();
+        expect(cf).toEqual(plain);
+        expect(nw).toEqual(plain);
+        // Anything else beside it says somebody was here.
+        expect(decode({is: {...plain, atCost: true}}).is).toEqual({...plain, atCost: true});
+    });
+
     describe("refuses a remembered Commodities choice it cannot read", () => {
         const choice = {showIn: null, atCost: false, except: []};
         const withChoices = (reportCommodities: unknown) => {

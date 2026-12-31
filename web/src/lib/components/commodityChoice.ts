@@ -19,8 +19,18 @@ export type CommodityChoice =
     | {readonly showIn: string | null; readonly atCost: boolean; readonly only: readonly string[]}
     | {readonly showIn: string | null; readonly atCost: boolean; readonly except: readonly string[]};
 
-/** Everything, as written: hledger's own default, and every view's default. */
+/** Everything, as written: hledger's own default, and the default of every view that doesn't open in the main money. */
 export const AS_RECORDED: CommodityChoice = Object.freeze({showIn: null, atCost: false, except: Object.freeze([])});
+
+/**
+ * What a view shows while the user has chosen nothing (`choice` null): the
+ * books' main money, which only the engine knows, so its answer says which it
+ * was (`mainMoney`). Null there is as recorded: books with no money, or a
+ * report nothing on converts. A choice of the user's is itself.
+ */
+export function shownChoice(choice: CommodityChoice | null, mainMoney: string | null | undefined): CommodityChoice {
+    return choice ?? {...AS_RECORDED, showIn: mainMoney ?? null};
+}
 
 /** The fewest commodities a report holds before the control is offered. A single-unit book never sees it. */
 export const MIN_COMMODITIES_FOR_CONTROL = 2;
@@ -32,12 +42,13 @@ export function offersChoice(offer: ReportCommodities | null | undefined): offer
 
 /**
  * Whether the control shows for `offer` and `choice`: when the report holds
- * enough commodities, and also whenever the choice is not As recorded, so a
- * narrowed report can always be widened again. A view with its own rule for
+ * enough commodities, and also whenever the user's choice is not As recorded,
+ * so a narrowed report can always be widened again. Nothing chosen (null)
+ * never brings it up on its own. A view with its own rule for
  * when the control is worth offering passes it as `offered`.
  */
-export function showsChoice(offer: ReportCommodities | null | undefined, choice: CommodityChoice, offered?: boolean): offer is ReportCommodities {
-    return offer !== null && offer !== undefined && ((offered ?? offersChoice(offer)) || !isAsRecorded(choice));
+export function showsChoice(offer: ReportCommodities | null | undefined, choice: CommodityChoice | null, offered?: boolean): offer is ReportCommodities {
+    return offer !== null && offer !== undefined && ((offered ?? offersChoice(offer)) || (choice !== null && !isAsRecorded(choice)));
 }
 
 /** An offer of nothing: the control still lists the choice's own names, and "As recorded" is always there. */
@@ -194,8 +205,9 @@ export function canUntick(choice: CommodityChoice, commodity: string, present: r
     return !present.includes(commodity) || includedOf(choice, present).some((c) => c !== commodity);
 }
 
-/** Whether two choices mean the same view (lists compared as sets). */
-export function sameChoice(a: CommodityChoice, b: CommodityChoice): boolean {
+/** Whether two choices mean the same view (lists compared as sets). Nothing chosen (null) is only itself: As recorded is a choice. */
+export function sameChoice(a: CommodityChoice | null, b: CommodityChoice | null): boolean {
+    if (a === null || b === null) return a === b;
     if (a.showIn !== b.showIn || a.atCost !== b.atCost || isOnly(a) !== isOnly(b)) return false;
     return listKey(isOnly(a) ? a.only : a.except) === listKey(isOnly(b) ? b.only : b.except);
 }
@@ -207,7 +219,7 @@ export function sameChoice(a: CommodityChoice, b: CommodityChoice): boolean {
  * the same choice again under a new object, and must not take a link's
  * choice off the view it opened, as a link's `depth` stays on the Reports.
  */
-export function followRemembered(shown: CommodityChoice, before: CommodityChoice, after: CommodityChoice): CommodityChoice {
+export function followRemembered<C extends CommodityChoice | null>(shown: C, before: C, after: C): C {
     return sameChoice(before, after) ? shown : after;
 }
 
@@ -264,20 +276,22 @@ export function cleanCommodityChoice(raw: unknown): CommodityChoice {
 
 /**
  * What the engine is asked for, flat, so two queries compare key by key.
- * `value=none` says "as recorded" out loud when nothing is converted;
- * `valueIn` alone implies market value. `only`/`except` are `listKey`
+ * `value=none` says "as recorded" out loud when nothing is converted, and
+ * `value=main` asks for the books' main money, whichever it is; `valueIn`
+ * alone implies market value. `only`/`except` are `listKey`
  * spellings, null when unused.
  */
 export interface CommodityQuery {
-    readonly value: "none" | null;
+    readonly value: "none" | "main" | null;
     readonly valueIn: string | null;
     readonly atCost: boolean;
     readonly only: string | null;
     readonly except: string | null;
 }
 
-/** The engine query for `choice`. */
-export function commodityQuery(choice: CommodityChoice): CommodityQuery {
+/** The engine query for `choice`; for nothing chosen (null), the main money. */
+export function commodityQuery(choice: CommodityChoice | null): CommodityQuery {
+    if (choice === null) return {value: "main", valueIn: null, atCost: false, only: null, except: null};
     return {
         value: choice.showIn === null ? "none" : null,
         valueIn: choice.showIn,
@@ -285,4 +299,22 @@ export function commodityQuery(choice: CommodityChoice): CommodityQuery {
         only: isOnly(choice) && choice.only.length > 0 ? listKey(choice.only) : null,
         except: !isOnly(choice) && choice.except.length > 0 ? listKey(choice.except) : null,
     };
+}
+
+/** A choice as ui-prefs.toml, the wire and localStorage hold it. */
+export type StoredChoice = CommodityChoice & {readonly asRecorded?: true};
+
+/**
+ * `choice` for the settings file. On a view that opens in the main money, As
+ * recorded says so: without the mark it reads as nothing chosen, which is what
+ * it was in files from before (every view's choice was written whenever one
+ * changed, so nearly every "as recorded" there was nobody's).
+ */
+export function storedChoice(choice: CommodityChoice): StoredChoice {
+    return isAsRecorded(choice) ? {...choice, asRecorded: true} : choice;
+}
+
+/** The user's choice in `stored`, or null when it holds none: As recorded without the mark (`storedChoice`). */
+export function chosenIn(stored: CommodityChoice, asRecorded: unknown): CommodityChoice | null {
+    return isAsRecorded(stored) && asRecorded !== true ? null : stored;
 }

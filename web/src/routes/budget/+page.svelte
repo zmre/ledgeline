@@ -21,6 +21,7 @@
     // two may only be combined when they answer the same question).
     import {onMount, untrack} from "svelte";
     import FoldedControls from "#ui/components/FoldedControls.svelte";
+    import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
     import ConversionNotices from "#lib/components/ConversionNotices.svelte";
     import {
@@ -527,6 +528,7 @@
         {/if}
     </FoldedControls>
 
+    <ChoiceNotKept />
     <ConversionNotices meta={held.value?.meta} />
     <FilterNotes {filter} />
 

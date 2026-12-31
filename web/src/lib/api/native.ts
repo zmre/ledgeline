@@ -13,7 +13,7 @@ import type {FilterPlace} from "#lib/filters/types.js";
 import type {ChartGroupBy} from "#lib/journalView/types.js";
 import type {CreateLedgerBody} from "#lib/onboarding/types.js";
 import type {SaveHledgerConfBody} from "#lib/settings/hledgerConfTypes.js";
-import type {PinnableUiPrefKey, UiPrefsPatch} from "#lib/settings/uiPrefs.js";
+import type {PinnableUiPrefKey} from "#lib/settings/uiPrefs.js";
 import {today as localToday} from "#lib/reports/periods.js";
 import {decodeProblem} from "#lib/sync/decode.js";
 import type {
@@ -1036,7 +1036,8 @@ export interface BalanceSheetQuery {
  *   before any conversion. Never both.
  */
 export interface CommodityParams {
-    value?: "market" | "cost" | "none";
+    /** `main`: the money the books mostly use, which the answer names (`mainMoney`). */
+    value?: "market" | "cost" | "none" | "main";
     valueIn?: string;
     atCost?: boolean;
     only?: readonly string[];
@@ -2957,7 +2958,7 @@ export class LedgelineApi {
      * `getUiPrefs`. A bad value is a `ValidationError`; a `ledgeline.toml` the
      * engine will not overwrite is a `ConflictError`.
      */
-    patchUiPrefs(patch: UiPrefsPatch): Promise<unknown> {
+    patchUiPrefs(patch: Record<string, unknown>): Promise<unknown> {
         return this.mutate<unknown>("PATCH", "/api/ui-prefs", 200, patch);
     }
 
@@ -2966,7 +2967,7 @@ export class LedgelineApi {
      * outlives the document (pagehide, a reload, a closed tab), and
      * fire-and-forget, because nothing is left to read the answer.
      */
-    patchUiPrefsOnUnload(patch: UiPrefsPatch): void {
+    patchUiPrefsOnUnload(patch: Record<string, unknown>): void {
         const headers = authHeaders({Accept: "application/json", "Content-Type": "application/json"});
         void fetch(`${this.baseUrl}/api/ui-prefs`, {method: "PATCH", headers, body: JSON.stringify(patch), cache: "no-store", keepalive: true}).catch(() => {
             // The page is gone; there is no one to tell.

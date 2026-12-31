@@ -37,10 +37,19 @@ function decodeOutcome(raw: unknown): FilterOutcome {
     });
 }
 
-/** `report` with what the request's filter did to it. An unfiltered answer has no `filter`, and is `report` itself. */
+/**
+ * `report` with what the request's filter did to it, and the main money it was
+ * shown in when the request asked for that. An answer with neither is `report`
+ * itself.
+ */
 export function withFilter<T extends object>(raw: unknown, report: T): Filtered<T> {
-    const filter = typeof raw === "object" && raw !== null ? (raw as {filter?: unknown}).filter : undefined;
-    return filter === undefined ? report : Object.freeze({...report, filter: decodeOutcome(filter)});
+    const {filter, mainMoney} = typeof raw === "object" && raw !== null ? (raw as {filter?: unknown; mainMoney?: unknown}) : {};
+    if (filter === undefined && mainMoney === undefined) return report;
+    return Object.freeze({
+        ...report,
+        ...(filter === undefined ? {} : {filter: decodeOutcome(filter)}),
+        ...(mainMoney === undefined ? {} : {mainMoney: nullable(mainMoney, (money) => str(money, "report.mainMoney"))}),
+    });
 }
 
 function decodeFound(raw: unknown): FoundByStock {

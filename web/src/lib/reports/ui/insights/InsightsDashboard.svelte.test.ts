@@ -287,6 +287,11 @@ describe("COMPONENT InsightsDashboard — commodities", () => {
         expect(screen.getByTestId("insights-commodities")).toBeTruthy();
     });
 
+    it("while nothing is chosen, its button names the main money the engine used", () => {
+        mount(insightsReport({commodities: offer, mainMoney: "$"} as Partial<InsightsReport>), householdReport());
+        expect(screen.getByTestId("commodities-label").textContent?.trim()).toBe("In $");
+    });
+
     it("a book in one commodity shows neither the note nor the control", () => {
         mount(insightsReport({commodities: {present: ["$"], showIn: [], hasCosts: false}}), householdReport());
         expect(screen.queryByTestId("insights-not-shown")).toBeNull();

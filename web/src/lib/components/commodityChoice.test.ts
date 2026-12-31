@@ -26,6 +26,9 @@ import {
     parseList,
     sameChoice,
     showsChoice,
+    shownChoice,
+    chosenIn,
+    storedChoice,
     toggleIncluded,
     withAtCost,
     withShowIn,
@@ -49,6 +52,11 @@ describe("UNIT commodityChoice — offering the control", () => {
         expect(showsChoice(one, AS_RECORDED)).toBe(false);
         expect(showsChoice(one, {showIn: null, atCost: false, only: ["$"]})).toBe(true);
         expect(showsChoice(null, {showIn: null, atCost: false, only: ["$"]})).toBe(false);
+    });
+
+    it("nothing chosen never brings it up by itself", () => {
+        expect(showsChoice({present: ["$"], showIn: ["€"], hasCosts: false}, null)).toBe(false);
+        expect(showsChoice({present: ["$", "€"], showIn: ["€"], hasCosts: false}, null)).toBe(true);
     });
 
     it("follows a view's own rule for offering it, which a narrowed choice still overrides", () => {
@@ -223,7 +231,34 @@ describe("UNIT commodityChoice — reading a remembered choice", () => {
     });
 });
 
+describe("UNIT commodityChoice — nothing chosen", () => {
+    const EUROS: CommodityChoice = {showIn: "€", atCost: false, except: []};
+
+    it("shows the main money the engine answered with, or as recorded when there was none", () => {
+        expect(shownChoice(null, "$")).toEqual({showIn: "$", atCost: false, except: []});
+        expect(shownChoice(null, null)).toEqual(AS_RECORDED);
+        expect(shownChoice(null, undefined)).toEqual(AS_RECORDED);
+        expect(shownChoice(EUROS, "$")).toBe(EUROS);
+        expect(shownChoice(AS_RECORDED, "$"), "a choice, not the default").toBe(AS_RECORDED);
+    });
+
+    it("is not As recorded, though both store no Show in", () => {
+        expect(sameChoice(null, AS_RECORDED)).toBe(false);
+        expect(sameChoice(null, null)).toBe(true);
+        expect(followRemembered<CommodityChoice | null>(null, null, AS_RECORDED)).toBe(AS_RECORDED);
+        expect(storedChoice(AS_RECORDED)).toEqual({...AS_RECORDED, asRecorded: true});
+        expect(storedChoice(EUROS)).toBe(EUROS);
+        expect(chosenIn(AS_RECORDED, true)).toBe(AS_RECORDED);
+        expect(chosenIn(AS_RECORDED, undefined)).toBeNull();
+        expect(chosenIn(EUROS, undefined)).toBe(EUROS);
+    });
+});
+
 describe("UNIT commodityChoice — the engine query", () => {
+    it("asks for the main money while nothing is chosen, leaving which to the engine", () => {
+        expect(commodityQuery(null)).toEqual({value: "main", valueIn: null, atCost: false, only: null, except: null});
+    });
+
     it("says value=none when nothing is converted, valueIn otherwise", () => {
         expect(commodityQuery(AS_RECORDED)).toEqual({value: "none", valueIn: null, atCost: false, only: null, except: null});
         expect(commodityQuery({showIn: "₹", atCost: true, except: []})).toEqual({value: null, valueIn: "₹", atCost: true, only: null, except: null});

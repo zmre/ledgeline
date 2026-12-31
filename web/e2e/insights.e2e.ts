@@ -8,13 +8,16 @@
 // the calendar boundary into two clean 12-month halves:
 //   previous 2024-07-01 … 2025-06-30, current 2025-07-01 … 2026-06-30.
 //
-// Fixture facts for that split, verified against the live /api/insights response:
+// Fixture facts for that split, verified against the live /api/insights response
+// and hledger. The dashboard opens in $, the books' main money:
 //   - revenue      $68,007.50 (prev $64,843.75, +4.9%)
-//   - expenses     $49,069.49 (+ EUR 933.25 as a secondary commodity line);
-//     `hledger bal expenses -b 2025-07-01 -e 2026-07-01`, including the
-//     $3,500.00 car depreciation and $660.64 of expenses:subscriptions
-//   - cash balance $49,653.56 (`hledger bal type:C -e 2026-07-01`)
-//   - cost of living $31,549.49 over 12 months = $2,629.12/mo — i.e. expenses
+//   - expenses     $50,114.55; `hledger bal expenses -b 2025-07-01 -e 2026-07-01
+//     --value=then,$ --infer-market-prices`, including the $3,500.00 car
+//     depreciation and $660.64 of expenses:subscriptions. As recorded,
+//     $49,069.49 and 933,25 EUR.
+//   - cash balance $50,310.99 (`hledger bal type:C -e 2026-07-01 -X $
+//     --infer-market-prices`)
+//   - cost of living $32,594.55 over 12 months = $2,716.21/mo — i.e. expenses
 //     MINUS the default tax exclusion (federal $13,800 + state $3,720)
 //   - biggest expense changes are LEAF accounts only (no parent rollups)
 //   - movers: AAPL +58.6%, VTI +31.0% (windowed over the current half)
@@ -50,15 +53,15 @@ test("insights: is the default reports tab and renders the core metric boxes", a
 
     // Boxes 1-3 headline figures.
     await expect(page.getByTestId("insights-box-revenue-big")).toHaveText("$68,007.50");
-    await expect(page.getByTestId("insights-box-expenses-big")).toHaveText("$49,069.49");
+    await expect(page.getByTestId("insights-box-expenses-big")).toHaveText("$50,114.55");
     await expect(page.getByTestId("insights-box-networth")).toBeVisible();
 
     // Box 4: cost of living is the monthly average EXCLUDING taxes, so it is well
-    // below the raw monthly expense rate ($49,069.49 / 12 = $4,089).
-    await expect(page.getByTestId("insights-box-costofliving-big")).toHaveText("$2,629.12");
+    // below the raw monthly expense rate ($50,114.55 / 12 = $4,176).
+    await expect(page.getByTestId("insights-box-costofliving-big")).toHaveText("$2,716.21");
 
     // Box 6: cash balance at the end of the current period.
-    await expect(page.getByTestId("insights-box-cash-big")).toHaveText("$49,653.56");
+    await expect(page.getByTestId("insights-box-cash-big")).toHaveText("$50,310.99");
 
     // Revenue rose, so its delta line is the "good" (success) colour with a percent.
     const revenueDelta = page.getByTestId("insights-box-revenue").locator(".text-success");
@@ -109,10 +112,10 @@ test("insights: list boxes rank leaf accounts, movers, and top transactions", as
 
 // Box 11 over the default split (current 2025-07-01 … 2026-06-30), verified
 // against the live /api/insights response: rent leads ($22,425.00, prev
-// $21,600.00), Costco $866.50 against $845.71. As recorded the lists count
-// dollars, so the euro hotel bills are named under the period line instead;
-// shown in $ (each bill at its date's price), Hotel Adlon is new at $715.95
-// (`hledger reg desc:'Hotel Adlon' expenses --value=then,$ --infer-market-prices`).
+// $21,600.00), Costco $866.50 against $845.71. In $, as the dashboard opens,
+// each euro bill counts at its date's price, so Hotel Adlon is new at $715.95;
+// as recorded the lists count dollars, and the euro bills are named under the
+// period line instead (`hledger reg desc:'Hotel Adlon' expenses --value=then,$ --infer-market-prices`).
 // Card payments (Chase), the paycheck (Acme Corp) and the car's depreciation
 // (no cash or card moved) never appear.
 test("insights: top payees rank this period's spending and open the journal by keyboard", async ({page}) => {
@@ -125,10 +128,6 @@ test("insights: top payees rank this period's spending and open the journal by k
     await expect(rows.first()).toContainText("$22,425.00");
     await expect(rows.first()).toContainText("prev $21,600.00");
     await expect(rows.first()).toContainText("▲ $825.00 (3.8%)");
-
-    // As recorded the euro bills are not in a dollar list, and are named.
-    await expect(box).not.toContainText("Hotel Adlon");
-    await expect(page.getByTestId("insights-not-shown")).toContainText("Not shown: EUR");
 
     await expect(box).not.toContainText("Chase");
     await expect(box).not.toContainText("Acme Corp");
@@ -147,13 +146,10 @@ test("insights: top payees rank this period's spending and open the journal by k
     await expect(page.getByLabel("Search transactions")).toHaveValue("Costco");
 });
 
-test("insights: shown in $, the euro bills join the lists at their dates' prices", async ({page}) => {
+test("insights: opens in $ with the euro bills at their dates' prices, and as recorded names them instead", async ({page}) => {
     await page.goto("/reports");
     const box = page.getByTestId("insights-box-toppayees");
     await expect(box.getByTestId("top-payee-row").first()).toContainText("Oakview Properties");
-
-    await page.getByTestId("insights-commodities").getByTestId("commodities").locator("summary").click();
-    await page.getByTestId("commodities-show-in-$").check();
     await expect(page.getByTestId("commodities-label")).toHaveText("In $");
 
     // Never seen before this period: "new", no invented percent.
@@ -166,10 +162,19 @@ test("insights: shown in $, the euro bills join the lists at their dates' prices
     // `hledger is -b 2025-07-01 -e 2026-07-01 --value=then,$ --infer-market-prices`.
     await expect(page.getByTestId("insights-box-expenses-big")).toHaveText("$50,114.55");
 
-    // Back to as recorded, which the URL and the remembered choice follow.
+    // As recorded the euro bills are not in a dollar list, and are named. The
+    // URL says so, which is not the same as saying nothing.
+    await page.getByTestId("insights-commodities").getByTestId("commodities").locator("summary").click();
     await page.getByTestId("commodities-show-in-recorded").check();
     await expect(page.getByTestId("commodities-label")).toHaveText("As recorded");
+    await expect(page).toHaveURL(/[?&]show=recorded/);
     await expect(page.getByTestId("insights-box-expenses-big")).toHaveText("$49,069.49");
+    await expect(box).not.toContainText("Hotel Adlon");
+    await expect(page.getByTestId("insights-not-shown")).toContainText("Not shown: EUR");
+
+    // Back to $, so the remembered choice reads as the default to other tests.
+    await page.getByTestId("commodities-show-in-$").check();
+    await expect(page.getByTestId("insights-box-expenses-big")).toHaveText("$50,114.55");
 });
 
 test("insights: change lists rank by money moved and hide categories with no prior history", async ({page}) => {
