@@ -1,8 +1,8 @@
 // "Probably the same": new entries of a file that look like ones the journal
 // has from somewhere else, typed by hand or read from a bank. They aren't added
 // unless the user says that one is another transaction. And new entries that may
-// be the other side of a transfer the journal has: those are added unless the
-// user says that they are the same.
+// be the other side of a transfer the journal has, or have an entry the user typed
+// in them: those are added unless the user says that they are the same.
 
 import {counted} from "./bookMapping";
 import type {SimilarEntry} from "./importTypes";
@@ -22,6 +22,13 @@ export function transferOffer(count: number): string {
     return count === 1
         ? "One new entry may be the other side of a transfer you have already. It is added, because the file doesn't show that they are the same. If they are, clear its tick, and the two become one entry."
         : `${counted(count, "new entry", "new entries")} may be the other side of a transfer you have already. They are added, because the file doesn't show that they are the same. Clear the tick of any that is, and the two become one entry.`;
+}
+
+/** What it means that some of them do more than the entry they look like. */
+export function partOffer(count: number): string {
+    return count === 1
+        ? "One new entry has a line like one of yours. It is added, because it does more than yours does. If they are the same transaction, clear its tick, and the two become one entry."
+        : `${counted(count, "new entry", "new entries")} have a line like one of yours. They are added, because they do more than yours do. Clear the tick of any that is the same transaction, and the two become one entry.`;
 }
 
 const ALIKE: Readonly<Record<Exclude<SimilarEntry["same"][number], "transfer">, string>> = Object.freeze({

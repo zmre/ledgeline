@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {alikeWords, joinedResult, sameOffer, sameResult, transferOffer} from "./bookSame";
+import {alikeWords, joinedResult, partOffer, sameOffer, sameResult, transferOffer} from "./bookSame";
 
 describe("UNIT bookSame", () => {
     it("says what happens to one, and to several", () => {
@@ -7,6 +7,8 @@ describe("UNIT bookSame", () => {
         expect(sameOffer(1200)).toContain("1,200 new entries look like ones you have already, so they aren't added.");
         expect(transferOffer(1)).toContain("One new entry may be the other side of a transfer you have already. It is added,");
         expect(transferOffer(2)).toContain("2 new entries may be the other side of a transfer you have already. They are added,");
+        expect(partOffer(1)).toContain("One new entry has a line like one of yours. It is added,");
+        expect(partOffer(2)).toContain("2 new entries have a line like one of yours. They are added,");
     });
 
     it("names what two entries share", () => {

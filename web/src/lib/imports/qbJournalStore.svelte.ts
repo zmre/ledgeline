@@ -944,9 +944,9 @@ export const qbJournalStore = {
     isReviewed(id: string): boolean {
         return edits.overrideFor({kind: "qb", id}) !== null;
     },
-    /** A transfer that may be there already is added unless the user clears it; anything else isn't unless it is ticked. */
+    /** Whether the user says so, or else what the engine does by itself. */
     isAddedAnyway(entry: SimilarEntry): boolean {
-        return this.isReviewed(entry.id) || (addPicks.get(pickKey(entry)) ?? isTransfer(entry));
+        return this.isReviewed(entry.id) || (addPicks.get(pickKey(entry)) ?? !entry.leftOut);
     },
     /** Whether to add it: it is another transaction. */
     setAddedAnyway(entry: SimilarEntry, add: boolean): void {

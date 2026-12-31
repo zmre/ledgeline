@@ -36,6 +36,7 @@ const alike = (id: string): Record<string, unknown> => ({
     account: "assets:bank",
     existing: {index: 4, date: "2024-02-02", description: "Corner Market", amount: "$-12.00"},
     same: ["amount"],
+    leftOut: true,
 });
 
 async function mount(stageId: string, over: Record<string, unknown>, more: Record<string, unknown> = {}, commit?: Record<string, unknown>): Promise<Asked[]> {
