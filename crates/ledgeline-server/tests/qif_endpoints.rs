@@ -419,3 +419,96 @@ async fn investment_records_are_written_as_shares_at_their_price() {
         assert!(stdout.contains("30.25 \"ACME Index Fund\""), "{stdout}");
     }
 }
+
+/// Payees, memos and categories that mean something in a journal, as a bank's
+/// export writes them.
+const AWKWARD: &str = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\
+    D1/5'26\nT-4.50\nP(K.17)HARBOR MARKET\nM[12/31]\nLFood:\n^\n\
+    D1/6'26\nT-5.50\nP(K.18 HARBOR MARKET\nM8841: HARBOR\nLFood:{x}\n^\n\
+    D1/7'26\nT-6.50\nP* PIER 9\nMdate: Friday\nLPets  and garden\n^\n\
+    D1/8'26\nT-7.50\nP!PIER 9\nMitem [2/30]\nLTax; state\n^\n";
+
+#[tokio::test]
+async fn text_that_means_something_in_a_journal_is_only_text() {
+    let tree = Tree::bare();
+    let (status, stage) = upload(&tree, "awkward.qif", AWKWARD.into()).await;
+    assert_eq!(status, StatusCode::OK, "{stage}");
+    let stage_id = stage["stageId"].as_str().expect("stageId");
+    // Every category can be mapped by the name the preview asks about.
+    let body = preview(&tree, stage_id).await;
+    assert_eq!(
+        body["unmappedAccounts"],
+        json!([
+            "Checking",
+            "Food:",
+            "Food:{x}",
+            "Pets  and garden",
+            "Tax, state"
+        ]),
+        "{body}"
+    );
+    map(
+        &tree,
+        &[
+            ("Checking", "assets:bank:checking"),
+            ("Food", "expenses:food"),
+            ("Pets  and garden", "expenses:pets"),
+            ("Tax, state", "expenses:tax"),
+        ],
+    )
+    .await;
+    let commit = json!({"stageId": stage_id, "mode": "rename"});
+    let (status, result) = with_json(&tree, "POST", "/api/import/qb-journal/commit", commit).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+
+    let text = tree.journal_text();
+    let read = ledgeline_core::parse_journal(&text, "main.journal").expect("parses");
+    assert!(read.findings.is_empty(), "{:?}\n{text}", read.findings);
+    let entries: Vec<_> = read.transactions[1..]
+        .iter()
+        .map(|txn| {
+            let category = txn
+                .postings
+                .iter()
+                .find(|posting| posting.account.0.starts_with("expenses"))
+                .expect("a category posting");
+            assert_eq!(txn.code, "", "{text}");
+            for posting in &txn.postings {
+                assert_eq!((&posting.date, posting.tags.len()), (&None, 0), "{text}");
+            }
+            let comments: String = txn.postings.iter().map(|p| p.comment.as_str()).collect();
+            (
+                txn.description.as_str(),
+                category.account.0.as_str(),
+                comments.trim_end().to_string(),
+            )
+        })
+        .collect();
+    let wrote = |payee, account, memo: &str| (payee, account, memo.to_string());
+    assert_eq!(
+        entries,
+        [
+            wrote("(K.17)HARBOR MARKET", "expenses:food", "[ 12/31]"),
+            wrote("(K.18 HARBOR MARKET", "expenses:food:x", "8841 : HARBOR"),
+            wrote("* PIER 9", "expenses:pets", "date : Friday"),
+            wrote("!PIER 9", "expenses:tax", "item [ 2/30]"),
+        ],
+        "{text}"
+    );
+
+    // The same file again: the untouched text still matches what was written.
+    let (_, stage) = upload(&tree, "awkward.qif", AWKWARD.into()).await;
+    let body = preview(&tree, stage["stageId"].as_str().expect("stageId")).await;
+    assert_eq!(body["idMatches"]["unchanged"], 4, "{body}");
+
+    if std::env::var_os("LEDGELINE_HLEDGER_IMPORT_CHECK").is_some() {
+        let output = std::process::Command::new("hledger")
+            .args(["--no-conf", "-f"])
+            .arg(tree.dir.path().join("main.journal"))
+            .arg("check")
+            .output()
+            .expect("hledger runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}\n{text}");
+    }
+}

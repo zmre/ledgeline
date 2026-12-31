@@ -39,7 +39,8 @@
 use super::ExecError;
 use super::eval::{Formats, Values};
 use super::program::Program;
-use crate::model::{Amount, AmountStyle, Commodity, CommoditySide, CostKind};
+use crate::journal_text::empty_code_needed;
+use crate::model::{Amount, AmountStyle, Commodity, CommoditySide, CostKind, Status};
 use crate::rules::BalanceType;
 
 /// The highest posting number a rules file can assign.
@@ -113,7 +114,12 @@ pub fn entry(
         text.push(' ');
         text.push_str(status);
     }
-    if !code.is_empty() {
+    let mark_read = match status {
+        "*" => Status::Cleared,
+        "!" => Status::Pending,
+        _ => Status::Unmarked,
+    };
+    if !code.is_empty() || empty_code_needed(mark_read, &description) {
         text.push_str(" (");
         text.push_str(&code);
         text.push(')');

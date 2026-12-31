@@ -64,6 +64,7 @@
 
 use crate::accounts::tags::has_tag;
 use crate::decimal::Dec;
+use crate::journal_text;
 use crate::model::{AliasDirective, Journal};
 use crate::qb_import::resolve_account;
 use crate::qb_journal::{ImportSource, QbJournal};
@@ -190,61 +191,26 @@ const MAX_NAME_BYTES: usize = crate::accounts::MAX_NAME_BYTES;
 /// `raw` as an account name hledger reads back as written and Ledgeline's
 /// declaration writer accepts.
 ///
-/// Each `:`-separated segment is rewritten on its own:
+/// [`journal_text::account_name`], and:
 ///
-/// - a control character (a tab or a line break included) becomes a space;
-/// - `;` becomes `,`: it starts a comment wherever it appears, and has no
-///   escape;
 /// - `#` becomes `No.`: Ledgeline's `account` directive writer refuses it,
 ///   since a `#` after whitespace is a comment in a directive's block;
-/// - runs of spaces collapse to one (two spaces end an account name), and the
-///   segment is trimmed.
-///
-/// Empty segments are dropped (`A::B`, a leading or trailing `:`), and a name
-/// that would begin with `(` or `[` loses that bracket and its partner: hledger
-/// reads a posting account so written as a virtual posting, and refuses it in
-/// an `account` directive. A name longer than the editor's limit is cut at a
-/// character boundary. A name with nothing left is `Unnamed`.
+/// - a name longer than the editor's limit is cut at a character boundary;
+/// - a name with nothing left is `Unnamed`.
 ///
 /// Pure: the same QuickBooks name always gives the same account, which is what
 /// keeps a re-import's `id:` matching working.
 #[must_use]
 pub fn sanitize_name(raw: &str) -> String {
-    let segments: Vec<String> = raw
-        .split(':')
-        .map(|segment| {
-            let cleaned: String = segment
-                .chars()
-                .map(|ch| if ch.is_control() { ' ' } else { ch })
-                .collect::<String>()
-                .replace(';', ",")
-                .replace('#', "No.");
-            cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
-        })
-        .filter(|segment| !segment.is_empty())
-        .collect();
-    let mut name = segments.join(":");
-    for (open, close) in [('(', ')'), ('[', ']')] {
-        if let Some(rest) = name.strip_prefix(open) {
-            let rest = match rest.find(close) {
-                Some(at) => format!("{}{}", &rest[..at], &rest[at + close.len_utf8()..]),
-                None => rest.to_string(),
-            };
-            name = rest
-                .split(':')
-                .map(|segment| segment.split_whitespace().collect::<Vec<_>>().join(" "))
-                .filter(|segment| !segment.is_empty())
-                .collect::<Vec<_>>()
-                .join(":");
-        }
-    }
+    let mut name = journal_text::account_name(&raw.replace('#', "No."));
     if name.len() > MAX_NAME_BYTES {
         let mut cut = MAX_NAME_BYTES;
         while !name.is_char_boundary(cut) {
             cut -= 1;
         }
         name.truncate(cut);
-        name = name.trim_end_matches([' ', ':']).to_string();
+        // The cut may have left an ending of its own (`Food:`).
+        name = journal_text::account_name(&name);
     }
     if name.is_empty() {
         "Unnamed".to_string()

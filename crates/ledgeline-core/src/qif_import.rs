@@ -317,13 +317,11 @@ impl Names {
     /// The hledger commodity a security is written as: its ticker from the
     /// file's `!Type:Security` list, else the name `Y` gives it (written
     /// quoted when it holds spaces or digits). A `"` can't be quoted, so it
-    /// is dropped.
+    /// is dropped, and a `;` starts a comment even in quotes.
     fn commodity(&self, security: &str) -> String {
         let security = security.trim();
-        self.symbols
-            .get(security)
-            .map_or(security, String::as_str)
-            .replace('"', "")
+        let symbol = self.symbols.get(security).map_or(security, String::as_str);
+        crate::journal_text::single_line(symbol).replace('"', "")
     }
 
     /// `raw` (`Food:Groceries/Class`, `[Savings]`, empty) from the point of

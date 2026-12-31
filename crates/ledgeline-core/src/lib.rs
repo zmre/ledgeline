@@ -95,6 +95,7 @@ pub mod holdings;
 pub mod implied_costs;
 pub mod import;
 pub mod journal_meta;
+pub mod journal_text;
 pub mod journals;
 pub mod ledger_file;
 pub mod location;

@@ -10,6 +10,7 @@
 use crate::decimal::MAX_PARSE_PLACES;
 use crate::edit::InsertPosition;
 use crate::import::ImportError;
+use crate::journal_text;
 use crate::model::{
     AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, CommoditySide, Cost, CostKind,
     Journal, Lot, Posting, PostingType, SourcePos, Status, Tindex, Transaction,
@@ -417,7 +418,7 @@ pub fn build_transaction(
         .postings
         .iter()
         .filter(|posting| !posting.lot.as_ref().is_some_and(|lot| lot.generated))
-        .map(|posting| build_posting(journal, posting, request.lots_as_sent))
+        .map(|posting| build_posting(journal, posting, &request.date, request.lots_as_sent))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Transaction {
         account_prefix: None,
@@ -452,6 +453,7 @@ pub fn build_transaction(
 fn build_posting(
     journal: &Journal,
     input: &PostingIn,
+    txn_date: &str,
     lots_as_sent: bool,
 ) -> Result<Posting, ImportError> {
     if input.account.trim().is_empty() {
@@ -472,6 +474,9 @@ fn build_posting(
         .as_ref()
         .map(|assertion| build_assertion(journal, assertion, &input.account))
         .transpose()?;
+    let comment = comment_string(input.comment.as_deref());
+    // A `date:` tag or `[12/31]` typed into the comment dates the posting.
+    let (date, date2) = journal_text::posting_dates(&comment, txn_date);
     Ok(Posting {
         account_as_written: None,
         status: input.status.map_or(Status::Unmarked, Status::from),
@@ -479,9 +484,9 @@ fn build_posting(
         account: AccountName(input.account.clone()),
         amounts,
         balance_assertion,
-        date: None,
-        date2: None,
-        comment: comment_string(input.comment.as_deref()),
+        date,
+        date2,
+        comment,
         tags: Vec::new(),
         generated: None,
         elided: false,
