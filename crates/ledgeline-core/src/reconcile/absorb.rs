@@ -178,14 +178,16 @@ fn changed_from(was: &[Closed], after: &Journal) -> Result<Vec<Affected>, Reconc
             _ => Ok(Dec::zero()),
         };
         let statement = moved(old.total, new.total)?.sub(moved(said, says)?)?;
-        // Against what it asserts, so that asserting something else is one too.
-        let book = new
-            .held
-            .sub(new.asserted)?
-            .sub(old.held.sub(old.asserted)?)?;
+        // Nothing refuses a check that passes, whatever it did before. Another
+        // is against what it asserts, so that asserting something else is a
+        // change too.
+        let book = if new.passes() {
+            Dec::zero()
+        } else {
+            let was = old.held.sub(old.asserted)?;
+            new.held.sub(new.asserted)?.sub(was)?
+        };
         if !statement.is_zero() || !book.is_zero() {
-            // Nothing refuses a check that passes, whatever it did before.
-            let book = if new.passes() { Dec::zero() } else { book };
             found.push(affected(statement, book, false));
         }
     }

@@ -1745,6 +1745,27 @@ fn the_question_says_what_would_become_of_the_books() {
     assert_eq!(affected, []);
 }
 
+/// A balance check that failed and passes now is no reason to ask, though the
+/// statement stays off by what it was.
+#[test]
+fn a_check_that_starts_to_pass_is_nothing_to_ask_about() {
+    let books = |more: &str| {
+        Folder::one(&format!(
+            "2026-01-01 Open\n    assets:checking  $100.00\n    equity:opening\n{more}\n\
+             2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, statement:150.00\n    \
+             assets:checking  $0.00 = $120.00\n"
+        ))
+    };
+    let (before, after) = (
+        books(""),
+        books("\n2026-01-10 Shop\n    assets:checking  $20.00  ; outstanding:2026-01-31\n    x\n"),
+    );
+    let (before, after) = (before.editor.journal(), after.editor.journal());
+    let found = affected_by_import(before, after, &Restated::new()).expect("adds up");
+    assert_eq!(found, []);
+    assert_eq!(affected(before, after).expect("adds up"), []);
+}
+
 #[test]
 fn a_change_is_settled_when_no_statement_has_to_change() {
     let books = two_months_and("");
