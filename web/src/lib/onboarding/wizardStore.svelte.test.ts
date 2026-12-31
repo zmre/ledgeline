@@ -5,6 +5,7 @@
 
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {unchosenChoices} from "#lib/reports/ui/params.js";
+import {filters} from "#lib/stores/filters.svelte.js";
 import {journal} from "#lib/stores/journal.svelte.js";
 import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
@@ -19,6 +20,7 @@ const EUROS = {showIn: "€", atCost: false, except: []};
 beforeEach(() => connectFakeEngine());
 afterEach(async () => {
     await reportFilter.apply("");
+    filters.reset();
     vi.unstubAllGlobals();
 });
 
@@ -29,6 +31,7 @@ describe("STORE wizard — starting from another app", () => {
         vi.stubGlobal("fetch", routes(old));
         await journal.refresh({force: true});
         await reportFilter.apply("acct:ira");
+        filters.replace({from: "2025-01-01", to: "2025-12-31", accounts: new Set(["assets:ira"]), query: "rollover", preset: null, within: "acct:ira"});
         expect(settings.reportCommodities.bs).toEqual(EUROS);
 
         const saved: string[] = [];
@@ -46,6 +49,8 @@ describe("STORE wizard — starting from another app", () => {
 
         expect(offered.file).toHaveBeenCalledExactlyOnceWith(file);
         expect({text: reportFilter.text, applied: reportFilter.applied}).toEqual({text: "", applied: ""});
+        expect(filters.value).toMatchObject({accounts: new Set(), query: "", preset: "last90"});
+        expect(filters.value.within ?? null).toBeNull();
         expect(settings.reportCommodities.bs).toBeNull();
 
         // The choice the old books had is news to these, so it is saved.
