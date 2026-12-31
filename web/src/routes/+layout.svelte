@@ -202,8 +202,10 @@
         if (serverUrl === null) return;
         void settings.loadUiPrefs(serverUrl);
     });
-    // …and again when other books open under the page (the New-ledger wizard
-    // hands over without a reload): the per-ledger half is theirs.
+    // …and again when other books open under the page: the per-ledger half is
+    // theirs. The file's name is all there is to tell books apart by, so the
+    // New-ledger wizard, whose books can have the old ones' name, reloads them
+    // itself (`handOffToImport`).
     let prefsFor: string | null = null;
     $effect(() => {
         const file = journal.file;
