@@ -5,11 +5,15 @@
 //! `liabilities:expenses-due` stays out. Only spending by tag asks a
 //! question: which tag. It offers the tags the books' spending has
 //! ([`tags_to_group_by`]) and leaves out the money without the one chosen.
+//!
+//! A ranking has one money. Spending in several is shown in the books' main
+//! money ([`main_money`], what Ledgeline's own reports open in), each amount
+//! at its date's price.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ledgeline_core::model::Journal;
-use ledgeline_core::reports::{AccountType, AccountTypes, account_decls};
+use ledgeline_core::reports::{AccountType, AccountTypes, ReportPrices, account_decls, main_money};
 use ledgeline_core::suggest::tags_to_group_by;
 use serde::Serialize;
 
@@ -23,6 +27,10 @@ pub struct Spending {
     depth: Option<usize>,
     /// The tags on it, with how many postings have each.
     tags: BTreeMap<String, usize>,
+    /// The commodities it is in.
+    commodities: BTreeSet<String>,
+    /// The books' main money, when it is in several.
+    main: Option<String>,
 }
 
 impl Spending {
@@ -31,13 +39,13 @@ impl Spending {
     pub fn read(journal: &Journal) -> Self {
         let types = AccountTypes::new(&account_decls(journal));
         let is_expense = |name: &str| types.resolve(name) == Some(AccountType::Expense);
-        let depth = journal
-            .transactions
-            .iter()
-            .flat_map(|txn| &txn.postings)
-            .map(|posting| posting.account.0.as_str())
-            .filter(|name| is_expense(name))
-            .map(|name| {
+        let spent = || {
+            let postings = journal.transactions.iter().flat_map(|txn| &txn.postings);
+            postings.filter(|posting| is_expense(&posting.account.0))
+        };
+        let depth = spent()
+            .map(|posting| {
+                let name = posting.account.0.as_str();
                 let top = name
                     .match_indices(':')
                     .map(|(end, _)| &name[..end])
@@ -46,8 +54,18 @@ impl Spending {
                 top.split(':').count() + 1
             })
             .min();
+        let commodities: BTreeSet<String> = spent()
+            .flat_map(|posting| &posting.amounts)
+            .map(|amount| amount.commodity.0.clone())
+            .collect();
+        // Reading every price is slow in some books, so only when it matters.
+        let main = (commodities.len() > 1)
+            .then(|| main_money(journal, &ReportPrices::of(journal).ok()?).ok()?)
+            .flatten();
         Self {
             depth,
+            commodities,
+            main: main.map(|money| money.0),
             tags: tags_to_group_by(journal, is_expense).into_iter().collect(),
         }
     }
@@ -59,6 +77,8 @@ impl Spending {
         for (name, uses) in other.tags {
             *self.tags.entry(name).or_default() += uses;
         }
+        self.commodities.extend(other.commodities);
+        self.main = self.main.or(other.main);
         self
     }
 }
@@ -107,6 +127,13 @@ pub fn ready_blocks(spending: &Spending) -> Ready {
         note,
         body,
     };
+    let value = spending
+        .main
+        .as_ref()
+        .map(|main| format!(" {}", shell_quote(&format!("--value=then,{main}"), true)))
+        .unwrap_or_default();
+    let top =
+        |source: &str, flags: &str, title: &str| top(source, &format!("{value}{flags}"), title);
     let mut tags: Vec<(&String, &usize)> = spending.tags.iter().collect();
     tags.sort_by(|a, b| b.1.cmp(a.1));
     Ready {
@@ -144,18 +171,18 @@ pub fn ready_blocks(spending: &Spending) -> Ready {
             .into_iter()
             .map(|(name, _)| TagBlock {
                 name: name.clone(),
-                body: by_tag(name),
+                body: by_tag(name, &value),
             })
             .collect(),
     }
 }
 
 /// This year's spending by the tag `name`, of the money that has it.
-fn by_tag(name: &str) -> String {
+fn by_tag(name: &str, value: &str) -> String {
     let term = format!("tag:^{}$", regex_escaped(name));
     top(
         &format!("bal type:X {}", shell_quote(&term, true)),
-        &format!(" --pivot {}", shell_quote(name, true)),
+        &format!("{value} --pivot {}", shell_quote(name, true)),
         &format!("Spending by {name}"),
     )
 }
@@ -225,11 +252,35 @@ mod tests {
     #[test]
     fn a_tags_name_is_written_so_that_it_reads_back() {
         for name in ["c++", "o'brien", "say\"so\"", "a|b", "$x", "#1", "=x", "é"] {
-            let body = BlockBody::parse(&by_tag(name));
+            let body = BlockBody::parse(&by_tag(name, ""));
             assert!(body.warnings.is_empty(), "{name}: {:?}", body.warnings);
             body.data_spec(&NoArgsFiles)
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
         }
+    }
+
+    #[test]
+    fn spending_in_several_moneys_is_shown_in_the_main_one() {
+        let ready = |journal: &str| ready_blocks(&spending(journal));
+        let both = "P 2026-01-01 EUR $1.10\n\n\
+                    2026-01-01 Shop\n    expenses:food  $5\n    assets:bank\n\n\
+                    2026-01-02 Shop\n    expenses:fun  $5\n    assets:bank\n\n\
+                    2026-01-03 Café  ; trip: rome\n    expenses:food  9 EUR\n    assets:bank\n";
+        let blocks = ready(both);
+        let bodies = blocks.blocks.iter().filter_map(|b| b.body.as_deref());
+        for body in bodies.chain([blocks.tags[0].body.as_str()]) {
+            assert!(
+                body.contains(" --value=then,$ ") || body.contains(" --value=then,$\n"),
+                "{body}"
+            );
+            let read = BlockBody::parse(body);
+            read.data_spec(&NoArgsFiles)
+                .unwrap_or_else(|e| panic!("{body}: {e}"));
+        }
+        // A stock elsewhere in the books changes nothing.
+        let one = "2026-01-01 Shop\n    expenses:food  $5\n    assets:bank\n\n\
+                   2026-01-02 Broker\n    assets:shares  2 XYZ @ $10\n    assets:bank\n";
+        assert!(!body(&ready(one), "top-payees").contains("--value"));
     }
 
     #[test]
