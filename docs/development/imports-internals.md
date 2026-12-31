@@ -222,22 +222,33 @@ its newest row.
 
 ### New rows in a reconciled period
 
-`statement.rs` runs `reconcile::keep` over the same copy for every import, whether or not there is
-a statement balance to check. A new row dated in a reconciled period is tagged `outstanding:` with
-the first statement that covers it, and the balance check of that day is corrected. Only the
-figure changes (`EditOp::SetAssertedQuantity`), in the number style it had. A statement that was
-already off isn't corrected.
+`statement.rs` runs `reconcile::settle_added` over the same copy for every import, whether or not
+there is a statement balance to check. A new row dated in a reconciled period is tagged
+`outstanding:` with the first statement that covers it, whether or not that statement matches. The
+exception is a statement that doesn't match and does with the new rows: they stay untagged, so
+they are on it.
+
+The balance check of that day, and each later one the rows change, is corrected when it passed
+before. One that failed before is never moved, even when the same import corrects another. Only the
+figure changes (`EditOp::SetAssertedQuantity`), in the number style it had. When that can't be read
+back, the amount is written as a new one would be.
 
 `corrected` on the dry run and the commit lists each such account, the statement's date and a
-sentence to show. `ledgeline import` prints the sentence.
+sentence to show, worked out from the tags that were written. `ledgeline import` prints the
+sentence.
 
-Three things refuse the import, because hledger wouldn't read the journal afterwards:
+Three things refuse the import, because hledger wouldn't read the journal afterwards. The dry run
+gives the reason in `refused`, and `ledgeline import --dry-run` fails with it:
 
 - a balance somebody wrote would fail;
 - an entry whose amount hledger works out from a balance would stop adding up;
 - the bank's running balance, which a `balance` field puts on the new rows, doesn't match
   (`KeepError::BankBalance`). Entries the bank hasn't seen can explain that, so the message says
   so and names the field.
+
+An unattended sync has nobody to tell, so these don't stop it: the rows go in, tagged, and the
+balance that is wrong is logged. It does stop, before it writes, when a statement's own check
+can't be corrected.
 
 Any error after the journal is locked reads the files from disk again before it returns.
 
