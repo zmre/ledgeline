@@ -38,6 +38,19 @@ const OUR_OWN_PROGRAMS: Duration = Duration::from_secs(5);
 const NOBODY_KNOWN: Duration = Duration::from_secs(1);
 const BETWEEN_TRIES: Duration = Duration::from_millis(100);
 
+/// Why [`ProtectedBooks::open_journal`] opened nothing.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum OpenJournalError<E> {
+    /// It is in a protected file that couldn't be kept track of, or that couldn't
+    /// be ruled out. Opened all the same, what the app keeps about the books would
+    /// be left unprotected. For the user.
+    #[error("{0}")]
+    Protected(String),
+    /// What opening it said.
+    #[error("{0}")]
+    Journal(E),
+}
+
 /// What an app does with books, once their folder is there.
 pub trait BooksHost: Send + Sync {
     fn protected(&self) -> &ProtectedBooks;
@@ -587,8 +600,10 @@ impl ProtectedBooks {
         ))
     }
 
-    pub(super) fn is_open(&self) -> bool {
-        lock(&self.inner.state).open.is_some()
+    /// Whether what the app has read may be from protected books: also once they
+    /// are locked, or their disk was pulled out, until ordinary ones are open.
+    pub(super) fn may_be_showing(&self) -> bool {
+        lock(&self.inner.state).home.is_some()
     }
 
     /// What the page shows. Also where a disk that was pulled out is noticed, and
@@ -714,11 +729,19 @@ impl ProtectedBooks {
     /// ordinary journal itself, before this.
     ///
     /// # Errors
-    /// See [`Self::ask_for`].
+    /// See [`Self::ask_for`] and [`OpenJournalError::Protected`]. No books are open
+    /// then.
     pub fn begin(&self, host: &dyn BooksHost, launch: &Launch) -> Result<Page, String> {
         match launch {
             Launch::Nothing => Ok(Page::Books),
-            Launch::Journal(journal) => self.open_journal(journal, |_| Ok(Page::Books)),
+            Launch::Journal(journal) => self
+                .open_journal(journal, |_| Ok::<_, String>(Page::Books))
+                .map_err(|error| {
+                    if let Err(why) = host.close_books() {
+                        eprintln!("{}: not closed: {why}", journal.display());
+                    }
+                    error.to_string()
+                }),
             Launch::Protected(file) => self.ask_for(host, file),
             Launch::Away(path) => {
                 self.ask_for_away(path.clone());
@@ -833,7 +856,10 @@ impl ProtectedBooks {
 
     /// The drive that wasn't there at the start is, with a journal on it.
     fn back_again(&self, host: &dyn BooksHost, path: &Path) -> Outcome {
-        let held = self.hold(path);
+        let held = match self.hold(path) {
+            Ok(held) => held,
+            Err(message) => return Outcome::failed(message),
+        };
         match self.moving_in(held.as_ref(), path, || host.open_books(path)) {
             Ok(()) => {
                 self.keep(held, path);
@@ -920,41 +946,70 @@ impl ProtectedBooks {
     /// then counts among those that have it open. Protected books that were open
     /// before are let go of.
     ///
+    /// Not for the thread that draws the window: another open may be waiting for a
+    /// program, and this waits for that one.
+    ///
     /// # Errors
-    /// What `open` says. Then nothing changes.
+    /// What `open` says, or why it wasn't asked. Then nothing changes.
     pub fn open_journal<T, E>(
         &self,
         journal: &Path,
         open: impl FnOnce(&Path) -> Result<T, E>,
-    ) -> Result<T, E> {
+    ) -> Result<T, OpenJournalError<E>> {
         let _work = lock(&self.inner.work);
-        let held = self.hold(journal);
-        let opened = self.moving_in(held.as_ref(), journal, || open(journal))?;
+        let held = self.hold(journal).map_err(OpenJournalError::Protected)?;
+        let opened = self
+            .moving_in(held.as_ref(), journal, || open(journal))
+            .map_err(OpenJournalError::Journal)?;
         self.keep(held, journal);
         self.tell(BooksEvent::Changed);
         Ok(opened)
     }
 
     /// Hold the protected file `path` is in, if it is in one.
-    fn hold(&self, path: &Path) -> Option<Held> {
+    ///
+    /// # Errors
+    /// That isn't known, or the file can't be kept track of. For the user.
+    fn hold(&self, path: &Path) -> Result<Option<Held>, String> {
         let path = canonical(path);
         let ours = lock(&self.inner.state)
             .open
             .clone()
             .filter(|open| is_in(&path, open.books.folders()));
         if let Some(open) = ours {
-            return Some(Held {
+            return Ok(Some(Held {
                 books: open.books,
                 asked: false,
-            });
+            }));
         }
-        let locked = self.inner.locked.as_ref()?;
-        let file = locked.file_holding(&path).ok()??;
-        let books = locked.open(&file, None).ok()?;
-        Some(Held {
+        let Some(locked) = &self.inner.locked else {
+            return Ok(None);
+        };
+        let Some(file) = locked.file_holding(&path).map_err(|error| {
+            in_full(
+                "These books weren't opened, because it couldn't be checked whether they are in \
+                 a protected file. Try again."
+                    .into(),
+                Some(format!("Details: {error}")),
+            )
+        })?
+        else {
+            return Ok(None);
+        };
+        let books = locked.open(&file, None).map_err(|error| {
+            in_full(
+                format!(
+                    "These books are in the protected file {}, and it couldn't be opened \
+                     safely. Try again.",
+                    name_of(&file)
+                ),
+                Some(format!("Details: {error}")),
+            )
+        })?;
+        Ok(Some(Held {
             books: Arc::new(books),
             asked: false,
-        })
+        }))
     }
 
     /// The books at `main` are open now, in `held` if that is a protected file.
@@ -1025,9 +1080,8 @@ impl ProtectedBooks {
         if let Err(message) = host.close_books() {
             return Outcome::failed(message);
         }
-        self.let_go();
         self.tell(BooksEvent::Closed);
-        match lock_patiently(&open.books) {
+        match self.leave_and_lock(&open.books) {
             Ok(()) => {
                 let mut state = lock(&self.inner.state);
                 state.question = Some(Question::Password {
@@ -1057,6 +1111,29 @@ impl ProtectedBooks {
     }
 }
 
+impl ProtectedBooks {
+    /// Lock `books`, which are closed, and let go of what the app has in them.
+    ///
+    /// They can't be locked before it lets go, but that also puts away statements
+    /// waiting to be imported, for good. So not while somebody else's program is
+    /// in the way.
+    fn leave_and_lock(&self, books: &OpenBooks) -> Result<(), LockError> {
+        if books.holders().iter().any(Holder::is_in_the_way) {
+            // Some programs let go when they are asked to, as this does.
+            match books.lock() {
+                Err(LockError::Busy(holders)) if !holders.iter().any(Holder::is_in_the_way) => {}
+                Err(error) => return Err(error),
+                Ok(()) => {
+                    self.let_go();
+                    return Ok(());
+                }
+            }
+        }
+        self.let_go();
+        lock_patiently(books)
+    }
+}
+
 /// A protected file held while the books in it are opened.
 struct Held {
     books: Arc<OpenBooks>,
@@ -1076,8 +1153,7 @@ fn id_of(books: &OpenBooks, store: &Path) -> Option<String> {
     })
 }
 
-/// Lock `books`, waiting for the programs this app started and then stopping
-/// them.
+/// Lock `books`, waiting for the tools this app runs and then stopping them.
 fn lock_patiently(books: &OpenBooks) -> Result<(), LockError> {
     let started = Instant::now();
     let mut stopped = false;
@@ -1086,12 +1162,10 @@ fn lock_patiently(books: &OpenBooks) -> Result<(), LockError> {
             Err(LockError::Busy(holders)) => holders,
             done => return done,
         };
-        let (ours, others): (Vec<_>, Vec<_>) = holders.iter().partition(|one| one.is_ours());
-        // One that is only named, with nothing of its open, may be letting go.
-        if others.iter().any(|holder| !holder.paths.is_empty()) {
+        if holders.iter().any(Holder::is_in_the_way) {
             return Err(LockError::Busy(holders));
         }
-        let only_ours = others.is_empty() && !ours.is_empty();
+        let only_ours = !holders.is_empty() && holders.iter().all(Holder::is_ours);
         let patience = if only_ours {
             OUR_OWN_PROGRAMS
         } else {
@@ -1101,7 +1175,7 @@ fn lock_patiently(books: &OpenBooks) -> Result<(), LockError> {
             if stopped || !only_ours {
                 return Err(LockError::Busy(holders));
             }
-            holders.iter().for_each(stop_if_started_here);
+            holders.iter().for_each(stop_our_tool);
             stopped = true;
             // For the last tries.
             std::thread::sleep(NOBODY_KNOWN);
@@ -1111,13 +1185,17 @@ fn lock_patiently(books: &OpenBooks) -> Result<(), LockError> {
     }
 }
 
-/// End `holder` if this process started it. Never this process, nor anybody
-/// else's.
-fn stop_if_started_here(holder: &Holder) {
+/// End `holder` if it is a tool this process runs. Never this process, nor
+/// anybody else's.
+fn stop_our_tool(holder: &Holder) {
     #[cfg(unix)]
     if let Some(process) = holder
         .process
-        .filter(|process| process.parent == std::process::id())
+        // Both: a number can be given to another program.
+        .filter(|process| {
+            process.parent == std::process::id()
+                && ledgeline_core::own_programs::is_running(process.id)
+        })
         && let Some(id) = i32::try_from(process.id)
             .ok()
             .and_then(rustix::process::Pid::from_raw)
@@ -1195,6 +1273,15 @@ fn is_journal(path: &Path) -> bool {
         && path.is_file()
 }
 
+/// `path`, relative to a folder of books, as [`VaultPath`] writes it on every
+/// system.
+fn with_slashes(path: &Path) -> String {
+    path.iter()
+        .map(|part| part.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// What `main` is called inside its protected file.
 fn name_in(main: &Path, folders: &[PathBuf]) -> Option<MainJournal> {
     let folder = folders.iter().find(|folder| main.starts_with(folder))?;
@@ -1203,7 +1290,11 @@ fn name_in(main: &Path, folders: &[PathBuf]) -> Option<MainJournal> {
             .then(|| folder.file_name())
             .flatten()
             .map(|name| name.to_string_lossy().into_owned()),
-        path: main.strip_prefix(folder).ok()?.to_str()?.to_string(),
+        path: with_slashes(
+            main.strip_prefix(folder)
+                .ok()
+                .filter(|path| path.to_str().is_some())?,
+        ),
     })
 }
 
@@ -1233,9 +1324,7 @@ fn label(path: &Path, folders: &[PathBuf]) -> String {
         folder
     };
     path.strip_prefix(base)
-        .unwrap_or(path)
-        .display()
-        .to_string()
+        .map_or_else(|_| path.display().to_string(), with_slashes)
 }
 
 fn largest_journal(folders: &[PathBuf]) -> u64 {

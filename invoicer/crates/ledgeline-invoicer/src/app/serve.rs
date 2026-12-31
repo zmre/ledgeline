@@ -245,8 +245,10 @@ fn begin(state: &AppState, launch: &Launch) {
     let protected = state.protected();
     if let Launch::Journal(journal) = launch {
         // Open already.
-        let _ = protected.begin(state, launch);
-        follow(BooksEvent::Opened(journal.clone()));
+        match protected.begin(state, launch) {
+            Ok(_) => follow(BooksEvent::Opened(journal.clone())),
+            Err(message) => eprintln!("{}: {message}", APP.log_prefix),
+        }
         protected.listen_headless(follow);
     } else {
         protected.listen_headless(follow);

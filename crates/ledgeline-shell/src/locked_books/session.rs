@@ -6,12 +6,13 @@
 //! | File | What it says |
 //! | --- | --- |
 //! | `gate.lock` | locked by whoever is unlocking or locking the file, or looking at the other two |
-//! | `<random>.lease` | one app has the books open. The app keeps it locked, and the system lets go of that lock when the app ends, however it ends. It holds the app's name |
+//! | `<random>.<app>.lease` | that app has the books open. The app keeps it locked, and the system lets go of that lock when the app ends, however it ends |
 //! | `unlocked-by-us.json` | one of our apps unlocked the file, so we lock it. Missing when somebody else did, in Finder say: then it is left as it was found |
 //!
 //! The folder is named after the file's place on its disk (device and inode),
 //! not its path, so renaming the file while it is open changes nothing, and a
-//! copy of it is a different file.
+//! copy of it is a different file. An app's name is in the name of its lease
+//! because nobody else can read a locked file on Windows.
 //!
 //! # Leaving
 //!
@@ -154,8 +155,7 @@ impl LockedBooks {
         };
         Ok(OpenBooks {
             file,
-            folders: books.folders,
-            writable: books.writable,
+            books,
             identity,
             password_proven,
             lease,
@@ -296,8 +296,8 @@ impl LockedBooks {
 #[derive(Debug)]
 pub struct OpenBooks {
     file: PathBuf,
-    folders: Vec<PathBuf>,
-    writable: bool,
+    /// As they were when they were opened.
+    books: Unlocked,
     identity: Identity,
     password_proven: bool,
     lease: Lease,
@@ -314,13 +314,13 @@ impl OpenBooks {
     /// The folders it became. At least one, and good only until it is locked.
     #[must_use]
     pub fn folders(&self) -> &[PathBuf] {
-        &self.folders
+        &self.books.folders
     }
 
     /// Whether anything can be saved.
     #[must_use]
     pub fn writable(&self) -> bool {
-        self.writable
+        self.books.writable
     }
 
     /// Whether the file has a password, and its id. Its id may be missing when
@@ -342,6 +342,12 @@ impl OpenBooks {
     #[must_use]
     pub fn room(&self, folder: &Path) -> Option<u64> {
         self.unlocker.room(folder)
+    }
+
+    /// The programs that have something open in the books, this one too. Best
+    /// effort.
+    pub(super) fn holders(&self) -> Vec<Holder> {
+        self.unlocker.holders(&self.books)
     }
 
     /// The other Ledgeline apps that have the books open, by name.
@@ -377,17 +383,32 @@ impl OpenBooks {
         }
         let marker = Marker::read(folder);
         let unlocked = self.unlocker.unlocked()?;
-        let books = unlocked.iter().find(|books| {
-            is_file(books, &self.file) || marker.as_ref().is_some_and(|m| m.names(books))
-        });
-        if let Some(books) = books {
-            self.unlocker.lock(books).map_err(|error| match error {
+        // The file may have another name or place by now. What it was unlocked as
+        // hasn't changed, unless it was ejected and unlocked again since.
+        let books = unlocked
+            .iter()
+            .find(|books| books.instance == self.books.instance)
+            .or_else(|| {
+                unlocked.iter().find(|books| {
+                    is_file(books, &self.file) || marker.as_ref().is_some_and(|m| m.names(books))
+                })
+            });
+        match books {
+            Some(books) => self.unlocker.lock(books).map_err(|error| match error {
                 LockError::Busy(named) => {
                     let holders = self.unlocker.holders(books);
                     LockError::Busy(if holders.is_empty() { named } else { holders })
                 }
                 failed => failed,
-            })?;
+            })?,
+            // Never say they are locked while they can be read.
+            None if self.folders().iter().any(|folder| folder.exists()) => {
+                return Err(LockError::Failed(
+                    "the file may have been renamed or moved. Eject its disk in Finder instead."
+                        .into(),
+                ));
+            }
+            None => {}
         }
         Marker::remove(folder);
         Ok(())
@@ -577,21 +598,27 @@ struct Lease {
 
 impl Lease {
     fn take(folder: &Path, app: &str) -> io::Result<Self> {
-        use std::io::Write as _;
         let mut name = [0_u8; 8];
         getrandom::fill(&mut name)?;
         let path = folder.join(format!(
-            "{:016x}.{LEASE_EXTENSION}",
+            "{:016x}.{app}.{LEASE_EXTENSION}",
             u64::from_ne_bytes(name)
         ));
-        let mut lock = File::options().create_new(true).write(true).open(&path)?;
+        let lock = File::options().create_new(true).write(true).open(&path)?;
         lock.try_lock()?;
-        lock.write_all(app.as_bytes())?;
         Ok(Self { path, _lock: lock })
     }
 
     fn folder(&self) -> &Path {
         self.path.parent().unwrap_or(&self.path)
+    }
+
+    /// The name of the app whose lease `path` is.
+    fn app(path: &Path) -> String {
+        path.file_stem()
+            .and_then(|name| name.to_str()?.split_once('.'))
+            .map_or(SOME_APP, |(_, app)| app)
+            .to_string()
     }
 }
 
@@ -622,12 +649,7 @@ fn live_leases(folder: &Path, except: Option<&Path>) -> Vec<String> {
                 }
                 // Let go of since the folder was listed.
                 Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                _ => Some(
-                    std::fs::read_to_string(&path)
-                        .ok()
-                        .filter(|name| !name.is_empty())
-                        .unwrap_or_else(|| SOME_APP.to_string()),
-                ),
+                _ => Some(Lease::app(&path)),
             }
         })
         .collect()
@@ -697,5 +719,19 @@ mod tests {
             }
         });
         assert!(!folder.exists(), "the last one tidied it away");
+    }
+
+    /// As on Windows, where nobody can read a file somebody else has locked.
+    #[test]
+    fn an_app_is_named_without_reading_its_lease() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("a scratch folder");
+        let lease = Lease::take(dir.path(), "Ledgeline Reporter").expect("taken");
+        std::fs::set_permissions(&lease.path, std::fs::Permissions::from_mode(0o0))
+            .expect("nobody may read it");
+        assert_eq!(live_leases(dir.path(), None), ["Ledgeline Reporter"]);
+        assert!(live_leases(dir.path(), Some(&lease.path)).is_empty());
+        drop(lease);
+        assert!(live_leases(dir.path(), None).is_empty());
     }
 }

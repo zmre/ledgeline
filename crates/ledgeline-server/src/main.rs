@@ -36,7 +36,7 @@ use ledgeline::{
     APP, AppDirs, AppState, ProcessToken, SecurityError, TOKEN_ENV, router_with_security,
     token_from_env_or_random,
 };
-use ledgeline_shell::locked_books::{BooksEvent, Launch, ProtectedBooks};
+use ledgeline_shell::locked_books::{BooksEvent, Launch, OpenJournalError, ProtectedBooks};
 use ledgeline_shell::security::SecurityPlan;
 #[cfg(feature = "watcher")]
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
@@ -141,6 +141,9 @@ pub(crate) enum AppError {
         path: String,
         source: ledgeline_core::EditError,
     },
+    /// The journal is in a protected file that couldn't be kept track of.
+    #[error("{0}")]
+    Protected(String),
     #[error("building an empty journal: {0}")]
     EmptyJournal(ledgeline_core::ParseError),
     #[error("building the async runtime: {0}")]
@@ -302,6 +305,22 @@ fn run_import(args: &ledgeline::CliImport, app_dirs: AppDirs) -> Result<(), AppE
     Ok(())
 }
 
+impl AppError {
+    /// Why the journal at `asked` wasn't opened.
+    pub(crate) fn not_opened(
+        asked: &Path,
+        error: OpenJournalError<ledgeline_core::EditError>,
+    ) -> Self {
+        match error {
+            OpenJournalError::Protected(message) => Self::Protected(message),
+            OpenJournalError::Journal(source) => Self::OpenEditor {
+                path: asked.display().to_string(),
+                source,
+            },
+        }
+    }
+}
+
 /// The books at `journal` for a command that writes them, `asked` for by that
 /// name. When they are in a protected file somebody unlocked, what the command
 /// keeps goes into it, and none of our apps locks it meanwhile.
@@ -313,10 +332,7 @@ fn open_for_a_command(
     let protected = ProtectedBooks::for_app(&APP, &app_dirs);
     let state = protected
         .open_journal(journal, |journal| AppState::from_journal_path(journal))
-        .map_err(|source| AppError::OpenEditor {
-            path: asked.display().to_string(),
-            source,
-        })?;
+        .map_err(|error| AppError::not_opened(asked, error))?;
     Ok(state
         .with_app_dirs(app_dirs)
         .with_protected_books(protected))
@@ -1086,10 +1102,12 @@ fn begin_headless(state: &AppState, launch: &Launch) {
     let protected = state.protected_books();
     if let Launch::Journal(journal) = launch {
         // Open already.
-        let _ = protected.begin(state, launch);
-        follow(BooksEvent::Opened(
-            journal.canonicalize().unwrap_or_else(|_| journal.clone()),
-        ));
+        match protected.begin(state, launch) {
+            Ok(_) => follow(BooksEvent::Opened(
+                journal.canonicalize().unwrap_or_else(|_| journal.clone()),
+            )),
+            Err(message) => eprintln!("ledgeline: {message}"),
+        }
         protected.listen_headless(follow);
     } else {
         protected.listen_headless(follow);

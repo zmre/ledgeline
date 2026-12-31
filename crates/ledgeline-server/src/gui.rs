@@ -114,6 +114,9 @@ enum UserEvent {
     // File → New: the server has already bound its editor to this journal
     // (File → New, or the sample); the shell only has to catch up.
     JournalAdopted(PathBuf),
+    /// A journal somebody picked is open, by its canonical path, or couldn't be:
+    /// the path they picked, and why.
+    JournalOpened(Result<PathBuf, (PathBuf, AppError)>),
     /// Books in a protected file were opened or locked, by the unlock page
     /// or a menu.
     Books(BooksEvent),
@@ -238,6 +241,8 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
         },
     };
     let startup_error = startup_error.or(protected_error);
+    // It was closed again if it couldn't be kept track of.
+    let editor_path = editor_path.filter(|_| state.location().is_some());
     if let Some(editor_path) = &editor_path {
         // Remember this journal as the most-recently-opened (canonical path).
         recents::record(state.app_dirs(), protected.recent(editor_path));
@@ -661,29 +666,26 @@ fn run_event_loop(
             menu.set_can_lock(protected.can_lock());
             eprintln!("ledgeline: opened {}", editor_path.display());
         };
+        // The rebind is done on a thread, which answers with `JournalOpened`.
         let open_journal = |raw: &Path| {
-            let editor_path = raw.canonicalize().unwrap_or_else(|_| raw.to_path_buf());
-            let opened = state
-                .protected_books()
-                .open_journal(&editor_path, |path| state.rebind_editor(path));
-            match opened {
-                Ok(()) => {
-                    adopt(&editor_path);
-                    let _ = webview.load_url(&url);
-                }
-                Err(source) => {
-                    let error = AppError::OpenEditor {
-                        path: raw.display().to_string(),
-                        source,
-                    };
-                    eprintln!("ledgeline: could not open {}: {error}", raw.display());
-                    show_open_error(raw, &error);
-                }
-            }
+            let (proxy, state, raw) = (picker_proxy.clone(), state.clone(), raw.to_path_buf());
+            shell::open_off_the_loop(&APP, move || {
+                let editor_path = raw.canonicalize().unwrap_or_else(|_| raw.clone());
+                let opened = state
+                    .protected_books()
+                    .open_journal(&editor_path, |path| state.rebind_editor(path));
+                let _ = proxy.send_event(UserEvent::JournalOpened(match opened {
+                    Ok(()) => Ok(editor_path),
+                    Err(error) => {
+                        let error = AppError::not_opened(&raw, error);
+                        Err((raw, error))
+                    }
+                }));
+            });
         };
 
         // What anything the user picked goes through: a file with a password
-        // is opened on a thread, which answers with `ProtectedAsked`.
+        // answers with `ProtectedAsked`.
         let open_picked = |raw: &Path| {
             if is_protected_file(raw) {
                 let proxy = picker_proxy.clone();
@@ -770,6 +772,17 @@ fn run_event_loop(
             }
             Event::UserEvent(UserEvent::JournalPicked(path)) => {
                 open_picked(&path);
+            }
+            // Not if they were locked in the meantime.
+            Event::UserEvent(UserEvent::JournalOpened(Ok(path))) => {
+                if state.location().is_some() {
+                    adopt(&path);
+                    let _ = webview.load_url(&url);
+                }
+            }
+            Event::UserEvent(UserEvent::JournalOpened(Err((raw, error)))) => {
+                eprintln!("ledgeline: could not open {}: {error}", raw.display());
+                show_open_error(&raw, &error);
             }
             Event::UserEvent(UserEvent::ProtectedAsked(file, page)) => match page {
                 Ok(Page::Books) => {

@@ -47,6 +47,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ledgeline_core::own_programs;
 use zeroize::Zeroizing;
 
 pub use book_dirs::{BookDirs, PRIVATE_DIR};
@@ -57,7 +58,8 @@ pub use hdiutil::Hdiutil;
 pub use helper::{HELPER_ARG, finish_when_left, run_helper_if_requested};
 pub use routes::{routes, unless_left, while_protected};
 pub use service::{
-    BooksEvent, BooksHost, Launch, Outcome, Page, ProtectedBooks, StateName, Status,
+    BooksEvent, BooksHost, Launch, OpenJournalError, Outcome, Page, ProtectedBooks, StateName,
+    Status,
 };
 pub use session::{LockedBooks, OpenBooks};
 pub use writes::wait_for_writes;
@@ -147,11 +149,18 @@ pub struct Process {
 }
 
 impl Holder {
-    /// Whether it is this app, or a program this app started.
+    /// Whether it is this app, or a tool it runs. Not any program it started: an
+    /// editor opened from the app is the user's.
     fn is_ours(&self) -> bool {
-        let me = std::process::id();
-        self.process
-            .is_some_and(|process| process.id == me || process.parent == me)
+        self.process.is_some_and(|process| {
+            process.id == std::process::id() || own_programs::is_running(process.id)
+        })
+    }
+
+    /// Whether it is somebody else's program with something of the books open.
+    /// One that is only named, with nothing open, may be letting go.
+    fn is_in_the_way(&self) -> bool {
+        !self.is_ours() && !self.paths.is_empty()
     }
 }
 

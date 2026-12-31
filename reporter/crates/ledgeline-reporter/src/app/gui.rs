@@ -58,6 +58,8 @@ const RECENT_MENU_LIMIT: usize = 5;
 enum UserEvent {
     Menu(MenuEvent),
     Picked(PathBuf),
+    /// The folder somebody picked is open, or why it isn't.
+    Opened(PathBuf, Result<(), String>),
     Native(NativeEvent),
     /// Books in a protected file were opened or locked, by the unlock page
     /// or a menu.
@@ -343,27 +345,20 @@ fn run_event_loop(
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
 
-        // File → Open Folder… and Open Recent: open, swap in, reload.
+        // File → Open Folder… and Open Recent: open, swap in, reload. It is opened
+        // on a thread, which answers with `Opened`.
         let open = |raw: &Path| {
-            let _entered = runtime.enter();
-            match Target::of(raw).and_then(|target| state.open(&target)) {
-                Ok(_) => {
-                    show_open(&state, &recent, &menu);
-                    let _ = webview.load_url(&home);
-                }
-                Err(error) => {
-                    eprintln!(
-                        "{}: could not open {}: {error}",
-                        APP.log_prefix,
-                        raw.display()
-                    );
-                    show_open_error(raw, &error);
-                }
-            }
+            let (proxy, state) = (picker_proxy.clone(), state.clone());
+            let (runtime, raw) = (runtime.handle().clone(), raw.to_path_buf());
+            shell::open_off_the_loop(&APP, move || {
+                let _entered = runtime.enter();
+                let opened = Target::of(&raw).and_then(|target| state.open(&target));
+                let _ = proxy.send_event(UserEvent::Opened(raw, opened.map(drop)));
+            });
         };
 
         // What anything the user picked goes through: a file with a password
-        // is opened on a thread, which answers with `ProtectedAsked`.
+        // answers with `ProtectedAsked`.
         let open_picked = |raw: &Path| {
             if is_protected_file(raw) {
                 let proxy = picker_proxy.clone();
@@ -423,6 +418,21 @@ fn run_event_loop(
                 let _ = &items;
             }
             Event::UserEvent(UserEvent::Picked(path)) => open_picked(&path),
+            Event::UserEvent(UserEvent::Opened(_, Ok(()))) => {
+                show_open(&state, &recent, &menu);
+                // Not if they were locked in the meantime.
+                if state.has_books() {
+                    let _ = webview.load_url(&home);
+                }
+            }
+            Event::UserEvent(UserEvent::Opened(raw, Err(error))) => {
+                eprintln!(
+                    "{}: could not open {}: {error}",
+                    APP.log_prefix,
+                    raw.display()
+                );
+                show_open_error(&raw, &error);
+            }
             Event::UserEvent(UserEvent::ProtectedAsked(file, page)) => match page {
                 Ok(Page::Books) => {
                     let _ = webview.load_url(&home);

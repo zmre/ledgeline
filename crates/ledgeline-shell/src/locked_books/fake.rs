@@ -11,17 +11,23 @@
 //!
 //! So a journal in it is truly out of reach while it is locked, and every
 //! process sees the same. Removing a folder from `Volumes` by hand is a disk
-//! that was pulled out.
+//! that was pulled out. A file renamed while it is unlocked is listed under its
+//! new name, as the real one is. A file called `.broken` is a tool that fails.
 
 use std::path::{Path, PathBuf};
 
+use ledgeline_core::pinned::{FileIdentity, rename_replacing};
+
 use super::{
-    Holder, Identity, LockError, Password, ToolError, UnlockError, Unlocked, Unlocker, canonical,
-    has_protected_name,
+    Holder, Identity, LockError, Password, Process, ToolError, UnlockError, Unlocked, Unlocker,
+    canonical, has_protected_name,
 };
 
 /// The variable that names the world.
 pub(super) const FAKE_ENV: &str = "LEDGELINE_LOCKED_BOOKS_FAKE";
+
+/// Between which unlocking a note is about, and of which file.
+const OF: &str = " of ";
 
 /// What a made-up protected file says about itself.
 #[derive(Debug, Default)]
@@ -32,8 +38,9 @@ struct Facts {
     id: Option<String>,
     /// `read-only = yes`
     read_only: bool,
-    /// `busy = Microsoft Excel|march.xlsx`: it can't be locked.
-    busy: Option<(String, String)>,
+    /// `busy = Microsoft Excel|march.xlsx`: it can't be locked. A third part is the
+    /// number of the process.
+    busy: Option<(String, String, Option<u32>)>,
     /// `unsupported = yes`: of a kind that can't be opened here. With a password,
     /// that only shows once it is given.
     unsupported: bool,
@@ -77,9 +84,11 @@ impl FakeUnlocker {
                     "unsupported" => facts.unsupported = value == "yes",
                     "in-use" => facts.in_use = value == "yes",
                     "busy" => {
-                        facts.busy = value
-                            .split_once('|')
-                            .map(|(program, file)| (program.to_string(), file.to_string()));
+                        let mut parts = value.split('|').map(ToString::to_string);
+                        facts.busy = parts.next().zip(parts.next()).map(|(program, file)| {
+                            let process = parts.next().and_then(|id| id.parse().ok());
+                            (program, file, process)
+                        });
                     }
                     "left" => facts.left = value.parse().ok(),
                     _ => {}
@@ -96,14 +105,33 @@ impl FakeUnlocker {
             .into_owned()
     }
 
-    /// The unlocking of `file` there is now.
-    fn instance(&self, file: &Path) -> Option<String> {
-        std::fs::read_to_string(self.world.join(".unlocked").join(Self::stem(file))).ok()
+    /// Which file `file` is, whatever its name. Not known on Windows.
+    fn which(file: &Path) -> Option<String> {
+        let (device, inode) = FileIdentity::of(&std::fs::metadata(file).ok()?)?.to_raw();
+        Some(format!("{device}:{inode}"))
+    }
+
+    /// Where the unlocking of `file` there is now is noted, and what that says:
+    /// under the name it had then.
+    fn note(&self, file: &Path) -> Option<(PathBuf, String)> {
+        let which = Self::which(file);
+        let read = |at: PathBuf| std::fs::read_to_string(&at).ok().map(|text| (at, text));
+        let of = |text: &str| Some(text.lines().next()?.split_once(OF)?.1.to_string());
+        let notes = self.world.join(".unlocked");
+        read(notes.join(Self::stem(file)))
+            .filter(|(_, text)| of(text).is_none_or(|other| Some(other) == which))
+            .or_else(|| {
+                std::fs::read_dir(&notes)
+                    .ok()?
+                    .flatten()
+                    .filter_map(|entry| read(entry.path()))
+                    .find(|(_, text)| which.is_some() && of(text) == which)
+            })
     }
 
     /// `file` as it is unlocked now. Which folders are its own is in the note.
     fn listed(&self, file: &Path) -> Option<Unlocked> {
-        let note = self.instance(file)?;
+        let (_, note) = self.note(file)?;
         let mut lines = note.lines();
         let instance = lines.next()?.to_string();
         Some(Unlocked {
@@ -134,7 +162,7 @@ impl FakeUnlocker {
         std::fs::read_dir(from)?
             .map(|entry| {
                 let entry = entry?;
-                std::fs::rename(entry.path(), to.join(entry.file_name()))?;
+                rename_replacing(&entry.path(), &to.join(entry.file_name()))?;
                 Ok(entry.file_name().to_string_lossy().into_owned())
             })
             .collect()
@@ -156,8 +184,12 @@ impl FakeUnlocker {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        std::fs::write(notes.join(&stem), format!("{now}\n{}", names.join("\n")))
-            .map_err(failed)?;
+        let which = Self::which(file).map_or_else(String::new, |which| format!("{OF}{which}"));
+        std::fs::write(
+            notes.join(&stem),
+            format!("{now}{which}\n{}", names.join("\n")),
+        )
+        .map_err(failed)?;
         self.listed(file).ok_or(UnlockError::Missing)
     }
 }
@@ -180,6 +212,9 @@ impl Unlocker for FakeUnlocker {
     }
 
     fn unlocked(&self) -> Result<Vec<Unlocked>, ToolError> {
+        if self.world.join(".broken").exists() {
+            return Err(ToolError("the made-up tool is broken".into()));
+        }
         Ok(self
             .files()
             .iter()
@@ -209,24 +244,30 @@ impl Unlocker for FakeUnlocker {
             return Err(LockError::Busy(Vec::new()));
         }
         let failed = |error: std::io::Error| LockError::Failed(error.to_string());
-        let stem = Self::stem(&books.file);
-        let inside = self.world.join(".locked").join(&stem);
+        let (note, _) = self
+            .note(&books.file)
+            .ok_or_else(|| LockError::Failed("it isn't unlocked".into()))?;
+        let inside = self.world.join(".locked").join(Self::stem(&books.file));
+        std::fs::create_dir_all(&inside).map_err(failed)?;
         for folder in &books.folders {
             if let Some(name) = folder.file_name() {
-                std::fs::rename(folder, inside.join(name)).map_err(failed)?;
+                rename_replacing(folder, &inside.join(name)).map_err(failed)?;
             }
         }
-        std::fs::remove_file(self.world.join(".unlocked").join(stem)).map_err(failed)
+        std::fs::remove_file(note).map_err(failed)
     }
 
     fn holders(&self, books: &Unlocked) -> Vec<Holder> {
         Self::facts(&books.file)
             .ok()
             .and_then(|facts| facts.busy)
-            .map(|(program, file)| Holder {
+            .map(|(program, file, process)| Holder {
                 program,
                 paths: books.folders.iter().map(|at| at.join(&file)).collect(),
-                process: None,
+                process: process.map(|id| Process {
+                    id,
+                    parent: std::process::id(),
+                }),
             })
             .into_iter()
             .collect()

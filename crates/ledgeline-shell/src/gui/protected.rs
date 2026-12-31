@@ -33,12 +33,19 @@ pub fn open_protected<S>(
 ) where
     S: BooksHost + 'static,
 {
+    open_off_the_loop(app, move || {
+        let page = state.protected().ask_for(&state, &file);
+        done(file, page);
+    });
+}
+
+/// Open books with `open`, on a thread of its own, and have it send the event
+/// loop what came of it. The window's own thread must not wait for that: another
+/// open or a lock may be waiting for a program that is slow or stuck.
+pub fn open_off_the_loop(app: &AppIdentity, open: impl FnOnce() + Send + 'static) {
     let spawned = std::thread::Builder::new()
-        .name("open-protected-books".to_string())
-        .spawn(move || {
-            let page = state.protected().ask_for(&state, &file);
-            done(file, page);
-        });
+        .name("open-books".to_string())
+        .spawn(open);
     if let Err(error) = spawned {
         eprintln!("{}: no thread to open books on: {error}", app.log_prefix);
     }
@@ -63,7 +70,51 @@ pub fn show_protected_error(app: &AppIdentity, file: &Path, message: &str) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use super::*;
+    use crate::AppDirs;
+    use crate::locked_books::testing::FakeWorld;
+
+    const APP: AppIdentity = AppIdentity {
+        name: "Ledgeline",
+        bundle_id: "com.zmre.ledgeline",
+        log_prefix: "ledgeline",
+        token_env: "LEDGELINE_TOKEN",
+        token_global: "__LEDGELINE_TOKEN__",
+        embedded_global: "__LEDGELINE_EMBEDDED__",
+        spa_base: "/",
+        spa_frame_src: None,
+    };
+
+    /// One open waits for a program. The window goes on, and the next open has
+    /// its turn after it.
+    #[test]
+    fn the_window_never_waits_for_an_open() {
+        let scratch = tempfile::tempdir().expect("a scratch folder");
+        let world = FakeWorld::new(scratch.path());
+        let books = world.protected("Ledgeline", &AppDirs::under(scratch.path().join("app")));
+        let (go_on, waiting) = mpsc::channel::<()>();
+        let (say, said) = mpsc::channel();
+        let open = |which: &'static str, wait: Option<mpsc::Receiver<()>>| {
+            let (books, say) = (books.clone(), say.clone());
+            open_off_the_loop(&APP, move || {
+                let journal = Path::new("/nowhere/main.journal");
+                let opened = books.open_journal(journal, |_| -> Result<(), String> {
+                    say.send("started").expect("heard");
+                    wait.map_or(Ok(()), |wait| wait.recv().map_err(|e| e.to_string()))
+                });
+                opened.expect("opened");
+                say.send(which).expect("heard");
+            });
+        };
+        open("first", Some(waiting));
+        assert_eq!(said.recv(), Ok("started"));
+        open("second", None);
+        go_on.send(()).expect("heard");
+        let rest: Vec<_> = said.iter().take(3).collect();
+        assert_eq!(rest, ["first", "started", "second"]);
+    }
 
     #[test]
     fn the_page_is_told_to_lock_by_name() {

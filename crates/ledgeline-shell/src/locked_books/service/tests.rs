@@ -584,7 +584,7 @@ fn opening_ordinary_books_lets_go_of_the_protected_ones() {
     let refused = app
         .protected
         .open_journal(&plain, |_| Err::<(), _>("no".to_string()));
-    assert_eq!(refused, Err("no".into()));
+    assert_eq!(refused, Err(OpenJournalError::Journal("no".into())));
     assert_eq!(app.state(), StateName::Open, "nothing changed");
     app.protected
         .open_journal(&plain, |at| app.open_books(at))
@@ -712,7 +712,7 @@ fn the_folders_are_right_from_the_first_moment() {
         assert!(app.book_dirs().temp_dir.starts_with(app.volumes()));
         Err::<(), _>("no")
     });
-    assert_eq!(refused, Err("no"));
+    assert_eq!(refused, Err(OpenJournalError::Journal("no")));
     assert_eq!(app.book_dirs(), BookDirs::of_app(&app.dirs));
 }
 
@@ -754,4 +754,136 @@ async fn long_work_stops_when_the_books_are_locked() {
         assert_eq!(app.protected.lock(&app), Outcome::Ok);
     };
     assert_eq!(tokio::join!(work, locking).0, None);
+}
+
+/// Unlocked in Finder, joined, and then given another name.
+#[cfg(unix)]
+#[test]
+fn a_file_renamed_while_it_is_open_is_locked_all_the_same() {
+    let app = App::new();
+    let file = app.our_books();
+    app.world.open_elsewhere(&file);
+    assert_eq!(app.ask(&file), Ok(Page::Books));
+    std::fs::rename(&file, file.with_file_name("Renamed.dmg")).expect("renamed");
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    assert!(!app.volumes().join("Books").exists(), "they can't be read");
+}
+
+/// The tool no longer lists them, for whatever reason.
+#[test]
+fn books_that_can_still_be_read_are_never_called_locked() {
+    let (app, _) = App::with_books_open();
+    std::fs::remove_file(app.world.root().join(".unlocked/Our Books")).expect("forgotten");
+    let Outcome::Failed { message, .. } = app.protected.lock(&app) else {
+        panic!("they aren't locked")
+    };
+    assert!(message.contains("Eject its disk in Finder"), "{message}");
+    assert_eq!(app.state(), StateName::Open);
+    assert!(app.is_open("Books/main.journal"));
+}
+
+/// A program that was started here, and has `march.xlsx` open in the books.
+#[cfg(unix)]
+fn program_in_the_way(file: &Path, name: &str) -> std::process::Child {
+    let program = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .expect("it starts");
+    let facts = std::fs::read_to_string(file).expect("its facts");
+    let busy = format!("{facts}\nbusy = {name}|march.xlsx|{}", program.id());
+    std::fs::write(file, busy).expect("changed");
+    program
+}
+
+/// It is a child of the app, and may hold text nobody has saved.
+#[cfg(unix)]
+#[test]
+fn an_editor_opened_from_the_app_is_named_and_never_stopped() {
+    let (app, file) = App::with_books_open();
+    let mut editor = program_in_the_way(&file, "Typora");
+    let locked = app.protected.lock(&app);
+    let running = editor.try_wait().expect("asked").is_none();
+    editor.kill().expect("stopped");
+    editor.wait().expect("ended");
+    assert_eq!(
+        locked,
+        Outcome::Busy {
+            holders: vec![WireHolder {
+                program: "Typora".into(),
+                files: vec!["march.xlsx".into()],
+            }]
+        }
+    );
+    assert!(running);
+    assert!(app.is_open("Books/main.journal"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tool_of_ours_is_stopped_when_it_takes_too_long() {
+    let (app, file) = App::with_books_open();
+    let facts = std::fs::read_to_string(&file).expect("its facts");
+    let mut hledger = program_in_the_way(&file, "hledger");
+    let ours = ledgeline_core::own_programs::Running::new(hledger.id());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            hledger.wait().expect("ended");
+            drop(ours);
+            std::fs::write(&file, facts).expect("changed");
+        });
+        assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    });
+}
+
+/// Letting go drops statements waiting to be imported.
+#[test]
+fn nothing_is_put_away_while_another_program_keeps_the_books_open() {
+    let (app, file) = App::with_books_open();
+    let left = app.count_leaving();
+    let facts = std::fs::read_to_string(&file).expect("its facts");
+    std::fs::write(&file, format!("{facts}\nbusy = Numbers|march.xlsx")).expect("changed");
+    assert!(matches!(app.protected.lock(&app), Outcome::Busy { .. }));
+    assert_eq!(left(), 0);
+    std::fs::write(&file, facts).expect("changed");
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    assert_eq!(left(), 1);
+}
+
+/// They would open as ordinary books, and what is kept about them would not be
+/// protected.
+#[test]
+fn books_that_cannot_be_kept_track_of_are_not_opened_as_ordinary_ones() {
+    let app = App::new();
+    let file = app.our_books();
+    app.world.open_elsewhere(&file);
+    let main = app.volumes().join("Books/main.journal");
+    let refused = || {
+        let opened = app
+            .protected
+            .open_journal(&main, |_| -> Result<(), String> { panic!("it was opened") });
+        opened.expect_err("refused").to_string()
+    };
+    // Nowhere to note who has them open.
+    std::fs::write(app.world.root().join("state"), "").expect("in the way");
+    assert!(refused().contains("the protected file Our Books"));
+    std::fs::remove_file(app.world.root().join("state")).expect("out of the way");
+    // Nor any way to ask.
+    let broken = app.world.root().join(".broken");
+    std::fs::write(&broken, "").expect("broken");
+    let message = refused();
+    assert!(message.contains("couldn't be checked"), "{message}");
+    assert!(message.contains("the made-up tool is broken"), "{message}");
+
+    // At a start the app has them open by then.
+    app.open_books(&main).expect("open");
+    let start = app.protected.begin(&app, &Launch::Journal(main.clone()));
+    assert_eq!(start, Err(message));
+    assert!(!app.has_books());
+    std::fs::remove_file(&broken).expect("mended");
+    app.open_books(&main).expect("open");
+    assert_eq!(
+        app.protected.begin(&app, &Launch::Journal(main)),
+        Ok(Page::Books)
+    );
+    assert!(app.has_books() && app.protected.can_lock());
 }

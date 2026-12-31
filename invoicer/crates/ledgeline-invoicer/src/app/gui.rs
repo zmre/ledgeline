@@ -26,7 +26,9 @@ use ledgeline_shell::AppDirs;
 use ledgeline_shell::gui::{
     self as shell, AppMenu, HelpLink, MenuSpec, RecentMenu, Shortcut, appearance_init_script, perf,
 };
-use ledgeline_shell::locked_books::{BooksEvent, BooksHost as _, Launch, Page, is_protected_file};
+use ledgeline_shell::locked_books::{
+    BooksEvent, BooksHost as _, Launch, OpenJournalError, Page, is_protected_file,
+};
 use ledgeline_shell::recents;
 use ledgeline_shell::security::token_init_script;
 use ledgeline_shell::update_check::UpdateChecker;
@@ -67,6 +69,8 @@ const RECENT_MENU_LIMIT: usize = 5;
 enum UserEvent {
     Menu(MenuEvent),
     JournalPicked(PathBuf),
+    /// The journal somebody picked is open, or why it isn't.
+    JournalOpened(PathBuf, Result<(), OpenFailure>),
     /// A PDF, Share… or Copy file request from the API, or an export's
     /// progress ([`desktop`]).
     Native(NativeEvent),
@@ -145,12 +149,16 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
             .protected()
             .begin(&state, &launch)
             .unwrap_or_else(|message| {
-                if let Launch::Protected(file) = &launch {
-                    shell::show_protected_error(&APP, file, &message);
+                match &launch {
+                    Launch::Journal(journal) => show_open_error(journal, &message),
+                    Launch::Protected(file) => shell::show_protected_error(&APP, file, &message),
+                    _ => {}
                 }
                 Page::Books
             }),
     };
+    // They were closed again if they couldn't be kept track of.
+    let books = books.filter(|_| state.has_books());
     if let Some(books) = &books {
         remember(&state, books.journal());
     }
@@ -554,46 +562,26 @@ fn run_event_loop(
         };
         // Open Sample Books, and a journal from File → Open or Open Recent:
         // open the new books, swap them in (the old MBR server stops once its
-        // last request ends), re-point the watcher, and reload the page.
-        let open = |raw: &Path| match state.protected().open_journal(raw, |raw| {
-            open_books(runtime.handle(), raw, state.app_dirs())
-        }) {
-            Ok(books) => {
-                watcher.replace(None);
-                state.replace_books(Arc::clone(&books));
-                adopt(&books);
-                let _ = webview.load_url(&home);
-            }
-            Err(OpenFailure {
-                message,
-                in_settings: Some(problem),
-            }) => {
-                eprintln!(
-                    "{}: could not open {}: {message}",
-                    APP.log_prefix,
-                    raw.display()
-                );
-                // The Settings page says what is wrong in `ledgeline.toml`;
-                // Reload tries again once it is fixed.
-                watcher.replace(None);
-                state.set_unopened(Unopened {
-                    journal: raw.to_path_buf(),
-                    problem,
+        // last request ends), re-point the watcher, and reload the page. The
+        // books are opened on a thread, which answers with `JournalOpened`.
+        let open = |raw: &Path| {
+            let (proxy, state) = (picker_proxy.clone(), state.clone());
+            let (runtime, raw) = (runtime.handle().clone(), raw.to_path_buf());
+            shell::open_off_the_loop(&APP, move || {
+                let opened = state.protected().open_journal(&raw, |raw| {
+                    open_books(&runtime, raw, state.app_dirs())
+                        .map(|books| state.replace_books(books))
                 });
-                let _ = webview.load_url(&settings_page);
-            }
-            Err(error) => {
-                eprintln!(
-                    "{}: could not open {}: {error}",
-                    APP.log_prefix,
-                    raw.display()
-                );
-                show_open_error(raw, &error.message);
-            }
+                let opened = opened.map_err(|error| match error {
+                    OpenJournalError::Protected(message) => OpenFailure::other(message),
+                    OpenJournalError::Journal(failure) => failure,
+                });
+                let _ = proxy.send_event(UserEvent::JournalOpened(raw, opened));
+            });
         };
 
         // What anything the user picked goes through: a file with a password
-        // is opened on a thread, which answers with `ProtectedAsked`.
+        // answers with `ProtectedAsked`.
         let open_picked = |raw: &Path| {
             if is_protected_file(raw) {
                 let proxy = picker_proxy.clone();
@@ -683,6 +671,33 @@ fn run_event_loop(
                 }
             }
             Event::UserEvent(UserEvent::JournalPicked(path)) => open_picked(&path),
+            Event::UserEvent(UserEvent::JournalOpened(_, Ok(()))) => {
+                // Not if they were locked in the meantime.
+                if let Some(books) = state.books() {
+                    adopt(&books);
+                    let _ = webview.load_url(&home);
+                }
+            }
+            Event::UserEvent(UserEvent::JournalOpened(raw, Err(error))) => {
+                eprintln!(
+                    "{}: could not open {}: {error}",
+                    APP.log_prefix,
+                    raw.display()
+                );
+                match error.in_settings {
+                    // The Settings page says what is wrong in `ledgeline.toml`;
+                    // Reload tries again once it is fixed.
+                    Some(problem) => {
+                        watcher.replace(None);
+                        state.set_unopened(Unopened {
+                            journal: raw,
+                            problem,
+                        });
+                        let _ = webview.load_url(&settings_page);
+                    }
+                    None => show_open_error(&raw, &error.message),
+                }
+            }
             Event::UserEvent(UserEvent::ProtectedAsked(file, page)) => match page {
                 Ok(Page::Books) if state.unopened().is_some() => {
                     let _ = webview.load_url(&settings_page);

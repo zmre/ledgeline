@@ -174,9 +174,9 @@ async fn show<S: BooksHost + 'static>(State(state): State<S>) -> StatusCode {
     }
 }
 
-/// Middleware for every route that answers with the books' content. While
-/// protected books are open, no answer may be kept in the browser's cache on
-/// disk, and an error that says the disk is full says what is full and that
+/// Middleware for every route that answers with the books' content, the pages of
+/// notes and reports and the files in them too. While what an app has read may be
+/// from protected books, no answer may be kept in the browser's cache on disk, and an error that says the disk is full says what is full and that
 /// nothing was lost. Ordinary books pass untouched.
 pub async fn while_protected(
     State(books): State<ProtectedBooks>,
@@ -184,9 +184,9 @@ pub async fn while_protected(
     next: Next,
 ) -> Response {
     // Before too: they may be locked by the time it is answered.
-    let were_open = books.is_open();
+    let were_protected = books.may_be_showing();
     let mut response = next.run(request).await;
-    if !were_open && !books.is_open() {
+    if !were_protected && !books.may_be_showing() {
         return response;
     }
     response

@@ -74,7 +74,8 @@ mod quit;
 mod win32;
 
 pub use protected::{
-    LOCK_BOOKS_SCRIPT, PROTECTED_FILE_ENDINGS, UNLOCK_PATH, open_protected, show_protected_error,
+    LOCK_BOOKS_SCRIPT, PROTECTED_FILE_ENDINGS, UNLOCK_PATH, open_off_the_loop, open_protected,
+    show_protected_error,
 };
 
 /// A window, menu or webview that could not be built. The message is the

@@ -291,7 +291,8 @@ impl AppState {
         let path = target.journal.as_deref().unwrap_or(&target.root);
         let folder = self
             .protected()
-            .open_journal(path, |_| self.open_on_disk(target))?;
+            .open_journal(path, |_| self.open_on_disk(target))
+            .map_err(|error| error.to_string())?;
         if let Some(journal) = target.journal.as_deref() {
             self.remember(journal);
         }
