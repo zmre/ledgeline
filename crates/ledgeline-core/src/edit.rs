@@ -454,6 +454,15 @@ pub enum EditOp {
         /// 0-based posting position, counting the postings the file writes.
         posting: usize,
     },
+    /// The figure the balance assertion of the `posting`-th WRITTEN posting
+    /// gives. Only its digits change: they are grouped, and have as many
+    /// decimals, as the ones there.
+    SetAssertedQuantity {
+        /// 0-based posting position, counting the postings the file writes.
+        posting: usize,
+        /// What it is to assert.
+        quantity: Dec,
+    },
     /// Set (`Some`) or remove (`None`) one tag on the `posting`-th WRITTEN
     /// posting, as [`JournalEditor::set_posting_tag`]: setting rewrites the
     /// first occurrence in place and drops any others, so exactly one value
@@ -6134,6 +6143,18 @@ fn rewrite_transaction(
                 text = rewrite_posting_assertion(&text, *posting)?;
                 target.balance_assertion = None;
             }
+            EditOp::SetAssertedQuantity { posting, quantity } => {
+                let target = written_posting(&mut expected.model, txn.index, *posting)?;
+                let Some(assertion) = &mut target.balance_assertion else {
+                    return Err(EditError::Unsupported(
+                        "the posting asserts no balance".to_string(),
+                    ));
+                };
+                let amount = &mut assertion.amount;
+                let places = amount.style.precision.max(quantity.normalized().places);
+                amount.quantity = quantity.rounded(places)?;
+                text = rewrite_asserted_quantity(&text, *posting, amount)?;
+            }
             EditOp::SetTxnTag { name, value } => {
                 check_tag(name, value.as_deref())?;
                 text = rewrite_txn_tag(&text, name, value.as_deref())?;
@@ -6952,7 +6973,138 @@ fn rewrite_posting_assertion(text: &str, posting: usize) -> Result<String, EditE
     let mut lines = span_lines(text);
     let at = posting_line_at(&lines, posting)?;
     let content = lines[at].content.clone();
-    let (main, _) = split_comment(&content);
+    let Some(asserts) = assertion_span(&content) else {
+        return Ok(text.to_string());
+    };
+    let keep = content[..asserts.start].trim_end().len();
+    lines[at].content = format!("{}{}", &content[..keep], &content[asserts.end..]);
+    Ok(join_span(&lines))
+}
+
+/// `text` with the figure the `posting`-th posting asserts replaced by
+/// `amount`'s, in the style of the one there.
+fn rewrite_asserted_quantity(
+    text: &str,
+    posting: usize,
+    amount: &Amount,
+) -> Result<String, EditError> {
+    let mut lines = span_lines(text);
+    let at = posting_line_at(&lines, posting)?;
+    let content = lines[at].content.clone();
+    let asserts = assertion_span(&content).ok_or_else(|| {
+        EditError::Unsupported("the posting asserts no balance on its line".to_string())
+    })?;
+    let written = &content[asserts.clone()];
+    let sign = written.len() - written.trim_start_matches(['=', '*']).len();
+    let (op, old) = written.split_at(sign);
+    let new = with_figure(old, amount).unwrap_or_else(|| format!(" {}", render_amount(amount)));
+    lines[at].content = format!(
+        "{}{op}{new}{}",
+        &content[..asserts.start],
+        &content[asserts.end..]
+    );
+    Ok(join_span(&lines))
+}
+
+/// The amount written as `old` with `amount`'s quantity in place of its first
+/// number, or `None` when that isn't one with plain digits.
+fn with_figure(old: &str, amount: &Amount) -> Option<String> {
+    let mut quoted = false;
+    let mut sign = None;
+    let start = old.char_indices().find_map(|(at, c)| {
+        quoted ^= c == '"';
+        if !quoted && matches!(c, '-' | '+') {
+            sign = Some(at);
+        }
+        (!quoted && c.is_ascii_digit()).then_some(at)
+    })?;
+    let bytes = old.as_bytes();
+    let digit = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_digit);
+    let end = (start..old.len()).find(|&at| match bytes[at] {
+        b'0'..=b'9' | b'.' | b',' => false,
+        // Some write 1 000,00.
+        b' ' => !(digit(at - 1) && digit(at + 1)),
+        _ => true,
+    });
+    let end = end.unwrap_or(old.len());
+    let (before, figure, after) = (&old[..start], &old[start..end], &old[end..]);
+    if after.starts_with(['e', 'E']) || before.ends_with(['.', ',']) {
+        return None;
+    }
+
+    let last = figure.rfind(|c: char| !c.is_ascii_digit());
+    let last = last.and_then(|at| figure[at..].chars().next());
+    let is_mark = last.is_some_and(|mark| {
+        amount.style.decimal_mark == Some(mark) && figure.matches(mark).count() == 1
+    });
+    let (whole, group) = match last {
+        Some(mark) if is_mark => {
+            let whole = figure.split(mark).next()?;
+            (whole, whole.chars().find(|c| !c.is_ascii_digit()))
+        }
+        group => (figure, group),
+    };
+    let mark = match last {
+        Some(mark) if is_mark => mark,
+        _ if group == Some('.') => ',',
+        _ if group == Some(',') => '.',
+        _ => amount.style.decimal_mark.unwrap_or('.'),
+    };
+    let decimals = if is_mark {
+        figure.len() - whole.len() - 1
+    } else {
+        0
+    };
+    let exact = amount.quantity.normalized().places;
+    let places = u32::try_from(decimals).ok()?.max(exact);
+    let plain = render_dec(amount.quantity.rounded(places).ok()?, mark);
+    let (negative, plain) = match plain.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, plain.as_str()),
+    };
+    let number = match group {
+        Some(mark_between) => {
+            let mut sizes: Vec<u8> = whole
+                .rsplit(mark_between)
+                .map(|digits| u8::try_from(digits.len()).ok())
+                .collect::<Option<_>>()?;
+            // The first can be short.
+            sizes.pop();
+            let groups = DigitGroups {
+                mark: mark_between,
+                sizes,
+            };
+            let number = grouped(plain, mark, &groups);
+            // One alone could be read as the decimal mark, unless the one
+            // there was read right.
+            let alone = |figure: &str| figure.matches(mark_between).count() == 1;
+            if places == 0 && (is_mark || alone(&number) && !alone(figure)) {
+                format!("{number}{mark}")
+            } else {
+                number
+            }
+        }
+        // Too short to have shown how longer ones are written.
+        None if whole.len() < 4 => match amount.style.digit_groups.as_deref() {
+            Some(groups) if groups.mark != mark && places > 0 => grouped(plain, mark, groups),
+            _ => plain.to_string(),
+        },
+        None => plain.to_string(),
+    };
+    // The sign goes where it was, else on the number.
+    let signed = match (sign, negative) {
+        (Some(at), true) => format!("{}-{}{number}", &before[..at], &before[at + 1..]),
+        (Some(at), false) => format!("{}{}{number}", &before[..at], &before[at + 1..]),
+        (None, true) => format!("{before}-{number}"),
+        (None, false) => format!("{before}{number}"),
+    };
+    Some(format!("{signed}{after}"))
+}
+
+/// Where the posting on the line `content` asserts a balance: from the `=`
+/// through the end of the amount.
+fn assertion_span(content: &str) -> Option<std::ops::Range<usize>> {
+    let (main, _) = split_comment(content);
     // Where the account ends, as the parser finds it: after the indentation
     // and any `*`/`!` marker, at the first run of two spaces or a tab. An `=`
     // inside the account name is not an assertion.
@@ -6963,13 +7115,8 @@ fn rewrite_posting_assertion(text: &str, posting: usize) -> Result<String, EditE
         None => indent,
     };
     let amount_start = field + split_account_amount(&main[field..]).0.len();
-    let Some(eq) = main[amount_start..].find('=').map(|at| amount_start + at) else {
-        return Ok(text.to_string());
-    };
-    let keep = main[..eq].trim_end().len();
-    let assertion_end = main.trim_end().len();
-    lines[at].content = format!("{}{}", &content[..keep], &content[assertion_end..]);
-    Ok(join_span(&lines))
+    let eq = amount_start + main[amount_start..].find('=')?;
+    Some(eq..main.trim_end().len())
 }
 
 /// What a posting-tag op does to the tag it names.
@@ -8753,6 +8900,62 @@ mod tests {
 
     /// DL-2's guard half: a dropped or altered balance assertion must fail the
     /// round-trip comparison.
+    #[test]
+    fn a_figure_is_written_like_the_one_before_it() {
+        let style = |decimal_mark, groups: Option<char>| AmountStyle {
+            side: CommoditySide::Left,
+            spaced: false,
+            decimal_mark: Some(decimal_mark),
+            digit_groups: groups.map(|mark| {
+                Arc::new(DigitGroups {
+                    mark,
+                    sizes: vec![3],
+                })
+            }),
+            precision: 2,
+        };
+        let (us, eu) = (style('.', Some(',')), style(',', Some('.')));
+        let plain = style('.', None);
+        for (old, style, quantity, new) in [
+            (" $1,110,945.00", &us, "1110940", " $1,110,940.00"),
+            (" $ 1110945.00", &us, "1110940", " $ 1110940.00"),
+            // Too short to say, so as the books do.
+            (" $999.00", &us, "1005", " $1,005.00"),
+            (" $999.00", &plain, "1005", " $1005.00"),
+            (" $999", &us, "1005", " $1005"),
+            (" $1,000.00", &us, "95.5", " $95.50"),
+            (" $5", &plain, "5.25", " $5.25"),
+            // Two marks are plain, and one alone is not.
+            (" 1,110,945 JPY", &plain, "999999", " 999,999. JPY"),
+            (" 1,110,945 JPY", &plain, "2110940", " 2,110,940 JPY"),
+            (" $1,000.", &us, "2000", " $2,000."),
+            (" 1.234,50 EUR", &eu, "2234.5", " 2.234,50 EUR"),
+            (
+                " 1 234,50 EUR",
+                &style(',', None),
+                "2234.5",
+                " 2 234,50 EUR",
+            ),
+            (" 12,34,567.00 INR", &us, "2234567", " 22,34,567.00 INR"),
+            (" $-5.00", &us, "-7", " $-7.00"),
+            (" -$5.00", &us, "7", " $7.00"),
+            (" -$5.00", &us, "-7", " -$7.00"),
+            (" $5.00", &us, "-7", " $-7.00"),
+            (" \"A-1 X\" 5.00", &us, "-7", " \"A-1 X\" -7.00"),
+            (" 10 AAA @ $5.00", &us, "12", " 12 AAA @ $5.00"),
+        ] {
+            let amount = Amount {
+                commodity: Commodity("$".to_string()),
+                quantity: Dec::parse(quantity, '.').expect("a number"),
+                style: style.clone(),
+                cost: None,
+                lot: None,
+                commodity_as_written: None,
+            };
+            assert_eq!(with_figure(old, &amount).as_deref(), Some(new), "{old}");
+        }
+    }
+
     #[test]
     fn round_trip_guard_compares_balance_assertions() {
         let with_assertion = |assertion: Option<BalanceAssertion>| {
