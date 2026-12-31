@@ -551,12 +551,7 @@ pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<Mb
         ledgeline_shell::client_log::route::<AppState>(),
     );
     // The unlock page's, the same in every app.
-    let api = api
-        .merge(locked_books::routes::<AppState>())
-        .layer(middleware::from_fn_with_state(
-            state.protected().clone(),
-            locked_books::while_protected,
-        ));
+    let api = api.merge(locked_books::routes::<AppState>());
     let api = security::protect(api, &security, &[]);
     let router = Router::new()
         .merge(api)
@@ -571,7 +566,12 @@ pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<Mb
             get(mbr::export_link),
         )
         .fallback(mbr::fallback)
-        .layer(Extension(gate));
+        .layer(Extension(gate))
+        // Over everything: the pages, and the files in them, are the books too.
+        .layer(middleware::from_fn_with_state(
+            state.protected().clone(),
+            locked_books::while_protected,
+        ));
     security::harden(router, security).with_state(state)
 }
 

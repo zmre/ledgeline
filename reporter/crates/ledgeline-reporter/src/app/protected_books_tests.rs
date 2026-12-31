@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use axum::Router;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use ledgeline_core::ui_prefs::UiPrefsSession;
 use ledgeline_shell::AppDirs;
 use ledgeline_shell::locked_books::BooksHost as _;
@@ -14,7 +14,7 @@ use ledgeline_shell::security::{AccessToken, Security};
 use serde_json::{Value, json};
 
 use super::folder::Target;
-use super::tests::{PORT, TOKEN, json_of, request};
+use super::tests::{PORT, TOKEN, json_of, request, send};
 use super::{AppState, router};
 
 const JOURNAL: &str = "\
@@ -92,6 +92,25 @@ async fn a_protected_file_is_opened_through_the_unlock_page() {
     assert_eq!(locked["result"], "ok", "{locked}");
     assert_eq!(app.folder().await["open"], false);
     assert!(app.state.folder().is_none());
+}
+
+/// The browser would keep an answer that may be kept in its cache on disk: a
+/// report, or a file in one.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_page_or_file_of_protected_books_may_be_kept() {
+    let app = app();
+    let inside = app.world.root().join(".locked/Our Books/Books");
+    std::fs::write(inside.join("about.md"), "# About us\n").expect("a file");
+    std::fs::write(inside.join("receipt.pdf"), "%PDF-1.4\n").expect("a file");
+    app.post("/api/open", json!({ "path": app.file })).await;
+    app.unlock(PASSWORD).await;
+    let folder = app.state.folder().expect("open");
+    folder.mbr_server().repo().wait_for_scan().await;
+    for path in ["/", "/about/", "/receipt.pdf", "/app/", "/api/folder"] {
+        let (status, headers, _) = send(&app.router, request("GET", path, None, true)).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store", "{path}");
+    }
 }
 
 /// Ledgeline has the books open, or Finder, and they are opened here too.

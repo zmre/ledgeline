@@ -95,7 +95,7 @@ pub(super) fn request(method: &str, uri: &str, body: Option<Value>, token: bool)
     }
 }
 
-async fn send(
+pub(super) async fn send(
     router: &Router,
     request: Request<Body>,
 ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {

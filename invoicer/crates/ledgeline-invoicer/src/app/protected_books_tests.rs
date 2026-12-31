@@ -113,6 +113,24 @@ async fn unlocking_opens_the_books_and_locking_closes_them() {
     assert_ne!(app.status_of("/api/books").await, StatusCode::OK);
 }
 
+/// The browser would keep an answer that may be kept in its cache on disk: a
+/// note, an invoice, or a file in one.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_page_or_file_of_protected_books_may_be_kept() {
+    let app = app("");
+    let inside = app._scratch.path().join(".locked/Our Books/Books");
+    std::fs::write(inside.join("about.md"), "# About us\n").expect("a file");
+    std::fs::write(inside.join("receipt.pdf"), "%PDF-1.4\n").expect("a file");
+    app.post("unlock", json!({ "password": PASSWORD })).await;
+    let books = app.state.books().expect("open");
+    books.mbr_site().repo().wait_for_scan().await;
+    for path in ["/", "/about/", "/receipt.pdf", "/app/", "/api/books"] {
+        let (status, headers, _) = send(&app.router, authed(path)).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store", "{path}");
+    }
+}
+
 /// Ledgeline has the books open, or Finder, and the Invoicer is started.
 #[tokio::test(flavor = "multi_thread")]
 async fn books_that_are_open_elsewhere_open_with_no_question() {
