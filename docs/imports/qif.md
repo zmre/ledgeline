@@ -103,7 +103,7 @@ Before the import and after it, Ledgeline counts the file's own lines and looks 
 - **3 things didn't arrive** lists each one with its line number in the file. That is a fault in Ledgeline, so please report it. The line numbers and the letter each line begins with are enough.
 - **How that was counted** also names the lines nothing uses, such as payees' addresses.
 
-If you imported the file before with an older version, entries already in your journal may lack a note the file has. The page lists those and leaves the entries as they are.
+If you imported the file before with an older version, entries already in your journal may lack a note the file has. The page lists those, and [Fill in missing details](#fill-in-missing-details) can add them.
 
 From a terminal, `--strict` makes anything missing an error, before a line is written. See [Books from another app](../cli/ledgeline.md#books-from-another-app).
 
@@ -253,13 +253,37 @@ A trade with no security or no share count is written as the money it moves, wit
 
 ## Importing again
 
-QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including the list of rows your journal holds differently and the **Keep mine** / **Use the export's** choice for each (`--update-changed` from a terminal). A different cleared mark is not a difference: you mark transactions as you reconcile them, and those marks stay, even on a transaction you update. So do the `reconciled:` and `outstanding:` tags.
+QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including the list of rows your journal holds differently and the **Keep mine** / **Use the export's** choice for each (`--update-changed` from a terminal). A different cleared mark is not a difference: you mark transactions as you reconcile them, and those marks stay, even on a transaction you update. So do the `reconciled:` and `outstanding:` tags. The one exception is a reconciled line that gets another amount: the statement it was on has the old one, so the line is no longer marked, and the result says so.
 
-Transactions you have reconciled in the source app since then are recorded as [reconciled](#reconciled-entries) the next time you import its export, along with the new ones. Books that were imported before Ledgeline recorded this are left as they are: the panel says how many entries are reconciled in the file and not in the journal.
+Transactions you have reconciled in the source app since then are recorded as [reconciled](#reconciled-entries) the next time you import its export, along with the new ones. Books that were imported before Ledgeline recorded this are left as they are, unless you fill in missing details.
 
 A transfer's id ignores which side it was read from, so importing one account's file and then the other account's file doesn't write the transfer twice.
 
-If you change a transaction's date, amount or payee in the source app and export again, it gets a new id and is written again as a new transaction. Delete the old copy by hand.
+If you change a transaction's date, amount or payee in the source app and export again, it gets a new id and is written again as a new transaction. When only one of the three changed, the page usually lists it under [Probably the same](#probably-the-same) and doesn't add it. Otherwise, delete the old copy by hand.
+
+### Fill in missing details
+
+Ledgeline used to read less of a QIF file than it does now: many notes, check numbers, classes and reconciled marks were left behind. To add them to books you imported then, drop the same file again. Nothing is imported twice, and the page offers to **Fill in missing details**: "What you imported before is missing 211 notes, 91 check numbers and 1,509 reconciled marks that this file has."
+
+**Show what would be added** lists every entry and what it gets. Then press **Fill in**. When the file has new transactions too, tick the box first, and the button reads **Import and fill in**. Everything is written in one save.
+
+Only empty places are filled:
+
+- A payee, date, amount or category is never changed, whether it is the file's or yours.
+- A note, check number or class goes where there is none. Where you have written something else, yours stays, and the page counts what it left out.
+- An account gets the note and tax tags its category has in the file, where it has none.
+- An entry you have changed since is matched line by line, by amount. A line that is gone gets nothing.
+- An entry in a file Ledgeline doesn't change, such as one outside your books' folder, is left alone.
+
+The second time there is nothing left to fill in. It works for every whole-book import on this panel. From a terminal, use `--fill-details`.
+
+### Probably the same
+
+If you typed some entries by hand, or downloaded them from the bank, before you import the file, they have no id in common with it. The page lists the new entries that look like one of those under **Probably the same**, with yours beside each. Two look the same when they move the same account and share two of three things: the payee, the date and the amount. When the payee and the amount agree, the dates may be up to five days apart, because a bank dates a check when it is paid.
+
+They aren't added. Yours stay as they are and get the file's id, so the next import knows them. Tick any that is a different transaction to add it. An entry you change in the [review](#where-everything-goes) is always added.
+
+The command line adds them, and says how many there are.
 
 ## What QIF can't carry
 
@@ -275,6 +299,6 @@ If you change a transaction's date, amount or payee in the source app and export
 ledgeline import -i Banktivity.qif -j main.journal
 ```
 
-The file is recognised as QIF from its name or contents. As with QuickBooks, `-o`, `-r` and the balance options are refused, every name has to be mapped first, and `--dry-run` and `--update-changed` work.
+The file is recognised as QIF from its name or contents. As with QuickBooks, `-o`, `-r` and the balance options are refused, every name has to be mapped first, and `--dry-run`, `--update-changed` and `--fill-details` work.
 
 If some records [can't be read](#records-it-cant-read), nothing is written and every one of them is listed. Correct them, or give `--skip-problems` to import the rest without them.

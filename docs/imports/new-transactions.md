@@ -203,6 +203,10 @@ Status changes only apply when the rules file sets a `status` field, and only to
 
 If Ledgeline can't read the transactions hledger proposes, it can't check their ids against the journal. The dry run then says so, gives the reason, and **Write changes** is disabled, because writing could duplicate rows you already have. The same reason explains when the review buttons are missing. [Matching a re-download by row id](../development/imports-internals.md#matching-a-re-download-by-row-id) has the details.
 
+### Fill in missing details
+
+When you change a rules file to keep more, a check number or a memo for example, the transactions you imported before don't have it. Import their statement again with the new rules. The dry run then offers to **Fill in missing details**, with a list of what each transaction would get. It adds a note, check number or tag only where the transaction has none, and changes nothing else. A transaction that already has something else there keeps it, and is counted. This needs the `id:` line above, and works on transactions in the file you are importing into. From a terminal, use `--fill-details`.
+
 ## Doing it from a terminal
 
 The dry-run panel shows a `ledgeline import` command for the import on screen. Run it from the folder that holds your journal to repeat the same import later with a new statement. For a file with several accounts, the command includes `--statement N`, which picks the Nth account, counting from 1. `ledgeline import --help` lists the options.

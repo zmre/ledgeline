@@ -504,7 +504,7 @@ fn print_qb_report(report: &ledgeline::CliQbReport) {
     }
     if report.similar > 0 {
         println!(
-            "{} of the new transactions look{} like ones the journal has already under no id. \
+            "{} of the new transactions look{} like ones the journal has from somewhere else. \
              The import screen lists them, and can leave them out.",
             report.similar,
             if report.similar == 1 { "s" } else { "" },

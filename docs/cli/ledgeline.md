@@ -63,6 +63,7 @@ You don't have to write the command by hand. Set the import up on the New Transa
 | `--balance-account ACCOUNT` | The account that balance is for.                                                                                                            |
 | `--write-assertion`         | Also write the balance into the journal as a balance assertion.                                                                             |
 | `--strict`                  | Write nothing if the rules file doesn't use a check number or a memo the statement has. Without it, they are listed.                          |
+| `--fill-details`            | Also add this statement's notes, check numbers and tags to transactions imported before that have none.                                     |
 | `--sort`                    | Put the journal back in date order if the import left it out of order.                                                                      |
 | `--dry-run`                 | Say what would be imported, and write nothing.                                                                                              |
 
@@ -91,6 +92,7 @@ ledgeline import -i Journal.xlsx -j main.journal --dry-run
 | `--names keep\|rename` | QuickBooks only. Keep the export's own account names, or map each one through your aliases and `original:` tags. Default: whichever the journal already does, and `keep` for an empty one. |
 | `--account-list FILE`  | QuickBooks only. The Account List report, which gives the accounts their types.                                                                                       |
 | `--update-changed`     | Replace transactions you imported before that the export now shows differently. Without it, they are listed and left alone.                                           |
+| `--fill-details`       | Also [fill in what transactions imported before are missing](../imports/qif.md#fill-in-missing-details): notes, check numbers, classes and reconciled marks.          |
 | `--strict`             | QIF only. Write nothing if a transaction, note, check number or class of the file wouldn't be in the journal. Without it, anything missing is listed.                 |
 | `--skip-problems`      | QIF only. Import the rest of a file when some of its records can't be read. Without it, those records are listed and nothing is written.                             |
 
