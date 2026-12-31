@@ -364,3 +364,210 @@ async fn a_category_that_goes_to_an_account_with_a_register_is_said() {
         assert_eq!(savings["difference"], "$10.00");
     }
 }
+
+/// The savings register of [`days_apart`], and the checking one.
+fn days_apart(mark: &str) -> (String, String) {
+    let out = record("1/5/26", "-200.00", mark, "To savings", "[Savings]");
+    let back = record("1/7/26", "200.00", mark, "From checking", "[Checking]");
+    let end = |amount| record("1/20/26", amount, "", "Interest", "Salary");
+    (
+        [opening("Checking", "1000.00"), out, end("1.00")].concat(),
+        [opening("Savings", "50.00"), back, end("2.00")].concat(),
+    )
+}
+
+/// What each account comes to by a day, as hledger says it.
+fn by_day(tree: &Tree, before: &str) {
+    for hledger in HLEDGERS {
+        for (account, sum) in [(CHECKING, "$801.00"), (SAVINGS, "$252.00")] {
+            let said = hledger_says(tree, hledger, &["bal", "-N", account]);
+            assert!(said.is_none_or(|said| said.contains(sum)), "{account}");
+        }
+        let said = hledger_says(tree, hledger, &["bal", "-N", "-e", before, SAVINGS]);
+        let had = said.is_none_or(|said| said.contains("$50.00") && !said.contains("$250.00"));
+        assert!(had, "savings has it on its own day");
+    }
+}
+
+/// The bank has the second half of a transfer days after the first.
+#[tokio::test]
+async fn halves_of_other_days_are_one_entry() {
+    for mark in ["X", ""] {
+        let (checking, savings) = days_apart(mark);
+        for names in [["Checking", "Savings"], ["Savings", "Checking"]] {
+            let of = |name| {
+                if name == "Checking" {
+                    &checking
+                } else {
+                    &savings
+                }
+            };
+            let file = registers(&names.map(|name| (name, of(name).as_str())));
+            let tree = Tree::with_journal(&aliases());
+            for sums in balances(&tree, &file).await {
+                assert_eq!(sums.len(), 2);
+                assert!(off(&sums).is_empty(), "{sums:?}");
+            }
+            let text = tree.journal_text();
+            assert_eq!(text.matches("200.00").count(), 2, "{text}");
+            assert!(text.contains("date:2026-01-07"), "{text}");
+            by_day(&tree, "2026-01-07");
+
+            // Each register by itself has nothing new after that.
+            for name in names {
+                let shown = preview(
+                    &tree,
+                    &stage_text(&tree, &registers(&[(name, of(name))])).await,
+                )
+                .await;
+                assert_eq!(shown["idMatches"]["new"], 0, "{name} {shown}");
+            }
+            // The statement of each has what its register says is on it.
+            if mark == "X" {
+                let through: Vec<&str> = text.lines().filter(|line| line.contains("= $")).collect();
+                assert_eq!(through.len(), 2, "{text}");
+                assert!(
+                    through.iter().any(|line| line.contains("= $800.00")),
+                    "{text}"
+                );
+                assert!(
+                    through.iter().any(|line| line.contains("= $250.00")),
+                    "{text}"
+                );
+            }
+        }
+    }
+}
+
+/// The same, with the registers in files of their own.
+#[tokio::test]
+async fn halves_of_other_days_from_two_files_are_one_entry() {
+    for mark in ["X", ""] {
+        let (checking, savings) = days_apart(mark);
+        let checking = registers(&[("Checking", &checking)]);
+        let savings = registers(&[("Savings", &savings)]);
+        let both = format!("{checking}{savings}");
+        for files in [
+            [&checking, &savings],
+            [&savings, &checking],
+            [&checking, &both],
+            [&savings, &both],
+        ] {
+            let tree = Tree::with_journal(&aliases());
+            import_all(&tree, &files.map(String::as_str)).await;
+            sound(&tree);
+            let text = tree.journal_text();
+            assert_eq!(text.matches("200.00").count(), 2, "{text}");
+            // One that was there keeps what it has.
+            if files != [&checking, &both] {
+                assert!(text.contains("date:"), "{text}");
+            }
+            for file in [&checking, &savings, &both] {
+                let shown = preview(&tree, &stage_text(&tree, file).await).await;
+                assert_eq!(shown["idMatches"]["new"], 0, "{shown}\n{text}");
+                let sums = shown["arrival"]["balances"].as_array().expect("sums");
+                assert!(off(sums).is_empty(), "{sums:?}\n{text}");
+            }
+        }
+    }
+}
+
+/// Where the second file doesn't go back far enough to say that it is the same.
+#[tokio::test]
+async fn a_half_of_another_day_that_can_be_another_transfer_is_asked_about() {
+    let (checking, _) = days_apart("");
+    let back = record("1/7/26", "200.00", "", "From checking", "[Checking]");
+    let tree = Tree::with_journal(&aliases());
+    import_all(&tree, &[&registers(&[("Checking", &checking)])]).await;
+    let stage_id = stage_text(&tree, &registers(&[("Savings", &back)])).await;
+    let shown = preview(&tree, &stage_id).await;
+    assert_eq!(shown["idMatches"]["new"], 1, "{shown}");
+    assert_eq!(shown["similar"], 1, "{shown}");
+}
+
+/// Each half was an entry by itself in books that an earlier version wrote.
+#[tokio::test]
+async fn halves_that_are_there_twice_are_named() {
+    let (checking, savings) = days_apart("");
+    let tree = Tree::with_journal(&aliases());
+    let mut texts = Vec::new();
+    for file in [("Checking", &checking), ("Savings", &savings)] {
+        let one = Tree::with_journal(&aliases());
+        import_all(&one, &[&registers(&[(file.0, file.1)])]).await;
+        texts.push(one.journal_text().replacen(&aliases(), "", 1));
+    }
+    let tree = {
+        drop(tree);
+        Tree::with_journal(&format!("{}{}", aliases(), texts.concat()))
+    };
+    let file = registers(&[("Checking", &checking), ("Savings", &savings)]);
+    let shown = preview(&tree, &stage_text(&tree, &file).await).await;
+    let sums = shown["arrival"]["balances"].as_array().expect("sums");
+    let [checking, savings] = off(sums)[..] else {
+        panic!("{sums:?}");
+    };
+    assert_eq!(
+        [whys(checking), whys(savings)],
+        [["again"], ["again"]],
+        "{shown}"
+    );
+}
+
+/// A person can copy an entry, id and all.
+#[tokio::test]
+async fn an_entry_that_is_there_twice_with_one_id_is_named() {
+    let (checking, _) = days_apart("");
+    let file = registers(&[("Checking", &checking)]);
+    let one = Tree::with_journal(&aliases());
+    import_all(&one, &[&file]).await;
+    let text = one.journal_text().replacen(&aliases(), "", 1);
+    let copied = text.split("\n\n").last().expect("an entry");
+    let tree = Tree::with_journal(&format!("{}{text}\n{copied}", aliases()));
+    let shown = preview(&tree, &stage_text(&tree, &file).await).await;
+    let sums = shown["arrival"]["balances"].as_array().expect("sums");
+    let [checking] = off(sums)[..] else {
+        panic!("{sums:?}\n{}", tree.journal_text());
+    };
+    assert_eq!(whys(checking), ["again"], "{shown}");
+}
+
+/// A person can copy an entry and then change the first of the two.
+#[tokio::test]
+async fn an_entry_that_is_there_twice_does_not_stop_an_import() {
+    let (checking, savings) = days_apart("");
+    let one = Tree::with_journal(&aliases());
+    import_all(&one, &[&registers(&[("Savings", &savings)])]).await;
+    let text = one.journal_text();
+    let transfer = text.split("\n\n").find(|entry| entry.contains("From"));
+    let transfer = transfer.expect("the transfer");
+    let changed = transfer
+        .replacen("$200.00", "$201.00", 1)
+        .replace("$-200.00", "$-201.00");
+    let tree = Tree::with_journal(&text.replace(transfer, &format!("{changed}\n\n{transfer}")));
+    let file = registers(&[("Checking", &checking), ("Savings", &savings)]);
+    import_all(&tree, &[&file]).await;
+    let text = tree.journal_text();
+    assert_eq!(text.matches("200.00").count(), 2, "{text}");
+    assert_eq!(text.matches("201.00").count(), 2, "{text}");
+}
+
+/// An entry of the same day that a person changed is more like it than one of
+/// another day that nobody did.
+#[tokio::test]
+async fn a_changed_half_of_the_same_day_is_asked_about_first() {
+    let moved = |day: &str| record(day, "-200.00", "", "To savings", "[Savings]");
+    let tree = Tree::with_journal(&aliases());
+    let checking = [moved("1/5/26"), moved("1/7/26")].concat();
+    import_all(&tree, &[&registers(&[("Checking", &checking)])]).await;
+    let text = tree.journal_text();
+    let changed = text.replacen("$200.00", "$199.00\n    expenses:food  $1.00", 1);
+    let tree = Tree::with_journal(&changed);
+    let end = |day: &str| record(day, "2.00", "", "Interest", "Salary");
+    // Split in one part, it has an id of its own.
+    let back = "D1/5/26\nT200.00\nPFrom checking\nS[Checking]\n$200.00\n^\n";
+    let savings = format!("{}{back}{}", end("1/1/26"), end("1/20/26"));
+    let stage_id = stage_text(&tree, &registers(&[("Savings", &savings)])).await;
+    let shown = preview(&tree, &stage_id).await;
+    let text = tree.journal_text();
+    assert_eq!(shown["similar"], 1, "{shown}\n{text}");
+}

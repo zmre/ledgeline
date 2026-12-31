@@ -109,7 +109,9 @@ pub fn missing(held: &Transaction, file: &Transaction, noted: Option<usize>) -> 
     let summed = summed_postings(&file.postings, &held.postings, &pairs);
     for (leg, posting) in file.postings.iter().enumerate() {
         let account = &posting.account.0;
-        let theirs = Comment::of(&posting.comment);
+        let mut theirs = Comment::of(&posting.comment);
+        // The day of the line, not what is said of it.
+        theirs.tags.retain(|(name, _)| name != "date");
         let together = summed.iter().find(|(_, legs)| legs.contains(&leg));
         let (at, theirs) = match (pairs[leg], together) {
             (None, Some((at, legs))) if legs[0] == leg => {
