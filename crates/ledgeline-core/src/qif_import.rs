@@ -167,7 +167,9 @@ pub fn parse_and_import_with(
     fixes: &[RecordFix],
 ) -> Result<QbJournal, QifError> {
     let mut parsed = import(&qif::parse_with(bytes, fixes)?, &fallback_account(name))?;
-    parsed.raw = Some(audit::count_qif(bytes));
+    let mut raw = audit::count_qif(bytes);
+    raw.correct(fixes);
+    parsed.raw = Some(raw);
     Ok(parsed)
 }
 
