@@ -535,7 +535,8 @@ fn attached_images(info: &Value, is_there: fn(&str) -> bool) -> Vec<Unlocked> {
                     .map(PathBuf::from)
                     .collect(),
                 writable: image.get("writeable").and_then(Value::bool) == Some(true),
-                needs_password: image.get("image-encrypted").and_then(Value::bool) == Some(true),
+                // One that doesn't say may have one.
+                needs_password: image.get("image-encrypted").and_then(Value::bool) != Some(false),
             })
         })
         .collect();
@@ -656,6 +657,15 @@ mod tests {
         assert_eq!(images[3].instance, "/dev/disk4#");
         assert_eq!(images.len(), 4);
         assert_eq!(disk_of(&images[0]), "/dev/disk8");
+    }
+
+    /// Taken for one without, it would open as ordinary books.
+    #[test]
+    fn an_image_that_does_not_say_counts_as_one_with_a_password() {
+        let silent = INFO.replace("<key>image-encrypted</key>", "<key>something-else</key>");
+        let images = attached_images(&plist::parse(&silent).expect("a property list"), |_| true);
+        assert_eq!(images.len(), 4);
+        assert!(images.iter().all(|image| image.needs_password));
     }
 
     #[test]
@@ -1290,6 +1300,8 @@ mod tests {
             assert!(tool.holding(journal).is_err(), "it is there, and failed");
         }
 
+        /// Elsewhere `/dev` may be part of another file system.
+        #[cfg(target_os = "macos")]
         #[test]
         fn the_folder_a_disk_is_at_is_found() {
             assert_eq!(mounted_at(Path::new("/dev/null")), Some(Path::new("/dev")));
@@ -1301,6 +1313,7 @@ mod tests {
             assert!(!is_on_a_share(&std::env::temp_dir()));
         }
 
+        #[cfg(target_os = "macos")]
         #[test]
         fn the_macs_own_disk_is_told_from_others() {
             assert!(is_on_the_macs_own_disk(Path::new("/")));
