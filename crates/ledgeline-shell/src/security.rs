@@ -440,9 +440,12 @@ impl Security {
                         .collect::<Vec<_>>(),
                 )
                 // A cross-origin fetch sees only the safelisted response
-                // headers unless told otherwise; the error kind is the one
-                // the client reads.
-                .expose_headers([HeaderName::from_static(ERROR_KIND_HEADER)])
+                // headers unless told otherwise; the client reads the error
+                // kind, and the name of a file it is sent.
+                .expose_headers([
+                    HeaderName::from_static(ERROR_KIND_HEADER),
+                    header::CONTENT_DISPOSITION,
+                ])
                 .max_age(PREFLIGHT_MAX_AGE),
         )
     }
